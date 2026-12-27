@@ -32466,6 +32466,7 @@ rust/crates/text-epochs/src/epochs/sources.rs	current	shell	thin epoch/statistic
 rust/crates/text-epochs/src/epochs/sources.rs	due_rows	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	erase	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	erase_signed	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
+rust/crates/text-epochs/src/epochs/sources.rs	erase_with	shell	Applies changes and walks retired sources by label. Version::previous and subtraction_through bound published corrections. Removes each retired source and subtracts its updated live image.
 rust/crates/text-epochs/src/epochs/sources.rs	first_boundary	shell	reads the first expiry of the current image
 rust/crates/text-epochs/src/epochs/sources.rs	holds_label	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step
 rust/crates/text-epochs/src/epochs/sources.rs	iids	shell	thin epoch/statistics orchestration shell delegating pure bounds and transition checks to verified epochs_step

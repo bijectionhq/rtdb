@@ -95984,6 +95984,7 @@
         "rtdb_text_epochs::epochs::sources::sources_step::length_agrees": "rust/crates/text-epochs/src/epochs/sources_step.rs",
         "rtdb_text_epochs::epochs::sources::sources_step::may_stand": "rust/crates/text-epochs/src/epochs/sources_step.rs",
         "rtdb_text_epochs::epochs::sources::sources_step::sign": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+        "rtdb_text_epochs::epochs::sources::sources_step::subtraction_through": "rust/crates/text-epochs/src/epochs/sources_step.rs",
         "rtdb_text_epochs::epochs::sources::sources_step::takes_record": "rust/crates/text-epochs/src/epochs/sources_step.rs",
         "rtdb_text_epochs::epochs::sources::sources_step::term_agrees": "rust/crates/text-epochs/src/epochs/sources_step.rs",
         "rtdb_text_epochs::epochs_step::axis_term_retired": "rust/crates/text-epochs/src/epochs_step.rs",
@@ -96176,6 +96177,12 @@
           "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
           "find": "    } else if count < 0 {\n        -1\n",
           "replace": "    } else if count < 0 {\n        0\n"
+        },
+        "w26_c09_sources_subtraction_through": {
+          "function": "rtdb_text_epochs::epochs::sources::sources_step::subtraction_through",
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "if from < at && at <= last { Some(at - 1) }",
+          "replace": "if from < at && at <= last { Some(at) }"
         },
         "w26_c09_sources_takes_record": {
           "function": "rtdb_text_epochs::epochs::sources::sources_step::takes_record",

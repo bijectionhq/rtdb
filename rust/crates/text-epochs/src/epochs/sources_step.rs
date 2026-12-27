@@ -65,6 +65,26 @@ pub(crate) fn takes_record(same_label: bool, last: Option<u64>, at: u64) -> bool
     }
 }
 
+/// The final sample cut of an erased image, with `last` the cut immediately before erasure.
+/// A successor starts a new interval and must itself precede erasure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> match next {
+        Some(at) => from < at <= last,
+        None => from <= last,
+    },
+    out matches Some(through) ==> from <= through <= last,
+    out matches Some(through) ==> match next {
+        Some(at) => through + 1 == at,
+        None => through == last,
+    },
+))]
+pub(crate) fn subtraction_through(from: u64, next: Option<u64>, last: u64) -> Option<u64> {
+    match next {
+        Some(at) => if from < at && at <= last { Some(at - 1) } else { None },
+        None => if from <= last { Some(last) } else { None },
+    }
+}
+
 /// Whether an image is worth a record. `unchanged` compares it with the current image, where there is one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     unchanged matches Some(same) ==> out == !same,

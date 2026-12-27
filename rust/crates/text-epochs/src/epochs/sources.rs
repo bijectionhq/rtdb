@@ -113,12 +113,9 @@ impl Sources {
                 let mut images = previous.images.iter().peekable();
                 let corrections = &mut corrections.entry(previous.label).or_default().published;
                 while let Some((&from, image)) = images.next() {
-                    if from > last { return Err(invalid()); }
-                    let through = match images.peek() {
-                        Some((next, _)) => next.previous().ok_or_else(invalid)?,
-                        None => last,
-                    };
-                    image.subtractions(from, through, scope, corrections)?;
+                    let successor = images.peek().map(|(at, _)| at.0);
+                    let through = sources_step::subtraction_through(from.0, successor, last.0).ok_or_else(invalid)?;
+                    image.subtractions(from, Version(through), scope, corrections)?;
                 }
             }
             if let Some(erased) = next.0.remove(version)
@@ -279,6 +276,28 @@ impl SourceScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erasure_stops_each_signed_image_before_its_successor_or_the_erase_cut() -> Result<()> {
+        let version = VersionId { iid: [1; 16], system_from: 100, version: 0, ordinal: 2 };
+        let changes = |documents| BTreeMap::from([(version, (None, PartitionDelta {
+            corpus: CorpusDelta { documents, ..CorpusDelta::default() },
+            ..PartitionDelta::default()
+        }))]);
+        let mut sources = Sources::default();
+        sources.apply_signed(Version(10), &changes(1))?;
+        sources.apply_signed(Version(11), &changes(-2))?;
+        let erase = SourceErase { retired: BTreeSet::from([version]), changes: SourceDeltas::new() };
+        assert!(sources.erase_signed(Version(11), &erase).is_err());
+        let (remaining, correction) = sources.erase_signed(Version(14), &erase)?;
+        assert!(remaining.is_empty());
+        assert_eq!(correction[&None].live.corpus.documents, 1);
+        assert_eq!(correction[&None].published, [
+            SampleSubtraction { axis: StatisticsAxis::Documents, from: Version(10), through: Version(10), count: 1 },
+            SampleSubtraction { axis: StatisticsAxis::Documents, from: Version(11), through: Version(13), count: -1 },
+        ]);
+        Ok(())
+    }
 
     #[test]
     fn an_owner_records_signed_boundaries_without_a_live_document() -> Result<()> {

@@ -38,6 +38,7 @@
     "proof::sources_step::length_agrees": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::term_agrees": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::takes_record": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::subtraction_through": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::changes_image": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::is_due": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::covers": "rust/crates/text-epochs/src/epochs/sources_step.rs",
@@ -297,6 +298,23 @@
         {
           "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
           "function": "takes_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_subtraction_through": {
+      "defect": "Subtracts the previous image at the first sample of its successor too.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "if from < at && at <= last { Some(at - 1) }",
+          "replace": "if from < at && at <= last { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "subtraction_through",
           "category": "postcondition not satisfied"
         }
       ]
