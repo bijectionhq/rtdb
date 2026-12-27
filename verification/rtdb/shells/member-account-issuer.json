@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/identity-aws/src/registers.rs"
+        "rust/crates/s3/src/registers.rs"
       ],
       "require": {
         "the point read uses the home bucket owner and the supplied register key": "\\.expected_bucket_owner\\(self\\.owner\\.as_str\\(\\)\\)\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\.key\\(\\&key\\)",

@@ -215,7 +215,8 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
     if !rtdb_identity_issuer::issuer_step::cell_name_valid(PoolAddress::control(&cell).is_ok()) {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
-    let network: Arc<dyn rtdb_net::Network> = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+    let clock = rtdb_effects::system::monotonic();
+    let network: Arc<dyn rtdb_net::Network> = Arc::new(rtdb_net::TcpNetwork::new(clock.clone()));
     let memory = rtdb_budget::memory::MemoryBudget::new(2 << 20);
     let settings = AwsSettings::decode(env_optional).map_err(|error| error.to_string())?;
     let aws = Aws::bind(&settings, network, memory).await.map_err(|error| error.to_string())?;
@@ -223,12 +224,12 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
     let config = |service| aws.sdk_config(service, &region).map_err(|error| error.to_string());
     let codec = Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper());
     let clients = configure_client_domain()?;
-    let registers = Arc::new(S3IssuerRegisters::new(
-        aws_sdk_s3::Client::new(&config(AwsService::S3 { bucket: &bucket })?), bucket.clone(), account.clone(),
-    ));
+    let registers = Arc::new(S3IssuerRegisters::new(rtdb_s3::registers::RegisterReader::new(
+        aws_sdk_s3::Client::new(&config(AwsService::S3 { bucket: &bucket })?), bucket.clone(), account.as_str().to_owned(), clock.clone(),
+    )));
     let members = Arc::new(S3CellAccounts::new(Arc::clone(&registers), cell.clone()));
     let bindings = Arc::new(pool_domains::S3PoolDomains(registers));
-    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config(AwsService::AcmPca)?), authority, codec, clients, domain, bindings);
+    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config(AwsService::AcmPca)?), authority, codec, clients, domain, bindings, clock);
     let attestation = configure_keepers(&aws, &region, account.clone(), wall, AwsAttestation::new(account, members, cell))?;
     Ok((Issuance::new(attestation), ca))
 }

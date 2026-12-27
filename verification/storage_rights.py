@@ -36,7 +36,7 @@ DUE_SIGNING = "727464622f6b6579686f6d652f6475652d7369676e696e672f763100"
 
 # An SDK call outside `SENDERS`, with its reason.
 OUTSIDE = {
-    ("rust/crates/identity-aws/src/registers.rs", "get_object"): "the issuer reads the registers bucket, whose table is iam.rs",
+    ("rust/crates/s3/src/registers.rs", "get_object"): "the issuer reads the registers bucket, whose table is iam.rs",
 }
 
 # Logkeeper's client sends its own requests, so `SENDERS` do not see them. Each place that makes such a client or asks a bucket's

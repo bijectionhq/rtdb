@@ -34,7 +34,7 @@ use rtdb_value::{error::{Anomaly, Code, Result}};
 use rtdb_domain::{names::DomainName};
 use rustls::pki_types::CertificateDer;
 
-use logkeeper_effects::WallClock;
+use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, PoolAddress, SubjectCodec, Trust, Usage,
     issuance::{CertificateAuthority, IssuableSubject}};
@@ -76,12 +76,13 @@ pub struct PrivateCa {
     clients: Option<ClientDomain>,
     domain: DomainName,
     bindings: Arc<dyn PoolDomainSource>,
+    clock: Arc<dyn Monotonic>,
 }
 
 impl PrivateCa {
     pub fn new(
         client: aws_sdk_acmpca::Client, authority_arn: impl rtdb_value::error::Wording, codec: Arc<dyn SubjectCodec>,
-        clients: Option<ClientDomain>, domain: DomainName, bindings: Arc<dyn PoolDomainSource>,
+        clients: Option<ClientDomain>, domain: DomainName, bindings: Arc<dyn PoolDomainSource>, clock: Arc<dyn Monotonic>,
     ) -> Self {
         Self {
             client,
@@ -90,6 +91,7 @@ impl PrivateCa {
             clients,
             domain,
             bindings,
+            clock,
         }
     }
 }
@@ -137,6 +139,7 @@ async fn await_issued_certificate(
     client: &aws_sdk_acmpca::Client,
     authority_arn: &str,
     certificate_arn: &str,
+    clock: &dyn Monotonic,
 ) -> Result<Certificate> {
     for _ in 0..20 {
         match client
@@ -148,7 +151,7 @@ async fn await_issued_certificate(
         {
             Ok(output) => return certificate_from_parts(output.certificate(), output.certificate_chain()),
             Err(error) if error.code() == Some("RequestInProgressException") => {
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                clock.sleep(Duration::from_millis(250)).await;
             }
             Err(error) => return Err(unavailable(crate::errors::PRIVATE_CA, error)),
         }
@@ -194,7 +197,7 @@ impl CertificateAuthority for PrivateCa {
             .certificate_arn()
             .ok_or_else(|| unavailable(crate::errors::PRIVATE_CA, "no certificate ARN"))?
             .to_owned();
-        await_issued_certificate(&self.client, &self.authority_arn, &certificate_arn).await
+        await_issued_certificate(&self.client, &self.authority_arn, &certificate_arn, self.clock.as_ref()).await
     }
 }
 

@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/identity-aws/src/registers.rs"
+        "rust/crates/s3/src/registers.rs"
       ],
       "require": {
         "issuer point reads use the same mounted register prefix as the grants": "let mount = RegisterSpace::physical_prefix\\(&StorageRoot::root\\(\\)\\)\\?;\\s*let key = mount\\.join\\(&ObjectKey::new\\(relative_key\\)\\?\\)\\?\\.to_string\\(\\);"

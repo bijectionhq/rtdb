@@ -13,6 +13,7 @@
 mod prefix_step;
 
 pub mod acts;
+pub mod registers;
 pub mod aws_credentials;
 pub mod blob_store;
 pub mod credential_port;

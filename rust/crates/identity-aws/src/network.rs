@@ -21,7 +21,7 @@ use aws_credential_types::{
     Credentials,
     provider::{ProvideCredentials, SharedCredentialsProvider, error::CredentialsError, future},
 };
-use aws_sdk_s3::primitives::{DateTime, DateTimeFormat};
+use aws_smithy_types::{DateTime, date_time::Format as DateTimeFormat};
 use http::{HeaderMap, HeaderValue, Method, uri::PathAndQuery};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::Network;

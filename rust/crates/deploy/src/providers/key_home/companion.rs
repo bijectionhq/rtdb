@@ -21,7 +21,7 @@ pub(super) struct CompanionBucket {
 
 impl CompanionBucket {
     pub(super) fn new(client: aws_sdk_s3::Client, bucket: &str) -> Self {
-        let client = rtdb_identity_aws::registers::bounded(&client);
+        let client = rtdb_s3::registers::bounded(&client);
         Self { objects: S3Objects::new(client.clone(), bucket), client }
     }
 
