@@ -4586,6 +4586,7 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
+ "tempfile",
  "tokio",
  "tokio-util",
  "tracing",

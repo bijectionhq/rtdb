@@ -40,7 +40,8 @@ impl EmbeddedRegion {
             .build()
             .map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
         let (database, driver, reservation) = Self::run_on(&runtime, move || async move {
-            let (database, driver) = rtdb_engine_memory::open(rtdb_effects::system::effects(), memory_bytes).await?;
+            let scratch = std::path::Path::new(rtdb_engine::process_runtime::SCRATCH_PARENT);
+            let (database, driver) = rtdb_engine_memory::open(rtdb_effects::system::effects(), memory_bytes, scratch).await?;
             let driver = tokio::spawn(driver.run());
             let served = database.serving().await
                 .and_then(|()| database.node().memory().reserve(std::mem::size_of::<Self>() + 8192));

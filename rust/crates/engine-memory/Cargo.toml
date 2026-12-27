@@ -52,6 +52,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-engine-memory = { path = ".", features = ["sim"] }
 rtdb-trust.workspace = true

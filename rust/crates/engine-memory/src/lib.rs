@@ -80,23 +80,24 @@ pub struct MemoryDriver {
 }
 
 /// Prepares an empty database that may use `memory_bytes`, half of it for the work of its sessions.
-pub async fn open(effects: Effects, memory_bytes: usize) -> Result<(MemoryDatabase, MemoryDriver)> {
-    open_on(effects, memory_bytes, Keepers::OnDisk).await
+/// The caller keeps `scratch` available for the keepers, unit store and merges until the driver ends.
+pub async fn open(effects: Effects, memory_bytes: usize, scratch: &std::path::Path) -> Result<(MemoryDatabase, MemoryDriver)> {
+    open_on(effects, memory_bytes, scratch, Keepers::OnDisk).await
 }
 
 /// [`open`] over keepers on the virtual clock of `effects`, for deterministic simulation.
 #[cfg(feature = "sim")]
-pub async fn open_simulated(effects: Effects, memory_bytes: usize) -> Result<(MemoryDatabase, MemoryDriver)> {
-    open_on(effects, memory_bytes, Keepers::Simulated).await
+pub async fn open_simulated(effects: Effects, memory_bytes: usize, scratch: &std::path::Path) -> Result<(MemoryDatabase, MemoryDriver)> {
+    open_on(effects, memory_bytes, scratch, Keepers::Simulated).await
 }
 
-async fn open_on(effects: Effects, memory_bytes: usize, keepers: Keepers) -> Result<(MemoryDatabase, MemoryDriver)> {
+async fn open_on(effects: Effects, memory_bytes: usize, scratch: &std::path::Path, keepers: Keepers) -> Result<(MemoryDatabase, MemoryDriver)> {
     let memory = execution_memory(memory_bytes)?;
     let options = NodeOptions { execution_memory_bytes: memory.limit_bytes(), ..NodeOptions::default() };
     let services = rtdb_engine::node_assembly::local_services(&effects, Arc::new(Unmetered));
     let (node, nodes) = rtdb_engine::node_assembly::open_with_memory(options, services, Arc::clone(&memory)).await?;
     let dues = Arc::new(Dues::new(Arc::clone(effects.wall())));
-    let storage = Arc::new(Storage::open(&effects, &memory, keepers, &dues).await?);
+    let storage = Arc::new(Storage::open(&effects, &memory, keepers, &dues, scratch).await?);
     let catalog: Arc<str> = storage.database.simple().to_string().into();
     let (told, life) = watch::channel(Life::Opening);
     let database = MemoryDatabase { node: node.clone(), catalog: Arc::clone(&catalog), life };

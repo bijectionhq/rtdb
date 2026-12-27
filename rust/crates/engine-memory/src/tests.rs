@@ -35,7 +35,8 @@ fn a_database_serves_its_rows_until_its_shutdown() {
     let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
     let effects = det.effects();
     det.block_on(Box::pin(async move {
-        let (database, driver) = open_simulated(effects, MEMORY).await.unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let (database, driver) = open_simulated(effects, MEMORY, scratch.path()).await.unwrap();
         let runs = tokio::spawn(driver.run());
         database.serving().await.unwrap();
         let mut writer = session(&database);
@@ -54,7 +55,8 @@ fn a_database_keeps_its_rows_and_its_erases_over_the_rolls_of_its_log() {
     let effects = det.effects();
     det.block_on(Box::pin(async move {
         let clock = Arc::clone(effects.monotonic());
-        let (database, driver) = open_simulated(effects, MEMORY).await.unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let (database, driver) = open_simulated(effects, MEMORY, scratch.path()).await.unwrap();
         let runs = tokio::spawn(driver.run());
         database.serving().await.unwrap();
         let mut session = session(&database);
@@ -77,7 +79,8 @@ fn a_shutdown_before_the_birth_ends_the_driver() {
     let det = DeterministicEffects::new(Seed(9), FaultPlan::empty()).unwrap();
     let effects = det.effects();
     det.block_on(Box::pin(async move {
-        let (database, driver) = open_simulated(effects, MEMORY).await.unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let (database, driver) = open_simulated(effects, MEMORY, scratch.path()).await.unwrap();
         database.shutdown();
         assert_eq!(driver.run().await.unwrap_err().code, rtdb_session::errors::NODE_CLOSED);
         assert_eq!(database.serving().await.unwrap_err().code, rtdb_session::errors::NODE_CLOSED);

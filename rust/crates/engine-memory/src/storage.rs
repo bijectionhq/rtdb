@@ -123,10 +123,10 @@ fn unfit(what: impl std::fmt::Display) -> Anomaly {
 
 fn unopened(error: std::io::Error) -> Anomaly { Anomaly::from_code(rtdb_log::errors::KEEPER_OPEN, error.to_string()) }
 
-fn keepers(cell: CellName, keepers: Keepers, effects: &Effects) -> Result<(KeeperSet, KeeperPorts)> {
+fn keepers(cell: CellName, keepers: Keepers, effects: &Effects, scratch: &std::path::Path) -> Result<(KeeperSet, KeeperPorts)> {
     match keepers {
         Keepers::OnDisk => rtdb_log::memory::in_process_with_clock_bounds(
-            std::path::Path::new(rtdb_engine::process_runtime::SCRATCH_PARENT), cell, KEEPERS, ZONES, LIMITS.quiet_ms(), ClockBounds::DEFAULT, effects,
+            scratch, cell, KEEPERS, ZONES, LIMITS.quiet_ms(), ClockBounds::DEFAULT, effects,
         ),
         #[cfg(feature = "sim")]
         Keepers::Simulated => rtdb_log::memory::in_process_simulated(
@@ -191,10 +191,10 @@ impl JobWorkers for NoWorkers {
 }
 
 impl Storage {
-    pub(super) async fn open(effects: &Effects, memory: &Arc<MemoryBudget>, media: Keepers, dues: &Arc<Dues>) -> Result<Self> {
+    pub(super) async fn open(effects: &Effects, memory: &Arc<MemoryBudget>, media: Keepers, dues: &Arc<Dues>, scratch: &std::path::Path) -> Result<Self> {
         let cell = CellName::try_from(CELL.to_owned()).map_err(|_| unfit("the cell has no valid name"))?;
         let keys = Keys::open(effects).await?;
-        let (set, ports) = keepers(cell.clone(), media, effects)?;
+        let (set, ports) = keepers(cell.clone(), media, effects, scratch)?;
         set.read_keys(rtdb_log::memory::key_copies(keys.primary.clone(), keys.secondary.clone()));
         let NodeLog { tier, parent_roots, pool, claims, segments } = NodeLog::open(cell, &ports, &keys, effects).await?;
 
@@ -202,7 +202,7 @@ impl Storage {
         let incidents: Arc<dyn IncidentSink> = Arc::new(LoggedIncidents);
         let (opened, objects) = MemoryBlobStore::new(DOMAIN).open_with_retirement(Arc::clone(effects.monotonic()), &StorageRoot::parse("data/memory")?)?;
         let keyrings = keys.units(effects);
-        let (units, spaces) = UnitStore::open_provider(std::path::Path::new(rtdb_engine::process_runtime::SCRATCH_PARENT), opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
+        let (units, spaces) = UnitStore::open_provider(scratch, opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
         let units = units.with_damage_told_to(Arc::clone(&incidents));
         let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
         let families = rtdb_unit_store::birth_records::family_secrets(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
@@ -241,7 +241,7 @@ impl Storage {
             ports: PoolPorts { due_reporter: Some(dues.clone()), masking_marks: Some(marks), ..PoolPorts::isolated() },
         })?;
         let jobs = DomainJobs::new(
-            MergeConfig::new(std::env::temp_dir()),
+            MergeConfig::new(scratch.to_path_buf()),
             domain, units, Arc::clone(opener.page_cache()), lineage_secrets, collection.clone(),
             rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
             Arc::new(rtdb_erasure::ProgressCoverage), ErasurePolicy::new(inflight), opener.masking_marks().cloned(),

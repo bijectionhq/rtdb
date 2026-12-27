@@ -12078,3 +12078,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(cell): put pool contracts below custody and lifecycle (unverified)
   Run `cargo test --locked -p rtdb-cell-registers passes`, `cargo test --locked -p rtdb-cell passes`, `cargo test --locked -p rtdb-cell-custody` and `cargo check --locked -p rtdb-host -p rtdb-adapter-services --tests`.
   Verify cadence, w25_c10_steps, served_exit, w12_csde_steps and the moved in-place controls, and refresh the split-file census.
+
+- refactor(engine-memory): inject the scratch directory at open (unverified)
+  Run `cargo test --locked -p rtdb-engine-memory` and `cargo test --locked -p rtdb-ffi-core --features ephemeral held::`.
+  Verify that keeper, unit and merge scratch allocations stay under the supplied directory.
