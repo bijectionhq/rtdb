@@ -143,6 +143,57 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "unnamed_fault_drops_history": {
+      "defect": "An unnumbered fault requiring history is reported as an invalid request.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a02_steps/laws.rs",
+          "find": "if needs_history(fault) { Cause::IncompleteHistory } else { Cause::InvalidRequest }",
+          "replace": "Cause::InvalidRequest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a02_steps/laws.rs",
+          "function": "unnamed_fault_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "occupied_key_loses_priority": {
+      "defect": "An occupied key is read as unspecified, allowing fork exhaustion to take priority.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a02_steps/laws.rs",
+          "find": "public_class(cause), Key::Occupied, spent, at, feature",
+          "replace": "public_class(cause), Key::Unspecified, spent, at, feature"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a02_steps/laws.rs",
+          "function": "occupied_key_precedes_spent_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unverifiable_loses_position": {
+      "defect": "An unverifiable retry discards a present receipt position.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a02_steps/laws.rs",
+          "find": "Key::Unverifiable, false, at, false",
+          "replace": "Key::Unverifiable, false, None, false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a02_steps/laws.rs",
+          "function": "unverifiable_retry_needs_its_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
