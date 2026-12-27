@@ -685,18 +685,7 @@ impl<'a> RecordBatchDecoder<'a> {
             let schema = Arc::new(schema.project(projection)?);
             let columns = arrays.into_iter().map(|t| t.1).collect::<Vec<_>>();
 
-            if self.skip_validation.get() {
-                // Safety: setting `skip_validation` requires `unsafe`, user assures data is valid
-                unsafe {
-                    Ok(RecordBatch::new_unchecked(
-                        schema,
-                        columns,
-                        rows,
-                    ))
-                }
-            } else {
-                RecordBatch::try_new_with_options(schema, columns, &options)
-            }
+            RecordBatch::try_new_with_options(schema, columns, &options)
         } else {
             let mut children = vec![];
             // keep track of index as lists require more than one node
@@ -706,18 +695,7 @@ impl<'a> RecordBatchDecoder<'a> {
             }
             self.all_read(&variadic_counts)?;
 
-            if self.skip_validation.get() {
-                // Safety: setting `skip_validation` requires `unsafe`, user assures data is valid
-                unsafe {
-                    Ok(RecordBatch::new_unchecked(
-                        schema,
-                        children,
-                        rows,
-                    ))
-                }
-            } else {
-                RecordBatch::try_new_with_options(schema, children, &options)
-            }
+            RecordBatch::try_new_with_options(schema, children, &options)
         }
     }
 
@@ -939,7 +917,8 @@ pub fn read_record_batch(
 /// whole block: the header and body can come from separate buffers.
 ///
 /// # Safety
-/// The batch must be valid for `schema`, or the caller must validate it before any other use.
+/// The batch, body and dictionaries must encode valid Arrow arrays for `schema`,
+/// including all offsets, type IDs, null counts and value representations.
 pub unsafe fn read_record_batch_unchecked(
     buf: &Buffer,
     batch: crate::RecordBatch,
@@ -2673,6 +2652,16 @@ mod tests {
             .unwrap();
         assert_eq!(binary.len(), 0);
         assert_eq!(binary.value_offsets(), [0]);
+    }
+
+    #[test]
+    fn duplicate_projection_cannot_bypass_batch_shape_checks() {
+        let batch = create_test_projection_batch_data(&create_test_projection_schema());
+        let bytes = write_ipc(&batch);
+        let reader = FileReader::try_new(std::io::Cursor::new(bytes), Some(vec![0, 0])).unwrap();
+        // SAFETY: the input is a valid batch serialized by the IPC writer above.
+        let mut reader = unsafe { reader.with_skip_validation(true) };
+        assert!(matches!(reader.next(), Some(Err(ArrowError::InvalidArgumentError(_)))));
     }
 
     #[test]
