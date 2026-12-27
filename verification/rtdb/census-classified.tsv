@@ -42781,8 +42781,10 @@ rust/crates/writer/src/pipeline/replay.rs	replay_from	shell	evidence_step::is_fo
 rust/crates/writer/src/pipeline/replay.rs	require_unsucceeded_prefix	shell	evidence_step::witness_of decides
 rust/crates/writer/src/pipeline/replay.rs	settled_head	shell	reads the register
 rust/crates/writer/src/pipeline/replay.rs	unsucceeded_head	shell	asks the register whether it names the segment
+rust/crates/writer/src/pipeline/restore.rs	act	shell	Dispatches show_work to archive, evidence and head operations or carries the parked drop plan request to the corresponding ledger or log call.
 rust/crates/writer/src/pipeline/restore.rs	admit_restored_head	shell	admit_park decides; open callees: admit_park (reclaim-ledger/src/collection.rs)
 rust/crates/writer/src/pipeline/restore.rs	answer	shell	one act for each request of its run, which decides the order
+rust/crates/writer/src/pipeline/restore.rs	archive_work	shell	Reads, stores or publishes the exact seal pack for the segment and restore position selected by show_work.
 rust/crates/writer/src/pipeline/restore.rs	arm_restored_expiry	shell	seeds the expiry index and arms the conversions and the first expiry that it owes
 rust/crates/writer/src/pipeline/restore.rs	arm_restored_index_stages	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	assign_restore_commit	shell	thin delegation and state projection shell
@@ -42856,6 +42858,7 @@ rust/crates/writer/src/pipeline/restore.rs	new	shell	thin shell; verified plan_s
 rust/crates/writer/src/pipeline/restore.rs	new_rewind	shell	Drives the hidden rewind plan, resolves the cap from its cut proof and seals and claims the new marker only for a backward step.
 rust/crates/writer/src/pipeline/restore.rs	no_rewind	shell	thin shell; delegates decision to verified rewind_run
 rust/crates/writer/src/pipeline/restore.rs	of	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/restore.rs	older_outstanding	shell	Scans outstanding ledger drops using drop_precedes against the parked segment base.
 rust/crates/writer/src/pipeline/restore.rs	open_restore_base	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	open_restore_basis	shell	thin shell; delegates decision to verified floor_step
 rust/crates/writer/src/pipeline/restore.rs	ordered_restore	shell	thin shell; delegates decision to verified order_step
@@ -42866,14 +42869,17 @@ rust/crates/writer/src/pipeline/restore.rs	place	shell	reads the place that the 
 rust/crates/writer/src/pipeline/restore.rs	prepare_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	prepare_rewind	shell	Recovers an accepted marker or asks for a fresh rewind, then folds checked bytes and hands the frame to the restore plan.
 rust/crates/writer/src/pipeline/restore.rs	prepare_stamp	shell	can_mark and stamp_record_valid of the verified steps decide; folds the stamp before it is sent
+rust/crates/writer/src/pipeline/restore.rs	probe_segment	shell	Probes the parked checkpoint and passes the segment evidence to found.
 rust/crates/writer/src/pipeline/restore.rs	publish_last_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	publish_owed_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	raise_answer_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	read	shell	reads the receipt and tells its verdict
+rust/crates/writer/src/pipeline/restore.rs	record_drop	shell	Records the outstanding segment extent and settles the observed tombstone for a gone segment.
 rust/crates/writer/src/pipeline/restore.rs	record_refired	shell	records each fire that the restore brings back
 rust/crates/writer/src/pipeline/restore.rs	recorded_restore	shell	passes the call on with its own arguments; open callees: saved_restore (this file)
 rust/crates/writer/src/pipeline/restore.rs	recorded_stamped_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	recover	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	register_root	shell	Supplies the selected seal to awaits_register and registers the woken root under the succeeding authority.
 rust/crates/writer/src/pipeline/restore.rs	report_restored_deadlines	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	require_kept_basis	shell	thin shell; delegates decision to verified judge_step
 rust/crates/writer/src/pipeline/restore.rs	require_named_erases	shell	thin variant projection or dispatch over enum
@@ -42885,6 +42891,7 @@ rust/crates/writer/src/pipeline/restore.rs	resolve_restore_time	shell	thin async
 rust/crates/writer/src/pipeline/restore.rs	restore_cap_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	restore_cold	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	restore_cold_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restore_evidence	shell	Persists the receipt, opening and keys or compares the reread receipt for the show plan.
 rust/crates/writer/src/pipeline/restore.rs	restore_floor	shell	stands_unwoken, floor_step::source and birth_floor decide; open callees: loss_floor (this file)
 rust/crates/writer/src/pipeline/restore.rs	restore_frame_log	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	restore_head	shell	thin delegation and state projection shell
@@ -42897,10 +42904,12 @@ rust/crates/writer/src/pipeline/restore.rs	restore_to	shell	thin async I/O orche
 rust/crates/writer/src/pipeline/restore.rs	restore_under_party	shell	drives the verified rewind_run and appends the record that it asks for
 rust/crates/writer/src/pipeline/restore.rs	restored_deadlines	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	restored_standing	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	retirement_coverage	shell	Passes the retirement journal and parked extent to journal_tiles_predecessor_prefix.
 rust/crates/writer/src/pipeline/restore.rs	rewind_marker	shell	Samples inherited erasure, census fence and keeper time for assign_restore_commit and binds the parked root and scope to the marker.
 rust/crates/writer/src/pipeline/restore.rs	rewind_ticket	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	run	shell	thin shell; delegates decision to verified expose_run
 rust/crates/writer/src/pipeline/restore.rs	saved_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	seal_private_head	shell	Checks the parked cut and checkpoint, stores the fenced root and seals the private head with the retained standing.
 rust/crates/writer/src/pipeline/restore.rs	seal_restore_entry	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	sealed_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	seals_marker	shell	compares the seal, the frame and the place of the marker

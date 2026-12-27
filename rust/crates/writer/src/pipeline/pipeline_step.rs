@@ -177,3 +177,9 @@ pub(super) fn interest_ended(all_taken: bool, ended: bool) -> bool {
 pub fn loss_image_owned(lost: bool, own: bool, empty_basis: bool, empty_predecessor: bool) -> bool {
     lost || (own && empty_basis && empty_predecessor)
 }
+
+/// A predecessor obligation must end strictly before the parked segment begins.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end < base)))]
+pub fn drop_precedes(end: u64, base: u64) -> bool {
+    end < base
+}

@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_effects;
+extern crate self as rtdb_restore_plan;
 
 #[path = "../../../rust/crates/effects/src/plan/contract.rs"]
 pub mod contract;
@@ -10,7 +11,9 @@ pub mod plan {
 }
 
 #[path = "../../../rust/crates/restore-plan/src/show_run.rs"]
-mod show_run;
+pub mod show_run;
+#[path = "../../../rust/crates/writer/src/pipeline/restore/show_step.rs"]
+mod show_step;
 
 mod laws;
 

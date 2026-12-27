@@ -14,7 +14,7 @@
     "proof::show_run::begin": "rust/crates/restore-plan/src/show_run.rs",
     "proof::show_run::ShowRun::step": "rust/crates/restore-plan/src/show_run.rs",
     "proof::laws::a_shown_restore_rests_on_nothing_missing": "verification/verus/show_run/laws.rs",
-    "proof::laws::no_deadline_waits_unnamed": "verification/verus/show_run/laws.rs"
+    "proof::show_step::show_work": "rust/crates/writer/src/pipeline/restore/show_step.rs"
   },
   "controls": {
     "the_archive_is_not_asked": {
@@ -142,7 +142,7 @@
         {
           "file": "rust/crates/restore-plan/src/show_run.rs",
           "find": "(Stage::Reread, Told::Same(true)) => Next::Ask(Ask::Stages, ShowRun { scoped, stage: Stage::Stages }),",
-          "replace": "(Stage::Reread, Told::Same(true)) => Next::Ask(Ask::Deadlines, ShowRun { scoped, stage: Stage::Deadlines }),"
+          "replace": "(Stage::Reread, Told::Same(true)) => Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park }),"
         }
       ],
       "expect": [
@@ -158,8 +158,8 @@
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/show_run.rs",
-          "find": "(Stage::Deadlines, Told::Staged(staged)) => Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park { staged } }),",
-          "replace": "(Stage::Deadlines, Told::Staged(staged)) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show { staged } }),"
+          "find": "(Stage::Stages, Told::Done) => Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park }),",
+          "replace": "(Stage::Stages, Told::Done) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show }),"
         }
       ],
       "expect": [
@@ -175,25 +175,8 @@
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/show_run.rs",
-          "find": "(Stage::Park { staged }, Told::Done) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show { staged } }),",
-          "replace": "(Stage::Park { staged }, Told::Done) => Next::Done(Ok(())),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
-          "function": "step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unscoped_deadlines_stay_unnamed": {
-      "defect": "A log whose heads have no scope never names the deadlines that come back.",
-      "mutate": [
-        {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
-          "find": "if staged && !scoped {",
-          "replace": "if staged && scoped {"
+          "find": "(Stage::Park, Told::Done) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show }),",
+          "replace": "(Stage::Park, Told::Done) => Next::Done(Ok(())),"
         }
       ],
       "expect": [
@@ -226,8 +209,8 @@
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/show_run.rs",
-          "find": "Ok(_) => shown() && parked() && whole() && timed() && (scoped || deadlines_named()),",
-          "replace": "Ok(_) => shown() && parked() && timed() && (scoped || deadlines_named()),"
+          "find": "Ok(_) => shown() && parked() && whole() && stages_armed(),",
+          "replace": "Ok(_) => shown() && parked() && stages_armed(),"
         }
       ],
       "expect": [
@@ -238,19 +221,19 @@
         }
       ]
     },
-    "done_says_nothing_of_unscoped_deadlines": {
-      "defect": "The word that a restore is done no longer says that its deadlines are named.",
+    "writer_show_work": {
+      "defect": "Publish a pack when the plan only asked for private storage.",
       "mutate": [
         {
-          "file": "rust/crates/restore-plan/src/show_run.rs",
-          "find": "whole() && timed() && (scoped || deadlines_named()),",
-          "replace": "whole() && timed(),"
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "find": "        Ask::Keep => ShowWork::Archive(Archive::Keep),",
+          "replace": "        Ask::Keep => ShowWork::Archive(Archive::Publish),"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/show_run/laws.rs",
-          "function": "no_deadline_waits_unnamed",
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "function": "show_work",
           "category": "postcondition not satisfied"
         }
       ]

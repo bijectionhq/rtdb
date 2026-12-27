@@ -117291,6 +117291,7 @@
         "rtdb_writer::pipeline::park::park_step::masked_through": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::root_moved": "rust/crates/writer/src/pipeline/park_step.rs",
         "rtdb_writer::pipeline::park::park_step::still_seated": "rust/crates/writer/src/pipeline/park_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::drop_precedes": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::durable_uses_writer": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::exact_mirror_eligible": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::follower_assign_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -117345,6 +117346,7 @@
         "rtdb_writer::pipeline::replay::evidence_step::witness_of": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
         "rtdb_writer::pipeline::replay::kept::kept": "rust/crates/writer/src/pipeline/replay/kept.rs",
         "rtdb_writer::pipeline::replay::replay_w34_step::tells_other_history": "rust/crates/writer/src/pipeline/replay/replay_w34_step.rs",
+        "rtdb_writer::pipeline::restore::show_step::show_work": "rust/crates/writer/src/pipeline/restore/show_step.rs",
         "rtdb_writer::pipeline::seat::mode::ServesNow::is_of": "rust/crates/writer/src/pipeline/seat/mode.rs",
         "rtdb_writer::pipeline::seat::mode::WriterMode::serves_now": "rust/crates/writer/src/pipeline/seat/mode.rs",
         "rtdb_writer::pipeline::seat::occupancy::SeatEpochs::fresh": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
@@ -121432,6 +121434,13 @@
           "find": "    deadlines && in_flight\n}",
           "replace": "    deadlines || in_flight\n}"
         },
+        "writer_drop_precedes": {
+          "function": "rtdb_writer::pipeline::pipeline_step::drop_precedes",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    end < base\n",
+          "replace": "    end <= base\n",
+          "defect": "Count a drop sharing the first position of the parked segment as older."
+        },
         "writer_durable_publication": {
           "function": "rtdb_writer::pipeline::writer::append::append_step::durable_publication",
           "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
@@ -121789,6 +121798,13 @@
           "find": "    !seated && ready\n}",
           "replace": "    ready\n}",
           "defect": "Skip the log tail for an active seat."
+        },
+        "writer_show_work": {
+          "function": "rtdb_writer::pipeline::restore::show_step::show_work",
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "find": "        Ask::Keep => ShowWork::Archive(Archive::Keep),",
+          "replace": "        Ask::Keep => ShowWork::Archive(Archive::Publish),",
+          "defect": "Publish a pack when the plan only asked for private storage."
         },
         "writer_stages_answer_covers_strict": {
           "function": "rtdb_writer::pipeline::writer::stages::answer::AcknowledgedEnd::covers",

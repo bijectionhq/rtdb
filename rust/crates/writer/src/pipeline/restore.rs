@@ -4,6 +4,9 @@
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone. The control plane keeps the undone head by forking it before the restore.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod show_step;
+
 use std::sync::Arc;
 
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, StoredRoots};
@@ -1798,57 +1801,86 @@ struct ShowPort<'r, 'a> {
 
 impl ShowPort<'_, '_> {
     async fn act(&mut self, ask: show_run::Ask) -> Result<show_run::Told<Anomaly>> {
-        use show_run::{Ask, Told};
+        use show_step::ShowWork;
 
-        let Self { forks, ordinary_log, log, base, working, epoch, at, root, segment, end, retry, recorded, sealed_restore, .. } = *self;
+        let Self { forks, log, recorded, .. } = *self;
         let options = &forks.database.options;
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
             forks.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication(),
         );
-        let range = archive_range(segment, at);
         let restore = &recorded.restore;
-        match ask {
-            Ask::Archived => return Ok(Told::Named(archive.contains(range).await?)),
-            Ask::Keep => {
+        match show_step::show_work(ask) {
+            ShowWork::Archive(work) => return self.archive_work(archive, work).await,
+            ShowWork::Evidence(work) => return self.restore_evidence(work).await,
+            ShowWork::Stages => forks.arm_restored_maintenance(Version(restore.position), restore.cap).await?,
+            ShowWork::Park => self.seal_private_head().await?,
+            ShowWork::Show => {
+                let sealed = self.sealed.as_ref().ok_or_else(invalid_restore)?;
+                let admission = self.admission.take().ok_or_else(invalid_restore)?;
+                forks.expose_restore(log, self.epoch, sealed, recorded, admission, self.stored.take()).await?;
+            }
+        }
+        Ok(show_run::Told::Done)
+    }
+
+    async fn archive_work(
+        &mut self, archive: rtdb_reclaim_ledger::seal_archive::Archive<'_>, work: show_step::ArchiveWork,
+    ) -> Result<show_run::Told<Anomaly>> {
+        use show_run::Told;
+        use show_step::ArchiveWork;
+
+        let Self { segment, at, end, sealed_restore, log, .. } = *self;
+        let range = archive_range(segment, at);
+        match work {
+            ArchiveWork::Archived => return Ok(Told::Named(archive.contains(range).await?)),
+            ArchiveWork::Keep => {
                 let pack = rtdb_log::seal_pack::encode(
                     &segment.genesis, &[end.seal()], &[sealed_restore.frame.opening.clone()], log.verifier.now().replication(),
                 )?;
                 self.pack = Some(archive.keep(self.publication.store.as_ref(), range, pack).await?);
             }
-            Ask::Receipt => {
+            ArchiveWork::Publish => archive.publish(self.pack.take().ok_or_else(invalid_restore)?).await?,
+        }
+        Ok(Told::Done)
+    }
+
+    async fn restore_evidence(&mut self, work: show_step::EvidenceWork) -> Result<show_run::Told<Anomaly>> {
+        use show_run::Told;
+        use show_step::EvidenceWork;
+
+        let Self { forks, log, retry, recorded, sealed_restore, .. } = *self;
+        let options = &forks.database.options;
+        match work {
+            EvidenceWork::Receipt => {
                 receipt_seals::record_restore(
                     self.publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?,
                 ).await?;
             }
-            Ask::Opening => {
+            EvidenceWork::Opening => {
                 receipt_seals::record_restore_opening(
                     self.publication.store.as_ref(), &options.domain, options.database, sealed_restore, log.facts(),
                 ).await?;
             }
-            Ask::Keys => { self.publication.keys.publish().await?; }
-            Ask::Publish => archive.publish(self.pack.take().ok_or_else(invalid_restore)?).await?,
-            Ask::Reread => {
+            EvidenceWork::Keys => { self.publication.keys.publish().await?; }
+            EvidenceWork::Reread => {
                 let read = forks.database.fork_history().recorded_restore(retry).await?;
                 return Ok(Told::Same(read.as_ref() == Some(recorded)));
             }
-            Ask::Stages => forks.arm_restored_maintenance(Version(restore.position), restore.cap).await?,
-            Ask::Park => {
-                let standing = self.standing.take();
-                let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
-                let fence = Checkpoint::decode(&end.bytes()).ok_or_else(invalid_restore)?;
-                let (park, stored) = root.store(forks.database.store.as_ref(), log, epoch, root.on(fence)?, end.end()).await?;
-                self.stored = Some(stored);
-                let sealed = log.seal_parked_rewind(working, park, cut, standing, end)
-                    .await.map_err(write_anomaly)?;
-                self.sealed = Some(sealed);
-            }
-            Ask::Show => {
-                let sealed = self.sealed.as_ref().ok_or_else(invalid_restore)?;
-                let admission = self.admission.take().ok_or_else(invalid_restore)?;
-                forks.expose_restore(log, epoch, sealed, recorded, admission, self.stored.take()).await?;
-            }
         }
         Ok(Told::Done)
+    }
+
+    async fn seal_private_head(&mut self) -> Result<()> {
+        let Self { forks, log, working, epoch, at, root, end, recorded, sealed_restore, .. } = *self;
+        let standing = self.standing.take();
+        let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
+        let fence = Checkpoint::decode(&end.bytes()).ok_or_else(invalid_restore)?;
+        let (park, stored) = root.store(forks.database.store.as_ref(), log, epoch, root.on(fence)?, end.end()).await?;
+        self.stored = Some(stored);
+        let sealed = log.seal_parked_rewind(working, park, cut, standing, end)
+            .await.map_err(write_anomaly)?;
+        self.sealed = Some(sealed);
+        Ok(())
     }
 }
 
@@ -2959,43 +2991,71 @@ impl ParkedDropPort<'_> {
     async fn act(&mut self, ask: parked_drop_run::Ask) -> Result<parked_drop_run::Told<Anomaly>> {
         use parked_drop_run::{Ask, Told};
 
-        let Self { database, log, base, checkpoint, gone, .. } = *self;
+        let Self { database, log, checkpoint, .. } = *self;
+        match ask {
+            Ask::Probe => self.probe_segment().await,
+            Ask::Owe => self.record_drop().await,
+            Ask::Older => Ok(Told::Yes(crate::recovery::walk_covered_predecessors(
+                log, database.store.as_ref(), self.described()?, None,
+            ).await?)),
+            Ask::Outstanding => self.older_outstanding().await,
+            Ask::Tiled => self.retirement_coverage().await,
+            Ask::Register => self.register_root().await,
+            Ask::Drop => {
+                database.write_view().drop_parked_history(log, self.described()?, checkpoint).await?;
+                Ok(Told::Done)
+            }
+        }
+    }
+
+    async fn probe_segment(&mut self) -> Result<parked_drop_run::Told<Anomaly>> {
+        let Self { database, log, checkpoint, .. } = *self;
+        let store = database.store.as_ref();
+        let probe = super::cut_evidence::probe_parked_segment(log, store, &database.options, checkpoint)
+            .await.map_err(log_anomaly)?;
+        Ok(parked_drop_run::Told::Found(self.found(probe)))
+    }
+
+    async fn record_drop(&self) -> Result<parked_drop_run::Told<Anomaly>> {
+        let Self { database, log, gone, .. } = *self;
         let store = database.store.as_ref();
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
         let (id, extent) = self.drop_row();
-        match ask {
-            Ask::Probe => {
-                let probe = super::cut_evidence::probe_parked_segment(log, store, &database.options, checkpoint)
-                    .await.map_err(log_anomaly)?;
-                return Ok(Told::Found(self.found(probe)));
-            }
-            Ask::Owe => {
-                records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(id.0), extent).await?;
-                if gone { let _ = records.settle_observed_tombstone(log, id, extent).await?; }
-            }
-            Ask::Older => return Ok(Told::Yes(crate::recovery::walk_covered_predecessors(log, store, self.described()?, None).await?)),
-            Ask::Outstanding => {
-                let owed = records.outstanding_segment_drops(log.database()).await?;
-                return Ok(Told::Yes(owed.iter().any(|(_, record)| record.extent.end < extent.base)));
-            }
-            Ask::Tiled => {
-                let retirements = records.segment_retirements(log.database()).await?;
-                return Ok(Told::Yes(rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                    &retirements, Uuid::from_u128(id.0), extent.base, extent.end,
-                )));
-            }
-            // A park that stopped between its seal and its register write left this root pending.
-            Ask::Register => {
-                let selected = records.read_root_register(log.database()).await?.map(|register| register.selects_seal(checkpoint));
-                if admit_step::awaits_register(selected) {
-                    rtdb_fold_persisted::durable_roots::register_woken_root(
-                        store, log.database(), AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?, checkpoint,
-                    ).await?;
-                }
-            }
-            Ask::Drop => database.write_view().drop_parked_history(log, self.described()?, checkpoint).await?,
+        records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(id.0), extent).await?;
+        if gone { let _ = records.settle_observed_tombstone(log, id, extent).await?; }
+        Ok(parked_drop_run::Told::Done)
+    }
+
+    async fn older_outstanding(&self) -> Result<parked_drop_run::Told<Anomaly>> {
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+        let (_, extent) = self.drop_row();
+        let owed = records.outstanding_segment_drops(self.log.database()).await?;
+        Ok(parked_drop_run::Told::Yes(owed.iter().any(|(_, record)| {
+            super::pipeline_step::drop_precedes(record.extent.end, extent.base)
+        })))
+    }
+
+    async fn retirement_coverage(&self) -> Result<parked_drop_run::Told<Anomaly>> {
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+        let (id, extent) = self.drop_row();
+        let retirements = records.segment_retirements(self.log.database()).await?;
+        Ok(parked_drop_run::Told::Yes(rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+            &retirements, Uuid::from_u128(id.0), extent.base, extent.end,
+        )))
+    }
+
+    // A park that stopped between its seal and its register write left this root pending.
+    async fn register_root(&self) -> Result<parked_drop_run::Told<Anomaly>> {
+        let Self { database, log, base, checkpoint, .. } = *self;
+        let store = database.store.as_ref();
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
+        let selected = records.read_root_register(log.database()).await?.map(|register| register.selects_seal(checkpoint));
+        if admit_step::awaits_register(selected) {
+            rtdb_fold_persisted::durable_roots::register_woken_root(
+                store, log.database(), AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?, checkpoint,
+            ).await?;
         }
-        Ok(Told::Done)
+        Ok(parked_drop_run::Told::Done)
     }
 }
 
