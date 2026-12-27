@@ -9,8 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::time::reversed_range": "verification/verus/written_valid_time/proof.rs",
-    "proof::interval::Interval::new": "verification/verus/written_valid_time/proof.rs",
+    "proof::interval_admission::reversed_range": "rust/crates/value/src/time/admission.rs",
+    "proof::interval::Interval::new": "rust/crates/value/src/time/admission.rs",
     "proof::written::ValidTime::new": "rust/crates/tx-contract/src/valid_time/admission.rs",
     "proof::written::ValidTime::is_literal": "rust/crates/tx-contract/src/valid_time/written.rs",
     "proof::written::instant": "rust/crates/tx-contract/src/valid_time/written.rs",
@@ -18,21 +18,22 @@
     "proof::laws::a_written_row_holds_somewhere": "verification/verus/written_valid_time/laws.rs",
     "proof::laws::a_write_without_a_valid_time_holds_from_its_commit": "verification/verus/written_valid_time/laws.rs",
     "proof::laws::a_literal_does_not_follow_the_commit": "verification/verus/written_valid_time/laws.rs",
-    "proof::laws::literal_admission_fixes_the_write": "verification/verus/written_valid_time/laws.rs"
+    "proof::laws::literal_admission_fixes_the_write": "verification/verus/written_valid_time/laws.rs",
+    "proof::laws::write_instants": "verification/verus/written_valid_time/laws.rs"
   },
   "controls": {
     "reversed_interval_reports_overflow": {
       "defect": "Reversed instants are diagnosed as arithmetic overflow.",
       "mutate": [
         {
-          "file": "verification/verus/written_valid_time/proof.rs",
-          "find": "Anomaly(INVALID_TEMPORAL_RANGE)",
-          "replace": "Anomaly(crate::errors::Code::TimeOverflow)"
+          "file": "rust/crates/value/src/time/admission.rs",
+          "find": "Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE,",
+          "replace": "Anomaly::from_code(crate::errors::TIME_OVERFLOW,"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/written_valid_time/proof.rs",
+          "file": "rust/crates/value/src/time/admission.rs",
           "function": "reversed_range",
           "category": "postcondition not satisfied"
         }
@@ -42,14 +43,14 @@
       "defect": "The interval ends at its lower bound regardless of the upper bound.",
       "mutate": [
         {
-          "file": "verification/verus/written_valid_time/proof.rs",
+          "file": "rust/crates/value/src/time/admission.rs",
           "find": "Self::ordered(lower, upper, reversed_range)",
           "replace": "Self::ordered(lower, lower, reversed_range)"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/written_valid_time/proof.rs",
+          "file": "rust/crates/value/src/time/admission.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -170,6 +171,23 @@
         {
           "file": "rust/crates/tx-contract/src/valid_time/written.rs",
           "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_drops_admitted_instants": {
+      "defect": "Commit substitutes the default interval for the two admitted instants.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_valid_time/laws.rs",
+          "find": "Ok(valid) => Ok(written(Some(valid), commit)),",
+          "replace": "Ok(_valid) => Ok(written(None, commit)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_valid_time/laws.rs",
+          "function": "write_instants",
           "category": "postcondition not satisfied"
         }
       ]

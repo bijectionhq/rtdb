@@ -1,4 +1,4 @@
-// The interval of a row write (`rtdb_tx::valid_time::written`).
+// The interval of a row write (`rtdb_tx_contract::valid_time::written`).
 use crate::{time::Interval, timestamp::Timestamp, written::*};
 use vstd::prelude::*;
 
@@ -24,6 +24,19 @@ proof fn a_literal_does_not_follow_the_commit(interval: Interval, first: Timesta
         holds_over(Some(ValidTime::Literal(interval)), first) == holds_over(Some(ValidTime::Literal(interval)), second),
         !(holds_over(Some(ValidTime::Literal(interval)), first) is OutOfRange),
 {
+}
+
+/// Literal admission and commit agree on the exact endpoints, including the empty interval.
+pub fn write_instants(lo: Timestamp, hi: Timestamp, commit: Timestamp) -> (out: crate::error::Result<Written>)
+    ensures
+        lo.0 < hi.0 ==> out == Ok(Written::Over(lo, hi)),
+        lo.0 == hi.0 ==> out == Ok(Written::Empty),
+        lo.0 > hi.0 ==> (out matches Err(reason) && reason.raised_by(crate::errors::INVALID_TEMPORAL_RANGE)),
+{
+    match ValidTime::new(ValidTimeBound::Instant(lo), ValidTimeBound::Instant(hi)) {
+        Ok(valid) => Ok(written(Some(valid), commit)),
+        Err(reason) => Err(reason),
+    }
 }
 
 /// The test used to admit labelled writes excludes every commit-dependent interval.

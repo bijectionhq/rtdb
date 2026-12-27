@@ -11086,11 +11086,14 @@ rust/crates/value/src/ending.rs	retained_watch_ack	verus	keep	r-w1-core	One rule
 rust/crates/value/src/ending.rs	seat_recovery	verus	keep	r-w1-core	One rule says whether a stopped or failed write may have applied (WriteState::effect)	design	active
 rust/crates/value/src/ending.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/ending.rs	w19_c06_steps	verus	keep	r-w1-core	W19-C06: Pure decisions for runtime schema types, kept database ends, certificate admission, live unit bindings, ingress relays and declared-loss reads. (w19_c06_steps)	design	active
+rust/crates/value/src/ending.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/epoch_timestamp.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	inferred	active
 rust/crates/value/src/epoch_timestamp.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/epoch_timestamp.rs	w26_c01_steps	verus	keep	r-w1-core	W26-C01: Pure transitions for meter reads, live census clocks, staged selection keys, Arrow record and result funding, and epoch timestamp conversion. (w26_c01_steps)	inferred	active
+rust/crates/value/src/epoch_timestamp.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/epoch_timestamp_step.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/epoch_timestamp_step.rs	w26_c01_steps	verus	keep	r-w1-core	W26-C01: Pure transitions for meter reads, live census clocks, staged selection keys, Arrow record and result funding, and epoch timestamp conversion. (w26_c01_steps)	design	active
+rust/crates/value/src/epoch_timestamp_step.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error.rs	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	inferred	active
 rust/crates/value/src/error.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	inferred	active
 rust/crates/value/src/error.rs	outcome	verus	keep	r-w1-core	RTDB.Core.Outcome: an unknown fate is never told as a refusal or as transient, a refusal is never sent again, and a client reads a private cause as a stand-in made from the fate alone	design	active
@@ -11105,16 +11108,19 @@ rust/crates/value/src/error/after_apply_step.rs	error_codes	verus	keep	r-w1-core
 rust/crates/value/src/error/after_apply_step.rs	w27_c14_steps	verus	keep	r-w1-core	W27-C14: Writer turns, post-apply failures, birth timers, loss refusals, Standing evidence and witness registers. (w27_c14_steps)	design	active
 rust/crates/value/src/error/anomaly.rs	error_codes	verus	keep	r-w1-core	Anomalies keep their reason and preserve doubt across a chain of writes (error_codes)	design	active
 rust/crates/value/src/error/anomaly.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/value/src/error/anomaly.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/carriage_step.rs	w15_c09_steps	verus	keep	r-w1-core	W15-C09: Pure decisions for memory snapshots, router lifecycle rows, vector reads, refusal carriage, row deadline pages and the writer desk. (w15_c09_steps)	design	active
 rust/crates/value/src/error/class.rs	w46_a09_steps	verus	keep	r-w1-core	Public details override the caller action of the underlying refusal kind.	design	active
 rust/crates/value/src/error/code.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 rust/crates/value/src/error/code.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/error/code.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/error/code.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/value/src/error/code.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/cure.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
 rust/crates/value/src/error/diagnostics.rs	error_codes	verus	keep	r-w1-core	Anomalies keep their reason and preserve doubt across a chain of writes (error_codes)	design	active
 rust/crates/value/src/error/diagnostics.rs	segment_boundary	verus	keep	r-w2-fold	Prior uncertainty is set without changing the retry delay or carried Busy code (failed_lookup)	design	active
 rust/crates/value/src/error/diagnostics.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/value/src/error/diagnostics.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/facts.rs	refusal_reading	verus	keep	r-w1-core	What a refusal tells its caller under a doubt about an earlier use of the key, over RTDB.Core.Outcome.classify: a doubt is only ever added, and a cancellation that a peer reports is never told as a refusal (refusal_reading)	inferred	active
 rust/crates/value/src/error/facts.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	inferred	active
 rust/crates/value/src/error/facts.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	inferred	active
@@ -11123,6 +11129,7 @@ rust/crates/value/src/error/key.rs	error_codes	verus	keep	r-w1-core	Anomalies ke
 rust/crates/value/src/error/key.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
 rust/crates/value/src/error/key.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/error/key.rs	writer_asked	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
+rust/crates/value/src/error/key.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/kind.rs	analytical_admission	verus	keep	r-w11-adapter	Shared input of analytical_admission for typed status routing	inferred	active
 rust/crates/value/src/error/kind.rs	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
 rust/crates/value/src/error/kind.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
@@ -11138,6 +11145,7 @@ rust/crates/value/src/error/kind.rs	section_failure	verus	keep	r-w1-core	SECTION
 rust/crates/value/src/error/kind.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/error/kind.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	design	active
 rust/crates/value/src/error/kind.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
+rust/crates/value/src/error/kind.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/public.rs	analytical_admission	verus	keep	r-w11-adapter	Public refusal codes (analytical_admission)	design	active
 rust/crates/value/src/error/public.rs	error_codes	verus	keep	r-w1-core	Public refusal codes (error_codes)	design	active
 rust/crates/value/src/error/public.rs	error_table	verus	keep	r-w1-core	Public refusal codes (error_table)	design	active
@@ -11146,9 +11154,11 @@ rust/crates/value/src/error/public.rs	receipt_visibility	verus	keep	r-w1-core	Pu
 rust/crates/value/src/error/public.rs	recovery_lasting	verus	keep	r-w1-core	Public refusal codes (recovery_lasting)	design	active
 rust/crates/value/src/error/public.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/error/public.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
+rust/crates/value/src/error/public.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/reading.rs	error_codes	verus	keep	r-w1-core	Anomalies keep their reason and preserve doubt across a chain of writes (error_codes)	design	active
 rust/crates/value/src/error/reading.rs	refusal_reading	verus	keep	r-w1-core	What a refusal tells its caller under a doubt about an earlier use of the key, over RTDB.Core.Outcome.classify: a doubt is only ever added, and a cancellation that a peer reports is never told as a refusal (refusal_reading)	design	active
 rust/crates/value/src/error/reading.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/value/src/error/reading.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/reason.rs	w46_a09_steps	verus	keep	r-w1-core	A public cause refines the mechanical reason for an unapplied storage request.	design	active
 rust/crates/value/src/error/remedy.rs	w28_c05_steps	verus	keep	r-w1-core	W28-C05: Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads. (w28_c05_steps)	inferred	active
 rust/crates/value/src/error/remedy_step.rs	w28_c05_steps	verus	keep	r-w1-core	W28-C05: Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads. (w28_c05_steps)	design	active
@@ -11156,6 +11166,7 @@ rust/crates/value/src/error/same_kind.rs	error_codes	verus	keep	r-w1-core	When t
 rust/crates/value/src/error/same_kind.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/error/same_kind.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/error/same_kind.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/value/src/error/same_kind.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/storage.rs	w37_c03_steps	verus	keep	r-w1-core	W37-C03: Pure decisions for the calls, feeds and second copies of a hosted database, the classes of a storage request, and the readable registry, turns and cleanup debt of derived copies. (w37_c03_steps)	inferred	active
 rust/crates/value/src/error/storage/storage_step.rs	w37_c03_steps	verus	keep	r-w1-core	W37-C03: Pure decisions for the calls, feeds and second copies of a hosted database, the classes of a storage request, and the readable registry, turns and cleanup debt of derived copies. (w37_c03_steps)	design	active
 rust/crates/value/src/error/write_end.rs	error_codes	verus	keep	r-w1-core	Anomalies keep their reason and preserve doubt across a chain of writes (error_codes)	design	active
@@ -11164,6 +11175,7 @@ rust/crates/value/src/error_w46_step.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A
 rust/crates/value/src/errors.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
 rust/crates/value/src/errors.rs	w28_c03_steps	verus	keep	r-w1-core	W28-C03: Pure decisions for family manifest records, refusal codes, birth census generations and the valid time of a fork. (w28_c03_steps)	inferred	active
 rust/crates/value/src/errors/temporal.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/value/src/errors/temporal.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/errors_step.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
 rust/crates/value/src/errors_step.rs	w28_c03_steps	verus	keep	r-w1-core	W28-C03: Pure decisions for family manifest records, refusal codes, birth census generations and the valid time of a fork. (w28_c03_steps)	design	active
 rust/crates/value/src/exact_sum.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
@@ -11733,6 +11745,7 @@ rust/crates/value/src/outcome.rs	transaction_basis	verus	keep	r-w1-core	One rule
 rust/crates/value/src/outcome.rs	w19_c06_steps	verus	keep	r-w1-core	W19-C06: Pure decisions for runtime schema types, kept database ends, certificate admission, live unit bindings, ingress relays and declared-loss reads. (w19_c06_steps)	design	active
 rust/crates/value/src/outcome.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	design	active
 rust/crates/value/src/outcome.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
+rust/crates/value/src/outcome.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/page.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 rust/crates/value/src/page.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
 rust/crates/value/src/page.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
@@ -11884,6 +11897,7 @@ rust/crates/value/src/time.rs	row_heads	verus	keep	r-w4-query	RTDB.Repr.Heap: a 
 rust/crates/value/src/time.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/time.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	inferred	active
 rust/crates/value/src/time/admission.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/value/src/time/admission.rs	written_valid_time	verus	keep	r-w1-core	The interval constructor preserves literal endpoints and returns the typed range refusal when they are reversed.	design	active
 rust/crates/value/src/time/event_op.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/time/event_op.rs	masked_row	verus	keep	r-w2-fold	Shared input of masked_row: the production operation of a stored event	inferred	active
 rust/crates/value/src/time/event_op.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
@@ -11903,6 +11917,7 @@ rust/crates/value/src/time/interval.rs	temporal_fields	verus	keep	r-w1-core	Temp
 rust/crates/value/src/time/interval.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: half-open intervals of time	inferred	active
 rust/crates/value/src/time/log_cutoff.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 rust/crates/value/src/time/log_cutoff.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+rust/crates/value/src/time/log_cutoff.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/time/origin_bytes.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 rust/crates/value/src/time/position_bytes.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	design	active
 rust/crates/value/src/time/position_bytes.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
@@ -15864,6 +15879,7 @@ verification/verus/error_codes/area.json	error_codes	verus	keep	r-w1-core	When t
 verification/verus/error_codes/carried.rs	-	verus	keep	r-w1-core	Context entries are carried without inspecting JSON (error_codes)	design	active
 verification/verus/error_codes/carried.rs	error_codes	verus	keep	r-w1-core	Context entries are carried without inspecting JSON (error_codes)	design	active
 verification/verus/error_codes/carried.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
+verification/verus/error_codes/carried.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 verification/verus/error_codes/laws.rs	-	verus	keep	r-w1-core	When two error codes are one.	design	active
 verification/verus/error_codes/laws.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 verification/verus/error_codes/proof.rs	-	verus	keep	r-w1-core	When two error codes are one.	design	active
