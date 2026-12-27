@@ -1,7 +1,9 @@
 [
   {
-    "name": "adds_and_deadlines_swapped",
+    "name": "adds_and_erasures_swapped",
     "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "find": "batch + many_layout(adds)\n        + many_layout(erasures)",
+    "replace": "batch + many_layout(erasures)\n        + many_layout(adds)",
     "theorem": "link_applied_layout"
   },
   {

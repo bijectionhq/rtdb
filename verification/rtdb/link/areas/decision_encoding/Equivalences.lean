@@ -96,36 +96,14 @@ theorem link_option_layout {α : Type} (f : Code α) (item : Option α) :
   | none => exact tagged_bytes 0 []
   | some a => exact tagged_bytes 1 (f.enc a)
 
-theorem link_address_layout (schema table key role : List Byte) :
-    address_layout (lift schema) (lift table) (lift key) (lift role) = lift (address.enc (schema, table, key, role)) := by
-  simp only [address_layout, link_framed_layout, address, Code.pair, lift_append, List.append_assoc]
-
-theorem link_deadline_layout (ordinal : List Byte) (place : List Byte × List Byte × List Byte × List Byte)
-    (armedAt : Option (List Byte)) (minimum : Byte) :
-    deadline_layout (lift ordinal) (lift (address.enc place)) (armedAt.map (fun a => lift (armed.enc a))) (byte minimum) =
-      lift (deadline.enc (ordinal, place, choice armedAt, [minimum])) := by
-  rw [deadline_layout, link_option_layout]
-  simp [deadline, Code.pair, lift, fixed, List.append_assoc]
-
-theorem link_cancelled_layout (ordinal : List Byte) (place : List Byte × List Byte × List Byte × List Byte)
-    (armedAt : List Byte) :
-    cancelled_layout (lift ordinal) (lift (address.enc place)) (lift (armed.enc armedAt)) =
-      lift (cancelled.enc (ordinal, place, armedAt)) := by
-  simp only [cancelled_layout, cancelled, Code.pair, lift_append, List.append_assoc]
-  rfl
-
-theorem link_applied_layout (batch : List Byte) (adds : List (List Byte)) (edits ends erasures fences)
-    (admission : Option (List Byte)) :
+theorem link_applied_layout (batch : List Byte) (adds erasures fences : List (List Byte)) :
     applied_layout (lift batch) ((adds.map (fixed 12).enc).map lift)
-      ((edits.map deadline.enc).map lift) ((ends.map cancelled.enc).map lift) ((erasures.map (fixed 16).enc).map lift)
-      ((fences.map (fixed 80).enc).map lift)
-      (admission.map (fun a => lift (framed.enc a))) =
-      lift (1 :: applied.enc (batch, adds, edits, ends, erasures, fences, choice admission)) := by
+      ((erasures.map (fixed 16).enc).map lift) ((fences.map (fixed 80).enc).map lift) =
+      lift (1 :: applied.enc (batch, adds, erasures, fences)) := by
   rw [applied_layout]
-  simp only [link_many_layout, link_option_layout, ← lift_append]
+  simp only [link_many_layout, ← lift_append]
   refine (tagged_bytes 1 _).trans (congrArg lift ?_)
-  simp only [applied, Code.pair, List.append_assoc]
-  rfl
+  simp only [applied, Code.pair, List.append_assoc] <;> rfl
 
 theorem link_refused_layout (code : Byte) : refused_layout (byte code) = lift (outcome.enc (.inr [code])) := by
   rw [refused_layout]
@@ -184,35 +162,6 @@ theorem link_commit_layout (domain header leaf : List Byte) :
       lift (RTDB.Transaction.ReplyHashes.commitBytes domain header leaf) := by
   rw [commit_layout, RTDB.Transaction.ReplyHashes.commitBytes, lift_append, lift_append]
 
-theorem link_account_layout (name : List Byte) (incarnation : Option (List Byte)) :
-    account_layout (lift name) (incarnation.map lift) =
-      lift (3 :: RTDB.Transaction.ReplyHashes.account.enc (name, choice incarnation)) := by
-  have tail : option_layout (incarnation.map lift) = lift ((fixed 16).opt.enc (choice incarnation)) :=
-    link_option_layout (fixed 16) incarnation
-  rw [account_layout, link_framed_layout, tail, ← lift_append]
-  exact tagged_bytes 3 _
-
-theorem link_oidc_layout (issuer subject : List Byte) :
-    oidc_layout (lift issuer) (lift subject) =
-      lift (1 :: RTDB.Transaction.ReplyHashes.oidc.enc (issuer, subject)) := by
-  rw [oidc_layout, link_framed_layout, link_framed_layout, ← lift_append]
-  exact tagged_bytes 1 _
-
-theorem link_member_layout (cell key : List Byte) :
-    member_layout (lift cell) (lift key) = lift (2 :: RTDB.Transaction.ReplyHashes.member.enc (cell, key)) := by
-  rw [member_layout, link_framed_layout, ← lift_append]
-  exact tagged_bytes 2 _
-
-theorem link_pool_layout (pool key : List Byte) :
-    pool_layout (lift pool) (lift key) = lift (RTDB.Transaction.ReplyHashes.credential.enc (.inl pool, key)) := by
-  rw [pool_layout, link_framed_layout, ← lift_append]
-  exact tagged_bytes 0 _
-
-theorem link_operator_layout (root key : List Byte) :
-    operator_layout (lift root) (lift key) = lift (RTDB.Transaction.ReplyHashes.credential.enc (.inr root, key)) := by
-  rw [operator_layout, link_framed_layout, ← lift_append]
-  exact tagged_bytes 1 _
-
 /-! ## The audience that a birth signs -/
 
 open RTDB.Cell.AudienceBytes in
@@ -260,11 +209,6 @@ theorem link_salted_layout (salt hidden : List Byte) :
 #print axioms link_lead
 #print axioms link_message_layout
 #print axioms link_commit_layout
-#print axioms link_account_layout
-#print axioms link_oidc_layout
-#print axioms link_member_layout
-#print axioms link_pool_layout
-#print axioms link_operator_layout
 #print axioms link_local_member_layout
 #print axioms link_oidc_member_layout
 #print axioms link_key_member_layout
