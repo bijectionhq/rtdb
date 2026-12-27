@@ -25,7 +25,6 @@ verus = [
     "rtdb-query-scan/verus",
     "rtdb-query/verus",
     "rtdb-resolve/verus",
-    "rtdb-schema-vocab/verus",
     "rtdb-scratch/verus",
     "rtdb-session/verus",
     "rtdb-sql-indexes/verus",
@@ -47,7 +46,6 @@ rtdb-observe.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-query.workspace = true
 rtdb-resolve.workspace = true
-rtdb-schema-vocab.workspace = true
 rtdb-scratch.workspace = true
 rtdb-session.workspace = true
 rtdb-sql-indexes.workspace = true
