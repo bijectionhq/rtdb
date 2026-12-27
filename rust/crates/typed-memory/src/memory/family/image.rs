@@ -11,6 +11,7 @@ mod image_w32_step;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ops::Bound::{Excluded, Unbounded},
     sync::{Arc, Mutex},
 };
 
@@ -27,7 +28,7 @@ use super::{
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 17;
+const FORMAT: u16 = 18;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -354,14 +355,20 @@ impl MemoryDatabase {
 }
 
 impl MemoryDatabase {
-    /// Publication and recovery both use the same canonical encoder as offline snapshots. The journal replaces each position on
-    /// its own, so a record is an edit of no other one and holds its cut whole. A missing position is a deletion.
+    /// Each record edits the preceding retained cut of this member, even across a fork's gap.
+    /// Both sides come from the current history, so a purge cannot put old content into an edit.
     pub(crate) fn journal_entry(&self, at: u64) -> Result<Option<Vec<u8>>, Anomaly> {
         if !image_w32_step::is_journaled(at, self.retention.floor) { return Ok(None); }
         let entry = self.history.get(&at).ok_or_else(invalid)?;
+        let prior = self.history.range(..at).next_back().map(|(_, entry)| entry.as_ref());
         let mut bytes = Vec::new();
-        super::super::snapshot::encode_cut(None, entry, &mut bytes)?;
+        super::super::snapshot::encode_cut(prior, entry, &mut bytes)?;
         Ok(Some(bytes))
+    }
+
+    /// The other record that can change when `at` is rewritten or collected.
+    pub(crate) fn journal_successor(&self, at: u64) -> Option<u64> {
+        self.history.range((Excluded(at), Unbounded)).next().map(|(&next, _)| next)
     }
 
     pub(crate) fn journal_edits(&self) -> Result<Option<imbl::OrdSet<u64>>, Anomaly> {
@@ -428,11 +435,11 @@ impl SnapshotEntries {
         Ok(entries)
     }
 
-    pub(crate) fn edits(&self, db: &MemoryDatabase) -> impl Iterator<Item = (u64, bool)> {
-        let retired = self.0.keys().filter(|at| !db.history.contains_key(*at)).map(|&at| (at, false));
+    pub(crate) fn edits(&self, db: &MemoryDatabase) -> impl Iterator<Item = u64> {
+        let retired = self.0.keys().filter(|at| !db.history.contains_key(*at)).copied();
         let changed = db.history.iter().filter_map(|(&at, entry)| {
             let same = self.0.get(&at).map(|prior| prior.ptr_eq(&std::sync::Arc::downgrade(entry)));
-            image_w32_step::is_new(same).then_some((at, true))
+            image_w32_step::is_new(same).then_some(at)
         });
         retired.chain(changed)
     }

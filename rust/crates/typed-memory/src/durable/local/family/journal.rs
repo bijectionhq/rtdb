@@ -95,6 +95,20 @@ pub(super) struct Journal {
     lose_reply: Option<Position>,
 }
 
+#[cfg(test)]
+impl<A: super::FamilyWriters> super::FamilyJournal<A> {
+    /// The plaintext root and every selected suffix record, including any superseded bytes.
+    pub(crate) fn journal_bytes(&self) -> io::Result<Vec<u8>> {
+        let storage = &self.journal.storage;
+        let mut bytes = storage.root().1.to_vec();
+        storage.replay(&mut |_, record| {
+            bytes.extend_from_slice(record);
+            Ok(())
+        })?;
+        Ok(bytes)
+    }
+}
+
 impl Journal {
     pub(super) fn create(dir: impl JournalDirectory, scope: Id, key: [u8; 32], sequence: u64, image: Image) -> io::Result<Self> {
         let storage = dir.create(Kind::Family, scope, key, &root(sequence, &image)?)?;

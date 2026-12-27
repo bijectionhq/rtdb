@@ -32,7 +32,7 @@ mod family_w32_step;
 use family_step::{FamilyTurn, Moment, Roster};
 use family_w32_step::Discarding;
 
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v17\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v18\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
@@ -975,7 +975,7 @@ mod tests {
         let position = db.cut().basis.position();
         db.journal_baseline(std::iter::once(position).collect());
         let reopened = SnapshotEntries::reopened(&db).unwrap();
-        assert_eq!(reopened.edits(&db).collect::<Vec<_>>(), vec![(position, true)]);
+        assert_eq!(reopened.edits(&db).collect::<Vec<_>>(), vec![position]);
         assert!(SnapshotEntries::capture(&db).edits(&db).next().is_none());
     }
 

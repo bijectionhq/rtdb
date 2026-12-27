@@ -133,9 +133,9 @@ pub(super) fn decode_cut(
 ) -> Result<Entry> {
     let follows: bool = snapshot_read!(input);
     let mut state = match cut_w40_step::basis(follows, prior) {
-        Basis::Empty => State::default(),
+        Basis::Empty if prior.is_none() => State::default(),
         Basis::Prior(prior) => State::clone(&prior.state),
-        Basis::Missing => return Err(invalid()),
+        Basis::Empty | Basis::Missing => return Err(invalid()),
     };
     let definitions = decode_registers(input, &mut state, at)?;
     decode_versions(input, &mut state)?;
@@ -656,6 +656,18 @@ fn decode_sections(input: &mut &[u8], state: &mut State, delta: &IndexDelta) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_first_retained_cut_can_start_from_empty() {
+        let db = MemoryDatabase::create([1; 16], [9; 32]);
+        let entry = db.history[&0].as_ref();
+        let mut bytes = Vec::new();
+        encode_cut(None, entry, &mut bytes).unwrap();
+        assert!(decode_cut(&mut bytes.as_slice(), 0, Some(entry), &BTreeSet::new(), 0).is_err());
+        bytes.clear();
+        encode_cut(Some(entry), entry, &mut bytes).unwrap();
+        assert!(decode_cut(&mut bytes.as_slice(), 0, None, &BTreeSet::new(), 0).is_err());
+    }
 
     #[test]
     fn retained_edit_rejects_disorder_in_either_stream() {

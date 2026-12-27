@@ -147,19 +147,20 @@ impl Image {
         Ok(())
     }
 
-    /// Puts the cuts of `db` again that `source` says.
-    fn recut(&mut self, db: &MemoryDatabase, id: Id, source: Source<&SnapshotEntries>) -> io::Result<()> {
-        match source {
-            Source::Detached(entries) => for (at, present) in entries.edits(db) {
-                if present { self.cut(db, at)?; } else { self.edit(key(CUT, id, at), None); }
-            },
-            Source::Edited => {
-                let dirty = db.journal_edits().map_err(io::Error::other)?
-                    .ok_or_else(|| invalid("family member lacks a publication baseline"))?;
-                for &at in &dirty { self.cut(db, at)?; }
-            }
-            Source::Retained => for at in db.retained_positions() { self.cut(db, at)?; },
+    /// A cut participates in its own record and its immediate successor's edit.
+    /// When a prefix goes, the first survivor becomes the base even if its entry is unchanged.
+    fn recut(&mut self, db: &MemoryDatabase, source: Source<&SnapshotEntries>) -> io::Result<()> {
+        let changed = match source {
+            Source::Detached(entries) => entries.edits(db).collect(),
+            Source::Edited => db.journal_edits().map_err(io::Error::other)?
+                .ok_or_else(|| invalid("family member lacks a publication baseline"))?,
+            Source::Retained => return db.retained_positions().try_for_each(|at| self.cut(db, at)),
+        };
+        let mut records = changed.clone();
+        for &at in &changed {
+            if let Some(next) = db.journal_successor(at) { records.insert(next); }
         }
+        for at in records { self.cut(db, at)?; }
         Ok(())
     }
 
@@ -170,7 +171,7 @@ impl Image {
         let head = cut.basis.position();
         let expected = db.retained_count();
         let known = previous.is_some_and(|old| old.get(&key(CONTROL, id, 0)).is_some());
-        self.recut(db, id, source_of(detached, known))?;
+        self.recut(db, source_of(detached, known))?;
         let root = self.root.as_ref().ok_or_else(|| invalid("empty family manifest"))?;
         let spanned = root.count(&key(CUT, id, floor), &key(CUT, id, head));
         let held = root.count(&key(CUT, id, 0), &key(CUT, id, u64::MAX));
