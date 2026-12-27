@@ -49,7 +49,7 @@ so a witness fold can land between the two. The writer orders a fresh attempt un
 `before` is at or below the arm's fence (`require_within_arm_fence`), and a grant is at or past every keeper-witnessed
 lower bound folded before it (`writer.allium` `TimeWindowFilledAtGrant`). So a request granted after the fold that passed
 its fence is refused by its window. That makes RTDB's order of folds the atomic order this model takes. Premise A,
-Bijection's: a pin is armed before its request is first sent (`Bijection.Laws.Attempt`, `AttemptKey::arm`).
+owed by the holder: a pin is armed before its request is first sent.
 -/
 
 namespace RTDB.Core.PinSettlement

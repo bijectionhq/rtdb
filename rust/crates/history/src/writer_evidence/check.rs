@@ -1,9 +1,8 @@
 //! What a verifier outside RTDB concludes from a reply that states a decision.
 //!
 //! [`check`] is the whole verdict, and `rtdb_adapter_api::evidence::reply::ReplyVerifier` answers with nothing else. Its
-//! arguments are the parts that read bytes and check signatures. Bijection's `ReplyEvidence.check` is the same function in
-//! Lean: `Opened` there is `open`, `certify` and the equality of `signed` with what `state` answers, `ProofOk` is `show`
-//! answering at all, and `Shown` is whether its evidence establishes a commit.
+//! arguments are the parts that read bytes and check signatures. What shown
+//! evidence says of the journal is Lean `RTDB.Log.CommitEvidence.shown_in_journal`.
 //!
 //! Each argument is one call of a function with a contract: `open` is [`open_at_cut`] over a frame that [`sealed_at`]
 //! accepted, `certify` is [`admit_segment`] over [`certifies`], `state` is `rtdb_typed::submit::decision::commitment` over

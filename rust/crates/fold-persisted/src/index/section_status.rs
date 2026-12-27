@@ -3,8 +3,8 @@
 //! known last written position is below the key's generation predates it; any other run is missing it, so a read refuses
 //! `section-missing` instead of omitting its rows. An unknown bound never predates.
 //!
-//! Lean: `RTDB.Read.SectionStatus.status` (RTDB Link area `section_status`), read by Bijection's
-//! `Bijection.Laws.Boundary.Section`. The `section_status` Verus area mounts this file.
+//! Lean: `RTDB.Read.SectionStatus.status` (RTDB Link area `section_status`), which decides what each run
+//! contributes to the fold of `RTDB.Read.Sections`. The `section_status` Verus area mounts this file.
 //!
 //! A live segment has the same rule for its head sections. Its mark says that each write of the table since the generation
 //! derived the section. One write that did not leaves a gap for the life of the segment, so a flush publishes no section

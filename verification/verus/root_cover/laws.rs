@@ -1,8 +1,7 @@
 // From live rows to a published root, over the two production decisions: `decide` in
 // `fold-persisted/src/live/coverage.rs` and `Stored::outlasting` in `durable_roots/publication/stored.rs`.
 //
-// The statements are those of Bijection's `RootAdmission`: `rootable_iff`, `flush` (with `flush_empty`), `group_safe`,
-// `lands`, `Landed.tip` and `cold`, and the `window` of `CheckpointLife`. They hold for any number of tables. A table is
+// The statements are RTDB's own law of root admission. They hold for any number of tables. A table is
 // the set of positions it holds live, the set its files hold and the position its catalog counts as flushed.
 //
 // Contracts at the boundary, stated and not proved here:
@@ -166,7 +165,7 @@ proof fn cleared(times: Extent, tables: Seq<Extent>, h: Head, cut: u64)
     }
 }
 
-/// `RootAdmission.rootable_iff`: the root is complete exactly when no live row of any table lies at or below its cut.
+/// The root is complete exactly when no live row of any table lies at or below its cut.
 pub fn rootable_iff(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>) -> (out: Coverage)
     requires views(times, tables@, h, cut),
     ensures
@@ -286,7 +285,7 @@ pub fn rebuilt_names(named: &[Name], put: &[Name], Ghost(stored): Ghost<Set<Name
     names_agree(named, put)
 }
 
-/// `RootAdmission.flush`: the group is the batch times, then exactly the tables with a live row through the cut that no
+/// The group is the batch times, then exactly the tables with a live row through the cut that no
 /// file reaches, in order.
 pub fn flush(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>) -> (out: Coverage)
     requires views(times, tables@, h, cut),
@@ -316,7 +315,7 @@ pub fn flush(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, G
     out
 }
 
-/// `RootAdmission.flush_empty`: a cut with nothing live has an empty group, and its root is admitted as it stands.
+/// A cut with nothing live has an empty group, and its root is admitted as it stands.
 pub fn flush_empty(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>)
     requires views(times, tables@, h, cut), rootable(h, cut),
 {
@@ -414,7 +413,7 @@ pub fn answers(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64)
     out
 }
 
-/// `RootAdmission.group_safe`, with no condition on which rows of the group landed. `h` is the head at the cut, `g` the
+/// A group loses nothing, whichever of its rows landed. `h` is the head at the cut, `g` the
 /// head after a crash inside a group or after its files landed in any order, and `next` that head after the absorption
 /// production decides on it. No row and no batch time is lost. No batch lies at position zero: a log starts at one.
 pub proof fn group_safe(
@@ -464,7 +463,7 @@ pub open spec fn whole(h: Head, g: Head, times: bool, group: Seq<usize>, cut: u6
     &&& forall|i: int| 0 <= i < h.tables.len() && !group.contains(i as usize) ==> #[trigger] g.tables[i] == h.tables[i]
 }
 
-/// `RootAdmission.lands`: once the whole group of a cut landed, its rows and times leave the live index, and the root at
+/// Once the whole group of a cut landed, its rows and times leave the live index, and the root at
 /// the cut is complete. The group can be empty, and can skip any table with no row.
 pub proof fn lands(
     before: (Extent, Seq<Extent>), after: (Extent, Seq<Extent>), group: Seq<usize>, times: bool,
@@ -544,7 +543,7 @@ pub proof fn every_written_key_is_stored(
     assert(kept(h.tables[table], w.tables[table]));
 }
 
-/// `RootAdmission.Landed.tip`: the root covers the tip, which can lie above the cut, when nothing is live between.
+/// The root covers the tip, which can lie above the cut, when nothing is live between.
 pub proof fn tip(h: Head, cut: u64, tip: u64)
     requires
         rootable(h, cut),
@@ -571,7 +570,7 @@ pub open spec fn opened(t: Table, next: Table, wrote: ISet<nat>, cut: u64) -> bo
     &&& forall|p: nat| #[trigger] next.live.contains(p) == (wrote.contains(p) && cut < p)
 }
 
-/// `RootAdmission.cold`, by table: what a root claims is in its files, so a cold start from it has every row. A complete
+/// By table: what a root claims is in its files, so a cold start from it has every row. A complete
 /// root gives this for every table and the batch times. A root over live times gives it for every table, which is why a
 /// replay may open over one, and not for the times, which is why no segment goes for it.
 pub fn cold(database: DatabaseId, times: Extent, tables: &[Extent], cut: u64, Ghost(h): Ghost<Head>, Ghost(next): Ghost<Head>, Ghost(w): Ghost<Wrote>)
@@ -1034,7 +1033,7 @@ pub open spec fn lapsed(expires: nat, floor: int) -> bool {
     expires > 0 && (if expires <= i64::MAX { expires as int } else { i64::MAX as int }) <= floor
 }
 
-/// `CheckpointLife.window`: an object that was put and may be published is protected from the check to the end of the
+/// An object that was put and may be published is protected from the check to the end of the
 /// margin. `ceiling` is at or above the time of the check, and no keeper's floor passes the present time.
 pub fn window<T>(put: Stored<T>, needed: i64, Ghost(ceiling): Ghost<int>, Ghost(margin): Ghost<int>)
     -> (out: Option<PublishableNow<T>>)

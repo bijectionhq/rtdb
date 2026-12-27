@@ -1,7 +1,7 @@
 //! The position that a sealed frame carries.
 //!
-//! `verification/verus/segment_boundary` mounts this file. Bijection's `AppendedFrames.Stamps` and `Fits` ask this of every
-//! append: the frame carries the position it is written at, and that position is a `u64`.
+//! `verification/verus/segment_boundary` mounts this file. Every append owes this: the frame carries the
+//! position it is written at, and that position is a `u64`.
 
 #![allow(unexpected_cfgs)]
 

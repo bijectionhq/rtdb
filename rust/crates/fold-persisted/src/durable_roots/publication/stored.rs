@@ -9,7 +9,8 @@
 //! What was put is told by name. [`all_stored`] decides whether a record names only stored objects, and [`names_agree`]
 //! whether a rebuilt catalog names exactly those stored for it.
 //!
-//! `verification/verus/root_cover` mounts this file. Its law `window` is the use of Bijection's `CheckpointLife`.
+//! `verification/verus/root_cover` mounts this file. Its law `window` says that no collector ends the claim
+//! within the commit margin.
 
 #![allow(unexpected_cfgs)]
 

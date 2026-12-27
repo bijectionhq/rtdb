@@ -44,11 +44,9 @@ Laws.
   and the last leaf collects it once every other member has released it.
 
 Neighbouring laws.
-- Joint deletion (`Bijection.Laws.Construction.JointDeletion`, not imported here): its `reachable` instance takes
-  `live` to be the counted roots of the component's members and `reach` to be `Visits` followed by `rootObjects`,
-  so `unreached_iff` is the native removal test it licenses.
-  Its `replaced` instance shows reachability is sufficient but not necessary; native removal stays on the
-  reachability side and frees a superseded piece only once its root is retired.
+- Joint deletion: with the counted roots of the component's members live, and `Visits` followed by `rootObjects` as
+  reach, `unreached_iff` is the native removal test. Reachability is sufficient but not necessary; native removal
+  stays on the reachability side and frees a superseded piece only once its root is retired.
 - Root retention (`RTDB.Reclaim.RootRetention`, `rank_root_objects`): a root it keeps (newest, failover
   predecessor, restore anchor, registered, fork edge, birth or pin) enters this model only once the collector
   projects it into the member's current roots (`memberRoots`) or fork pins (`forkPins`); from there

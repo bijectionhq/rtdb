@@ -2,8 +2,7 @@
 //
 // `has_ended` answers for the slices that it is given. `HeadState::row_slices` makes them from the stored versions and the
 // erase masks, by reading. A removal of the row and a drop of its table are entries of the folded table (area
-// deadline_rebuild). Lean `Bijection.Laws.Dispatch.ErasedSinceArm` states the same rule with the removals: `erased` there is
-// `shows_erased` here, at the one instant `now` at which a reader asks.
+// deadline_rebuild, `stands`). Here `shows_erased` is judged at the one instant `now` at which a reader asks.
 use crate::ended_slot::{covered, ended, erased_at, has_ended, holds, least, shows_erased, Slice};
 use vstd::prelude::*;
 

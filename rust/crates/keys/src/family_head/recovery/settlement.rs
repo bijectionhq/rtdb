@@ -4,9 +4,8 @@
 //! expired, or whose other issued material has not settled, keeps the answer pending, and so does a region still pending
 //! or one unavailable since a time no outage starts at (`Timestamp::MIN` or `MAX`). Pending wins over any outage. Only
 //! when both regions of every bucket report their tombstone and issued material settled is the answer settled;
-//! otherwise some region is unavailable. The spec [`answer_of`] is Bijection's `replicaAnswer`
-//! (`Bijection.Laws.Holds.Port.JointErasureRetirement`, B1 link gap 8), with an outage at an extreme read as `pending`
-//! there; Verus area `key_state` checks [`answer`] against it.
+//! otherwise some region is unavailable. The spec [`answer_of`] states Lean
+//! `RTDB.Erase.ReplicaSettlement.answer`; Verus area `key_state` checks [`answer`] against it.
 
 #![allow(unexpected_cfgs)]
 
@@ -60,12 +59,12 @@ verus! {
         region == Regional::Settled
     }
 
-    /// A bucket that keeps the whole answer pending (Bijection `BucketSettlement.holds`).
+    /// A bucket that keeps the whole answer pending (Lean `Bucket.holds`).
     pub(crate) open spec fn holds(bucket: Facts) -> bool {
         !(bucket.escrow_expired && bucket.issued_settled) || pending(bucket.primary) || pending(bucket.secondary)
     }
 
-    /// Bijection's `replicaAnswer`: pending when some bucket holds, settled when every region of every bucket is,
+    /// Lean `ReplicaSettlement.answer`: pending when some bucket holds, settled when every region of every bucket is,
     /// unavailable otherwise.
     pub(crate) open spec fn answer_of(buckets: Seq<Facts>) -> Answer {
         if exists|i: int| 0 <= i < buckets.len() && holds(#[trigger] buckets[i]) {

@@ -17,6 +17,9 @@ RTDB is a Rust workspace built with Cargo.
 * Still write the regression tests a change needs, in the same commit as the change.
   Report anything you did not run as unverified; never describe unexecuted tests as passing.
 * Check crate layering against `dev/architecture/README.md` before adding any dependency edge.
+* RTDB owns the laws of its own storage.
+  Shared laws flow from Logkeeper to RTDB to Bijection, so code, specs and proofs here cite `RTDB.*` or `Logkeeper.*`, and MUST NOT cite, import or restate a law from Bijection's `Laws`, `Theory` or `Base` namespaces.
+  When RTDB lacks a law that it needs, state it under `verification/rtdb/RTDB/`; `dev/lint-vocabulary.sh` refuses the upward citation.
 * `dev/lint-vocabulary.sh` is available for additional advisory vocabulary, crate-graph and verification shell checks.
 
 ## Worktrees and remote sccache hygiene

@@ -19,8 +19,7 @@
 //! or a head whose times are in a file. The absorption asks for them again, by their own flushed position, so no group,
 //! whatever its order, can drop a time that no file holds.
 //!
-//! `verification/verus/root_cover` mounts this file. Its laws are Bijection's `RootAdmission` (`rootable_iff`, `flush`,
-//! `group_safe`, `lands`) over these functions.
+//! `verification/verus/root_cover` mounts this file. Its laws state root admission over these functions.
 
 #![allow(unexpected_cfgs)]
 

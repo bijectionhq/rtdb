@@ -2,8 +2,7 @@
 //!
 //! A flow has a record that outlives a run, and a world that its acts change. The record alone names the next act. A run
 //! that is dropped after the act and before the record leaves the changed world behind, and the next run sends the same act
-//! again. [`same_end`] says when that shows nowhere, however often it happens. It is the law of
-//! `Bijection.Laws.Theory.CrashedFlow`.
+//! again. [`same_end`] says when that shows nowhere, however often it happens.
 //!
 //! What a plan has to show is a [`Flow`]: `follows` relates a state after dropped runs to the state without them, and
 //! survives each event. The usual way is an act that knows its own result. Two things don't follow: that an act is done once

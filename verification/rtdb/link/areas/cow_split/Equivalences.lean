@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Repr.CowSplit
 
 /-! The width the copy-on-write writer cuts its runs at (`rust/crates/cow-tree/src/split_step.rs`) is
-`RTDB.Repr.CowSplit.splitWidth`, which `splitWidth_eq` writes as Bijection's `Theory.CowLayout.splitWidth`. The writer
+`RTDB.Repr.CowSplit.splitWidth`, which `splitWidth_eq` writes as the balanced split. The writer
 cuts with `cut_balanced`, whose page sizes are `balanced_size`, `RTDB.Repr.CowSplit.balancedSize` (Verus area
 `cow_split`). -/
 

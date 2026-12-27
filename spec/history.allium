@@ -1107,7 +1107,7 @@ rule ReadPinRegister {
 }
 
 rule PinLeaseSettlement {
-    -- The one lifecycle of a history pin as a caller holds it: a pin lease, settled by the append that records or ends it (Bijection `store::port::PinLease`, `store::port::pin_settlement::settle_pin_lease`, Lean `Bijection.Laws.Lease.settle`).
+    -- The one lifecycle of a history pin as a caller holds it: a pin lease, settled by the append that records or ends it (Lean `RTDB.Core.PinSettlement.settlePin`).
     -- A placement under a fresh identity arms its release before the request, so a refused, unanswered or abandoned request gives back any slot it took; releasing an absent key succeeds (PinRegisterBudget).
     -- A placement under an identity derived from a record it committed first needs no arming: its retries reuse the key, and the append that ends that record releases it.
     -- The append that carries a placement settles it: committed or unknown keeps the key for the record that names it, refused releases it.
@@ -1148,7 +1148,7 @@ rule PinReceiptSettlement {
     -- A renewal keeps a held pin's first arming until its own request settles it, so no second request re-arms it; a renewal that arms nothing keeps it too. A pin is never disarmed by a request.
     -- A held pin its request already settled may be armed afresh only on commit (the release a later request asks for), never on refusal: a delayed duplicate of its placement never re-arms a pin its request's receipt recorded (rtdb_history::history_pin::renewed_arming).
     -- Unarmed pins settle only as before.
-    -- Lean Bijection.Laws.Lease: no_token_outlives_its_refusal, the register settling by receipt over every schedule.
+    -- Lean RTDB.Core.PinSettlement: refuse_frees and freed_placement_never_recorded, the register settling by receipt over every schedule.
     when: PinReceiptFolded(pin, settles_on, applied)
     ensures:
         pin.freed == ((settles_on == refusal and not applied) or (settles_on == commit and applied))
@@ -1202,7 +1202,8 @@ rule PinAccountQuota {
     -- A live cursor reopen preserves omitted terms and rejects a different account or quota, including across writer recovery.
     -- Acknowledgement and supersession preserve the recorded account without readmission.
     -- Native capacity limits distinguish PinRead, PinDurable, PinSystem and PinAccount; data CapacityExceeded retains the class or scoped account.
-    -- Lean Bijection.Laws.Lease: Register.charged, installed_admits_within_quota, acquire_refused_names_account.
+    -- Lean RTDB.Core.PinCharge: scan_counts, placement_charge, installed_admits_within_quota.
+    -- The refusal that names the account is the contract of history_pin take_slot (Verus area pin_charge).
     when: PinAccountAsked(account, pin, handed_over)
     ensures:
         pin.admitted == (account.live - handed_over < account.quota)

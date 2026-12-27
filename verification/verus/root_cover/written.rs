@@ -496,7 +496,7 @@ proof fn no_row_arrives_late<W>(b: Node<W>, ats: Seq<nat>, names: Seq<Name>, j: 
     }
 }
 
-/// `froze`, the premise of Bijection's `RewriteAccount.flush_step`. The writer froze its tail through `cut` after `j`
+/// What a flush rests on. The writer froze its tail through `cut` after `j`
 /// records, with every record through the cut folded. A node that replays the log and has folded `k` records, `k` at least
 /// `j`, comes to the file record of that flush. Each row and each batch time that this node has live through the cut was
 /// in the tail that the writer froze.

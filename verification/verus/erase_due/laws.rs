@@ -1,6 +1,7 @@
 //! The two halves of one promise: an erase is recorded only under its due, and the due goes only when no erase is left.
 //!
-//! `Bijection.Laws.Duty.OwedPromise` joins them over every order of arms, claims and settlements.
+//! No law here joins them over every order of arms, claims and settlements. For the arms that another pool asks for, Lean
+//! `RTDB.Erase.AskedDues` shows that a request removes no due (`a_request_only_adds`).
 
 use crate::{commit_run, contract::Law, finish_run};
 use vstd::prelude::*;

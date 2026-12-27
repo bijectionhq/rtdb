@@ -8,16 +8,14 @@ set_option autoImplicit false
 How the copy-on-write writer (`cow-tree` `Writer::leaves` and `Writer::branches`) cuts a run of items into pages.
 
 * `ceilDiv`, `pageTotal`, `splitWidth`: the width each page takes, `split_step.rs` `rounded_up`, `page_total` and
-  `split_width` (link area `cow_split`). `splitWidth_eq` writes it as Bijection's `Theory.CowLayout.splitWidth` does,
-  so the layout that theory shows optimal is this one.
+  `split_width` (link area `cow_split`). `splitWidth_eq` writes it as the balanced split: `n` over the fewest pages, rounded up.
 * `cut`: `cut_pages`, `w` items per page in order, whose Verus contract (area `cow_split`) says page `i` holds the
-  items from `i * w` up to `(i + 1) * w`. `cut_places`: item `k` lands on page `k / w` at place `k % w`, Bijection's
-  `CowLayout.cowPage`.
+  items from `i * w` up to `(i + 1) * w`. `cut_places`: item `k` lands on page `k / w` at place `k % w`.
 * `balancedSize`: `split_step.rs` `cut_balanced`, the cut the writer runs since 22 Dec. Page `p` of a run of `n`
   takes `n / pages + 1` items for the first `n % pages` pages and `n / pages` after, over `pageTotal n M` pages
   (link `balanced_size`). `balancedSize_within`: every page takes between `n / pages` and `splitWidth n M`. `cut`
-  and `cut_places` above describe the cut at `k / w` the writer ran before; Bijection's `CowLayout.rtdb_page` owes
-  its restatement for the balanced cut.
+  and `cut_places` above describe the cut at `k / w` the writer ran before; `RTDB.Repr.CowBalanced` places the
+  items of the balanced cut.
 -/
 
 namespace RTDB.Repr.CowSplit
@@ -56,7 +54,7 @@ theorem ceilDiv_eq (n d : Nat) (pos : 0 < d) : ceilDiv n d = (n + d - 1) / d := 
     · simp only [Nat.succ_mul]
       omega
 
-/-- **The writer's width is the balanced split** of Bijection's `Theory.CowLayout.splitWidth`. -/
+/-- **The writer's width is the balanced split.** -/
 theorem splitWidth_eq (n M : Nat) (pos : 0 < M) :
     splitWidth n M = (n + max ((n + M - 1) / M) 1 - 1) / max ((n + M - 1) / M) 1 := by
   have total : pageTotal n M = max ((n + M - 1) / M) 1 := by
@@ -92,7 +90,7 @@ theorem cutN_places {α : Type} (w : Nat) (pos : 0 < w) : ∀ (fuel : Nat) (xs :
         cutN_places w pos fuel ((x :: rest).drop w) (k - w) (by rw [List.length_drop]; omega) later,
         List.getElem?_drop, show w + (k - w) = k by omega]
 
-/-- **Item `k` lands on page `k / w`**, at place `k % w` (Bijection's `CowLayout.cowPage`). -/
+/-- **Item `k` lands on page `k / w`**, at place `k % w`. -/
 theorem cut_places {α : Type} (w : Nat) (pos : 0 < w) (xs : List α) (k : Nat) (inside : k < xs.length) :
     ((cut w xs)[k / w]?).bind (fun page => page[k % w]?) = xs[k]? :=
   cutN_places w pos xs.length xs k inside (Nat.lt_of_le_of_lt (Nat.div_le_self k w) inside)

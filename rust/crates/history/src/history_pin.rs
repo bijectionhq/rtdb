@@ -538,7 +538,8 @@ impl SettlesOn {
 /// The request a pin is settled by: the digest of its transaction key ([`settling_key`]), the receipt that frees the
 /// pin, and the fence by which that request is ordered or never. The register settles the pin from that receipt itself,
 /// so a holder's lost release (a failed call, a dropped cleanup, a process exit) never leaves the pin to lapse
-/// (Bijection.Laws.Lease `no_token_outlives_its_refusal`). A request that is never answered at all settles by its fence:
+/// (RTDB.Core.PinSettlement `refuse_frees`, `freed_placement_never_recorded`). A request that is never answered at all
+/// settles by its fence:
 /// once the folded keeper-witnessed lower bound reaches it, no grant can order the request (`TimeWindowFilledAtGrant`,
 /// with the writer refusing an armed request whose window outlasts the fence), so the register settles it as a definite
 /// refusal ([`past_fence`], `spec/history.allium` `PinFenceSettlement`). An armed pin is a waiting record, never a lapse.
@@ -609,8 +610,10 @@ pub fn check_arm(settling: Option<PinSettling>, witnessed_lo: Option<WitnessedLo
 
 /// The quota account a pin is charged to: its holder's account (for Bijection, the table that holds the pin) and the
 /// quota installed for it. The register refuses a new pin that would take the account past its quota, naming the
-/// account, before it judges the class (Bijection.Laws.Lease `Register.step`, `.overQuota`). The account's charge is a
-/// projection of the live pins (`Register.charged`): no separate counter, and nothing that can drift from the register.
+/// account, before it judges the class ([`take_slot`]). Quotas that together fit the class leave it room for every pin within
+/// its quota (RTDB.Core.PinCharge `installed_admits_within_quota`). The account's charge is a
+/// projection of the live pins (RTDB.Core.PinCharge `scan_counts`): no separate counter, and nothing that can drift from the
+/// register.
 /// A pin armed to be released by the very request the new pin is armed on is not charged against it: a replacement
 /// within one request takes the account's slot over rather than a second one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -651,7 +654,7 @@ pub fn settling_key(transaction_key: &[u8]) -> [u8; 32] {
 }
 
 /// What a pin becomes when the receipt of `request` is folded, `committed` when the request applied its effects
-/// (Bijection.Laws.Lease `Register.step` on `settle`, and `store::port::pin_settlement::settle_pin_lease`):
+/// (RTDB.Core.PinSettlement `settlePin`):
 /// `None` frees it; otherwise the pin, disarmed once its own request settled. A pin settled by another request, or by
 /// none, is unchanged. A refusal-armed pin whose request applied is recorded: it holds until a later settlement or its
 /// expiry. A commit-armed pin whose request was refused keeps holding, disarmed.
@@ -879,7 +882,7 @@ fn window_refusal(time: Timestamp, most: i64) -> Anomaly {
 }
 
 /// The arming a renewal of a held pin folds to. A held pin keeps its first arming until its own request settles it, so
-/// no second request re-arms it (Bijection.Laws.Lease `arm_keeps_first`). A held pin that its request already settled
+/// no second request re-arms it (RTDB.Core.PinSettlement `place_keeps_first_arming`). A held pin that its request already settled
 /// (disarmed) may be armed afresh only on a commit, the release a later request asks for, never on a refusal: a delayed
 /// duplicate of its placement must not re-arm a pin its request's receipt already recorded, or that request's fence would
 /// free a pin its committed record names (`PinFenceSettlement`; RTDB.Core.PinSettlement `place_never_rearms_a_placement`).
@@ -1130,8 +1133,8 @@ fn place(
 /// refusal, so whichever way the request settles (its receipt, or its fence as a refusal) exactly one of the two survives
 /// ([`settle_pin`]). A new pin armed on the request's commit takes nothing over: on a commit both would be freed, on a
 /// refusal both would stay. The class budget and the account quota ([`take_slot`]) and the
-/// operator's register ([`PinRegister`]) count by this rule alone. It is Bijection.Laws.Lease `exempt` (a placement, unrecorded
-/// and settled by its request, takes over a token that request ends) under `chargedFor`, `handover_takes_slot`.
+/// operator's register ([`PinRegister`]) count by this rule alone. It is RTDB.Core.PinCharge `charged`:
+/// a placement pays what its request's commit would leave (`placement_charge`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == takes_slot(*pin, asking, witnessed),
 ))]

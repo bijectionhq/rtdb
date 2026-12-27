@@ -2,9 +2,7 @@
 //!
 //! The window keeps every entry of its source that ranks before its cutoff. Without a cutoff it keeps them all. The
 //! source is what a fresh read ranks, and the window never reads it. [`place`] decides from three comparisons, and
-//! `Window::offer` in `window.rs` carries the decision out. Bijection's Lean `Laws/Read/RankedWindow.lean` states the same
-//! steps as `Move`: `Pass` is `pass`, `Admit` is `admit`, `Bound` is `tighten` and `pass`, and `Evict` is `tighten` and
-//! `admit`. [`certified`] is its `certified`.
+//! `Window::offer` in `window.rs` carries the decision out. [`certified`] says when it may answer.
 //!
 //! The Verus area is `ranked_window`. The laws hold for every strict weak order of the entries: two entries can
 //! tie, as 1.5 and 1.50 do, and then the source and the window hold both or neither.

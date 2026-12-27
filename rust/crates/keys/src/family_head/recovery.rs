@@ -576,8 +576,8 @@ pub trait ReplicaJournal: Send + Sync {
     /// Read each exact regional generation, escrow and all recorded issued
     /// material for the named bucket from their durable authorities.
     ///
-    /// The contract every implementation owes, flag by flag (Bijection
-    /// `Holds.Port.JointErasureRetirement.Reads`, which `replica_settled_admits` takes): `escrow_irreversibly_expired`
+    /// The contract every implementation owes, flag by flag (Lean
+    /// `RTDB.Erase.ReplicaSettlement.Reads`, which `settled_releases` takes): `escrow_irreversibly_expired`
     /// only once the bucket's tombstones are past their irreversible expiry at the time of the read;
     /// `other_issued_material_settled` only once every key lease issued for the bucket has run out by then; both
     /// regions `TombstoneAndIssuedMaterialSettled` only when the two regional key buckets, read by then, answer retired.
@@ -665,7 +665,7 @@ impl ReplicaSettlement {
         Ok(attempts)
     }
 
-    /// The decision is the verified [`settlement::answer`] (Bijection's `replicaAnswer`); for an unavailable answer this
+    /// The decision is the verified [`settlement::answer`] (Lean `RTDB.Erase.ReplicaSettlement.answer`); for an unavailable answer this
     /// gathers each unavailable region's earliest outage start.
     fn from_frozen_shipments(buckets: &[BucketSettlement]) -> Self {
         let facts: Vec<settlement::Facts> = buckets.iter().map(BucketSettlement::facts).collect();

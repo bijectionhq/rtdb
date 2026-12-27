@@ -1,9 +1,10 @@
 //! Ordered cuts and keeper lower bounds independently reach stable witness deadlines.
 //! Only the keeper component answers the physical time question (X-7).
 //!
-//! Lean: `Logkeeper.WitnessedTime.Witness.passed` on a floor-only witness (RTDB Link area `witness_selection`).
-//! Bijection proves this selection is the `Past` verdict of its one judgement
-//! (`Bijection.Laws.Boundary.Time.selected_iff_past`). The `witness_selection` Verus area mounts this file.
+//! Lean: `RTDB.Read.Changes.deadline_selection` states the two components, and the keeper's is
+//! `Logkeeper.WitnessedTime.Witness.passed` on a floor-only witness (RTDB Link area `witness_selection`), the `past`
+//! verdict of the one judgement (`Logkeeper.WitnessedTime.Ops.judge_past_iff`). The `witness_selection` Verus area mounts
+//! this file.
 
 #![allow(unexpected_cfgs)]
 

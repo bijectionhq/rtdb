@@ -9,8 +9,7 @@
 //! ([`select_epoch`]; `rtdb_value::epochs::StructuralEpochs::check` judges every epoch through it). Below the floor the
 //! cut is older than what the caller derived from; past the head a change advanced it since.
 //!
-//! Lean: `RTDB.Read.CutView.select` and `RTDB.Read.CutView.epochSelect` (RTDB Link area `cut_view`), the carrier of
-//! Bijection's `Bijection.Laws.Boundary.CutView` (a selection of a kernel `Cut`), an instance of
+//! Lean: `RTDB.Read.CutView.select` and `RTDB.Read.CutView.epochSelect` (RTDB Link area `cut_view`), an instance of
 //! `Logkeeper.Catalog.CutView.admitted` (`RTDB.Read.EpochView`). The `cut_view` Verus area mounts this file.
 
 #![allow(unexpected_cfgs)]

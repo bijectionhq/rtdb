@@ -23,7 +23,8 @@ pub enum ValidSelect {
     Overlaps(ValidTime),
     /// The reader's present from this instant on. A read selects every version that holds at or after it, which is
     /// what a read of the moving present needs to find its answer at the instant and the horizon after it.
-    /// A guard is judged at its commit's own instant (Bijection `Laws.Storage.Absence.atCommit`): an `absent` guard at
+    /// A guard is judged at its commit's own instant (Lean
+    /// `RTDB.Transaction.GuardAnswers.an_absent_guard_finds_none`): an `absent` guard at
     /// that instant alone ([`Self::at_commit`]), an `unchanged` guard by every changed version that holds from the
     /// read's instant through it and by every stored version that holds at only one of the two
     /// ([`crate::judge::unchanged::Question`]). No stored start needs a bound before the commit, and no version dated

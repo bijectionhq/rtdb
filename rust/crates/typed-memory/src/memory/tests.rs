@@ -13263,8 +13263,8 @@ mod costed_join_plan_stats {
     }
 }
 
-/// A guard of a read at the reader's present is judged at its commit's own instant (Bijection
-/// `Laws.Storage.Absence.atCommit`). The read at 5 finds nothing. A version stored before the hold that starts at 7
+/// A guard of a read at the reader's present is judged at its commit's own instant (Lean
+/// `RTDB.Transaction.GuardAnswers.an_absent_guard_finds_none`). The read at 5 finds nothing. A version stored before the hold that starts at 7
 /// changes the answer by a commit at 9, so both guards refuse it; one that starts at 12, after the commit, leaves the
 /// answer unchanged, so neither refuses it (`openGuardRefusesFuture`, now a passing case). A version written after the
 /// hold and removed again refuses `unchanged`, never `absent` (`transientRow`). A commit ordered before the read's

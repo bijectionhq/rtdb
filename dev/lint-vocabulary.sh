@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The build-free landing gate (DEVIATIONS item 12): fails if a segment predecessor is compared directly, if a field a
-# positional encoding may reach is skipped while serializing, on committed conflict markers, on a crate-graph,
+# positional encoding may reach is skipped while serializing, on committed conflict markers, on a law cited from
+# Bijection, on a crate-graph,
 # persisted-name, purity, sealed-unit, root-entrypoint, proto or schema-family violation, if a Verus
 # area's bindings to source no longer resolve, or if a proof shell or its mutation self-test fails.
 # Runs only under bash: process substitution and [[ ]] below are bash-only, and under sh they print syntax errors
@@ -92,6 +93,19 @@ markers=$(git grep -n -I -E '^(<<<<<<<|>>>>>>>)( |$)' -- . || true)
 if [[ -n $markers ]]; then
   echo "Unresolved merge conflict markers:"
   echo "$markers"
+  failed=1
+fi
+
+# Shared laws flow from Logkeeper to RTDB to Bijection. RTDB states its own storage laws and cites none from above it.
+upward=$(git grep -n -I -E "Bijection[./](Laws|Theory|Base)|Bijection('s)?( Lean)? \`?(Laws|Theory)[./]|^import Bijection" -- .)
+status=$?
+if ((status > 1)); then
+  echo "lint-vocabulary: git grep failed with status $status for upward law citations" >&2
+  exit 2
+fi
+if [[ -n $upward ]]; then
+  echo "A law of Bijection cited from RTDB. Cite the RTDB or Logkeeper law, or state it under verification/rtdb/RTDB:"
+  echo "$upward"
   failed=1
 fi
 

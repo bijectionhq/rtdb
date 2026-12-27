@@ -373,6 +373,84 @@ theorem live_bound (ps : List Pin) (keys : List Req) (unique : keys.Nodup)
       obtain ⟨r, on⟩ := arm
       cases on <;> simp [resolved, keeps, h] at ih ⊢ <;> omega
 
+/-! ## Account quotas inside a class -/
+
+theorem members_cons (scope : Scope) (lo : Time) (m : Member) (ms : List Member) :
+    (members scope lo (m :: ms)).length =
+      (members scope lo ms).length + if selected scope m && m.pin.holds lo then 1 else 0 := by
+  cases hs : selected scope m <;> cases hl : m.pin.holds lo <;> simp [members, hs, hl]
+
+theorem sum_le (accounts : List Nat) {f g : Nat → Nat} (le : ∀ b ∈ accounts, f b ≤ g b) :
+    (accounts.map f).sum ≤ (accounts.map g).sum := by
+  induction accounts with
+  | nil => exact Nat.le_refl 0
+  | cons b bs ih =>
+    have head := le b (by simp)
+    have tail := ih (fun x hx => le x (List.mem_cons_of_mem b hx))
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+theorem sum_lt (accounts : List Nat) {f g : Nat → Nat} (le : ∀ b ∈ accounts, f b ≤ g b)
+    {a : Nat} (mem : a ∈ accounts) (lt : f a < g a) : (accounts.map f).sum < (accounts.map g).sum := by
+  induction accounts with
+  | nil => cases mem
+  | cons b bs ih =>
+    have head := le b (by simp)
+    have later : ∀ x ∈ bs, f x ≤ g x := fun x hx => le x (List.mem_cons_of_mem b hx)
+    simp only [List.map_cons, List.sum_cons]
+    rcases List.mem_cons.mp mem with same | rest
+    · have tail := sum_le bs later
+      rw [same] at lt
+      omega
+    · have tail := ih later rest
+      omega
+
+/-- If each pin of a class names an installed account, the accounts together hold at least the live pins of the class. -/
+theorem class_le_accounts (c : Class) (accounts : List Nat) (lo : Time) (ms : List Member)
+    (owned : ∀ m ∈ ms, m.cls = c → ∃ a ∈ accounts, m.account = some a) :
+    (members (.cls c) lo ms).length ≤ (accounts.map fun a => (members (.account a) lo ms).length).sum := by
+  induction ms with
+  | nil => exact Nat.zero_le _
+  | cons m ms ih =>
+    have before := ih (fun x hx => owned x (List.mem_cons_of_mem m hx))
+    have grows : ∀ b ∈ accounts, (members (.account b) lo ms).length ≤ (members (.account b) lo (m :: ms)).length := by
+      intro b _
+      rw [members_cons]
+      exact Nat.le_add_right _ _
+    rw [members_cons]
+    by_cases counted : (selected (.cls c) m && m.pin.holds lo) = true
+    · have both := counted
+      rw [Bool.and_eq_true] at both
+      obtain ⟨inClass, live⟩ := both
+      obtain ⟨a, mem, named⟩ := owned m (by simp) (by simpa [selected] using inClass)
+      have more : (members (.account a) lo ms).length < (members (.account a) lo (m :: ms)).length := by
+        rw [members_cons]
+        simp [selected, named, live]
+      have total := sum_lt accounts grows mem more
+      rw [if_pos counted]
+      omega
+    · have total := sum_le accounts grows
+      rw [if_neg counted]
+      omega
+
+/-- **Within its quota, admitted by its class.** If the installed quotas together fit the class, an account that is
+below its own quota finds a slot in the class, whatever the other accounts hold. -/
+theorem installed_admits_within_quota (c : Class) (accounts : List Nat) (quota : Nat → Nat) (limit : Nat) (lo : Time)
+    (ms : List Member) (owned : ∀ m ∈ ms, m.cls = c → ∃ a ∈ accounts, m.account = some a)
+    (installed : (accounts.map quota).sum ≤ limit)
+    (within : ∀ b ∈ accounts, (members (.account b) lo ms).length ≤ quota b)
+    {a : Nat} (mem : a ∈ accounts) (ask : (members (.account a) lo ms).length < quota a) :
+    (Logkeeper.Budget.slots limit).admit (members (.cls c) lo ms).length 1 = true := by
+  rw [Logkeeper.Budget.slots_admit_one]
+  exact Nat.lt_of_lt_of_le
+    (Nat.lt_of_le_of_lt (class_le_accounts c accounts lo ms owned) (sum_lt accounts within mem ask)) installed
+
+/-- Quotas that overbook the class leave an account below its quota without a slot. -/
+theorem overbooked_quotas_refuse :
+    let held : Member := ⟨⟨1, none, 100, 0⟩, .read, some 1⟩
+    (members (.account 2) 0 [held]).length < 1 ∧
+      (Logkeeper.Budget.slots 1).admit (members (.cls .read) 0 [held]).length 1 = false := by decide
+
 def allClasses : List Class := [.read, .durable, .system]
 
 /-- At replacement the backstop is checked for all classes. A subsequent

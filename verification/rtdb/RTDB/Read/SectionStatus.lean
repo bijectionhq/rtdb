@@ -22,9 +22,8 @@ Laws:
 * `Controls.optimistic_unknown_omits`: reading an unknown bound as `predates`
   would omit a run that holds rows of the generation.
 
-Bijection reads this with `RTDB.Read.Sections` in
-`Bijection.Laws.Boundary.Section`: the section read is the commuting fold
-over runs, and each run's contribution is decided here.
+`RTDB.Read.Sections` reads a section as the commuting fold over runs, and each
+run's contribution is decided here.
 -/
 
 namespace RTDB.Read.SectionStatus

@@ -14,7 +14,7 @@ the pages themselves and the place of every item, as `CowSplit.cut_places` did f
   takes `balancedSize n M p` items: the first `extra` pages one more than `base`.
 * `balancedPage`, `balancedPlace`, `balanced_places`: item `k` lands on page `k / (base + 1)` at place
   `k % (base + 1)` when `k < extra * (base + 1)`, and on page `extra + (k - extra * (base + 1)) / base` at place
-  `(k - extra * (base + 1)) % base` after. Bijection's `Theory.CowLayout.rtdb_page` is restated on these.
+  `(k - extra * (base + 1)) % base` after.
 * `balanced_extra_le`: the first part never runs past the run, `extra * (base + 1) ≤ n`.
 * Fault control `uniform_misplaces`: at `4033` edges and fanout `64` the cut at `k / splitWidth` (the pre-22-Dec
   cut) puts the last edge on page `63`, the balanced cut on page `63` too but at place `62`, not `0`: the old

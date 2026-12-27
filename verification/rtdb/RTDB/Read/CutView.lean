@@ -16,9 +16,6 @@ and head check calls it: `rtdb_database::read::{require_floor, MinCut::admits}`,
 `rtdb_history::basis` (`select_basis`), `rtdb_fold_persisted::history::retention`
 (`check_retained_version`), `rtdb_database::{held_read, read_capture, visibility}`.
 
-Bijection states the boundary law over this carrier
-(`Bijection.Laws.Boundary.CutView`): the view is a selection of a kernel `Cut`.
-
 Laws:
 * `select_admitted_iff`: admitted exactly inside `[floor, head]`;
 * `order_irrelevant`: on a well-formed interval (`floor ≤ head + 1`, every

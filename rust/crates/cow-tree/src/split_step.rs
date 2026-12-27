@@ -6,7 +6,7 @@
 //! (`balanced_size`). No page is empty, none exceeds `split_width(n, max) <= max`, and once the run holds at least
 //! `max / 2` items every page does too (`balanced_fill`).
 //!
-//! The writer's rules (Bijection `Theory.CowLayout` `rebalanced_height`: every page below the root holds between
+//! The writer's rules (Verus area `cow_split`: every page below the root holds between
 //! `max / 2` and `max` items, all leaves lie at one depth, and the root is a leaf or a page of at least two children):
 //! - A run has a level (`Shape`): 0 for rows, `h + 1` for edges to pages of height `h`. A run at level `l` is cut into
 //!   pages of height `l`, so a page's items are always one level below it.
@@ -88,7 +88,7 @@ verus! {
     }
 
     /// No page of an even cut is empty, none takes more than `split_width(count, max) <= max`, and every page takes at
-    /// least `max / 2` once the run holds that many (Lean `CowLayout.half_fill`).
+    /// least `max / 2` once the run holds that many (Lean sizes: `RTDB.Repr.CowSplit.balancedSize_within`).
     pub proof fn balanced_fill(count: nat, max: nat, page: nat)
         requires max > 0, count > 0, page < page_total(count, max),
         ensures

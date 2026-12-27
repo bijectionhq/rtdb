@@ -34,6 +34,7 @@ import RTDB.Erase.PageSuccessors
 import RTDB.Erase.DroppedRoot
 import RTDB.Erase.PendingRoot
 import RTDB.Erase.PunctureCover
+import RTDB.Erase.ReplicaSettlement
 import RTDB.Erase.RetirementMask
 import RTDB.Erase.RetirementReview
 import RTDB.Erase.ReverseBirth

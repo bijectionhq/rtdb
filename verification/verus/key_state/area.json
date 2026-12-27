@@ -1,5 +1,5 @@
 {
-  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation. A generation is destroyed only once both regions' slots were read as tombstones. A frame draws each chunk's nonce once and never past its chunk bound. The Replica settlement decision is Bijection's replicaAnswer: pending wins over any outage, and settled needs every bucket's escrow expired, issued material settled and both regions settled.",
+  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation. A generation is destroyed only once both regions' slots were read as tombstones. A frame draws each chunk's nonce once and never past its chunk bound. The Replica settlement decision is Lean RTDB.Erase.ReplicaSettlement.answer: pending wins over any outage, and settled needs every bucket's escrow expired, issued material settled and both regions settled.",
   "flags": ["--no-external-by-default", "--crate-type=lib"],
   "caller_sources": [
     "rust/crates/keys/src/bucket.rs",

@@ -15,8 +15,7 @@ use vstd::prelude::*;
 verus! {
 
 /// A group that `sealed_tail` admits at `first` writes each frame at the position the frame carries, in order, and passes no
-/// position a `u64` cannot hold. With `first` one above the end of the log, these are `Stamps` and `Fits` in Bijection's
-/// `AppendedFrames` for each frame of the group.
+/// position a `u64` cannot hold. `first` is one above the end of the log.
 fn a_group_is_stamped(first: u64, at: &[u64]) -> (out: bool)
     ensures out == forall|i: int| 0 <= i < at@.len() ==> first + i == #[trigger] at@[i],
 {
