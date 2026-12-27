@@ -385,9 +385,8 @@ def proto_reserved(reserved, kind, entry):
 
 BUILD_FAMILY_RE = re.compile(r'\(\s*"([A-Z0-9_]+)"\s*,\s*"([^"]+\.proto)"\s*,\s*"([A-Za-z_]\w*)"\s*\)')
 # A family's include directories: its own as a literal, and those that another crate publishes as `imported("rtdb-<crate>")?`.
-BUILD_PROTO_INCLUDE = r'(?:"[^"./]+"(?:\.into\(\))?|imported\("rtdb-[^"]+"\)\?)'
-BUILD_PROTO_INCLUDES_RE = re.compile(
-    rf'\.load_fds\([^,]+,\s*&\[(\s*{BUILD_PROTO_INCLUDE}(?:\s*,\s*{BUILD_PROTO_INCLUDE})*\s*,?\s*)\]\s*\)')
+BUILD_PROTO_IMPORT = re.compile(r'imported\("rtdb-([a-z0-9-]+)"\)\?')
+BUILD_PROTO_INCLUDES_RE = re.compile(r'\.load_fds\([^,]+,\s*&\[([^\]]+)\]\s*\)')
 IMPL_SCHEMA_RE = re.compile(rf'\bimpl\s+(?:[A-Za-z0-9_:]+::)?Schema\s+for\s+({IDENT})\s*\{{')
 CONST_NAME_RE = re.compile(r'\bconst\s+NAME\s*:\s*&\s*\'static\s+str\s*=\s*([^;]+);')
 CONST_ID_RE = re.compile(r'\bconst\s+ID\s*:\s*(?:[A-Za-z0-9_:]+::)?SchemaId\s*=\s*((?:"(?:[^"\\]|\\.)*"|[^";])+);')
@@ -428,14 +427,24 @@ def build_schema_symbols(crate_dir):
     includes = BUILD_PROTO_INCLUDES_RE.search(text)
     if not includes:
         raise ValueError(f'{build_rs}: schema families require literal load_fds include directories')
-    include_dirs = [os.path.join(os.path.dirname(crate_dir), name.removeprefix('rtdb-'), 'proto') if name.startswith('rtdb-')
-                    else os.path.join(crate_dir, name) for name in re.findall(r'"([^"]+)"', includes[1])]
-    proto_dir = os.path.join(crate_dir, 'proto')
+    # Resolve named imports in declaration order without executing build.rs.
+    bindings = dict(re.findall(rf'\blet\s+({IDENT})\s*=\s*(imported\("rtdb-[a-z0-9-]+"\)\?)\s*;', text[:includes.start()]))
+    include_dirs = []
+    for entry in includes[1].rstrip().rstrip(',').split(','):
+        entry = entry.strip()
+        imported = BUILD_PROTO_IMPORT.fullmatch(bindings.get(entry, entry))
+        local = re.fullmatch(r'"([^"./]+)"(?:\.into\(\))?', entry)
+        if imported:
+            include_dirs.append(os.path.join(os.path.dirname(crate_dir), imported[1], 'proto'))
+        elif local:
+            include_dirs.append(os.path.join(crate_dir, local[1]))
+        else:
+            raise ValueError(f'{build_rs}: unresolved load_fds include directory {entry!r}')
     names, ids = {}, {}
     for sym, rel, message in families:
-        full = os.path.join(proto_dir, rel)
-        if not os.path.isfile(full):
-            continue
+        full = next((os.path.join(d, rel) for d in include_dirs if os.path.isfile(os.path.join(d, rel))), None)
+        if not full:
+            raise ValueError(f'{build_rs}: missing schema family source {rel!r}')
         raw = open(full, encoding='utf-8').read()
         pkg_m = PROTO_PKG_RE.search(raw)
         if not pkg_m:

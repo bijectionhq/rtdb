@@ -259,7 +259,7 @@ impl Schema for PreviousOp {{
     snap = Path(d) / 'batch-snap.json'
     alpha = lib.parents[1]
     batch = alpha / 'proto/batch.proto'
-    outcome = alpha.parent / 'tx/proto/outcome.proto'
+    outcome = alpha.parent / 'tx-contract/proto/outcome.proto'
     fence = alpha.parent / 'format/proto/fence.proto'
     for path in (batch, outcome, fence):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -272,7 +272,7 @@ impl Schema for PreviousOp {{
     fence.write_text('syntax = "proto3";\npackage format;\nmessage Fence { uint64 id = 1; }\n')
     (alpha / 'build.rs').write_text(
         'fn main() {\n    let families = [("BATCH", "batch.proto", "Batch")];\n'
-        '    let descriptors = config.load_fds(&paths, &["proto".into(), imported("rtdb-tx")?, imported("rtdb-format")?])?;\n}\n')
+        '    let contract = imported("rtdb-tx-contract")?;\n    let descriptors = config.load_fds(&paths, &["proto".into(), contract, imported("rtdb-format")?])?;\n}\n')
     lib.write_text(orig_lib + '\nstruct Batch;\nimpl Schema for Batch {\n'
                    "    const NAME: &'static str = BATCH_NAME;\n    const ID: SchemaId = BATCH_ID;\n}\n")
 
@@ -283,6 +283,16 @@ impl Schema for PreviousOp {{
         return json.loads(snap.read_text())['schemas']['alpha.v1.Batch']['schema_id']
 
     original_batch_id = batch_id()
+    build = alpha / 'build.rs'
+    build_source = build.read_text()
+    build.write_text(build_source.replace('contract, imported', 'unknown, imported'))
+    rc, out = run('--check')
+    checks.append(('an unknown include binding fails closed', rc != 0 and 'unresolved load_fds' in out, out))
+    build.write_text(build_source)
+    shared = outcome.parent / batch.name
+    batch.rename(shared)
+    checks.append(('the family itself can come from the contract crate', batch_id() == original_batch_id, None))
+    shared.rename(batch)
     for path in (outcome, fence):
         source = path.read_text()
         path.write_text(source + '// This comment does not affect the descriptor.\n')
