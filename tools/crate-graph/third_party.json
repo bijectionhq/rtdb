@@ -84,7 +84,7 @@
   "futures": ["adapter-server", "blob", "cell", "cell-due", "client-api", "database", "delivery", "erase-ledger", "erasure", "flight-sql", "fold-persisted", "grpc", "keys", "log", "maintenance", "query", "query-scan", "reclaim-ledger", "row-deadlines", "session", "sql-indexes", "tx", "writer"],
   "futures-util": [],
   "parking_lot": ["adapter-server", "blob", "catalog", "cell", "cell-due", "cow-tree", "database", "delivery", "eval", "fold-persisted", "identity", "keys", "log", "query", "query-scan", "session", "typed"],
-  "tokio": ["adapter-server", "auth", "blob", "cell", "cell-due", "database", "delivery", "erasure", "flight-sql", "grpc", "grpc-flight", "identity", "keys", "lineage", "log", "maintenance", "pgwire", "query-operators", "session", "store", "trust", "writer"],
+  "tokio": ["adapter-server", "auth", "blob", "cell", "cell-due", "database", "delivery", "erasure", "flight-sql", "fork-staging", "grpc", "grpc-flight", "identity", "keys", "lineage", "log", "maintenance", "pgwire", "query-operators", "session", "store", "trust", "writer"],
   "tokio-stream": ["adapter-server", "grpc"],
   "tokio-util": ["adapter-server", "auth", "blob", "catalog", "cell", "cell-due", "database", "erasure", "flight-sql", "fold-persisted", "grpc", "identity", "maintenance", "pgwire", "query", "query-operators", "query-scan", "resolve", "session", "trust", "writer"]
  },

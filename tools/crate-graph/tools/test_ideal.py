@@ -84,6 +84,9 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-adapter-api'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-adapter-server'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-grpc'], 'Protocols')
+        self.assertIn('rtdb-fork-staging', third_party.purity.DECIDING)
+        self.assertTrue(ideal.permits('rtdb-deploy', 'rtdb-deploy-config', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-deploy-config', 'rtdb-s3', 'normal'))
         self.assertIn('rtdb-grpc-flight', third_party.purity.DECIDING)
         self.assertTrue(ideal.permits('rtdb-grpc-flight', 'rtdb-grpc', 'normal'))
         self.assertFalse(ideal.permits('rtdb-grpc-flight', 'rtdb-database', 'normal'))
@@ -99,7 +102,7 @@ class Architecture(unittest.TestCase):
                     self.assertFalse(ideal.permits(leaf, owner, 'normal'))
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
-        for name in ('adapter-api', 'cell-evidence', 'deploy', 'host', 'iam'):
+        for name in ('adapter-api', 'cell-evidence', 'deploy', 'deploy-config', 'host', 'iam'):
             self.assertTrue(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
         for name in ('adapter-server', 'cell', 'cell-records', 'engine', 'head-look', 'identity', 'net', 'wire'):
             self.assertFalse(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)

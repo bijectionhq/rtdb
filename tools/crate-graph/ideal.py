@@ -31,7 +31,7 @@ BANDS = {
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc grpc-flight native-api pgwire',
     'Provider leaves': 'aws-dr azure gcs s3 store-fs telemetry',
-    'Assembly': 'deploy engine engine-memory host iam',
+    'Assembly': 'deploy deploy-config engine engine-memory host iam',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -142,7 +142,7 @@ USES = {
     'grpc-flight': 'grpc',
     'grpc': 'delivery net reclaim',  # Stream transport and the plaintext hold bound for egress.
     'native-api': 'delivery grpc grpc-flight trust',
-    'deploy': 'host iam',  # A test holds the registers that a provider writes against the policy.
+    'deploy': 'deploy-config host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine',
     'ffi': 'engine engine-memory',
@@ -161,7 +161,7 @@ EXCLUSIVE_MODULES = {
 MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
 # that owns it, and the wire contract that it prints.
-CLI_USES = {'adapter-api', 'cell-evidence', 'deploy', 'effects', 'host', 'iam', 'value'}
+CLI_USES = {'adapter-api', 'cell-evidence', 'deploy', 'deploy-config', 'effects', 'host', 'iam', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed', 'value'}
@@ -318,6 +318,8 @@ def permits(src_crate, dst_crate, kind):
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
+    if src == 'deploy-config':
+        return dst == 'value'  # Process documents remain independent of provider startup.
     if src == 'scalar':
         return False  # Another repository links it alone, so it takes no crate of this one, for tests as well.
     if dst == 'ffi':
