@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
 use rtdb_value::coord::{Lsn, Version};
@@ -40,7 +40,7 @@ pub(super) struct RootRow {
     pub(super) frontier: Version,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.through == wire.through, out.root == wire.root, out.codec == wire.codec, out.chain == wire.chain, out.fold == wire.fold,
     out.t_through == wire.t_through, out.reader_lease_floor == wire.reader_lease_floor,
     out.writer_history_floor == wire.writer_history_floor, out.frontier == wire.frontier,
@@ -50,7 +50,7 @@ pub(super) fn root(wire: RootPublish) -> RootFields {
     RootFields { through, root, codec, chain, fold, t_through, reader_lease_floor, writer_history_floor, frontier }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.through == Some(row.through.0), out.root == Some(row.root), out.codec == Some(row.codec), out.chain == Some(row.chain),
     out.fold == Some(row.fold), out.t_through == Some(row.t_through), out.reader_lease_floor == Some(row.reader_lease_floor),
     out.writer_history_floor == Some(row.writer_history_floor),
@@ -66,7 +66,7 @@ pub(super) fn root_message(row: RootRow) -> RootPublish {
 }
 
 /// The version that a stored root covers. It is refused where it repeats the position, because a root has one form.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out == (match told {
         None => Some(through),
         Some(frontier) => if frontier == through { None::<u64> } else { Some(frontier) },

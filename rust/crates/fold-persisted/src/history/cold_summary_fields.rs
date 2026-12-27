@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
 use rtdb_catalog::RunsThrough;
@@ -46,7 +46,7 @@ pub(super) struct SummaryRow {
     pub(super) sections: Vec<SectionKey>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 verus! {
 
 pub open spec fn time_told(at: Option<i64>) -> Option<Timestamp> {
@@ -59,12 +59,12 @@ pub open spec fn version_told(at: Option<u64>) -> Option<Version> {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == time_told(at)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures out == time_told(at)))]
 fn time(at: Option<i64>) -> Option<Timestamp> {
     match at { Some(at) => Some(Timestamp(at)), None => None }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.manifest_sha256 == wire.manifest_sha256, out.manifest_key == wire.manifest_key,
     out.min_system_from == time_told(wire.min_system_from), out.max_system_from == time_told(wire.max_system_from),
     out.min_recency == time_told(wire.min_recency), out.max_recency == time_told(wire.max_recency),
@@ -88,7 +88,7 @@ pub(super) fn summary(wire: Summary) -> SummaryFields {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.manifest_sha256 == row.manifest_sha256, out.manifest_key == row.manifest_key,
     out.min_system_from == Some(row.min_system_from.0), out.max_system_from == Some(row.max_system_from.0),
     out.min_recency == Some(row.min_recency.0), out.max_recency == Some(row.max_recency.0),
