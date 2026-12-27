@@ -559,22 +559,3 @@ groups:
           severity: critical
         annotations:
           summary: The cell ships recovery images but has no valid certified cut of this database, or an open erase of whole rows keeps its copy from being restored (RtdbRecoveryImageNotCovered), so a region loss would cost every commit of it
-  - name: rtdb-keepers
-    rules:
-      - alert: RtdbKeeperSilent
-        # Each keeper is scraped on its own host, so a lost host ends its series and `up` never reads 0.
-        expr: last_over_time(up{job="logkeeper"}[1h]) unless on (cell, zone, instance) up{job="logkeeper"}
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: A keeper that sent metrics in the last hour sends none now, so its host, its scraper or its path to the receiver is lost
-      - alert: RtdbKeepersLostInSeveralZones
-        # LogkeeperKeepersDownInSeveralZones needs an `up` that reads 0, which a lost host never sends. The window is short,
-        # because a keeper that was replaced on purpose looks the same.
-        expr: count(count by (zone) (last_over_time(up{job="logkeeper"}[15m]) unless on (cell, zone, instance) up{job="logkeeper"} == 1)) >= 2
-        for: 2m
-        labels:
-          severity: critical
-        annotations:
-          summary: Keepers in two or more zones that answered in the last 15 minutes answer no scrape now, so segments can be without a quorum. The alert ends after 15 minutes although the keepers are still gone

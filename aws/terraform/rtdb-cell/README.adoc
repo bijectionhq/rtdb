@@ -360,14 +360,14 @@ Logkeeper's operator guide, "When the next keeper may go", says how to free a se
 A dead host cannot answer, so its instance is retained too and never goes by a timeout.
 Its disk may be the second copy of a segment.
 First try to bring the host back, for example with a reboot, which keeps the disk.
-To give the disk up, first check that every other keeper shows `logkeeper_up` 1 and reports no `logkeeper_segments_shared{store="<store>"}` above 0 for its store.
+To give the disk up, first check that no other keeper still needs it, as Logkeeper's operator guide says under "When the next keeper may go". Only Logkeeper can tell this. A keeper that does not answer that check is unknown, and never a yes.
 Then terminate the instance with the call above, and complete the new action by hand with `aws autoscaling complete-lifecycle-action --instance-id <id> --lifecycle-hook-name logkeeper-drain --auto-scaling-group-name <name>-keepers-<zone> --lifecycle-action-result CONTINUE`.
 The same two calls end the keepers of a cell that you destroy.
 
 Two ways to lose the second copy of a segment stay open, because nothing asks the keeper in them:
 
 - Terminating an instance directly in EC2, in the console or with `aws ec2 terminate-instances`. Always use the Auto Scaling call above.
-- Completing the action of a dead host by hand without the check of `logkeeper_segments_shared` on every other keeper. A keeper that does not answer its scrape, or shows `logkeeper_up` 0, is unknown, not 0.
+- Completing the action of a dead host by hand without that check on every other keeper.
 
 A segment that lost two of its three copies has no quorum.
 Its database then needs a declared loss, and every acknowledged commit after its last durable point is gone for good, even if the third copy holds it.
@@ -395,10 +395,11 @@ Once the bucket is back, terminate such an instance again as described above.
 A keeper that starts in the outage publishes `logkeeper_up` 0 and names the bucket, also while its host cannot read the pools of the cell. It serves by itself once the bucket answers.
 Nothing has to be done by hand: once the bucket answers, each keeper writes its entry again within about 10 seconds and answers, and the nodes retry by themselves.
 `LogkeeperHintBucketFailing` warns while the entries still stand, and `LogkeeperHintBucketOutage` fires when they run out in two zones. Both name the bucket and count a keeper that waits for it at its start.
-A keeper whose store stops ends its unit with status 75 if the disk hangs and 74 for any other reason, and says so in the host's journal.
-The unit gives that status to the next process, which exports it as `logkeeper_last_exit_status`, and one exit with 74 alerts (`LogkeeperStoreStopped`).
-Neither shows that the disk is lost: never empty or replace it for that, and name no such keeper in a declared loss.
-The unit starts it again on the same disk. If the disk still hangs, reboot the host.
+A keeper process that ends with any status but 0 has failed, and the `logkeeper` unit starts it again on the same disk after 15 seconds.
+RTDB gives no status a meaning of its own: what counts is whether the unit gets ready within its start time and answers its watchdog.
+The host's journal has the status and the keeper's last words, and Logkeeper's operator guide says what they mean.
+A failed process does not show that the disk is lost: never empty or replace it for that, and name no such keeper in a declared loss.
+If the unit does not get ready again, reboot the host.
 The request memory of a keeper (`in_flight_memory_mib`) must be at least 96 MiB. The fleet does not set it, so Logkeeper's default of 256 MiB holds.
 Never start a copy of a keeper's data directory.
 A keeper that finds its disk older than its entry moves the data to `refused-<number>` in its data directory, exits, and starts again as an empty store.

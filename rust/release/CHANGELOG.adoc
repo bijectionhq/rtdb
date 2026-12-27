@@ -2148,6 +2148,11 @@ It is empty, or absent from the report, when the build did not supply it.
 A keeper states its own commit in `logkeeper_build_info`, so the two can differ during a rollout.
 Release assembly refuses an executable whose report differs from `Cargo.lock`.
 
+=== Alerts and exit status of a keeper
+
+The alerts `RtdbKeeperSilent` and `RtdbKeepersLostInSeveralZones` are gone. RTDB has no rule over a series of a keeper any more, and the rules of Logkeeper do not see a host that is lost with its scraper. Watch the instances of the keeper groups in Auto Scaling.
+The keeper unit of `rtdb-cell` no longer tells a new keeper process how the last one ended, so `logkeeper_last_exit_status` has no value there and `LogkeeperStoreStopped` does not fire. `LogkeeperRestarting` and `LogkeeperKeeperDown` still do.
+
 === Erasure units on native writes
 
 A native `Transact` that names the column `_units`, in a put or in a declared schema, is refused with `rtdb.error/reserved-column`.

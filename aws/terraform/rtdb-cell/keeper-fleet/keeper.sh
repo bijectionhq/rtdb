@@ -378,17 +378,12 @@ exit_status() {
     docker inspect --format '{{.State.ExitCode}}' logkeeper 2>/dev/null
 }
 
-# Ends the unit with the keeper's own status. 75 and 74 say that its store
-# stopped, which does not show that the disk is lost, so systemd starts the
-# keeper again on the same disk and nobody may replace it for this.
+# Ends the unit with the keeper's own status, which only says that the process
+# failed. systemd starts the keeper again on the same disk.
 report_exit() {
     local status
     status=$(exit_status) || status=1
-    case "$status" in
-        75) echo "The keeper's disk hangs. That does not show that the disk is lost: do not empty or replace it. Reboot the host if it still hangs" >&2 ;;
-        74) echo "The keeper's store stopped. That does not show that the disk is lost: do not empty or replace it. The keeper's log has the reason" >&2 ;;
-        *) echo "Logkeeper container exited with status $status" >&2 ;;
-    esac
+    echo "Logkeeper ended with status $status. That does not show that the disk is lost: do not empty or replace it. The keeper's log has the reason" >&2
     [[ $status =~ ^[1-9][0-9]*$ ]] || status=1
     exit "$status"
 }
@@ -429,12 +424,9 @@ may_leave() {
 # instance metadata service (whose hop limit stays 1) and listens on the
 # host's ports.
 run_keeper() {
-    local deployment=$1 runtime=$2 store=$3 image=$4 stream=$5 region log_group last_exit
+    local deployment=$1 runtime=$2 store=$3 image=$4 stream=$5 region log_group
     shift 5
     region=$(jq -er '.region' "$deployment") && log_group=$(jq -er '.log_group' "$deployment") || return 1
-    # What logkeeper.service noted when the last process ended. A host that just
-    # booted has none.
-    last_exit=$(cat /run/logkeeper-last-exit 2>/dev/null) || last_exit=""
     docker run --detach --name logkeeper --pull never --read-only --cap-drop ALL \
         --log-driver awslogs --log-opt "awslogs-region=$region" --log-opt "awslogs-group=$log_group" \
         --log-opt "awslogs-stream=$stream" --log-opt mode=non-blocking \
@@ -442,7 +434,6 @@ run_keeper() {
         --mount "type=bind,source=$store/keeper/data,target=/var/lib/logkeeper" \
         --mount "type=bind,source=$runtime,target=/etc/logkeeper,readonly" \
         --env "AWS_REGION=$region" \
-        --env "LOGKEEPER_LAST_EXIT=$last_exit" \
         "$image" "$@" >/dev/null
 }
 
