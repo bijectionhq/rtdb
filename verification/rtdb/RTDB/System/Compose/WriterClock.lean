@@ -8,7 +8,7 @@ set_option autoImplicit false
 See spec/transaction.allium.
 
 Every history that a writer leaves is `StampedHistory.Stamped`, and the time of the head it holds is no earlier than the
-time of the last batch in that history. Bijection takes both facts for its storage guarantee. Times are microseconds.
+time of the last batch in that history. Times are microseconds.
 
 `Run history held` is a writer's history beside the time of its head (`TimedCut::predecessor_time`, `none` at version 0):
 
@@ -214,7 +214,7 @@ theorem Run.survives {h : List (Database.Slot V)} {held : Option Int} (run : Run
   | reopened _ _ ih _ => exact ih
 
 /-- **The time a head holds is no earlier than the last batch of its history.** A clock taken from the head, or any later
-one, therefore satisfies Bijection's `HeadClocked` at the step whose history the head has applied. -/
+one, is therefore no earlier than any batch that the head has applied. -/
 theorem Run.clocked {h : List (Database.Slot V)} {held : Option Int} (run : Run h held) :
     ∀ g, (batchFrames h).getLast? = some g → ∃ clock, held = some clock ∧ frameTime g ≤ clock := by
   intro g found

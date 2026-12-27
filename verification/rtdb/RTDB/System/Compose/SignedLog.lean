@@ -7,8 +7,8 @@ the time of the signature every record of the batch is written in the signer's o
 satisfies `named`, the relation between the signed header and the recorded decision. `Signer.stands` carries all of it to
 every later time, because keepers never change a written record and never uninstall a segment.
 
-It gives the premise `Faithful` of Bijection's `ReplyEvidence` over the `LogRun` of `Execution.realizes`. Take for
-`named p v` the last two clauses of that premise: the reply's frame computes the leaf in the batch tree at `p`, and every
+It gives, over the log trace of `Execution.realizes`, what a reader of a signed reply needs. Take for
+`named p v` two clauses: the reply's frame computes the leaf in the batch tree at `p`, and every
 digest its header names is the commitment of the decision that `records v` reads.
 
 `Batches` derives `Signer.own` from what production's contracts say of one signature. -/
@@ -83,8 +83,8 @@ theorem Signer.stands {r : Execution H d0 W X} {B : Type} (signer : Signer r B) 
   what Verus `names_what_its_body_reads` ensures: the body reads back to a decision, and the header names the statement
   of that decision. `Made.control` is every other record, whose header names no decision (`of_decision` of nothing).
 
-Bijection's `OwnLog` is `Batches.recorded` at its own execution. There `opens b p header` is the first two clauses of
-its `Named`, and `means` needs only that a statement is the commitment of the decision that `records` reads. -/
+`Batches.recorded` gives this for one execution. There `opens b p header` says how the header opens at its position,
+and `means` needs only that a statement is the commitment of the decision that `records` reads. -/
 
 /-- How the header of one record was made. `read` opens a slot to its decision (`EntryBatch::read`), and `statement` is
 the commitment that decision states (`ResolvedTransact::decision_commitment`). -/

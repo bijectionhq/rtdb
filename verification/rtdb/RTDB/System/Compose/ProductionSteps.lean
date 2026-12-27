@@ -8,7 +8,7 @@ set_option autoImplicit false
 # RTDB.System.Compose.ProductionSteps
 
 Link gap 1, arm by arm: the deployed RTDB as the machine its production step functions make, and the proof that it
-realizes the composed model (`Realization.Realizes`), so the `Run` Bijection's B1 takes (`realizedRun`) is built from
+realizes the composed model (`Realization.Realizes`), so the `Run` of the model (`realizedRun`) is built from
 production steps (`productionRun`).
 
 The deployed state is the model's state and what only production holds: on each node, each database's writer seat
@@ -133,7 +133,7 @@ theorem realizes (backend : Backend Value) : Realizes (production backend) backe
     | crash live => exact ⟨_, Next.crash live⟩
     | restart stopped => exact ⟨_, Next.restart stopped⟩
 
-/-- The `Run` Bijection takes (`RTDBSubstrate.run`), built from a run of production steps. -/
+/-- The `Run` of the composed model, built from a run of production steps. -/
 noncomputable def productionRun {backend : Backend Value} (run : Run (production backend)) : Run (machine backend) :=
   realizedRun (realizes backend) run
 

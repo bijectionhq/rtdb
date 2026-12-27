@@ -301,7 +301,7 @@ def orderedEvents (s : Retained.State A) (es : List (Retained.Event A)) : Prop :
 private theorem ordered_cons (s : Retained.State A) (e : Retained.Event A) (es : List (Retained.Event A)) :
     orderedEvents s (e :: es) ↔ orderedOk s e ∧ orderedEvents (Retained.step s e) es := Iff.rfl
 
-/-- `Logkeeper.Fold.guarded_append`; Bijection cites it by this name. -/
+/-- `Logkeeper.Fold.guarded_append`. -/
 theorem ordered_append (s : Retained.State A) (xs ys : List (Retained.Event A)) :
     orderedEvents s (xs ++ ys) ↔ orderedEvents s xs ∧ orderedEvents (xs.foldl Retained.step s) ys :=
   Logkeeper.Fold.guarded_append orderedOk Retained.step s xs ys

@@ -141,11 +141,11 @@ structure Owner where
 /-- `order` is the read of the holds that an order carries, and `hold` is a hold that covers the dropped database.
 The premise about the owner: the read saw every hold committed before it that covers the dropped database, and no hold
 that covers that database can be committed after the read, unless no attempt of this drop order is ever sent. `closed` is
-its second half, for a run that sends an attempt. `no_hold_stands` takes the first. Nothing here proves either. Bijection
+its second half, for a run that sends an attempt. `no_hold_stands` takes the first. Nothing here proves either. A caller
 meets it with a frozen writer when an installation retires, and with the closing record for the members of a lost ledger's
 lineage. A hold on the installation of a branch commits in the original, whose writer goes on during the drop. So a branch
-needs the end that its original recorded: a hold placed after the record covers no ended branch. That is Bijection's law
-`BranchEnd.order`, a premise here too. -/
+needs the end that its original recorded: a hold placed after the record covers no ended branch. That is a
+premise here too. -/
 def act (closed : Bool) (o : Owner) : Event → Owner
   | .hold id =>
     match closed, o.decision with

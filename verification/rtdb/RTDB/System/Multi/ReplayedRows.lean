@@ -22,7 +22,7 @@ translates no head:
 
 What follows:
 
-- `Folds.supplies`: each such step has the five clauses that Bijection's `AcknowledgedSurvives.ReplayStep` asks of RTDB.
+- `Folds.supplies`: each such step has the five clauses of `Supplied`.
 - `Run.shows`: after a run, every row of the log through the head is live or in a file, unless a record let it go. No live
   row stands twice, and none is above the head.
 - `serving_shows`, `acknowledged_row`: a writer that serves shows this at a head no lower than the acknowledged end.
@@ -88,7 +88,7 @@ structure Shows (said : Nat → List Nat) (gone : Nat → Row → Prop) (n : Nat
   marks : ∀ t, h.flushed t ≤ n
   behind : ∀ q, Wrote said q → q.1 ≤ h.flushed q.2 → h.filed q ∨ gone n q
 
-/-- The clauses of Bijection's `ReplayStep`, for the records of `(n, n']`. -/
+/-- The clauses of one replayed step, for the records of `(n, n']`. -/
 structure Supplied (said : Nat → List Nat) (gone : Nat → Row → Prop) (n n' : Nat) (h h' : Head) : Prop where
   kept : ∀ q, h.filed q → h'.filed q ∨ gone n' q
   stays : ∀ q, q.1 ≤ n → Wrote said q → q ∈ h.live → q ∈ h'.live ∨ h'.filed q ∨ gone n' q
@@ -107,7 +107,7 @@ theorem quiet_wrote {p : Nat} {q : Row} (quiet : said p = []) (same : q.1 = p) :
   rw [same, quiet] at wrote
   exact absurd wrote (by simp)
 
-/-- **The contracts of one record give each clause that Bijection asks of a step.** -/
+/-- **The contracts of one record give each clause of a step.** -/
 theorem Folds.supplies (was : Shows said (LetGo lets) n h) (step : Folds said lets (n + 1) h h') :
     Supplied said (LetGo lets) n (n + 1) h h' := by
   have up : n ≤ n + 1 := Nat.le_succ n

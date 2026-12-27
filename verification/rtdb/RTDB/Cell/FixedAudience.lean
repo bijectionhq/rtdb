@@ -6,7 +6,7 @@ set_option linter.unusedVariables false
 A database's audience and birth statement are fixed at its birth, and a published database admits exactly the audience
 whose digest its birth signed. A retry therefore meets the receipt namespace its first attempt used.
 
-Bijection reopens a Cell's databases across restarts and retries under the same delegated key. If an operation could
+A client may reopen a Cell's databases across restarts and retry under the same delegated key. If an operation could
 change the audience of an existing database, or if a destroyed id could be born again, the retry could be admitted
 where no receipt of the first attempt is kept and be applied twice.
 

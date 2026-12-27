@@ -149,8 +149,7 @@ variable {R D : Type} [DecidableEq D]
 supplied. The database incarnation owns the worker allocation.
 Native correspondence requires a complete issuer sample, sorted inventory,
 successful single-current partition and completed scoped effects.
-See Bijection llm-wiki/wiki/kernel/worlds.md (RG-168, RG-212) and
-infrastructure/storage.md for the independent hold and recovery duties. -/
+Holds and recovery owe duties of their own, which nothing here states. -/
 theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
     (opened : Log.RootStore.Opens disk policy digest noRoot candidate reader
       (FrozenClock.image r, [first, second]))

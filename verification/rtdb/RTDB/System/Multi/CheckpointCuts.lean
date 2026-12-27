@@ -320,9 +320,7 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 /-- Cut one is a packet boundary on the untrimmed branch, not the published
 winner at three. Reusing its base at three still opens genuine linked frames,
-but loses the first write and the slot needed to retry it.
-See Bijection llm-wiki/wiki/kernel/writes.md (RG-215) and
-llm-wiki/wiki/infrastructure/storage.md (RG-671). -/
+but loses the first write and the slot needed to retry it. -/
 theorem first_packet_retry :
     let source := sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer
     let bytes := (HistoryA.birthPage Multi.Record.ExampleA.row).records

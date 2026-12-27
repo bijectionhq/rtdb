@@ -5,11 +5,12 @@ set_option autoImplicit false
 /-!
 # Every run of the keepers is a log trace of the backend
 
-**For Bijection only.** `Names`, `moves_of_step`, `Execution.realizes` and `served_framed` number an epoch by the version of the register, which production does not.
-RTDB uses `RecordedRun` and `RecordedJournal.served_framed` instead. They stay while Bijection's pin of RTDB imports them, and go when that pin has moved.
+**Not for new proofs.** `Names`, `moves_of_step`, `Execution.realizes` and `served_framed` number an epoch by the
+version of the register, which production does not. RTDB uses `RecordedRun` and `RecordedJournal.served_framed`
+instead. They stay for proofs outside this repository that import them, and go when none does.
 `Execution`, `Framed`, `step_shape` and `Clean` are shared by both.
 
-Bijection's flagship (`LostAckRun`) quantifies over a `LogRun`: service states joined by
+A log trace is a sequence of service states joined by
 `LogkeeperJournal.Moves` from a cold keeper and a zero floor. This module says which facts about an
 execution make it one, so that nobody has to exhibit the `Act` of each step.
 
@@ -193,9 +194,8 @@ structure Execution (H : ChainHash D (Database.Slot V)) (d0 : D) (W X : Type) wh
           floor n ≤ floor (n + 1) ∧ CheckpointCovers H d0 (keeper n) (floor (n + 1))))
 
 /-- The ideal Logkeeper system as a `Machine`: a database born cold, and each move one `Step` of
-the keepers or a stutter, the floor moving under standing keepers. Its runs are relational runs in
-the form Bijection's `Spine.Simulates` takes, so the keepers' layer composes with the spine like
-RTDB's own machines. -/
+the keepers or a stutter, the floor moving under standing keepers. Its runs are relational runs,
+so the keepers' layer composes like RTDB's own machines. -/
 def ideal (H : ChainHash D (Database.Slot V)) (d0 : D) (W X : Type) :
     Machine (Sys Nat W (Database.Slot V) X) Unit where
   initial s := ∃ root log0, s = Sys.init root log0
@@ -253,8 +253,8 @@ noncomputable def path (home : DatabaseId) (issuer : Nat → SessionId) :
       (r.advance home (issuer n) n (path home issuer n).1
         (path home issuer n).2).choose_spec.choose_spec.2.1⟩
 
-/-- **Every execution is a log trace.** The states and acts satisfy the fields of Bijection's
-`LogRun`; the states are the execution's own, and `issuer n` is the session the label at time `n`
+/-- **Every execution is a log trace.** The states and acts satisfy the clauses
+of a log trace; the states are the execution's own, and `issuer n` is the session the label at time `n`
 names when that step is an append or a claim. -/
 theorem realizes (home : DatabaseId) (issuer : Nat → SessionId) :
     ∃ (states : Nat → Service W V X) (acts : Nat → Act),
@@ -277,10 +277,9 @@ end Execution
 
 /-! ## The served history has no holes
 
-Bijection's spine (`SpineServed.served_writer`, D.runs for the frame codec `Codec.slots`) needs `framed`: every slot
-of the history a deployment run serves is a written frame, never a hole. `served_framed` gives it for every run of the
-Logkeeper-backed deployment, every database and every time. Its only premise is `H-inj`, the chain-hash premise every
-invariant of the ideal keepers rests on (`reachable_inv`).
+Every slot of the history a deployment run serves is a written frame, never a hole. `served_framed` gives it for
+every run of the Logkeeper-backed deployment, every database and every time. Its only premise is `H-inj`, the chain-hash
+premise every invariant of the ideal keepers rests on (`reachable_inv`).
 
 Hole-freedom of the journal alone is not inductive: an unframed record written to the hot segment and not yet admitted
 leaves the journal whole, and the quorum admission that later commits it is a framed step that opens a hole. The
@@ -604,7 +603,7 @@ theorem Moves.framed {s t : Service W V X} {a : Act} (move : Moves H d0 home s a
 variable {logs : Nat → Service W V X}
 
 /-- **The served history has no holes.** In every log trace, every slot of every
-database's served history at every time is a written frame (Bijection `SpineServed`'s `framed`). No keeper premise:
+database's served history at every time is a written frame. No keeper premise:
 the keepers' states of a trace are clean (`Clean.init`, `Clean.step` over `Moves.framed`), and `H-inj` gives the
 invariant a clean state's journal is read through. -/
 theorem _root_.RTDB.System.Compose.LogkeeperJournal.Trace.framed (inj : ChainInjective H)
@@ -637,7 +636,7 @@ theorem _root_.RTDB.System.Compose.LogkeeperJournal.Trace.framed (inj : ChainInj
     simp [emptyJournal] at mem
 
 /-- **The served history has no holes.** In every run of the Logkeeper-backed deployment, every slot of every
-database's served history at every time is a written frame (Bijection `SpineServed`'s `framed`). No keeper premise:
+database's served history at every time is a written frame. No keeper premise:
 the keepers' states of a run are clean (`Clean.init`, `Clean.step` over `Moves.framed`), and `H-inj` gives the
 invariant a clean state's journal is read through. -/
 theorem served_framed (inj : ChainInjective H)

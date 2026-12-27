@@ -9,15 +9,15 @@ set_option autoImplicit false
 
 Along a served history, the frames that carry table events come in commit order: each starts strictly later and sits
 at a higher position than every earlier one (`monotone`), and a frame's events carry its time and its position
-(`stamps`). In a frame they rank by the ordinal of their operation (`batch_ascends`). Bijection's `SpineStore` takes the
-first two as premises (`Monotone`, `Stamps`) to order the fold's rows for a scan.
+(`stamps`). In a frame they rank by the ordinal of their operation (`batch_ascends`). The first
+two order the fold's rows for a scan.
 
 They follow from what the writer does:
 
 * `Stamped`: the writer stamps each batch with `system_time::assign` over the previous batch's time as predecessor
   (Verus `system_time`, link area `system_time` to `History.Time.assign`), which is strictly later
   (`History.Time.assign_strict`).
-* `Positioned`: each slot holds the frame of its position, as `RTDBSubstrate.frameAtPosition` states for every run of
+* `Positioned`: each slot holds the frame of its position, as `LogkeeperJournal.frameAtPosition` states for every run of
   the model (`Positioned 0`).
 * `eventsOf`: a batch frame's events of one table, each put or delete at the batch's time and ranked by the frame's
   position and the operation's ordinal (`EventHeader::precedence`: system time, then position, then ordinal).
@@ -98,8 +98,8 @@ theorem later_than : ∀ (h : List (Database.Slot V)) (t : Int) (n : Nat), Stamp
       have := later_than rest t (n + 1) stamped (positioned_tail placed) g member
       omega
 
-/-- **Along a stamped history, a later batch frame starts strictly later and sits strictly higher** (Bijection
-`SpineStore.Monotone` on the frames that carry events). -/
+/-- **Along a stamped history, a later batch frame starts strictly later and sits strictly higher**, among
+the frames that carry events. -/
 theorem monotone : ∀ (h : List (Database.Slot V)) (previous : Option Int) (n : Nat), Stamped previous h →
     Positioned n h → (batchFrames h).Pairwise (fun a b => frameTime a < frameTime b ∧ a.pos < b.pos)
   | [], _, _, _, _ => List.Pairwise.nil
@@ -123,7 +123,7 @@ theorem monotone : ∀ (h : List (Database.Slot V)) (previous : Option Int) (n :
       rw [ite_eq_right batch]
       exact monotone rest previous (n + 1) stamped (positioned_tail placed)
 
-/-- The model's runs place every frame at its position (`RTDBSubstrate.frameAtPosition`), so a stamped served history
+/-- The model's runs place every frame at its position (`LogkeeperJournal.frameAtPosition`), so a stamped served history
 is monotone from its first slot. -/
 theorem served_monotone {h : List (Database.Slot V)} (stamped : Stamped none h)
     (atPosition : ∀ index frame, h[index]? = some (some frame) → frame.pos = index + 1) :
@@ -162,8 +162,7 @@ theorem eventOf_stamps {iidOf : Iid → Nat} {table : TableRef} {t : Int} {pos :
     · cases made
   · cases made
 
-/-- **A frame's events carry its time and its position** (Bijection `SpineStore.Stamps`, with `time := frameTime` and
-`rank := Framed.pos`). -/
+/-- **A frame's events carry its time and its position.** -/
 theorem stamps (iidOf : Iid → Nat) (table : TableRef) (f : Framed V) :
     ∀ e ∈ eventsOf iidOf table f, e.start = frameTime f ∧ e.order.position = f.pos := by
   unfold eventsOf frameTime

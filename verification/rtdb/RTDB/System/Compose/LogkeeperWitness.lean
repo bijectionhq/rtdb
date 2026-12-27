@@ -5,12 +5,13 @@ set_option autoImplicit false
 /-!
 # A concrete run of the Logkeeper-backed backend
 
-**For Bijection only.** `states`, `acts` and `moves` number an epoch by the version of the register, which production does not.
-RTDB uses `RecordedWitness` instead. They stay while Bijection's pin of RTDB imports them, and go when that pin has moved.
+**Not for new proofs.** `states`, `acts` and `moves` number an epoch by the version of the register, which production
+does not. RTDB uses `RecordedWitness` instead. They stay for proofs outside this repository that import them, and go
+when none does.
 The keeper states and steps are shared by both.
 
-One log trace of `LogkeeperJournal.backend hash [] home others`, one `Act` per log action, for the
-flagship witness. Every keeper state is a concrete term built step by step from `Sys.init`, so
+One log trace of `LogkeeperJournal.backend hash [] home others`, one `Act` per log action.
+Every keeper state is a concrete term built step by step from `Sys.init`, so
 slot, version and answer facts close by evaluation (`rfl`).
 
 The trace (`states`, `acts`, `moves`, `initial`):
@@ -487,7 +488,7 @@ theorem moves : ∀ n, Moves hash [] c.home (states c n) (acts c n) (states c (n
     rw [ite_eq_right (by omega)]
     exact Moves.idle _
 
-/-! ## Facts the flagship reads off the trace -/
+/-! ## Facts about the trace -/
 
 /-- The writer's claim reply: head `Hot 1`, cover = genesis base - 1 = 0. -/
 theorem claim_held : ClaimHeld (k6 (V := V)) 0 := ⟨1, genesis1, rfl, rfl, rfl⟩

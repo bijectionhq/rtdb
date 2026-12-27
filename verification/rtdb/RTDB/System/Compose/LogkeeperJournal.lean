@@ -7,9 +7,10 @@ set_option autoImplicit false
 /-!
 # A Logkeeper-backed deployment backend
 
-**For Bijection only.** `backend` and the theorems over its runs number an epoch by the version of the register, which
-production does not. RTDB uses `RecordedJournal.backend` instead. They stay while Bijection's pin of RTDB imports them,
-and go when that pin has moved. The log service, the journal and the theorems about a `Trace` are shared by both.
+**Not for new proofs.** `backend` and the theorems over its runs number an epoch by the version of the register, which
+production does not. RTDB uses `RecordedJournal.backend` instead. They stay for proofs outside this repository
+that import them, and go when none does. The log service, the journal and the theorems about a `Trace` are shared by
+both.
 
 `backend H d0 home others` is a `Compose.Backend` whose log is the ideal Logkeeper system of
 the one database `home`, born `Cold{empty}`, together with the retained floor RTDB has released
@@ -66,7 +67,7 @@ A claim reply is observed only while the keeper's head is the claimed hot segmen
 reply's cover as its genesis base minus one (`claimHeld`). The caller's `others` supplies only
 claim call identity (session, proposal) and every other observation.
 
-Bijection's `RTDBSubstrate` journal clauses are theorems with stable names: `emptyAtStart`,
+The clauses of the journal are theorems with stable names: `emptyAtStart`,
 `frameAtPosition`, `readBackAtPosition` and `journal_step` (growth, or a terminal-loss cut).
 -/
 
@@ -277,7 +278,7 @@ theorem Moves.own {request : Request} (move : Moves H d0 home s (.serve request)
   | serve _ _ _ own => exact own
 
 /-- **A log trace's keepers are one installed history.** Service states joined by `Moves` from a
-cold keeper (Bijection's `LogRun`, or `KeeperRun.realizes`) give a `Timeline` over their keeper
+cold keeper (`KeeperRun.realizes`) give a `Timeline` over their keeper
 states: a move either leaves the keepers standing or is one keeper step (`Moves.keeper`), and
 `Timeline.ofSteps` lifts each keeper step to a `HistoryStep`. -/
 noncomputable def _root_.RTDB.Log.Logkeeper.Timeline.ofMoves (inj : ChainInjective H)
@@ -514,7 +515,7 @@ theorem Trace.reclaimed (tr : Trace H d0 home logs) (time : Nat) :
     exact .inl zero
   | succ time ih => exact Moves.covered (tr.moves time).choose_spec ih
 
-/-- Bijection `RTDBSubstrate.emptyAtStart`. -/
+/-- The served journal starts empty. -/
 theorem Trace.emptyAtStart (tr : Trace H d0 home logs) (db : DatabaseId) :
     (journalFor H d0 home others (logs 0) db).view.history = [] := by
   by_cases same : db = home
@@ -525,7 +526,7 @@ theorem Trace.emptyAtStart (tr : Trace H d0 home logs) (db : DatabaseId) :
   · rw [journalFor_other same]
     rfl
 
-/-- Bijection `RTDBSubstrate.frameAtPosition`: a frame in slot `index` sits at position
+/-- A frame in slot `index` sits at position
 `index + 1`, the position the keeper holds it at. -/
 theorem Trace.frameAtPosition (_tr : Trace H d0 home logs) :
     ∀ db time index {frame : Core.Framed V},
@@ -548,7 +549,7 @@ theorem Trace.frameAtPosition (_tr : Trace H d0 home logs) :
     rw [held] at slot
     exact addressAt_pos (Option.some.inj slot)
 
-/-- Bijection `RTDBSubstrate.readBackAtPosition`: an observed read-back lies above the floor and
+/-- An observed read-back lies above the floor and
 names the frame the journal holds at that position. -/
 theorem Trace.readBackAtPosition (inj : ChainInjective H) (tr : Trace H d0 home logs) :
     ∀ db time session epoch through digest,
@@ -577,7 +578,7 @@ theorem Trace.readBackAtPosition (inj : ChainInjective H) (tr : Trace H d0 home 
   rw [List.getElem?_mapIdx, journal_slot (by omega) within, recorded, held]
   exact congrArg (fun p => some (addressAt p (some frame))) named
 
-/-- Bijection `RTDBSubstrate.journalStep`: between two times the served journal grows (history
+/-- Between two times the served journal grows (history
 prefix and floor), or a declared loss cut it below its earlier head. -/
 theorem Trace.journal_step (inj : ChainInjective H) (tr : Trace H d0 home logs)
     (db : DatabaseId) {i j : Nat} (le : i ≤ j) :
@@ -738,12 +739,12 @@ theorem reclaimed (run : Run (machine (backend H d0 home others))) (time : Nat) 
       CheckpointCovers H d0 (run.state time).log.keeper (run.state time).log.floor :=
   (logTrace run).reclaimed time
 
-/-- Bijection `RTDBSubstrate.emptyAtStart`. -/
+/-- The served journal starts empty. -/
 theorem emptyAtStart (run : Run (machine (backend H d0 home others))) (db : DatabaseId) :
     ((run.state 0).database db).journal.view.history = [] :=
   (logTrace run).emptyAtStart (others := others) db
 
-/-- Bijection `RTDBSubstrate.frameAtPosition`: a frame in slot `index` sits at position
+/-- A frame in slot `index` sits at position
 `index + 1`, the position the keeper holds it at. -/
 theorem frameAtPosition (run : Run (machine (backend H d0 home others))) :
     ∀ db time index {frame : Core.Framed V},
@@ -751,7 +752,7 @@ theorem frameAtPosition (run : Run (machine (backend H d0 home others))) :
         frame.pos = index + 1 :=
   (logTrace run).frameAtPosition (others := others)
 
-/-- Bijection `RTDBSubstrate.readBackAtPosition`: an observed read-back lies above the floor and
+/-- An observed read-back lies above the floor and
 names the frame the journal holds at that position. -/
 theorem readBackAtPosition (inj : ChainInjective H) (run : Run (machine (backend H d0 home others))) :
     ∀ db time session epoch through digest,
@@ -761,7 +762,7 @@ theorem readBackAtPosition (inj : ChainInjective H) (run : Run (machine (backend
           some (some frame) ∧ frame.stored.digest = digest :=
   (logTrace run).readBackAtPosition (others := others) inj
 
-/-- Bijection `RTDBSubstrate.journalStep`: between two times the served journal grows (history
+/-- Between two times the served journal grows (history
 prefix and floor), or a declared loss cut it below its earlier head. -/
 theorem journal_step (inj : ChainInjective H) (run : Run (machine (backend H d0 home others)))
     (db : DatabaseId) {i j : Nat} (le : i ≤ j) :

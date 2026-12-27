@@ -17,8 +17,8 @@ rates of the two clocks (`Logkeeper.ProtocolBasis.headLeaseHoldsNs_excludes_sile
 Instants are true time in nanoseconds. The premises are named where they enter:
 
 * `Held.clock` and `keeper`: X-5, the holder's clock and each acknowledging member's clock run within their rates, to
-  within one tick (`coarsestTickNs`) at each of their two readings, and count suspension. Bijection
-  accepts it in the clock row of its proof scope.
+  within one tick (`coarsestTickNs`) at each of their two readings, and count suspension. It
+  is accepted and not proved.
 * `after`: the lease starts at a reading taken before the append is sent (`LeaseClock::start`). The append takes the
   reading by value, and only `Pending::take_lease` gives it back, so a later reading supports no lease.
 * `still`: a fenced member stores no append (`law::may_store`).

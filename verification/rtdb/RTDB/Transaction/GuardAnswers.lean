@@ -14,7 +14,7 @@ What each guard of an admitted commit says. A commit is admitted only when no gu
 * `absent`: the predicate selects no row at the commit (`an_absent_guard_finds_none`). It names no read.
 * `witnessed`: the answer of the read stands, as it was asked (`a_witnessed_guard_keeps_its_answer`). A read at an
   instant `t` keeps its answer at `t`. If the caller needs the present of the commit, it adds an `unchanged` guard over a
-  present selection, as Bijection does for each read that moves with time (`ReadFootprint::moves`).
+  present selection.
   The expiry that a witness names is the first instant at which time alone can change its answer
   (`a_witness_stands_until_its_first_expiry`). A guard on an answer asks at the clock of the answer, which stays at the
   frame of a total that has a fixed one (`RecordedAnswer::clock_at_ordering`).
@@ -25,7 +25,7 @@ What each guard of an admitted commit says. A commit is admitted only when no gu
 
 A place set that a registry selects is resolved once, at the guard's basis, over a fixed valid window. A registry with
 valid time can select other places at the commit without a write, and no guard judges that. The definition of such a
-registry has no row expiry (`membership_columns`), and Bijection's registries have no valid time.
+registry has no row expiry (`membership_columns`). A caller whose registry has valid time must cover that case itself.
 
 Rust: `rtdb_typed::judge::guard_conflict`, `rtdb_tx` `adapter_resolve::{witness, predecessor}` and
 `DbHead::global_generation_at`. Positions are versions.

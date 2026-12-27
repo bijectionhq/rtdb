@@ -6,9 +6,9 @@ set_option warningAsError true
 /-!
 # The bytes hashed for a reply besides its decision
 
-Bijection's `ReplyInputs` derives from these byte strings that no two inputs of a reply share a hash. This module writes
-them from the Rust source. The Verus area `reply_inputs` proves that production hashes exactly these bytes, and the link
-area `decision_encoding` equates its layouts with the definitions here.
+A proof that no two inputs of a reply share a hash starts from these byte strings. This module writes them from the Rust
+source. The Verus area `reply_inputs` proves that production hashes exactly these bytes, and the
+link area `decision_encoding` equates its layouts with the definitions here.
 
 | Lean | Rust |
 | --- | --- |

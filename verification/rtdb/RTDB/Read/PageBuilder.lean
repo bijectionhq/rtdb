@@ -18,8 +18,8 @@ the least lower and the greatest upper end, Verus `page_summary`).
   to all time included, for rows whose times are 64-bit (`Addressable`). `page_described`: a page is `Described`,
   its date given by the merge as `DatedFile.partial_history_bounds` requires (`merged`), and vacuously for a flushed
   page, which has no date.
-* `build`: the writer over a table's events, one page per run of `chunks`. `build_keeps` and `build_described` are
-  the two fields of Bijection's `SpineStore.Builds` for this builder.
+* `build`: the writer over a table's events, one page per run of `chunks`. By `build_keeps` the
+  pages keep the events, and by `build_described` each page is described.
 * `listed`: the pages a checkpoint's catalog lists (`RecoveredImage.Material`, its hot catalog's live records), each
   opened from its record to the pages it holds. `Read.CatalogHistory` says what they hold of the history, after flushes,
   merges, erases and forks.
@@ -175,12 +175,12 @@ theorem cut_pages_keep {erases : Event → Bool} {runs : List (List Event)} {eve
     obtain ⟨s, _, rfl⟩ := page_some built
     exact ⟨_, List.mem_filterMap.mpr ⟨rows, chunk, built⟩, held⟩
 
-/-- **The writer keeps exactly its events** (`SpineStore.Builds.keeps`). -/
+/-- **The writer keeps exactly its events**. -/
 theorem build_keeps {erases : Event → Bool} {chunks : List Event → List (List Event)} (partition : Partitions chunks)
     (events : List Event) (x : Event) : x ∈ rowsOf (build erases chunks events) ↔ x ∈ events :=
   cut_pages_keep (partition events) x
 
-/-- **The writer's pages are described** over the events it was given (`SpineStore.Builds.described`). A flushed page
+/-- **The writer's pages are described** over the events it was given. A flushed page
 has no date, so the merge's dating premise is vacuous. -/
 theorem build_described {erases : Event → Bool} {chunks : List Event → List (List Event)} (partition : Partitions chunks)
     {events : List Event} {top : Int} (addressable : ∀ e ∈ events, erases e = true → Addressable e) :

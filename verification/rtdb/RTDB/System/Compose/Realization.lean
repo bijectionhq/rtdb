@@ -5,7 +5,7 @@ set_option autoImplicit false
 /-!
 # RTDB.System.Compose.Realization
 
-Bijection's B1 takes RTDB as `RTDBSubstrate.run`, a `Run` of the composed model `machine backend`. Link gap 1 asks
+The laws of the whole system are about a `Run` of the composed model `machine backend`. Link gap 1 asks
 that deployed RTDB realizes that model. This module states what realizing it means and what it gives.
 
 The deployed system is any machine `deployed` (the writer, its seat, the journal, the object store and the keeper as
@@ -16,7 +16,7 @@ one step:
 * `step`: every deployed step is some model step from the view before to the view after. A step that changes nothing
   the model sees (an internal step of the writer, a retry, a cache fill) is the model's `idle` (`stutter`).
 
-`realizedRun` is then the `Run` Bijection takes, over the deployed execution itself, and `deployed_invariant` carries
+`realizedRun` is then a `Run` of the model, over the deployed execution itself, and `deployed_invariant` carries
 every invariant of the model to every instant of the deployment: the journal laws of `RTDBJournalGuarantees`, the
 claim tickets, the hole-free served history. The deployed journal at each instant is the model's (`journal_realized`).
 
@@ -67,7 +67,7 @@ variable {deployed : Machine D A} {backend : Backend Value} {view : D → State 
 theorem realized_state (realizes : Realizes deployed backend view) (run : Run deployed) (time : Nat) :
     (realizedRun realizes run).state time = view (run.state time) := rfl
 
-/-- The journal Bijection reads at an instant is the one the deployment holds at that instant. -/
+/-- The journal that the model shows at an instant is the one the deployment holds at that instant. -/
 theorem journal_realized (realizes : Realizes deployed backend view) (run : Run deployed) (time : Nat)
     (db : DatabaseId) :
     ((realizedRun realizes run).state time).database db =

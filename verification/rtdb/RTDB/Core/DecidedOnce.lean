@@ -12,7 +12,7 @@ The Verus area `decided_once` runs these functions and shows each result to be a
 
 A state here is the head of one branch of the log. A crash that loses an unacknowledged suffix resumes from the state at
 the surviving prefix, which is itself the end of a run. The theorem therefore holds of the journal and of each writer's
-own log separately, as `DecidedOnce.inJournal` and `DecidedOnce.inWriter` of the Bijection flagship ask. -/
+own log separately. -/
 
 set_option autoImplicit false
 
@@ -132,7 +132,7 @@ theorem Run.sound {K : Type} {horizon : K → Option Int} {s : State K} (run : R
       cases hi
   | step _ step ih => exact step.sound ih
 
-/-- The form the flagship consumes: `f` is a log, `records` reads the decision a slot carries and `asked` is the
+/-- The same law over the records of a log: `f` is a log, `records` reads the decision a slot carries and `asked` is the
 principal and key it answered. -/
 theorem Run.one_in {K V R : Type} {horizon : K → Option Int} {s : State K} (run : Run horizon s)
     (records : V → Option R) (asked : R → K) (f : Nat → V) (n : Nat)
@@ -145,8 +145,8 @@ theorem Run.one_in {K V R : Type} {horizon : K → Option Int} {s : State K} (ru
   · rw [reads j hj hjn, hb, same]
     rfl
 
-/-- What the head of a run shows when its writer decides `k`, in the terms of the log it ends. It is the check that the
-flagship asks for at each write. The run need not contain the new decision, so this assumes nothing about it. -/
+/-- What the head of a run shows when its writer decides `k`, in the terms of the log it ends. It is the check at each
+write. The run need not contain the new decision, so this assumes nothing about it. -/
 theorem Run.judged {K V R : Type} {horizon : K → Option Int} {s : State K} (run : Run horizon s)
     (records : V → Option R) (asked : R → K) (f : Nat → V) (n : Nat)
     (reads : ∀ i, 0 < i → i ≤ n → s.decided i = (records (f i)).map asked) {k : K}

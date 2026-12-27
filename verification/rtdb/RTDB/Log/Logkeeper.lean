@@ -703,7 +703,7 @@ theorem journal_loss (inv : Inv a) {S : Nat} {loss}
   · exact (journal_head_iff inv _).mpr (.inl (Nat.le_of_eq cut.symm))
 
 /-- A database born `Cold{empty}` has an empty journal: nothing is installed through position
-zero and no segment is hot (Bijection `RTDBSubstrate.emptyAtStart`). -/
+zero and no segment is hot. -/
 theorem journal_init_empty (root : Nat → R) (log0 : Nat → Nat → R) :
     (journal (Sys.init (K := Nat) (W := W) (X := X) root log0)).history = [] := by
   have inv := inv_init (K := Nat) (W := W) (X := X) root log0

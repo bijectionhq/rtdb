@@ -271,7 +271,7 @@ def Valid (producer : Producer V A) (prior : Retained.State A) (items : List (It
   Logkeeper.Fold.guarded (Agrees producer) (fun prior r => r.events.foldl Retained.step prior) prior items
 
 /-- `Logkeeper.Fold.guarded_append`, with the item fold read as the fold of
-    the flattened events; Bijection cites it by this name. -/
+    the flattened events; the name is stable. -/
 theorem valid_append (producer : Producer V A) (prior : Retained.State A)
     (xs ys : List (Item V A C)) :
     Valid producer prior (xs ++ ys) ↔ Valid producer prior xs ∧

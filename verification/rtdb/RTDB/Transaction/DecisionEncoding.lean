@@ -344,7 +344,7 @@ theorem encoding_binds {a b} (ha : statement.ok a) (hb : statement.ok b) (h : st
   statement.binds ha hb h
 
 /-- A commitment binds the salt, the request, the key and the outcome, unless the hash collides on the two strings that
-were hashed. This is the clause `NoCollision.decision` of Bijection's `ReplyEvidence`, from one about bytes. -/
+were hashed. This follows from the encoding law, which is about bytes. -/
 theorem commitment_binds {D : Type} (hash : List Byte → D) (domain : List Byte) {a b}
     (free : hash (domain ++ statement.enc a) = hash (domain ++ statement.enc b) →
       domain ++ statement.enc a = domain ++ statement.enc b)

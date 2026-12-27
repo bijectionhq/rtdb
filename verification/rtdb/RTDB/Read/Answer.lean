@@ -22,8 +22,8 @@ physical path gives exactly that answer:
 A transaction reads its own writes as one more file above the others, so each path answers it too. `owed_over_own_writes`
 says what that answer is: what the transaction wrote, and the committed rows that it did not touch.
 
-This is the statement the storage layer of Bijection's spine cites for the read verb: a kernel read answered through
-RTDB is `Owed` for the table at the read's frame, whichever path RTDB takes.
+So a read is `Owed` for the table at its valid time and cut, whichever path RTDB takes. `RTDB.Contract.Read.Owed` states
+that answer for a caller, over the rows alone.
 -/
 
 namespace RTDB.Read.Answer

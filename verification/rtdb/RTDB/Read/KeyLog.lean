@@ -149,12 +149,11 @@ theorem key_log_of_writes [DecidableEq K] {E X : Type} (record : E → List (Wri
       logOf write version (n + 1) rest ++ (write entry).toList.map (version (n + 1))
     rw [later, single entry List.mem_cons_self (n + 1)]
 
-/-- **A page serves a client's log of each key** (Bijection B1, link gap 7, RTDB's half). Over a journal of a client's
+/-- **A page serves a client's log of each key.** Over a journal of a client's
 entries, each writing a key at most once (`single`), a page that fits the Verus laws as `PageLaws.Seen` says serves at
 each key the client's own log (`logOf`): the fields of `Served` come from the statements the laws conclude
 (`PageLaws.served_by`, over the generated ones in link area `served_page`) and the log is the journal's writes
-(`key_log_of_writes`). Bijection's `ServedRows.keyLog w lo hi log k` has the shape of
-`logOf (fun x => w x k) (versionOf lo hi) 0 log`, so its `Served` premise is this theorem's conclusion. -/
+(`key_log_of_writes`). -/
 theorem served_client_log [DecidableEq K] {E X : Type} (record : E → List (Write K V)) (write : K → E → Option X)
     (version : K → Nat → X → Version V) (entries : List E)
     (single : ∀ k, ∀ entry, entry ∈ entries → ∀ p,
