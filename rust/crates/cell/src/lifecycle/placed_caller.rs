@@ -131,7 +131,7 @@ impl LifecycleDesk {
             None => false,
         };
         let Some(prepared) = prepared.filter(|_| reserved) else {
-            return Err(if reservation.issued_at_millis <= self.expired_through(asked).await? {
+            return Err(if step::reservation_expired(reservation.issued_at_millis, self.expired_through(asked).await?) {
                 rtdb_cell_records::errors::receipt_expired()
             } else {
                 Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "The reservation forked no such child")

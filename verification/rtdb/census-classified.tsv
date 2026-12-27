@@ -5665,6 +5665,7 @@ rust/crates/cell/src/head_access/ended.rs	with_lost_cut	shell	reads the recorded
 rust/crates/cell/src/head_access/fired_databases.rs	admitted_entry	shell	asks the gate of the caller and judges the due at its head, under fired-row-dues
 rust/crates/cell/src/head_access/fired_databases.rs	examined_entry	shell	reads one entry and asks the gate of the caller before it counts it, under fired-row-dues
 rust/crates/cell/src/head_access/fired_databases.rs	fired_databases	shell	drives the walk over the listings until walk_listed stops it or walk_ends says that none is left
+rust/crates/cell/src/head_access/fired_databases.rs	first_fired	shell	pages timer names with entries_wanted and forwards the first examined result that ends the scan
 rust/crates/cell/src/head_access/fired_databases.rs	next_databases	shell	reads the next listing, or gives the database that the position stands in
 rust/crates/cell/src/head_access/fired_databases.rs	places	shell	asks at_database of each listed database
 rust/crates/cell/src/head_access/fired_databases.rs	take	shell	puts what was found of a database into the page, for page_ends and resume_after to judge
@@ -5672,12 +5673,14 @@ rust/crates/cell/src/head_access/fired_databases.rs	through_first_withheld	shell
 rust/crates/cell/src/head_access/fired_databases.rs	walk_listed	shell	asks first_fired of each named database in order and hands the answer to the page, under fired-row-dues
 rust/crates/cell/src/head_access/fired_databases.rs	walk_start	shell	reads the database and the timer of a position; stands_within decides whether the walk opens inside it
 rust/crates/cell/src/head_access/floors.rs	incarnation_floors	shell	reads the head, the restore chain and the targets; following ends the walk and head_stood_still confirms the head; open callees: restore_targets (this file)
+rust/crates/cell/src/head_access/floors.rs	include_birth	shell	reads direct child lineage and passes either kind of fork cut to lowest_birth
 rust/crates/cell/src/head_access/floors.rs	inherited_version	shell	wrote_nothing of the verified floors_w41_step decides; reads the frontier of the fork root
 rust/crates/cell/src/head_access/floors.rs	of	shell	reads the indexed predecessor and returns the signed restore fields after predecessor_descends checks both physical markers
 rust/crates/cell/src/head_access/floors.rs	of_chain	shell	gives each incarnation the floor that head_access_step::incarnation_floor decides
 rust/crates/cell/src/head_access/floors.rs	opened_by	shell	maps an optional restore marker to the corresponding incarnation
 rust/crates/cell/src/head_access/floors.rs	own_floor	shell	reads the annex and, only when needs_birth requests it, passes the optional signed point and the cold cap to starting_floor
 rust/crates/cell/src/head_access/floors.rs	page_end	shell	names each end of a page of the restore chain
+rust/crates/cell/src/head_access/floors.rs	restore_targets	shell	walks lineage children once using target and fits_survey for root exclusion and the descendant limit
 rust/crates/cell/src/head_access/floors.rs	too_many	shell	constructs RESTORE_TARGETS for an oversized answer
 rust/crates/cell/src/head_access/footprint.rs	catalog_of	shell	Extracts the catalog reference from the decoded root variant
 rust/crates/cell/src/head_access/footprint.rs	cold_bound	shell	Rechecks quarantine and head version after the best-effort inventory read
@@ -5819,6 +5822,7 @@ rust/crates/cell/src/head_objects.rs	unread	shell	head_objects_step::read_told d
 rust/crates/cell/src/head_objects.rs	unwritten	shell	head_objects_step::write_told decides
 rust/crates/cell/src/keeper_releases.rs	admit	shell	begins one departure for each hold without one
 rust/crates/cell/src/keeper_releases.rs	advance	shell	uses ListingWalk to detect cycles across passes
+rust/crates/cell/src/keeper_releases.rs	advance_departures	shell	applies inspect_ledger and the ledger departure result, releasing segments only on completion and passing unfinished scans to keep_departure
 rust/crates/cell/src/keeper_releases.rs	after	shell	asks the walk for the next continuation
 rust/crates/cell/src/keeper_releases.rs	begin	shell	starts an independent listing walk
 rust/crates/cell/src/keeper_releases.rs	count_page	shell	outstanding, cycle_total, carried_total and is_reported decide
@@ -5827,6 +5831,7 @@ rust/crates/cell/src/keeper_releases.rs	due	shell	waits the configured retry int
 rust/crates/cell/src/keeper_releases.rs	failed	shell	restarts after three consecutive failures to resume
 rust/crates/cell/src/keeper_releases.rs	holds	shell	starts a bounded traversal of departing databases
 rust/crates/cell/src/keeper_releases.rs	issued_through	shell	issued_cutoff decides; reads the wall clock
+rust/crates/cell/src/keeper_releases.rs	keep_departure	shell	promotes the tagged scan when free_slots gives room and otherwise spends one lookahead turn through resume
 rust/crates/cell/src/keeper_releases.rs	keeps_segments	shell	reads the public chain and tells a failed read as none
 rust/crates/cell/src/keeper_releases.rs	list_parked	shell	adds each database of one page that is not under way
 rust/crates/cell/src/keeper_releases.rs	node_log_rounds	shell	one round for each of the two logs of the node
@@ -6322,6 +6327,7 @@ rust/crates/cell/src/lifecycle/node_heads.rs	waits_for_counters	shell	reads one 
 rust/crates/cell/src/lifecycle/node_heads.rs	woken	shell	tells the seats of an open that passed or was refused
 rust/crates/cell/src/lifecycle/node_heads.rs	written_elsewhere	shell	names one refusal
 rust/crates/cell/src/lifecycle/placed_caller.rs	admit	shell	decodes the chain and passes the observed grant roots and clocks to capability admission
+rust/crates/cell/src/lifecycle/placed_caller.rs	covers_fork_parent	shell	checks the reservation through reserved_under and reservation_expired, then asks the grant about the recorded parent with its available birth evidence
 rust/crates/cell/src/lifecycle/placed_caller.rs	covers_only	shell	checks exclusivity through covers_only with the parsed pool ceiling
 rust/crates/cell/src/lifecycle/placed_caller.rs	covers_pool	shell	projects the pool name and cell-wide authority into covers
 rust/crates/cell/src/lifecycle/placed_caller.rs	not_admitted	shell	constructs ACCESS_DENIED for an inadmissible order

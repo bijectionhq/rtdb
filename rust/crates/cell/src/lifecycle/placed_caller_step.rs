@@ -90,3 +90,9 @@ pub(crate) fn covers(listed: Option<bool>, cell_wide: bool) -> bool {
 pub(crate) fn covers_only(only: Option<bool>) -> bool {
     match only { Some(equal) => equal, None => false }
 }
+
+/// Missing and unrelated reservations disclose the same refusal at a given pool watermark.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> issued <= watermark))]
+pub(super) fn reservation_expired(issued: i64, watermark: i64) -> bool {
+    watermark >= issued
+}

@@ -12208,6 +12208,7 @@
         "rtdb_cell::head_access::fired_databases::fired_databases_step::page_keeps": "rust/crates/cell/src/head_access/fired_databases_step.rs",
         "rtdb_cell::head_access::fired_databases::fired_databases_step::resumes_at": "rust/crates/cell/src/head_access/fired_databases_step.rs",
         "rtdb_cell::head_access::fired_databases::fired_databases_step::stands_within": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+        "rtdb_cell::head_access::fired_databases::fired_databases_step::stopped_at": "rust/crates/cell/src/head_access/fired_databases_step.rs",
         "rtdb_cell::head_access::fired_databases::fired_databases_step::walk_ends": "rust/crates/cell/src/head_access/fired_databases_step.rs",
         "rtdb_cell::head_access::fired_databases::fired_databases_w34_step::passed_names": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
         "rtdb_cell::head_access::fired_databases::fired_databases_w34_step::resume_after": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
@@ -12565,6 +12566,7 @@
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::in_audience": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::name_bound": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::planned_child": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+        "rtdb_cell::lifecycle::placed_caller::placed_caller_step::reservation_expired": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::revoked": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::same_member": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
         "rtdb_cell::lifecycle::placed_step::goes_on": "rust/crates/cell/src/lifecycle/placed_step.rs",
@@ -13576,6 +13578,12 @@
           "find": "(Err(_), Some(error)) => Err(error),",
           "replace": "(_, Some(error)) => Err(error),"
         },
+        "cell_fired_databases_step_stopped_at": {
+          "function": "rtdb_cell::head_access::fired_databases::fired_databases_step::stopped_at",
+          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
+          "find": "if examined < limit { None } else { Some(timer) }",
+          "replace": "if examined <= limit { None } else { Some(timer) }"
+        },
         "cell_full_pool_admits_another_connection": {
           "function": "rtdb_cell::edge::opening_step::reserve_connection",
           "file": "rust/crates/cell/src/edge/opening_step.rs",
@@ -13647,6 +13655,12 @@
           "file": "rust/crates/cell/src/edge/opening_step.rs",
           "find": "= (offers_pgwire, pgwire) {",
           "replace": "= (offers_pgwire && !offers_grpc, pgwire) {"
+        },
+        "cell_placed_caller_step_reservation_expired": {
+          "function": "rtdb_cell::lifecycle::placed_caller::placed_caller_step::reservation_expired",
+          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "find": "    watermark >= issued",
+          "replace": "    watermark > issued"
         },
         "cell_pool_acts_step_forward_target": {
           "function": "rtdb_cell::agent::pool_acts::pool_acts_step::forward_target",

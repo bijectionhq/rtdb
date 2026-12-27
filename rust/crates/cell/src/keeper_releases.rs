@@ -374,10 +374,7 @@ impl HoldSweep<'_> {
             if !step::inspect_ledger(live) { continue; }
             match departure.advance(&ledger).await {
                 Ok(DepartureProgress::More) => {
-                    // A vacancy promotes the last scan with its original tag and cursor.
-                    if self.active.len() < RETAINED_HOLDS || self.overflow.resume() {
-                        self.active.push((held, departure));
-                    }
+                    self.keep_departure(held, departure);
                 }
                 Ok(DepartureProgress::Waiting) => {}
                 Ok(DepartureProgress::Complete) => {
@@ -390,6 +387,13 @@ impl HoldSweep<'_> {
             }
         }
         discovered
+    }
+
+    /// A vacancy promotes the last scan with its original tag and cursor without spending a lookahead turn.
+    fn keep_departure(&mut self, held: HeldPoolSegments, departure: PoolDeparture) {
+        if bounds::free_slots(RETAINED_HOLDS, self.active.len()) > 0 || self.overflow.resume() {
+            self.active.push((held, departure));
+        }
     }
 }
 

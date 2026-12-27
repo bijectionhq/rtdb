@@ -92,3 +92,11 @@ mod tests {
         assert_eq!((first_untold(&[]), first_untold(&[true]), first_untold(&[true, false, false])), (None, None, Some(1)));
     }
 }
+
+/// A page resumes behind the last examined timer, including when its share is spent exactly.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if examined >= limit { Some(timer) } else { None },
+))]
+pub(super) fn stopped_at<T>(examined: usize, limit: usize, timer: T) -> Option<T> {
+    if examined < limit { None } else { Some(timer) }
+}

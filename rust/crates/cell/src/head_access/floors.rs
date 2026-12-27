@@ -215,15 +215,22 @@ async fn restore_targets(
             if !head_access_step::fits_survey(Survey::Targets(targets.len()), MAX_RESTORE_TARGETS) {
                 return Err(too_many().into());
             }
-            if matches!(target, Target::Direct)
-                && let Some(Parent { birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) = lineage::lineage(store, child).await?.born_of
-            {
-                lowest_birth = Some(head_access_step::lowest_birth(lowest_birth, FloorCut { position: at, time: as_of }));
-            }
+            lowest_birth = include_birth(store, child, target, lowest_birth).await?;
             pending.push(child);
         }
     }
     Ok((targets, lowest_birth))
+}
+
+async fn include_birth(
+    store: &UnitStore, child: Uuid, target: Target, lowest_birth: Option<FloorCut>,
+) -> std::result::Result<Option<FloorCut>, HistoryError> {
+    if matches!(target, Target::Direct)
+        && let Some(Parent { birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) = lineage::lineage(store, child).await?.born_of
+    {
+        return Ok(Some(head_access_step::lowest_birth(lowest_birth, FloorCut { position: at, time: as_of })));
+    }
+    Ok(lowest_birth)
 }
 
 impl HeadAccess {

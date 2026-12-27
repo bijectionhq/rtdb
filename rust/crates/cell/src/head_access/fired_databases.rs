@@ -155,8 +155,16 @@ impl HeadAccess {
             }
             due => due?,
         };
-        let Some(due) = due else { return Ok(FirstFired::Nothing) };
-        self.admitted_entry(pool, due, (examined, silent), admits).await
+        let first = match due {
+            Some(due) => self.admitted_entry(pool, due, (examined, silent), admits).await?,
+            None => FirstFired::Nothing,
+        };
+        if let FirstFired::Nothing = first
+            && let Some(stop) = fired_databases_step::stopped_at(*examined, FIRED_DEADLINE_SCAN, timer)
+        {
+            return Ok(FirstFired::Stopped(stop));
+        }
+        Ok(first)
     }
 
     async fn admitted_entry(
@@ -193,7 +201,6 @@ impl HeadAccess {
                     FirstFired::Nothing => {}
                     first => return Ok(first),
                 }
-                if *examined >= FIRED_DEADLINE_SCAN { return Ok(FirstFired::Stopped(timer)); }
             }
             scan = page.through;
             if scan.is_none() { return Ok(FirstFired::Nothing); }
