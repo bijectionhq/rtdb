@@ -102741,9 +102741,12 @@
         "rtdb_typed_memory::memory::source_step::budget_checked_total": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::source_step::budget_headroom": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::source_step::budget_release_keep": "rust/crates/typed-memory/src/memory/source_step.rs",
+        "rtdb_typed_memory::memory::source_step::history_overflow_step": "rust/crates/typed-memory/src/memory/source_step.rs",
+        "rtdb_typed_memory::memory::source_step::latest_step": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::source_step::place_keys_at_limit": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::source_step::row_admit_precheck": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::source_step::section_mask_needed": "rust/crates/typed-memory/src/memory/source_step.rs",
+        "rtdb_typed_memory::memory::source_step::window_step": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::state::state_step::allows_first_visibility": "rust/crates/typed-memory/src/memory/state_step.rs",
         "rtdb_typed_memory::memory::state::state_step::before_image": "rust/crates/typed-memory/src/memory/state_step.rs",
         "rtdb_typed_memory::memory::state::state_step::declaration": "rust/crates/typed-memory/src/memory/state_step.rs",
@@ -106121,6 +106124,27 @@
           "file": "rust/crates/typed-memory/src/memory/source_step.rs",
           "find": "pub fn place_keys_at_limit(entries_len: usize, wanted: Option<usize>) -> bool {\n    match wanted {\n        Some(limit) => entries_len >= limit,\n        None => false,\n    }\n}",
           "replace": "pub fn place_keys_at_limit(entries_len: usize, wanted: Option<usize>) -> bool {\n    match wanted {\n        Some(limit) => entries_len > limit,\n        None => false,\n    }\n}"
+        },
+        "w7_source_ignores_restricted_first_key": {
+          "function": "rtdb_typed_memory::memory::source_step::history_overflow_step",
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if restricted { Ok(false) } else { Err(error) }",
+          "replace": "if restricted { Err(error) } else { Ok(false) }",
+          "defect": "Refuses a restricted first history before filtering out invisible rows."
+        },
+        "w7_source_skips_temporal_history": {
+          "function": "rtdb_typed_memory::memory::source_step::latest_step",
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if temporal { return None; }",
+          "replace": "if !temporal { return None; }",
+          "defect": "Uses the last event alone on a temporal table."
+        },
+        "w7_source_yields_early": {
+          "function": "rtdb_typed_memory::memory::source_step::window_step",
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if previous >= 127 { 0 } else { previous + 1 }",
+          "replace": "if previous >= 126 { 0 } else { previous + 1 }",
+          "defect": "Resets the cooperative yield counter one window early."
         },
         "w7_source_row_admit_ignores_hidden": {
           "function": "rtdb_typed_memory::memory::source_step::row_admit_precheck",

@@ -11,6 +11,43 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Reset at the yield boundary, keeping the counter below 128 on every call.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out < 128,
+    out == 0 <==> previous >= 127,
+    previous < 127 ==> out == previous + 1,
+))]
+pub(super) fn window_step(previous: u8) -> u8 {
+    if previous >= 127 { 0 } else { previous + 1 }
+}
+
+/// Only an atemporal table whose last event covers all valid time can skip the history walk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match last {
+        Some((event, true)) if !temporal => Some(event),
+        _ => None,
+    },
+))]
+pub(super) fn latest_step<T>(temporal: bool, last: Option<(T, bool)>) -> Option<T> {
+    if temporal { return None; }
+    match last {
+        Some((event, true)) => Some(event),
+        _ => None,
+    }
+}
+
+/// Whether to close a page when its history allowance runs out.
+/// A restricted first key must still be filtered because the charge includes invisible versions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ended ==> out == Ok(true),
+    !ended && restricted ==> out == Ok(false),
+    !ended && !restricted ==> out == Err(error),
+))]
+pub(super) fn history_overflow_step<E>(ended: bool, restricted: bool, error: E) -> Result<bool, E> {
+    if ended { return Ok(true); }
+    if restricted { Ok(false) } else { Err(error) }
+}
+
 /// Overflow-checked addition of `charged + bytes`, narrowed to `usize` for `MemoryBudget`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -98,4 +135,32 @@ pub fn place_keys_at_limit(entries_len: usize, wanted: Option<usize>) -> bool {
 ))]
 pub fn section_mask_needed(erased_empty: bool) -> bool {
     !erased_empty
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primary_window_yields_on_the_128th_call() {
+        assert_eq!(window_step(0), 1);
+        assert_eq!(window_step(126), 127);
+        assert_eq!(window_step(127), 0);
+    }
+
+    #[test]
+    fn only_a_timeless_tail_can_stand_for_the_whole_history() {
+        assert_eq!(latest_step(false, None::<(u8, bool)>), None);
+        assert_eq!(latest_step(false, Some((3, false))), None);
+        assert_eq!(latest_step(true, Some((3, true))), None);
+        assert_eq!(latest_step(false, Some((3, true))), Some(3));
+    }
+
+    #[test]
+    fn a_prefix_ends_before_overflow_even_for_restricted_readers() {
+        assert_eq!(history_overflow_step(true, true, 7), Ok(true));
+        assert_eq!(history_overflow_step(true, false, 7), Ok(true));
+        assert_eq!(history_overflow_step(false, true, 7), Ok(false));
+        assert_eq!(history_overflow_step(false, false, 7), Err(7));
+    }
 }

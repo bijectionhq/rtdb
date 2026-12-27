@@ -38208,6 +38208,7 @@ rust/crates/typed-memory/src/memory/snapshot/materialized.rs	of	shell	shares eac
 rust/crates/typed-memory/src/memory/source.rs	admit	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	admit_row	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	admitted	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	begin_window	shell	Yields on the counter reset selected by window_step, after the optional scheduling perturbation.
 rust/crates/typed-memory/src/memory/source.rs	charged	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	exhausted	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	expiries	shell	thin section-source shell delegating budget and primary-walk rules to source_step
@@ -38223,6 +38224,9 @@ rust/crates/typed-memory/src/memory/source.rs	new	shell	thin section-source shel
 rust/crates/typed-memory/src/memory/source.rs	owner_sections	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	place_keys_in_ranges	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	prepare_units	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	primary_key	shell	Charges the history selected by latest_step and asks history_overflow_step whether to stop before the key.
+rust/crates/typed-memory/src/memory/source.rs	primary_rows	shell	Walks the ordered range prefix within the page limit and stops at the first key that primary_key defers.
+rust/crates/typed-memory/src/memory/source.rs	primary_slices	shell	Appends admitted slices together, rolling back the whole key on overflow before calling end_before.
 rust/crates/typed-memory/src/memory/source.rs	release	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	routers	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	row_units	shell	thin section-source shell delegating budget and primary-walk rules to source_step

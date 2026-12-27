@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::BTreeSet, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
+use std::{borrow::Cow, collections::BTreeSet, ops::{Bound::{Excluded, Included, Unbounded}, ControlFlow}, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_value::{coord::TimedCut, error::{Anomaly, BusyKind, Kind, Result}, id::TableRef, index_key::{KeyRange, KeyRanges, KeySpan}, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
@@ -8,7 +8,7 @@ use rtdb_typed_model::{model::{Defined, Row, TableName, ValidTime}, read::{Adapt
 use rtdb_typed_engine::read::{KeyIndex, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting};
 use rtdb_budget::admission::Admission;
 
-use super::{CarryBook, Event, MemoryDatabase, State, Table, source_step, visible_slices, visible_slices_of};
+use super::{CarryBook, Event, EventList, MemoryDatabase, State, Table, source_step, visible_slices, visible_slices_of};
 
 pub(super) struct MemorySections<'a> {
     pub(super) series_purpose: rtdb_typed_model::read::series::Purpose,
@@ -92,6 +92,58 @@ impl<'a> MemorySections<'a> {
     }
 }
 
+/// The input and accumulated rows of one bounded walk across all its ranges.
+struct PrimaryPage<'a> {
+    table: &'a Table,
+    temporal: bool,
+    restricted: bool,
+    valid: rtdb_typed_model::filter::ValidSelect,
+    live_at: Option<Timestamp>,
+    window: RowWindow,
+    budget: &'a mut Budget,
+}
+
+impl MemorySections<'_> {
+    fn primary_key(
+        &self, page: &mut PrimaryPage<'_>, walk: &mut PrimaryWalk<'_>, key: &[u8], history: &EventList,
+    ) -> Result<ControlFlow<()>> {
+        let last = history.last().map(|event| (event, event.valid == ValidTime::ALWAYS));
+        if let Some(last) = source_step::latest_step(page.temporal, last) {
+            if let Err(error) = page.window.admit_history(1, false) {
+                return if walk.end() { Ok(ControlFlow::Break(())) } else { Err(error) };
+            }
+            let row = self.admit_row(page.table, last, last.valid, page.live_at, page.budget)?;
+            let live = row.is_some();
+            if let Some(row) = row { page.window.push(last.version, row)?; }
+            walk.observe(key, live)?;
+            return Ok(ControlFlow::Continue(()));
+        }
+        let kept = page.table.window_versions(history, page.valid);
+        if let Err(error) = page.window.admit_history(kept.len(), page.temporal) {
+            if source_step::history_overflow_step(walk.end(), page.restricted, error)? {
+                return Ok(ControlFlow::Break(()));
+            }
+        }
+        self.primary_slices(page, walk, key, kept)
+    }
+
+    fn primary_slices(
+        &self, page: &mut PrimaryPage<'_>, walk: &mut PrimaryWalk<'_>, key: &[u8], kept: Vec<&Event>,
+    ) -> Result<ControlFlow<()>> {
+        let held = page.window.len();
+        for (slice, event) in visible_slices(kept.into_iter()) {
+            if let Some(row) = self.admit_row(page.table, event, slice, page.live_at, page.budget)? {
+                if let Err(error) = page.window.push(event.version, row) {
+                    page.window.truncate(held);
+                    return if walk.end_before(key) { Ok(ControlFlow::Break(())) } else { Err(error) };
+                }
+            }
+        }
+        walk.observe(key, page.window.len() > held)?;
+        Ok(ControlFlow::Continue(()))
+    }
+}
+
 pub struct Budget {
     windows: u8,
     limit: Arc<MemoryBudget>,
@@ -100,6 +152,15 @@ pub struct Budget {
 }
 
 impl Budget {
+    async fn begin_window(&mut self) {
+        if rtdb_buggify::buggify!("typed_memory.source.yield_before_primary_rows", 80_000) {
+            super::yield_read().await;
+        }
+        // Give the read deadline a chance to end a long series of windows.
+        self.windows = source_step::window_step(self.windows);
+        if self.windows == 0 { super::yield_read().await; }
+    }
+
     pub fn new(limit: usize) -> Self {
         Self { windows: 0, limit: MemoryBudget::new(limit), held: None, ceiling: None }
     }
@@ -310,65 +371,29 @@ impl SectionSource for MemorySections<'_> {
     async fn primary_rows(
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed_model::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
     ) -> Result<RowWindow> {
-        if rtdb_buggify::buggify!("typed_memory.source.yield_before_primary_rows", 80_000) {
-            super::yield_read().await;
-        }
-        // A page can read many windows, and the deadline of its read ends it between them.
-        budget.windows += 1;
-        if budget.windows == 128 {
-            budget.windows = 0;
-            super::yield_read().await;
-        }
+        budget.begin_window().await;
         let table = &self.state.tables[&def.def.table];
-        let restricted = self.scope.for_table(table.visibility.is_some()) != RowAccess::All;
-        let live_at = live_at.map(|time| time.max(self.expiry_at));
-        let mut window = RowWindow::new(walk.limit());
+        let mut page = PrimaryPage {
+            table,
+            temporal: def.def.valid_time(),
+            restricted: self.scope.for_table(table.visibility.is_some()) != RowAccess::All,
+            valid,
+            live_at: live_at.map(|time| time.max(self.expiry_at)),
+            window: RowWindow::new(walk.limit()),
+            budget,
+        };
         while let Some((range, _)) = walk.current() {
             let lower = Included(&range.keys.0);
             let upper = if range.keys.1.is_empty() { Unbounded } else { Excluded(&range.keys.1) };
             let mut keys = table.rows.range::<Vec<u8>, _>((lower, upper));
             let ordered = std::iter::from_fn(|| if range.reverse { keys.next_back() } else { keys.next() });
             for (key, history) in ordered {
-                if walk.current().is_none() { return Ok(window); }
-                if !def.def.valid_time()
-                    && let Some(last) = history.last()
-                    && last.valid == ValidTime::ALWAYS
-                {
-                    // A page ends before a key that it may not look at any more. The next one starts there.
-                    if let Err(error) = window.admit_history(1, false) {
-                        return if walk.end() { Ok(window) } else { Err(error) };
-                    }
-                    let mut live = false;
-                    if let Some(row) = self.admit_row(table, last, last.valid, live_at, budget)? {
-                        window.push(last.version, row)?;
-                        live = true;
-                    }
-                    walk.observe(key, live)?;
-                    continue;
-                }
-                // A read charges only the versions the window's closure keeps, however long the row's history.
-                let kept = table.window_versions(history, valid);
-                if let Err(error) = window.admit_history(kept.len(), def.def.valid_time()) {
-                    if walk.end() { return Ok(window); }
-                    // Versions that the reader may not see count here, so one that a label restricts reads them all.
-                    if !restricted { return Err(error); }
-                }
-                let held = window.len();
-                let mut live = false;
-                for (slice, event) in visible_slices(kept.into_iter()) {
-                    if let Some(row) = self.admit_row(table, event, slice, live_at, budget)? {
-                        if let Err(error) = window.push(event.version, row) {
-                            window.truncate(held);
-                            return if walk.end_before(key) { Ok(window) } else { Err(error) };
-                        }
-                        live = true;
-                    }
-                }
-                walk.observe(key, live)?;
+                if walk.current().is_none() { return Ok(page.window); }
+                if self.primary_key(&mut page, walk, key, history)?.is_break() { return Ok(page.window); }
             }
             walk.drained(range)?;
         }
-        Ok(window)
+        Ok(page.window)
     }
 
     /// The state is in memory, so each front is its whole range.
