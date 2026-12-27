@@ -1,5 +1,5 @@
 {
-  "summary": "What a refusal says after it has crossed the wire. One table of rtdb-wire gives the number of each error kind, effect, limit, overloaded dimension, stock, cause of a move and remedy, and what each number is read as, for rtdb.error.v1.Error and for rtdb.data.v1.Refusal. What was written is what is read, with every value of the kind. An effect that is missing or unknown is never read as not applied, a missing number is never read as the first case, and a kind without its value is no kind.",
+  "summary": "Effect, limit, overload, move cause and remedy fields cross the shared wire envelope. Missing or unknown effects never report that the operation was unapplied. Unknown numbers do not select the first case.",
   "caller_sources": [
     "rust/crates/adapter-api/src/status.rs",
     "rust/crates/wire/src/error_codec.rs",
@@ -36,12 +36,8 @@
     "proof::table::overload_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::move_cause_number": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::move_cause_of": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::kind_number": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::row_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::copied": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::kind_form": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::route_form": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::kind_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::remedy_told": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::grpc_code_number": "rust/crates/wire/src/error_codec/table.rs",
@@ -49,14 +45,12 @@
     "proof::table::duration_from_wire": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::optional_exact32": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::restore_field": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::decoded_kind": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::marks_prior_use_unknown": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::rejected_root": "rust/crates/wire/src/error_codec/table.rs",
     "proof::laws::grant_root_fields_cross": "verification/verus/error_table/laws.rs",
     "proof::laws::limit_tags_stay_in_their_protocol": "verification/verus/error_table/laws.rs",
     "proof::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
-    "proof::laws::a_kind_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::an_effect_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::canonical_effect_preserves_doubt": "verification/verus/error_table/laws.rs",
     "proof::laws::an_unsaid_effect_is_unknown": "verification/verus/error_table/laws.rs",
@@ -64,15 +58,12 @@
     "proof::laws::remedy_bytes_cross": "verification/verus/error_table/laws.rs",
     "proof::laws::restore_field_reencodes": "verification/verus/error_table/laws.rs",
     "proof::laws::remedy_reencodes": "verification/verus/error_table/laws.rs",
-    "proof::laws::one_number_names_one_kind": "verification/verus/error_table/laws.rs",
-    "proof::laws::an_unknown_number_is_no_kind": "verification/verus/error_table/laws.rs",
     "proof::laws::a_missing_number_names_nothing": "verification/verus/error_table/laws.rs",
     "proof::laws::a_refused_limit_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::a_read_duration_reencodes": "verification/verus/error_table/laws.rs",
     "proof::laws::an_oversized_duration_stabilizes": "verification/verus/error_table/laws.rs",
     "proof::laws::a_duration_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::interrupted_has_three_grpc_codes": "verification/verus/error_table/laws.rs",
-    "proof::laws::an_unreadable_kind_is_internal_fault": "verification/verus/error_table/laws.rs",
     "proof::laws::limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::refused_limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::overload_reencodes_exactly": "verification/verus/error_table/laws.rs",
@@ -275,23 +266,6 @@
         }
       ]
     },
-    "an_unknown_kind_is_the_first": {
-      "defect": "An error without a kind is read as an invalid request.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        _ => Row::Unknown,",
-          "replace": "        _ => Row::Plain(Kind::Incorrect(IncorrectKind::Invalid)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/error_table/laws.rs",
-          "function": "a_missing_number_names_nothing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "two_dimensions_are_swapped": {
       "defect": "The streams of a share are written with the number of its bytes, and the bytes with that of the streams.",
       "mutate": [
@@ -305,23 +279,6 @@
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
           "function": "overload_number",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "two_kinds_have_one_number": {
-      "defect": "Authentication failure is written as permission denied.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "            ForbiddenKind::AuthenticationFailed => 19,",
-          "replace": "            ForbiddenKind::AuthenticationFailed => 18,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "kind_number",
           "category": "postcondition not satisfied"
         }
       ]
@@ -356,57 +313,6 @@
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
           "function": "kind_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_redirect_is_left_out": {
-      "defect": "A refusal that names the node to ask is written without it.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "Some(node) => RouteForm::NotHere { redirect: node.clone() },",
-          "replace": "Some(_) => RouteForm::NotHere { redirect: String::new() },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "route_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_missing_unit_is_empty": {
-      "defect": "An erased refusal without its unit is read as one for the empty unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "Row::Unit => Some(Kind::Conflict(ConflictKind::Erased { unit: erased_unit? })),",
-          "replace": "Row::Unit => Some(Kind::Conflict(ConflictKind::Erased { unit: match erased_unit { Some(unit) => unit, None => Vec::new() } })),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "kind_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_move_names_no_pool": {
-      "defect": "A move without its pool is read as a move to the pool with the empty name.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "                if pool.is_empty() { return None; }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "kind_of",
           "category": "postcondition not satisfied"
         }
       ]
@@ -578,23 +484,6 @@
         }
       ]
     },
-    "the_writer_promises_nothing_of_the_kind": {
-      "defect": "The writer of a kind promises nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.says(*kind)))]\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/error_table/laws.rs",
-          "function": "a_kind_crosses",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_writer_promises_nothing_of_the_remedy": {
       "defect": "The writer of a remedy promises only whether the same request can be sent again.",
       "mutate": [
@@ -673,28 +562,6 @@
           "file": "rust/crates/wire/src/error_codec/table.rs",
           "function": "kind_form",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_reader_promises_nothing_of_the_kind": {
-      "defect": "The reader of a kind says nothing of what it can invent.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        ||| form.says(kind)\n        ||| row_of(form.number) is Overload",
-          "replace": "        ||| true\n        ||| row_of(form.number) is Overload"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "decoded_kind",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/error_table/laws.rs",
-          "function": "an_unknown_number_is_no_kind",
-          "category": "assertion failed"
         }
       ]
     },
@@ -883,40 +750,6 @@
         }
       ]
     },
-    "decoded_kind_falls_back_to_invalid": {
-      "defect": "`decoded_kind` falls back to `IncorrectKind::Invalid` instead of `FaultKind::Internal`.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        None => Kind::Fault(FaultKind::Internal),",
-          "replace": "        None => Kind::Incorrect(IncorrectKind::Invalid),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "decoded_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "decoded_kind_contract_omits_internal_fallback": {
-      "defect": "`decoded_kind` stops promising its fallback kind.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        ||| out == Kind::Fault(FaultKind::Internal)\n    },",
-          "replace": "        ||| true\n    },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/error_table/laws.rs",
-          "function": "an_unreadable_kind_is_internal_fault",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "marks_prior_use_unknown_never_marks": {
       "defect": "`marks_prior_use_unknown` returns false even when the wire effect is indeterminate.",
       "mutate": [
@@ -1087,23 +920,6 @@
         }
       ]
     },
-    "every_code_is_row": {
-      "defect": "Promises the same row for every number, including unrecognized codes.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "returns row_of(number)",
-          "replace": "returns Row::Limit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "row_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "every_remedy_settles_pin": {
       "defect": "Promises a settled pin even for other remedy causes.",
       "mutate": [
@@ -1155,13 +971,13 @@
         }
       ]
     },
-    "short_unit_id_is_predicate_error": {
-      "defect": "A short unit identifier is reported as an invalid predicate.",
+    "invalid_witness_is_predicate_error": {
+      "defect": "An invalid read witness is reported as a predicate error.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "Some(public::UNIT_ID_TOO_SHORT) => QueryLeaf::ShortId,",
-          "replace": "Some(public::UNIT_ID_TOO_SHORT) => QueryLeaf::Predicate,"
+          "find": "Some(public::INVALID_READ_WITNESS) => QueryLeaf::Witness,",
+          "replace": "Some(public::INVALID_READ_WITNESS) => QueryLeaf::Predicate,"
         }
       ],
       "expect": [

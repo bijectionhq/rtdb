@@ -246,12 +246,12 @@
       ]
     },
     "a_feature_is_promised_without_its_part": {
-      "defect": "A listener that answers no probe of a family member says that it serves them.",
+      "defect": "A listener without owner feeds promises them.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-          "find": "        Needed::FamilyMembers => listener.family_members,",
-          "replace": "        Needed::FamilyMembers => listener.owner_feeds,"
+          "find": "Needed::OwnerFeeds => listener.owner_feeds,",
+          "replace": "Needed::OwnerFeeds => true,"
         }
       ],
       "expect": [

@@ -97,8 +97,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-          "find": "same_name(message, \".rtdb.data.v1.ReadRequest\")",
-          "replace": "same_name(message, \".rtdb.data.v1.ReadReply\")"
+          "find": "same_name(message, \".rtdb.v1.tables.ReadRequest\")",
+          "replace": "same_name(message, \".rtdb.v1.tables.ReadReply\")"
         }
       ],
       "expect": [

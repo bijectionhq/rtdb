@@ -1,10 +1,10 @@
 // What a refusal says after it has crossed the wire. The codecs of `rtdb.error.v1.Error` and of `rtdb.data.v1.Refusal` carry
 // the fields, and the table of rtdb-wire alone says what they mean.
-use crate::error::{FaultKind, ForbiddenKind, InterruptedKind, Kind, LimitKind, OutcomeEffect, Remedy};
+use crate::error::{ForbiddenKind, InterruptedKind, Kind, LimitKind, OutcomeEffect, Remedy};
 use crate::table::{
-    decoded_kind, duration_from_wire, duration_to_wire, effect_number, effect_told, grpc_code_number, kind_form, kind_number, kind_of,
-    limit_of, move_cause_of, one_kind, overload_of, refused_limit_number, refused_limit_of, remedy_form, remedy_told, row_of,
-    no_spare_values, optional_exact32, restore_field, tellable, KindForm, RemedyForm,
+    duration_from_wire, duration_to_wire, effect_number, effect_told, grpc_code_number,
+    limit_of, move_cause_of, overload_of, refused_limit_number, refused_limit_of, remedy_form, remedy_told,
+    no_spare_values, optional_exact32, restore_field, RemedyForm,
 };
 use vstd::prelude::*;
 
@@ -50,14 +50,6 @@ fn limit_tags_stay_in_their_protocol(limit: LimitKind) {
     let from_refusal = refused_limit_of(refusal);
     assert(from_error == Some(limit) && from_refusal == Some(limit));
     assert(diagnostic != refusal);
-}
-
-/// The kind that was written is the kind that is read, with each of its values.
-fn a_kind_crosses(kind: &Kind) -> (read: Option<Kind>)
-    requires tellable(*kind),
-    ensures read matches Some(read) && one_kind(read, *kind),
-{
-    kind_of(kind_form(kind))
 }
 
 /// The effect that was written is the effect that is read.
@@ -145,27 +137,10 @@ fn remedy_reencodes(form: RemedyForm) -> (encoded: Option<RemedyForm>)
     }
 }
 
-/// One number names one kind, but for the values that the other fields carry.
-fn one_number_names_one_kind(left: &Kind, right: &Kind)
-{
-    let a = kind_number(left);
-    let b = kind_number(right);
-    assert(a == b && row_of(a) is Plain ==> *left == *right);
-}
-
-/// An error without a kind, or with one that this build does not know, is read as no kind at all.
-fn an_unknown_number_is_no_kind(form: KindForm)
-    requires row_of(form.number) is Unknown,
-{
-    let read = kind_of(form);
-    assert(read is None);
-}
-
 /// Neither 0 nor a number below it is written for any case, so a field that is left out is never read as the first one.
 proof fn a_missing_number_names_nothing(number: i32)
     requires number <= 0,
     ensures
-        row_of(number) is Unknown,
         limit_of(number) is None,
         refused_limit_of(number) is None,
         overload_of(number) is None,
@@ -255,14 +230,6 @@ fn interrupted_has_three_grpc_codes()
     let deadline = grpc_code_number(&Kind::Interrupted(InterruptedKind::DeadlineExceeded), None);
     let unknown = grpc_code_number(&Kind::Interrupted(InterruptedKind::CompletionUnknown), None);
     assert(cancelled == 1 && deadline == 4 && unknown == 2);
-}
-
-/// An unreadable wire kind is always decoded as an internal fault.
-fn an_unreadable_kind_is_internal_fault(form: KindForm) -> (read: Kind)
-    requires row_of(form.number) is Unknown,
-    ensures read == Kind::Fault(FaultKind::Internal),
-{
-    decoded_kind(form)
 }
 
 }

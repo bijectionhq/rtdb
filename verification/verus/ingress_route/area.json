@@ -164,8 +164,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "find": "Verb::Read => true,",
-          "replace": "Verb::Read => false,"
+          "find": "Verb::Query => true,",
+          "replace": "Verb::Query => false,"
         }
       ],
       "expect": [
@@ -186,8 +186,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
-          "find": "        Verb::Read\n        | Verb::Changes",
-          "replace": "        Verb::Read => Work::Changes,\n        Verb::Changes"
+          "find": "        Verb::Query\n        | Verb::Changes",
+          "replace": "        Verb::Query => Work::Changes,\n        Verb::Changes"
         }
       ],
       "expect": [

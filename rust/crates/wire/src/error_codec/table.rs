@@ -255,6 +255,14 @@ fn copied(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Optional diagnostics carry no placement hints or alternate error discriminant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.receipt_position == match *kind {
+        Kind::Conflict(ConflictKind::RetryUnverifiable { position }) => Some(position),
+        _ => None,
+    },
+    *kind matches Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) ==>
+        out.release == Some(Release { position, cap: Some(cap), released_bytes: Some(released_bytes) }),
+))]
 pub fn kind_form(kind: &Kind) -> KindForm {
     let limit = match kind.limit() {
         Some(limit) => Some(limit_number(limit)),

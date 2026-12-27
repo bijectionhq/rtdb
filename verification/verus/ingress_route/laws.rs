@@ -45,7 +45,7 @@ fn closed_slots_cannot_reuse_a_handshake(key: u64, limit: usize) {
 
 /// A bounded writer reply can keep its body only after checking a unique witness.
 pub(crate) fn a_writer_body_requires_a_unique_witness(first: Option<u64>, extra: bool, terminal: bool) {
-    let bounded = needs_witness(Verb::Read);
+    let bounded = needs_witness(Verb::Query);
     let out = crate::ingress_step::answer(first, extra, bounded, terminal);
     assert(!(out is Plain));
     assert(out is StatusOnly ==> terminal && first is None);
@@ -100,7 +100,7 @@ pub(crate) fn a_plain_call_is_authorized_on_its_target(crosses: bool, target: u6
 
 /// Every read of a writer port leaves only under a keeper witness.
 pub(crate) fn a_writer_read_needs_a_witness() {
-    let out = needs_witness(Verb::Read);
+    let out = needs_witness(Verb::Query);
     assert(out);
 }
 
@@ -112,7 +112,7 @@ pub(crate) fn only_a_read_needs_a_witness(verb: Verb) {
 
 /// The executor of a writer read hands its handler a call that cannot append, so its verb is a read.
 pub(crate) fn a_writer_read_changes_nothing() {
-    let out = is_mutating(Verb::Read);
+    let out = is_mutating(Verb::Query);
     assert(!out);
 }
 
