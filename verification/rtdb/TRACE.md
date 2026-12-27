@@ -1329,7 +1329,7 @@ The table says what is registered. A run record says what passed.
 | [`log_headroom`](../verus/log_headroom/area.json) | 10 | 9 | `rust/crates/writer/src/pipeline/log_budget.rs`, `rust/crates/writer/src/pipeline/log_headroom.rs` |
 | [`log_relief`](../verus/log_relief/area.json) | 22 | 18 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
 | [`log_retirement`](../verus/log_retirement/area.json) | 6 | 6 | `rust/crates/log/src/database_scope/retirement_step.rs` |
-| [`log_retirement_row`](../verus/log_retirement_row/area.json) | 11 | 11 | `rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs` |
+| [`log_retirement_row`](../verus/log_retirement_row/area.json) | 17 | 18 | `rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs` |
 | [`login_rules`](../verus/login_rules/area.json) | 12 | 7 | `rust/crates/auth/src/login_step.rs`, `rust/crates/trust/src/principal/principal_step.rs` |
 | [`lose_run`](../verus/lose_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/seats/lose_run.rs`, `rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs` |
 | [`loss_accounting`](../verus/loss_accounting/area.json) | 7 | 5 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/descent.rs` |
