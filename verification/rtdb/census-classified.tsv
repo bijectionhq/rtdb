@@ -4650,7 +4650,6 @@ rust/crates/cell-registers/src/records.rs	advance_receipt_watermark	shell	thin c
 rust/crates/cell-registers/src/records.rs	append_membership_delta	shell	one create of the delta; open callees: create (cell-registers/src/fences.rs)
 rust/crates/cell-registers/src/records.rs	asked	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	asked_at_micros	shell	Maps the recorded hold deadline through witness_step::asked_at with the unborn hold duration.
-rust/crates/cell-registers/src/records.rs	at_birth	shell	Constructs the initial standalone record from the supplied name and birth statement with no provision or predecessor.
 rust/crates/cell-registers/src/records.rs	begin_receipt	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	bind_once	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	bind_pool_class	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -4715,7 +4714,6 @@ rust/crates/cell-registers/src/records.rs	named_key	shell	thin control-records o
 rust/crates/cell-registers/src/records.rs	names	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	new	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	observe_member_page	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-registers/src/records.rs	of_fence	shell	Delegates to NamedRecord::at_birth with neither a name nor a birth statement for an id fenced before birth.
 rust/crates/cell-registers/src/records.rs	on	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	order_again	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-registers/src/records.rs	owned_by	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
