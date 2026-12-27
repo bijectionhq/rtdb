@@ -422,6 +422,14 @@ pub(super) fn unit_page_key(cursor: &Keyset) -> Option<&[u8]> {
 }
 
 impl Query {
+    /// An exact analytical page scans one place and projects named columns.
+    /// Row keyset continuation is allowed, but physical sections and overlays are not.
+    pub fn primary_page_columns(&self) -> Option<&BTreeSet<String>> {
+        let Shape::PrimaryRows { project: Projection::Columns(columns), .. } = &self.shape else { return None };
+        (self.predicate.places.len() == 1 && self.predicate.families.is_empty()
+            && self.staged.is_empty() && self.section_after.is_none()).then_some(columns)
+    }
+
     pub fn reads_expiry(&self) -> bool {
         matches!(&self.shape, Shape::Rows { project, .. } | Shape::PrimaryRows { project, .. } if project.admits_expired())
     }

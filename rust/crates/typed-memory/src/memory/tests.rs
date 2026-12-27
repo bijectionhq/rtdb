@@ -3566,6 +3566,30 @@ fn a_unit_page_reads_nothing_of_a_place_that_it_does_not_select() {
 }
 
 #[test]
+fn analytical_page_requires_one_place_a_bounded_projection_and_the_issuing_cut() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let at = db.cut().basis;
+    apply(&mut db, 2, vec![put(1, "fox", b"unit/subject")]);
+    let read = |q: &Query, cut, bytes| complete(db.read_primary_page(
+        q, cut, &ScopeFilter::Unrestricted, 1 << 20, bytes, db.cut().system_time,
+    ));
+    let mut query = text();
+    assert!(read(&query, at, 4096).is_err());
+    query.shape = Shape::PrimaryRows {
+        project: Projection::Columns(["body".to_owned()].into()), limit: 1, after: None, include_system_from: false,
+    };
+    let page = read(&query, at, 1 << 20).unwrap();
+    assert_eq!(page.cut.basis, at);
+    assert!(matches!(&page.result.answers[0].answer, Answer::Rows { rows, .. } if rows.is_empty()));
+    assert!(read(&query, Cut::new([2; 16], at.position()), 4096).is_err());
+    assert!(read(&query, at, 0).is_err());
+    assert!(read(&query, at, (1 << 20) + 1).is_err());
+    query.predicate.places.clear();
+    assert!(read(&query, at, 4096).is_err());
+}
+
+#[test]
 fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
     use rtdb_typed::filter::Keyset;
     use rtdb_value::place::row_key;

@@ -5,7 +5,7 @@
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed::{query::{Projection, Query, Shape}, read::TypedAnswer};
+use rtdb_typed::{query::Query, read::TypedAnswer};
 use rtdb_value::coord::TimedCut;
 use rtdb_wire::status::Status;
 
@@ -43,11 +43,7 @@ impl PrimaryPage {
             return Err(bad());
         }
         let query = query(one)?.query;
-        if query.predicate.places.len() != 1 || !query.predicate.families.is_empty()
-            || !matches!(&query.shape, Shape::PrimaryRows { project: Projection::Columns(_), .. })
-        {
-            return Err(bad());
-        }
+        if query.primary_page_columns().is_none() { return Err(bad()); }
         Ok(Self { database, at, query, budget })
     }
 

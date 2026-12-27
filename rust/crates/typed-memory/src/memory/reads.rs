@@ -441,6 +441,22 @@ impl MemoryDatabase {
         self.read_bounded(queries, at, scope, limits.scan, limits.page, now, clock).await
     }
 
+    /// Execute and authenticate one primary page before exposing any rows or custody evidence.
+    /// The caller still owns the transport limit and the decision to release this answer.
+    pub async fn read_primary_page(
+        &self, query: &Query, at: Cut, scope: &ScopeFilter, scan: usize, page: usize, now: Timestamp,
+    ) -> Result<MemoryRead> {
+        if at.database_id() != self.id || query.primary_page_columns().is_none() || page == 0 || page > scan {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Expected one bounded primary page at a cut of this database"));
+        }
+        let options = ReadOptions { max_page_bytes: Some(page as u64), witness: AnswerWitness::Inline };
+        let read = self.read_with_options(std::slice::from_ref(query), Some(at.position()), scope, scan, options, now, None)
+            .await.map_err(|refusal| refusal.reason)?;
+        if self.admit_read(&read)?.cut().basis != at { return Err(ReadCutToken::invalid()); }
+        Ok(read)
+    }
+
     /// Evaluates typed queries at `at` while bounding each materialized output page to at most
     /// `max_page_bytes` without clamping the internal corpus-scan `budget`.
     #[allow(clippy::too_many_arguments)]
