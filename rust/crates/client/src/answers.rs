@@ -1,4 +1,5 @@
 //! What the replies of `rtdb.data.v1` say, and what is made of one that cannot be read.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answers_step;
 
 use bytes::Bytes;

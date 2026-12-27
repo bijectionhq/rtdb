@@ -45,6 +45,40 @@ impl Exchange {
         Ok(Self { database, floor, generation, not_before, before })
     }
 
+    fn admit_reply(
+        &self, announced: &mut Option<u64>, reply: Result<Option<proto::SubmitReply>, Status>,
+        progress: &mut impl FnMut(u64, SpeculativeGeneration),
+    ) -> Result<Option<Terminal>, Failure> {
+        let reply = match reply {
+            Ok(Some(reply)) => reply,
+            Ok(None) => return Err(Failure::Malformed),
+            Err(status) => return Err(interrupted(status, *announced)),
+        };
+        if reply.database_id.as_ref() != self.database.0.as_slice() { return Err(Failure::Malformed); }
+        let outcome = reply.outcome.as_ref().ok_or(Failure::Malformed)?;
+        let has_refusal_fields = reply.refusal_site.is_some() || reply.refusal_evidence.is_some();
+        if let Outcome::Decided(decision) = outcome {
+            let generation = speculative_generation(decision.generation.as_ref().ok_or(Failure::Malformed)?)
+                .map_err(|_| Failure::Malformed)?;
+            let position = step::progress_decision(
+                *announced, has_refusal_fields, decision.position, self.floor, generation.generation,
+                self.generation.map(|basis| (basis.incarnation == generation.incarnation, basis.generation)),
+            ).ok_or(Failure::Malformed)?;
+            *announced = Some(position);
+            progress(position, generation);
+            return Ok(None);
+        }
+        if has_refusal_fields && !matches!(outcome, Outcome::Refusal(_)) { return Err(Failure::Malformed); }
+        self.terminal(outcome, *announced, reply.refusal_evidence.as_ref())?;
+        Ok(Some(Terminal(reply)))
+    }
+
+    fn finish(extra: Result<Option<proto::SubmitReply>, Status>, terminal: Terminal) -> Result<Terminal, Failure> {
+        let extra = extra.map_err(|_| Failure::Malformed)?;
+        if !step::single_reply_complete(extra.is_some()) { return Err(Failure::Malformed); }
+        Ok(terminal)
+    }
+
     /// The callback is advisory and runs at most once. A second terminal message
     /// or an error after the terminal message invalidates the whole exchange.
     pub async fn receive(
@@ -53,30 +87,24 @@ impl Exchange {
     ) -> Result<Terminal, Failure> {
         let mut announced = None;
         loop {
-            let reply = match next().await {
-                Ok(Some(reply)) => reply,
-                Ok(None) => return Err(Failure::Malformed),
-                Err(status) => return Err(interrupted(status, announced)),
-            };
-            if reply.database_id.as_ref() != self.database.0.as_slice() { return Err(Failure::Malformed); }
-            let outcome = reply.outcome.as_ref().ok_or(Failure::Malformed)?;
-            let has_refusal_fields = reply.refusal_site.is_some() || reply.refusal_evidence.is_some();
-            if let Outcome::Decided(decision) = outcome {
-                let generation = speculative_generation(decision.generation.as_ref().ok_or(Failure::Malformed)?)
-                    .map_err(|_| Failure::Malformed)?;
-                let position = step::progress_decision(
-                    announced, has_refusal_fields, decision.position, self.floor, generation.generation,
-                    self.generation.map(|basis| (basis.incarnation == generation.incarnation, basis.generation)),
-                ).ok_or(Failure::Malformed)?;
-                announced = Some(position);
-                progress(position, generation);
-                continue;
+            if let Some(terminal) = self.admit_reply(&mut announced, next().await, &mut progress)? {
+                return Self::finish(next().await, terminal);
             }
-            if has_refusal_fields && !matches!(outcome, Outcome::Refusal(_)) { return Err(Failure::Malformed); }
-            self.terminal(outcome, announced, reply.refusal_evidence.as_ref())?;
-            let extra = next().await.map_err(|_| Failure::Malformed)?;
-            if !step::single_reply_complete(extra.is_some()) { return Err(Failure::Malformed); }
-            return Ok(Terminal(reply));
+        }
+    }
+
+    /// Streaming counterpart of [`Self::receive`] that avoids `AsyncFnMut` higher-ranked `Send` bounds.
+    #[cfg(feature = "grpc")]
+    pub async fn receive_stream(
+        self, replies: &mut tonic::Streaming<proto::SubmitReply>,
+        mut progress: impl FnMut(u64, SpeculativeGeneration),
+    ) -> Result<Terminal, Failure> {
+        let mut announced = None;
+        loop {
+            let next = replies.message().await.map_err(Status::from);
+            if let Some(terminal) = self.admit_reply(&mut announced, next, &mut progress)? {
+                return Self::finish(replies.message().await.map_err(Status::from), terminal);
+            }
         }
     }
 

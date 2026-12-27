@@ -88,7 +88,7 @@ impl Keys {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let secondary = Arc::new(MemoryKeyBucket::new("secondary"));
         let kms = Arc::new(MemoryKms::new(Key32::new(random(effects.entropy().as_ref())?), Arc::clone(effects.entropy())));
-        let home = PublicationKeyHome::open(DOMAIN, primary.clone(), secondary.clone(), key_runtime(effects)).await?;
+        let home = PublicationKeyHome::open(DOMAIN, primary.clone(), secondary.clone(), key_runtime(effects)).await.map_err(unfit)?;
         Ok(Self { primary, secondary, kms, home: Arc::new(home) })
     }
 

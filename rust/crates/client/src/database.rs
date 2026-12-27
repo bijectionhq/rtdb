@@ -196,7 +196,7 @@ impl HostedDatabase {
             let mut client = self.connections.call(self.connections.turn());
             let mut replies = client.submit(request).await.map_err(answers::failed)?.into_inner();
             let told = |position, generation| progress(SpeculativeCut { position: Version(position), generation });
-            match exchange.receive(async || replies.message().await, told).await {
+            match exchange.receive_stream(&mut replies, told).await {
                 Ok(terminal) => {
                     let reply = terminal.into_reply();
                     let receipt = match verified_by {

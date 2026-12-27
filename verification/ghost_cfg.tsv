@@ -1,4 +1,8 @@
 file	item	rule	digest	reason
+rust/crates/adapter-api/src/status/admission/step.rs	a_detail_without_nonapplication_cannot_decide	unshipped	3ad5f7b116e8	A proof driver: it calls the shipped `status_route` step and asserts its law, and is never called.
+rust/crates/adapter-api/src/status/admission/step.rs	an_unread_source_never_silently_disappears	unshipped	5c6b6959ed74	A proof driver: it calls the shipped `whole_status` step and asserts its law, and is never called.
+rust/crates/adapter-api/src/status/admission/step.rs	missing_key_is_decisive_only_for_the_read	unshipped	487a61c21acc	A proof driver: it calls the shipped `status_route` step and asserts its law, and is never called.
+rust/crates/adapter-api/src/status/admission/step.rs	unsettled_write_never_takes_the_detail	unshipped	1b52a2793c58	A proof driver: it calls the shipped `status_route` step and asserts its law, and is never called.
 rust/crates/codec-derive/src/lib.rs	tagged	differs	679a1cc65afa	The template of a macro counts as text. Verus gains one `verus!` block of specifications and proofs in it, and the executable templates are the same. The attributes that only Verus reads are gated in the templates.
 rust/crates/codec-derive/src/lib.rs	untagged	differs	a8d77837c64c	The template of a macro counts as text. Verus gains one `verus!` block of specifications and proofs in it, and the executable templates are the same.
 rust/crates/effects/src/actor/contract.rs	Schedule::next	unshipped	632f21621cff	A proof driver: it runs the shipped step for any schedule and is never called.
@@ -6,6 +10,9 @@ rust/crates/effects/src/actor/contract.rs	every_run_keeps_the_invariant	unshippe
 rust/crates/effects/src/actor/exclusive.rs	every_turn_keeps_the_invariant	unshipped	3b09c1e0d5ed	A proof driver: it runs the shipped step for any schedule and is never called.
 rust/crates/format/src/trie/leaf_sort_step.rs	read_keyed_run	differs	47e4943d85c6	Reads and drops a length, which gives Verus the exact size of the iterator.
 rust/crates/format/src/trie/partition_step.rs	group_base4_rows	differs	677d55c566c5	Reads and drops a length, which gives Verus the exact size of the iterator.
+rust/crates/log/src/served/journal/laws.rs	journal_bijection	unshipped	43a4953d4e17	A proof driver: it composes the shipped served-journal encoder and decoder and is never called.
+rust/crates/log/src/served/journal/laws.rs	replay_bytes	unshipped	c4fc99c5507e	A proof driver: it composes the shipped served-journal replay over encoded bytes and is never called.
+rust/crates/log/src/served/journal/laws.rs	replay_observations	unshipped	a9ae1658cb52	A proof driver: it calls the shipped served-journal replay and asserts its observation laws, and is never called.
 rust/crates/log/src/writer_seal/codec.rs	round_trip	unshipped	89912096fdaf	A proof driver: it composes the shipped encoder and decoder and is never called.
 rust/crates/maintenance/src/compact/decision_step.rs	advance	unshipped	6eb3cf5c68a2	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/maintenance/src/compact/decision_step.rs	erase_masks	unshipped	66f9b284579b	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.

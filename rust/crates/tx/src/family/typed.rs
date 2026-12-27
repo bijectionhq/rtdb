@@ -905,7 +905,7 @@ fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
 }
 
 fn encode_erase_units(erase: &EraseUnits) -> proto::EraseUnits {
-    use proto::retention_hold::At;
+    use proto::legal_hold::At;
     proto::EraseUnits {
         units: set(&erase.units),
         permit: Some(erase.permit.to_vec()),
@@ -914,8 +914,8 @@ fn encode_erase_units(erase: &EraseUnits) -> proto::EraseUnits {
             Reach::To(hold) => Spared::Hold(proto::LegalHold {
                 id: Some(hold.id.clone()),
                 at: Some(match &hold.at { HoldAt::Place(place) => At::Place(place.clone()), HoldAt::Source => At::SourcePlace(proto::Empty {}) }),
-                on: hold.on.iter().map(|(unit, held)| proto::retention_hold::On { unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands) }).collect(),
-                rows: hold.rows.iter().map(|(named, id)| proto::retention_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
+                on: hold.on.iter().map(|(unit, held)| proto::legal_hold::On { unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands) }).collect(),
+                rows: hold.rows.iter().map(|(named, id)| proto::legal_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
             }),
         }),
         requested_at: erase.requested_at.map(|at| at.0),
@@ -1039,7 +1039,7 @@ fn decode_prepare_index_mutation(stage: proto::mutation::PrepareIndex) -> Result
 }
 
 fn decode_retention_hold(hold: proto::LegalHold) -> Result<Hold> {
-    use proto::retention_hold::At;
+    use proto::legal_hold::At;
     let at = match required(hold.at, "a retention hold's placement")? {
         At::Place(place) => HoldAt::Place(place),
         At::SourcePlace(_) => HoldAt::Source,

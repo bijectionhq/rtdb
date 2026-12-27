@@ -104,7 +104,7 @@ impl Pipeline {
     fn bounded(most: usize) -> Self { Self(Mutex::new(State { queue: Queue::new(most), waiting: BTreeMap::new() })) }
 
     /// Takes a place now, and returns once it is the turn of the submission. The order is that of the first polls.
-    pub async fn turn(&self, footprint: Footprint) -> Place<'_> {
+    pub fn turn<'a>(&'a self, footprint: Footprint) -> impl std::future::Future<Output = Place<'a>> + Send + 'a {
         let (waiter, turn) = oneshot::channel();
         let place = {
             let mut state = self.0.lock();
@@ -113,9 +113,11 @@ impl Pipeline {
             state.start();
             Place { pipeline: self, ticket }
         };
-        // The sender is dropped only by the place, which this future still holds.
-        let _ = turn.await;
-        place
+        async move {
+            // The sender is dropped only by the place, which this future still holds.
+            let _ = turn.await;
+            place
+        }
     }
 }
 

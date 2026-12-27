@@ -222,19 +222,19 @@
     },
     "rust/crates/adapter-server/src/admin/root_admin.rs::poll_flush": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_installation_rpcs_are_admitted_on_the_pool_listener"
+      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
     },
     "rust/crates/adapter-server/src/admin/root_admin.rs::poll_read": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_installation_rpcs_are_admitted_on_the_pool_listener"
+      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
     },
     "rust/crates/adapter-server/src/admin/root_admin.rs::poll_shutdown": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_installation_rpcs_are_admitted_on_the_pool_listener"
+      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
     },
     "rust/crates/adapter-server/src/admin/root_admin.rs::poll_write": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_installation_rpcs_are_admitted_on_the_pool_listener"
+      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
     },
     "rust/crates/adapter-server/src/cell/heads/route.rs::pool_watch": {
       "model": "Following",
@@ -1060,10 +1060,6 @@
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/health/checks.rs::public_readiness_follows_the_listener_lifecycle"
     },
-    "rust/crates/host/src/logkeeper_logs.rs::await_advance": {
-      "model": "Settling",
-      "test": "rust/crates/host/src/logkeeper_logs/advance_reads/tests.rs::dropping_every_subscriber_cancels_the_held_read_and_the_next_wait_holds_afresh"
-    },
     "rust/crates/host/src/logkeeper_logs.rs::run_keepers": {
       "model": "Settling",
       "test": "rust/crates/host/src/logkeeper_logs/tests.rs::a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone"
@@ -1076,25 +1072,13 @@
       "model": "Settling",
       "test": "rust/crates/host/src/logkeeper_logs/ended_nodes/tests.rs::a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go"
     },
-    "rust/crates/host/src/logkeeper_logs/ended_nodes.rs::settle": {
-      "model": "Settling",
-      "test": "rust/crates/host/src/logkeeper_logs/ended_nodes/tests.rs::a_claim_that_nobody_can_judge_keeps_the_row_until_an_operator_gives_it_up"
-    },
     "rust/crates/host/src/logkeeper_logs/leaving.rs::run": {
       "model": "Settling",
       "test": "rust/crates/host/src/logkeeper_logs/settling/tests.rs::a_stop_waits_for_the_pass_and_then_goes_first"
     },
-    "rust/crates/host/src/logkeeper_logs/served_watch.rs::look": {
-      "model": "Settling",
-      "test": "rust/crates/host/src/logkeeper_logs/settling/tests.rs::a_failed_pass_is_not_repeated_before_its_retry_is_due"
-    },
     "rust/crates/host/src/logkeeper_logs/served_watch.rs::run": {
       "model": "Settling",
       "test": "rust/crates/host/src/logkeeper_logs/settling/tests.rs::a_stop_waits_for_the_pass_and_then_goes_first"
-    },
-    "rust/crates/host/src/metric_export/cloudwatch.rs::publish": {
-      "model": "Stepping",
-      "test": "rust/crates/host/src/metric_export/cloudwatch.rs::request_partitioning_limits_encoded_dimension_bytes_before_the_thousand_point_cap"
     },
     "rust/crates/host/src/metric_export/mod.rs::publish": {
       "model": "Stepping",
@@ -1279,10 +1263,6 @@
     "rust/crates/keys/src/keyrings.rs::erase": {
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/keyrings.rs::an_erase_records_its_successor_and_puncture_in_one_update_that_a_retry_repeats_harmlessly"
-    },
-    "rust/crates/keys/src/keyrings.rs::finish_retirement": {
-      "model": "KeysConcurrency",
-      "test": "rust/crates/keys/src/keyrings.rs::a_retirement_settles_retired_only_once_both_regions_hold_the_tombstone_and_no_keyring_settles_absent"
     },
     "rust/crates/keys/src/keyrings.rs::fold": {
       "model": "KeysConcurrency",
@@ -1671,10 +1651,6 @@
     "rust/crates/read-tiers/src/peer_cache.rs::request": {
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/read-tiers/src/peer_cache.rs::the_peer_rank_keeps_the_same_node_id_bytes"
-    },
-    "rust/crates/reclaim-ledger/src/collection.rs::recover_segment_leases": {
-      "model": "StorageAndEffectsConcurrency",
-      "test": "rust/crates/reclaim-ledger/src/collection.rs::concurrent_lease_rotation_rechecks_the_served_prefix_and_preserves_arrivals"
     },
     "rust/crates/resolve/src/lower/dml.rs::lower_dml": {
       "model": "QueryAndMaintenanceConcurrency",

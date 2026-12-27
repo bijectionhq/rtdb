@@ -99,7 +99,7 @@ theorem link_progress_decision_spec (previous : Option Nat) (refusalSite : Bool)
     progress_decision_spec previous refusalSite position floor generation basis =
       progressDecision previous refusalSite position floor generation basis := by
   cases previous <;> cases refusalSite <;> cases basis <;>
-    simp [progress_decision_spec, progressDecision, optionNone, link_progress_floor_spec, and_assoc]
+    simp [progress_decision_spec, progressDecision, optionNone, link_progress_floor_spec]
 
 theorem link_position_matches_spec (position : Nat) (cut : Option Nat) :
     position_matches_spec position cut ↔ recordedAt position cut := by

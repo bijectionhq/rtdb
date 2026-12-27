@@ -78,7 +78,7 @@ theorem link_permitted_cut (position : Option Nat) (inherited terminal restores 
     permitted_cut position inherited terminal restores hasDues ↔
       RTDB.Read.FamilyIntake.pendingEvidence position inherited terminal restores hasDues := by
   cases position with
-  | none => simp [permitted_cut, RTDB.Read.FamilyIntake.pendingEvidence]
+  | none => simp [permitted_cut, RTDB.Read.FamilyIntake.pendingEvidence, and_assoc]
   | some pos => cases pos <;> simp [permitted_cut, RTDB.Read.FamilyIntake.pendingEvidence]
 
 #print axioms link_permitted_cut
@@ -319,5 +319,23 @@ theorem link_progressed (before moved retained : Bool) :
 #print axioms RTDB.Read.FamilyIntake.fresh_keeps_witness_inside
 #print axioms RTDB.Read.FamilyIntake.collection_names_one_member
 #print axioms RTDB.Read.FamilyIntake.stationary_collection
+
+theorem link_evidence_baseline (floor : Nat) (predecessor : Option Nat) :
+    evidence_baseline floor predecessor = RTDB.Read.FamilyIntake.evidenceBaseline floor predecessor := by
+  cases predecessor with
+  | none => rfl
+  | some pos => rfl
+
+theorem link_receipt_evidence (inherits : Bool) (birth head pos : Nat) (expired : Bool) :
+    receipt_evidence inherits birth head pos expired ↔
+      RTDB.Read.FamilyIntake.receiptEvidence inherits birth head pos expired := by
+  cases inherits <;> cases expired <;>
+    simp [receipt_evidence, RTDB.Read.FamilyIntake.receiptEvidence, and_assoc]
+
+#print axioms link_evidence_baseline
+#print axioms link_receipt_evidence
+#print axioms RTDB.Read.FamilyIntake.baseline_keeps_latest
+#print axioms RTDB.Read.FamilyIntake.receipt_survives_collection
+#print axioms RTDB.Read.FamilyIntake.filtered_excludes_inherited
 
 end RTDB.Link.family_member

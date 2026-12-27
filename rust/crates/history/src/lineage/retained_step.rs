@@ -1,7 +1,7 @@
 //! Physical bounds on authenticated restore records and signed floors.
 //! Versions and log positions are compared only within their own coordinates.
 #![allow(unexpected_cfgs)]
-#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]
+#![cfg_attr(any(not(verus_keep_ghost), feature = "verus"), forbid(unsafe_code))]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

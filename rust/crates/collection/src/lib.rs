@@ -2,6 +2,7 @@
 //! domain's units and reclaim registers, serving `rtdb-writer`'s [`DomainReclaim`] port and whoever keeps the domain's
 //! duties: a cell's disposal, parked collection, fork-edge closing and erase timers, or a process with one database.
 
+#![recursion_limit = "256"]
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]

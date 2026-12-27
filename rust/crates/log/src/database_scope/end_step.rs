@@ -51,6 +51,7 @@ pub(super) fn admits(act: Act, after: After) -> bool {
 /// and includes `Reseal` for the writer's own roll, which Logkeeper's writer seals itself.
 #[derive(Clone)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Route<H, S, F> {
     /// `DatabaseLog::seal`.
     Seal,

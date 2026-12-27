@@ -23,7 +23,6 @@ control	rust/crates/tx/src/replay/standing.rs	accepted	Shown::standing		It lends
 control	rust/crates/tx/src/transact/held.rs	accepted	Held::get Held::opened		The type of the head is a parameter, so the head that was given is the only one that a body here has.
 control	rust/crates/tx/src/transact/judged.rs	accepted	Judged::into_parts Judged::record Judged::rows		The types are parameters, so the record and the rows that it holds are the only ones that a body here has.
 control	rust/crates/tx/src/transact/publication.rs	accepted	publish		The types are parameters. The record that was given and the result of `apply` are the only values that a body here has.
-control	rust/crates/typed/src/judge/bounds/charges.rs	accepted	Charges::new		The body has no row to charge, so the groups can only be none.
 control	rust/crates/typed/src/judge/bounds/moved.rs	accepted	Moved::blocks		It lends the only map of blocks that the value holds, so no body here has another one to lend.
 control	rust/crates/typed/src/judge/told.rs	accepted	Told::new		The body has no table, row or deadline to put into its sets, so they can only be empty.
 control	rust/crates/typed/src/page_note.rs	accepted	end_page		The types are parameters. Calling `read.note(first)` or `read.note(None)` are the only values of `N` that a body here can form, and both satisfy `noted(read, first, out)`.

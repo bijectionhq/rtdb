@@ -69,6 +69,7 @@ impl PlacedTable {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.inner()))]
     pub fn table(&self) -> &TableRef { &self.0 }
 }
 

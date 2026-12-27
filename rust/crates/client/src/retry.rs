@@ -5,6 +5,7 @@ use bijection_effects::Entropy;
 use rtdb_client_api::{Decision, SubmitError};
 use rtdb_value::error::{Anomaly, Kind, OutcomeEffect, Retry, RouteRefusal, UnavailableKind};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retry_step;
 
 const SENDS: u32 = 4;

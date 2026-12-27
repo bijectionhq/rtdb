@@ -24,8 +24,8 @@ impl DatabaseSession {
 
     /// All sends of one handle join the same queue, including those
     /// submitted by an adapter on behalf of the authority of this session.
-    pub async fn turn(&self, footprint: SubmissionFootprint) -> SubmissionTurn<'_> {
-        self.submissions.turn(footprint).await
+    pub fn turn<'a>(&'a self, footprint: SubmissionFootprint) -> impl Future<Output = SubmissionTurn<'a>> + Send + 'a {
+        self.submissions.turn(footprint)
     }
 
     /// Take a fresh destination for each send, including further copies.

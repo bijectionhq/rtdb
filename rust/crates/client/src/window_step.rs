@@ -4,6 +4,7 @@ use vstd::prelude::*;
 
 /// What a registration does to a window.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Registration {
     Take,
     /// It began after the cursor and left a gap.
@@ -14,6 +15,7 @@ pub enum Registration {
 
 /// What a page does to a window.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PageStep {
     /// An interest that has not registered would miss its share.
     Reopen,

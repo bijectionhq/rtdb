@@ -6,6 +6,7 @@ use rtdb_trust::capability::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADE
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, LimitKind}, timestamp::Timestamp};
 use tonic::{Request, metadata::AsciiMetadataValue};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod credentials_step;
 use credentials_step::Length;
 

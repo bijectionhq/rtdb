@@ -1,6 +1,7 @@
 //! A DDSketch of short latencies: a quantile is within one percent of the true one, in constant space.
 use std::time::Duration;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sketch_step;
 use sketch_step as step;
 
