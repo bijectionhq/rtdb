@@ -774,6 +774,7 @@ A dev edge stays allowed, since a test builds the evidence that it checks.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.
 Take a name off the list when an RTDB type replaces it, and add none that an RTDB type can say.
 `rtdb_log::head_snapshot` replaced it for `rtdb-row-deadlines`, which names no contract type.
+The crate does not hold the log either: it reads and moves the head through the port `HeadSnapshots`, which has three acts.
 
 `rtdb-writer`, `rtdb-local-log` and the control-plane crates that open or drive a log (`rtdb-cell`, `rtdb-cell-records`, `rtdb-head-look`, `rtdb-pool-feed`) are outside the rule and keep their edges.
 

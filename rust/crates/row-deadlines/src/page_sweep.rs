@@ -30,7 +30,7 @@ use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, 
 use logkeeper_effects::{Monotonic, Tick};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, head_snapshot::{HeadRevision, HeadSnapshot}};
+use rtdb_log::{deadline::RowDeadlineRoots, head_snapshot::{HeadRevision, HeadSnapshot, HeadSnapshots}};
 use rtdb_store::register::{self, ListContinuation, Tag};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -78,7 +78,7 @@ struct Listed {
 impl PageSweep {
     /// One bounded step: a listing, a wait or some deletes. A second call at the same time begins a round of its own, which
     /// takes the same care.
-    pub async fn beat(&self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic) -> Result<()> {
+    pub async fn beat(&self, index: &RowDeadlineIndex<'_>, log: &dyn HeadSnapshots, clock: &dyn Monotonic) -> Result<()> {
         let mut state = std::mem::take(&mut *self.state());
         let done = state.step(index, log, clock).await;
         // A budget without room for the state lets it go, and the next beat begins again.
@@ -102,7 +102,7 @@ impl State {
         step::state_bytes(listing, checkpoints)
     }
 
-    async fn step(&mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic) -> Result<()> {
+    async fn step(&mut self, index: &RowDeadlineIndex<'_>, log: &dyn HeadSnapshots, clock: &dyn Monotonic) -> Result<()> {
         self.round = match std::mem::take(&mut self.round) {
             Round::List { from, after } if after.is_some_and(|after| clock.now() < after) => Round::List { from, after },
             Round::List { from, .. } => self.list(index, log, clock, from).await?,
@@ -112,7 +112,7 @@ impl State {
         Ok(())
     }
 
-    async fn finish_delete(&mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, mut listed: Listed) -> Result<()> {
+    async fn finish_delete(&mut self, index: &RowDeadlineIndex<'_>, log: &dyn HeadSnapshots, mut listed: Listed) -> Result<()> {
         let deleted = self.delete(index, log, &mut listed).await;
         self.round = if step::resume_listing(listed.objects.len()) {
             Round::List { from: listed.next, after: None }
@@ -142,7 +142,7 @@ impl State {
     }
 
     async fn list(
-        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic, from: Option<ListContinuation>,
+        &mut self, index: &RowDeadlineIndex<'_>, log: &dyn HeadSnapshots, clock: &dyn Monotonic, from: Option<ListContinuation>,
     ) -> Result<Round> {
         let head = log.head_snapshot().await?;
         let Some(named) = self.named(index, log, &head, from.is_none()).await? else { return Ok(Round::List { from, after: None }) };
@@ -158,7 +158,7 @@ impl State {
     }
 
     /// Deletes some of `listed` and takes them from it, once the head moved since the listing ([`sweep_run`]).
-    async fn delete(&mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, listed: &mut Listed) -> Result<()> {
+    async fn delete(&mut self, index: &RowDeadlineIndex<'_>, log: &dyn HeadSnapshots, listed: &mut Listed) -> Result<()> {
         let first = sweep_run::begin(listed.seen.number());
         let Ok((end, (_, listed))) = drive(lent(first, (self, listed)), |(act, (state, listed))| async move {
             let told = state.sweep_act(index, log, listed, act).await.unwrap_or_else(sweep_run::Told::Failed);
@@ -176,7 +176,7 @@ impl State {
 
     /// Carries out one act of [`sweep_run`]. An error says nothing of whether a write landed.
     async fn sweep_act(
-        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, listed: &mut Listed, act: sweep_run::Act<HeadSnapshot, Named>,
+        &mut self, index: &RowDeadlineIndex<'_>, log: &dyn HeadSnapshots, listed: &mut Listed, act: sweep_run::Act<HeadSnapshot, Named>,
     ) -> Result<sweep_run::Told<HeadSnapshot, Named, Anomaly>> {
         use sweep_run::{Act, Told};
         Ok(match act {
@@ -214,7 +214,7 @@ impl State {
     /// What `head` names. `None` for a head that is not hot, one whose append is not decided, and while checkpoints are
     /// still unread. `begins` lets the names of trimmed checkpoints go, which until then only keep more.
     async fn named(
-        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, head: &HeadSnapshot, begins: bool,
+        &mut self, index: &RowDeadlineIndex<'_>, log: &dyn HeadSnapshots, head: &HeadSnapshot, begins: bool,
     ) -> Result<Option<Named>> {
         match self.read_named(index, log, head, begins).await {
             Err(error) => Err(judged(error, log, head.revision()).await),
@@ -223,7 +223,7 @@ impl State {
     }
 
     async fn read_named(
-        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, head: &HeadSnapshot, begins: bool,
+        &mut self, index: &RowDeadlineIndex<'_>, log: &dyn HeadSnapshots, head: &HeadSnapshot, begins: bool,
     ) -> Result<Option<Named>> {
         if !head.is_hot() { return Ok(None); }
         let annex = log.snapshot_annex(head).await?;

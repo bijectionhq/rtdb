@@ -27,6 +27,7 @@ verus = [
     "rtdb-keys/verus",
     "rtdb-lineage/verus",
     "rtdb-observe/verus",
+    "rtdb-reclaim/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-store/verus",
@@ -40,6 +41,7 @@ verus = [
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-observe.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true

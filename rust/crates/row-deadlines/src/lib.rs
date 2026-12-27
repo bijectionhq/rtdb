@@ -34,7 +34,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_cow_tree::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_keys::database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord};
-use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, head_snapshot::HeadRevision};
+use rtdb_log::{deadline::RowDeadlineRoots, head_snapshot::{HeadRevision, HeadSnapshots}};
 use rtdb_typed::submit::interest::{DeclaredInterest, InterestRegistry, Rearm};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slot, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
@@ -336,7 +336,7 @@ struct DeadlinePages<'a> {
     objects: &'a RegisterStore,
     secrets: Option<&'a DatabaseSecrets>,
     /// The head that the roots are read from, where the reader names it.
-    head: Option<(&'a DatabaseLog, HeadRevision)>,
+    head: Option<(&'a dyn HeadSnapshots, HeadRevision)>,
     database: Uuid,
     prefix: String,
     allocation: Uuid,
@@ -501,7 +501,7 @@ impl<'a> RowDeadlineIndex<'a> {
 
     /// The index over roots that were read from `log`'s head at `seen`. It tells a lost page ([`errors::PAGE_LOST`]) from one that a
     /// sweep took.
-    pub fn over(mut self, log: &'a DatabaseLog, seen: HeadRevision) -> Self {
+    pub fn over(mut self, log: &'a dyn HeadSnapshots, seen: HeadRevision) -> Self {
         self.pages.head = Some((log, seen));
         self
     }
