@@ -62,7 +62,7 @@ pub(super) fn past_head(at: u64, head: u64) -> bool {
 
 /// Whether a segment holds no batch yet: its writer has committed nothing at or above its first position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> base <= head))]
-pub(super) fn is_unwritten(head: u64, base: u64) -> bool {
+pub(crate) fn is_unwritten(head: u64, base: u64) -> bool {
     head < base
 }
 
@@ -89,4 +89,35 @@ pub(super) fn reached(batch: Option<(u64, u64)>, predecessor_end: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (claims ==> !differs)))]
 pub(super) fn claims_other_admission(claims: bool, differs: bool) -> bool {
     claims && differs
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (decided || applied),
+))]
+pub(super) fn frame_expected(decided: bool, applied: bool) -> bool {
+    decided || applied
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum SealCheck {
+    Accept,
+    MissingQuorum,
+    Unsealed,
+}
+
+/// A fresh answer must show commitment. Even a replay needs a frame when quorum was requested.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is MissingQuorum <==> (quorum && evidence is None),
+        out is Unsealed <==> ((!quorum || evidence is Some) && !replayed && evidence != Some(true)),
+        out is Accept <==> ((!quorum || evidence is Some) && (replayed || evidence == Some(true))),
+))]
+pub(super) fn check_seal(quorum: bool, replayed: bool, evidence: Option<bool>) -> SealCheck {
+    if quorum && evidence.is_none() {
+        SealCheck::MissingQuorum
+    } else if !replayed && !matches!(evidence, Some(true)) {
+        SealCheck::Unsealed
+    } else {
+        SealCheck::Accept
+    }
 }

@@ -162,3 +162,10 @@ pub fn saturating_duration_micros(micros: u128) -> u64 {
         u64::MAX
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(!all_taken && !ended),
+))]
+pub(super) fn interest_ended(all_taken: bool, ended: bool) -> bool {
+    all_taken || ended
+}

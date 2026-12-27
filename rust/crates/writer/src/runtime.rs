@@ -287,7 +287,7 @@ async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, stor
     }
     let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
     let newest = log.segments().query(&segment).await.map_err(log_error)?.commit;
-    if newest < segment.genesis.base {
+    if crate::pipeline::adapter_submit::submit_step::is_unwritten(newest.0, segment.genesis.base.0) {
         // A writer that woke and committed nothing. The signed birth fixes the line of the database for good.
         if let Some(birth) = observed.birth(&log.db).map_err(log_error)? { return birth.version_line(log.facts()); }
         // The first writer of the database signs its birth with its first commit, and an open head names no root. The root

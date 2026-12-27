@@ -20,7 +20,7 @@ use rtdb_value::{
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod submit_step;
+pub(crate) mod submit_step;
 
 pub fn not_seat() -> Anomaly {
     Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "The seat publishes no speculative head")
@@ -318,13 +318,7 @@ impl WriteView<'_> {
                 missing?
             }
         };
-        if requirement == CommitRequirement::KeeperQuorum && seal.is_none() {
-            return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The frame needed for a keeper quorum proof is unavailable").into());
-        }
-        if !receipt.replayed && !seal.as_ref().is_some_and(SealedFrame::shows_commit) {
-            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "No signature here shows this adapter submit's batch committed").into());
-        }
-        Ok(seal)
+        checked_seal(seal, requirement, receipt.replayed)
     }
 
     pub(super) fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {
@@ -335,10 +329,22 @@ impl WriteView<'_> {
     }
 }
 
+fn checked_seal(seal: Option<SealedFrame>, requirement: CommitRequirement, replayed: bool) -> AfterApply<Option<SealedFrame>> {
+    use submit_step::SealCheck;
+    let evidence = seal.as_ref().map(|frame| !replayed && frame.shows_commit());
+    match submit_step::check_seal(requirement == CommitRequirement::KeeperQuorum, replayed, evidence) {
+        SealCheck::Accept => Ok(seal),
+        SealCheck::MissingQuorum => Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
+            "The frame needed for a keeper quorum proof is unavailable").into()),
+        SealCheck::Unsealed => Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED,
+            "No signature here shows this adapter submit's batch committed").into()),
+    }
+}
+
 /// Whether the frame at the receipt's cut is evidence of its outcome: an applied batch, or a recorded refusal whose header
 /// signs a commitment to it. A validation and an unrecorded refusal have no frame.
 fn opens_frame(receipt: &Receipt) -> bool {
-    receipt.decision.is_some() || matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. }))
+    submit_step::frame_expected(receipt.decision.is_some(), matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })))
 }
 
 /// Passive: what an erase act reads of the database it runs in.

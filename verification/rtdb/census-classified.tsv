@@ -41868,11 +41868,13 @@ rust/crates/writer/src/pipeline.rs	stored_now	shell	thin writer-pipeline wrapper
 rust/crates/writer/src/pipeline.rs	table_totals_at	shell	passes the cut to the recorded census and names its tables
 rust/crates/writer/src/pipeline.rs	watch_applied	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline.rs	watch_restorable_floor	shell	passes the call on with its own arguments
+rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_exact_seal	shell	Looks up the recorded head at the receipt cut, checks retention on lookup failure and passes the proof to checked_seal.
 rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_frame_digest	shell	reads the frame at the cut; submit_step::past_head decides
 rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_handoff	shell	marks the refusal of a repeated handoff
 rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_submit	shell	passes the call on without an actor
 rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_submit_as	shell	builds the request and applies it in the serial order
 rust/crates/writer/src/pipeline/adapter_submit.rs	adapter_writer	shell	admits the binding and names the serving epoch
+rust/crates/writer/src/pipeline/adapter_submit.rs	checked_seal	shell	Projects frame evidence for check_seal and maps its verdict to the corresponding after-apply anomaly or seal.
 rust/crates/writer/src/pipeline/adapter_submit.rs	committed_tip	shell	gathers the seal and the frame of the tip; submit_step::needs_frame and reached decide
 rust/crates/writer/src/pipeline/adapter_submit.rs	erase_site	shell	clones the parts of an erase site
 rust/crates/writer/src/pipeline/adapter_submit.rs	erased_decision	shell	reads the frame of an erased decision and leaves an unreadable one out
@@ -42460,6 +42462,7 @@ rust/crates/writer/src/pipeline/fork.rs	fork_reaching	shell	covers_version and r
 rust/crates/writer/src/pipeline/fork.rs	fork_root	shell	rolls the seat, and takes the rolled end for a fork from the head
 rust/crates/writer/src/pipeline/fork.rs	from	shell	one arm for each cut that fork_step::bitemporal_cut answers
 rust/crates/writer/src/pipeline/fork.rs	imported_birth_deadlines	shell	passes the call on with its own arguments; open callees: from_cold (tx/src/replay.rs)
+rust/crates/writer/src/pipeline/fork.rs	live_deadlines	shell	Refreshes ancestor masks, then loads folded armings and standing interests at the opened head cut.
 rust/crates/writer/src/pipeline/fork.rs	local_fork_point	shell	reads the frontier, a covering root and its cut
 rust/crates/writer/src/pipeline/fork.rs	local_retained_root	shell	fork_step::is_publication_of decides whether the newest record is the root; flushes, publishes and reads
 rust/crates/writer/src/pipeline/fork.rs	local_retained_root_covering	shell	covers_version and root_history.covers decide; publishes a root where the newest is behind
@@ -42534,6 +42537,9 @@ rust/crates/writer/src/pipeline/grant.rs	retired_epoch	shell	Formats the retired
 rust/crates/writer/src/pipeline/grant.rs	retired_suspension	shell	builds one refusal
 rust/crates/writer/src/pipeline/grant.rs	take	shell	Moves the sole report out of the locked slot by Option::take without inspecting the report or its recording state.
 rust/crates/writer/src/pipeline/grant.rs	unrecorded	shell	grant_w35_step::owes_record decides; copies the report out of the locked slot
+rust/crates/writer/src/pipeline/interests.rs	ended_interests	shell	Collects addresses selected by interest_ended from the recorded slices and the deadline clock.
+rust/crates/writer/src/pipeline/interests.rs	masked_interests	shell	Indexes the erased_deadline_row lookups by the declared deadline addresses.
+rust/crates/writer/src/pipeline/interests.rs	standing_interests	shell	Loads only masked rows, prefetches their keys at the cut and removes the addresses returned by ended_interests.
 rust/crates/writer/src/pipeline/kept_evidence.rs	floor_raised	shell	Forwards only a successfully decoded floor to raised under the stock lock. A missing or unreadable floor leaves the measurement unchanged
 rust/crates/writer/src/pipeline/kept_evidence.rs	get	shell	Reads the shared erasure reserve count with a relaxed atomic load
 rust/crates/writer/src/pipeline/kept_evidence.rs	set	shell	Stores the append authority’s erasure reserve count with a relaxed atomic store
@@ -43782,6 +43788,7 @@ rust/crates/writer/src/retention.rs	standing_at	shell	queries the first instant 
 rust/crates/writer/src/root_sizes.rs	drop	shell	Removes the reading for the dropped writer.
 rust/crates/writer/src/root_sizes.rs	largest	shell	Folds section sizes under the lock until the maximum cannot increase.
 rust/crates/writer/src/root_sizes.rs	set	shell	Replaces the section sizes of one open writer.
+rust/crates/writer/src/runtime.rs	aligned_fork_stream	shell	Reads the stored image, birth on an unwritten segment, or verified latest frame and requests aligned coordinates.
 rust/crates/writer/src/runtime.rs	applied_frontier	shell	passes the call on with its own arguments
 rust/crates/writer/src/runtime.rs	authenticated	shell	Binds authenticated stream and follower evidence to a database
 rust/crates/writer/src/runtime.rs	eq	shell	Compares installation identity by Arc pointer equality

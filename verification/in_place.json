@@ -137624,7 +137624,9 @@
         "rtdb_writer::parked_floor::parked_floor_step::floor": "rust/crates/writer/src/parked_floor_step.rs",
         "rtdb_writer::parked_floor::parked_floor_step::projection_witness": "rust/crates/writer/src/parked_floor_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::bound_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+        "rtdb_writer::pipeline::adapter_submit::submit_step::check_seal": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::claims_other_admission": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+        "rtdb_writer::pipeline::adapter_submit::submit_step::frame_expected": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::generation_ended": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::is_unwritten": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::needs_frame": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
@@ -138057,6 +138059,7 @@
         "rtdb_writer::pipeline::pipeline_step::follower_assign_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::follower_needs_catch_up": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::follower_state_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::interest_ended": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::keeper_time_source_kind": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::pin_read_incomplete": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::prefix_status": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -142833,6 +142836,27 @@
           "find": "(!finished, finished && success)",
           "replace": "(!finished, finished)",
           "defect": "A failed publication changes the duration estimate."
+        },
+        "writer_frame_expected": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::frame_expected",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "    decided || applied\n}",
+          "replace": "    applied\n}",
+          "defect": "Skip a recorded refusal with a decision."
+        },
+        "writer_check_seal": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::check_seal",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "if quorum && evidence.is_none() {",
+          "replace": "if quorum && !replayed && evidence.is_none() {",
+          "defect": "Permit replay without the requested quorum evidence."
+        },
+        "writer_interest_ended": {
+          "function": "rtdb_writer::pipeline::pipeline_step::interest_ended",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    all_taken || ended\n}",
+          "replace": "    ended\n}",
+          "defect": "Keep a fully erased row when the clock alone would retain it."
         }
       }
     },
