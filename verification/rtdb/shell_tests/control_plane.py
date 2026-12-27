@@ -3893,6 +3893,11 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
+            "let (at, mut body, failing) = Self::retimed_body(work, entry, attempt, ends, now, at);",
+            ("let (at, mut body, failing) = Self::retimed_body(work, entry, Attempt::Wait, ends, now, at);",),
+        )
+        self.check_rejected_replacements(
+            shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
             "MarkerBody { failures, failing_since, failed_at, claim, waits: Some(meant_wait(now, at)), ..entry.body.clone() };",
             ("MarkerBody { failures, failing_since, failed_at, waits: Some(meant_wait(now, at)), ..entry.body.clone() };",),
         )
