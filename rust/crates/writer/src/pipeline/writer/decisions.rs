@@ -345,6 +345,117 @@ impl OrderedReads<'_> {
     }
 }
 
+struct WaveCandidate {
+    index: usize,
+    identity: TxKey,
+    admission: Admission,
+}
+
+struct ParallelJob {
+    append: Box<rtdb_tx::transact::RebindableAppend>,
+    frame: Frame,
+    predecessor: rtdb_value::coord::TimedCut,
+    tx_basis: Option<rtdb_value::position::TransactionKey>,
+}
+
+struct WaveBasis {
+    append_witness: bool,
+    writer_epoch: AppendAuthority,
+    stream: FrameCoordinates,
+    durable_cut: rtdb_value::coord::TimedCut,
+    generation: SpeculativeGeneration,
+}
+
+struct WaveWindow {
+    basis: WaveBasis,
+    member_clock: MemberClock,
+    reservation_now: Timestamp,
+    initial_predecessor: rtdb_value::coord::TimedCut,
+    room: usize,
+    base_features: &'static [&'static str],
+}
+
+#[derive(Default)]
+struct WavePrefix {
+    candidates: Vec<WaveCandidate>,
+    identities: BTreeSet<TxKey>,
+    footprints: rtdb_fold_persisted::persisted::FootprintIndex,
+}
+
+#[derive(Clone, Copy)]
+struct WaveGrants {
+    grants: crate::pipeline::sequencer::Batch,
+    census_moment: Timestamp,
+}
+
+impl DecisionInput<'_> {
+    fn wave_eligible(&self, append_witness: bool) -> bool {
+        self.prefetched.as_ref().is_some_and(|prepared| decisions_w31_step::fits_wave(
+            self.append_witness == append_witness, prepared.witness.is_some(),
+            prepared.resolved.as_ref().is_some_and(|resolved| resolved.is_parallel_adapter_eligible()),
+        ))
+    }
+
+    fn wave_evidence(&self, basis: &WaveBasis) -> Option<(&Prefetched, &PreResolved)> {
+        let request = self.request;
+        let prepared = self.prefetched.as_ref()?;
+        if !decisions_w30_step::shares_basis(prepared.mark.generation == basis.generation, prepared.durable.cut() == basis.durable_cut) {
+            return None;
+        }
+        let authority = self.order.authority();
+        let namespace = authority.map(|scope| scope.receipt_namespace);
+        let receipt_key = TransactState::anchored_receipt_read_key(
+            &request.key, namespace, request.anchor,
+        );
+        if !prepared.durable.contains(&receipt_key) { return None; }
+        let resolved = prepared.resolved.as_ref()?;
+        if !decisions_w30_step::joins_wave(resolved.mark == prepared.mark, resolved.is_parallel_adapter_eligible()) { return None; }
+        let fenced = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
+        if decisions_w30_step::needs_rewrite(needs_erasure_admit(request), fenced) {
+            return None;
+        }
+        Some((prepared, resolved))
+    }
+}
+
+impl WaveWindow {
+    #[allow(clippy::too_many_arguments)]
+    fn fund_candidate(
+        &self, writer: &Speculation, input: &DecisionInput<'_>, prefix: &WavePrefix, prepared: &Prefetched,
+        resolved: &PreResolved, mut admission: Admission, index: usize,
+    ) -> Result<Option<WaveCandidate>> {
+        let request = input.request;
+        let authority = input.order.authority();
+        let writer_epoch = self.basis.writer_epoch;
+        request.admit_key(self.member_clock.now, writer.pipeline.meta())?;
+        let charge = evidence_charge(
+            prepared.reads.bytes() as u64, prepared.admission.charged(), prepared.reads.cut() == self.initial_predecessor,
+        );
+        let staging_room = decisions_w30_step::room_after(admission.staging_room(), charge);
+        let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { self.base_features };
+        let write_ctx = rtdb_tx::decide::WriteContext::new(features, input.claims, authority)
+            .with_visibility(input.order.visibility())
+            .with_counter_epoch(writer_epoch.epoch);
+        let Some((identity, _)) = writer.pipeline.validate_preresolved_for_parallel(
+            resolved,
+            &prepared.reads,
+            request,
+            write_ctx,
+            writer_epoch.epoch,
+            staging_room,
+            &prefix.identities,
+            &prefix.footprints,
+        ) else {
+            return Ok(None);
+        };
+        // Fund the entire prefix before launching CPU work. Later candidates see
+        // earlier reservations, including reads and the expected retained payload.
+        admission.charge(charge)?;
+        admission.hold_staged(resolved.write().retained_batch_bytes())?;
+        Ok(Some(WaveCandidate { index, identity, admission }))
+    }
+}
+
 /// Shared witness scoped to one closed `decide_group` pass.
 #[derive(Default)]
 struct GroupClock {
@@ -994,148 +1105,104 @@ impl Writes<'_> {
         base_features: &'static [&'static str],
         family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
     ) -> usize {
+        let Ok(Some(basis)) = self.wave_basis(requests) else { return 0 };
+        let Ok(Some(window)) = self.wave_window(requests, basis, clock, base_features).await else { return 0 };
+        let prefix = self.fund_wave(requests, &window).await;
+        if !decisions_w29_step::wave_repays(prefix.candidates.len()) { return 0; }
+        let Some(writer) = self.database.seat.phase.serving() else { return 0 };
+        let Ok(grants) = Self::wave_grants(writer, &window, prefix.candidates.len()) else { return 0 };
+        let Some(jobs) = Self::wave_jobs(writer, requests, &window, &grants, &prefix.candidates) else { return 0 };
+        let memory = Arc::clone(writer.pipeline.durable().memory());
+        let results = self.rebind_jobs(jobs, memory, window.member_clock.now).await;
+        self.install_rebound(requests, decisions, deferred_drops, &window, &grants, prefix.candidates, results, family_mask_read)
+    }
+
+    fn wave_basis(&self, requests: &[DecisionInput<'_>]) -> Result<Option<WaveBasis>> {
         // A prepared stamp can predate the other arrivals. Only an ordered round
         // acquired for the closed group or an append bound can cover a wave.
-        let Some(append_witness) = requests.first().map(|first| first.append_witness) else { return 0; };
-        let eligible = |input: &DecisionInput<'_>| {
-            input.prefetched.as_ref().is_some_and(|prepared| decisions_w31_step::fits_wave(
-                input.append_witness == append_witness, prepared.witness.is_some(),
-                prepared.resolved.as_ref().is_some_and(|resolved| resolved.is_parallel_adapter_eligible()),
-            ))
-        };
-        if !requests.iter().take(4).all(eligible) { return 0; }
-        if self.database.require_locally_clear().is_err() { return 0; }
-        let Ok(writer_epoch) = self.database.authority() else { return 0; };
-        let Some(writer) = self.database.seat.phase.serving() else { return 0; };
-        if writer.pipeline.meta().placed() { return 0; }
-        let Ok(state) = self.database.require_prefix() else { return 0; };
-        let stream = state.stream;
-        let Ok(durable) = self.database.durable_transactions() else { return 0; };
-        let durable_cut = durable.cut();
+        let Some(append_witness) = requests.first().map(|first| first.append_witness) else { return Ok(None); };
+        if !requests.iter().take(4).all(|input| input.wave_eligible(append_witness)) { return Ok(None); }
+        self.database.require_locally_clear()?;
+        let writer_epoch = self.database.authority()?;
+        let Some(writer) = self.database.seat.phase.serving() else { return Ok(None) };
+        if writer.pipeline.meta().placed() { return Ok(None); }
+        let stream = self.database.require_prefix()?.stream;
+        let durable_cut = self.database.durable_transactions()?.cut();
         let generation = writer.pipeline.generation();
+        Ok(Some(WaveBasis { append_witness, writer_epoch, stream, durable_cut, generation }))
+    }
 
-        let Some(first) = requests.first_mut() else { return 0; };
-        let Ok(member_clock) = clock.acquire_for_member(
-            self.database,
-            first.request,
-            writer_epoch.epoch,
-            stream,
-            append_witness,
-            first.prefetched.as_mut(),
-        ).await else { return 0; };
-        let now = member_clock.now;
-        let census_moment = member_clock.census_moment;
-
-        let Some(writer) = self.database.seat.phase.serving() else { return 0; };
-        if writer.pipeline.generation() != generation { return 0; }
-        let Some(room) = decisions_w29_step::wave_room(writer.pipeline.max_in_flight(), writer.pipeline.in_flight()) else {
-            return 0;
+    async fn wave_window(
+        &mut self, requests: &mut [DecisionInput<'_>], basis: WaveBasis, clock: &mut GroupClock,
+        base_features: &'static [&'static str],
+    ) -> Result<Option<WaveWindow>> {
+        let Some(first) = requests.first_mut() else { return Ok(None) };
+        let member_clock = clock.acquire_for_member(
+            self.database, first.request, basis.writer_epoch.epoch, basis.stream, basis.append_witness, first.prefetched.as_mut(),
+        ).await?;
+        let Some(writer) = self.database.seat.phase.serving() else { return Ok(None) };
+        let Some(room) = decisions_w29_step::wave_room(
+            writer.pipeline.generation() == basis.generation, writer.pipeline.max_in_flight(), writer.pipeline.in_flight(),
+        ) else {
+            return Ok(None);
         };
         let initial_predecessor = writer.pipeline.predecessor();
-        let reservation_now = self.database.reservation_now().max(now);
+        let reservation_now = self.database.reservation_now().max(member_clock.now);
+        Ok(Some(WaveWindow { basis, member_clock, reservation_now, initial_predecessor, room, base_features }))
+    }
 
-        struct WaveCandidate {
-            index: usize,
-            identity: TxKey,
-            admission: Admission,
-        }
-
-        let mut wave_identities = BTreeSet::new();
-        let mut wave_footprints = rtdb_fold_persisted::persisted::FootprintIndex::default();
-        let mut candidates: Vec<WaveCandidate> = Vec::with_capacity(resolution_step::wave_capacity(requests.len(), room));
-
+    async fn fund_wave(&mut self, requests: &[DecisionInput<'_>], window: &WaveWindow) -> WavePrefix {
+        let room = window.room;
+        let mut prefix = WavePrefix {
+            candidates: Vec::with_capacity(resolution_step::wave_capacity(requests.len(), room)),
+            ..WavePrefix::default()
+        };
         for (index, input) in requests.iter().enumerate() {
             // The wave validates every candidate against one predecessor. A later
             // check of the versions must see what the preceding members have staged.
             if resolution_step::needs_staged_versions(index, input.premises.versions.is_some()) { break; }
-            if !decisions_w29_step::wave_takes(candidates.len(), room, eligible(input)) { break; }
-            let request = input.request;
-            let Some(prepared) = input.prefetched.as_ref() else { break; };
-            if !decisions_w30_step::shares_basis(prepared.mark.generation == generation, prepared.durable.cut() == durable_cut) {
-                break;
-            }
-            let authority = input.order.authority();
-            let namespace = authority.map(|scope| scope.receipt_namespace);
-            let receipt_key = TransactState::anchored_receipt_read_key(
-                &request.key, namespace, request.anchor,
-            );
-            if !prepared.durable.contains(&receipt_key) { break; }
-            let Some(resolved) = prepared.resolved.as_ref() else { break; };
-            if !decisions_w30_step::joins_wave(resolved.mark == prepared.mark, resolved.is_parallel_adapter_eligible()) { break; }
-            let fenced = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
-            if decisions_w30_step::needs_rewrite(needs_erasure_admit(request), fenced) {
-                break;
-            }
-            if !matches!(
-                self.database.retry_transaction(request, input.order, input.premises, Some(prepared)).await,
-                Ok(None)
-            ) {
-                break;
-            }
-            if !matches!(self.database.check_local_turn(request, reservation_now), Ok(None)) {
-                break;
-            }
-            let Ok((mut admission, request_matched)) = self.database.write_view().admit_prepared(request, Some(prepared), candidates.len()) else {
-                break;
-            };
-            if !request_matched { break; }
-            let Some(writer) = self.database.seat.phase.serving() else { break; };
-            if request.admit_key(now, writer.pipeline.meta()).is_err() { break; }
-            let charge = evidence_charge(
-                prepared.reads.bytes() as u64, prepared.admission.charged(), prepared.reads.cut() == initial_predecessor,
-            );
-            let staging_room = decisions_w30_step::room_after(admission.staging_room(), charge);
-            let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { base_features };
-            let write_ctx = rtdb_tx::decide::WriteContext::new(features, input.claims, authority)
-                .with_visibility(input.order.visibility())
-                .with_counter_epoch(writer_epoch.epoch);
-            let Some((identity, _)) = writer.pipeline.validate_preresolved_for_parallel(
-                resolved,
-                &prepared.reads,
-                request,
-                write_ctx,
-                writer_epoch.epoch,
-                staging_room,
-                &wave_identities,
-                &wave_footprints,
-            ) else {
-                break;
-            };
-            // Fund the entire prefix before launching CPU work. Later candidates see
-            // earlier reservations, including reads and the expected retained payload.
-            if admission.charge(charge).is_err() || admission.hold_staged(resolved.write().retained_batch_bytes()).is_err() {
-                break;
-            }
-            wave_identities.insert(identity.clone());
-            wave_footprints.record_at_position(index as u64 + 1, resolved.footprint(), resolved.write());
-            candidates.push(WaveCandidate {
-                index,
-                identity,
-                admission,
-            });
+            if !decisions_w29_step::wave_takes(prefix.candidates.len(), room, input.wave_eligible(window.basis.append_witness)) { break; }
+            let Some((prepared, resolved)) = input.wave_evidence(&window.basis) else { break };
+            let Ok(Some(candidate)) = self.admit_wave_member(input, prepared, resolved, index, &prefix, window).await else { break };
+            prefix.identities.insert(candidate.identity.clone());
+            prefix.footprints.record_at_position(index as u64 + 1, resolved.footprint(), resolved.write());
+            prefix.candidates.push(candidate);
         }
+        prefix
+    }
 
-        if !decisions_w29_step::wave_repays(candidates.len()) {
-            return 0;
+    async fn admit_wave_member(
+        &mut self, input: &DecisionInput<'_>, prepared: &Prefetched, resolved: &PreResolved,
+        index: usize, prefix: &WavePrefix, window: &WaveWindow,
+    ) -> Result<Option<WaveCandidate>> {
+        let request = input.request;
+        if self.database.retry_transaction(request, input.order, input.premises, Some(prepared)).await?.is_some() {
+            return Ok(None);
         }
+        if self.database.check_local_turn(request, window.reservation_now)?.is_some() { return Ok(None); }
+        let (admission, request_matched) = self.database.write_view().admit_prepared(request, Some(prepared), prefix.candidates.len())?;
+        if !request_matched { return Ok(None); }
+        let Some(writer) = self.database.seat.phase.serving() else { return Ok(None) };
+        window.fund_candidate(writer, input, prefix, prepared, resolved, admission, index)
+    }
 
-        let Some(writer) = self.database.seat.phase.serving() else { return 0; };
-        let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
-        let Ok(grants) = writer.grant_batch_at_floor(stream, census_moment.max(now), candidates.len()) else {
-            return 0;
-        };
-        let memory = Arc::clone(writer.pipeline.durable().memory());
+    fn wave_grants(writer: &Speculation, window: &WaveWindow, count: usize) -> Result<WaveGrants> {
+        let census_moment = Timestamp(decision_step::member_moment(
+            window.member_clock.census_moment.0, writer.pipeline.meta().census_fold().moment_time().0,
+        ));
+        let grants = writer.grant_batch_at_floor(window.basis.stream, census_moment.max(window.member_clock.now), count)?;
+        Ok(WaveGrants { grants, census_moment })
+    }
+
+    fn wave_jobs(
+        writer: &Speculation, requests: &mut [DecisionInput<'_>], window: &WaveWindow, span: &WaveGrants,
+        candidates: &[WaveCandidate],
+    ) -> Option<Vec<ParallelJob>> {
+        let WaveGrants { grants, census_moment } = *span;
+        let now = window.member_clock.now;
         let mut pred = writer.pipeline.predecessor();
         let mut tx_basis = writer.pipeline.tx_basis();
         let db_id = pred.basis.database_id();
-
-        struct ParallelJob {
-            append: Box<rtdb_tx::transact::RebindableAppend>,
-            frame: Frame,
-            predecessor: rtdb_value::coord::TimedCut,
-            tx_basis: Option<rtdb_value::position::TransactionKey>,
-        }
-
         // The entire span fits before we take the first resolved input.
         // Staging below traverses a second copy of this same cursor.
         let mut jobs = Vec::with_capacity(candidates.len());
@@ -1144,7 +1211,7 @@ impl Writes<'_> {
             let Some(resolved) = requests.get_mut(cand.index)
                 .and_then(|input| input.prefetched.as_mut())
                 .and_then(|prepared| prepared.resolved.take())
-            else { return 0; };
+            else { return None; };
             jobs.push(ParallelJob {
                 append: resolved.into_append(),
                 frame: grant.frame().with_witnessed_lower(now).with_census_moment(census_moment),
@@ -1157,7 +1224,12 @@ impl Writes<'_> {
             };
             tx_basis = Some(key);
         }
+        Some(jobs)
+    }
 
+    async fn rebind_jobs(
+        &self, jobs: Vec<ParallelJob>, memory: Arc<rtdb_budget::memory::MemoryBudget>, now: Timestamp,
+    ) -> impl Iterator<Item = Result<Option<rtdb_tx::transact::ReboundAppend>>> + use<> {
         let runtime = self.database.options.monotonic.as_ref();
         let workers = decision_step::parallel_wave_workers(runtime.parallel(), jobs.len(), PREPARE_WIDTH);
         let chunk_size = jobs.len().div_ceil(workers);
@@ -1172,8 +1244,17 @@ impl Writes<'_> {
                 }).collect::<Vec<_>>()
             }));
         }
-        let results = logkeeper_effects::join_all(tasks).await.into_iter().flatten();
+        logkeeper_effects::join_all(tasks).await.into_iter().flatten()
+    }
 
+    #[allow(clippy::too_many_arguments)]
+    fn install_rebound(
+        &mut self, requests: &mut [DecisionInput<'_>], decisions: &mut Vec<GroupDecision>, deferred_drops: &mut Vec<Prefetched>,
+        window: &WaveWindow, span: &WaveGrants, candidates: Vec<WaveCandidate>,
+        results: impl Iterator<Item = Result<Option<rtdb_tx::transact::ReboundAppend>>>,
+        family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
+    ) -> usize {
+        let grants = span.grants;
         // Sequentially fold census + advance DbHead + stage in exact commit order.
         let mut installed = 0usize;
         for ((cand, (grant, _)), outcome) in candidates.into_iter().zip(grants).zip(results) {
@@ -1181,32 +1262,11 @@ impl Writes<'_> {
                 Ok(Some(payload)) if decisions_w31_step::fits_room(payload.retained_batch_bytes(), cand.admission.staging_room()) => payload,
                 _ => break,
             };
-            let Some(writer) = self.database.seat.phase.writer_mut() else { break; };
-            let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
-            let Ok((ceiling, decided_wall_us)) = member_clock.append_ceiling(&grant) else { break; };
-            let Some(input) = requests.get_mut(cand.index) else { break; };
-            let candidate = match writer.pipeline.finalize_parallel_rebound(cand.identity, frame, payload, input.request) {
-                Ok(candidate) => candidate,
-                Err(_) => break,
-            };
-            let Ok(admission) = cand.admission.finish_staged(candidate.write().retained_batch_bytes()) else { break };
-            let planned = match stage_ordered(
-                writer,
-                SpeculationDecision::Append(candidate),
-                grant,
-                writer_epoch,
-                stream,
-                family_mask_read.clone(),
-            ) {
-                Ok(planned) => planned,
-                Err(_) => break,
-            };
+            let Some(input) = requests.get_mut(cand.index) else { break };
+            let Ok(planned) = self.stage_rebound(window, span, cand, grant, payload, input.request, family_mask_read) else { break };
             if let Some(prepared) = input.prefetched.take() {
                 deferred_drops.push(prepared);
             }
-            let planned = planned
-                .with_ceiling(ceiling, decided_wall_us)
-                .holding(admission);
             decisions.push(GroupDecision::Decided(Ok(planned)));
             installed += 1;
         }
@@ -1214,6 +1274,22 @@ impl Writes<'_> {
             tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = installed as u64, parallel_rebound_writes = installed as u64);
         }
         installed
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn stage_rebound(
+        &mut self, window: &WaveWindow, span: &WaveGrants, cand: WaveCandidate, grant: crate::pipeline::sequencer::Grant,
+        payload: rtdb_tx::transact::ReboundAppend, request: &GuardedWrite, family_mask_read: &rtdb_fold_core::erasure::LedgerMark,
+    ) -> Result<Planned> {
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
+        let frame = grant.frame().with_witnessed_lower(window.member_clock.now).with_census_moment(span.census_moment);
+        let (ceiling, decided_wall_us) = window.member_clock.append_ceiling(&grant)?;
+        let candidate = writer.pipeline.finalize_parallel_rebound(cand.identity, frame, payload, request)?;
+        let admission = cand.admission.finish_staged(candidate.write().retained_batch_bytes())?;
+        let planned = stage_ordered(
+            writer, SpeculationDecision::Append(candidate), grant, window.basis.writer_epoch, window.basis.stream, family_mask_read.clone(),
+        )?;
+        Ok(planned.with_ceiling(ceiling, decided_wall_us).holding(admission))
     }
 }
 

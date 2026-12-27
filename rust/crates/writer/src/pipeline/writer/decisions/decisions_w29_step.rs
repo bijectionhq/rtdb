@@ -22,12 +22,12 @@ pub(crate) open spec fn takes(members: usize, room: usize, eligible: bool) -> bo
 }
 }
 
-/// The places left in flight for a wave, or `None` where too few are left for one.
+/// Only the generation checked before clock acquisition may grant its remaining places to this wave.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == room(most, in_flight),
+    ensures out == (if current { room(most, in_flight) } else { None }),
 ))]
-pub(super) fn wave_room(most: usize, in_flight: usize) -> Option<usize> {
-    if most < in_flight {
+pub(super) fn wave_room(current: bool, most: usize, in_flight: usize) -> Option<usize> {
+    if !current || most < in_flight {
         return None;
     }
     let left = most - in_flight;

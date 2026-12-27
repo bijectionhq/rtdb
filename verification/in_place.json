@@ -120462,8 +120462,8 @@
         "w29_c11_wave_room": {
           "function": "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::wave_room",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
-          "find": "pub(super) fn wave_room(most: usize, in_flight: usize) -> Option<usize> {\n    if most < in_flight {\n        return None;\n    }\n    let left = most - in_flight;\n    if left < 4 { None } else { Some(left) }\n}\n",
-          "replace": "pub(super) fn wave_room(most: usize, in_flight: usize) -> Option<usize> {\n    if most < in_flight {\n        return None;\n    }\n    let left = most - in_flight;\n    if left < 3 { None } else { Some(left) }\n}\n"
+          "find": "pub(super) fn wave_room(current: bool, most: usize, in_flight: usize) -> Option<usize> {\n    if !current || most < in_flight {\n        return None;\n    }\n    let left = most - in_flight;\n    if left < 4 { None } else { Some(left) }\n}\n",
+          "replace": "pub(super) fn wave_room(current: bool, most: usize, in_flight: usize) -> Option<usize> {\n    if !current || most < in_flight {\n        return None;\n    }\n    let left = most - in_flight;\n    if left < 3 { None } else { Some(left) }\n}\n"
         },
         "w29_c11_wave_takes": {
           "function": "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::wave_takes",
