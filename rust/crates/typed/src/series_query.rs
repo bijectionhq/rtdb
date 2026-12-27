@@ -14,35 +14,10 @@ use crate::{
 };
 
 mod numeric;
-mod row_image;
 pub use numeric::{encode_fields, encode_frame};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Input {
-    Fields,
-    Frames,
-    /// Numeric cells in the body of a canonical row image.
-    RowFields,
-    /// Arrays in the body of a canonical row image.
-    RowFrames(RowFrame),
-}
-
-impl Input {
-    pub(crate) fn frames(&self) -> bool { matches!(self, Self::Frames | Self::RowFrames(_)) }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RowFrame {
-    pub samples: String,
-    pub spacing: RowSpacing,
-    pub span_micros: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RowSpacing {
-    Step(i64),
-    Offsets(String),
-}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Input { Fields, Frames }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Operator {
@@ -60,30 +35,8 @@ fn panes(edges: &[i64], span: u32) -> Result<Panes> {
     Panes::edges(edges.to_vec())?.rolling(span as usize)
 }
 
-impl Operator {
-    fn fields(&self) -> impl Iterator<Item = &str> {
-        let (measures, field): (&[SeriesMeasure], Option<&str>) = match self {
-            Self::Buckets { measures, .. } => (measures, None),
-            Self::Resample { field, .. } => (&[], Some(field)),
-        };
-        measures.iter().filter_map(SeriesMeasure::field).chain(field)
-    }
-}
-
 impl Reduction {
     pub fn support(&self) -> Result<(i64, i64)> {
-        if let Input::RowFrames(layout) = &self.input {
-            let invalid = match &layout.spacing {
-                RowSpacing::Step(step) => *step <= 0,
-                RowSpacing::Offsets(field) => field.is_empty() || field == &layout.samples
-                    || self.operator.fields().any(|name| name == field.as_str()),
-            };
-            if invalid || layout.samples.is_empty() || layout.span_micros < 0
-                || self.operator.fields().any(|name| name == layout.samples.as_str())
-            {
-                return Err(invalid_predicate("Invalid row frame layout"));
-            }
-        }
         match &self.operator {
             Operator::Buckets { edges, span, measures } => {
                 if measures.is_empty() || measures.len() > 256 {
@@ -137,13 +90,7 @@ impl Reduction {
     pub(crate) fn begin<'a>(
         &'a self, grid: &'a mut Option<Instants>, support: (i64, i64), memory: &mut impl Admission,
     ) -> Result<Accumulator<'a>> {
-        let walk = || FrameWalk::new(support.0, support.1);
-        let decoder = match &self.input {
-            Input::Fields => Decoder::Fields,
-            Input::Frames => Decoder::Frames(walk()),
-            Input::RowFields => Decoder::RowFields(&self.operator),
-            Input::RowFrames(layout) => Decoder::RowFrames(&self.operator, layout, walk()),
-        };
+        let frames = (self.input == Input::Frames).then(|| FrameWalk::new(support.0, support.1));
         let held = match &self.operator {
             Operator::Buckets { edges, measures, .. } =>
                 (size_of_val(edges.as_slice()) + measures.len() * (size_of::<Option<bool>>() + size_of::<Option<crate::series_buckets::Number>>())) as u64,
@@ -158,7 +105,7 @@ impl Reduction {
                 Fold::Resample(Resampler::new(instants, *method, *max_gap)?, field, Vec::new())
             }
         };
-        Ok(Accumulator { decoder, fold, held })
+        Ok(Accumulator { frames, fold, held })
     }
 }
 
@@ -183,45 +130,29 @@ fn admits_reading(at: i64, method: Method, gap: i64, cells: &[Value]) -> bool {
     }
 }
 
-enum Decoder<'a> {
-    Fields,
-    Frames(FrameWalk),
-    RowFields(&'a Operator),
-    RowFrames(&'a Operator, &'a RowFrame, FrameWalk),
-}
-
 pub(crate) struct Accumulator<'a> {
-    decoder: Decoder<'a>,
+    frames: Option<FrameWalk>,
     fold: Fold<'a>,
     held: u64,
 }
 
 impl Accumulator<'_> {
     pub(crate) fn push(&mut self, at: i64, bytes: &[u8], memory: &mut impl Admission) -> Result<()> {
-        let (fields, held) = match &mut self.decoder {
-            Decoder::Fields => numeric::fields(bytes, memory)?,
-            Decoder::RowFields(operator) => row_image::fields(bytes, operator, memory)?,
-            Decoder::Frames(walk) => {
-                let (frame, held) = numeric::frame(at, bytes, memory)?;
-                memory.release(held);
-                return walk.push(frame, memory, |sample, memory| self.fold.sample(sample, memory));
-            }
-            Decoder::RowFrames(operator, layout, walk) => {
-                let (frame, held) = row_image::frame(at, bytes, operator, layout, memory)?;
-                memory.release(held);
-                return walk.push(frame, memory, |sample, memory| self.fold.sample(sample, memory));
-            }
-        };
-        let result = self.fold.fields(at, &fields, memory);
-        memory.release(held);
-        result
+        if let Some(walk) = &mut self.frames {
+            let (frame, held) = numeric::frame(at, bytes, memory)?;
+            memory.release(held);
+            walk.push(frame, memory, |sample, memory| self.fold.sample(sample, memory))
+        } else {
+            let (fields, held) = numeric::fields(bytes, memory)?;
+            let result = self.fold.fields(at, &fields, memory);
+            memory.release(held);
+            result
+        }
     }
 
     pub(crate) fn finish(mut self, memory: &mut impl Admission) -> Result<Vec<Group>> {
-        match self.decoder {
-            Decoder::Frames(walk) | Decoder::RowFrames(_, _, walk) =>
-                walk.finish(memory, |sample, memory| self.fold.sample(sample, memory))?,
-            Decoder::Fields | Decoder::RowFields(_) => {}
+        if let Some(walk) = self.frames {
+            walk.finish(memory, |sample, memory| self.fold.sample(sample, memory))?;
         }
         let groups = self.fold.finish(memory)?;
         memory.release(self.held);

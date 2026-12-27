@@ -73,7 +73,7 @@ pub enum SeriesMeasure {
 }
 
 impl SeriesMeasure {
-    pub(crate) fn field(&self) -> Option<&str> {
+    fn field(&self) -> Option<&str> {
         match self {
             Self::Count => None,
             Self::Present(field) | Self::Sum(field) | Self::SumSquares(field) | Self::ExactSum(field)
