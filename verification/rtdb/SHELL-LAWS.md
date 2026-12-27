@@ -2638,7 +2638,7 @@ The rebuild freezes a complete member census before publication, and `Operator.D
 
 ## Firing gate, slices 1b and 2: lane retirement domain and its recorded carrier (authz root item 4)
 
-No shell law is rebound or retired. The lane retirement domain (`rtdb-typed` lanes: guard bump, owed-only sources, prune at the containing window's frontier, member progress) and the `rtdb.fold.ReactionRetirements` lazy owner section (frameless `ReactionSourcesRetired` refusal only, folded by the writer's row-deadline edits with a wakeup cut) carry written Rust regressions; their shell laws land with the writer gate slice that first reaches them.
+No shell law is rebound or retired. The lane retirement domain (typed lanes: guard bump, owed-only sources, prune at the containing window's frontier, member progress) and the `rtdb.fold.ReactionRetirements` lazy owner section (frameless `ReactionSourcesRetired` refusal only, folded by the writer's row-deadline edits with a wakeup cut) carry written Rust regressions; their shell laws land with the writer gate slice that first reaches them.
 
 ## Gate debt 4: the replication policy reaches the log evidence checks
 

@@ -967,7 +967,7 @@ The table says what is registered. A run record says what passed.
 | [`cold_line`](../verus/cold_line/area.json) | 5 | 7 | `rust/crates/erasure/src/passes/erasure/asked_step.rs` |
 | [`cold_offload`](../verus/cold_offload/area.json) | 5 | 15 | `rust/crates/maintenance/src/compact/offload_step.rs` |
 | [`cold_skip`](../verus/cold_skip/area.json) | 14 | 12 | `rust/crates/catalog/src/cold_manifest/span.rs`, `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/fold-persisted/src/head/cold_input.rs` |
-| [`collection_steps`](../verus/collection_steps/area.json) | 65 | 58 | `rust/crates/gc/src/disposal_plan.rs`, `rust/crates/gc/src/ring_step.rs`, `rust/crates/reclaim-ledger/src/collection/drop_step.rs`, `rust/crates/reclaim-ledger/src/collection/key_step.rs` |
+| [`collection_steps`](../verus/collection_steps/area.json) | 66 | 58 | `rust/crates/gc/src/disposal_plan.rs`, `rust/crates/gc/src/ring_step.rs`, `rust/crates/reclaim-ledger/src/collection/drop_step.rs`, `rust/crates/reclaim-ledger/src/collection/key_step.rs` |
 | [`column_charge`](../verus/column_charge/area.json) | 18 | 16 | `rust/crates/columnar/src/charge_step.rs` |
 | [`column_need`](../verus/column_need/area.json) | 4 | 7 | `rust/crates/plan/src/column_need.rs` |
 | [`column_page`](../verus/column_page/area.json) | 19 | 28 | `rust/crates/columnar/src/page.rs` |
@@ -1057,7 +1057,7 @@ The table says what is registered. A run record says what passed.
 | [`directory_sections`](../verus/directory_sections/area.json) | 12 | 8 | `rust/crates/format/src/page_directory/page_directory_step.rs`, `rust/crates/format/src/page_directory/sections.rs` |
 | [`directory_told`](../verus/directory_told/area.json) | 6 | 5 | `rust/crates/adapter-services/src/cell/heads/route/told_step.rs` |
 | [`discard_run`](../verus/discard_run/area.json) | 7 | 12 | `rust/crates/cell/src/lifecycle/acts/discard_run.rs` |
-| [`disposal_step`](../verus/disposal_step/area.json) | 16 | 22 | `rust/crates/reclaim-ledger/src/collection/disposal_step.rs` |
+| [`disposal_step`](../verus/disposal_step/area.json) | 17 | 22 | `rust/crates/reclaim-ledger/src/collection/disposal_step.rs` |
 | [`division`](../verus/division/area.json) | 5 | 5 | `rust/crates/scalar/src/division.rs` |
 | [`dod_directory`](../verus/dod_directory/area.json) | 15 | 12 | `rust/crates/format/src/dod/directory.rs` |
 | [`drain_run`](../verus/drain_run/area.json) | 6 | 9 | `rust/crates/writer/src/pipeline/flush/drain_run.rs`, `rust/crates/writer/src/pipeline/flush/root_basis.rs` |
@@ -2280,7 +2280,7 @@ The table says what is registered. A run record says what passed.
 | [`w33_c02_steps`](../verus/w33_c02_steps/area.json) | 34 | 23 | `rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs`, `rust/crates/local-log/src/log/log_w33_step.rs`, `rust/crates/typed-memory/src/memory/memory_w33_step.rs`, `rust/crates/writer/src/pipeline/bound_seed_w33_step.rs` |
 | [`w33_c03_steps`](../verus/w33_c03_steps/area.json) | 15 | 12 | `rust/crates/writer/src/pipeline/backup_w33_step.rs`, `rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs` |
 | [`w33_c04_steps`](../verus/w33_c04_steps/area.json) | 23 | 22 | `rust/crates/dues/src/derive_step.rs`, `rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs` |
-| [`w33_c05_steps`](../verus/w33_c05_steps/area.json) | 30 | 25 | `rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs`, `rust/crates/domain/src/lapse/lapse_w33_step.rs`, `rust/crates/geometry/src/predicates/box_relation_w33_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs`, `rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs`, `rust/crates/writer/src/recovery/recovery_w33_step.rs` |
+| [`w33_c05_steps`](../verus/w33_c05_steps/area.json) | 32 | 27 | `rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs`, `rust/crates/domain/src/lapse/lapse_w33_step.rs`, `rust/crates/geometry/src/predicates/box_relation_w33_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs`, `rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs`, `rust/crates/writer/src/recovery/recovery_w33_step.rs` |
 | [`w33_c06_steps`](../verus/w33_c06_steps/area.json) | 23 | 16 | `rust/crates/local-log/src/images/images_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs`, `rust/crates/writer/src/speculation/speculation_w33_step.rs` |
 | [`w33_c07_steps`](../verus/w33_c07_steps/area.json) | 3 | 3 | `rust/crates/history/src/row_deadline/row_deadline_w33_step.rs` |
 | [`w33_c08_steps`](../verus/w33_c08_steps/area.json) | 4 | 1 | `rust/crates/local-log/src/client/client_w33_step.rs` |
@@ -2301,7 +2301,7 @@ The table says what is registered. A run record says what passed.
 | [`w35_c03_steps`](../verus/w35_c03_steps/area.json) | 9 | 4 | `rust/crates/maintenance/src/merge/merge_w35_step.rs` |
 | [`w35_c04_steps`](../verus/w35_c04_steps/area.json) | 29 | 22 | `rust/crates/ipc/src/record_spans/record_spans_w35_step.rs`, `rust/crates/maintenance/src/key_tables/key_tables_w35_step.rs`, `rust/crates/tx/src/transact/answer_replay/ranked/ranked_w35_step.rs`, `rust/crates/typed-model/src/erase/binding/verdict.rs`, `rust/crates/writer/src/pipeline/erasure/adoption/adoption_w35_step.rs` |
 | [`w35_c05_steps`](../verus/w35_c05_steps/area.json) | 10 | 6 | `rust/crates/geometry/src/predicates/predicates_w35_step.rs`, `rust/crates/writer/src/pipeline/bound_reclaim/bound_reclaim_w35_step.rs` |
-| [`w35_c06_steps`](../verus/w35_c06_steps/area.json) | 20 | 13 | `rust/crates/dues/src/disposal_step.rs`, `rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs`, `rust/crates/log/src/refusal/refusal_w35_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs`, `rust/crates/typed-model/src/query/query_w35_step.rs` |
+| [`w35_c06_steps`](../verus/w35_c06_steps/area.json) | 21 | 14 | `rust/crates/dues/src/disposal_step.rs`, `rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs`, `rust/crates/log/src/refusal/refusal_w35_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs`, `rust/crates/typed-model/src/query/query_w35_step.rs` |
 | [`w35_c07_steps`](../verus/w35_c07_steps/area.json) | 12 | 12 | `rust/crates/frame-evidence/src/decision_log_w35_step.rs`, `rust/crates/log/src/deadline/deadline_w35_step.rs`, `rust/crates/session/src/session/session_w35_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs`, `rust/crates/typed-engine/src/seek/seek_w35_step.rs`, `rust/crates/value/src/record_reader_w35_step.rs` |
 | [`w35_c08_steps`](../verus/w35_c08_steps/area.json) | 19 | 12 | `rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs`, `rust/crates/session/src/statement_settings/statement_settings_w35_step.rs`, `rust/crates/value/src/decimal_float_w35_step.rs` |
 | [`w35_c09_steps`](../verus/w35_c09_steps/area.json) | 23 | 16 | `rust/crates/host/src/config/authentication_w35_step.rs`, `rust/crates/index/src/section/section_w35_step.rs`, `rust/crates/session/src/visibility/visibility_w35_step.rs`, `rust/crates/typed-engine/src/text/text_w35_step.rs`, `rust/crates/value/src/aligned_w35_step.rs` |
@@ -4041,7 +4041,7 @@ Neither a missing session page nor read-only change delivery supplies a complete
 
 ## Held Count contributor pages
 
-The `contributor_page` harness mounts the shared [byte order](../../rust/crates/scalar/src/lex.rs) and `rtdb-typed`'s `expiry.rs`, `primary_order.rs`, `count_contributors/cursor.rs` and `count_contributors/frame.rs`.
+The `contributor_page` harness mounts the shared [byte order](../../rust/crates/scalar/src/lex.rs) and `rtdb-typed-model`'s `expiry.rs`, `primary_order.rs`, `count_contributors/cursor.rs` and `count_contributors/frame.rs`.
 `expiry_agrees` checks the production row call and typed filter constructor against an independent interpretation of the expiry column, null test, timestamp comparison and disjunction.
 The filter has the exact ordered terms `IsNull(Expires)` and `Expires > now`.
 `expiry_transition` proves that a live row becomes invisible exactly when its expiry is strictly after the opening and at or before the second instant.
@@ -4088,7 +4088,7 @@ The numerical links do not translate callback contracts or the ordering relation
 
 ## Primary page completeness
 
-The `primary_walk` harness mounts the shared [byte order](../../rust/crates/scalar/src/lex.rs), [primary order](../../rust/crates/typed-model/src/primary_order.rs), `rtdb-typed`'s [walk decisions](../../rust/crates/typed-model/src/key_walk.rs) and `rtdb-format`'s [key bounds](../../rust/crates/format/src/key_bound.rs).
+The `primary_walk` harness mounts the shared [byte order](../../rust/crates/scalar/src/lex.rs), [primary order](../../rust/crates/typed-model/src/primary_order.rs), `rtdb-typed-model`'s [walk decisions](../../rust/crates/typed-model/src/key_walk.rs) and `rtdb-format`'s [key bounds](../../rust/crates/format/src/key_bound.rs).
 It serves the completeness half of `ReferenceAnswer` for a point read and a primary row page.
 
 | Law | Statement | Production |
@@ -4349,7 +4349,7 @@ The same statement holds for a feed.
 Its order is the version, then the receipt and the interest, and a cursor names a whole version or one delivery in it.
 `a_page_of_a_shorter_log` lets each page read the log at its own head.
 Verus `feed_delivery` proves that some page gives each delivery (`some_page_gives_each_delivery`), that no two do (`no_two_pages_give_a_delivery`) and that pages are in order (`pages_are_in_order`).
-One production rule, `rtdb_typed::changes::owed`, decides this for the scan of a history, for the page builder and for the check of each reply before it leaves the node.
+One production rule, `rtdb_typed_model::changes::owed`, decides this for the scan of a history, for the page builder and for the check of each reply before it leaves the node.
 A resumed page reads its cursor's receipt again, for the interests that have not had it, so `examined` lets it reach one more.
 
 `RTDB.Read.FeedPage` says that this feed is `RTDB.Read.Changes.changes`, the law that Bijection's contract states as `changesExact`.
@@ -4369,7 +4369,7 @@ Two things that the model says and production does otherwise:
 - `changes` leaves out a change that a later erase removed. RTDB still delivers its receipt, as an erased address without the row, to a reader of the whole table. A client that ignores erased addresses holds the model's answer (`without_withholding`).
 
 `a_page_gives_each_stored_version` says that a page gathered row by row is the stored versions of all its rows that lie in the page, each once.
-Its scan skips a version by position before the receipt is known, and skips none that is owed (`rtdb_typed::changes::within`, Verus `the_scan_reads_every_owed_version`).
+Its scan skips a version by position before the receipt is known, and skips none that is owed (`rtdb_typed_model::changes::within`, Verus `the_scan_reads_every_owed_version`).
 The shell `sealed-changes` holds `project_row_touches` to one touch for each version that the scan keeps.
 From the history floor on, the histories hold every version of the selected rows that no erase covers. This has three parts:
 
@@ -4392,7 +4392,7 @@ The shell `sealed-changes` holds the builder and the two writers to these functi
 Read off the code: `merge_routes` leaves intervals that do not touch, and a negative point route names a file without the id. A version without a recorded position is placed by its time.
 Below the floor they do not. A merge drops a version that ended before the floor (`compact/step.rs`).
 So a cursor is refused when a version after it can be missing.
-Every feed asks one function, `cursor_expired`, and its rule is `rtdb_typed::changes::expired` (Verus `feed_delivery`, `an_admitted_cursor_has_every_later_version`).
+Every feed asks one function, `cursor_expired`, and its rule is `rtdb_typed_model::changes::expired` (Verus `feed_delivery`, `an_admitted_cursor_has_every_later_version`).
 `FeedPage.an_expired_cursor_is_the_models` says that these are the cursors that `admitWindow` refuses as expired. The shell `sealed-changes` holds both paths to it.
 Position 0 has no exemption. A fork and an imported database inherit the time floor and the pruned files of their source and record no position floor, so only the time floor refuses there.
 The time floor of a database younger than its window lies above the time of position 0, although no version is older. Its feed from position 0 is whole and is served (`floor_drops_a_version`).
@@ -4601,7 +4601,7 @@ What `KeeperAdvanceSource::read` needs of a page read after `cursor` over `inter
 
 ## Ordered page selection
 
-The `ordered_selection` harness mounts the shared [byte order](../../rust/crates/scalar/src/lex.rs) and `rtdb-typed`'s [selection step](../../rust/crates/typed-model/src/ordered_merge/selection.rs).
+The `ordered_selection` harness mounts the shared [byte order](../../rust/crates/scalar/src/lex.rs) and `rtdb-typed-model`'s [selection step](../../rust/crates/typed-model/src/ordered_merge/selection.rs).
 The step rests on the [heap](../../rust/crates/value/src/algebra/heap.rs) that Verus `algebra` proves for every lawful order, as the compaction merge does.
 `ordered_position` orders suffixes in the page direction and tied suffixes by ascending place.
 The contract of `advance` returns the least head, conserves the other heads, installs the successor of the same range and refuses a successor that precedes the emitted head.
@@ -5302,7 +5302,7 @@ Logkeeper's `replaced_writer` and Bijection's flagship take the head CAS and the
 ### State that only RTDB writes
 
 The proofs assume that nobody but RTDB writes the state below.
-One module decides what a client's write may touch: `rtdb_typed::client_write`.
+One module decides what a client's write may touch: `rtdb_typed_engine::client_write`.
 An untyped write is a SQL statement, a COPY, a bulk ingest or a native `Transact`. A typed write is a `Submit` or a publication.
 The module reads each table's name into its owner and each unit into its kind, and asks `gate::may_touch` and `gate::may_name`.
 What it admits is a value that has no other source. The judge takes an `Admitted`, `Candidate::execute` takes a `ClearedArm`, and a decision reaches staging with its `Author`.

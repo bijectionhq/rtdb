@@ -401,7 +401,6 @@ rust/crates/typed-model/src/submit	rust/crates/typed-model	kernel	reachable	type
 rust/crates/typed-model/src/summary_witness	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	210	181	100	0	adapter-services data service
 rust/crates/typed-engine/src/temporal_join	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	288	226	94	12	adapter-services data service
 rust/crates/typed-engine/src/text	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	634	536	99	5	adapter-services data service
-rust/crates/typed/src/wakeup	rust/crates/typed	kernel	reachable	typed reads and submits	1	129	104	100	0	adapter-services data service
 rust/crates/typed-engine/src/workspace	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	613	394	92	25	adapter-services data service
 rust/crates/unit-store/	rust/crates/unit-store	kernel	reachable	writer, recovery, reads and background jobs	32	6949	5522	93	222	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/value/	rust/crates/value	kernel	reachable	writer, recovery, reads and background jobs	84	15795	12739	89	147	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it

@@ -41302,7 +41302,7 @@ rust/crates/typed-model/src/workspace.rs	field_bytes	shell	thin workspace-accoun
 rust/crates/typed-model/src/workspace.rs	fields_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/typed-model/src/workspace.rs	headroom	shell	passes meter room, ceiling and held bytes to meter::capped
 rust/crates/typed-model/src/workspace.rs	remaining	shell	reports meter room
-rust/crates/typed/src/filter/leaf.rs	value	shell	Borrows the cell value through Borrow or the scored cell's Cow without copying it.
+rust/crates/typed-model/src/filter/leaf.rs	value	shell	Borrows the cell value through Borrow or the scored cell's Cow without copying it.
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)
 rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
 rust/crates/unit-store/src/allocation.rs	object_allocator	shell	passes the entropy to fresh
