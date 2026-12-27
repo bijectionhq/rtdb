@@ -20040,9 +20040,7 @@ rust/crates/grpc/src/server.rs	serve_connection	shell	wraps a direct client proo
 rust/crates/grpc/src/server.rs	serve_with_extensions	shell	records listener authentication and forwards to ingress
 rust/crates/grpc/src/server.rs	shutdown	shell	one cancellation
 rust/crates/grpc/src/status.rs	after_committed_rows	shell	annotates the decoded error with earlier committed rows
-rust/crates/grpc/src/status.rs	arrow	shell	formats the Arrow error as an invalid argument
 rust/crates/grpc/src/status.rs	cancelled	shell	encodes cancellation of a read
-rust/crates/grpc/src/status.rs	flight_unsupported	shell	returns the unimplemented Flight response
 rust/crates/grpc/src/status.rs	has_detail	shell	looks up the binary error metadata
 rust/crates/grpc/src/status.rs	incorrect	shell	constructs the invalid request anomaly
 rust/crates/grpc/src/status.rs	invalid	shell	constructs a tonic invalid argument response
