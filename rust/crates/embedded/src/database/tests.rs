@@ -1,10 +1,9 @@
 //! One database in a directory.
-mod common;
 
 use std::{collections::BTreeSet, fs, path::Path};
 
-use common::*;
-use rtdb_embedded::{
+use super::{common::*, test_data::texts};
+use crate::{
     Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, SubmitError, WhenAbsent, replica::{InstallError, Page, Position},
 };
 use rtdb_frame_evidence::certificate::single_log;

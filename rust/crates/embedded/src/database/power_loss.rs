@@ -1,9 +1,8 @@
 //! The same database over a disk that loses power.
-mod common;
 
-use common::*;
+use super::{common::*, test_data::texts};
 use logkeeper_keeper::SimDiskFaults;
-use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, LocalMemory, OpenError, Simulation, SubmitError, WhenAbsent};
+use crate::{EmbeddedConfig, EmbeddedDatabase, LocalMemory, OpenError, Simulation, SubmitError, WhenAbsent};
 use rtdb_frame_evidence::decision_log::Settled;
 use rtdb_domain::scope::DecisionScope;
 

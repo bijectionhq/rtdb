@@ -11854,3 +11854,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Confirm the certificate rejects altered identities, times, states and ancestry, refuses absent signers and stays pending for local, incomplete or unproven destruction.
   Reconcile the retired hold, custody page and physical receipt proofs, links and mutation controls, then from the root run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
   Implementation only for Wave 24 cut 62a. All executable verification is deferred.
+
+- tidy(embedded): move physical recovery tests beside the writer (unverified)
+  Run `cargo test --locked -p rtdb-embedded --lib database::tests` and `cargo test --locked -p rtdb-embedded --features sim --lib database::power_loss` in place of the former integration targets.

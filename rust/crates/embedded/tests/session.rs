@@ -4,7 +4,7 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 use arrow_array::{Array, StringArray, TimestampMicrosecondArray};
 use futures::StreamExt;
 use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream};
-use rtdb_embedded::{Bound, EmbeddedDatabase};
+use rtdb_embedded::{Bound, EmbeddedConfig, EmbeddedDatabase};
 use rtdb_typed_model::{
     changes::ChangeAction, filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},

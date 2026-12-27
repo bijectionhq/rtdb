@@ -578,3 +578,13 @@ impl EmbeddedDatabase {
         self.owner.running()?.client.confirm_clock(about)
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+#[cfg(test)]
+mod test_data;
+#[cfg(test)]
+mod tests;
+#[cfg(all(test, feature = "sim"))]
+mod power_loss;

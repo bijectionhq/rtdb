@@ -3,12 +3,12 @@
 use std::{future::Future, pin::pin, sync::{Arc, atomic::{AtomicI64, Ordering}}, task::{Context, Poll, Waker}};
 
 use logkeeper_effects::{WallClock, WallTime};
-use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase};
+use super::EmbeddedConfig;
 use rtdb_typed_model::{
-    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    query::{Answer, Projection, Query, Shape}, submit::{EraseUnits, Instant, Mutation, PutRow, Submit, Term},
+    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+    submit::{EraseUnits, Instant, Mutation, PutRow, Submit, Term},
 };
-use {rtdb_value::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{scope::ScopeFilter, retry_identity::RetryIdentity}};
+use {rtdb_value::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{retry_identity::RetryIdentity}};
 
 pub const ID: [u8; 16] = [7; 16];
 pub const KEY: [u8; 32] = [9; 32];
@@ -86,25 +86,4 @@ pub fn request(tag: u8, ops: Vec<Mutation>) -> Submit {
         database_id: LogId::of(DatabaseId(ID)).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
         guards: vec![], within: None, ops, fence_lineage: None, blinding: None,
     }
-}
-
-/// The texts of the notes, by their ids.
-pub fn texts(database: &EmbeddedDatabase) -> Vec<String> {
-    let snapshot = database.snapshot().unwrap();
-    let cut = snapshot.cut();
-    let query = Query {
-        predicate: Predicate {
-            table: table(), places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
-        },
-        shape: Shape::Rows { project: Projection::All, order: vec![], limit: 100, after: None },
-        staged: Default::default(), section_after: None,
-    };
-    let read = wait(snapshot.read(
-        &[query], Some(cut.basis.position()), &ScopeFilter::Unrestricted, usize::MAX, cut.system_time, None,
-    )).unwrap();
-    let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
-    rows.iter().map(|(row, _)| match &row.columns["text"] {
-        Value::Utf8(text) => text.clone(),
-        other => panic!("{other:?}"),
-    }).collect()
 }

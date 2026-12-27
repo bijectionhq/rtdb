@@ -38,9 +38,5 @@ logkeeper-effects.workspace = true
 logkeeper-keeper = { workspace = true, features = ["sim"] }
 tempfile.workspace = true
 
-[[test]]
-name = "power_loss"
-required-features = ["sim"]
-
 [lints]
 workspace = true
