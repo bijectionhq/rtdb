@@ -11,6 +11,7 @@ bijection-effects.workspace = true
 http.workspace = true
 rtdb-outbound.workspace = true
 rtdb-blob.workspace = true
+rtdb-blob-http.workspace = true
 rtdb-crypto.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true

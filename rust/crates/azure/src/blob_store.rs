@@ -7,7 +7,7 @@
 
 use std::{
     collections::{BTreeMap, HashSet},
-    num::{NonZeroU64, NonZeroUsize},
+    num::NonZeroUsize,
     ops::Range,
     sync::Arc,
     time::Duration,
@@ -31,7 +31,8 @@ use rtdb_blob::{
     object::ProviderChild,
     settle_ended_upload_observation, sha256, strong_entity_tag,
 };
-use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
+use rtdb_blob_http::{MAXIMUM_RESPONSE_BYTES, REQUEST_TIMEOUT, Refusal, refusal_text};
+use rtdb_outbound::{HttpClient, HttpStream, Infrastructure};
 use rtdb_value::{
     position::{PhysicalObjectVersion, ObjectNamespace},
     timestamp::Timestamp,
@@ -48,10 +49,6 @@ use crate::{
     connection::resolve_endpoint,
     credential_port::{AzureAuth, AzureCredentialPort},
 };
-
-// Full object reads return a buffer through the blob port, including when the origin streams its response.
-const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(rtdb_blob::WHOLE_OBJECT_BYTES).unwrap();
-const REQUEST_TIMEOUT: NonZeroTimeout = NonZeroTimeout::of_secs(NonZeroU64::new(120).unwrap());
 
 const AZURE_API_VERSION: &str = "2023-11-03";
 const AZURE_BLOCK_BYTES: usize = 4 * 1024 * 1024;
@@ -176,7 +173,7 @@ impl AzureBlobStore {
             if !response.status().is_success() {
                 let headers = response.headers().clone();
                 let text = refusal_text(key, response).await?;
-                return Err(map_read_status(key, status, &headers, &text));
+                return Err(read_error(key, status, &headers, &text));
             }
             let ranges = response.headers().get_all("content-range");
             if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes()), names_its_end(response.headers())) {
@@ -223,7 +220,7 @@ impl AzureBlobStore {
             if !response.status().is_success() {
                 let headers = response.headers().clone();
                 let text = refusal_text(key, response).await?;
-                return Err(map_read_status(key, status, &headers, &text));
+                return Err(read_error(key, status, &headers, &text));
             }
             let ranges = response.headers().get_all("content-range");
             if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes()), names_its_end(response.headers())) {
@@ -568,51 +565,13 @@ fn is_blob_already_exists(headers: &HeaderMap, body: &str) -> bool {
     azure_error_code(headers, body) == Some("BlobAlreadyExists")
 }
 
-/// The text of a refusal. It alone tells a missing object from a missing container, so a `404` whose text was not read says neither.
-/// Nor is a success that was cut an answer. The status of any other refusal says enough.
-async fn refusal_text(key: &ObjectKey, response: HttpStream) -> Result<String> {
-    let status = response.status().as_u16();
-    match response.text().await {
-        Ok(text) => Ok(text),
-        Err(error) if status == 404 || status < 300 => {
-            Err(Error::Remote { key: key.to_string(), message: format!("HTTP {status} whose body was not read: {error}") })
-        }
-        Err(_) => Ok(String::new()),
-    }
+/// A refusal as Blob Storage gives it, with the code that the store names it by.
+fn refused<'a>(status: u16, headers: &'a HeaderMap, body: &'a str) -> Refusal<'a> {
+    Refusal { status, code: azure_error_code(headers, body), body }
 }
 
-fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
-    match status {
-        404 => Error::MissingObject(key.to_string()),
-        416 => Error::InvalidRange { key: key.to_string(), start: 0, end: 0, length: 0 },
-        401 | 403 => Error::PermissionDenied { key: key.to_string(), message: format!("HTTP {status}: {body}") },
-        429 | 503 => Error::IoLaneFull,
-        _ => Error::Remote { key: key.to_string(), message: format!("HTTP {status}: {body}") },
-    }
-}
-
-fn map_read_status(key: &ObjectKey, status: u16, headers: &HeaderMap, body: &str) -> Error {
-    if status == 404 && !is_missing_blob(headers, body) {
-        return Error::Remote {
-            key: key.to_string(),
-            message: format!("HTTP 404 ({:?}): {body}", azure_error_code(headers, body)),
-        };
-    }
-    map_status(key, status, body)
-}
-
-/// The error of a failed write or cancellation. A `503` or `408` may follow the write it answers,
-/// so unlike a throttled read it proves nothing. A `404` on a create/block/cancel write that does
-/// not name a missing blob (e.g. `ContainerNotFound`) stays `Error::Remote`.
-fn map_write_status(key: &ObjectKey, status: u16, headers: &HeaderMap, body: &str) -> Error {
-    match status {
-        408 | 503 => Error::Remote { key: key.to_string(), message: format!("HTTP {status}: {body}") },
-        404 => Error::Remote {
-            key: key.to_string(),
-            message: format!("HTTP 404 ({:?}): {body}", azure_error_code(headers, body)),
-        },
-        _ => map_status(key, status, body),
-    }
+fn read_error(key: &ObjectKey, status: u16, headers: &HeaderMap, body: &str) -> Error {
+    refused(status, headers, body).read_error(key, is_missing_blob(headers, body))
 }
 
 fn conditional_etag(tag: &Tag) -> Result<&str> {
@@ -635,11 +594,8 @@ fn require_etag(key: &ObjectKey, headers: &HeaderMap) -> Result<Tag> {
 }
 
 fn azure_listing_xml<T: serde::de::DeserializeOwned>(status: u16, text: &str, key: &ObjectKey) -> Result<T> {
-    if status == 404 {
-        return Err(Error::Remote { key: key.to_string(), message: format!("HTTP 404 to a listing: {text}") });
-    }
     if status != 200 {
-        return Err(map_status(key, status, text));
+        return Err(Refusal { status, code: None, body: text }.listing_error(key));
     }
     let mut xml = quick_xml::de::Deserializer::from_str(text.trim_end_matches([' ', '\t', '\r', '\n']));
     let listing = T::deserialize(&mut xml).map_err(|error| Error::Remote {
@@ -923,7 +879,7 @@ impl BlobStore for AzureBlobStore {
                 if status == 409 && is_blob_already_exists(&headers, &text) {
                     return Ok(CreateOutcome::Occupied);
                 }
-                return Err(map_write_status(key, status, &headers, &text));
+                return Err(refused(status, &headers, &text).write_error(key));
             }
             Ok(CreateOutcome::Created(require_etag(key, response.headers())?))
         }).await
@@ -958,7 +914,7 @@ impl BlobStore for AzureBlobStore {
                 if status == 404 && is_missing_blob(&headers, &text) {
                     return Ok(ReplaceOutcome::Conflict);
                 }
-                return Err(map_write_status(key, status, &headers, &text));
+                return Err(refused(status, &headers, &text).write_error(key));
             }
             Ok(ReplaceOutcome::Replaced(require_etag(key, response.headers())?))
         }).await
@@ -987,13 +943,13 @@ impl BlobStore for AzureBlobStore {
                     if is_missing_blob(&headers, &text) {
                         Ok(DeleteOutcome::Missing)
                     } else {
-                        Err(map_write_status(key, status, &headers, &text))
+                        Err(refused(status, &headers, &text).write_error(key))
                     }
                 }
                 _ => {
                     let headers = response.headers().clone();
                     let text = refusal_text(key, response).await?;
-                    Err(map_write_status(key, status, &headers, &text))
+                    Err(refused(status, &headers, &text).write_error(key))
                 }
             }
         }).await
@@ -1253,7 +1209,7 @@ impl AzureBlobStore {
             if !response.status().is_success() {
                 let headers = response.headers().clone();
                 let text = refusal_text(key, response).await?;
-                return Err(map_read_status(key, status, &headers, &text));
+                return Err(read_error(key, status, &headers, &text));
             }
             let size = response
                 .headers()
@@ -1415,7 +1371,7 @@ impl AzureBlobStore {
             let status = response.status().as_u16();
             let headers = response.headers().clone();
             let text = refusal_text(key, response).await?;
-            return Err(map_write_status(key, status, &headers, &text));
+            return Err(refused(status, &headers, &text).write_error(key));
         }
         Ok(block_id)
     }
@@ -1468,7 +1424,7 @@ impl AzureBlobStore {
             {
                 return Ok(BlockListCompletion::Ended(text));
             }
-            return Err(map_write_status(key, status, &headers, &text));
+            return Err(refused(status, &headers, &text).write_error(key));
         }
         Ok(BlockListCompletion::Outcome(CreateOutcome::Created(
             require_etag(key, response.headers())?,
@@ -1504,13 +1460,13 @@ impl AzureBlobStore {
                 if is_missing_blob(&headers, &text) {
                     false
                 } else {
-                    return Err(map_write_status(key, status, &headers, &text));
+                    return Err(refused(status, &headers, &text).write_error(key));
                 }
             }
             _ => {
                 let headers = response.headers().clone();
                 let text = refusal_text(key, response).await?;
-                return Err(map_write_status(key, status, &headers, &text));
+                return Err(refused(status, &headers, &text).write_error(key));
             }
         };
         let blocks = self.uncommitted_blocks(key, &url).await?;
@@ -1534,7 +1490,7 @@ impl AzureBlobStore {
             if is_missing_blob(&headers, &text) {
                 return Ok(Vec::new());
             }
-            return Err(map_read_status(key, status, &headers, &text));
+            return Err(read_error(key, status, &headers, &text));
         }
         let text = response.text().await.map_err(|error| Error::Remote {
             key: key.to_string(), message: error.to_string(),
@@ -1671,7 +1627,7 @@ impl RetentionHolds for AzureBlobStore {
                 if status == 404 && is_missing_blob(&headers, &text) {
                     return Err(Error::MissingObject(key.to_string()));
                 }
-                return Err(map_write_status(key, status, &headers, &text));
+                return Err(refused(status, &headers, &text).write_error(key));
             }
             Ok(())
         }).await
@@ -1742,7 +1698,7 @@ impl BlobRetirement for AzureBlobStore {
                             let headers = del.headers().clone();
                             let err_text = refusal_text(key, del).await?;
                             if !is_missing_blob(&headers, &err_text) {
-                                return Err(map_read_status(key, 404, &headers, &err_text));
+                                return Err(read_error(key, 404, &headers, &err_text));
                             }
                         }
                         403 | 409 => {
@@ -1751,12 +1707,12 @@ impl BlobRetirement for AzureBlobStore {
                             } else {
                                 let status = del.status().as_u16();
                                 let err_text = refusal_text(key, del).await?;
-                                return Err(map_status(key, status, &err_text));
+                                return Err(Refusal { status, code: None, body: &err_text }.error(key));
                             }
                         }
                         s => {
                             let err_text = refusal_text(key, del).await?;
-                            return Err(map_status(key, s, &err_text));
+                            return Err(Refusal { status: s, code: None, body: &err_text }.error(key));
                         }
                     }
                 }
@@ -2080,7 +2036,7 @@ mod tests {
             assert!(!is_missing_blob(&HeaderMap::new(), unsaid), "a 404 without the store's code proves no absence: {unsaid:?}");
         }
         assert!(matches!(
-            map_read_status(&ObjectKey::new("dir/key").unwrap(), 404, &coded("BlobArchived"), ""), Error::Remote { .. },
+            read_error(&ObjectKey::new("dir/key").unwrap(), 404, &coded("BlobArchived"), ""), Error::Remote { .. },
         ));
     }
 

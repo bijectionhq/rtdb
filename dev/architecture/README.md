@@ -234,9 +234,11 @@ The host assembles certificate identity with the keeper transport.
 
 ## 4. Storage and log
 
-**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-scratch`, `rtdb-store`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-scratch`, `rtdb-store`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
+`rtdb-blob-http` owns what the answer of an HTTP object store means to that contract: the bounds of a request, the text of a refusal and the error of a status.
+The native providers share it over `rtdb-outbound`, and each reads for itself whether a refusal names a missing object.
 `rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
 The peer cache ranks validated cache lifetimes using the shared `rtdb-domain::names::NodeId` and the existing compact UUID encoding.
@@ -270,6 +272,7 @@ Filesystem and cloud providers are [Provider leaves](#11-provider-leaves), named
 **Allowed dependencies.** Foundation plus these named edges.
 
 - `rtdb-delivery -> rtdb-blob` for held-read authority. It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
+- `rtdb-blob-http -> rtdb-blob` and `rtdb-blob-http -> rtdb-outbound` for the errors of the port and the response that they are read from.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
@@ -517,7 +520,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 **Allowed dependencies.** Foundation plus these named edges.
 
-- `rtdb-azure` and `rtdb-gcs` use `rtdb-blob` and `rtdb-outbound` for storage and transport.
+- `rtdb-azure` and `rtdb-gcs` use `rtdb-blob`, `rtdb-blob-http` and `rtdb-outbound` for storage, the meaning of an HTTP answer, and transport.
 - `rtdb-s3` uses `rtdb-blob`, `rtdb-outbound` and `rtdb-keys`.
 - `rtdb-store-fs` uses `rtdb-blob`.
 

@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe scalar seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'client-api pg-codec wire',
     'Transport and security': 'auth identity identity-aws net outbound principal trust',
-    'Storage and log': 'blob cow-tree delivery keys lineage log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
+    'Storage and log': 'blob blob-http cow-tree delivery keys lineage log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
@@ -98,8 +98,9 @@ USES = {
     'unit-store': 'blob keys read-tiers reclaim scratch store trust',
     'lineage': 'blob keys reclaim store unit-store',
     'reclaim-ledger': 'blob keys lineage log log-release reclaim store unit-store',
-    'azure': 'blob outbound',
-    'gcs': 'blob outbound',
+    'blob-http': 'blob outbound',  # The meaning of an HTTP answer to the blob port, which the native providers share.
+    'azure': 'blob blob-http outbound',
+    'gcs': 'blob blob-http outbound',
     's3': 'blob keys outbound',
     'store-fs': 'blob',
     'writer': 'maintenance tx',

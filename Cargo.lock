@@ -3720,6 +3720,7 @@ dependencies = [
  "http",
  "quick-xml",
  "rtdb-blob",
+ "rtdb-blob-http",
  "rtdb-budget",
  "rtdb-crypto",
  "rtdb-effects",
@@ -3757,6 +3758,14 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-blob-http"
+version = "0.1.0"
+dependencies = [
+ "rtdb-blob",
+ "rtdb-outbound",
 ]
 
 [[package]]
@@ -4679,6 +4688,7 @@ dependencies = [
  "chrono",
  "http",
  "rtdb-blob",
+ "rtdb-blob-http",
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-net",

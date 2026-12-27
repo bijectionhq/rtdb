@@ -1,0 +1,15 @@
+[package]
+name = "rtdb-blob-http"
+description = "What the answer of an HTTP object store means to the blob port"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rtdb-blob.workspace = true
+rtdb-outbound.workspace = true
+
+[lints]
+workspace = true
