@@ -49,8 +49,6 @@ VOCABULARY = {
         'the identity of the database that a head names'),
     'rtdb-history': (('rtdb-frame-evidence',),
         'the refusals of a history that evidence from a log fails to extend'),
-    'rtdb-identity': (('rtdb-identity-aws',),
-        'the port that the native issuer implements'),
     'rtdb-index': (('rtdb-text-epochs',),
         'the sections that text statistics decode'),
     'rtdb-ipc': (('rtdb-format',),

@@ -8,10 +8,6 @@
       "note": "The canonical administrative request bound to an operator permit."
     },
     {
-      "context": "rtdb.cell.v1/copy-publication/v1",
-      "note": "SigningDomain::CopyPublication, in a COSE Sig_structure."
-    },
-    {
       "context": "rtdb.cell.v1/database-end/v1",
       "note": "SigningDomain::DatabaseEnd, in a COSE Sig_structure."
     },

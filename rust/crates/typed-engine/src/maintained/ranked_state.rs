@@ -4830,7 +4830,7 @@ mod tests {
         assert!(state.truncated());
         assert!(state.snapshot_bytes_checked().unwrap() > 0);
 
-        // Changed custody (unit-bearing write) immediately invalidates with ErasureInvalidated.
+        // A unit-bearing write immediately invalidates the plan with ErasureInvalidated.
         let mut unit_row = mk_vec_row(0);
         unit_row.units.insert(b"custody-unit".to_vec());
         assert_eq!(

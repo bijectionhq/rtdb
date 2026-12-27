@@ -32,6 +32,7 @@ use rtdb_domain::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use rtdb_adapter_feeds::read_capture::analytical_read_only_refusal;
 use rtdb_adapter_feeds::read_progress::{FeedActivity, FeedTouch, FeedWatch};
 use crate::{AttachmentHealth, DatabaseHandle, MinCut, Source, delivery::cleared::Cleared, confirmed_head::ConfirmedHead, read_progress::{AppliedProgress, FeedAdvance, FeedFamilyBasis,
     InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase}, transaction::OrderedTransaction};
@@ -185,7 +186,7 @@ impl CommittedReadOutcome {
             Self::Read(read) => Ok(read),
             Self::VersionRefused { refusal, .. } => Err(refusal),
             Self::VersionMismatch { .. } => {
-                Err(rtdb_adapter_feeds::errors::broken_read("A read without an expectation of versions answered a mismatch"))
+                Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A read without an expectation of versions answered a mismatch"))
             }
         }
     }
@@ -395,7 +396,7 @@ impl HostedDatabase {
             return Ok(());
         }
         Err(Anomaly::from_code(
-            rtdb_adapter_feeds::errors::DATABASE_NOT_GRANTED,
+            crate::errors::DATABASE_NOT_GRANTED,
             "The authenticated principal has no grant for this database",
         ))
     }
@@ -739,10 +740,10 @@ impl HostedDatabase {
                     return Err(Anomaly::from_code(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
                         .with_context("cut", position.into()));
                 }
-                return Err(rtdb_adapter_feeds::errors::broken_read("A strict scan is the only query of its Read"));
+                return Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A strict scan is the only query of its Read"));
             }
             let [query] = queries else {
-                return Err(rtdb_adapter_feeds::errors::broken_read("A strict scan is the only query of its Read"));
+                return Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A strict scan is the only query of its Read"));
             };
             rtdb_adapter_feeds::feeds::read_strict_scan_at(head, storage, query, cut, scope, work).await
         } else {
@@ -1008,7 +1009,8 @@ impl HostedDatabase {
 
     /// One activity window at the same judged cut, before selecting which witnesses to evaluate.
     pub async fn adapter_witness_activity(&self, observed: &AdapterWitnessHead, after: u64) -> FeedActivity {
-        use rtdb_adapter_feeds::read_progress::router_rows_changed;
+        use rtdb_adapter_feeds::read_capture::analytical_read_only_refusal;
+use rtdb_adapter_feeds::read_progress::router_rows_changed;
         let mut activity = FeedActivity::default();
         let through = observed.cut().basis.position();
         if observed.captured().state().meta.placed() {
@@ -1082,7 +1084,7 @@ impl HostedDatabase {
             let head = self.applied_head().await?;
             let (ancestors, loss) = head.descent();
             if !own_log_tells_every_erase(ancestors, loss) {
-                return Err(rtdb_adapter_feeds::errors::broken_read("A feed page was read without the family basis that its database needs"));
+                return Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A feed page was read without the family basis that its database needs"));
             }
         }
         let region = self.handle.require_region()?;
@@ -1349,13 +1351,6 @@ impl HostedDatabase {
     pub async fn linearizable_head(&self) -> Result<ConfirmedHead> {
         self.handle.linearizable_head().await
     }
-}
-
-fn analytical_read_only_refusal() -> Anomaly {
-    Anomaly::from_code(
-        rtdb_adapter_feeds::errors::FOLLOWER_SOURCE,
-        "Stateless analytical reader holds no writer tenure and refuses writes",
-    )
 }
 
 #[cfg(test)]

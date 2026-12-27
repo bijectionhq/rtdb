@@ -897,6 +897,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(graph): align serving refusals and retire obsolete signing and vocabulary entries (unverified) — Run `cargo test --locked -p rtdb-database analytical_role_tests`, `cargo test --locked -p rtdb-adapter-feeds read_capture` and `cargo test --locked -p rtdb-host --test session_serving`.
+
 - feat(contracts): cover pool tasks, roles and class defaults in topology (unverified)
   Run `python3 -I -B dev/lint-topology-contract.py --selftest` and `python3 -I -B dev/lint-topology-contract.py`, then the cell and pool mocked Terraform tests. The checker and its negative controls were edited only.
 

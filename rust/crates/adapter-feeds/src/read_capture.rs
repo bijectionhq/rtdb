@@ -586,14 +586,14 @@ impl StatelessAnalyticalReader {
             .point_histories(&self.head, self.cut, entities, self.memory.limit_bytes() as u64, &self.reader_scope)
             .await
     }
+}
 
-    /// Typed refusal returned whenever a caller attempts a write or DML statement on a stateless analytical reader.
-    pub fn refuse_write(&self) -> Anomaly {
-        Anomaly::from_code(
-            crate::errors::FOLLOWER_SOURCE,
-            "Stateless analytical reader holds no writer tenure and refuses write statements",
-        )
-    }
+/// Stateless analytical readers have no writer tenure.
+pub fn analytical_read_only_refusal() -> Anomaly {
+    Anomaly::from_code(
+        crate::errors::FOLLOWER_SOURCE,
+        "Stateless analytical reader holds no writer tenure and refuses writes",
+    )
 }
 
 #[cfg(test)]
@@ -713,7 +713,7 @@ mod tests {
         assert_eq!(oltp_files.pool_retained_bytes(), 0);
 
         // Writes are strictly refused with a typed Anomaly.
-        let write_err = reader.refuse_write();
+        let write_err = analytical_read_only_refusal();
         assert_eq!(write_err.code, crate::errors::FOLLOWER_SOURCE);
 
         // Narrowing reader scope succeeds for a covered subset and refuses widening fail-closed.
