@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for family directories, erase notices, asked maintenance passes, the served-log watch, native request refusals and reservation limits.",
+  "summary": "Pure decisions for family directories, erase notices, asked maintenance passes, the served-log watch and reservation limits.",
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family.rs",
     "rust/crates/catalog/src/taint.rs",
     "rust/crates/cell/src/agent/asked_passes.rs",
-    "rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs",
-    "rust/crates/native-api/src/grpc/request_codec.rs"
+    "rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs"
   ],
   "flags": [
     "--edition",
@@ -45,8 +44,6 @@
     "proof::served_watch_step::break_told": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
     "proof::served_watch_step::shown": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
     "proof::served_watch_step::gauge_bytes": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
-    "proof::request_codec_step::names_key": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
-    "proof::request_codec_step::needs_words": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
     "proof::bounds_step::limit_read": "rust/crates/cell-registers/src/records/bounds_step.rs",
     "proof::bounds_step::effective_limits": "rust/crates/cell-registers/src/records/bounds_step.rs",
     "proof::bounds_step::admit_edit": "rust/crates/cell-registers/src/records/bounds_step.rs",
@@ -344,8 +341,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
-          "find": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,",
-          "replace": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ExpireIndex => Slot::RowExpiry,"
+          "find": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ActivateIndex => Slot::Jobs,",
+          "replace": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ActivateIndex => Slot::RowExpiry,"
         }
       ],
       "expect": [
@@ -573,40 +570,6 @@
         {
           "file": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
           "function": "gauge_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c02_codec_names_key": {
-      "defect": "Says that the refusal of a write settles its key.",
-      "mutate": [
-        {
-          "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
-          "find": "        RequestKind::TxStatus | RequestKind::Transact => true,\n        RequestKind::Capabilities | RequestKind::Query | RequestKind::Changes => false,\n",
-          "replace": "        RequestKind::TxStatus => true,\n        RequestKind::Transact | RequestKind::Capabilities | RequestKind::Query | RequestKind::Changes => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
-          "function": "names_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c02_codec_needs_words": {
-      "defect": "Refuses a malformed request without saying so.",
-      "mutate": [
-        {
-          "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
-          "find": "        Fault::Body => true,\n",
-          "replace": "        Fault::Body => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
-          "function": "needs_words",
           "category": "postcondition not satisfied"
         }
       ]

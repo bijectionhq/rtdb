@@ -8,8 +8,6 @@ mod taint_step;
 mod asked_passes_step;
 #[path = "../../../rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs"]
 mod served_watch_step;
-#[path = "../../../rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs"]
-mod request_codec_step;
 
 extern crate self as rtdb_store;
 

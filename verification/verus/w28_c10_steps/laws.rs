@@ -1,6 +1,6 @@
-//! Composition laws for the page charges and the lease of a prepared index.
+//! Composition laws for the page charges.
 
-use crate::{lifecycle_step, page_limit_step};
+use crate::page_limit_step;
 use vstd::prelude::*;
 
 verus! {
@@ -38,19 +38,6 @@ proof fn items_are_charged_by_their_rows(start: int, end: int, width: int, bytes
         ) == page_limit_step::charged(end - start, width * bytes, 0),
 {
     assert((end * width - start * width) * bytes == (end - start) * (width * bytes)) by (nonlinear_arith);
-}
-
-/// A lease holds under every label that is no longer than one it holds under.
-proof fn a_shorter_label_keeps_the_lease(shorter: int, label: int, longest: int, live: bool)
-    requires shorter <= label, lifecycle_step::leased(label, longest, live),
-    ensures lifecycle_step::leased(shorter, longest, live),
-{
-}
-
-/// No label keeps a lease whose stage ended.
-proof fn no_label_outlives_the_stage(label: int, longest: int)
-    ensures !lifecycle_step::leased(label, longest, false),
-{
 }
 
 }

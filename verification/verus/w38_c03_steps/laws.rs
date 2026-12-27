@@ -1,6 +1,6 @@
-//! Composition laws for the decisions of a roster, an append, the SQL indexes of a transaction and an ancestry.
+//! Composition laws for the decisions of a roster, an append and an ancestry.
 
-use crate::{ancestry_step, append_w38_step, roster_step, sql_indexes_step};
+use crate::{ancestry_step, append_w38_step, roster_step};
 use vstd::prelude::*;
 
 verus! {
@@ -28,14 +28,6 @@ proof fn erases_add_up_in_any_order(held: (usize, usize), one: usize, other: usi
 proof fn no_erase_makes_room(held: (usize, usize), bytes: usize, limit: usize)
     requires limit < held.1,
     ensures limit < append_w38_step::drawn(held, bytes).1,
-{
-}
-
-/// A declaration that nothing holds does not stand, and neither does one whose definition has changed.
-proof fn only_the_same_definition_stands(same: Option<bool>)
-    ensures
-        !sql_indexes_step::stands(None),
-        sql_indexes_step::stands(same) ==> same is Some && same->0,
 {
 }
 

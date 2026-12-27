@@ -60,9 +60,9 @@ proof fn only_aged_dated_runs_above_level_zero_promote(level: u32, dated: bool, 
 {
 }
 
-proof fn an_index_overrides_archive_sizing(accelerated: bool, staged: bool)
-    requires accelerated || staged,
-    ensures !cold_tier_step::archive(accelerated, staged, true),
+proof fn an_index_overrides_archive_sizing(accelerated: bool)
+    requires accelerated,
+    ensures !cold_tier_step::archive(accelerated, true),
 {
 }
 

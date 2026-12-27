@@ -95,7 +95,7 @@ pub(crate) fn ceiling_micros(year: i32, day: i64) -> Option<i64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> archive(accelerated, staged, requested),
+    ensures out <==> archive(accelerated, requested),
 ))]
 pub(crate) fn archive_profile(accelerated: bool, requested: bool) -> bool {
     !accelerated && requested

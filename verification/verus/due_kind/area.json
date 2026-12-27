@@ -42,12 +42,12 @@
         }
       ]
     },
-    "an_index_expiry_loses_its_token": {
-      "defect": "A retimed index expiry takes a generation as its token, which the queue does not read.",
+    "an_index_activation_loses_its_token": {
+      "defect": "A rescheduled index activation loses its token.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/due_kind.rs",
-          "find": "| Self::Maintenance | Self::IndexExpiry | Self::FinishErase => true,",
+          "find": "| Self::Maintenance | Self::IndexActivation | Self::FinishErase => true,",
           "replace": "| Self::Maintenance | Self::FinishErase => true,"
         }
       ],

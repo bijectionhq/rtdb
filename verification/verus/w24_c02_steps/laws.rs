@@ -1,4 +1,4 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by production callers.
 
 use crate::{
     asked_passes_step::{self as asked, Asked}, family_step::{self as family, Moment}, bounds_step as limits,

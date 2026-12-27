@@ -1,5 +1,5 @@
 {
-  "summary": "When an index becomes active and from which cut on an active router serves. No preparation activates an index that some run lacks, and a router serves at no cut below its activation. A read takes the newest router that serves at its cut. An erase takes each model that its rows or units can have trained, and a place is trained again only after a pause.",
+  "summary": "When an index becomes active and from which cut on an active router serves. Coverage requires at least one owner and no missing runs, and a router serves at no cut below its activation. A read takes the newest router that serves at its cut. An erase takes each model that its rows or units can have trained, and a place is trained again only after a pause.",
   "caller_sources": [
     "rust/crates/index/src/lifecycle.rs",
     "rust/crates/index/src/router.rs",
@@ -11,10 +11,8 @@
   ],
   "required_functions": {
     "proof::production::covered": "rust/crates/index/src/activation_step.rs",
-    "proof::production::activates": "rust/crates/index/src/activation_step.rs",
     "proof::production::serves": "rust/crates/index/src/activation_step.rs",
     "proof::laws::an_uncovered_index_stays_inactive": "verification/verus/section_activation/laws.rs",
-    "proof::laws::a_populated_index_needs_a_stage": "verification/verus/section_activation/laws.rs",
     "proof::laws::a_router_serves_from_its_activation_on": "verification/verus/section_activation/laws.rs",
     "proof::production::takes_over": "rust/crates/index/src/activation_step.rs",
     "proof::laws::the_newer_router_is_chosen_in_either_order": "verification/verus/section_activation/laws.rs",
@@ -42,23 +40,6 @@
         {
           "file": "rust/crates/index/src/activation_step.rs",
           "function": "covered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_populated_declaration_needs_no_stage": {
-      "defect": "A SQL declaration without a stage activates an index of a populated table.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/activation_step.rs",
-          "find": "-> bool {\n    covered(owners, missing) && match preparation {\n        Preparation::MatchingLiveStage => true,\n        Preparation::TypedEvolutionWithoutStage => false,\n        Preparation::SqlDeclarationWithoutStage => held == 0,",
-          "replace": "-> bool {\n    covered(owners, missing) && match preparation {\n        Preparation::MatchingLiveStage => true,\n        Preparation::TypedEvolutionWithoutStage => false,\n        Preparation::SqlDeclarationWithoutStage => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/activation_step.rs",
-          "function": "activates",
           "category": "postcondition not satisfied"
         }
       ]

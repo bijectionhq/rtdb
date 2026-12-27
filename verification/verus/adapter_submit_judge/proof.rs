@@ -3,9 +3,6 @@
 #[path = "../../../rust/crates/typed-model/src/judge/judge_step.rs"]
 mod production;
 
-#[path = "../../../rust/crates/typed-engine/src/judge/staging.rs"]
-mod staging;
-
 #[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
 mod instants;
 

@@ -12,8 +12,6 @@ mod director;
 
 #[path = "../../../rust/crates/format/src/page_limit/page_limit_step.rs"]
 mod page_limit_step;
-#[path = "../../../rust/crates/index/src/lifecycle_step.rs"]
-mod lifecycle_step;
 
 mod laws;
 

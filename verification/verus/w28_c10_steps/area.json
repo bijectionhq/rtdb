@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the page charges of nested Arrow cells and the lease of a prepared index, and the shipped step of the due director.",
+  "summary": "Pure decisions for the page charges of nested Arrow cells and the shipped step of the due director.",
   "caller_sources": [
     "rust/crates/format/src/page_limit.rs",
     "rust/crates/index/src/lifecycle.rs",
@@ -17,14 +17,11 @@
     "proof::page_limit_step::entry_bytes": "rust/crates/format/src/page_limit/page_limit_step.rs",
     "proof::page_limit_step::item_span": "rust/crates/format/src/page_limit/page_limit_step.rs",
     "proof::page_limit_step::through": "rust/crates/format/src/page_limit/page_limit_step.rs",
-    "proof::lifecycle_step::lease_holds": "rust/crates/index/src/lifecycle_step.rs",
     "proof::director::Director::step": "rust/crates/cell/src/maintenance/due_runner/director.rs",
     "proof::laws::rows_in_order_reach_items_in_order": "verification/verus/w28_c10_steps/laws.rs",
     "proof::laws::one_row_has_its_width_of_items": "verification/verus/w28_c10_steps/laws.rs",
     "proof::laws::a_charge_splits_between_rows": "verification/verus/w28_c10_steps/laws.rs",
-    "proof::laws::items_are_charged_by_their_rows": "verification/verus/w28_c10_steps/laws.rs",
-    "proof::laws::a_shorter_label_keeps_the_lease": "verification/verus/w28_c10_steps/laws.rs",
-    "proof::laws::no_label_outlives_the_stage": "verification/verus/w28_c10_steps/laws.rs"
+    "proof::laws::items_are_charged_by_their_rows": "verification/verus/w28_c10_steps/laws.rs"
   },
   "controls": {
     "w28_c10_declared_width": {
@@ -91,23 +88,6 @@
         {
           "file": "rust/crates/format/src/page_limit/page_limit_step.rs",
           "function": "through",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c10_lease_holds": {
-      "defect": "A lease holds after its deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/lifecycle_step.rs",
-          "find": "label <= longest && live\n}",
-          "replace": "label <= longest || live\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/lifecycle_step.rs",
-          "function": "lease_holds",
           "category": "postcondition not satisfied"
         }
       ]

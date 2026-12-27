@@ -802,12 +802,12 @@
       ]
     },
     "w20_c13_cold_tier_archive_profile": {
-      "defect": "Chooses archive groups for staged indexes.",
+      "defect": "Chooses archive groups for an accelerated index.",
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    !accelerated && !staged && requested",
-          "replace": "    !accelerated && requested"
+          "find": "    !accelerated && requested",
+          "replace": "    requested"
         }
       ],
       "expect": [

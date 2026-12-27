@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for the entries that a listing leaves out of a pool roster, the erases of an append, the SQL indexes that a transaction activates, and the bytes that tell what took a position.",
+  "summary": "Pure decisions for the entries that a listing leaves out of a pool roster, the erases of an append, and the bytes that tell what took a position.",
   "caller_sources": [
     "rust/crates/domain/src/pool/roster.rs",
     "rust/crates/adapter-api/src/typed/append.rs",
-    "rust/crates/tx/src/transact/decide/sql_indexes.rs",
     "rust/crates/typed-memory/src/memory/ancestry.rs"
   ],
   "flags": [
@@ -18,14 +17,11 @@
     "proof::roster_step::commissioned_rank": "rust/crates/domain/src/pool/roster/roster_step.rs",
     "proof::append_w38_step::with_erase": "rust/crates/adapter-api/src/typed/append/append_w38_step.rs",
     "proof::append_w38_step::piece_fits": "rust/crates/adapter-api/src/typed/append/append_w38_step.rs",
-    "proof::sql_indexes_step::is_current": "rust/crates/tx/src/transact/decide/sql_indexes/sql_indexes_step.rs",
-    "proof::sql_indexes_step::is_new": "rust/crates/tx/src/transact/decide/sql_indexes/sql_indexes_step.rs",
     "proof::ancestry_step::tag": "rust/crates/typed-memory/src/memory/ancestry/ancestry_step.rs",
     "proof::ancestry_step::time_tag": "rust/crates/typed-memory/src/memory/ancestry/ancestry_step.rs",
     "proof::laws::a_pool_is_lost_once": "verification/verus/w38_c03_steps/laws.rs",
     "proof::laws::erases_add_up_in_any_order": "verification/verus/w38_c03_steps/laws.rs",
     "proof::laws::no_erase_makes_room": "verification/verus/w38_c03_steps/laws.rs",
-    "proof::laws::only_the_same_definition_stands": "verification/verus/w38_c03_steps/laws.rs",
     "proof::laws::no_two_takings_share_a_byte": "verification/verus/w38_c03_steps/laws.rs"
   },
   "controls": {
@@ -93,40 +89,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/append/append_w38_step.rs",
           "function": "piece_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w38_c03_sql_is_current": {
-      "defect": "Takes the indexes of an earlier incarnation of the table for active ones.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/sql_indexes/sql_indexes_step.rs",
-          "find": "    !dropped && held == next\n",
-          "replace": "    !dropped\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/sql_indexes/sql_indexes_step.rs",
-          "function": "is_current",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w38_c03_sql_is_new": {
-      "defect": "Lets a changed definition stand without a check of its coverage.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/sql_indexes/sql_indexes_step.rs",
-          "find": "Some(same) => maintained && !same,",
-          "replace": "Some(_) => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/sql_indexes/sql_indexes_step.rs",
-          "function": "is_new",
           "category": "postcondition not satisfied"
         }
       ]
