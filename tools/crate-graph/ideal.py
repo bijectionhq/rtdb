@@ -87,10 +87,10 @@ LOWER_LAYERS = {
 # Named production dependencies narrower than an entire layer.
 USES = {
     'catalog': 'fold-core',
-    'dues': 'erase-ledger row-deadlines',
+    'dues': 'row-deadlines',
     'erase-ledger': 'fold-core',
     'fold-persisted': 'catalog dues fold-core erase-ledger row-deadlines',
-    'row-deadlines': 'fold-core',
+    'row-deadlines': 'erase-ledger fold-core',
     'identity': 'net store',
     'trust': 'identity net',  # Peer proofs, certificate cutoffs and relay witnesses.
     'identity-aws': 'blob identity net outbound',

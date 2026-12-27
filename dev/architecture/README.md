@@ -369,8 +369,8 @@ The control plane implements the port in `rtdb-cell-due`, which names no writer.
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 
 **Allowed dependencies.** `rtdb-fold-core` may depend on Foundation only.
-`rtdb-row-deadlines` may use Foundation, `rtdb-attachment`, Storage and log, and `rtdb-fold-core`.
-`rtdb-dues` may use Foundation, `rtdb-attachment`, Storage and log, `rtdb-erase-ledger` and `rtdb-row-deadlines`.
+`rtdb-row-deadlines` may use Foundation, `rtdb-attachment`, Storage and log, `rtdb-fold-core` and the named deadlines of `rtdb-erase-ledger`.
+`rtdb-dues` may use Foundation, `rtdb-attachment`, Storage and log and `rtdb-row-deadlines`.
 `rtdb-erase-ledger` may use Foundation, Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, Storage and log, and `rtdb-fold-core`.
 `rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-dues`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-row-deadlines` and `rtdb-tx-contract`.
