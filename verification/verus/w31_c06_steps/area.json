@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::read_w31_step::total_span": "rust/crates/typed-engine/src/read/read_w31_step.rs",
     "proof::reads_w31_step::admits_cut": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
     "proof::reads_w31_step::redeems_unwitnessed": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
     "proof::read_w31_step::next_left": "rust/crates/typed-engine/src/read/read_w31_step.rs",
@@ -25,6 +26,23 @@
     "proof::laws::an_overtaken_checkpoint_nears_its_limit": "verification/verus/w31_c06_steps/laws.rs"
   },
   "controls": {
+    "w31_c06_steps_total_span": {
+      "defect": "A moving total only admits versions in its initial valid window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w31_step.rs",
+          "find": "if moving { all } else { selected }",
+          "replace": "if moving { selected } else { all }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w31_step.rs",
+          "function": "total_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w31_c06_reads_w31_admits_cut": {
       "defect": "Admits a cut that the database never stamped.",
       "mutate": [

@@ -37,6 +37,22 @@ pub(super) fn moving_boundary<T>(moving: bool, next: Option<T>) -> Option<T> {
     if moving { next } else { None }
 }
 
+/// A moving total must also admit versions that enter its window later.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    moving ==> out == all,
+    !moving ==> out == selected,
+))]
+pub(super) fn total_span<T>(moving: bool, selected: T, all: T) -> T {
+    if moving { all } else { selected }
+}
+
+#[cfg(test)]
+#[test]
+fn only_moving_totals_look_beyond_the_selected_window() {
+    assert_eq!(total_span(true, 5..6, 0..10), 0..10);
+    assert_eq!(total_span(false, 5..6, 0..10), 5..6);
+}
+
 /// Whether a total reads its group. `admitted` says it of the label in the group key, and is absent where there is none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admitted != Some(false)))]
 pub(super) fn reads_group(admitted: Option<bool>) -> bool {

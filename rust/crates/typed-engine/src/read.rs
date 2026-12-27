@@ -3859,53 +3859,58 @@ fn sooner(one: Option<Timestamp>, other: Option<Timestamp>) -> Option<Timestamp>
     select_step::sooner(one.map(|at| at.0), other.map(|at| at.0)).map(Timestamp)
 }
 
-async fn total_answer<S: SectionSource>(
-    captured: &S, frame: TotalFrame, defined: &Defined, predicate: &rtdb_typed_model::filter::Predicate,
-    name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
-    access: RowAccess<'_>, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
-) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    if let Some(work) = &mut work {
-        let access_predicate = table_admission(&defined.def, access);
-        let allow_cost = table_allow_cost_alternatives(&defined.def, label_column.is_some(), access);
-        work.path(AccessPath::Total, Some(name));
-        work.set_plan(
-            PlanReceipt::new(
-                PlanDomain::Group,
-                PhysicalStrategy::GroupIndexOnly,
-                SelectionBasis::DeclarativePreference,
-            )
-            .sanitize_for_scope(&access_predicate, allow_cost),
-        );
-    }
-    let Some(kind @ IndexKind::Total { group_by, sums, overflow, .. }) = defined.def.index(name).map(|index| &index.kind) else {
-        return Err(invalid_predicate("No total projection"));
-    };
-    let grouped_label = label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))
+fn report_total_plan(
+    defined: &Defined, name: &str, access: RowAccess<'_>, label_column: Option<&str>, work: &mut QueryWork,
+) {
+    let access_predicate = table_admission(&defined.def, access);
+    let allow_cost = table_allow_cost_alternatives(&defined.def, label_column.is_some(), access);
+    work.path(AccessPath::Total, Some(name));
+    work.set_plan(
+        PlanReceipt::new(
+            PlanDomain::Group,
+            PhysicalStrategy::GroupIndexOnly,
+            SelectionBasis::DeclarativePreference,
+        )
+        .sanitize_for_scope(&access_predicate, allow_cost),
+    );
+}
+
+fn total_label<'a>(
+    defined: &Defined, label_column: Option<&str>, group_by: &[String], group: &'a [TypedValue],
+) -> Result<Option<Option<&'a [u8]>>> {
+    Ok(label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))
         .and_then(|name| group_by.iter().position(|field| field == name))
         .map(|index| group.get(index).ok_or_else(|| invalid_predicate("The group values do not fit the total projection")))
         .transpose()?
         .map(|value| match value {
             TypedValue::Binary(bytes) | TypedValue::Id(bytes) => Some(bytes.as_slice()),
             _ => None,
-        });
-    let table = defined.def.table.table_ref();
-    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
-    let mut places = section_places(predicate, members);
-    let members = predicate.has_membership().then_some(members);
-    let basis = TotalBasis::new(kind, predicate, members, Some(frame), frame.live_at, access, label_column)
-        .ok_or_else(|| invalid_predicate("No total projection"))?;
+        }))
+}
+
+fn include_kept_places<S: SectionSource>(
+    captured: &S, key: &SectionKey, basis: &TotalBasis<'_>, places: &mut BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+) -> Result<()> {
+    for place in captured.kept_erased_places(key).filter(|place| basis.carries_at(place)) {
+        if !places.contains(place) {
+            budget.charge((std::mem::size_of::<Vec<u8>>() + place.len()) as u64)?;
+            places.insert(place.to_vec());
+        }
+    }
+    Ok(())
+}
+
+fn kept_total<S: SectionSource>(
+    captured: &S, key: &SectionKey, basis: &TotalBasis<'_>, frame: TotalFrame,
+    places: &mut BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+) -> Result<(u64, Option<Timestamp>)> {
     let window = basis.window();
     let mut kept = 0u64;
     let mut recheck_at = None;
     if basis.carry == Carry::Count {
-        for place in captured.kept_erased_places(&key).filter(|place| basis.carries_at(place)) {
-            if !places.contains(place) {
-                budget.charge((std::mem::size_of::<Vec<u8>>() + place.len()) as u64)?;
-                places.insert(place.to_vec());
-            }
-        }
+        include_kept_places(captured, key, basis, places, budget)?;
         for place in places.iter().filter(|place| basis.carries_at(place)) {
-            let carry = captured.kept_erased_total(&key, place, Timestamp(window.to))?;
+            let carry = captured.kept_erased_total(key, place, Timestamp(window.to))?;
             kept = rtdb_index::total::add_kept(kept, carry.count)?;
             if let Some(next) = read_w31_step::moving_boundary(frame.moving_valid_time, carry.next_admission) {
                 let boundary = rtdb_index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
@@ -3913,13 +3918,29 @@ async fn total_answer<S: SectionSource>(
             }
         }
     }
+    Ok((kept, recheck_at))
+}
+
+struct TotalInputs {
+    ranges: Vec<KeyRange>,
+    grouped: rtdb_index::section::WideSummary,
+    kept: u64,
+    recheck_at: Option<Timestamp>,
+}
+
+fn total_inputs<S: SectionSource>(
+    captured: &S, key: &SectionKey, basis: &TotalBasis<'_>, frame: TotalFrame,
+    mut places: BTreeSet<Vec<u8>>, group: &[TypedValue], sums: &[String], admitted: Option<bool>, budget: &mut S::Budget,
+) -> Result<TotalInputs> {
+    let window = basis.window();
+    let (kept, mut recheck_at) = kept_total(captured, key, basis, frame, &mut places, budget)?;
     let mut ranges = Vec::new();
     let mut grouped = rtdb_index::section::WideSummary::zero(sums.len());
-    if read_w31_step::reads_group(grouped_label.map(|label| access.admits(label))) {
+    if read_w31_step::reads_group(admitted) {
         for place in places.into_iter().filter(|place| basis.reaches(place)) {
             let range = rtdb_typed_model::index_projection::total_group_range(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
             if page_policy::reads_group_carry(basis.carry == Carry::Groups, basis.carries_at(&place)) {
-                let (carry, boundary) = captured.grouped_carries(&key, &range.0, Timestamp(window.to), sums.len())?;
+                let (carry, boundary) = captured.grouped_carries(key, &range.0, Timestamp(window.to), sums.len())?;
                 grouped = grouped.add_expiry(&carry)?;
                 if let Some(next) = read_w31_step::moving_boundary(frame.moving_valid_time, boundary) {
                     let next = rtdb_index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
@@ -3931,6 +3952,67 @@ async fn total_answer<S: SectionSource>(
         }
         ranges.sort_unstable();
     }
+    Ok(TotalInputs { ranges, grouped, kept, recheck_at })
+}
+
+async fn total_versions<S: SectionSource>(
+    captured: &S, defined: &Defined, basis: &TotalBasis<'_>, frame: TotalFrame, reads: &[IndexRead<'_>],
+    ranges: &[KeyRange], arity: usize, budget: &mut S::Budget,
+) -> Result<BTreeSet<VersionId>> {
+    let mut rows = BTreeSet::new();
+    let valid = read_w31_step::total_span(frame.moving_valid_time, basis.valid, ValidSelect::All);
+    for read in reads {
+        rows.extend(rtdb_index::total::group_rows(read, ranges, valid.section_window(), frame.live_at.0, arity)?);
+    }
+    admitted_versions(captured, defined, rows, RowTime::At(frame.live_at), budget).await
+}
+
+// Each owner's wide partial, combined exactly; the overflow policy acts once, on the combination (SHARD-v2 R35).
+fn total_partials<'a>(
+    reads: Vec<IndexRead<'a>>, ranges: &[KeyRange], frame: TotalFrame, window: rtdb_index::section::ValidSlice,
+    sums: &[String], admitted: Option<&'a BTreeSet<VersionId>>, recheck_at: &mut Option<Timestamp>, mut work: Option<&mut QueryWork>,
+) -> (Vec<rtdb_index::section::WideSummary>, rtdb_index::section::ContributorDigest) {
+    let mut contributors = rtdb_index::section::ContributorDigest::default();
+    let partials: Vec<_> = reads.into_iter().map(|read| {
+        let read = read.with_admitted_versions(admitted);
+        let next = ranges.iter().filter_map(|range| read.total_boundary(range, window, frame.live_at.0, frame.moving_valid_time))
+            .min().map(Timestamp);
+        *recheck_at = sooner(*recheck_at, next);
+        let (partial, selected) = rtdb_index::total::partial_with_contributors(&read, ranges, window, frame.live_at.0, sums.len());
+        contributors = contributors.combine(selected);
+        if let Some(work) = &mut work { work.section(partial.rows > 0); }
+        partial
+    }).collect();
+    (partials, contributors)
+}
+
+async fn total_answer<S: SectionSource>(
+    captured: &S, frame: TotalFrame, defined: &Defined, predicate: &rtdb_typed_model::filter::Predicate,
+    name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+    access: RowAccess<'_>, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
+) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
+    if let Some(work) = &mut work { report_total_plan(defined, name, access, label_column, work); }
+    let Some(kind @ IndexKind::Total { group_by, sums, overflow, .. }) = defined.def.index(name).map(|index| &index.kind) else {
+        return Err(invalid_predicate("No total projection"));
+    };
+    let grouped_label = total_label(defined, label_column, group_by, group)?;
+    let table = defined.def.table.table_ref();
+    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
+    let places = section_places(predicate, members);
+    let members = predicate.has_membership().then_some(members);
+    let basis = TotalBasis::new(kind, predicate, members, Some(frame), frame.live_at, access, label_column)
+        .ok_or_else(|| invalid_predicate("No total projection"))?;
+    let inputs = total_inputs(captured, &key, &basis, frame, places, group, sums, grouped_label.map(|label| access.admits(label)), budget)?;
+    let filter = bound_step::filters_versions(basis.folds_expiry(), matches!(access, RowAccess::Labels(_)), grouped_label.is_some());
+    read_total(captured, defined, predicate, frame, &basis, key, inputs, group.len(), sums, overflow, access, filter, budget, work).await
+}
+
+async fn read_total<S: SectionSource>(
+    captured: &S, defined: &Defined, predicate: &Predicate, frame: TotalFrame, basis: &TotalBasis<'_>, key: SectionKey,
+    inputs: TotalInputs, arity: usize, sums: &[String], overflow: &rtdb_index::total::Overflow, access: RowAccess<'_>,
+    filter: bool, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
+) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
+    let TotalInputs { ranges, grouped, kept, mut recheck_at } = inputs;
     let footprint = |key, ranges, recheck_at, summary, contributors: rtdb_index::section::ContributorDigest| ReadFootprint {
         derived: Some(DerivedFootprint::summary(key, ranges, summary).with_total_time(TotalTime { frame, recheck_at })),
         aggregate_contributor_digest: Some(contributors.bytes()),
@@ -3945,28 +4027,12 @@ async fn total_answer<S: SectionSource>(
     let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
     let owned = Held::open_owners(captured, &key, &ranges, reach, budget).await?;
     let reads: Vec<_> = owned.sections().map(ReadSections::read).collect();
-    let admitted = if bound_step::filters_versions(basis.folds_expiry(), matches!(access, RowAccess::Labels(_)), grouped_label.is_some()) {
-        let mut rows = BTreeSet::new();
-        for read in &reads {
-            let valid = if frame.moving_valid_time { ValidSelect::All } else { basis.valid };
-            rows.extend(rtdb_index::total::group_rows(read, &ranges, valid.section_window(), frame.live_at.0, group.len())?);
-        }
-        Some(admitted_versions(captured, defined, rows, RowTime::At(frame.live_at), budget).await?)
-    } else {
-        None
-    };
-    // Each owner's wide partial, combined exactly; the overflow policy acts once, on the combination (SHARD-v2 R35).
-    let mut contributors = rtdb_index::section::ContributorDigest::default();
-    let partials: Vec<_> = reads.into_iter().map(|read| {
-        let read = read.with_admitted_versions(admitted.as_ref());
-        let next = ranges.iter().filter_map(|range| read.total_boundary(range, window, frame.live_at.0, frame.moving_valid_time))
-            .min().map(Timestamp);
-        recheck_at = sooner(recheck_at, next);
-        let (partial, selected) = rtdb_index::total::partial_with_contributors(&read, &ranges, window, frame.live_at.0, sums.len());
-        contributors = contributors.combine(selected);
-        if let Some(work) = &mut work { work.section(partial.rows > 0); }
-        partial
-    }).collect();
+    let admitted = if filter {
+        Some(total_versions(captured, defined, basis, frame, &reads, &ranges, arity, budget).await?)
+    } else { None };
+    let (partials, contributors) = total_partials(
+        reads, &ranges, frame, basis.window(), sums, admitted.as_ref(), &mut recheck_at, work.as_deref_mut(),
+    );
     let total = rtdb_index::total::combine(&partials, sums.len()).add(&grouped);
     let summary = SummaryWitness::total(&total, *overflow, contributors);
     if let Some(work) = work && let Ok(count) = u64::try_from(total.rows) {

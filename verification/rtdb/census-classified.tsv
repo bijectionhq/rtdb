@@ -35897,6 +35897,7 @@ rust/crates/typed-engine/src/read.rs	generation	shell	thin forwarding shell dele
 rust/crates/typed-engine/src/read.rs	held_entries	shell	copies the entries of each range and charges them
 rust/crates/typed-engine/src/read.rs	held_key_bytes	shell	sums the bytes of a key by select_step::together
 rust/crates/typed-engine/src/read.rs	held_range_bytes	shell	range_bytes decides; reads the capacity of both ends
+rust/crates/typed-engine/src/read.rs	include_kept_places	shell	Enumerates carry places admitted by TotalBasis and charges newly held keys.
 rust/crates/typed-engine/src/read.rs	index_entries	shell	thin collection traversal shell over bounded entries
 rust/crates/typed-engine/src/read.rs	index_families	shell	indexes decoded member values by family and ordered key for reuse across intervals
 rust/crates/typed-engine/src/read.rs	indexed_members	shell	uses table access from the scope to fetch admitted registry versions, charges the resulting members and records their places
@@ -35906,6 +35907,7 @@ rust/crates/typed-engine/src/read.rs	join_answer	shell	reads each side in turn; 
 rust/crates/typed-engine/src/read.rs	join_side	shell	runs one side read and records its work
 rust/crates/typed-engine/src/read.rs	join_work	shell	joins the work of the side reads
 rust/crates/typed-engine/src/read.rs	keep_cheaper	shell	keeps one of two windows as it is told
+rust/crates/typed-engine/src/read.rs	kept_total	shell	Collects admitted count carries with add_kept and combines their moving boundaries using sooner.
 rust/crates/typed-engine/src/read.rs	leaf_head	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	left_identities	shell	writes the canonical bytes of each left fact
 rust/crates/typed-engine/src/read.rs	live_at	shell	Passes the row clock and the admitted cut to read_w43_step::resolve.
@@ -35949,6 +35951,7 @@ rust/crates/typed-engine/src/read.rs	rank_ring	shell	Takes each hydrated version
 rust/crates/typed-engine/src/read.rs	rank_spatial_additions	shell	Adds staged hits scored by the probe and records their measured work.
 rust/crates/typed-engine/src/read.rs	ranked_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	ranked_range_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-engine/src/read.rs	read_total	shell	Opens selected owner sections, combines wide partials and group carries, and invokes total::finish once before adding kept counts.
 rust/crates/typed-engine/src/read.rs	reads_point_cells	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	record_refused	shell	Joins the work of the parts of a refused read; reports_parts decides whether it is told.
 rust/crates/typed-engine/src/read.rs	record_sequence_refusal	shell	Records the partial work of a refused item and pads unvisited slots with empty telemetry.
@@ -35963,6 +35966,7 @@ rust/crates/typed-engine/src/read.rs	registry_row	shell	restricts rows to the re
 rust/crates/typed-engine/src/read.rs	replay_fusion	shell	supplies staged rows and each component answer to fuse_rank_bounded at the recorded cut
 rust/crates/typed-engine/src/read.rs	replay_ordered	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-engine/src/read.rs	replay_ranked	shell	dispatches recorded reads to the text, vector or shared-selection fusion operator
+rust/crates/typed-engine/src/read.rs	report_total_plan	shell	Reports the total index plan after table scope sanitization.
 rust/crates/typed-engine/src/read.rs	require_membership_table	shell	names the refusal of read_step::check_membership_table
 rust/crates/typed-engine/src/read.rs	require_point_groups	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-engine/src/read.rs	resolve_place_set	shell	thin collection traversal shell over bounded entries
@@ -36014,6 +36018,11 @@ rust/crates/typed-engine/src/read.rs	take_members	shell	looks up the retained pr
 rust/crates/typed-engine/src/read.rs	take_posting	shell	Supplies the follower to leaf_walk::take_entry and maps invalid ranges or ordering to typed errors.
 rust/crates/typed-engine/src/read.rs	text_statistics	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	text_statistics_label	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-engine/src/read.rs	total_answer	shell	Resolves the total projection, constructs TotalBasis and passes the filters_versions decision to the owner read.
+rust/crates/typed-engine/src/read.rs	total_inputs	shell	Builds charged group ranges and combines carries admitted by reads_group, TotalBasis and reads_group_carry.
+rust/crates/typed-engine/src/read.rs	total_label	shell	Looks up the stored label key and projects the requested group value for scope admission.
+rust/crates/typed-engine/src/read.rs	total_partials	shell	Reads each owner with the admitted versions and combines its contributor digest and next boundary.
+rust/crates/typed-engine/src/read.rs	total_versions	shell	Collects candidate rows in the span selected by total_span before resolving their versions.
 rust/crates/typed-engine/src/read.rs	unit_page	shell	walks unit ranges with key_walk and stops at unit_exhausted or a page refusal
 rust/crates/typed-engine/src/read.rs	unit_point_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	unit_points	shell	thin forwarding shell delegating to its underlying helper or verified rule

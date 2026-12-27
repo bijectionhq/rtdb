@@ -133067,6 +133067,7 @@
         "rtdb_typed_engine::read::read_w31_step::moving_boundary": "rust/crates/typed-engine/src/read/read_w31_step.rs",
         "rtdb_typed_engine::read::read_w31_step::next_left": "rust/crates/typed-engine/src/read/read_w31_step.rs",
         "rtdb_typed_engine::read::read_w31_step::reads_group": "rust/crates/typed-engine/src/read/read_w31_step.rs",
+        "rtdb_typed_engine::read::read_w31_step::total_span": "rust/crates/typed-engine/src/read/read_w31_step.rs",
         "rtdb_typed_engine::read::read_w32_step::resumed_fact": "rust/crates/typed-engine/src/read/read_w32_step.rs",
         "rtdb_typed_engine::read::read_w32_step::told_ceiling": "rust/crates/typed-engine/src/read/read_w32_step.rs",
         "rtdb_typed_engine::read::read_w42_step::access_flags": "rust/crates/typed-engine/src/read/read_w42_step.rs",
@@ -134051,6 +134052,13 @@
           "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if read_target > held_items { read_target - held_items } else { 1 }",
           "replace": "    if read_target > held_items { read_target - held_items } else { 0 }"
+        },
+        "read_w31_step_total_span": {
+          "function": "rtdb_typed_engine::read::read_w31_step::total_span",
+          "file": "rust/crates/typed-engine/src/read/read_w31_step.rs",
+          "find": "if moving { all } else { selected }",
+          "replace": "if moving { selected } else { all }",
+          "defect": "A moving total only admits versions in its initial valid window."
         },
         "registry_read_at_the_predecessor_for_an_old_basis": {
           "function": "rtdb_typed_engine::judge::guard_reads::registry_at",
