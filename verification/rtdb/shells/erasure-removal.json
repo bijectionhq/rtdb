@@ -372,7 +372,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the removal job is judged on the keepers' witness of its pool, never this node's clock (K11, X20)": "Arc::new\\(KeeperErasureTime::over\\(own_log\\.clone\\(\\)\\)\\),"
+        "the removal job is judged on the keepers' witness of its pool, never this node's clock (K11, X20)": "Arc::new\\(rtdb_collection::KeeperErasureTime::over\\(own_log\\.clone\\(\\)\\)\\),"
       }
     },
     {

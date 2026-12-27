@@ -3654,6 +3654,7 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
+ "tracing",
  "uuid",
 ]
 

@@ -48,6 +48,7 @@ rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
 rtdb-writer.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [lints]

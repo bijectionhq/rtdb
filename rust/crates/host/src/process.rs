@@ -5,7 +5,6 @@
 //! No mode keeps durable state (R2); a mode that serves needs no control service to go on (R4). The first node of a pool, and
 //! one whose clock policy is wider than any before it, registers that policy with one before it serves.
 
-use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -190,31 +189,6 @@ pub fn node_domain(
         .with_observer(Arc::new(rtdb_writer::incidents::CompactionIncidents::new(Arc::clone(opener.incidents()))))
         .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), erasure_time));
     Ok(NodeDomain { opener, collection, jobs, units, families: opened.families, cold_tier_policy })
-}
-
-/// The keepers' time witness the removal job judges its windows and projection by (SHARD-v2 §5.1 K11, X20): a database's
-/// bounded witnessed interval, read through the pool's log, never this node's wall clock.
-pub struct KeeperErasureTime {
-    pool: rtdb_log::PoolLog,
-    witnesses: parking_lot::Mutex<BTreeMap<uuid::Uuid, rtdb_log::KeeperTime>>,
-}
-
-impl KeeperErasureTime {
-    pub fn over(pool: rtdb_log::PoolLog) -> Self { Self { pool, witnesses: parking_lot::Mutex::new(BTreeMap::new()) } }
-}
-
-#[async_trait::async_trait]
-impl rtdb_maintenance::jobs::ErasureTime for KeeperErasureTime {
-    async fn witnessed_lower(&self, db: uuid::Uuid) -> Option<rtdb_value::timestamp::Timestamp> {
-        let witness = self.witnesses.lock().entry(db).or_insert_with(|| rtdb_log::KeeperTime::new(&self.pool.database(db))).clone();
-        match witness.witness().await {
-            Ok(witnessed) => Some(witnessed.lower()),
-            Err(error) => {
-                tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for the physical removal; it judges nothing this pass");
-                None
-            }
-        }
-    }
 }
 
 /// The erasure policy the deployment states (SHARD-v2 §5.1 K11): its legal erasure bound and the bounds of the removal job inside
@@ -1066,7 +1040,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     },
                     parent_roots,
                     Arc::clone(&incidents),
-                    Arc::new(KeeperErasureTime::over(own_log.clone())),
+                    Arc::new(rtdb_collection::KeeperErasureTime::over(own_log.clone())),
                     &settings.runtime,
                     firing,
                     Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
