@@ -63,3 +63,31 @@ pub(super) fn begins_kept(ledger: bool, damaged: usize) -> bool { ledger || dama
 /// Whether a database has a retirement to settle: one of its `records`, or its final one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> records == 0 && !terminal))]
 pub(super) fn owes_retirement(records: usize, terminal: bool) -> bool { records > 0 || terminal }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Admission { Settled, Open, Owed }
+
+/// A missing object conflicts with an open admission only when the listing observed it.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RootMiss { Ignore, Resume, Refuse }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ignore <==> admission is Settled,
+    out is Refuse <==> admission is Open && listed,
+    out is Resume <==> admission is Owed || (admission is Open && !listed),
+))]
+pub(super) fn root_miss(admission: Admission, listed: bool) -> RootMiss {
+    match admission {
+        Admission::Settled => RootMiss::Ignore,
+        Admission::Open if listed => RootMiss::Refuse,
+        Admission::Owed | Admission::Open => RootMiss::Resume,
+    }
+}
+
+/// A first publication or a disposal makes the birth catalog unnecessary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> disposed || published > 0))]
+pub(super) fn needs_birth(disposed: bool, published: usize) -> bool {
+    !disposed && published == 0
+}

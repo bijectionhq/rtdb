@@ -37052,9 +37052,11 @@
         "rtdb_erasure::passes::collection::collection_step::is_past": "rust/crates/erasure/src/passes/collection/collection_step.rs",
         "rtdb_erasure::passes::collection::collection_step::is_unstored_upload": "rust/crates/erasure/src/passes/collection/collection_step.rs",
         "rtdb_erasure::passes::collection::collection_step::later_of": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+        "rtdb_erasure::passes::collection::collection_step::needs_birth": "rust/crates/erasure/src/passes/collection/collection_step.rs",
         "rtdb_erasure::passes::collection::collection_step::needs_copy": "rust/crates/erasure/src/passes/collection/collection_step.rs",
         "rtdb_erasure::passes::collection::collection_step::owes_retirement": "rust/crates/erasure/src/passes/collection/collection_step.rs",
         "rtdb_erasure::passes::collection::collection_step::raises_floor": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+        "rtdb_erasure::passes::collection::collection_step::root_miss": "rust/crates/erasure/src/passes/collection/collection_step.rs",
         "rtdb_erasure::passes::collection::collection_step::still_seeks": "rust/crates/erasure/src/passes/collection/collection_step.rs",
         "rtdb_erasure::passes::collection::collection_step::walks_on": "rust/crates/erasure/src/passes/collection/collection_step.rs",
         "rtdb_erasure::passes::collection::collection_w32_step::is_founder": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
@@ -38019,6 +38021,12 @@
           "find": "Some(found) => found, None => true",
           "replace": "Some(found) => found, None => false"
         },
+        "erasure_needs_birth": {
+          "function": "rtdb_erasure::passes::collection::collection_step::needs_birth",
+          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "find": "!disposed && published == 0",
+          "replace": "!disposed || published == 0"
+        },
         "erasure_needs_points": {
           "function": "rtdb_erasure::passes::collection::withdrawal::needs_points",
           "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
@@ -38030,6 +38038,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
           "find": "    below && !issuer\n",
           "replace": "    below || !issuer\n"
+        },
+        "erasure_root_miss": {
+          "function": "rtdb_erasure::passes::collection::collection_step::root_miss",
+          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "find": "Admission::Open if listed => RootMiss::Refuse,",
+          "replace": "Admission::Open => RootMiss::Refuse,"
         },
         "erasure_visit": {
           "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visit",

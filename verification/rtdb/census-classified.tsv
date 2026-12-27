@@ -12145,6 +12145,7 @@ rust/crates/erasure/src/passes/collection.rs	fork_uploads_in_flight	shell	has_wr
 rust/crates/erasure/src/passes/collection.rs	has_lineage_holds	shell	thin collection shell; disposal_plan::lineage_holds_present decides
 rust/crates/erasure/src/passes/collection.rs	held_by_last_point	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	hold	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	include	shell	Tests the target image against registered_image and rejects competing copies via collection_step::competes.
 rust/crates/erasure/src/passes/collection.rs	incoming	shell	passes the call to the probes, which read the birth catalog once; open callees: incoming_birth_catalog (lineage/src/lineage.rs)
 rust/crates/erasure/src/passes/collection.rs	is_damaged	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	last_root	shell	thin async I/O shell over verified collection steps
@@ -12156,6 +12157,7 @@ rust/crates/erasure/src/passes/collection.rs	list_audit_candidates	shell	thin as
 rust/crates/erasure/src/passes/collection.rs	lost_log_is_settled	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	lost_predecessor	shell	thin collection shell; lineage::lineage decides
 rust/crates/erasure/src/passes/collection.rs	lost_since	shell	thin collection shell; ring_step::lost_since_requires_probe decides
+rust/crates/erasure/src/passes/collection.rs	member_birth	shell	Queries final retirement only under needs_birth before requesting the birth image.
 rust/crates/erasure/src/passes/collection.rs	micros	shell	thin collection shell; ring_step::saturating_micros decides
 rust/crates/erasure/src/passes/collection.rs	missing_birth_object_released	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	named_by	shell	thin async I/O shell over verified collection steps
@@ -12177,6 +12179,7 @@ rust/crates/erasure/src/passes/collection.rs	page_unneeded	shell	asks the reach 
 rust/crates/erasure/src/passes/collection.rs	pages	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	passes	shell	Supplies the walk and both observations to page_gap under reverse-birth.
 rust/crates/erasure/src/passes/collection.rs	pending_roots	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	pinned_cut	shell	Reads the register before lineage pins and excludes position zero when the birth catalog belongs to another member.
 rust/crates/erasure/src/passes/collection.rs	prepare	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	present_strays	shell	thin collection shell; disposal_plan::judge_stray_head decides
 rust/crates/erasure/src/passes/collection.rs	probe_retired	shell	Probes each name that no claim, hold or unfollowed link keeps.
@@ -12193,11 +12196,16 @@ rust/crates/erasure/src/passes/collection.rs	reach_catalogs_in	shell	passes a ne
 rust/crates/erasure/src/passes/collection.rs	reach_catalogs_with_cache	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	read	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	read_after_probes	shell	Reads the claims, the family and the withdrawn roots once after all probes of a settlement.
+rust/crates/erasure/src/passes/collection.rs	read_birth_image	shell	Projects the owner and position of the covered birth image and rereads the register and staging closure on a miss.
+rust/crates/erasure/src/passes/collection.rs	read_candidate	shell	Reads a fresh root, records closed names still owed and sends missing-object errors to record_miss.
 rust/crates/erasure/src/passes/collection.rs	read_cut	shell	reads the register and passes it to retained_cut
 rust/crates/erasure/src/passes/collection.rs	read_loss	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	read_member_roots	shell	Extends the pinned cut with member_birth and rechecks the entry budget before returning it.
 rust/crates/erasure/src/passes/collection.rs	read_seals	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	reader	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	reconcile	shell	Opens the union of listed and admitted keys once and separates damaged objects of released roots from failures of supplied roots.
 rust/crates/erasure/src/passes/collection.rs	record_disposal	shell	thin collection shell; durable_roots::root_keys decides
+rust/crates/erasure/src/passes/collection.rs	record_miss	shell	Projects the permanent admission into root_miss and resumes or refuses the indicated name.
 rust/crates/erasure/src/passes/collection.rs	refresh	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	refuse_owner_references	shell	thin collection shell; lineage::has_owner_references decides
 rust/crates/erasure/src/passes/collection.rs	registered_image	shell	thin collection shell; history_floor::root_identity decides

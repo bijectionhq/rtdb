@@ -1562,25 +1562,7 @@ impl RootInventory {
         // A duplicated name could be both the adjacent fallback and an earlier
         // deletion candidate. Reconcile once per key before ranking by position.
         for key in listed.union(&admitted).cloned() {
-            let bytes = match durable_roots::read_open_root(store, &key, ObjectRead::Fresh).await {
-                Ok(Some(bytes)) => bytes,
-                // An object under a closed name is no root any more, whatever its position. It takes no part in a ranking.
-                Ok(None) => {
-                    if store.retirement_state(&key).await? == RetirementState::Owed { inventory.missing.push(key); }
-                    continue;
-                }
-                Err(error @ StorageError::MissingObject(_)) => {
-                    // A listing may predate erase. Only the permanent row can
-                    // distinguish completed cleanup from a missing live image.
-                    match store.retirement_state(&key).await? {
-                        RetirementState::Settled => continue,
-                        RetirementState::Open if listed.contains(&key) => return Err(error.into()),
-                        RetirementState::Owed | RetirementState::Open => inventory.missing.push(key),
-                    }
-                    continue;
-                }
-                Err(error) => return Err(error.into()),
-            };
+            let Some(bytes) = inventory.read_candidate(store, &key, &listed).await? else { continue };
             let opened = durable_roots::RootObject::stored(member, &key, &bytes).and_then(|image| Ok((image.decode()?, image)));
             let (decoded, image) = match opened {
                 Ok(opened) => opened,
@@ -1598,19 +1580,61 @@ impl RootInventory {
                     continue;
                 }
             };
-            if let durable_roots::ColdRoot::Root(root) = &decoded
-                && Some(history_floor::root_identity(root)) == target
-                && registered_image(register, root, &image).is_some()
-            {
-                if collection_step::competes(inventory.selected().map(|(_, held)| held == root)) {
-                    return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
-                        "A covered catalog has competing recovery images"));
-                }
-                inventory.selected = Some((key.clone(), root.clone()));
-            }
-            inventory.objects.push((key, decoded));
+            inventory.include(register, target, key, decoded, image)?;
         }
         Ok(inventory)
+    }
+
+    async fn read_candidate(
+        &mut self, store: &UnitStore, key: &ObjectKey, listed: &BTreeSet<ObjectKey>,
+    ) -> Result<Option<bytes::Bytes>> {
+        match durable_roots::read_open_root(store, key, ObjectRead::Fresh).await {
+            Ok(Some(bytes)) => Ok(Some(bytes)),
+            // A closed name takes no part in ranking. Its retirement may still need resuming.
+            Ok(None) => {
+                if store.retirement_state(key).await? == RetirementState::Owed { self.missing.push(key.clone()); }
+                Ok(None)
+            }
+            Err(error @ StorageError::MissingObject(_)) => {
+                let state = store.retirement_state(key).await?;
+                self.record_miss(key, state, listed.contains(key), error)?;
+                Ok(None)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn record_miss(&mut self, key: &ObjectKey, state: RetirementState, listed: bool, error: StorageError) -> Result<()> {
+        use collection_step::{Admission, RootMiss};
+        let admission = match state {
+            RetirementState::Settled => Admission::Settled,
+            RetirementState::Open => Admission::Open,
+            RetirementState::Owed => Admission::Owed,
+        };
+        match collection_step::root_miss(admission, listed) {
+            RootMiss::Ignore => {}
+            RootMiss::Resume => self.missing.push(key.clone()),
+            RootMiss::Refuse => return Err(error.into()),
+        }
+        Ok(())
+    }
+
+    fn include(
+        &mut self, register: &RootRegister, target: Option<RegisteredRoot>, key: ObjectKey,
+        decoded: durable_roots::ColdRoot, image: durable_roots::ColdImage,
+    ) -> Result<()> {
+        if let durable_roots::ColdRoot::Root(root) = &decoded
+            && Some(history_floor::root_identity(root)) == target
+            && registered_image(register, root, &image).is_some()
+        {
+            if collection_step::competes(self.selected().map(|(_, held)| held == root)) {
+                return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+                    "A covered catalog has competing recovery images"));
+            }
+            self.selected = Some((key.clone(), root.clone()));
+        }
+        self.objects.push((key, decoded));
+        Ok(())
     }
 }
 
@@ -1672,10 +1696,21 @@ async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: boo
 
 /// `None` when `member` published its first root while it was read.
 async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limit: usize) -> Result<Option<MemberRoots>> {
-    let records = CollectionRecords::new(store);
     // A pin is acquired before the checkpoint releases it, and birth references precede admission.
+    let (mut cut, pending, fork_pins) = pinned_cut(store, member, limit).await?;
+    let Some((birth, word)) = member_birth(store, member, &cut, disposed).await? else { return Ok(None) };
+    let (unborn, ended) = (word == Word::Rootless, word == Word::Ended);
+    cut.live.extend(birth);
+    admit_entries(0, cut.live.len(), limit)?;
+    Ok(Some(MemberRoots { cut, pending, fork_pins, birth, unborn, ended }))
+}
+
+async fn pinned_cut(
+    store: &UnitStore, member: Uuid, limit: usize,
+) -> Result<(RootSet, BTreeSet<RegisteredRoot>, BTreeSet<CatalogRoot>)> {
+    let records = CollectionRecords::new(store);
     let register = records.read_root_register(member).await?;
-    let pending: BTreeSet<_> = register.as_ref().map(|register| register.pending().iter().copied().collect()).unwrap_or_default();
+    let pending: BTreeSet<_> = register.iter().flat_map(|register| register.pending().iter().copied()).collect();
     let mut cut = retained_cut(member, register.as_ref());
     // The register names no owner. The successor of a lost replacement was born on a catalog of that one, which its birth and
     // its reference name, so nothing of its own lies at position zero.
@@ -1690,29 +1725,37 @@ async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limi
     let fork_pins: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
         .map(|&(at, digest)| (member, at, digest)).collect();
     cut.live.extend(fork_pins.iter().copied());
-    let (mut unborn, mut ended) = (false, false);
-    let birth = if !disposed && cut.published.is_empty() && !records.has_final_retirement(member).await? {
-        match covered_image(store, member, &cut).await? {
-            Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.catalog_at().0, fork.catalog_root().digest)),
-            Some(durable_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
-            Some(durable_roots::ColdRoot::Imported(imported)) => Some((imported.owner, 0, imported.root_publish.root)),
-            Some(durable_roots::ColdRoot::Empty { .. }) => None,
-            None => {
-                // The first publication lets the birth object go, so the two readings can miss both.
-                if !read_cut(store, member).await?.published.is_empty() { return Ok(None); }
-                // It can also have ended since `disposed` was read.
-                ended = records.fork_staging_closed(member).await?;
-                unborn = !ended;
-                None
-            }
+    Ok((cut, pending, fork_pins))
+}
+
+async fn member_birth(
+    store: &UnitStore, member: Uuid, cut: &RootSet, disposed: bool,
+) -> Result<Option<(Option<CatalogRoot>, Word)>> {
+    let records = CollectionRecords::new(store);
+    if !collection_step::needs_birth(disposed, cut.published.len()) || records.has_final_retirement(member).await? {
+        let ended = disposed || cut.published.is_empty();
+        let word = if ended { Word::Ended } else { Word::Rooted };
+        return Ok(Some((None, word)));
+    }
+    read_birth_image(store, member, cut).await
+}
+
+async fn read_birth_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Option<(Option<CatalogRoot>, Word)>> {
+    let records = CollectionRecords::new(store);
+    let birth = match covered_image(store, member, cut).await? {
+        Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.catalog_at().0, fork.catalog_root().digest)),
+        Some(durable_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
+        Some(durable_roots::ColdRoot::Imported(imported)) => Some((imported.owner, 0, imported.root_publish.root)),
+        Some(durable_roots::ColdRoot::Empty { .. }) => None,
+        None => {
+            // The first publication lets the birth object go, so the two readings can miss both.
+            if !read_cut(store, member).await?.published.is_empty() { return Ok(None); }
+            // It can also have ended since `disposed` was read.
+            let word = if records.fork_staging_closed(member).await? { Word::Ended } else { Word::Rootless };
+            return Ok(Some((None, word)));
         }
-    } else {
-        ended = disposed || cut.published.is_empty();
-        None
     };
-    cut.live.extend(birth);
-    admit_entries(0, cut.live.len(), limit)?;
-    Ok(Some(MemberRoots { cut, pending, fork_pins, birth, unborn, ended }))
+    Ok(Some((birth, Word::Rooted)))
 }
 
 async fn settle_one_birth_reference(
