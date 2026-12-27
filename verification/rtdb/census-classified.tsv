@@ -8202,7 +8202,7 @@ rust/crates/client/src/database.rs	unpin	shell	one repeated call; names both out
 rust/crates/client/src/database.rs	verify_commit	shell	passes the certified handle anchors, database and version to EvidenceVerifier
 rust/crates/client/src/database.rs	witnessed_time	shell	one repeated read of the head; answers::witnessed reads its time
 rust/crates/client/src/database/evidenced.rs	anchors	shell	lends the trust anchors, or says that the client holds none
-rust/crates/client/src/database/evidenced.rs	database_end	shell	reads the end of the database under a new challenge and hands it to the verifier
+rust/crates/client/src/database/evidenced.rs	database_end	shell	Uses end_login to preserve bearer precedence and hands the challenged statement to the verifier.
 rust/crates/client/src/database/evidenced.rs	erase_progress	shell	maps each outcome of an erase once the verifier has judged it
 rust/crates/client/src/database/evidenced.rs	floor_inventory	shell	reads the floors and gives them once the verifier has judged them
 rust/crates/client/src/database/evidenced.rs	head	shell	evidenced_w40_step::is_single decides; reads the head of the database

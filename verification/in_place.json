@@ -19210,6 +19210,7 @@
         "rtdb_client::database::database_w40_step::makes_room": "rust/crates/client/src/database/database_w40_step.rs",
         "rtdb_client::database::database_w45_step::hedge": "rust/crates/client/src/database/database_w45_step.rs",
         "rtdb_client::database::database_w45_step::keeper_quorum": "rust/crates/client/src/database/database_w45_step.rs",
+        "rtdb_client::database::evidenced::evidenced_w40_step::end_login": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
         "rtdb_client::database::evidenced::evidenced_w40_step::is_single": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
         "rtdb_client::database::evidenced::evidenced_w40_step::walked": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
         "rtdb_client::evidence::evidence_w40_step::has_fields": "rust/crates/client/src/evidence/evidence_w40_step.rs",
@@ -19465,6 +19466,12 @@
           "file": "rust/crates/client/src/window_step.rs",
           "find": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Foreign\n    }\n}",
           "replace": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Take\n    }\n}"
+        },
+        "database_end_login_overwrites_bearer": {
+          "function": "rtdb_client::database::evidenced::evidenced_w40_step::end_login",
+          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+          "find": "    if bearer { None } else { login }\n}",
+          "replace": "    if bearer { login } else { None }\n}"
         },
         "primary_rows_accepts_feed_limit": {
           "function": "rtdb_client::arrow::refusal::refusal_step::read_limit",

@@ -199,8 +199,8 @@ impl HostedDatabase {
                 challenge: Bytes::copy_from_slice(&challenge),
             });
             let token = self.config.credentials.bearer().await?;
-            if let Some(token) = &token { credentials::admit(&mut request, Some(token)); }
-            else if let Some(login) = &self.login { login.admit(&mut request); }
+            credentials::admit(&mut request, token.as_ref());
+            if let Some(login) = step::end_login(token.is_some(), self.login.as_ref()) { login.admit(&mut request); }
             target(&mut request, pool);
             let mut client = self.connections.cell(self.connections.turn());
             let reply = client.database_end(request).await.map_err(answers::failed)?.into_inner();
