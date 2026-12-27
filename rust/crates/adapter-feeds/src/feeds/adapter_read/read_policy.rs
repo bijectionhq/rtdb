@@ -59,6 +59,30 @@ pub(super) fn live_put(expires: Option<i64>, clock: Option<i64>) -> bool {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !rows || !ordered,
+))]
+pub(super) fn materializes_rows(rows: bool, ordered: bool) -> bool {
+    rows && ordered
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if redemption { 0 as int } else { queries as int },
+))]
+pub(super) fn plan_slots(queries: usize, redemption: bool) -> usize {
+    if redemption { 0 } else { queries }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn materialization_requires_ordered_rows_and_redemption_records_no_plans() {
+    assert!(materializes_rows(true, true));
+    assert!(!materializes_rows(true, false));
+    assert!(!materializes_rows(false, true));
+    assert_eq!(plan_slots(3, false), 3);
+    assert_eq!(plan_slots(3, true), 0);
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

@@ -132461,6 +132461,8 @@
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::sums_sections": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::told_nanos": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::withheld": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::plan_slots": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::materializes_rows": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::initial_capacity": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::live_put": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::observe_io": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -132661,6 +132663,18 @@
         "rtdb_adapter_feeds::scope_filter::scope_filter_step::undone_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs"
       },
       "controls": {
+        "record_plans_for_redemption": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::plan_slots",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    if redemption { 0 } else { queries }",
+          "replace": "    queries"
+        },
+        "materialize_unordered_rows": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::materializes_rows",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    rows && ordered",
+          "replace": "    rows"
+        },
         "forget_readable_predecessor": {
           "function": "rtdb_adapter_feeds::scope_filter::image_step::project_predecessor",
           "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",

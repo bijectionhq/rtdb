@@ -332,7 +332,10 @@ async fn read_typed_at_mode_inner(
         Arc::new(std::sync::Mutex::new(rtdb_fold_persisted::persisted::ZoneMapPruningStats::default()))
     });
     let shared_index_stats = adapter_read_w30_step::is_counted(observation.is_some(), index_stats_out.is_some()).then(|| {
-        Arc::new(std::sync::Mutex::new(IndexCoverageStats::default()))
+        Arc::new(std::sync::Mutex::new(IndexCoverageStats {
+            plans: vec![None; read_policy::plan_slots(queries.len(), redemption.is_some())],
+            ..IndexCoverageStats::default()
+        }))
     });
     if !record_answers { source.series_purpose = read::series::Purpose::Page; }
     source.zone_map_stats = shared_zm_stats.clone();
@@ -354,12 +357,6 @@ async fn read_typed_at_mode_inner(
         None => HostedStorage::read(&mut source, &mut admission, &batch, queries).await?,
     };
     let queries = redemption.as_ref().map_or(queries, |redemption| redemption.queries());
-    if redemption.is_none()
-        && let Some(sink) = &shared_index_stats
-        && let Ok(mut guard) = sink.lock()
-    {
-        guard.plans.resize(queries.len(), None);
-    }
     let records = result.record_pages(
         &source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(record_answers, redemption.is_some()), Ok,
     ).await?;
@@ -823,16 +820,8 @@ impl TypedReadView for DurableSections<'_> {
 }
 
 impl DurableSections<'_> {
-    /// Covering scans of a secondary ordered index, and scans of one that hydrate only the rows of the page.
-    async fn covered(
-        &self, read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, budget: &mut ReadBudget,
-    ) -> Result<Option<DirectAnswer>> {
-        use rtdb_index::coverage::IndexCoveragePlan;
-
-        let DirectRead { index, query, defined, batch } = *read;
-        let can_record = read.records();
-        let Some(mut planned) = plan_typed_covering_query(self.head, self, defined, query, self.cut, visibility, access, can_record)
-        else { return Ok(None); };
+    fn resume_covering_page(&self, read: &DirectRead<'_>, planned: &mut TypedCoveringPlan) -> Result<()> {
+        let DirectRead { query, batch, .. } = *read;
         if let Some(after) = &query.section_after {
             let frame = read::SectionPageCut {
                 cut: self.cut, scope: batch.scope.read_fingerprint(), erasures: batch.erasures, incarnation: batch.incarnation,
@@ -844,7 +833,21 @@ impl DurableSections<'_> {
             planned.ordered_page.as_mut().ok_or_else(|| broken_read("Only ordered rows resume at a row cursor"))?
                 .after_candidate(suffix.clone(), place.clone());
         }
-        self.record_plan(index, &planned.plan);
+        Ok(())
+    }
+
+    /// Covering scans of a secondary ordered index, and scans of one that hydrate only the rows of the page.
+    async fn covered(
+        &self, read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, budget: &mut ReadBudget,
+    ) -> Result<Option<DirectAnswer>> {
+        use rtdb_index::coverage::IndexCoveragePlan;
+
+        let DirectRead { index, query, defined, batch } = *read;
+        let can_record = read.records();
+        let Some(mut planned) = plan_typed_covering_query(self.head, self, defined, query, self.cut, visibility, access, can_record)
+        else { return Ok(None); };
+        self.resume_covering_page(read, &mut planned)?;
+        self.record_plan(index, &planned.plan)?;
         let now = || self.storage.engine_files().monotonic().now().into_std();
         let started = batch.clock.map(|now| now());
         let (answer, columns, work) = match &planned.plan {
@@ -859,12 +862,12 @@ impl DurableSections<'_> {
                 can_record, batch.columns, started, &now, budget,
             ).await?,
             IndexCoveragePlan::LateMaterialize { residual_columns, output_columns, .. }
-                if matches!(query.shape, rtdb_typed_model::query::Shape::Rows { .. }) && planned.ordered_page.is_some() =>
+                if read_policy::materializes_rows(matches!(query.shape, rtdb_typed_model::query::Shape::Rows { .. }), planned.ordered_page.is_some()) =>
                 eval_late_materialize_rows(
                     self, defined, query, &planned, residual_columns, output_columns, visibility, access,
                     batch.scope, batch.erasures, batch.incarnation, can_record, batch.columns, started, &now, budget,
                 ).await?,
-            _ => return Ok(None),
+            IndexCoveragePlan::LateMaterialize { .. } => return Ok(None),
         };
         Ok(Some(DirectAnswer { answer, columns, work }))
     }
@@ -884,36 +887,7 @@ impl DurableSections<'_> {
         let started = batch.clock.map(|now| now());
         let (columnar, erasure, examined) = eval_primary_columnar(self, &plan, visibility, access, can_record, budget).await?;
         let returned = columnar.num_rows() as u64;
-        let work = started.map(|started| QueryWork {
-            choice: None,
-            plan: Some(fast_path_plan_receipt(
-                &defined.def,
-                visibility.is_some(),
-                access,
-                batch.scope == &ScopeFilter::Unrestricted,
-                rtdb_typed_model::planning::PlanDomain::Scan,
-                rtdb_typed_model::planning::PhysicalStrategy::PrimaryColumnarScan,
-                rtdb_typed_model::planning::SelectionBasis::DeclarativePreference,
-            )),
-            join: None,
-            executor: if query.predicate.row_filter().is_some() {
-                read::Executor::PrimaryArrowFilter
-            } else {
-                read::Executor::PrimaryColumnar
-            },
-            access: read::AccessPath::PrimaryKeySeek,
-            index: None,
-            secondary_index: None,
-            index_entries: 0,
-            rows_examined: examined,
-            rows_returned: returned,
-            ranked_candidates: 0,
-            sections_read: 0,
-            serve_ns: plan_page_step::told_nanos(now().saturating_duration_since(started).as_nanos()),
-            exact: true,
-            exact_fallback: None,
-            member_roots: 0,
-        });
+        let work = started.map(|start| primary_work(read, visibility, access, examined, returned, now().saturating_duration_since(start)));
         // Only decode the rows of the page when a `Guard::Answer` recording needs a digest of them.
         // The wire projection always streams the batch directly.
         let rows = if can_record { decode_wire_batch_to_rows(&defined.def, &columnar.batch)? } else { Vec::new() };
@@ -941,13 +915,51 @@ impl DurableSections<'_> {
         Ok(Some(DirectAnswer { answer, columns: Some(columnar), work }))
     }
 
-    fn record_plan(&self, index: usize, plan: &rtdb_index::coverage::IndexCoveragePlan) {
+    fn record_plan(&self, index: usize, plan: &rtdb_index::coverage::IndexCoveragePlan) -> Result<()> {
         if let Some(sink) = &self.index_stats
             && let Ok(mut guard) = sink.lock()
         {
-            if guard.plans.len() <= index { guard.plans.resize(index + 1, None); }
-            guard.plans[index] = Some(plan.clone());
+            let slot = guard.plans.get_mut(index).ok_or_else(|| broken_read("The index plan has no query slot"))?;
+            *slot = Some(plan.clone());
         }
+        Ok(())
+    }
+}
+
+fn primary_work(
+    read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>,
+    examined: u64, returned: u64, elapsed: std::time::Duration,
+) -> QueryWork {
+    let DirectRead { query, defined, batch, .. } = *read;
+    QueryWork {
+        choice: None,
+        plan: Some(fast_path_plan_receipt(
+            &defined.def,
+            visibility.is_some(),
+            access,
+            batch.scope == &ScopeFilter::Unrestricted,
+            rtdb_typed_model::planning::PlanDomain::Scan,
+            rtdb_typed_model::planning::PhysicalStrategy::PrimaryColumnarScan,
+            rtdb_typed_model::planning::SelectionBasis::DeclarativePreference,
+        )),
+        join: None,
+        executor: if query.predicate.row_filter().is_some() {
+            read::Executor::PrimaryArrowFilter
+        } else {
+            read::Executor::PrimaryColumnar
+        },
+        access: read::AccessPath::PrimaryKeySeek,
+        index: None,
+        secondary_index: None,
+        index_entries: 0,
+        rows_examined: examined,
+        rows_returned: returned,
+        ranked_candidates: 0,
+        sections_read: 0,
+        serve_ns: plan_page_step::told_nanos(elapsed.as_nanos()),
+        exact: true,
+        exact_fallback: None,
+        member_roots: 0,
     }
 }
 

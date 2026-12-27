@@ -22,6 +22,8 @@
     "proof::change_policy::series_marked": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::touch_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::window_since": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::read_policy::plan_slots": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::materializes_rows": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::initial_capacity": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::live_put": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::observe_io": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -31,6 +33,40 @@
     "proof::read_policy::work_boundary": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs"
   },
   "controls": {
+    "record_plans_for_redemption": {
+      "defect": "Count redemption reports a query plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    if redemption { 0 } else { queries }",
+          "replace": "    queries"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "plan_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "materialize_unordered_rows": {
+      "defect": "A row query without an ordered page enters late materialization.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    rows && ordered",
+          "replace": "    rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "materializes_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "accept_projected_series_interest": {
       "defect": "A column projection receives series edits.",
       "mutate": [
