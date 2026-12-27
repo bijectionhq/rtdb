@@ -342,7 +342,6 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`acknowledged_end`](areas/acknowledged_end/Equivalences.lean) | `link_covers_spec`, `link_awaits_spec`, `link_holds_spec`, `link_unappended_spec`, `link_ack_move` |
 | [`act_watch`](areas/act_watch/Equivalences.lean) | `link_timed_wait` |
 | [`adapter_window`](areas/adapter_window/Equivalences.lean) | `link_window_lower`, `link_window_upper`, `link_window_verdict`, `link_within_verdict` |
-| [`adoption_path`](areas/adoption_path/Equivalences.lean) | `link_pending`, `link_needs_child_spec`, `link_admitted`, `link_project`, `link_advance_spec`, `link_finish_spec` |
 | [`after_erase`](areas/after_erase/Equivalences.lean) | `link_after_erase` |
 | [`aligned_frame`](areas/aligned_frame/Equivalences.lean) | `link_aligned_spec`, `link_payload_spec`, `link_epoch_end_spec` |
 | [`anchored_request`](areas/anchored_request/Equivalences.lean) | `link_layout`, `link_split`, `link_occupied_spec`, `link_selected_body_spec`, `link_can_spend`, `link_taken_receipt_spec` |
@@ -494,7 +493,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`member_hash`](areas/member_hash/Equivalences.lean) | `link_pair_at`, `link_folded`, `link_added` |
 | [`membership_step`](areas/membership_step/Equivalences.lean) | `link_holds_record`, `link_renew_code` |
 | [`memory_cut`](areas/memory_cut/Equivalences.lean) | `link_empty_edit`, `link_ordered_edit`, `link_check_pairs`, `link_stored_version`, `link_keep_versions`, `link_keep_carries`, `link_sample_before`, `link_recount_stats`, `link_omit_table`, `link_same_event`, `link_event_slot`, `link_rewrite_prefix`, `link_sample_version`, `link_series_delta`, `link_table_header` |
-| [`memory_epoch`](areas/memory_epoch/Equivalences.lean) | `link_epoch_gates_erasure_spec`, `link_purge_settled_event_excluded` |
+| [`memory_epoch`](areas/memory_epoch/Equivalences.lean) | `link_purge_settled_event_excluded` |
 | [`memory_evidence`](areas/memory_evidence/Equivalences.lean) | `link_admission_spec`, `link_same_log_spec`, `link_successor_spec`, `link_can_install_spec`, `link_contribution`, `link_advanced`, `link_same_encoding` |
 | [`morsel_failure`](areas/morsel_failure/Equivalences.lean) | `link_primary`, `link_winner_spec` |
 | [`move_claim`](areas/move_claim/Equivalences.lean) | `link_used_up`, `link_claimed` |
@@ -519,7 +518,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`plan_access`](areas/plan_access/Equivalences.lean) | `link_selection_fits`, `link_point_list`, `link_expansion_fits`, `link_disjunction_fits`, `link_reads_ended`, `link_standing_claim`, `link_declared_claim` |
 | [`plan_parameters`](areas/plan_parameters/Equivalences.lean) | `link_parameter_bound_rule`, `link_parameter_count_after_spec`, `link_covers_slots`, `link_parameter_number`, `link_bound_value_spec`, `link_bind_value`, `link_relation_parameter_count_spec` |
 | [`point_announcement`](areas/point_announcement/Equivalences.lean) | `link_answer_covers`, `link_claims_beside`, `link_point_holds`, `link_superseded`, `link_step_spec`, `link_needs_points` |
-| [`predecessor_step`](areas/predecessor_step/Equivalences.lean) | `link_selected`, `link_addressable`, `link_decision`, `link_binding_clock_spec`, `link_census_time_spec`, `link_mint_clock_spec`, `link_ends_in_spec`, `link_edit_at_spec`, `link_is_closed_spec`, `link_closed_unit_spec`, `link_probe_allowed_spec`, `link_binding_status_spec`, `link_missing_probes_spec`, `link_live_probe_spec`, `link_binding_evidence_spec`, `link_prefix_span_spec`, `link_absence_prefix_spec`, `link_stage_access_spec`, `link_closed_reference_spec`, `link_review_changes_spec`, `link_has_certificate_spec`, `link_same_round_spec`, `link_active`, `link_counted_spec`, `link_count_declared_spec`, `link_indexes_unchanged_spec` |
+| [`predecessor_step`](areas/predecessor_step/Equivalences.lean) | `link_selected`, `link_addressable`, `link_decision`, `link_census_time_spec`, `link_ends_in_spec`, `link_edit_at_spec`, `link_is_closed_spec`, `link_closed_unit_spec`, `link_prefix_span_spec`, `link_absence_prefix_spec`, `link_stage_access_spec`, `link_closed_reference_spec`, `link_review_changes_spec`, `link_has_certificate_spec`, `link_same_round_spec`, `link_active`, `link_counted_spec`, `link_count_declared_spec`, `link_indexes_unchanged_spec` |
 | [`principal_revocations`](areas/principal_revocations/Equivalences.lean) | `link_acts`, `link_complete_page_spec`, `link_identified_row_spec`, `link_distinct_page_spec`, `link_has_winner` |
 | [`puncture_cover`](areas/puncture_cover/Equivalences.lean) | `link_disjoint` |
 | [`quantified_membership`](areas/quantified_membership/Equivalences.lean) | `link_id_eq_any_fold_step_spec` |
@@ -599,7 +598,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`stored_damage`](areas/stored_damage/Equivalences.lean) | `link_blames_caller`, `link_failed_read_spec` |
 | [`stored_words`](areas/stored_words/Equivalences.lean) | `link_compare_tag`, `link_side_tag`, `link_overflow_tag`, `link_expiry_tag`, `link_time_unit_tag`, `link_version_fields` |
 | [`stream_transfer`](areas/stream_transfer/Equivalences.lean) | `link_short_part_spec`, `link_write_prefix_spec` |
-| [`submit_order`](areas/submit_order/Equivalences.lean) | `link_lease_fits`, `link_operation_fits`, `link_progress_floor_spec`, `link_progress_decision_spec`, `link_position_matches_spec`, `link_terminal_consistent_spec`, `link_can_validate_spec`, `link_exceptional_refusal_spec`, `link_recorded_refusal_spec`, `link_requires_status_evidence_spec`, `link_single_reply_complete_spec`, `link_late_time_spec`, `link_recorded_cut_spec`, `link_edit_width`, `link_shift_fits`, `link_is_alone`, `link_is_filled`, `link_tells_only_its_cut` |
+| [`submit_order`](areas/submit_order/Equivalences.lean) | `link_operation_fits`, `link_progress_floor_spec`, `link_progress_decision_spec`, `link_position_matches_spec`, `link_terminal_consistent_spec`, `link_can_validate_spec`, `link_exceptional_refusal_spec`, `link_recorded_refusal_spec`, `link_requires_status_evidence_spec`, `link_single_reply_complete_spec`, `link_late_time_spec`, `link_recorded_cut_spec`, `link_edit_width`, `link_shift_fits`, `link_is_alone`, `link_is_filled`, `link_tells_only_its_cut` |
 | [`sum_total`](areas/sum_total/Equivalences.lean) | `link_measured`, `link_fits` |
 | [`system_time`](areas/system_time/Equivalences.lean) | `link_assign` |
 | [`table_commit`](areas/table_commit/Equivalences.lean) | `link_judged` |
