@@ -1,0 +1,193 @@
+{
+  "summary": "Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts.",
+  "caller_sources": [
+    "rust/crates/conformance/src/lib.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::checks::writes_fence": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::failed_guard": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::building": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::future_basis": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::progressed": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::row_shape": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::cell": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::transition": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::clamp_at": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::EventKind::of": "rust/crates/conformance/src/checks.rs"
+  },
+  "controls": {
+    "conformance_checks_writes_fence": {
+      "defect": "Names the lineage on non-fence operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "matches!(op, Mutation::Fence(_))",
+          "replace": "!matches!(op, Mutation::Fence(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "writes_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_failed_guard": {
+      "defect": "Accepts a different competing version.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "guard == wanted && at == target",
+          "replace": "guard == wanted && at != target"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "failed_guard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_building": {
+      "defect": "Accepts a complete stage as building.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "owners != 0 && missing != 0",
+          "replace": "owners != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "building",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_future_basis": {
+      "defect": "Rejects the named predecessor itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "minimum <= predecessor",
+          "replace": "minimum < predecessor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "future_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_progressed": {
+      "defect": "Allows newly missing sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "previous.1 >= current.1",
+          "replace": "previous.1 <= current.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "progressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_row_shape": {
+      "defect": "Treats vector hits as text ranks.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "(Shape::Vector { .. }, ReadAnswer::Nearest(_))",
+          "replace": "(Shape::Vector { .. }, ReadAnswer::Ranked(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "row_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_cell": {
+      "defect": "Accepts absent non-null columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "equal.unwrap_or(expected_null)",
+          "replace": "equal.unwrap_or(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_transition": {
+      "defect": "Accepts a deletion without a prior match.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "ChangeAction::Delete) && n == 1",
+          "replace": "ChangeAction::Delete) && n == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_clamp_at": {
+      "defect": "Reports a clamp for an exact raise.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "if floor < requested {",
+          "replace": "if floor <= requested {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "clamp_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_of": {
+      "defect": "Confuses deletion of an address with erasure of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "ChangeAction::ErasedAddress => Self::ErasedAddress",
+          "replace": "ChangeAction::ErasedAddress => Self::Erased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

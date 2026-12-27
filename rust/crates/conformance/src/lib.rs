@@ -6,6 +6,7 @@
 
 #[cfg(feature = "adapter")]
 pub mod adapter;
+mod checks;
 mod hosted;
 mod refusal;
 mod vectors;
@@ -21,6 +22,7 @@ use rtdb_typed_model::{
 };
 use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
 
+pub use checks::EventKind;
 pub use hosted::HostedCase;
 pub use vectors::bounded_request;
 pub use refusal::{RefusalKind, refusal_catalogue};
@@ -55,7 +57,7 @@ pub struct Batch {
 impl Batch {
     /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
     pub fn fence_lineage(&self) -> Option<rtdb_typed_model::fence::FenceLineageName> {
-        self.ops.iter().any(|op| matches!(op, Mutation::Fence(_)))
+        self.ops.iter().any(checks::writes_fence)
             .then(|| rtdb_typed_model::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
     }
 }
@@ -84,24 +86,37 @@ pub enum Operation {
         at: Option<Mark>,
         query: Query,
     },
+    /// Terminally seal the parent. A shared hosted fixture cannot, so the hosted run skips these vectors.
+    Seal,
+    SealedIndexedChanges { after: Mark, selection: Selection },
+    Fork { at: Mark },
+    Evidence(Evidence),
+    Timeline(Timeline),
+}
+
+/// Reading, saving and redeeming evidence across steps.
+#[derive(Clone, Debug)]
+pub enum Evidence {
     AnswerGuard {
         query: Query,
         intervening: Batch,
         check: Batch,
     },
-    /// Terminally seal the parent. A shared hosted fixture cannot, so the hosted run skips these vectors.
-    Seal,
-    SealedIndexedChanges { after: Mark, selection: Selection },
     WitnessedRead { query: Query, save: Mark },
     /// Read at the head and hold the committed answer for a later interest.
     RecordedRead { query: Query, save: Mark },
-    InterestEvents { after: Mark, through: Mark, target: InterestTarget },
     WitnessGuard {
         check: Batch,
         witness: Mark,
     },
     /// Redeem after `after`, the last contributor an earlier page delivered, or from the first.
     CountContributors { query: Query, at: Mark, columns: BTreeSet<String>, after: Option<rtdb_typed_model::count_contributors::Position> },
+}
+
+/// Operations on a live history, including advancing its floor.
+#[derive(Clone, Debug)]
+pub enum Timeline {
+    InterestEvents { after: Mark, through: Mark, target: InterestTarget },
     Changes {
         after: Mark,
         through: Mark,
@@ -112,9 +127,6 @@ pub enum Operation {
         until: Timestamp,
     },
     WaitUntil(Timestamp),
-    Fork {
-        at: Mark,
-    },
     RaiseFloor {
         through: Mark,
     },
@@ -205,31 +217,6 @@ pub struct InterestEvents {
     /// The inclusive version delivered for each named range, keyed by its start.
     pub ranges: BTreeMap<Vec<u8>, u64>,
     pub invalidated: Option<u64>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EventKind {
-    InstantSeries,
-    Put,
-    Touched,
-    Delete,
-    Erased,
-    ErasedAddress,
-    Schema,
-}
-
-impl EventKind {
-    fn of(action: &ChangeAction) -> Self {
-        match action {
-            ChangeAction::Put(_) => Self::Put,
-            ChangeAction::Touched => Self::Touched,
-            ChangeAction::Delete => Self::Delete,
-            ChangeAction::Erased => Self::Erased,
-            ChangeAction::ErasedAddress => Self::ErasedAddress,
-            ChangeAction::InstantSeries(_) => Self::InstantSeries,
-            ChangeAction::Schema => Self::Schema,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -347,48 +334,28 @@ impl Observations {
                 assert_eq!(receipt, self.receipts[mark]);
             }
             (Decision::Validated, Expected::Validated) => {}
-            (
-                Decision::Refused(Refusal::AssertFailed { guard, competitor }),
-                Expected::Refused(Refusal::AssertFailed {
-                    guard: expected_guard,
-                    competitor: expected_competitor,
-                }),
-            ) => {
-                assert_eq!(guard, *expected_guard);
-                if let Some(expected) = expected_competitor {
-                    assert_eq!(competitor, Some(*expected));
-                } else {
-                    assert!(competitor.is_some());
-                }
-            }
-            // The adapter tells a moved generation as the failed guard that names it, without a competitor.
-            (
-                Decision::Refused(Refusal::AssertFailed { guard, competitor: None }),
-                Expected::Refused(Refusal::GlobalChangedAt { guard: expected }),
-            ) => assert_eq!(guard, *expected),
-            (result @ Decision::Refused(_), Expected::Refused(expected)) => {
-                assert!(result.refuses(expected), "expected {expected:?}, received {result:?}");
-            }
-            (
-                Decision::Refused(Refusal::IndexBuilding { mutation, coverage }),
-                Expected::IndexBuilding { mutation: expected },
-            ) => {
-                assert_eq!(&mutation, expected);
-                assert!(coverage.owners > 0);
-                assert!(coverage.missing > 0);
+            (Decision::Refused(cause), _) => self.refusal(cause, expected),
+            (result, expected) => panic!("expected {expected:?}, received {result:?}"),
+        }
+    }
+
+    fn refusal(&mut self, cause: Refusal, expected: &Expected) {
+        match (cause, expected) {
+            (Refusal::AssertFailed { guard, competitor }, Expected::Refused(
+                Refusal::AssertFailed { guard: wanted, competitor: target },
+            )) => assert!(checks::failed_guard(guard, competitor, *wanted, *target)),
+            // A moved generation can be reported as a failed guard without a competitor.
+            (Refusal::AssertFailed { guard, competitor: None },
+                Expected::Refused(Refusal::GlobalChangedAt { guard: wanted })) => assert_eq!(guard, *wanted),
+            (cause, Expected::Refused(wanted)) => assert_eq!(&cause, wanted),
+            (Refusal::IndexBuilding { mutation, coverage }, Expected::IndexBuilding { mutation: wanted }) => {
+                assert!(checks::building(mutation, *wanted, coverage.owners, coverage.missing));
                 self.stages.insert("uncovered", ([0; 32], coverage));
             }
-            (
-                Decision::Refused(Refusal::BasisAfterPredecessor { guard, predecessor }),
-                Expected::FutureBasis {
-                    guard: expected,
-                    at_least,
-                },
-            ) => {
-                assert_eq!(&guard, expected);
-                assert!(predecessor.0 >= self.position(at_least));
+            (Refusal::BasisAfterPredecessor { guard, predecessor }, Expected::FutureBasis { guard: wanted, at_least }) => {
+                assert!(checks::future_basis(guard, *wanted, predecessor.0, self.position(at_least)));
             }
-            (result, expected) => panic!("expected {expected:?}, received {result:?}"),
+            (cause, expected) => panic!("expected {expected:?}, received {cause:?}"),
         }
     }
 
@@ -402,18 +369,7 @@ impl Observations {
                 | ReadAnswer::Fused(rows),
                 Expected::Rows { cells },
             ) => {
-                assert_eq!(rows.len(), cells.len());
-                for (row, (place, id, cells)) in rows.into_iter().zip(cells) {
-                    assert_eq!((&row.place, &row.id), (place, id));
-                    for (name, value) in cells {
-                        assert_eq!(
-                            row.columns.get(name).unwrap_or(&Value::Null),
-                            value,
-                            "{name}"
-                        );
-                    }
-                    assert!(row.columns.keys().all(|name| cells.contains_key(name)));
-                }
+                Self::rows(rows, cells);
             }
             (ReadAnswer::Rows(rows), Expected::Samples(samples)) => {
                 let found: Vec<_> = rows.iter().map(|row| (row.valid.from, row.columns["value"].clone())).collect();
@@ -421,38 +377,45 @@ impl Observations {
                 assert_eq!(found, expected);
             }
             (ReadAnswer::Described(description), Expected::Described { def, added, stage }) => {
-                assert_eq!(&description.def, def);
-                let positions = added
-                    .iter()
-                    .map(|(name, mark)| (name.clone(), self.position(mark)))
-                    .collect::<BTreeMap<_, _>>();
-                assert_eq!(description.added, positions);
-                match (stage, description.staged.as_slice()) {
-                    (None, []) => {}
-                    (Some(stage), [actual]) => {
-                        assert_eq!(actual.name, stage.name);
-                        assert_eq!(actual.definition_digest, stage.definition_digest);
-                        assert_eq!(actual.declared_at_micros, stage.declared_at.0);
-                        assert_ne!(actual.identity, [0; 32]);
-                        assert!(actual.coverage.owners > 0);
-                        if let Coverage::GrowsFrom(previous) = stage.coverage {
-                            let (identity, coverage) = self.stages[previous];
-                            if previous != "uncovered" {
-                                assert_eq!(actual.identity, identity);
-                            }
-                            assert!(actual.coverage.held >= coverage.held);
-                            assert!(actual.coverage.missing <= coverage.missing);
-                            assert_eq!(actual.coverage.owners, coverage.owners);
-                        }
-                        self.stages
-                            .insert(stage.remember, (actual.identity, actual.coverage));
-                    }
-                    (expected, actual) => {
-                        panic!("expected stages {expected:?}, received {actual:?}")
-                    }
-                }
+                self.description(description, def, added, stage.as_ref());
             }
             (result, expected) => panic!("expected {expected:?}, received {result:?}"),
+        }
+    }
+
+    fn rows(rows: Vec<Row>, expected: &[(Vec<u8>, Vec<u8>, BTreeMap<String, Value>)]) {
+        assert_eq!(rows.len(), expected.len());
+        for (row, (place, id, cells)) in rows.into_iter().zip(expected) {
+            assert_eq!((&row.place, &row.id), (place, id));
+            for (name, value) in cells {
+                let equal = row.columns.get(name).map(|found| found == value);
+                assert!(checks::cell(equal, matches!(value, Value::Null)), "{name}: expected {value:?}");
+            }
+            assert!(row.columns.keys().all(|name| cells.contains_key(name)));
+        }
+    }
+
+    fn description(&mut self, description: Described, def: &TableDef, added: &BTreeMap<String, Mark>, stage: Option<&Stage>) {
+        assert_eq!(&description.def, def);
+        let positions = added.iter().map(|(name, mark)| (name.clone(), self.position(mark))).collect::<BTreeMap<_, _>>();
+        assert_eq!(description.added, positions);
+        match (stage, description.staged.as_slice()) {
+            (None, []) => {}
+            (Some(stage), [actual]) => {
+                assert_eq!(actual.name, stage.name);
+                assert_eq!(actual.definition_digest, stage.definition_digest);
+                assert_eq!(actual.declared_at_micros, stage.declared_at.0);
+                assert_ne!(actual.identity, [0; 32]);
+                assert!(actual.coverage.owners > 0);
+                if let Coverage::GrowsFrom(previous) = stage.coverage {
+                    let (identity, coverage) = self.stages[previous];
+                    let counts = |c: SectionCoverage| (c.held, c.missing, c.owners);
+                    assert!(checks::progressed(previous == "uncovered", actual.identity == identity,
+                        counts(coverage), counts(actual.coverage)));
+                }
+                self.stages.insert(stage.remember, (actual.identity, actual.coverage));
+            }
+            (expected, actual) => panic!("expected stages {expected:?}, received {actual:?}"),
         }
     }
 }
@@ -468,210 +431,229 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
             vector.name
         );
     }
-    for Check {
-        operation,
-        expected,
-    } in &vector.operation
-    {
-        match operation {
-            Operation::Evolution { current, proposed } => {
-                let Expected::Evolution(expected) = expected else {
-                    panic!("expected evolution outcome")
-                };
-                assert_eq!(
-                    proposed.evolution(current).ok().as_ref(),
-                    expected.as_ref(),
-                    "{}",
-                    vector.name
-                );
-            }
-            Operation::Submit(batch) => observed.decision(runner.submit(batch).await?, expected),
-            Operation::Read {
-                database,
-                at,
-                query,
-            } => {
-                let cut = at.map(|mark| observed.position(mark));
-                let read = runner.read(*database, cut, query).await?;
-                if let Some(cut) = cut {
-                    assert_eq!(read.position, cut);
-                }
-                if matches!(expected, Expected::Rows { .. }) {
-                    use rtdb_typed_model::query::Shape;
-                    assert!(
-                        matches!(
-                            (&query.shape, &read.answer),
-                            (Shape::Rows { .. } | Shape::PrimaryRows { .. }, ReadAnswer::Rows(_))
-                                | (
-                                    Shape::Text { .. } | Shape::Spatial { .. },
-                                    ReadAnswer::Ranked(_)
-                                )
-                                | (Shape::Vector { .. }, ReadAnswer::Nearest(_))
-                                | (Shape::Fuse { .. }, ReadAnswer::Fused(_))
-                        ),
-                        "{}: wrong answer shape: {:?}",
-                        vector.name, read.answer
-                    );
-                }
-                observed.answer(read.answer, expected);
-            }
-            Operation::AnswerGuard {
-                query,
-                intervening,
-                check,
-            } => {
-                let read = runner.read(Database::Parent, None, query).await?;
-                let sealed = read
-                    .recorded_answer
-                    .expect("the complete read records its answer");
-                let written = runner.submit(intervening).await?;
-                assert!(matches!(written, Decision::Applied(_)), "{written:?}");
-                let mut check = check.clone();
-                check.guards.push(sealed.guard());
-                observed.decision(runner.submit(&check).await?, expected);
-            }
-            Operation::Seal => {
-                assert!(matches!(expected, Expected::Done));
-                runner.seal().await?;
-            }
-            Operation::SealedIndexedChanges { after, selection } => {
-                let Expected::SealedIndexed { keys, registry_changed_at } = expected else { panic!("expected a sealed indexed window") };
-                let window = runner.sealed_indexed_changes(observed.position(after), selection).await?;
-                assert_eq!(&window.keys, keys, "{}", vector.name);
-                assert_eq!(window.registry_changed_at, registry_changed_at.map(|mark| observed.position(mark)), "{}", vector.name);
-            }
-            Operation::WitnessedRead { query, save } => {
-                let read = runner.read(Database::Parent, None, query).await?;
-                observed.answer(read.answer, expected);
-                let witness = read.witness.filter(|bytes| !bytes.is_empty()).expect("the answer has a sealed witness");
-                assert!(observed.witnesses.insert(*save, witness).is_none());
-            }
-            Operation::RecordedRead { query, save } => {
-                let read = runner.read(Database::Parent, None, query).await?;
-                observed.answer(read.answer, expected);
-                let held = read.recorded_answer.expect("the complete read records its answer");
-                assert!(observed.answers.insert(*save, held).is_none());
-            }
-            Operation::InterestEvents { after, through, target } => {
-                let Expected::InterestEvents { events, ranges, invalidated } = expected else {
-                    panic!("expected interest events")
-                };
-                let interest = match target {
-                    InterestTarget::Selection(selection) => Interest::Selection(selection.clone()),
-                    InterestTarget::HeldAnswer(mark) => Interest::HeldAnswer { sealed: observed.answers[mark].sealed.clone() },
-                };
-                let actual = runner.interest_events(observed.position(after), observed.position(through), &interest).await?;
-                let actual_events = actual.events.iter()
-                    .map(|(at, change)| (*at, change.place.clone(), change.id.clone(), EventKind::of(&change.action)))
-                    .collect::<Vec<_>>();
-                let expected_events = events.iter()
-                    .map(|(mark, place, id, kind)| (observed.position(mark), place.clone(), id.clone(), *kind))
-                    .collect::<Vec<_>>();
-                assert_eq!(actual_events, expected_events, "{}", vector.name);
-                let expected_ranges = ranges.iter()
-                    .map(|(place, mark)| (rtdb_value::place::place_key_range(place).expect("a valid place").0, observed.position(mark)))
-                    .collect::<BTreeMap<_, _>>();
-                assert_eq!(actual.ranges, expected_ranges, "{}", vector.name);
-                assert_eq!(actual.invalidated, invalidated.map(|mark| observed.position(mark)), "{}", vector.name);
-            }
-            Operation::WitnessGuard { check, witness } => {
-                let mut check = check.clone();
-                check.guards.push(Guard::Witnessed { sealed: observed.witnesses[witness].clone() });
-                observed.decision(runner.submit(&check).await?, expected);
-            }
-            Operation::CountContributors { query, at, columns, after } => {
-                use rtdb_typed_model::{count_contributors::Request, query::Shape};
+    for step in &vector.operation {
+        observed.execute(runner, vector, step).await?;
+    }
+    Ok(())
+}
 
-                let Expected::CountContributors { count, rows } = expected else { panic!("expected a count contributor page") };
-                let at = observed.position(at);
-                let original = runner.read(Database::Parent, Some(at), query).await?;
-                assert_eq!(original.position, at);
-                assert_eq!(original.answer, ReadAnswer::Count(*count));
-                assert!(original.count_contributors.is_none());
-                let held = original.recorded_answer.expect("the count has a recorded answer");
-                let mut query = query.clone();
-                query.shape = Shape::CountContributors(Request {
-                    handle: held.sealed, answer_recipe: held.recipe, columns: columns.clone(), after: after.clone(),
-                });
-                let read = runner.read(Database::Parent, Some(at), &query).await?;
-                assert_eq!(read.position, at);
-                let page = read.count_contributors.expect("the answer has a count contributor page");
-                assert_eq!(page.next, None);
-                assert_eq!(page.contributors.len(), rows.len());
-                for (contributor, row) in page.contributors.iter().zip(rows) {
-                    assert_eq!((&contributor.place, &contributor.id), (&row.place, &row.id));
-                    assert_eq!(contributor.units, row.units);
-                    assert_eq!(contributor.valid, row.valid);
-                    assert_eq!(contributor.columns, row.columns);
-                    assert_eq!(contributor.occurrence.as_ref().map(|occurrence| occurrence.position), Some(at));
-                }
+impl Observations {
+    async fn execute(&mut self, runner: &mut impl Runner, vector: &Vector, step: &Check) -> Result<()> {
+        let Check { operation, expected } = step;
+        match operation {
+            Operation::Submit(batch) => self.decision(runner.submit(batch).await?, expected),
+            Operation::Read { database, at, query } => self.read(runner, vector, *database, *at, query, expected).await?,
+            Operation::Evidence(evidence) => self.evidence(runner, evidence, expected).await?,
+            Operation::Timeline(timeline) => self.timeline(runner, vector, timeline, expected).await?,
+            Operation::Evolution { current, proposed } => Self::evolution(vector, current, proposed, expected),
+            Operation::Seal => Self::seal(runner, expected).await?,
+            Operation::Fork { at } => runner.fork(self.position(at)).await?,
+            Operation::SealedIndexedChanges { after, selection } => self.sealed(runner, vector, after, selection, expected).await?,
+        }
+        Ok(())
+    }
+
+    fn evolution(vector: &Vector, current: &TableDef, proposed: &TableDef, expected: &Expected) {
+        let Expected::Evolution(expected) = expected else { panic!("expected evolution outcome") };
+        assert_eq!(proposed.evolution(current).ok().as_ref(), expected.as_ref(), "{}", vector.name);
+    }
+
+    async fn seal(runner: &mut impl Runner, expected: &Expected) -> Result<()> {
+        assert!(matches!(expected, Expected::Done));
+        runner.seal().await
+    }
+
+    async fn evidence(&mut self, runner: &mut impl Runner, evidence: &Evidence, expected: &Expected) -> Result<()> {
+        match evidence {
+            Evidence::AnswerGuard { query, intervening, check } => {
+                self.answer_guard(runner, query, intervening, check, expected).await?;
             }
-            Operation::Changes {
-                after,
-                through,
-                selection,
-            } => {
-                let rows = runner
-                    .changes(
-                        observed.position(after),
-                        observed.position(through),
-                        selection,
-                    )
-                    .await?;
-                let literal = selection.literal_union();
-                let admitted = literal.as_ref().unwrap_or(selection);
-                for change in &rows {
-                    assert!(admitted.admits_place(&change.place));
-                    let after = match &change.action { ChangeAction::Put(row) => Some(row), _ => None };
-                    for row in change.before.iter().chain(after) {
-                        assert!(admitted.matches(row));
-                        assert_eq!((&row.place, &row.id), (&change.place, &change.id));
-                    }
-                }
-                match expected {
-                    Expected::Changes(expected) => {
-                        let keys = rows.into_iter().map(|change| (change.place, change.id)).collect::<Vec<_>>();
-                        assert_eq!(&keys, expected);
-                    }
-                    Expected::ChangeImages(images) => {
-                        // A full-image consumer may discard transition evidence, even
-                        // when the same clear point edit supplies it on a native feed.
-                        assert_eq!(rows.len(), images.len(), "{}", vector.name);
-                        for (row, image) in rows.iter().zip(images) {
-                            assert_eq!((&row.place, &row.id, &row.before, &row.action),
-                                (&image.place, &image.id, &image.before, &image.action), "{}", vector.name);
-                            if let Some(matched) = row.matched {
-                                assert!(matched <= 1 && matched as usize == row.before.len());
-                                assert!(matches!(row.action, ChangeAction::Put(_))
-                                    || (row.action == ChangeAction::Delete && matched == 1));
-                            }
-                            if vector.features.contains(&"typed.change-transition") {
-                                assert_eq!(row.matched, image.matched, "{}", vector.name);
-                            }
-                        }
-                    }
-                    _ => panic!("expected change keys or images"),
-                }
+            Evidence::WitnessGuard { check, witness } => {
+                let mut check = check.clone();
+                check.guards.push(Guard::Witnessed { sealed: self.witnesses[witness].clone() });
+                self.decision(runner.submit(&check).await?, expected);
             }
-            Operation::AwaitCoverage { query, until } => {
+            Evidence::WitnessedRead { query, save } => {
+                let read = runner.read(Database::Parent, None, query).await?;
+                self.answer(read.answer, expected);
+                let witness = read.witness.filter(|bytes| !bytes.is_empty()).expect("the answer has a sealed witness");
+                assert!(self.witnesses.insert(*save, witness).is_none());
+            }
+            Evidence::RecordedRead { query, save } => {
+                let read = runner.read(Database::Parent, None, query).await?;
+                self.answer(read.answer, expected);
+                let held = read.recorded_answer.expect("the complete read records its answer");
+                assert!(self.answers.insert(*save, held).is_none());
+            }
+            Evidence::CountContributors { query, at, columns, after } => {
+                self.contributors(runner, query, at, columns, after, expected).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn answer_guard(&mut self, runner: &mut impl Runner, query: &Query,
+        intervening: &Batch, check: &Batch, expected: &Expected) -> Result<()> {
+        let read = runner.read(Database::Parent, None, query).await?;
+        let sealed = read.recorded_answer.expect("the complete read records its answer");
+        let written = runner.submit(intervening).await?;
+        assert!(matches!(written, Decision::Applied(_)), "{written:?}");
+        let mut check = check.clone();
+        check.guards.push(sealed.guard());
+        self.decision(runner.submit(&check).await?, expected);
+        Ok(())
+    }
+
+    async fn read(&mut self, runner: &mut impl Runner, vector: &Vector, database: Database,
+        at: Option<Mark>, query: &Query, expected: &Expected) -> Result<()> {
+        let cut = at.map(|mark| self.position(mark));
+        let read = runner.read(database, cut, query).await?;
+        self.check_read(vector, query, cut, read, expected);
+        Ok(())
+    }
+
+    fn check_read(&mut self, vector: &Vector, query: &Query, cut: Option<u64>, read: Read, expected: &Expected) {
+        if let Some(cut) = cut {
+            assert_eq!(read.position, cut);
+        }
+        if matches!(expected, Expected::Rows { .. }) {
+            assert!(checks::row_shape(&query.shape, &read.answer),
+                "{}: wrong answer shape: {:?}", vector.name, read.answer);
+        }
+        self.answer(read.answer, expected);
+    }
+
+    async fn contributors(&self, runner: &mut impl Runner, query: &Query, at: Mark,
+        columns: &BTreeSet<String>, after: &Option<rtdb_typed_model::count_contributors::Position>, expected: &Expected) -> Result<()> {
+        use rtdb_typed_model::{count_contributors::Request, query::Shape};
+
+        let Expected::CountContributors { count, rows } = expected else { panic!("expected a count contributor page") };
+        let at = self.position(at);
+        let original = runner.read(Database::Parent, Some(at), query).await?;
+        assert_eq!(original.position, at);
+        assert_eq!(original.answer, ReadAnswer::Count(*count));
+        assert!(original.count_contributors.is_none());
+        let held = original.recorded_answer.expect("the count has a recorded answer");
+        let mut query = query.clone();
+        query.shape = Shape::CountContributors(Request {
+            handle: held.sealed, answer_recipe: held.recipe, columns: columns.clone(), after: after.clone(),
+        });
+        let read = runner.read(Database::Parent, Some(at), &query).await?;
+        assert_eq!(read.position, at);
+        let page = read.count_contributors.expect("the answer has a count contributor page");
+        assert_eq!(page.next, None);
+        assert_eq!(page.contributors.len(), rows.len());
+        for (contributor, row) in page.contributors.iter().zip(rows) {
+            assert_eq!((&contributor.place, &contributor.id), (&row.place, &row.id));
+            assert_eq!(contributor.units, row.units);
+            assert_eq!(contributor.valid, row.valid);
+            assert_eq!(contributor.columns, row.columns);
+            assert_eq!(contributor.occurrence.as_ref().map(|occurrence| occurrence.position), Some(at));
+        }
+        Ok(())
+    }
+
+    async fn sealed(&self, runner: &mut impl Runner, vector: &Vector, after: Mark,
+        selection: &Selection, expected: &Expected) -> Result<()> {
+        let Expected::SealedIndexed { keys, registry_changed_at } = expected else { panic!("expected a sealed indexed window") };
+        let window = runner.sealed_indexed_changes(self.position(after), selection).await?;
+        assert_eq!(&window.keys, keys, "{}", vector.name);
+        assert_eq!(window.registry_changed_at, registry_changed_at.map(|mark| self.position(mark)), "{}", vector.name);
+        Ok(())
+    }
+
+    async fn timeline(&self, runner: &mut impl Runner, vector: &Vector, timeline: &Timeline, expected: &Expected) -> Result<()> {
+        match timeline {
+            Timeline::InterestEvents { after, through, target } => {
+                self.events(runner, vector, after, through, target, expected).await?;
+            }
+            Timeline::Changes { after, through, selection } => {
+                let rows = runner.changes(self.position(after), self.position(through), selection).await?;
+                Self::admitted(selection, &rows);
+                Self::images(vector, rows, expected);
+            }
+            Timeline::AwaitCoverage { query, until } => {
                 runner.await_coverage(query, *until).await?
             }
-            Operation::WaitUntil(time) => runner.wait_until(*time).await?,
-            Operation::Fork { at } => runner.fork(observed.position(at)).await?,
-            Operation::RaiseFloor { through } => {
-                use rtdb_history::history_pin::{FloorClamp, FloorHolder, RaisedFloor};
-                let requested = observed.position(through);
-                let RaisedFloor { floor, clamp } = runner.raise_floor(requested).await?;
-                assert_eq!(clamp.map(|c| c.at), (floor < requested).then_some(floor), "{}", vector.name);
-                match expected {
-                    Expected::FloorPinnedAt(pinned) => {
-                        assert_eq!(floor, observed.position(pinned));
-                        assert_eq!(clamp, Some(FloorClamp { at: floor, holder: FloorHolder::ForkBirth }));
-                    }
-                    _ => panic!("expected a pinned floor"),
-                }
+            Timeline::WaitUntil(time) => runner.wait_until(*time).await?,
+            Timeline::RaiseFloor { through } => {
+                self.raise_floor(runner, vector, through, expected).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn events(&self, runner: &mut impl Runner, vector: &Vector, after: Mark, through: Mark,
+        target: &InterestTarget, expected: &Expected) -> Result<()> {
+        let Expected::InterestEvents { events, ranges, invalidated } = expected else {
+            panic!("expected interest events")
+        };
+        let interest = match target {
+            InterestTarget::Selection(selection) => Interest::Selection(selection.clone()),
+            InterestTarget::HeldAnswer(mark) => Interest::HeldAnswer { sealed: self.answers[mark].sealed.clone() },
+        };
+        let actual = runner.interest_events(self.position(after), self.position(through), &interest).await?;
+        let actual_events = actual.events.iter()
+            .map(|(at, change)| (*at, change.place.clone(), change.id.clone(), EventKind::of(&change.action)))
+            .collect::<Vec<_>>();
+        let expected_events = events.iter()
+            .map(|(mark, place, id, kind)| (self.position(mark), place.clone(), id.clone(), *kind))
+            .collect::<Vec<_>>();
+        assert_eq!(actual_events, expected_events, "{}", vector.name);
+        let expected_ranges = ranges.iter()
+            .map(|(place, mark)| (rtdb_value::place::place_key_range(place).expect("a valid place").0, self.position(mark)))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(actual.ranges, expected_ranges, "{}", vector.name);
+        assert_eq!(actual.invalidated, invalidated.map(|mark| self.position(mark)), "{}", vector.name);
+        Ok(())
+    }
+
+    fn admitted(selection: &Selection, rows: &[Change]) {
+        let literal = selection.literal_union();
+        let admitted = literal.as_ref().unwrap_or(selection);
+        for change in rows {
+            assert!(admitted.admits_place(&change.place));
+            let after = match &change.action { ChangeAction::Put(row) => Some(row), _ => None };
+            for row in change.before.iter().chain(after) {
+                assert!(admitted.matches(row));
+                assert_eq!((&row.place, &row.id), (&change.place, &change.id));
             }
         }
     }
-    Ok(())
+
+    fn images(vector: &Vector, rows: Vec<Change>, expected: &Expected) {
+        match expected {
+            Expected::Changes(expected) => {
+                let keys = rows.into_iter().map(|change| (change.place, change.id)).collect::<Vec<_>>();
+                assert_eq!(&keys, expected);
+            }
+            Expected::ChangeImages(images) => {
+                // A full-image consumer may discard transition evidence, even
+                // when the same clear point edit supplies it on a native feed.
+                assert_eq!(rows.len(), images.len(), "{}", vector.name);
+                for (row, image) in rows.iter().zip(images) {
+                    assert_eq!((&row.place, &row.id, &row.before, &row.action),
+                        (&image.place, &image.id, &image.before, &image.action), "{}", vector.name);
+                    assert!(checks::transition(&row.action, row.before.len(), row.matched, image.matched,
+                        vector.features.contains(&"typed.change-transition")), "{}", vector.name);
+                }
+            }
+            _ => panic!("expected change keys or images"),
+        }
+    }
+
+    async fn raise_floor(&self, runner: &mut impl Runner, vector: &Vector, through: Mark, expected: &Expected) -> Result<()> {
+        use rtdb_history::history_pin::{FloorClamp, FloorHolder, RaisedFloor};
+        let requested = self.position(through);
+        let RaisedFloor { floor, clamp } = runner.raise_floor(requested).await?;
+        assert_eq!(clamp.map(|c| c.at), checks::clamp_at(floor, requested), "{}", vector.name);
+        match expected {
+            Expected::FloorPinnedAt(pinned) => {
+                assert_eq!(floor, self.position(pinned));
+                assert_eq!(clamp, Some(FloorClamp { at: floor, holder: FloorHolder::ForkBirth }));
+            }
+            _ => panic!("expected a pinned floor"),
+        }
+        Ok(())
+    }
 }

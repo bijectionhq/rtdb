@@ -12,7 +12,7 @@ use std::{
 
 use futures::FutureExt as _;
 use rtdb_conformance::{
-    HostedCase, Operation, Result,
+    HostedCase, Operation, Result, Timeline,
     adapter::{Adapter, Metadata, Target, now},
     run, vectors,
 };
@@ -151,7 +151,7 @@ async fn adapter_server() -> Result<()> {
                 .operation
                 .iter()
                 .filter_map(|check| match &check.operation {
-                    Operation::AwaitCoverage { until, .. } | Operation::WaitUntil(until) => {
+                    Operation::Timeline(Timeline::AwaitCoverage { until, .. } | Timeline::WaitUntil(until)) => {
                         Some(until.0)
                     }
                     _ => None,

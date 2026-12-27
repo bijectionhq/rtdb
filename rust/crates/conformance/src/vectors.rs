@@ -11,7 +11,7 @@ use rtdb_typed_model::{
 use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{place::{Selector, row_key}, timestamp::Timestamp}};
 
 use crate::{
-    Batch, Change, Check, Coverage, Database, EventKind, Expected, InterestTarget, Operation, ReadAnswer, Stage, Vector,
+    Batch, Change, Check, Coverage, Database, EventKind, Evidence, Expected, InterestTarget, Operation, ReadAnswer, Stage, Timeline, Vector,
 };
 
 mod builders;
@@ -161,7 +161,7 @@ impl Fixture {
             table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter, projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
         let follow = |target, invalidated| Check {
-            operation: Operation::InterestEvents { after: "initial", through: "admitted", target },
+            operation: Operation::Timeline(Timeline::InterestEvents { after: "initial", through: "admitted", target }),
             expected: Expected::InterestEvents {
                 events: vec![("row", HERE.to_vec(), vec![1], EventKind::Put)],
                 ranges: vec![(HERE.to_vec(), invalidated), (THERE.to_vec(), invalidated)],
@@ -181,7 +181,7 @@ impl Fixture {
                     put(&def, row(gap, 3, "in the gap")), grant(1, 1, HERE), grant(2, 5, THERE), grant(3, 4, gap),
                 ]), "initial"),
                 Check {
-                    operation: Operation::RecordedRead { query, save: "held" },
+                    operation: Operation::Evidence(Evidence::RecordedRead { query, save: "held" }),
                     expected: Expected::Read(ReadAnswer::Count(2)),
                 },
                 applied(self.batch(3, vec![put(&def, row(HERE, 1, "changed"))]), "row"),
@@ -442,10 +442,10 @@ impl Fixture {
                     cells(HERE, 1, [("body", Value::Utf8("fox".into()))]),
                 ),
                 Check {
-                    operation: Operation::AwaitCoverage {
+                    operation: Operation::Timeline(Timeline::AwaitCoverage {
                         query: describe(&base),
                         until,
-                    },
+                    }),
                     expected: Expected::Done,
                 },
                 applied(
@@ -537,11 +537,11 @@ impl Fixture {
                 ),
                 read(Some("after"), total(&def, None), count(1)),
                 Check {
-                    operation: Operation::Changes {
+                    operation: Operation::Timeline(Timeline::Changes {
                         after: "before",
                         through: "after",
                         selection,
-                    },
+                    }),
                     expected: Expected::Changes(vec![key]),
                 },
             ],
@@ -584,7 +584,7 @@ impl Fixture {
                 ]), "written"),
                 read(Some("written"), query, Expected::Read(ReadAnswer::Count(2))),
                 Check {
-                    operation: Operation::Changes { after: "defined", through: "written", selection },
+                    operation: Operation::Timeline(Timeline::Changes { after: "defined", through: "written", selection }),
                     expected: Expected::Changes(vec![(exact.to_vec(), vec![1]), (HERE.to_vec(), vec![2])]),
                 },
             ],
@@ -643,7 +643,7 @@ impl Fixture {
             ..self.batch(retry, vec![])
         };
         let witness_conflicts = |retry, witness| Check {
-            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness },
+            operation: Operation::Evidence(Evidence::WitnessGuard { check: self.batch(retry, vec![]), witness }),
             expected: Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None }),
         };
         Vector {
@@ -657,7 +657,7 @@ impl Fixture {
                 ]), "initial"),
                 read(Some("initial"), query.clone(), Expected::Read(ReadAnswer::Count(2))),
                 Check {
-                    operation: Operation::WitnessedRead { query: gap_rows.clone(), save: "excluded" },
+                    operation: Operation::Evidence(Evidence::WitnessedRead { query: gap_rows.clone(), save: "excluded" }),
                     expected: Expected::Rows { cells: vec![] },
                 },
                 submit(check_absent(3), Expected::Validated),
@@ -666,7 +666,7 @@ impl Fixture {
                 submit(check_absent(5), Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
                 witness_conflicts(6, "excluded"),
                 Check {
-                    operation: Operation::WitnessedRead { query: gap_rows, save: "selected" },
+                    operation: Operation::Evidence(Evidence::WitnessedRead { query: gap_rows, save: "selected" }),
                     expected: cells(gap, 3, [("body", Value::Utf8("in the gap".into()))]),
                 },
                 applied(self.batch(7, vec![Mutation::Delete {
@@ -689,7 +689,7 @@ impl Fixture {
         };
         let read = |after, through, before: Vec<Row>, action| {
             Check {
-                operation: Operation::Changes {
+                operation: Operation::Timeline(Timeline::Changes {
                     after, through,
                     selection: Selection {
                         table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(),
@@ -698,7 +698,7 @@ impl Fixture {
                         }),
                         projection: ChangeProjection::Columns(["body".into(), "title".into()].into()),
                     },
-                },
+                }),
                 expected: Expected::ChangeImages(vec![Change {
                     matched: Some(u32::try_from(before.len()).expect("one prior image at most")), place: HERE.to_vec(), id: vec![1],
                     before, action,
@@ -741,7 +741,7 @@ impl Fixture {
                 ]), "before"),
                 applied(self.batch(3, vec![delete(HERE), delete(THERE)]), "deleted"),
                 Check {
-                    operation: Operation::Changes {
+                    operation: Operation::Timeline(Timeline::Changes {
                         after: "before",
                         through: "deleted",
                         selection: Selection {
@@ -751,7 +751,7 @@ impl Fixture {
                             filter: None,
                             projection: rtdb_typed_model::interest::ChangeProjection::Full,
                         },
-                    },
+                    }),
                     expected: Expected::ChangeImages(vec![Change {
                         matched: None,
                         place: HERE.to_vec(),
@@ -1093,19 +1093,19 @@ impl Fixture {
             setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "old"))])],
             operation: vec![
                 Check {
-                    operation: Operation::AnswerGuard {
+                    operation: Operation::Evidence(Evidence::AnswerGuard {
                         query: query.clone(),
                         intervening: stable,
                         check: self.batch(3, vec![]),
-                    },
+                    }),
                     expected: Expected::Validated,
                 },
                 Check {
-                    operation: Operation::AnswerGuard {
+                    operation: Operation::Evidence(Evidence::AnswerGuard {
                         query,
                         intervening: self.batch(4, vec![put(&def, another)]),
                         check: self.batch(5, vec![]),
-                    },
+                    }),
                     expected: Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None }),
                 },
             ],
@@ -1130,11 +1130,11 @@ impl Fixture {
             operation: vec![
                 read(None, count_query.clone(), Expected::Read(ReadAnswer::Count(1))),
                 Check {
-                    operation: Operation::AnswerGuard {
+                    operation: Operation::Evidence(Evidence::AnswerGuard {
                         query: count_query,
                         intervening: self.batch(2, vec![put(&def, row(HERE, 1, "changed"))]),
                         check: self.batch(3, vec![]),
-                    },
+                    }),
                     expected: Expected::Validated,
                 },
                 read(None, groups.clone(), Expected::Read(ReadAnswer::Groups(vec![Group {
@@ -1142,11 +1142,11 @@ impl Fixture {
                     measures: vec![Value::Int64(1)],
                 }]))),
                 Check {
-                    operation: Operation::AnswerGuard {
+                    operation: Operation::Evidence(Evidence::AnswerGuard {
                         query: groups,
                         intervening: self.batch(4, vec![put(&def, row(HERE, 1, "another group"))]),
                         check: self.batch(5, vec![]),
-                    },
+                    }),
                     expected: Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None }),
                 },
             ],
@@ -1168,7 +1168,7 @@ impl Fixture {
             key: vec![Value::Utf8("same".into())], measures: vec![Value::Int64(1)],
         }]));
         let guard = |retry, witness, expected| Check {
-            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness }, expected,
+            operation: Operation::Evidence(Evidence::WitnessGuard { check: self.batch(retry, vec![]), witness }), expected,
         };
         let conflict = || Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None });
         Vector {
@@ -1176,8 +1176,8 @@ impl Fixture {
             features: &["typed.count-contributor-witness", "typed.aggregate-contributor-witness"],
             setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "same"))])],
             operation: vec![
-                Check { operation: Operation::WitnessedRead { query: count.clone(), save: "count" }, expected: expected_count() },
-                Check { operation: Operation::WitnessedRead { query: groups.clone(), save: "groups" }, expected: expected_groups() },
+                Check { operation: Operation::Evidence(Evidence::WitnessedRead { query: count.clone(), save: "count" }), expected: expected_count() },
+                Check { operation: Operation::Evidence(Evidence::WitnessedRead { query: groups.clone(), save: "groups" }), expected: expected_groups() },
                 applied(self.batch(2, vec![put(&def, row(THERE, 2, "same"))]), "outside"),
                 guard(3, "count", Expected::Validated),
                 guard(4, "groups", Expected::Validated),
@@ -1211,12 +1211,12 @@ impl Fixture {
                 applied(self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "first")), put(&def, second)]), "observed"),
                 applied(self.batch(2, vec![put(&def, row(HERE, 2, "new value"))]), "newer"),
                 Check {
-                    operation: Operation::CountContributors {
+                    operation: Operation::Evidence(Evidence::CountContributors {
                         query, at: "observed", columns: BTreeSet::from(["body".into()]),
                         after: Some(rtdb_typed_model::count_contributors::Position {
                             key: rtdb_value::place::row_key(HERE, &[1]), valid_from: ValidTime::ALWAYS.from, delivered: 1,
                         }),
-                    },
+                    }),
                     expected: Expected::CountContributors { count: 2, rows: vec![Row {
                         id: vec![2], place: HERE.to_vec(), valid: ValidTime::ALWAYS, expires: None,
                         units: BTreeSet::from([table_unit(&def.table.name)]),
@@ -1876,7 +1876,7 @@ impl Fixture {
             projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
         let changes = |expected| Check {
-            operation: Operation::Changes { after: "put", through: "moved", selection: selection.clone() }, expected,
+            operation: Operation::Timeline(Timeline::Changes { after: "put", through: "moved", selection: selection.clone() }), expected,
         };
         Vector {
             name: "a put that leaves the selection over an erased image names its row and shows no image",
@@ -1912,7 +1912,7 @@ impl Fixture {
             table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
         let changes = |expected| Check {
-            operation: Operation::Changes { after: "put", through: "deleted", selection: selection.clone() }, expected,
+            operation: Operation::Timeline(Timeline::Changes { after: "put", through: "deleted", selection: selection.clone() }), expected,
         };
         Vector {
             name: "a delete whose replaced image is erased names its row and shows no image",
@@ -1955,7 +1955,7 @@ impl Fixture {
         };
         let change = |before, action| Change { matched: None, place: HERE.to_vec(), id: vec![1], before, action };
         let changes = |after, through, images| Check {
-            operation: Operation::Changes { after, through, selection: selection.clone() }, expected: Expected::ChangeImages(images),
+            operation: Operation::Timeline(Timeline::Changes { after, through, selection: selection.clone() }), expected: Expected::ChangeImages(images),
         };
         let delete = |id, units: &BTreeSet<Vec<u8>>| Mutation::Delete {
             table: def.table.clone(), place: HERE.to_vec(), id: vec![id], units: units.clone(),
@@ -2080,7 +2080,7 @@ impl Fixture {
                     Expected::Read(ReadAnswer::UnknownTable),
                 ),
                 Check {
-                    operation: Operation::RaiseFloor { through: "dropped" },
+                    operation: Operation::Timeline(Timeline::RaiseFloor { through: "dropped" }),
                     expected: Expected::FloorPinnedAt("pinned"),
                 },
                 read(Some("pinned"), rows(&def), expected()),
