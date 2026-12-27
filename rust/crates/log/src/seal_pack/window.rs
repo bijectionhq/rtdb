@@ -18,6 +18,11 @@ pub(super) struct Window {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: packet_path = RTDB.Log.PacketPath.rejectedAt
+pub(super) open spec fn rejected_at(inspected: nat, total: nat) -> bool {
+    0 < inspected && inspected <= total
+}
+
 pub(super) type Open<S> = spec_fn(S) -> Option<VerifiedSeal>;
 pub(super) type Keep<T> = spec_fn(VerifiedSeal) -> Option<T>;
 
@@ -161,25 +166,8 @@ impl Window {
     /// its admitted packet. Encoding needs only the checks and returns ().
     /// Decoding retains the exact signed packets. Neither path buffers a
     /// separate list of verified seals.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
-        with open: Ghost<Open<S>>, keep: Ghost<Keep<T>>
-        requires
-            forall|s: &S| #[trigger] authenticate.requires((s,)),
-            forall|s: &S, x: Option<VerifiedSeal>| #[trigger] authenticate.ensures((s,), x) ==> x == open@(*s),
-            forall|v: &VerifiedSeal| self.contains(*v) ==> #[trigger] consume.requires((v,)),
-            forall|v: &VerifiedSeal, x: Result<T, E>| #[trigger] consume.ensures((v,), x) ==>
-                keep@(*v) == (match x { Ok(t) => Some(t), Err(_) => None }),
-            malformed.requires(()),
-        ensures
-            out.is_ok() == (forall|j: int| 0 <= j < words@.len() ==>
-                (#[trigger] self.entry(words@, j, open@, keep@)).is_some()),
-            out matches Ok(values) ==> {
-                &&& values@.len() == words@.len()
-                &&& forall|j: int| 0 <= j < words@.len() ==>
-                    #[trigger] self.entry(words@, j, open@, keep@) == Some(values@[j])
-            },
-    ))]
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with open: Ghost<Open<S>>, keep: Ghost<Keep<T>>, inspected: &mut Ghost<nat>
         requires
             forall|s: &S| #[trigger] authenticate.requires((s,)),
             forall|s: &S, x: Option<VerifiedSeal>| #[trigger] authenticate.ensures((s,), x) ==> x == open@(*s),
@@ -199,7 +187,7 @@ impl Window {
             },
             out.is_err() ==> {
                 let n = final(inspected)@ as int;
-                &&& n > 0
+                &&& rejected_at(final(inspected)@, words@.len())
                 &&& self.entry(words@, n - 1, open@, keep@).is_none()
                 &&& forall|j: int| 0 <= j < n - 1 ==>
                     (#[trigger] self.entry(words@, j, open@, keep@)).is_some()
@@ -207,9 +195,6 @@ impl Window {
     ))]
     pub(super) fn collect<S, T, E, F: Fn(&S) -> Option<VerifiedSeal>, G: Fn(&VerifiedSeal) -> Result<T, E>, M: Fn() -> E>(
         &self, words: &[S], authenticate: F, consume: G, malformed: M,
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] open: Ghost<Open<S>>,
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] keep: Ghost<Keep<T>>,
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
     ) -> Result<Vec<T>, E> {
         let mut values = Vec::new();
         let mut previous = None;
@@ -229,7 +214,7 @@ impl Window {
             decreases words@.len() - i,
         ))]
         while i < words.len() {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { *inspected = Ghost(i as nat + 1); }
             let Some(next) = authenticate(&words[i]) else {
                 #[cfg(verus_keep_ghost)]
@@ -253,7 +238,7 @@ impl Window {
             values.push(value);
             i += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { *inspected = Ghost(i as nat); }
         Ok(values)
     }

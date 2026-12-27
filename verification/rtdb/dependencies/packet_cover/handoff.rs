@@ -3,7 +3,7 @@
 //! and the projection of Stand and SegmentRef remain caller obligations.
 use crate::{advance::{self, SealStep}, path::{self, VerifiedSeal}};
 use crate::append_packet::{VerifiedAppend, VerifiedPacket};
-use crate::cover::{advance_cover, agrees};
+use crate::cover::{self, agrees};
 use crate::roll::{self, Model, Opening};
 use crate::{BatchSeal, Digest32, SegmentId, selection};
 use vstd::prelude::*;
@@ -104,12 +104,13 @@ fn receive<H, T, L: Fn(&T) -> Option<(u128, u128)>, P: Fn(&T) -> Opening,
         if !last.across(first, &[], sending, read, name, seed, model, scanned) {
             return false;
         }
-        return advance_cover(previous.as_slice(), last, links.as_slice(), compared).is_some();
+        let carry = #[verus_spec(with compared)] cover::advance_cover(previous.as_slice(), last, links.as_slice());
+        return carry.is_some();
     }
     if !owned { return false; }
     let ghost owner = projection(model@, owns@);
-    let path = #[verus_spec(with Ghost(owner))]
-        selection::between(first.segment.0, sending, tail, project, visited);
+    let path = #[verus_spec(with visited, Ghost(owner))]
+        selection::between(first.segment.0, sending, tail, project);
     let Some(between) = path else { return false; };
     let ok = last.across(first, between, sending, read, name, seed, model, scanned);
     proof {

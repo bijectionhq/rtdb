@@ -13,7 +13,7 @@ rust/crates/format/src/trie/partition_step.rs	group_base4_rows	differs	677d55c56
 rust/crates/log/src/served/journal/laws.rs	journal_bijection	unshipped	43a4953d4e17	A proof driver: it composes the shipped served-journal encoder and decoder and is never called.
 rust/crates/log/src/served/journal/laws.rs	replay_bytes	unshipped	c4fc99c5507e	A proof driver: it composes the shipped served-journal replay over encoded bytes and is never called.
 rust/crates/log/src/served/journal/laws.rs	replay_observations	unshipped	e314392b8d90	This uncalled proof driver replays the shipped ServedLedger and checks its incidents, loss refusal and claim for an arbitrary LogId and segment.
-rust/crates/log/src/writer_seal/codec.rs	round_trip	unshipped	89912096fdaf	A proof driver: it composes the shipped encoder and decoder and is never called.
+rust/crates/log/src/writer_seal/codec.rs	round_trip	unshipped	0ac34711d1ba	A proof driver: it composes the shipped encoder and decoder and is never called.
 rust/crates/maintenance/src/compact/decision_step.rs	advance	unshipped	6eb3cf5c68a2	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/maintenance/src/compact/decision_step.rs	erase_masks	unshipped	66f9b284579b	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/maintenance/src/compact/decision_step.rs	retains_cell	unshipped	c7a0e56aeef4	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.

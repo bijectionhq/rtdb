@@ -9,6 +9,11 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: packet_path = RTDB.Log.PacketPath.hasGenesis
+pub(super) open spec fn has_genesis(wire: nat, suffix: nat) -> bool {
+    wire > suffix
+}
+
 pub(super) type Language = spec_fn(Seq<u8>) -> bool;
 
 pub(super) open spec fn bytes(genesis: Seq<u8>, batch: BatchSeal) -> Seq<u8> {
@@ -20,7 +25,7 @@ pub(super) open spec fn prefix(wire: Seq<u8>) -> Seq<u8> {
 }
 
 pub(super) open spec fn sealed(valid: Language, wire: Seq<u8>) -> bool {
-    wire.len() > BATCH_SEAL_BYTES && valid(prefix(wire))
+    has_genesis(wire.len(), BATCH_SEAL_BYTES as nat) && valid(prefix(wire))
 }
 
 pub(super) open spec fn parsed<G, F: Fn(&[u8]) -> Option<G>>(parse: F, input: Seq<u8>, g: G) -> bool {
@@ -108,7 +113,7 @@ pub(super) fn finish(mut genesis: Vec<u8>, batch: &BatchSeal) -> Option<Vec<u8>>
 }
 
 /// The parser receives precisely the bytes before the fixed-width seal.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with valid: Ghost<Language>
     requires
         forall|p: &[u8]| #[trigger] parse.requires((p,)),
@@ -120,19 +125,8 @@ pub(super) fn finish(mut genesis: Vec<u8>, batch: &BatchSeal) -> Option<Vec<u8>>
             &&& parsed(parse, prefix(wire@), g)
         },
 ))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires
-        forall|p: &[u8]| #[trigger] parse.requires((p,)),
-        forall|p: &[u8], r: Option<G>| #[trigger] parse.ensures((p,), r) ==> r.is_some() == valid@(p@),
-    ensures
-        out.is_some() == sealed(valid@, wire@),
-        out matches Some((g, b)) ==> {
-            &&& bytes(prefix(wire@), b) == wire@
-            &&& parsed(parse, prefix(wire@), g)
-        },
-))]
 pub(super) fn decode<G, F: Fn(&[u8]) -> Option<G>>(
-    wire: &[u8], parse: F, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] valid: Ghost<Language>,
+    wire: &[u8], parse: F,
 ) -> Option<(G, BatchSeal)> {
     if wire.len() <= BATCH_SEAL_BYTES { return None; }
     let (genesis, batch) = wire.split_at(wire.len() - BATCH_SEAL_BYTES);
@@ -173,7 +167,7 @@ pub(super) fn round_trip<G, F: Fn(&[u8]) -> Option<G>>(
         assert(prefix(wire@) =~= source);
         assert(sealed(valid, wire@));
     }
-    let (g, b) = decode(wire.as_slice(), parse, Ghost(valid))?;
+    let (g, b) = #[verus_spec(with Ghost(valid))] decode(wire.as_slice(), parse)?;
     proof {
         unique(source, prefix(wire@), batch, b);
         assert(parsed(parse, source, g));

@@ -5,6 +5,11 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: packet_path = RTDB.Log.PacketPath.rollVisits
+pub(super) open spec fn roll_visits(between: nat) -> nat {
+    between + 1
+}
+
 pub(super) type Base<T> = spec_fn(T) -> u64;
 pub(super) type Link<T> = spec_fn(T) -> Option<(u128, u128)>;
 
@@ -41,22 +46,8 @@ pub(super) proof fn unique<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>
 /// Walk owned predecessor links back to `from`. The two endpoints are
 /// excluded, so a direct roll has an empty slice. The first intervening
 /// segment can still certify a predecessor that has left the read tail.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
-    with Ghost(project): Ghost<Link<T>>
-    requires
-        forall |entry: &T| #[trigger] link.requires((entry,)),
-        forall |entry: &T, pair: Option<(u128, u128)>|
-            #[trigger] link.ensures((entry,), pair) ==> pair == project(*entry),
-    ensures
-        (out is Some) <==> (exists |i: int| #[trigger] path(from, *active, tail@, project, i)),
-        forall |i: int| #[trigger] path(from, *active, tail@, project, i) ==>
-            out is Some && out.unwrap()@ == tail@.subrange(i, tail@.len() as int),
-        out matches Some(between) ==> exists |i: int|
-            #[trigger] path(from, *active, tail@, project, i)
-                && between@ == tail@.subrange(i, tail@.len() as int),
-))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(project): Ghost<Link<T>>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with visited: &mut Ghost<nat>, Ghost(project): Ghost<Link<T>>
     requires
         forall |entry: &T| #[trigger] link.requires((entry,)),
         forall |entry: &T, pair: Option<(u128, u128)>|
@@ -64,7 +55,7 @@ pub(super) proof fn unique<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>
     ensures
         (out is Some) <==> (exists |i: int| #[trigger] path(from, *active, tail@, project, i)),
         1 <= final(visited)@ <= tail@.len() + 1,
-        out matches Some(between) ==> final(visited)@ == between@.len() + 1,
+        out matches Some(between) ==> final(visited)@ == roll_visits(between@.len()),
         forall |i: int| #[trigger] path(from, *active, tail@, project, i) ==>
             out is Some && out.unwrap()@ == tail@.subrange(i, tail@.len() as int),
         out matches Some(between) ==> exists |i: int|
@@ -73,10 +64,9 @@ pub(super) proof fn unique<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>
 ))]
 pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
     from: u128, active: &T, tail: &'a [T], link: F,
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] visited: &mut Ghost<nat>,
 ) -> Option<&'a [T]> {
     let first = link(active);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { *visited = Ghost(1nat); }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -85,20 +75,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
     }
     let (_, mut wanted) = first?;
     let mut i = tail.len();
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(
-        invariant
-            i <= tail@.len(),
-            project(*active) is Some,
-            edge(*active, tail@, project, i as int) is Some,
-            edge(*active, tail@, project, i as int).unwrap().1 == wanted,
-            forall |j: int| i <= j < tail@.len() ==>
-                #[trigger] connected(from, *active, tail@, project, j),
-            forall |entry: &T| #[trigger] link.requires((entry,)),
-            forall |entry: &T, pair: Option<(u128, u128)>|
-                #[trigger] link.ensures((entry,), pair) ==> pair == project(*entry),
-        decreases i,
-    ))]
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= tail@.len(),
             visited@ + i == tail@.len() + 1,
@@ -116,7 +93,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
         let next = if i == 0 { None } else {
             let entry = &tail[i - 1];
             let value = link(entry);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { *visited = Ghost(visited@ + 1); }
             #[cfg(verus_keep_ghost)]
             proof! {

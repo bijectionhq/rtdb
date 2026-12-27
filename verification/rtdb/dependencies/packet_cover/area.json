@@ -713,6 +713,23 @@
         }
       ]
     },
+    "return_whole_tail": {
+      "defect": "The predecessor walk returns the entire tail, including segments before the requested boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "find": "Some(tail.split_at(i).1)",
+          "replace": "Some(tail)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "skip_older_path": {
       "defect": "A shorter reply hides an earlier outstanding seal.",
       "mutate": [
@@ -859,8 +876,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/cover.rs",
-          "find": "let winner = advance_cover(path, receipt, incoming,",
-          "replace": "let winner = advance_cover(links(before), receipt, incoming,"
+          "find": "let winner = advance_cover(path, receipt, incoming);",
+          "replace": "let winner = advance_cover(links(before), receipt, incoming);"
         }
       ],
       "expect": [
