@@ -281,14 +281,18 @@ impl Pushdowns {
         }
         evidence
     }
+    fn page_bloom(&self, field: &Field, seed: StatsSeed) -> Option<&SeededBloom> {
+        let bloom = self.evidence_filter(field)?.bloom.as_ref()?;
+        let resolve = rtdb_schema_vocab::SystemColumn::from_name(&field.name)
+            .is_some_and(rtdb_schema_vocab::SystemColumn::requires_resolution);
+        join_filters_step::page_eligible(bloom.seed == seed, resolve).then_some(bloom)
+    }
+
     /// `seed` is the stats seed of the database the page belongs to.
     pub fn page_matches(&self, schema: &[Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, seed: StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool> {
         let Some(schema) = join_filters_step::summarized_fields(columns.is_empty(), schema) else { return Ok(true); };
         for field in schema {
-            let Some((_, filter)) = self.columns.iter().find(|(id, _)| *id == field.id) else { continue; };
-            let Some(bloom) = &filter.bloom else { continue; };
-            let resolve = rtdb_schema_vocab::SystemColumn::from_name(&field.name).is_some_and(rtdb_schema_vocab::SystemColumn::requires_resolution);
-            if !join_filters_step::page_eligible(bloom.seed == seed, resolve) { continue; }
+            let Some(bloom) = self.page_bloom(field, seed) else { continue; };
             let column = columns.root_column(&field.name).map(|column| (column.holds_only("bytes"), column.bloom()));
             let bytes = match join_filters_step::page_probe(column) {
                 PageProbe::Absent => return Ok(false),
@@ -376,11 +380,29 @@ pub trait JoinProbe: BatchWork {
     fn stats_seed(&self, database: &str) -> Option<StatsSeed>;
 }
 
+fn pushdown_bound(condition: Option<&Expr>) -> Result<usize> {
+    let count = condition.map_or(0, join_key_bound);
+    map_bound(count)?.checked_add(condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0)).ok_or_else(size_error)
+}
+
+fn reserve_filter(
+    plan: FilterPlan<StatsSeed>, memory: &Arc<MemoryBudget>,
+) -> Result<(Option<StatsSeed>, Arc<MemoryReservation>, Pending)> {
+    Ok(match plan {
+        FilterPlan::Iids(bytes) => (None, memory.reserve(bytes)?, Pending::Sorted(Vec::new())),
+        FilterPlan::Sorted(seed, bytes) => {
+            (Some(seed), memory.reserve(bytes)?, Pending::Sorted(Vec::with_capacity(PENDING_POSITIONS)))
+        }
+        FilterPlan::Dense(seed, bytes) => {
+            (Some(seed), memory.reserve(bytes)?, Pending::Dense(vec![0; DENSE_WORDS]))
+        }
+    })
+}
+
 pub struct PushdownBuilder { keys: Vec<Key>, _reservation: Arc<MemoryReservation> }
 impl PushdownBuilder {
     pub fn new(condition: Option<&Expr>, build: &Schema, probe: &Schema, probe_relation: &Relation, rows: i64, blooms: bool, context: &dyn JoinProbe) -> Result<Self> {
-        let count = condition.map_or(0, join_key_bound);
-        let bound = map_bound(count)?.checked_add(condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0)).ok_or_else(size_error)?;
+        let bound = pushdown_bound(condition)?;
         let reservation = context.memory().reserve(bound)?;
         let mut keys = Vec::new();
         if let Some(condition) = condition {
@@ -389,10 +411,10 @@ impl PushdownBuilder {
             let probe_iids = scan.and_then(|scan| context.table_iids(&scan.table.name));
             // Without the probe's database to seed them, the keys go unfiltered by blooms rather than hashed under
             // a seed no page of it was written under.
-            let blooms = blooms.then(|| {
+            let blooms = join_filters_step::probe_seed_step(blooms, || {
                 let database = scan.map_or(context.default_database(), |scan| scan.table.name.database.as_str());
                 context.stats_seed(database)
-            }).flatten();
+            });
             let holds_uri = |data_type: &LogicalType| data_type.any_scalar_leg(|leg| matches!(leg, ScalarType::Uri));
             visit_join_keys(condition, build, probe, |expression, field| {
                 let blooms = blooms.filter(|_| join_filters_step::bloom_compatible(
@@ -402,16 +424,8 @@ impl PushdownBuilder {
                 let plan = join_filters_step::filter_plan(
                     blooms, iids.is_some(), rows, PENDING_POSITIONS * size_of::<u32>(), DENSE_WORDS * size_of::<u64>(),
                 );
-                let (seed, reservation, pending) = match plan {
-                    None => return Ok(false),
-                    Some(FilterPlan::Iids(bytes)) => (None, context.memory().reserve(bytes)?, Pending::Sorted(Vec::new())),
-                    Some(FilterPlan::Sorted(seed, bytes)) => {
-                        (Some(seed), context.memory().reserve(bytes)?, Pending::Sorted(Vec::with_capacity(PENDING_POSITIONS)))
-                    }
-                    Some(FilterPlan::Dense(seed, bytes)) => {
-                        (Some(seed), context.memory().reserve(bytes)?, Pending::Dense(vec![0; DENSE_WORDS]))
-                    }
-                };
+                let Some(plan) = plan else { return Ok(false) };
+                let (seed, reservation, pending) = reserve_filter(plan, context.memory())?;
                 let bloom = seed.map(|seed| SeededBloom { seed, filter: BloomFilter::default() });
                 let filter = ColumnFilter { bloom, iids, _reservation: reservation };
                 keys.push(Key { expression: expression.clone(), probe: field.id, filter, pending, recorded: RecordedIntegers::default() });

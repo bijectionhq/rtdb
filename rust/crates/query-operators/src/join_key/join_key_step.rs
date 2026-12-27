@@ -360,3 +360,15 @@ mod tests {
         assert_eq!(row_cells(3), 3);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > 0))]
+pub(super) fn gather_failures_step(count: usize) -> bool {
+    count != 0
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_single_deferred_failure_needs_a_gather() {
+    assert!(!gather_failures_step(0));
+    assert!(gather_failures_step(1));
+}

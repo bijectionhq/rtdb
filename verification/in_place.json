@@ -84469,6 +84469,7 @@
         "rtdb_query_operators::join_filters::join_filters_step::page_eligible": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::page_probe": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::plain_decimal": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+        "rtdb_query_operators::join_filters::join_filters_step::probe_seed_step": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::summarized_fields": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_filters::join_filters_step::unresolved_empty": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
         "rtdb_query_operators::join_key::join_key_step::check_column": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -84476,6 +84477,7 @@
         "rtdb_query_operators::join_key::join_key_step::failed_row": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+        "rtdb_query_operators::join_key::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::hash_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::hash_page": "rust/crates/query-operators/src/join_key/join_key_step.rs",
         "rtdb_query_operators::join_key::join_key_step::id_after": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -84535,6 +84537,7 @@
         "rtdb_query_operators::keys::equality::equality_step::with_byte": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::with_bytes": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::with_cell": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+        "rtdb_query_operators::keys::equality::word_step::hash_input_step": "rust/crates/query-operators/src/keys/equality.rs",
         "rtdb_query_operators::keys::member_hash::add_member": "rust/crates/query-operators/src/keys/member_hash.rs",
         "rtdb_query_operators::keys::member_hash::fold_member": "rust/crates/query-operators/src/keys/member_hash.rs",
         "rtdb_query_operators::keys::member_hash::interval_hash": "rust/crates/query-operators/src/keys/member_hash.rs",
@@ -85995,6 +85998,27 @@
           "find": "if empty { return DistinctPage::Advance(next); }",
           "replace": "if empty { return DistinctPage::End; }",
           "defect": "An all-duplicate batch terminates the cursor before later distinct rows."
+        },
+        "query_operators_gather_failures_step": {
+          "function": "rtdb_query_operators::join_key::join_key_step::gather_failures_step",
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "fn gather_failures_step(count: usize) -> bool {\n    count != 0",
+          "replace": "fn gather_failures_step(count: usize) -> bool {\n    count > 1",
+          "defect": "A single failed row loses its deferred error."
+        },
+        "query_operators_hash_input_step": {
+          "function": "rtdb_query_operators::keys::equality::word_step::hash_input_step",
+          "file": "rust/crates/query-operators/src/keys/equality.rs",
+          "find": "HashInput::Three(first as i64, second as i64, third)",
+          "replace": "HashInput::Three(second as i64, first as i64, third)",
+          "defect": "Interval hashing interchanges the month and day components."
+        },
+        "query_operators_probe_seed_step": {
+          "function": "rtdb_query_operators::join_filters::join_filters_step::probe_seed_step",
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "if enabled { lookup() } else { None }",
+          "replace": "if enabled { None } else { lookup() }",
+          "defect": "Disabled filters access the seed and enabled filters drop it."
         },
         "query_operators_read_cell_step": {
           "function": "rtdb_query_operators::flat_keys::flat_keys_step::read_cell_step",

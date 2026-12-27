@@ -1,6 +1,6 @@
 use std::{borrow::Cow, hash::{Hash, Hasher}};
 
-use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, gather}, list_value::ListView, order::{DecimalCoeff, OrderKey, TimePlace, Word}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, gather}, list_value::ListView, order::{DecimalCoeff, OrderKey, TimePlace}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member, interval_hash}, number_word::NumberWord}};
 #[cfg(test)]
@@ -83,20 +83,16 @@ impl KeyHash {
     /// of a table (`OrderKey::from_day`, `OrderKey::from_timestamp`) and [`nearest`] reads only the value of a number. A URI
     /// can be written in more ways than one and is read by its normal form.
     fn key(self, key: &OrderKey<'_>) -> u32 {
-        // The walk of the members hashes a collection.
-        match key.word(nearest) {
-            Word::Absent | Word::Members => 0,
-            Word::Truth(truth) => equality_step::truth_hash(truth),
-            Word::Number(bits) => number(NumberWord::double(bits)),
-            Word::Bytes(bytes) => rtdb_columnar::xxhash32(bytes, 0),
-            Word::Uri(text) => equality_step::uri_word(UriParts::parse(text).map(|uri| fnv(uri.form()))),
-            Word::Time(TimePlace::At { seconds, nanos }) => fold_member(integer(equality_step::signed_count(seconds)), nanos),
-            Word::Time(TimePlace::Skipped { seconds, nanos }) =>
-                equality_step::skipped_hash(fold_member(integer(equality_step::signed_count(seconds)), nanos)),
-            Word::One(count) => integer(equality_step::signed_count(count)),
-            Word::Two(first, second) => fold_member(integer(first), integer(second)),
-            Word::Three(first, second, third) =>
-                interval_hash(integer(first.into()), integer(second.into()), integer(third)),
+        use word_step::HashInput as H;
+        match word_step::hash_input_step(key.word(nearest)) {
+            H::Fixed(hash) => hash,
+            H::Number(bits) => number(NumberWord::double(bits)),
+            H::Bytes(bytes) => rtdb_columnar::xxhash32(bytes, 0),
+            H::Uri(text) => equality_step::uri_word(UriParts::parse(text).map(|uri| fnv(uri.form()))),
+            H::Time(place) => time_hash(place),
+            H::One(count) => integer(equality_step::signed_count(count)),
+            H::Two(first, second) => fold_member(integer(first), integer(second)),
+            H::Three(first, second, third) => interval_hash(integer(first), integer(second), integer(third)),
         }
     }
 
@@ -187,6 +183,14 @@ impl<'a> Keyed<'a> {
             Self::Field(name, value) => Some(equality_step::pair_at(at, Keyed::Name(name), Keyed::Value(Cow::Borrowed(*value)))),
             Self::Name(_) => None,
         }.ok_or_else(|| crate::broken("A key has fewer members than its declared shape"))
+    }
+}
+
+fn time_hash(place: TimePlace) -> u32 {
+    let hash = |seconds, nanos| fold_member(integer(equality_step::signed_count(seconds)), nanos);
+    match place {
+        TimePlace::At { seconds, nanos } => hash(seconds, nanos),
+        TimePlace::Skipped { seconds, nanos } => equality_step::skipped_hash(hash(seconds, nanos)),
     }
 }
 
@@ -449,4 +453,54 @@ mod join_hash_tests {
         }
         assert!(met > 40, "the values meet each other: {met}");
     }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod word_step {
+    use super::equality_step;
+    use rtdb_value::order::{TimePlace, Word};
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+    pub(super) enum HashInput<'a> {
+        Fixed(u32), Number(u64), Bytes(&'a [u8]), Uri(&'a str), Time(TimePlace),
+        One(i128), Two(i64, i64), Three(i64, i64, i64),
+    }
+
+    /// The member walk owns collections. Interval parts sign-extend before folding.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match word {
+            Word::Absent | Word::Members => HashInput::Fixed(0),
+            Word::Truth(truth) => HashInput::Fixed(if truth { 17u32 } else { 19u32 }),
+            Word::Number(bits) => HashInput::Number(bits),
+            Word::Bytes(bytes) => HashInput::Bytes(bytes),
+            Word::Uri(text) => HashInput::Uri(text),
+            Word::Time(place) => HashInput::Time(place),
+            Word::One(count) => HashInput::One(count),
+            Word::Two(a, b) => HashInput::Two(a, b),
+            Word::Three(a, b, c) => HashInput::Three(a as i64, b as i64, c),
+        },
+    ))]
+    pub(super) fn hash_input_step<'a>(word: Word<'a>) -> HashInput<'a> {
+        match word {
+            Word::Absent | Word::Members => HashInput::Fixed(0),
+            Word::Truth(truth) => HashInput::Fixed(equality_step::truth_hash(truth)),
+            Word::Number(bits) => HashInput::Number(bits),
+            Word::Bytes(bytes) => HashInput::Bytes(bytes),
+            Word::Uri(text) => HashInput::Uri(text),
+            Word::Time(place) => HashInput::Time(place),
+            Word::One(count) => HashInput::One(count),
+            Word::Two(first, second) => HashInput::Two(first, second),
+            Word::Three(first, second, third) => HashInput::Three(first as i64, second as i64, third),
+        }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn interval_components_keep_their_order_and_signs() {
+    use word_step::{HashInput, hash_input_step};
+    use rtdb_value::order::Word;
+    assert!(matches!(hash_input_step(Word::Three(-3, 5, 7)), HashInput::Three(-3, 5, 7)));
 }

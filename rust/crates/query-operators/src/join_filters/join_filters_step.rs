@@ -279,3 +279,22 @@ fn unseeded_filters_keep_only_iids_and_dense_builds_keep_their_seed() {
     assert_eq!(bitmap_bytes(6_452), 1 << 20);
     assert_eq!(bitmap_bytes(i64::MAX), 1 << 20);
 }
+
+/// Disabled Bloom filters never ask for a seed. Missing probe statistics supply no substitute seed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires enabled ==> call_requires(lookup, ()),
+    ensures
+        !enabled ==> out is None,
+        enabled ==> call_ensures(lookup, (), out),
+))]
+pub(super) fn probe_seed_step<T, F: FnOnce() -> Option<T>>(enabled: bool, lookup: F) -> Option<T> {
+    if enabled { lookup() } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn disabled_blooms_do_not_read_seed_material() {
+    assert_eq!(probe_seed_step::<u8, _>(false, || panic!()), None);
+    assert_eq!(probe_seed_step::<u8, _>(true, || None), None);
+    assert_eq!(probe_seed_step(true, || Some(4)), Some(4));
+}

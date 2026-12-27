@@ -234,8 +234,6 @@ impl KeyedBatches {
         let (columns, keys) = join_key_step::split_programs(programs, width)
             .ok_or_else(|| crate::broken("A join side has fewer programs than columns"))?;
         let mut keyed = project_batch(columns, 0, execution, batch)?;
-        let mut failed = PaidVec::<(usize, usize)>::new(memory);
-        let mut errors = PaidVec::new(memory);
         let mut first_failures = PaidVec::<Option<Anomaly>>::new(memory);
         first_failures.fill_to(batch.len, None)?;
         let mut failing = PaidVec::<bool>::new(memory);
@@ -250,13 +248,7 @@ impl KeyedBatches {
                 let value = match execution.evaluate_invocation_row(&scope, key, rtdb_eval::ExpressionRow::Borrowed(&input)).await {
                     Ok(value) => value,
                     Err(error) => {
-                        let row_local = rtdb_lang::is_of_a_row(&error);
-                        let error = match join_key_step::key_failure(error, row_local) {
-                            KeyFailure::Abort(error) => return Err(error),
-                            KeyFailure::Defer(error) => error,
-                        };
-                        context.check_cancelled()?;
-                        join_key_step::record_failure(failure, failing, index, error);
+                        Self::defer_failure(execution, failure, failing, index, error)?;
                         Value::Null
                     }
                 };
@@ -266,6 +258,28 @@ impl KeyedBatches {
             if let Column::Arrow { field, array, .. } = &column { rtdb_columnar::validate_projected_decimals(field, array.as_ref())?; }
             keyed.append_column(column, reservation, memory)?;
         }
+        Self::gather_failures(keyed, width, row_width, first_failures, &failing, memory)
+    }
+
+    fn defer_failure(
+        execution: &ExpressionExecution, failure: &mut Option<Anomaly>, failing: &mut [bool], index: usize, error: Anomaly,
+    ) -> Result<()> {
+        let row_local = rtdb_lang::is_of_a_row(&error);
+        let error = match join_key_step::key_failure(error, row_local) {
+            KeyFailure::Abort(error) => return Err(error),
+            KeyFailure::Defer(error) => error,
+        };
+        execution.context.check_cancelled()?;
+        join_key_step::record_failure(failure, failing, index, error);
+        Ok(())
+    }
+
+    fn gather_failures(
+        keyed: ColumnBatch, width: usize, row_width: usize, first_failures: PaidVec<Option<Anomaly>>,
+        failing: &[bool], memory: &Arc<MemoryBudget>,
+    ) -> Result<(ColumnBatch, Option<FailedRows>)> {
+        let mut failed = PaidVec::<(usize, usize)>::new(memory);
+        let mut errors = PaidVec::new(memory);
         let mut of_failed = PaidVec::new(memory);
         for (row, (failure, failing)) in first_failures.into_iter().zip(failing.chunks_exact(row_width)).enumerate() {
             if let Some((pick, error)) = join_key_step::failed_row(row, failure) {
@@ -274,7 +288,7 @@ impl KeyedBatches {
                 errors.push(error)?;
             }
         }
-        if failed.is_empty() { return Ok((keyed, None)); }
+        if !join_key_step::gather_failures_step(failed.len()) { return Ok((keyed, None)); }
         let columns = (0..keyed.columns.len()).collect::<Vec<_>>();
         let rows = gather_rows(&[&keyed], &failed, &columns, GatherCustody::Compact, memory)?;
         Ok((keyed, Some(FailedRows { rows, errors, keys: of_failed, width })))

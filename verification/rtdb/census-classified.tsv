@@ -28042,16 +28042,21 @@ rust/crates/query-operators/src/join_filters.rs	merge	shell	Binds join keys and 
 rust/crates/query-operators/src/join_filters.rs	needs_entity_iid_proof	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	new	shell	Collects join keys and seed and IID metadata, reserves the storage returned by filter_plan and constructs the selected Bloom buffer.
 rust/crates/query-operators/src/join_filters.rs	of_type	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
+rust/crates/query-operators/src/join_filters.rs	page_bloom	shell	Looks up the field filter and forwards seed equality and resolution requirements to page_eligible
 rust/crates/query-operators/src/join_filters.rs	page_matches	shell	Looks up summarized_fields, gates disk summaries with page_eligible and page_probe, and funds the Bloom decode before testing intersection.
 rust/crates/query-operators/src/join_filters.rs	path_matches	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
+rust/crates/query-operators/src/join_filters.rs	pushdown_bound	shell	Combines map_bound with the optional expression allocation bound before reserving
 rust/crates/query-operators/src/join_filters.rs	put_column	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	record	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
+rust/crates/query-operators/src/join_filters.rs	reserve_filter	shell	Reserves the charge and constructs the pending buffer selected by filter_plan
 rust/crates/query-operators/src/join_filters.rs	retain_candidates	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	scalar_entry	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	size_error	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	sorted_iid_probe	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_key.rs	can_fail	shell	Asks rtdb_plan::infallible about each computed key and reports whether any lacks the guarantee.
+rust/crates/query-operators/src/join_key.rs	defer_failure	shell	Propagates system errors from key_failure and checks cancellation before record_failure
 rust/crates/query-operators/src/join_key.rs	finish	shell	Builds Schema from the collected fields and transfers the key positions and expressions to JoinInput.
+rust/crates/query-operators/src/join_key.rs	gather_failures	shell	Appends failed_row picks and masks and gathers a compact page when gather_failures_step requests it
 rust/crates/query-operators/src/join_key.rs	hash_join_row	shell	Forwards the projection to Key::for_columns and hashes the returned key with the supplied KeyHash.
 rust/crates/query-operators/src/join_key.rs	index_rows	shell	Funds the hash buffer using hash_bytes and fills each page through hash_page's projected keys or per-row hashing when no typed binding is available.
 rust/crates/query-operators/src/join_key.rs	key	shell	Looks up the projected ColumnId in the field vector, attaches JOIN_KEY on absence and records its position.
@@ -28191,7 +28196,7 @@ rust/crates/query-operators/src/keys/equality.rs	has_uri	shell	looks for a URI i
 rust/crates/query-operators/src/keys/equality.rs	holds	shell	one answer for each kind of node; `member_count` reads it
 rust/crates/query-operators/src/keys/equality.rs	integer	shell	hashes the word of an integer
 rust/crates/query-operators/src/keys/equality.rs	join	shell	parses the zone; one that does not parse places nothing
-rust/crates/query-operators/src/keys/equality.rs	key	shell	Forwards each OrderKey::word payload to its scalar or normalized URI hash, signed count and ordered folds under the page-exclusion dispatch law.
+rust/crates/query-operators/src/keys/equality.rs	key	shell	Hashes the representation returned by hash_input_step with the corresponding numeric, byte, URI or time reader
 rust/crates/query-operators/src/keys/equality.rs	leaf	shell	the key of each kind of value, as its comparison reads it
 rust/crates/query-operators/src/keys/equality.rs	level	shell	Passes the counted range to gather, forwarding each ListNode position to child and errors to the caller.
 rust/crates/query-operators/src/keys/equality.rs	list_has_uri	shell	looks for a URI in a list of values
@@ -28200,6 +28205,7 @@ rust/crates/query-operators/src/keys/equality.rs	number	shell	hashes the double 
 rust/crates/query-operators/src/keys/equality.rs	placed	shell	hashes the key that the zone places, and one constant where it places none
 rust/crates/query-operators/src/keys/equality.rs	says	shell	one way to gather for each kind of node
 rust/crates/query-operators/src/keys/equality.rs	scalar	shell	hashes the key that its cell gives
+rust/crates/query-operators/src/keys/equality.rs	time_hash	shell	Folds signed seconds and nanoseconds and uses skipped_hash for a skipped local time
 rust/crates/query-operators/src/keys/equality.rs	value	shell	Borrows the decoded value for the first level of the hash walk.
 rust/crates/query-operators/src/keys/mod.rs	compare_key_values	shell	Forwards through Arc or calls the timezone-aware comparator selected by groups_absent, retaining SQL unknown.
 rust/crates/query-operators/src/keys/mod.rs	hash_values	shell	Folds columnar cell hashes through combine_cell_hash in input order and propagates the first cell error.
