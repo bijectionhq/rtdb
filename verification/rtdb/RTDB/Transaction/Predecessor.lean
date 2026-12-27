@@ -116,7 +116,7 @@ def expired (expiry basis : Int) (through : Option Int) : Prop :=
 
 def expirySelected (admitted : Option Bool) : Prop := admitted = some true
 
-def expiryAddress (place id : Nat) : Prop := place ≤ 65535 ∧ 0 < id
+def expiryAddress (place id : Nat) : Prop := 0 < place ∧ 0 < id
 
 inductive ExpiryEntry where
   | skip
@@ -125,13 +125,13 @@ inductive ExpiryEntry where
 
 def expiryEntry (admitted : Option Bool) (place id : Nat) : ExpiryEntry :=
   match admitted with
-  | some true => if place ≤ 65535 ∧ 0 < id then .keep else .malformed
+  | some true => if 0 < place ∧ 0 < id then .keep else .malformed
   | _ => .skip
 
 theorem selected_expiry_never_skips (place id : Nat) :
     expiryEntry (some true) place id ≠ .skip ∧
     (expiryEntry (some true) place id = .malformed ↔ ¬ expiryAddress place id) := by
-  by_cases fits : place ≤ 65535 ∧ 0 < id <;> simp [expiryEntry, expiryAddress, fits]
+  by_cases fits : 0 < place ∧ 0 < id <;> simp [expiryEntry, expiryAddress, fits]
 
 theorem expiry_skips_only_unselected_rows (admitted : Option Bool) (place id : Nat) :
     expiryEntry admitted place id = .skip ↔ ¬ expirySelected admitted := by

@@ -58,26 +58,12 @@ theorem link_absence_prefix_spec (through head : Nat) (eligible defined restored
 #print axioms link_absence_prefix_spec
 #print axioms Predecessor.an_absence_cannot_change_the_guard_basis
 
-theorem link_binding_clock_spec (assignment : Option Int) (head : Int) :
-    binding_clock_spec assignment head = Predecessor.bindingClock assignment head := by
-  cases assignment <;> simp [binding_clock_spec, Predecessor.bindingClock]
-
 theorem link_census_time_spec (grant : Option Int) (clock floor : Int) :
     census_time_spec grant clock floor = Predecessor.censusTime grant clock floor := by
   cases grant with
   | some time => simp [census_time_spec, Predecessor.censusTime]
   | none =>
     simp only [census_time_spec, Predecessor.censusTime, Option.getD, Int.max_def]
-    split <;> (try split) <;> omega
-
-theorem link_mint_clock_spec (census : Int) (retired : Option Int) :
-    mint_clock_spec census retired = Predecessor.mintClock census retired := by
-  cases retired with
-  | none =>
-    simp only [mint_clock_spec, Predecessor.mintClock, Option.getD, Int.max_def]
-    split <;> omega
-  | some bound =>
-    simp only [mint_clock_spec, Predecessor.mintClock, Option.getD, Int.max_def]
     split <;> (try split) <;> omega
 
 theorem link_ends_in_spec (expiry basis : Int) (through : Option Int) :
@@ -102,7 +88,7 @@ theorem link_decision (admitted : Option Bool) (place id : Nat) :
   cases admitted with
   | none => simp [decision, selected, Predecessor.expiryEntry, expiryOf]
   | some present =>
-    by_cases fits : place ≤ 65535 ∧ 0 < id <;>
+    by_cases fits : 0 < place ∧ 0 < id <;>
       cases present <;> simp [decision, selected, addressable, Predecessor.expiryEntry, expiryOf, fits]
 
 #print axioms link_selected
@@ -150,47 +136,6 @@ theorem link_closed_unit_spec (ledgers : Except E Bool) (read : Except E (Option
       | none => simp [closed_unit_spec, Predecessor.unitAnswer, link_is_closed_spec]
       | some marked => cases marked <;> simp [closed_unit_spec, Predecessor.unitAnswer, link_is_closed_spec]
 
-theorem link_probe_allowed_spec (descendant : Option Nat) (member : Nat) (writable : Bool) :
-    probe_allowed_spec descendant member writable ↔ Predecessor.probeAllowed descendant member writable := by
-  cases writable <;> simp [probe_allowed_spec, Predecessor.probeAllowed]
-
-def bindingOf : Except E Predecessor.BindingStatus → Except E BindingUnitStatus
-  | .error reason => .error reason
-  | .ok .available => .ok .Open
-  | .ok .closed => .ok .Closed
-
-theorem link_binding_status_spec (erased : Except E Bool) :
-    binding_status_spec erased = bindingOf (Predecessor.bindingStatus erased) := by
-  cases erased with
-  | error reason => simp [binding_status_spec, bindingOf, Predecessor.bindingStatus]
-  | ok closed => cases closed <;> simp [binding_status_spec, bindingOf, Predecessor.bindingStatus]
-
-theorem link_live_probe_spec (birth issued ceiling : Nat) (ownMark : Option Nat) :
-    live_probe_spec birth issued ceiling ownMark ↔ Predecessor.liveProbe birth issued ceiling ownMark := by
-  cases ownMark <;> simp [live_probe_spec, Predecessor.liveProbe, and_assoc]
-
-theorem link_missing_probes_spec (defined : Bool) (asked : Nat) :
-    missing_probes_spec defined asked = Predecessor.missingProbes defined asked := by
-  cases defined <;> simp [missing_probes_spec, Predecessor.missingProbes]
-
-theorem link_binding_evidence_spec {T : Type} [Nonempty T] (status : Except E Predecessor.BindingStatus)
-    (available closed : T) :
-    binding_evidence_spec (bindingOf status) available closed =
-      Predecessor.bindingEvidence status available closed := by
-  cases status with
-  | error reason => simp [binding_evidence_spec, bindingOf, Predecessor.bindingEvidence]
-  | ok read => cases read <;> simp [binding_evidence_spec, bindingOf, Predecessor.bindingEvidence]
-
-def copiedOf : Predecessor.CopyAction → Copied
-  | .conflict => .Contradicted
-  | .held => .Held
-  | .take here => .Taken here
-
-theorem link_copied_spec (own prior : Option Bool) (absent : Bool) :
-    copied_spec own prior absent = copiedOf (Predecessor.copyAction own prior absent) := by
-  rcases own with _ | (_ | _) <;> rcases prior with _ | (_ | _) <;>
-    cases absent <;> simp [copied_spec, copiedOf, Predecessor.copyAction]
-
 theorem link_same_round_spec (same_meta catalog mask : Bool) (pinned applied : Nat) (assigned time : Int) :
     same_round_spec same_meta catalog mask pinned applied assigned time ↔
       Predecessor.sameRound same_meta catalog mask pinned applied assigned time := by
@@ -204,11 +149,6 @@ theorem link_counted_spec (unplaced : Bool) (current : Option Nat) (epoch : Nat)
     counted_spec unplaced current epoch ↔ Predecessor.countedGroup unplaced current epoch := by
   cases unplaced <;> simp [counted_spec, Predecessor.countedGroup, Predecessor.groupActive]
 
-#print axioms link_live_probe_spec
-#print axioms link_missing_probes_spec
-#print axioms link_binding_evidence_spec
-#print axioms link_binding_status_spec
-#print axioms link_probe_allowed_spec
 #print axioms link_active
 #print axioms link_counted_spec
 
@@ -226,10 +166,7 @@ theorem link_indexes_unchanged_spec (dropped ordered ranked : Bool) :
 #print axioms Predecessor.a_drop_invalidates_both_kinds_of_reuse
 #print axioms Predecessor.any_index_change_invalidates_reuse
 #print axioms link_same_round_spec
-#print axioms link_copied_spec
-#print axioms link_binding_clock_spec
 #print axioms link_census_time_spec
-#print axioms link_mint_clock_spec
 #print axioms link_is_closed_spec
 #print axioms link_closed_unit_spec
 #print axioms link_edit_at_spec

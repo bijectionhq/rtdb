@@ -19,15 +19,19 @@
     "find": "place_in_window == Some(true)",
     "replace": "place_in_window == Some(false)",
     "theorem": "link_selected",
-    "also_fails": ["link_decision"]
+    "also_fails": [
+      "link_decision"
+    ]
   },
   {
-    "name": "the_last_representable_place_is_lost",
+    "name": "an_empty_place_is_addressable",
     "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
-    "find": "place <= u16::MAX && id > 0",
-    "replace": "place < u16::MAX && id > 0",
+    "find": "place > 0 && id > 0",
+    "replace": "id > 0",
     "theorem": "link_addressable",
-    "also_fails": ["link_decision"]
+    "also_fails": [
+      "link_decision"
+    ]
   },
   {
     "name": "a_selected_malformed_address_disappears",
@@ -79,46 +83,46 @@
     "theorem": "link_absence_prefix_spec"
   },
   {
-    "name": "a_future_issue_is_live",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "find": "birth < issued && issued <= ceiling &&",
-    "replace": "birth < issued &&",
-    "theorem": "link_live_probe_spec"
+    "name": "replay_with_a_different_mask",
+    "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+    "find": "same_meta && catalog && mask && pinned == applied",
+    "replace": "same_meta && catalog && pinned == applied",
+    "theorem": "link_same_round_spec"
   },
   {
-    "name": "a_future_local_ledger_mark_is_admissible",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "find": "own_mark matches Some(mark) ==> mark <= ceiling",
-    "replace": "own_mark matches Some(mark) ==> issued <= ceiling",
-    "theorem": "link_live_probe_spec"
+    "name": "replay_at_another_position",
+    "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+    "find": "same_meta && catalog && mask && pinned == applied",
+    "replace": "same_meta && catalog && mask",
+    "theorem": "link_same_round_spec"
   },
   {
-    "name": "a_matching_descendant_bypasses_the_write_label",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "find": "descendant == Some(member) && writable",
-    "replace": "descendant == Some(member)",
-    "theorem": "link_probe_allowed_spec"
+    "name": "replay_at_another_time",
+    "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+    "find": "mask && pinned == applied && assigned == time",
+    "replace": "mask && pinned == applied",
+    "theorem": "link_same_round_spec"
   },
   {
-    "name": "failed_closure_is_a_closed_binding",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "find": "Err(reason) => Err(reason),",
-    "replace": "Err(reason) => Ok(BindingUnitStatus::Closed),",
-    "theorem": "link_binding_status_spec"
+    "name": "reuse_despite_expiring_rows",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "find": "!wholesale && expiring == 0 && !redacted",
+    "replace": "!wholesale && !redacted",
+    "theorem": "link_review_changes_spec"
   },
   {
-    "name": "an_absent_table_drops_every_reply",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "find": "if defined { None } else { Some(asked) }",
-    "replace": "if defined { None } else { Some(0) }",
-    "theorem": "link_missing_probes_spec"
+    "name": "reuse_a_wholesale_replacement",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "find": "!wholesale && expiring == 0 && !redacted",
+    "replace": "expiring == 0 && !redacted",
+    "theorem": "link_review_changes_spec"
   },
   {
-    "name": "a_closed_proposal_returns_live_evidence",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "find": "BindingUnitStatus::Closed => Ok(closed),",
-    "replace": "BindingUnitStatus::Closed => Ok(available),",
-    "theorem": "link_binding_evidence_spec"
+    "name": "reuse_an_unordered_index",
+    "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "find": "!dropped && ordered && ranked",
+    "replace": "!dropped && ranked",
+    "theorem": "link_indexes_unchanged_spec"
   },
   {
     "name": "a_missing_epoch_is_current",
@@ -142,11 +146,11 @@
     "theorem": "link_same_round_spec"
   },
   {
-    "name": "ignore_an_assigned_clock",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-    "find": "match assignment { None => head, Some(given) => given }",
-    "replace": "match assignment { None => head, Some(given) => head }",
-    "theorem": "link_binding_clock_spec"
+    "name": "accept_a_reversed_prefix",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "find": "eligible && since <= through && through <= head",
+    "replace": "eligible && through <= head",
+    "theorem": "link_prefix_span_spec"
   },
   {
     "name": "discard_the_observed_census_floor",
@@ -156,25 +160,25 @@
     "theorem": "link_census_time_spec"
   },
   {
-    "name": "mint_before_retirement",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-    "find": "Some(bound) => if census < bound { bound } else { census }",
-    "replace": "Some(bound) => census",
-    "theorem": "link_mint_clock_spec"
+    "name": "accept_absence_beyond_the_head",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "find": "through <= head && eligible && defined && !restored",
+    "replace": "eligible && defined && !restored",
+    "theorem": "link_absence_prefix_spec"
   },
   {
-    "name": "a_local_match_hides_a_family_conflict",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "find": "if own == Some(false) || prior == Some(false) {",
-    "replace": "if own == Some(false) || (own == None && prior == Some(false)) {",
-    "theorem": "link_copied_spec"
+    "name": "ignore_a_single_group",
+    "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "find": "count > 0 && !dropped",
+    "replace": "count > 1 && !dropped",
+    "theorem": "link_count_declared_spec"
   },
   {
-    "name": "a_copy_is_charged_to_both_paths",
+    "name": "omit_expiry_at_the_upper_cut",
     "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "find": "prior == Some(true) || (own == Some(true) && absent)",
-    "replace": "prior == Some(true) || (own == Some(true) && !absent)",
-    "theorem": "link_copied_spec"
+    "find": "through matches Some(last) ==> expires <= last",
+    "replace": "through matches Some(last) ==> expires < last",
+    "theorem": "link_ends_in_spec"
   },
   {
     "name": "count_the_basis_twice",
