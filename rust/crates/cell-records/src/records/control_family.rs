@@ -147,6 +147,31 @@ verus! {
 
 broadcast use vstd::string::axiom_new_strlit_view_id;
 
+impl ControlFamily {
+    /// The access policy for each family, independent of its key name and write discipline.
+    pub open spec fn required_grant(self) -> GrantClass {
+        match self {
+            Self::Route | Self::RouteName | Self::RouteJournal | Self::RouteJournalBounds
+            | Self::RoutePoolClosure | Self::RoutePoolDrain | Self::RoutePoolReference
+            | Self::PoolClassBalance | Self::GenesisDatabase | Self::GrantRoots
+            | Self::FounderAuthority | Self::FounderTrust | Self::ReservationLimits
+            | Self::StoreAdmission | Self::PoolClockStatement | Self::ServedLogGivenUp => GrantClass::CellAdmin,
+            Self::ReceiptSweep | Self::PrincipalReceiptBirth | Self::PrincipalReceiptBirthFloor
+            | Self::AuthorityCut | Self::RegionImport | Self::PoolKekOrder => GrantClass::CellControlOnly,
+            Self::TerminalPrincipalRevocation => GrantClass::CellTrustCreateOnly,
+            Self::NameBinding | Self::DeclaredLoss | Self::TerminalSealEvidence | Self::QuarantineEvidence
+            | Self::NameIndex | Self::EndedDatabase | Self::UnbornBirth => GrantClass::CellCreateOnly,
+            Self::CensusFence | Self::ParkedSeal | Self::Quarantine => GrantClass::CellMutable,
+            Self::Member => GrantClass::SelfOwned,
+            Self::PoolClass => GrantClass::PoolCreateOnly,
+            Self::Name | Self::DropEvidence | Self::ControlMembers | Self::MembershipHistory(_)
+            | Self::MembershipSummary | Self::DueReport | Self::DueTimeIndex | Self::DueBuckets
+            | Self::DueItemState | Self::Receipt | Self::ReceiptWatermark | Self::PoolSigner
+            | Self::LifecycleRetry | Self::PoolSegmentHold | Self::ServedLog | Self::ServedExit => GrantClass::PoolMutable,
+        }
+    }
+}
+
 /// The control-plane family whose records are kept under `word`.
 pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
     if word == "route"@ {
@@ -263,8 +288,7 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ControlFamily {
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
-    /// derived from `scope` (`CellCreateOnly` or `PoolCreateOnly`) so protected families such as
-    /// `route` and `name-binding` cannot be declared mutable by editing one field.
+    /// derived from `scope` (`CellCreateOnly` or `PoolCreateOnly`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.class() == (if scope is Cell { GrantClass::CellCreateOnly } else { GrantClass::PoolCreateOnly }),
         out.discipline() == write_discipline, out.name() == family@, out.version() == format,
@@ -285,10 +309,7 @@ impl ControlFamily {
     /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         family_named(out.name()) == Some(self),
-        out.class() is CellControlOnly <==> (
-            self is ReceiptSweep || self is PrincipalReceiptBirth || self is PrincipalReceiptBirthFloor
-            || self is AuthorityCut || self is RegionImport || self is PoolKekOrder
-        ),
+        out.class() == self.required_grant(),
         creates_only(out.class()) ==> out.discipline() is CreateOnly || out.discipline() is CreateThenDelete,
         out.version() > 0,
     ))]

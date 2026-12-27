@@ -19587,6 +19587,24 @@
           "file": "rust/crates/cell-records/src/records/control_family.rs",
           "find": "GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,",
           "replace": "GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,"
+        },
+        "cell_records_nodes_can_replace_routes": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route\", 6",
+          "replace": "GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, \"route\", 6"
+        },
+        "cell_records_name_binding_is_pool_scoped": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, \"name-binding\"",
+          "replace": "CreateOnlyScope::Pool, WriteDiscipline::CreateThenDelete, \"name-binding\""
+        },
+        "cell_records_member_loses_self_ownership": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, \"member\", 3",
+          "replace": "GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, \"member\", 3"
         }
       }
     },
