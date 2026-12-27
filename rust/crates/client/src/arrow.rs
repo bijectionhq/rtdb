@@ -1,4 +1,5 @@
 //! The pages of a scan ([`AnalyticalReader`]), as a cell sends them. They are Arrow already, and are not turned into rows on the way.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod request_step;
 mod admission;
 mod refusal;

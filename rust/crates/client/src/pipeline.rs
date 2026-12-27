@@ -9,6 +9,7 @@ use tokio::sync::oneshot;
 
 use crate::{footprint::Footprint, submission_step};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pipeline_w38_step;
 
 const IN_FLIGHT: usize = 64;

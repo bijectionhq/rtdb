@@ -4,6 +4,7 @@ use rtdb_adapter_api::{data::v1::{self as wire, custody::sent, refusal::{LimitKi
 
 pub use rtdb_wire::error_codec::ERROR_HEADER;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_step;
 
 pub(super) const ERASED_SINCE_BASIS: &str = {

@@ -17,6 +17,7 @@ pub(super) const MESSAGE_SIZE: i32 = 18;
 
 /// A typed refusal from Data.Read, or a reply that cannot be used as an answer to the request.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReadError {
     Protocol(&'static str),
     SelectionUnavailable,

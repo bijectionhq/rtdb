@@ -6,6 +6,7 @@ use rtdb_value::coord::{DatabaseId, TimedCut, Version};
 
 use super::{refusal::ReadError::{self, Protocol}, request_step::{self, CursorTerm, Scalar, write_term}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_step;
 use reply_step::{Answer, Envelope, Evidence, Selection};
 
