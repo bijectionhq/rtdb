@@ -41547,13 +41547,11 @@ rust/crates/value/src/error/public.rs	named	shell	Packages the supplied name and
 rust/crates/value/src/error/remedy.rs	remedy	shell	reads and deserializes the optional context entry through remedy_step
 rust/crates/value/src/error/remedy.rs	with_remedy	shell	serializes the remedy and applies the entry that remedy_step gives
 rust/crates/value/src/error/storage.rs	ended	shell	ended decides; reads whether a fate is open
-rust/crates/value/src/error/storage.rs	failure	shell	names how long each kind of failure lasts
 rust/crates/value/src/error/storage.rs	of_reply	shell	stated_or decides; reads the error of a reply
 rust/crates/value/src/error/storage.rs	outcome_class	shell	ended decides; reads the fate and the class of the cause
 rust/crates/value/src/error/storage.rs	outcome_class_after_send	shell	ended decides; reads the fate after a send and the class of the cause
-rust/crates/value/src/error/storage.rs	refusal	shell	names the reason of each kind of refusal, or none where the request is not refused
 rust/crates/value/src/error/storage.rs	storage_refusal	shell	names the reason of each remedy
-rust/crates/value/src/error/storage.rs	unapplied_class	shell	stated_or decides; reads the remedy, the refusal and the failure of the error
+rust/crates/value/src/error/storage.rs	unapplied_class	shell	Passes the stored kind and detail to reason and gives a stated remedy precedence through stated_or.
 rust/crates/value/src/error/write_end.rs	behind	shell	MayStand marks the failure
 rust/crates/value/src/error/write_end.rs	from	shell	wraps the anomaly that MayStand already marked
 rust/crates/value/src/errors.rs	entropy_failed	shell	host-effects checks the error code and the entropy_message text source

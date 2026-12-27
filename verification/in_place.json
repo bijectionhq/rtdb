@@ -110199,6 +110199,8 @@
         "rtdb_value::error::reading::is_sendable": "rust/crates/value/src/error/reading.rs",
         "rtdb_value::error::reading::told_end": "rust/crates/value/src/error/reading.rs",
         "rtdb_value::error::reading::words": "rust/crates/value/src/error/reading.rs",
+        "rtdb_value::error::reason::by_detail": "rust/crates/value/src/error/reason.rs",
+        "rtdb_value::error::reason::by_kind": "rust/crates/value/src/error/reason.rs",
         "rtdb_value::error::remedy::remedy_step::context_entry": "rust/crates/value/src/error/remedy_step.rs",
         "rtdb_value::error::remedy::remedy_step::formed": "rust/crates/value/src/error/remedy_step.rs",
         "rtdb_value::error::remedy::remedy_step::held_remedy": "rust/crates/value/src/error/remedy_step.rs",
@@ -116460,6 +116462,20 @@
           "find": "Some((19, places - 19))",
           "replace": "Some((19, places - 18))",
           "defect": "Drops an extra decimal place on a two-word rescale."
+        },
+        "closed_storage_is_reported_as_missing": {
+          "function": "rtdb_value::error::reason::by_detail",
+          "file": "rust/crates/value/src/error/reason.rs",
+          "find": "        return Refused(Closed);",
+          "replace": "        return Refused(NotFound);",
+          "defect": "Reports a closed storage target as missing."
+        },
+        "expired_read_is_a_guard_conflict": {
+          "function": "rtdb_value::error::reason::by_kind",
+          "file": "rust/crates/value/src/error/reason.rs",
+          "find": "ConflictKind::ReadExpired => Failed(Transient),",
+          "replace": "ConflictKind::ReadExpired => Refused(GuardConflict),",
+          "defect": "Calls an expired read a guard conflict instead of a transient failure."
         }
       }
     },

@@ -11063,6 +11063,7 @@ rust/crates/value/src/error/public.rs	receipt_visibility	verus	keep	r-w1-core	Pu
 rust/crates/value/src/error/public.rs	recovery_lasting	verus	keep	r-w1-core	Public refusal codes (recovery_lasting)	design	active
 rust/crates/value/src/error/public.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
 rust/crates/value/src/error/reading.rs	refusal_reading	verus	keep	r-w1-core	What a refusal tells its caller under a doubt about an earlier use of the key, over RTDB.Core.Outcome.classify: a doubt is only ever added, and a cancellation that a peer reports is never told as a refusal (refusal_reading)	design	active
+rust/crates/value/src/error/reason.rs	w46_a09_steps	verus	keep	r-w1-core	A public cause refines the mechanical reason for an unapplied storage request.	design	active
 rust/crates/value/src/error/remedy.rs	w28_c05_steps	verus	keep	r-w1-core	W28-C05: Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads. (w28_c05_steps)	inferred	active
 rust/crates/value/src/error/remedy_step.rs	w28_c05_steps	verus	keep	r-w1-core	W28-C05: Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads. (w28_c05_steps)	design	active
 rust/crates/value/src/error/same_kind.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active

@@ -6,60 +6,11 @@
 //!
 //! `dev/architecture/storage-outcomes.md` states the contract.
 
-use super::{
-    Anomaly, BusyKind, ConflictKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, Remedy,
-    RouteRefusal, UnavailableKind,
-};
+use super::{Anomaly, Kind, OutcomeClass, Remedy, StorageRefusal, reason};
 use crate::outcome::Fate;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod storage_step;
-
-/// Why the storage decided against a request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum StorageRefusal {
-    /// The state that stands differs from the one that the request needs.
-    GuardConflict,
-    /// The caller may not do this, or not here.
-    ScopeDenied,
-    /// The retry key decides nothing any more: it expired, or it is bound to another request or birth.
-    KeyExhausted,
-    /// The history that the request names is no longer kept, or a restore undid it.
-    HistoryTrimmed,
-    /// The request names a position that the head has not reached.
-    BasisAhead,
-    /// A limit, a budget or a stock has no room for the request.
-    QuotaExceeded,
-    /// The request is malformed, or asks for something that this storage does not serve.
-    InvalidRequest,
-    /// What the request names is not here.
-    NotFound,
-    /// What the request names has ended, or takes no such request while it stands as it does.
-    Closed,
-    /// The call ended before the request was decided.
-    Cancelled,
-}
-
-/// How long the cause of a failure lasts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Failure {
-    /// The cause can pass without a change to the request.
-    Transient,
-    /// The cause stays until somebody repairs or changes the deployment.
-    Permanent,
-}
-
-/// What became of one request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum OutcomeClass {
-    Done,
-    /// Nothing was applied, and the storage decided so.
-    Refused(StorageRefusal),
-    /// The request may have applied. Only its own retry key settles it.
-    Unknown,
-    /// Nothing was applied, and the request is not the cause.
-    Failed(Failure),
-}
 
 impl OutcomeClass {
     /// The class of the reply to a request that was sent.
@@ -113,105 +64,22 @@ impl Kind {
 
     /// The class if nothing was applied. It is never `Done` or `Unknown`.
     pub fn unapplied_class(&self) -> OutcomeClass {
-        storage_step::stated_or(self.refusal().map(OutcomeClass::Refused), OutcomeClass::Failed(self.failure()))
-    }
-
-    /// Why the storage decided against the request, if it did. Every kind is listed, so a new one is judged here.
-    fn refusal(&self) -> Option<StorageRefusal> {
-        match self {
-            Self::Incorrect(IncorrectKind::LimitExceeded(_) | IncorrectKind::RowPageUnbounded)
-            | Self::Busy(BusyKind::Overloaded(_) | BusyKind::ResourceExhausted) => Some(StorageRefusal::QuotaExceeded),
-            Self::Incorrect(IncorrectKind::Invalid | IncorrectKind::NumericValueOutOfRange) | Self::Unsupported(_) => Some(StorageRefusal::InvalidRequest),
-            Self::NotFound(NotFoundKind::KeyExpired) => Some(StorageRefusal::KeyExhausted),
-            Self::NotFound(NotFoundKind::NotRetained) => Some(StorageRefusal::HistoryTrimmed),
-            Self::NotFound(NotFoundKind::Database | NotFoundKind::NotFound) => Some(StorageRefusal::NotFound),
-            Self::Forbidden(_) => Some(StorageRefusal::ScopeDenied),
-            Self::Conflict(kind) => kind.refusal(),
-            Self::Busy(BusyKind::Busy) => None,
-            Self::Interrupted(kind) => kind.refusal(),
-            Self::Route(route) => route.refusal(), Self::Unavailable(_) | Self::Fault(_) => None,
-        }
-    }
-
-    /// How long the cause lasts where the request is not refused. What refuses a request stays until the request changes.
-    fn failure(&self) -> Failure {
-        match self {
-            Self::NotFound(_) | Self::Conflict(_) | Self::Busy(_) | Self::Route(_) => Failure::Transient,
-            Self::Unavailable(kind) => kind.failure(),
-            Self::Incorrect(_) | Self::Unsupported(_) | Self::Forbidden(_) | Self::Interrupted(_)
-            | Self::Fault(_) => Failure::Permanent,
-        }
+        reason::by_kind(self)
     }
 }
 
 impl super::Code {
-    /// Public causes that refine the mechanical reason without changing the fate of a send.
-    pub fn unapplied_class(&self) -> OutcomeClass {
-        use super::public;
-        use OutcomeClass::{Failed, Refused};
-        use StorageRefusal::*;
-        match self.detail {
-            Some(public::PIN_CONFLICT | public::NOT_DISPOSED | public::NOT_ENDED | public::STALE_WORK_BOUND_LOWERED) => Refused(GuardConflict),
-            Some(public::CUT_RETIRED) => Refused(HistoryTrimmed),
-            Some(public::INCOMPLETE_HISTORY | public::MISSING_OBJECT) => Failed(Failure::Transient),
-            Some(public::CONFIGURATION_DRIFT) => Failed(Failure::Permanent),
-            Some(public::KEY_CONFLICT | public::RETRY_BIRTH_REBOUND | public::RESTORE_GIVEN_UP) => Refused(KeyExhausted),
-            Some(public::CAPACITY_EXCEEDED | public::STAGING_EXHAUSTED | public::FLUSH_PRESSURE | public::LOG_FULL) => Refused(QuotaExceeded),
-            Some(public::SUSPENDED | public::QUARANTINED | public::STANDING_STATE | public::GENERATION_ENDED
-                | public::POOL_CLOSED | public::FORK_ID_SPENT | public::BIRTH_ENDED_UNBORN) => Refused(Closed),
-            Some(public::BASIS_AHEAD) => Refused(BasisAhead),
-            _ => self.kind.unapplied_class(),
-        }
-    }
-}
-
-impl ConflictKind {
-    fn refusal(&self) -> Option<StorageRefusal> {
-        Some(match self {
-            Self::RetryUnverifiable { .. } | Self::RetryHistoryLost | Self::RetryAnotherPlace => StorageRefusal::KeyExhausted,
-            Self::CutUndone | Self::EraseRetired => StorageRefusal::HistoryTrimmed,
-            Self::BirthPoolUncovered => StorageRefusal::ScopeDenied,
-            Self::ReadExpired => return None,
-            Self::Conflict | Self::OptimisticConflict | Self::SerializationFailure | Self::RankedContinuationStale
-            | Self::PublicationMoved { .. } | Self::PublicationAbandoned { .. } | Self::StagedErased { .. }
-            | Self::StagedRestored { .. } | Self::Fenced | Self::Erased { .. } | Self::IncarnationChanged => StorageRefusal::GuardConflict,
-        })
-    }
-}
-
-impl InterruptedKind {
-    fn refusal(&self) -> Option<StorageRefusal> {
-        match self {
-            Self::Cancelled | Self::Withdrawn | Self::DeadlineExceeded | Self::CompletionUnknown => Some(StorageRefusal::Cancelled),
-            Self::Equivocated => None,
-        }
-    }
-}
-
-impl RouteRefusal {
-    fn refusal(&self) -> Option<StorageRefusal> {
-        match self {
-            Self::Gone => Some(StorageRefusal::NotFound),
-            // Another node takes the same request.
-            Self::Moved { .. } | Self::NotHere { .. } | Self::WriterClosing | Self::NoWriter | Self::NotSeat => None,
-        }
-    }
-}
-
-impl UnavailableKind {
-    fn failure(&self) -> Failure {
-        match self {
-            Self::KeyMissing | Self::ReplicationDiffers => Failure::Permanent,
-            Self::Unavailable | Self::Stopping | Self::PeerIo | Self::TerminalUnsealed
-            | Self::VectorUncalibrated => Failure::Transient,
-        }
-    }
+    /// Public causes refine the mechanical reason without changing the fate of a send.
+    pub fn unapplied_class(&self) -> OutcomeClass { reason::by_detail(self.detail, &self.kind) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{public, FaultKind, ForbiddenKind, LimitKind, OutcomeEffect, Overload};
+    use crate::error::{
+        BusyKind, ConflictKind, Failure, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, LimitKind,
+        NotFoundKind, OutcomeEffect, Overload, RouteRefusal, UnavailableKind, public,
+    };
 
     fn error(kind: Kind) -> Anomaly { Anomaly::from_code(kind.code(), "refused") }
 

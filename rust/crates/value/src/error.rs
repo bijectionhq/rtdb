@@ -41,8 +41,10 @@ pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
 mod cure;
 mod remedy;
 pub use cure::{Remedy, Repeat};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reason;
+pub use reason::{Failure, OutcomeClass, StorageRefusal};
 mod storage;
-pub use storage::{Failure, OutcomeClass, StorageRefusal};
 pub use kind::{
     AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind,
     LimitKind, NotFoundKind, Overload, PublicationMoveCause, RouteRefusal, UnavailableKind, UnsupportedKind,

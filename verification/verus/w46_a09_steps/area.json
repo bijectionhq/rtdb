@@ -28,7 +28,9 @@
     "proof::public::lookup": "rust/crates/value/src/error/public.rs",
     "proof::public::family_kind": "rust/crates/value/src/error/public.rs",
     "proof::public::detail": "rust/crates/value/src/error/public.rs",
-    "proof::laws::the_public_detail_is_independent_of_kind": "verification/verus/w46_a09_steps/laws.rs"
+    "proof::laws::the_public_detail_is_independent_of_kind": "verification/verus/w46_a09_steps/laws.rs",
+    "proof::reason::by_kind": "rust/crates/value/src/error/reason.rs",
+    "proof::reason::by_detail": "rust/crates/value/src/error/reason.rs"
   },
   "controls": {
     "w46-a09-error-identity": {
@@ -231,6 +233,40 @@
         {
           "file": "verification/verus/w46_a09_steps/laws.rs",
           "function": "the_public_detail_is_independent_of_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expired_read_is_a_guard_conflict": {
+      "defect": "Calls an expired read a guard conflict instead of a transient failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reason.rs",
+          "find": "ConflictKind::ReadExpired => Failed(Transient),",
+          "replace": "ConflictKind::ReadExpired => Refused(GuardConflict),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reason.rs",
+          "function": "by_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closed_storage_is_reported_as_missing": {
+      "defect": "Reports a closed storage target as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reason.rs",
+          "find": "        return Refused(Closed);",
+          "replace": "        return Refused(NotFound);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reason.rs",
+          "function": "by_detail",
           "category": "postcondition not satisfied"
         }
       ]
