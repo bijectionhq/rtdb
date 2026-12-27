@@ -333,6 +333,13 @@ impl DurableSession<KeeperMedium, Destination> {
         self.log.file.0.answer_guard()
     }
 
+    /// Observe the installed database under the same generation used for
+    /// serving. A detached memory snapshot cannot supply this authority.
+    pub fn observe_source<R>(&self, read: impl FnOnce(&dyn super::transitions::Source) -> R) -> io::Result<R> {
+        let _guard = self.answer_guard()?;
+        Ok(super::transitions::with_installation(self.database(), self.log.file.0.incarnation(), read))
+    }
+
     pub fn answer_epoch(&self) -> AnswerEpoch {
         AnswerEpoch(self.destination.answers.clone())
     }

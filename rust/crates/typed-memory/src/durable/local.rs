@@ -1033,18 +1033,60 @@ mod tests {
     }
 
     #[test]
+    fn collected_family_prefix_still_allows_custody_after_restart() -> io::Result<()> {
+        use crate::durable::{LocalFamily, transitions as source};
+        use crate::memory::LocalClock;
+        use rtdb_typed::{model::PLACE, submit::PutRow};
+        use rtdb_value::labels::Visibility;
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let dir = || rtdb_embedded::Directory::new(&path);
+        let mut family = LocalFamily::create(dir(), ID, &[9; 32], || Timestamp(1))?;
+        let mut schema = request();
+        let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
+        let table = def.table.clone();
+        schema.ops.push(Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } });
+        let visibility = DecisionVisibility::unrestricted();
+        family.transaction(|| Timestamp(2), |state| {
+            state.create_root(ID, KEY)?;
+            let (order, _) = state.submit(ID, &schema, [4; 32], &visibility, LocalClock::Logical)?;
+            assert!(matches!(order, Ok(SubmitOrder::Settled(Evidence::Applied { .. }))));
+            Ok(())
+        })?;
+        let tip = family.observe_source(ID, |owner| {
+            complete(source::baseline(owner, vec![source::relation(&table, b"one")])).unwrap().publish(|tip, _| tip)
+        })?;
+        let put = Mutation::Put {
+            table,
+            row: PutRow {
+                id: vec![2], place: b"one".to_vec(), units: std::collections::BTreeSet::from([vec![2]]),
+                bound_debits: Default::default(), valid_from: None, valid_to: None, expires: None,
+                columns: Default::default(),
+            },
+        };
+        let body = Submit { retry_key: retry_key(2), ops: vec![put], ..request() };
+        family.transaction(|| Timestamp(3), |state| {
+            let (order, _) = state.submit(ID, &body, [4; 32], &visibility, LocalClock::Logical)?;
+            assert!(matches!(order, Ok(SubmitOrder::Settled(Evidence::Applied { .. }))));
+            Ok(())
+        })?;
+        family.transaction(|| Timestamp(4), |state| state.reclaim(ID, Version(2)))?;
+        family.checkpoint()?;
+        drop(family);
+        let recovered = LocalFamily::open(dir(), ID, &[9; 32], || Timestamp(5))?;
+        recovered.observe_source(ID, |owner| {
+            assert!(matches!(complete(source::resume(owner, &tip, 2)), Ok(source::Continuation::Collected { floor: 2 })));
+            assert!(source::with_closures(owner, &tip, |at, closed| at == 2 && closed.is_empty()).unwrap());
+        })?;
+        drop(recovered);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn archive_requires_exact_predecessor_and_keeps_empty_steps_after_restart() -> io::Result<()> {
         use crate::durable::transitions::{self as source, Edit};
         use crate::durable::{decisions::AttachmentJournal, derivation::{self, Registration}};
         use rtdb_typed::{model::PLACE, submit::{EraseUnits, PutRow}};
         use rtdb_value::labels::Visibility;
-        use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
-        fn complete<F: Future>(future: F) -> F::Output {
-            let Poll::Ready(result) = pin!(future).poll(&mut Context::from_waker(Waker::noop())) else {
-                panic!("memory archive reads must complete inline");
-            };
-            result
-        }
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let mut schema = request();

@@ -28,6 +28,9 @@ impl AnswerGuard {
 }
 
 pub trait Journal: Send + Sync {
+    /// Birth of this keeper store. Stable across takeover and compaction.
+    /// Must be the same identity carried by settlement expectations.
+    fn incarnation(&self) -> [u8; 16];
     /// Refuse a cached observation after another opening takes over.
     fn answer_guard(&self) -> io::Result<AnswerGuard>;
     /// Maximum encoded bytes for one decision or one complete checkpoint.

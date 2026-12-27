@@ -1166,17 +1166,25 @@ The selected closures stay private. A subscriber sees only host-authorized handl
 `resume` distinguishes a current cut, changes, intersecting closures, collection,
 source replacement and a bounded retry target. A zero-length retry means
 one step cannot fit. Malformed history is an error. A durable single writer
-can reconcile closures after collection under the same birth. Memory and
-borrowed family members need the retained predecessor. `LocalFamily::observe_source`
-holds a shared guard over a detached member until publication returns.
+can reconcile closures after collection under the same birth. Detached memory needs the retained predecessor.
+A [published family](../../rust/crates/typed-memory/src/durable/local/family.rs)
+checks the membership lease and the roster's key and cut before lending the
+member. Its durable identity binds the keeper incarnation, scope, root, member
+and birth. A checkpoint or takeover preserves that identity. A copied memory
+image cannot supply it. `LocalFamily::observe_source`
+holds a shared guard over the admitted member until publication returns.
 
 An [attached derivation](../../rust/crates/typed-memory/src/durable/derivation.rs)
 checkpoints the predecessor with the opaque application image. Incremental
 replacement requires the exact predecessor and retains its dependencies.
 A host can reconcile an idle journal without decoding the image. Retirement
 publishes a tombstone with the predecessor digest and observation position.
-The host owns the journal inventory, sweep schedule, authorization, keys and
-other copies. A tombstone makes no claim about external copies.
+A registry carries an opaque route for each obligation in a private attachment.
+Register before publishing. Reconciliation visits each selected route, keeps
+failed visits pending and records the last successful observation. A change to
+the closure set invalidates the acknowledgements even if the member position
+was stationary. The host owns routes, schedule, authorization, keys and
+other copies. An index admits 4096 routes of up to 16 KiB within an 8 MiB image. A tombstone makes no claim about external copies.
 
 ## Opaque committed images
 

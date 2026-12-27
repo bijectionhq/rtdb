@@ -112,6 +112,7 @@ impl Journal {
         self.storage.settle(expected)
     }
 
+    pub(super) fn incarnation(&self) -> Id { self.storage.incarnation() }
     pub(super) fn scope(&self) -> Id { self.scope }
     pub(super) fn sequence(&self) -> u64 { self.sequence }
     pub(super) fn image(&self) -> &Image { &self.image }

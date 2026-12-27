@@ -716,6 +716,25 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         })
     }
 
+    /// A member identity survives checkpoint replacement and collection.
+    /// A different directory, lineage or later birth cannot advance this member.
+    pub fn observe_member<R>(
+        &self, db: &MemoryDatabase, read: impl FnOnce(&dyn crate::durable::transitions::Source) -> R,
+    ) -> io::Result<R> {
+        let _guard = self.answer_guard()?;
+        let (id, key) = db.family_opening();
+        let opening = db.publication.membership();
+        let member = self.roster.live.get(&id)
+            .filter(|member| member.opening.ptr_eq(&opening) && opening.upgrade().is_some())
+            .ok_or_else(|| invalid("unpublished source"))?;
+        require!(family_step::published_issuer(db.publication.matches(Some(&self.generation)),
+            Some((member.key == key, member.cut == db.cut()))), "stale member generation");
+        let incarnation = hkdf_sha256::<16>(&self.scope(), &self.journal.incarnation(), &[
+            b"rtdb/family/member/v1", &member.root, &id, &member.birth.to_be_bytes(),
+        ]).map_err(|_| invalid("invalid member identity"))?;
+        Ok(crate::durable::transitions::with_installation(db, *incarnation, read))
+    }
+
     /// Inquire under the same installation lock used for publication.
     /// Memory settlement alone never proves replacement of the prior image.
     pub fn erase_status(
@@ -889,10 +908,8 @@ impl LocalFamily {
     pub fn observe_source<R>(
         &self, id: Id, read: impl FnOnce(&dyn crate::durable::transitions::Source) -> R,
     ) -> io::Result<R> {
-        self.observe(|state| {
-            let member = state.member(id).ok_or(io::ErrorKind::NotFound)?;
-            Ok(crate::durable::transitions::with_member(member, read))
-        })?
+        let member = self.state.member(id).ok_or(io::ErrorKind::NotFound)?;
+        self.owner.observe_member(member, read)
     }
 
     /// Inspect a linked snapshot without opening a publication turn. Reads can
@@ -1390,6 +1407,27 @@ mod tests {
             state.metadata = b"receipt".to_vec();
             Ok(cut)
         })?;
+        let birth = store.observe_source(child, |source| source.incarnation())?.unwrap();
+        assert_ne!(store.observe_source(root, |source| source.incarnation())?, Some(birth));
+        let inventory_path = path.with_extension("routes");
+        let routes = || rtdb_embedded::Directory::new(&inventory_path);
+        use crate::durable::{decisions::AttachmentJournal, derivation::Registry};
+        let mut registry = Registry::from_journal(AttachmentJournal::create(routes(), [7; 16], [8; 32], &[])?)?;
+        store.observe_source(child, |source| {
+            for id in [1u8, 2] {
+                registry.register(source, [id; 32], vec![id]).unwrap();
+            }
+            assert!(registry.register(source, [1; 32], vec![7]).is_err());
+            let mut visits = Vec::new();
+            let (_, failures) = registry.reconcile_all(source, |id, _| {
+                visits.push(id);
+                if id == [1; 32] { Err("offline") } else { Ok(()) }
+            }).unwrap();
+            assert_eq!(visits, [[1; 32], [2; 32]]);
+            assert_eq!(failures.len(), 1);
+        })?;
+        drop(registry);
+        store.checkpoint()?;
         let generation = store.sequence();
         drop(store);
         assert!(LocalFamily::open(rtdb_embedded::Directory::new(&path), [9; 16], &key, || Timestamp(100)).is_err());
@@ -1404,6 +1442,21 @@ mod tests {
         let next = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(100))?;
         assert!(store.snapshot().is_err());
         assert_eq!(next.sequence(), generation);
+        assert!(store.observe_source::<()>(child, |_| panic!("lost generation")).is_err());
+        let mut registry = Registry::from_journal(AttachmentJournal::open(routes(), [7; 16], [8; 32])?)?;
+        assert!(next.observe_source(root, |source| registry.obligations(source))?.is_err());
+        next.observe_source(child, |source| {
+            assert_eq!(source.incarnation(), Some(birth));
+            let recovered = registry.obligations(source).unwrap();
+            assert_eq!(recovered[&[1; 32]].reconciled_at, None);
+            assert_eq!(recovered[&[2; 32]].reconciled_at, Some(applied.basis.position()));
+            registry.reconcile_one(source, [1; 32], |_| Ok(())).unwrap();
+            assert!(registry.obligations(source).unwrap().values().all(|entry| entry.reconciled_at.is_some()));
+            registry.register(source, [1; 32], vec![1]).unwrap();
+            assert!(registry.obligations(source).unwrap()[&[1; 32]].reconciled_at.is_none());
+        })?;
+        drop(registry);
+        fs::remove_dir_all(inventory_path)?;
         drop((store, next));
         fs::remove_dir_all(path)
     }

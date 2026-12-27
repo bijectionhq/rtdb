@@ -118,6 +118,7 @@ fn operation(expected: Expectation, ordinal: u64) -> [u8; 32] {
 }
 
 impl Journal for BoundJournal {
+    fn incarnation(&self) -> [u8; 16] { journal!(&self.log, incarnation()) }
     fn answer_guard(&self) -> io::Result<AnswerGuard> {
         match &self.log {
             Backend::Local(log) => log.answer_guard().map(AnswerGuard::new),
