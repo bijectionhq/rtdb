@@ -116,9 +116,8 @@ rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn sql_cases	Supplies RTDB-o
 # rtdb-ffi
 rtdb-ffi	rust/crates/ffi/src/keystore.rs	struct RtdbKey	Names a key of the host at the C ABI.
 rtdb-ffi	rust/crates/ffi/src/keystore.rs	struct RtdbKeystore	Defines the keystore callbacks passed at the C ABI.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v7	Exports the single versioned RTDB C ABI function table.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbAbiV7	Defines the complete C ABI function table.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbCommitResult	Defines the structured commit outcome passed at the C ABI.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v8	Exports the single versioned RTDB C ABI function table.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbAbi	Defines the complete C ABI function table.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	use keystore::RtdbKey	Names a key of the host at the C ABI.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	use keystore::RtdbKeystore	Defines the keystore callbacks passed at the C ABI.
