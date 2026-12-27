@@ -31,6 +31,9 @@ impl FeedWindow {
     }
 }
 
+/// How long a feed stands before its end counts as a new outage.
+pub(crate) const STANDING: Duration = Duration::from_secs(10);
+
 /// One budget for broken openings of the same request. A feed that has
 /// stood long enough is no longer a retry of the previous outage.
 pub struct FeedRecovery<'a> {
@@ -48,7 +51,7 @@ impl FeedRecovery<'_> {
     /// The caller has admitted an interruption, never a definitive refusal,
     /// restoration or history loss. None ends the attempt without a page.
     pub fn broken(&mut self, error: &Anomaly, standing: Duration, entropy: &dyn Entropy) -> Option<Duration> {
-        if standing >= Duration::from_secs(10) { self.sends = Sends::new(); }
+        if standing >= STANDING { self.sends = Sends::new(); }
         self.session.learn(error);
         self.sends.pause(error, entropy)
     }

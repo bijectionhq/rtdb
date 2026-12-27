@@ -452,8 +452,8 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it finds the pool of the database that a client RPC names, authorizes that pool, or the one that the RPC names itself, against the client certificate and forwards the RPC to a ranked member through its port `PoolRouter`, which `rtdb-cell-membership::routing::CellRouter` implements, and the peer `Dialer`, driving the ingress-private family scan exchange itself.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
-`rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds and retries. Its `HostedArchive` answers `ArchiveSource` over `ObserveTransitions`, under a pool signature and the release authority of the installation.
-It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, and the name of the capability header from `rtdb-trust`.
+`rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`. Its `HostedArchive` answers `ArchiveSource` over `ObserveTransitions`, under a pool signature and the release authority of the installation.
+It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, and from `rtdb-trust` the capability header and the narrowing of a chain.
 Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.

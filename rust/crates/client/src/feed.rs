@@ -7,13 +7,15 @@ use rtdb_adapter_api::{
     typed::{self, changes::{HostedChange, InterestChange}},
 };
 use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
-use rtdb_typed::changes::{ChangeGroup, LeftOut, page::{Admitted, InvalidPage, Window}};
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}};
+use rtdb_typed::{changes::{ChangeGroup, LeftOut, page::{InvalidPage, Window}}, interest::{ChangeProjection, Selection}};
+use rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}};
 use tonic::{Request, Streaming, transport::Channel};
 
 use crate::{FeedWindow, Registration, answers::{self, malformed}, credentials::{self, Chain}, retry::may_repeat};
 
 mod feed_step;
+mod shared;
+pub(crate) use shared::SharedFeed;
 use feed_step::{self as step, Act, Loss, Reply, Shown};
 
 /// A feed carries one interest under one authority, so each has the first number.
@@ -31,6 +33,41 @@ pub(crate) enum Heard {
     Failed(Anomaly),
 }
 
+pub(crate) type Commands = stream::BoxStream<'static, proto::ChangesCommand>;
+
+/// How a feed begins, whatever it follows.
+pub(crate) struct Opening<'a> {
+    pub(crate) id: DatabaseId,
+    pub(crate) database: &'a str,
+    pub(crate) after: Version,
+    pub(crate) limit_commits: u32,
+}
+
+impl Opening<'_> {
+    /// Opens a feed under one authority, which has the first number, and sends `rest` after that.
+    pub(crate) async fn send(
+        &self, mut client: rtdb_adapter_api::DataClient<Channel>, chain: Option<Chain>, address: impl Fn(&mut Request<Commands>), rest: Commands,
+    ) -> Result<Streaming<proto::ChangesReply>, Anomaly> {
+        let open = proto::ChangesCommand { command: Some(proto::changes_command::Command::Open(proto::ChangesOpen {
+            database_id: Bytes::copy_from_slice(&self.id.0), database: self.database.to_owned(), after: self.after.0,
+            limit_groups: self.limit_commits, until: Some(proto::changes_open::Until::of(None)), ..Default::default()
+        })) };
+        let capability_chain = chain.as_ref().map(Chain::bytes).unwrap_or_default();
+        let authority = typed::changes::register_authority(ONLY, proto::InterestAuthority { capability_chain, writer_epoch: None });
+        let mut request = Request::new(stream::iter([open, authority]).chain(rest).boxed());
+        credentials::admit(&mut request, chain.as_ref());
+        address(&mut request);
+        Ok(client.changes(request).await.map_err(answers::failed)?.into_inner())
+    }
+}
+
+fn registration(id: u64, selection: &Selection) -> proto::ChangesCommand {
+    proto::ChangesCommand { command: Some(proto::changes_command::Command::RegisterInterest(proto::RegisterInterest {
+        interest: Some(proto::Interest { id: Some(id), target: Some(proto::interest::Target::Selection(typed::selection_to_wire(selection))) }),
+        authority_handle: Some(ONLY),
+    })) }
+}
+
 /// Where a feed stands.
 struct Cursor {
     id: DatabaseId,
@@ -45,15 +82,13 @@ pub(crate) struct LiveFeed {
 
 impl LiveFeed {
     pub(crate) async fn open(
-        mut client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, chain: Option<Chain>,
-        address: impl Fn(&mut Request<stream::BoxStream<'static, proto::ChangesCommand>>), database: &str,
+        client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, chain: Option<Chain>,
+        address: impl Fn(&mut Request<Commands>), database: &str,
     ) -> Result<Self, Anomaly> {
-        let commands = commands(id, database, follow, chain.as_ref().map(Chain::bytes).unwrap_or_default());
+        let opening = Opening { id, database, after: follow.after, limit_commits: follow.limit_commits };
         // The feed lives for as long as its commands do not end.
-        let mut request = Request::new(stream::iter(commands).chain(stream::pending()).boxed());
-        credentials::admit(&mut request, chain.as_ref());
-        address(&mut request);
-        let replies = client.changes(request).await.map_err(answers::failed)?.into_inner();
+        let rest = stream::iter([registration(ONLY, &follow.selection)]).chain(stream::pending()).boxed();
+        let replies = opening.send(client, chain, address, rest).await?;
         Ok(Self { cursor: Cursor { id, follow: follow.clone(), window: FeedWindow::new(follow.after.0, std::num::NonZeroUsize::MIN) }, replies })
     }
 
@@ -86,24 +121,6 @@ fn missing(loss: Loss) -> Anomaly {
 
 fn ended() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The change feed ended") }
 
-fn commands(id: DatabaseId, database: &str, follow: &Follow, capability_chain: Bytes) -> Vec<proto::ChangesCommand> {
-    use proto::changes_command::Command;
-    let command = |command| proto::ChangesCommand { command: Some(command) };
-    vec![
-        command(Command::Open(proto::ChangesOpen {
-            database_id: Bytes::copy_from_slice(&id.0), database: database.to_owned(), after: follow.after.0,
-            limit_groups: follow.limit_commits, until: Some(proto::changes_open::Until::of(None)), ..Default::default()
-        })),
-        typed::changes::register_authority(ONLY, proto::InterestAuthority { capability_chain, writer_epoch: None }),
-        command(Command::RegisterInterest(proto::RegisterInterest {
-            interest: Some(proto::Interest {
-                id: Some(ONLY), target: Some(proto::interest::Target::Selection(typed::selection_to_wire(&follow.selection))),
-            }),
-            authority_handle: Some(ONLY),
-        })),
-    ]
-}
-
 /// Names what an outcome is to a feed of one interest under one authority.
 fn reply_of(outcome: Outcome) -> Reply<proto::RowChangePage, proto::ChangesRestored, proto::Refusal> {
     match outcome {
@@ -111,9 +128,12 @@ fn reply_of(outcome: Outcome) -> Reply<proto::RowChangePage, proto::ChangesResto
         Outcome::Page(page) => Reply::Page(page),
         Outcome::Restored(restored) => Reply::Restored(restored),
         Outcome::Refusal(refusal) => Reply::Ended(Some(refusal)),
-        Outcome::InterestRefused(proto::InterestRefused { refusal, .. }) | Outcome::Ended(proto::InterestEnded { refusal, .. })
+        Outcome::InterestRefused(proto::InterestRefused { refusal, .. })
         | Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => Reply::Ended(refusal),
-        Outcome::AuthorityEnded(proto::AuthorityEnded { refusal, .. }) => Reply::AuthorityEnded(refusal),
+        // An authority that lapses ends its interest first and itself after that. A fresh one can go on.
+        Outcome::Ended(proto::InterestEnded { refusal, .. }) | Outcome::AuthorityEnded(proto::AuthorityEnded { refusal, .. }) => {
+            Reply::AuthorityEnded(refusal)
+        }
         Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_) => Reply::Unasked,
         Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
         | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_) | Outcome::CursorAcknowledged(_)
@@ -137,7 +157,7 @@ impl Cursor {
             Act::Register => self.register(),
             Act::Read(page) => self.page(&page),
             Act::Restore(told) => restored(&told),
-            Act::End(refusal) => self.end(refusal),
+            Act::End(refusal) => end(self.id, refusal),
             Act::Break(loss) => Heard::Broken(missing(loss)),
             Act::Fail => Heard::Failed(malformed()),
             Act::Wait => Heard::Nothing,
@@ -151,47 +171,66 @@ impl Cursor {
         }
     }
 
-    fn end(&self, refusal: Option<proto::Refusal>) -> Heard {
-        let Some(refusal) = refusal else { return Heard::Failed(malformed()) };
-        match answers::expired(self.id, &refusal) {
-            Ok(Some(rebuild)) => return Heard::Told(Feed::Expired(rebuild)),
-            Ok(None) => {}
-            Err(unreadable) => return Heard::Failed(unreadable),
-        }
-        let anomaly = status::refused(&refusal);
-        // An erase of an ancestor passed the read of the feed.
-        let overtaken = matches!(refusal.reason, Some(Reason::ReadOvertaken(_)));
-        let goes_on = step::goes_on(overtaken, may_repeat(&anomaly));
-        lost(anomaly, goes_on)
-    }
-
-    fn page(&mut self, page: &proto::RowChangePage) -> Heard { self.read(page).unwrap_or_else(Heard::Failed) }
-
-    /// What the page covers, or None where it does not follow the cursor.
-    fn admitted(&self, page: &proto::RowChangePage) -> Result<Option<Admitted>, Anomaly> {
-        let window = Window { after: self.follow.after.0, through: None, groups: self.follow.limit_commits };
-        match typed::changes::admit_page(page, window, None, None) {
-            Ok(admitted) => Ok(Some(admitted)),
-            Err(InvalidPage::Window) => Ok(None),
-            Err(_) => Err(malformed()),
-        }
-    }
-
-    fn read(&mut self, page: &proto::RowChangePage) -> Result<Heard, Anomaly> {
-        let Some(admitted) = self.admitted(page)? else { return Ok(Heard::Broken(gap())) };
-        let through = answers::cut(self.id, page.through.as_ref().ok_or_else(malformed)?)?;
-        let whole = typed::changes::left_out(page).map_err(|_| malformed())? == LeftOut::Nothing;
-        let shown = step::shown(whole, admitted.advances);
-        if let Shown::Rebuild = shown {
-            return Ok(Heard::Told(Feed::Expired(Rebuild { at_least: Some(through.basis.version()), last_restore: None })));
-        }
+    fn page(&mut self, page: &proto::RowChangePage) -> Heard {
         let projection = &self.follow.selection.projection;
-        let groups = typed::changes::from_wire_untyped(page, |interest| step::asked(interest, ONLY, projection)).map_err(|_| malformed())?;
-        if let Shown::Nothing = shown { return Ok(Heard::Nothing); }
-        self.follow.after = Version(admitted.complete_through);
-        let commits = groups.into_iter().map(|ChangeGroup { at, events }| ChangeGroup { at, events: events.into_iter().map(event).collect() });
-        Ok(Heard::Told(Feed::Page(ChangePage { through, commits: commits.collect() })))
+        let read = read_page(self.id, page, self.follow.after, self.follow.limit_commits, |interest| step::asked(interest, ONLY, projection));
+        match read {
+            Err(anomaly) => Heard::Failed(anomaly),
+            Ok(Read::Gap) => Heard::Broken(gap()),
+            Ok(Read::Loss(rebuild)) => Heard::Told(Feed::Expired(rebuild)),
+            Ok(Read::Nothing) => Heard::Nothing,
+            Ok(Read::Page { through, commits }) => {
+                self.follow.after = through.basis.version();
+                let commits = commits.into_iter().map(|ChangeGroup { at, events }| ChangeGroup { at, events: events.into_iter().map(event).collect() });
+                Heard::Told(Feed::Page(ChangePage { through, commits: commits.collect() }))
+            }
+        }
     }
+}
+
+/// What a refusal of the whole feed is to the one who waits.
+fn end(id: DatabaseId, refusal: Option<proto::Refusal>) -> Heard {
+    let Some(refusal) = refusal else { return Heard::Failed(malformed()) };
+    match answers::expired(id, &refusal) {
+        Ok(Some(rebuild)) => return Heard::Told(Feed::Expired(rebuild)),
+        Ok(None) => {}
+        Err(unreadable) => return Heard::Failed(unreadable),
+    }
+    let anomaly = status::refused(&refusal);
+    // An erase of an ancestor passed the read of the feed.
+    let overtaken = matches!(refusal.reason, Some(Reason::ReadOvertaken(_)));
+    let goes_on = step::goes_on(overtaken, may_repeat(&anomaly));
+    lost(anomaly, goes_on)
+}
+
+/// A page against the cursor of its feed.
+enum Read {
+    /// It does not start at the cursor.
+    Gap,
+    /// It states that it leaves something out.
+    Loss(Rebuild),
+    /// It ends where it starts.
+    Nothing,
+    Page { through: TimedCut, commits: Vec<ChangeGroup<InterestChange>> },
+}
+
+fn read_page<'p>(
+    id: DatabaseId, page: &proto::RowChangePage, after: Version, limit_commits: u32, projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
+) -> Result<Read, Anomaly> {
+    let window = Window { after: after.0, through: None, groups: limit_commits };
+    let admitted = match typed::changes::admit_page(page, window, None, None) {
+        Ok(admitted) => admitted,
+        Err(InvalidPage::Window) => return Ok(Read::Gap),
+        Err(_) => return Err(malformed()),
+    };
+    let through = answers::cut(id, page.through.as_ref().ok_or_else(malformed)?)?;
+    let whole = typed::changes::left_out(page).map_err(|_| malformed())? == LeftOut::Nothing;
+    let shown = step::shown(whole, admitted.advances);
+    if let Shown::Rebuild = shown {
+        return Ok(Read::Loss(Rebuild { at_least: Some(through.basis.version()), last_restore: None }));
+    }
+    let commits = typed::changes::from_wire_untyped(page, projection).map_err(|_| malformed())?;
+    Ok(if let Shown::Nothing = shown { Read::Nothing } else { Read::Page { through, commits } })
 }
 
 fn gap() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The change feed left out a page") }
@@ -207,7 +246,7 @@ fn event(InterestChange { change, replaced, .. }: InterestChange) -> ChangeEvent
 #[cfg(test)]
 mod tests {
     use proto::{RefusalEffect, refusal, row_change_page::LeftOut as Left};
-    use rtdb_typed::{changes::LastRestore, interest::{ChangeProjection, Selection}, model::TableName};
+    use rtdb_typed::{changes::LastRestore, model::TableName};
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
@@ -291,6 +330,16 @@ mod tests {
         let refused = |reason| reply(Outcome::Refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied)));
         assert!(matches!(cursor(3).hear(refused(Reason::ReadOvertaken(proto::Empty {}))), Heard::Broken(_)));
         assert!(matches!(cursor(3).hear(refused(Reason::UnknownTable(refusal::UnknownTable::default()))), Heard::Failed(_)));
+    }
+
+    #[test]
+    fn an_authority_that_lapses_breaks_a_live_feed_and_refuses_one_that_never_stood() {
+        let refusal = || Some(proto::Refusal::new(Reason::Unauthorized(Default::default()), RefusalEffect::NotApplied));
+        let lapsed = || reply(Outcome::Ended(proto::InterestEnded { id: ONLY, refusal: refusal() }));
+        let mut live = cursor(3);
+        live.hear(registered(3));
+        assert!(matches!(live.hear(lapsed()), Heard::Broken(_)));
+        assert!(matches!(cursor(3).hear(lapsed()), Heard::Failed(_)));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The client of a hosted RTDB database.
 //!
-//! [`HostedDatabase`] answers `rtdb_client_api::Database` over `rtdb.data.v1`, and [`admin::AdminClient`] gives the orders of `rtdb.admin.v1`. This crate owns everything between the caller and
+//! [`HostedDatabase`] answers `rtdb_client_api::Database` over `rtdb.data.v1`, [`InterestHub`] shares one change feed among all that
+//! a process follows, and [`AdminClient`] gives the orders of `rtdb.admin.v1`. This crate owns everything between the caller and
 //! the cell: the connections, the second copy of a slow read, the order of submissions, the change feed and the retries.
 //! [`HostedArchive`] answers `rtdb_client_api::archive::ArchiveSource` for the custodian of a copy.
 //! `dev/architecture/client.md` states what it promises. It reads no clock of its own: time and randomness come with [`Effects`].
@@ -22,6 +23,7 @@ mod footprint;
 mod hedge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hedge_step;
+mod interests;
 mod pipeline;
 mod retry;
 mod session;
@@ -41,7 +43,9 @@ pub use arrow::{ArrowPage, ArrowPages, ArrowScan, Custody, ERROR_HEADER, Fetched
 pub use connections::{Channels, Connections, Effects, Origin};
 pub use credentials::{Chain, Credentials, FixedCredentials, narrow_read_token};
 pub use rtdb_trust::capability::ReadGrant;
+pub use admin::AdminClient;
 pub use database::{HostedConfig, HostedDatabase};
+pub use interests::{Followed, FollowedPage, Follower, InterestHub, Subscription, Touched, Wake};
 pub use session::DatabaseSession;
 pub use window::{FeedRecovery, FeedWindow};
 pub use window_step::{PageStep, Registration};

@@ -4,10 +4,10 @@ use std::{collections::VecDeque, future::Future, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bijection_effects::Tick;
 use bytes::Bytes;
-use futures::stream;
+use futures::{FutureExt, stream};
 use parking_lot::Mutex;
 use rtdb_adapter_api::{data::v1 as proto, requirement::REQUIRE_HEADER, status, typed};
-use rtdb_client_api::{Database, Decision, Feed, Follow, Pin, ReadAt, ReadPage, ReadRequest, SubmitError, require_log};
+use rtdb_client_api::{Database, Decision, Feed, Follow, InterestSource, InterestStream, Pin, ReadAt, ReadPage, ReadRequest, SubmitError, require_log};
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use rtdb_value::{
@@ -19,7 +19,7 @@ use rtdb_wire::grpc::pool::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use crate::{
-    DatabaseSession, answers::{self, malformed}, connections::{Connections, Lane}, credentials::{self, Credentials}, feed::{Heard, LiveFeed},
+    DatabaseSession, answers::{self, malformed}, connections::{Connections, Lane}, credentials::{self, Credentials}, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed},
     footprint::Footprint, hedge::Copied, retry::{self, Next, Sends, Told},
 };
 
@@ -187,6 +187,26 @@ impl HostedDatabase {
         followed.feed = None;
         last
     }
+}
+
+/// The streams of a database that carry many interests.
+pub(crate) struct HostedInterests(pub(crate) Arc<HostedDatabase>);
+
+impl InterestSource for HostedInterests {
+    fn open(&self, after: Version) -> Box<dyn InterestStream> {
+        let database = Arc::clone(&self.0);
+        let HostedConfig { id, patience, .. } = self.0.config;
+        let clock = Arc::clone(&self.0.connections.effects.clock);
+        Box::new(SharedFeed::new(id, after, clock, patience, |rest: Commands| {
+            async move {
+                let chain = database.config.credentials.chain().await?;
+                let opening = Opening { id, database: &database.config.name, after, limit_commits: 0 };
+                opening.send(database.connections.feed(), chain, |request| database.address(request), rest).await
+            }.boxed()
+        }))
+    }
+
+    fn learn(&self, anomaly: &Anomaly) { self.0.session.learn(anomaly); }
 }
 
 /// How a feed ended without an answer.

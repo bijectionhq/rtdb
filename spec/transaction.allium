@@ -303,6 +303,10 @@
 -- An Arrow scan reads every page of a table at one position, in the order of the primary keys, and each of its requests names the features of its projection, including continuations and retries.
 -- The hosted client accepts one complete committed Rows answer for the requested database and position, and bounds the bytes and the memory of a reply before it decodes it.
 -- Only a refusal of the size of a page is answered by a page of half its rows at the same cursor; a single row that is too large ends the scan.
+-- Followers of equal selections share one interest of one change feed. A follower whose cursor lies below what the feed tells of its selection reads the gap from the history before it joins, so each follower is told every selected commit after its cursor once and in order.
+-- A page covers a selection only where the open feed has answered its registration. A feed that breaks goes on from the last page, and a selection whose registration follows a later page has a gap.
+-- A cursor that a restore or an expiry ended ends it for every follower that stood at it. A follower that stood elsewhere asks about its own cursor.
+-- An authority that lapses breaks a feed that stood, and the next one opens under a fresh authority at the same cursor.
 -- Each present row or summary footprint repeats its page's custody observation exactly, including the extent of an observation of absence.
 -- A continuation advances the storage key and optional valid time in order, even after an empty page.
 -- The accepted commits are an unordered set, so an upgrade lists both builds.

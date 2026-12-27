@@ -199,6 +199,35 @@ The client keeps up to 16 open feeds between two calls of their followers, each 
 A call goes on with the feed that stands at its cursor, or opens one.
 A page that does not start at the cursor is a gap. The feed is dropped and another one is opened at the cursor, so the caller sees neither a gap nor a page twice.
 A page that states a loss becomes `Expired`.
+An authority that lapses breaks the feed, and the next one takes a fresh token from the `Credentials`.
+
+### Interests
+
+A process that follows much of one database shares one feed for all of it.
+`InterestHub` registers each selection once, however many readers follow it.
+`Follower` reads the commits of one selection, and `Subscription` waits for a change of any of several and names those that changed.
+`wake_within` gathers what else changes in a short time after the first change, so that one read answers all of it.
+
+No task drives the feed. One of the followers that wait does, for all of them, and gives the turn to the next one when its own wait ends.
+A wait that is dropped loses nothing.
+A wait that is kept and not polled can hold up the others, so a caller polls it or drops it.
+
+| What happens | What a follower sees |
+| --- | --- |
+| Its cursor lies before what the feed tells of the selection | It reads the gap with `Database::changes`, and joins after that. |
+| It reads slowly | The hub keeps up to 256 commits of a selection for it, and the rest is a gap. |
+| The feed breaks | Nothing. The next one opens where the last page ended, under the pauses of a call. |
+| No feed opens in four sends | Every wait fails, and the next wait tries again. |
+| A restore undid the cursor | `Restored`. It goes on from `at` by itself, and is registered again. |
+| Nothing can tell what follows the cursor | `Expired`, until the reader has read again and says where it goes on. |
+| The cell takes no more interests on the feed | A feed of its own. |
+
+Only the followers that stood where the feed ended take its word for a restore or an expiry. Every other one asks about its own cursor.
+A page counts for a selection only after the open feed has answered its registration.
+The last follower of a selection ends its interest, and the last one of the hub ends the feed, so that an idle process holds no stream.
+
+`rtdb-client-api` declares the stream as `InterestSource` and `InterestStream`, without a transport.
+`InterestHub::apart` serves the same followers over a `Database` without such a stream, such as the embedded one, where each follower asks for its own changes.
 
 ### What it does not check
 
@@ -259,13 +288,17 @@ It is one database without a cell. Placement, pools, failover, a keeper quorum a
 `rtdb-client-api` is Foundation, and depends on `rtdb-derivation`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`.
 Another repository links neither `rtdb-derivation` nor `rtdb-history` ([internal crates](README.md#internal-crates)).
 `rtdb-client` is a protocol client.
+It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, and the Arrow crates for scans.
 `rtdb-embedded` and `rtdb-ffi` never link `rtdb-client`, `tonic` or `hyper`, directly or through another crate; `tools/crate-graph/ideal.py` refuses each.
 Both still reach `h2` and `rustls` through Logkeeper's network client.
 
 ## What is still open
 
 - The installation adapter uses the shared channels, database session, queue, feed windows and reply decoders.
-  It supplies the authority and signature policy, runs the multiplexed watch tasks and owns the tenant-specific operations beyond `Database`.
+  It supplies the authority and signature policy and owns the tenant-specific operations beyond `Database`.
+- Bijection's `store_interests` can be deleted once it follows through `InterestHub`. Its delay between the last follower and the end of an interest has no counterpart here: a reader that comes back at once registers again.
+- The kept commits of a selection are bounded by their number and not by their bytes.
+- An embedded database shares no feed among its followers.
 - Bijection does not use the archive facade or `rtdb-sim` yet, and still pins `rtdb-derivation` and `rtdb-history`.
 - No facade simulates a cell with several nodes. `rtdb-host` is still the only way to one.
 - `ArchiveHandle` does not end a copy that was never published, and does not maintain a population.

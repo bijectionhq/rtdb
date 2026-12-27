@@ -1,0 +1,375 @@
+use std::collections::{BTreeSet, VecDeque};
+
+use async_trait::async_trait;
+use bijection_effects::{Entropy, EntropyFailed};
+use futures::{FutureExt, StreamExt, channel::mpsc, join, poll};
+use rtdb_client_api::{
+    ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, Pin, ReadPage, ReadRequest, Rebuild, SubmitError,
+};
+use rtdb_history::history_pin::RaisedFloor;
+use rtdb_typed::{changes::{ChangeGroup, LastRestore}, interest::ChangeProjection, model::TableName, submit::Submit};
+use rtdb_value::{coord::{Cut, DatabaseId}, error::{Kind, UnavailableKind}, timestamp::Timestamp};
+
+use super::*;
+use crate::test_clock::TestClock;
+
+const ID: DatabaseId = DatabaseId([7; 16]);
+
+struct NoDraw;
+impl Entropy for NoDraw {
+    fn fill_bytes(&self, _: &mut [u8]) -> Result<(), EntropyFailed> { Err(EntropyFailed) }
+}
+
+/// A database that answers `changes` from a list, and says what it was asked.
+#[derive(Default)]
+struct Listed { feeds: Mutex<VecDeque<Feed>>, asked: Mutex<Vec<u64>> }
+
+#[async_trait]
+impl Database for Listed {
+    fn id(&self) -> DatabaseId { ID }
+    async fn submit(&self, _: &Submit) -> Result<Decision, SubmitError> { panic!("not asked") }
+    async fn read(&self, _: &ReadRequest) -> Result<ReadPage, Anomaly> { panic!("not asked") }
+    async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
+        self.asked.lock().push(follow.after.0);
+        let next = self.feeds.lock().pop_front();
+        match next {
+            Some(feed) => Ok(feed),
+            None => std::future::pending().await,
+        }
+    }
+    async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { panic!("not asked") }
+    async fn unpin(&self, _: u64) -> Result<(), Anomaly> { panic!("not asked") }
+    async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { panic!("not asked") }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Asked { Open(u64), Register(u64), Unregister(u64) }
+
+/// Streams whose notices the test sends.
+#[derive(Default)]
+struct Streams { asked: Arc<Mutex<Vec<Asked>>>, notices: Mutex<Option<mpsc::UnboundedSender<Notice>>> }
+
+struct Stream { asked: Arc<Mutex<Vec<Asked>>>, notices: mpsc::UnboundedReceiver<Notice> }
+
+impl InterestSource for Streams {
+    fn open(&self, after: Version) -> Box<dyn InterestStream> {
+        self.asked.lock().push(Asked::Open(after.0));
+        let (sender, notices) = mpsc::unbounded();
+        *self.notices.lock() = Some(sender);
+        Box::new(Stream { asked: Arc::clone(&self.asked), notices })
+    }
+    fn learn(&self, _: &Anomaly) {}
+}
+
+#[async_trait]
+impl InterestStream for Stream {
+    fn register(&mut self, id: u64, _: &Selection) { self.asked.lock().push(Asked::Register(id)); }
+    fn unregister(&mut self, id: u64) { self.asked.lock().push(Asked::Unregister(id)); }
+    async fn next(&mut self) -> Notice { self.notices.next().await.expect("the test holds the sender") }
+}
+
+struct Setup { hub: InterestHub, database: Arc<Listed>, streams: Arc<Streams> }
+
+impl Setup {
+    fn new() -> Self {
+        let (database, streams) = (Arc::new(Listed::default()), Arc::new(Streams::default()));
+        let effects = Effects { clock: Arc::new(TestClock), entropy: Arc::new(NoDraw) };
+        Self { hub: InterestHub::new(database.clone(), Some(streams.clone()), effects), database, streams }
+    }
+
+    fn say(&self, notice: Notice) { self.streams.notices.lock().as_ref().expect("a stream is open").unbounded_send(notice).unwrap(); }
+
+    fn asked(&self) -> Vec<Asked> { std::mem::take(&mut *self.streams.asked.lock()) }
+
+    fn registered(&self) -> Vec<u64> {
+        self.asked().into_iter().filter_map(|asked| if let Asked::Register(id) = asked { Some(id) } else { None }).collect()
+    }
+}
+
+fn selection(table: &str) -> Selection {
+    Selection {
+        table: TableName::new("app", table).unwrap(), places: Default::default(), families: Default::default(), filter: None,
+        projection: ChangeProjection::Full,
+    }
+}
+
+fn cut(at: u64) -> TimedCut { TimedCut { basis: Cut::new(ID, at), system_time: Timestamp(1) } }
+
+fn event() -> ChangeEvent { ChangeEvent::Unnamed { table: TableName::new("app", "notes").unwrap() } }
+
+/// A page with one commit at its end for each of the interests.
+fn page(through: u64, interests: &[u64]) -> Notice {
+    let events: Vec<_> = interests.iter().map(|&interest| InterestEvent { interest, event: event() }).collect();
+    let commits = if events.is_empty() { Vec::new() } else { vec![ChangeGroup { at: Version(through), events }] };
+    Notice::Page(InterestPage { through: cut(through), commits })
+}
+
+fn registered(id: u64, after: u64) -> Notice { Notice::Registered { id, after: Version(after) } }
+
+fn commits(told: Result<Followed, Anomaly>) -> Vec<u64> {
+    match told {
+        Ok(Followed::Page(page)) => page.commits.iter().map(|commit| commit.at.0).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn direct(through: u64) -> Feed {
+    Feed::Page(ChangePage { through: cut(through), commits: vec![ChangeGroup { at: Version(through), events: vec![event()] }] })
+}
+
+fn outage() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "gone") }
+
+#[tokio::test(start_paused = true)]
+async fn equal_selections_are_registered_once_and_both_followers_hear() {
+    let setup = Setup::new();
+    let (mut one, mut two) = (setup.hub.follow(selection("notes"), Version(3)), setup.hub.follow(selection("notes"), Version(3)));
+    {
+        let (mut first, mut second) = (Box::pin(one.next()), Box::pin(two.next()));
+        assert!(poll!(&mut first).is_pending() && poll!(&mut second).is_pending());
+        let asked = setup.asked();
+        let [Asked::Open(3), Asked::Register(id)] = asked[..] else { panic!("{asked:?}") };
+        setup.say(registered(id, 3));
+        setup.say(page(5, &[id]));
+        let (first, second) = join!(first, second);
+        assert_eq!((commits(first), commits(second)), (vec![5], vec![5]));
+    }
+    assert_eq!((one.covered_through(), two.covered_through()), (Version(5), Version(5)));
+    assert!(setup.database.asked.lock().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_follower_behind_the_stream_reads_the_gap_from_the_history_and_then_joins() {
+    let setup = Setup::new();
+    let mut ahead = setup.hub.follow(selection("notes"), Version(9));
+    assert!(ahead.next().now_or_never().is_none());
+    let id = setup.registered()[0];
+    setup.say(registered(id, 9));
+    assert!(ahead.next().now_or_never().is_none());
+    let mut behind = setup.hub.follow(selection("notes"), Version(4));
+    setup.database.feeds.lock().push_back(direct(9));
+    assert_eq!(commits(behind.next().await), [9]);
+    assert_eq!(*setup.database.asked.lock(), [4]);
+    setup.say(page(12, &[id]));
+    assert_eq!(commits(behind.next().await), [12]);
+    assert_eq!(commits(ahead.next().await), [12]);
+    assert_eq!(*setup.database.asked.lock(), [4]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broken_stream_goes_on_where_it_stood() {
+    let setup = Setup::new();
+    let mut follower = setup.hub.follow(selection("notes"), Version(3));
+    assert!(follower.next().now_or_never().is_none());
+    let id = setup.registered()[0];
+    setup.say(registered(id, 3));
+    setup.say(page(8, &[]));
+    setup.say(Notice::Broken(outage()));
+    {
+        let mut next = Box::pin(follower.next());
+        assert!(poll!(&mut next).is_pending());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(poll!(&mut next).is_pending());
+        assert_eq!(setup.asked(), [Asked::Open(8), Asked::Register(id)]);
+        setup.say(registered(id, 8));
+        setup.say(page(10, &[id]));
+        assert_eq!(commits(next.await), [10]);
+    }
+    assert!(setup.database.asked.lock().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_before_a_repeated_registration_leaves_a_gap_that_is_read() {
+    let setup = Setup::new();
+    let mut follower = setup.hub.follow(selection("notes"), Version(3));
+    assert!(follower.next().now_or_never().is_none());
+    let id = setup.registered()[0];
+    setup.say(registered(id, 3));
+    setup.say(Notice::Broken(outage()));
+    assert!(follower.next().now_or_never().is_none());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(follower.next().now_or_never().is_none());
+    setup.say(page(6, &[]));
+    setup.say(registered(id, 6));
+    setup.database.feeds.lock().push_back(direct(6));
+    assert_eq!(commits(follower.next().await), [6]);
+    assert_eq!(*setup.database.asked.lock(), [3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_that_does_not_end_reaches_every_waiter_and_the_next_wait_tries_again() {
+    let setup = Setup::new();
+    let (mut one, mut two) = (setup.hub.follow(selection("notes"), Version(3)), setup.hub.follow(selection("tasks"), Version(3)));
+    let breaks = async {
+        for _ in 0..4 {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            setup.say(Notice::Broken(outage()));
+        }
+    };
+    let (first, second, ()) = join!(one.next(), two.next(), breaks);
+    assert_eq!((first, second), (Err(outage()), Err(outage())));
+    setup.asked();
+    assert!(one.next().now_or_never().is_none());
+    assert_eq!(setup.asked().first(), Some(&Asked::Open(3)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restore_moves_the_followers_and_they_register_again() {
+    let setup = Setup::new();
+    let mut follower = setup.hub.follow(selection("notes"), Version(3));
+    let mut behind = setup.hub.follow(selection("notes"), Version(2));
+    assert!(follower.next().now_or_never().is_none());
+    let id = setup.registered()[0];
+    let end = CursorEnd::Restored(LastRestore { cap: Version(1), at: Version(9), cap_time: None });
+    setup.say(registered(id, 3));
+    setup.say(Notice::Ended(end));
+    assert_eq!(follower.next().await, Ok(Followed::Ended(end)));
+    assert_eq!(follower.covered_through(), Version(9));
+    assert!(setup.database.asked.lock().is_empty());
+    assert!(follower.next().now_or_never().is_none());
+    assert_eq!(setup.asked(), [Asked::Open(9), Asked::Register(id)]);
+    // This one stood elsewhere, so only the database knows what the restore means for it.
+    let CursorEnd::Restored(restore) = end else { panic!() };
+    setup.database.feeds.lock().push_back(Feed::Restored(restore));
+    assert_eq!(behind.next().await, Ok(Followed::Ended(end)));
+    assert_eq!(*setup.database.asked.lock(), [2]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_expired_follower_says_so_until_it_resumes() {
+    let setup = Setup::new();
+    let mut follower = setup.hub.follow(selection("notes"), Version(3));
+    assert!(follower.next().now_or_never().is_none());
+    let end = CursorEnd::Expired(Rebuild { at_least: Some(Version(20)), last_restore: None });
+    setup.say(registered(setup.registered()[0], 3));
+    setup.say(Notice::Ended(end));
+    assert_eq!(follower.next().await, Ok(Followed::Ended(end)));
+    assert_eq!(follower.next().await, Ok(Followed::Ended(end)));
+    follower.resume(Version(21));
+    assert!(follower.next().now_or_never().is_none());
+    assert_eq!(setup.asked().first(), Some(&Asked::Open(21)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_selection_that_the_stream_refuses_is_followed_apart() {
+    let setup = Setup::new();
+    let mut follower = setup.hub.follow(selection("notes"), Version(3));
+    assert!(follower.next().now_or_never().is_none());
+    setup.say(Notice::Refused { id: setup.registered()[0], anomaly: outage() });
+    setup.database.feeds.lock().extend([direct(5), direct(7)]);
+    assert_eq!(commits(follower.next().await), [5]);
+    assert_eq!(commits(follower.next().await), [7]);
+    assert_eq!(*setup.database.asked.lock(), [3, 5]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_selection_reaches_a_stream_that_another_follower_drives() {
+    let setup = Setup::new();
+    let mut one = setup.hub.follow(selection("notes"), Version(3));
+    let mut driving = Box::pin(one.next());
+    assert!(poll!(&mut driving).is_pending());
+    setup.asked();
+    let mut two = setup.hub.follow(selection("tasks"), Version(3));
+    assert!(poll!(&mut driving).is_pending());
+    let id = setup.registered()[0];
+    setup.say(registered(id, 3));
+    setup.say(page(4, &[id]));
+    let mut waiting = Box::pin(two.next());
+    assert!(poll!(&mut waiting).is_pending());
+    assert!(poll!(&mut driving).is_pending());
+    assert_eq!(commits(waiting.await), [4]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_follower_ends_the_stream_and_an_earlier_one_only_its_interest() {
+    let setup = Setup::new();
+    let mut one = setup.hub.follow(selection("notes"), Version(3));
+    let two = setup.hub.follow(selection("tasks"), Version(3));
+    assert!(one.next().now_or_never().is_none());
+    let ids = setup.registered();
+    drop(two);
+    assert!(one.next().now_or_never().is_none());
+    assert!(matches!(setup.asked()[..], [Asked::Unregister(id)] if ids.contains(&id)));
+    drop(one);
+    assert!(setup.streams.notices.lock().as_ref().is_some_and(mpsc::UnboundedSender::is_closed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_follower_that_does_not_read_keeps_a_bounded_number_of_commits() {
+    let setup = Setup::new();
+    let mut reader = setup.hub.follow(selection("notes"), Version(0));
+    let mut idle = setup.hub.follow(selection("notes"), Version(0));
+    assert!(reader.next().now_or_never().is_none());
+    let id = setup.registered()[0];
+    setup.say(registered(id, 0));
+    for at in 1..=300 {
+        setup.say(page(at, &[id]));
+        assert_eq!(commits(reader.next().await), [at]);
+    }
+    setup.database.feeds.lock().push_back(direct(100));
+    assert_eq!(commits(idle.next().await), [100]);
+    assert_eq!(commits(idle.next().await), (101..=300).collect::<Vec<_>>());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_version_without_a_change_is_reached() {
+    let setup = Setup::new();
+    let mut follower = setup.hub.follow(selection("notes"), Version(3));
+    let mut reached = Box::pin(follower.through(Version(8)));
+    assert!(poll!(&mut reached).is_pending());
+    setup.say(registered(setup.registered()[0], 3));
+    setup.say(page(6, &[]));
+    assert!(poll!(&mut reached).is_pending());
+    setup.say(page(9, &[]));
+    assert_eq!(reached.await, Ok(None));
+    assert_eq!(follower.covered_through(), Version(9));
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_wake_names_every_selection_that_one_page_touches() {
+    let setup = Setup::new();
+    let mut subscription = setup.hub.subscribe(["notes", "tasks", "users"].map(selection), Version(3));
+    assert!(subscription.wake().now_or_never().is_none());
+    let ids = setup.registered();
+    for &id in &ids { setup.say(registered(id, 3)); }
+    setup.say(page(5, &[ids[0], ids[2]]));
+    let touched = Touched { at: cut(5), selections: BTreeSet::from([0, 2]) };
+    assert_eq!(subscription.wake().await, Ok(Wake::Touched(touched)));
+    assert_eq!(subscription.covered_through(), Some(Version(5)));
+    assert!(subscription.wake().now_or_never().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_gathers_the_changes_after_the_first() {
+    let setup = Setup::new();
+    let mut subscription = setup.hub.subscribe(["notes", "tasks"].map(selection), Version(3));
+    assert!(subscription.wake().now_or_never().is_none());
+    let ids = setup.registered();
+    for &id in &ids { setup.say(registered(id, 3)); }
+    setup.say(page(5, &[ids[0]]));
+    setup.say(page(6, &[ids[1]]));
+    let touched = Touched { at: cut(6), selections: BTreeSet::from([0, 1]) };
+    assert_eq!(subscription.wake_within(Duration::from_millis(50)).await, Ok(Wake::Touched(touched)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restore_wakes_a_subscription_once_and_arms_it_again() {
+    let setup = Setup::new();
+    let mut subscription = setup.hub.subscribe(["notes", "tasks"].map(selection), Version(3));
+    assert!(subscription.wake().now_or_never().is_none());
+    let end = CursorEnd::Restored(LastRestore { cap: Version(1), at: Version(9), cap_time: None });
+    setup.say(Notice::Ended(end));
+    assert_eq!(subscription.wake().await, Ok(Wake::Ended(end)));
+    assert!(subscription.wake().now_or_never().is_none());
+    assert_eq!(setup.asked().iter().rev().find(|asked| matches!(asked, Asked::Open(_))), Some(&Asked::Open(9)));
+    assert_eq!(subscription.covered_through(), Some(Version(9)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hub_without_a_stream_asks_for_each_follower() {
+    let database = Arc::new(Listed::default());
+    let hub = InterestHub::apart(database.clone(), Effects { clock: Arc::new(TestClock), entropy: Arc::new(NoDraw) });
+    let mut follower = hub.follow(selection("notes"), Version(3));
+    database.feeds.lock().push_back(direct(5));
+    assert_eq!(commits(follower.next().await), [5]);
+    assert_eq!(*database.asked.lock(), [3]);
+}

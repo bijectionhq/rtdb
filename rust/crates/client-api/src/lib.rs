@@ -12,6 +12,7 @@ pub mod archive;
 mod client_api_step;
 mod decision;
 mod feed;
+mod interests;
 mod read;
 
 use async_trait::async_trait;
@@ -25,6 +26,7 @@ use rtdb_value::{
 
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
+pub use interests::{CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
 pub use read::{Answered, Ask, Continuation, ReadAt, ReadPage, ReadRequest};
 /// What a [`Pin`] and [`Database::raise_floor`] speak of, so that a caller names no storage crate.
 pub use rtdb_history::history_pin::{FloorClamp, PinClass, RaisedFloor};

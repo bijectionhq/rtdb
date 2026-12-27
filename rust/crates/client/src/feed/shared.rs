@@ -1,0 +1,244 @@
+//! One change feed that carries many interests under one authority.
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use bijection_effects::{Monotonic, Tick};
+use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
+use rtdb_adapter_api::{data::v1::{self as proto, changes_reply::Outcome}, status};
+use rtdb_client_api::{CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};
+use rtdb_typed::{changes::ChangeGroup, interest::{ChangeProjection, Selection}};
+use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
+use tonic::Streaming;
+
+use super::{Commands, Heard, Read, end, ended, event, gap, lost, read_page, registration};
+use crate::{answers::{self, malformed}, retry::may_repeat};
+
+type Opened = Result<Streaming<proto::ChangesReply>, Anomaly>;
+
+/// A feed that is on its way, or open.
+enum Replies {
+    Opening(BoxFuture<'static, Opened>),
+    Open(Streaming<proto::ChangesReply>),
+}
+
+impl Replies {
+    /// The opening is kept between two waits, so a wait that is given up does not begin it anew.
+    async fn next(&mut self) -> Result<Option<proto::ChangesReply>, Anomaly> {
+        loop {
+            match self {
+                Self::Opening(opening) => {
+                    let replies = opening.await?;
+                    *self = Self::Open(replies);
+                }
+                Self::Open(replies) => return replies.message().await.map_err(answers::failed),
+            }
+        }
+    }
+}
+
+pub(crate) struct SharedFeed {
+    clock: Arc<dyn Monotonic>,
+    patience: Duration,
+    commands: mpsc::UnboundedSender<proto::ChangesCommand>,
+    replies: Replies,
+    /// When the next answer is due. None while nothing was asked.
+    due: Option<Tick>,
+    cursor: SharedCursor,
+}
+
+/// Where the feed stands, and what it follows.
+struct SharedCursor {
+    id: DatabaseId,
+    after: Version,
+    /// The projection of each interest, until the server has acknowledged its end: a page on its way still names it.
+    followed: BTreeMap<u64, ChangeProjection>,
+    /// The interests whose registration has no answer yet.
+    asked: BTreeSet<u64>,
+}
+
+impl SharedFeed {
+    /// `open` sends the commands that it is given after those that begin the feed.
+    pub(crate) fn new(
+        id: DatabaseId, after: Version, clock: Arc<dyn Monotonic>, patience: Duration, open: impl FnOnce(Commands) -> BoxFuture<'static, Opened>,
+    ) -> Self {
+        let (commands, rest) = mpsc::unbounded();
+        let due = Some(clock.now() + patience);
+        // The feed lives for as long as its commands do not end, which is as long as their sender.
+        let replies = Replies::Opening(open(rest.boxed()).fuse().boxed());
+        Self { clock, patience, commands, replies, due, cursor: SharedCursor { id, after, followed: BTreeMap::new(), asked: BTreeSet::new() } }
+    }
+
+    /// A feed that has ended takes no command, and says so in its next notice.
+    fn send(&self, command: proto::ChangesCommand) { let _ended = self.commands.unbounded_send(command); }
+
+    async fn hear(&mut self) -> Option<Notice> {
+        let Self { clock, replies, due, .. } = self;
+        let reply = tokio::select! {
+            biased;
+            reply = replies.next() => reply,
+            () = clock.sleep_until(due.unwrap_or_else(|| clock.now())), if due.is_some() => Err(answers::unanswered()),
+        };
+        let notice = match reply {
+            Ok(Some(reply)) => self.cursor.hear(reply),
+            Ok(None) => Some(Notice::Broken(ended())),
+            Err(anomaly) => {
+                let goes_on = may_repeat(&anomaly);
+                told(lost(anomaly, goes_on))
+            }
+        };
+        self.due = (!self.cursor.asked.is_empty()).then(|| self.clock.now() + self.patience);
+        notice
+    }
+}
+
+#[async_trait]
+impl InterestStream for SharedFeed {
+    fn register(&mut self, id: u64, selection: &Selection) {
+        self.cursor.followed.insert(id, selection.projection.clone());
+        self.cursor.asked.insert(id);
+        self.due.get_or_insert(self.clock.now() + self.patience);
+        self.send(registration(id, selection));
+    }
+
+    fn unregister(&mut self, id: u64) {
+        self.send(proto::ChangesCommand { command: Some(proto::changes_command::Command::Unregister(id)) });
+    }
+
+    async fn next(&mut self) -> Notice {
+        loop {
+            if let Some(notice) = self.hear().await { return notice; }
+        }
+    }
+}
+
+/// What an end of the feed is to the interests on it.
+fn told(heard: Heard) -> Option<Notice> {
+    match heard {
+        Heard::Nothing | Heard::Registered => None,
+        Heard::Told(Feed::Restored(restore)) => Some(Notice::Ended(CursorEnd::Restored(restore))),
+        Heard::Told(Feed::Expired(rebuild)) => Some(Notice::Ended(CursorEnd::Expired(rebuild))),
+        Heard::Told(Feed::Page(_)) => Some(Notice::Failed(malformed())),
+        Heard::Broken(anomaly) => Some(Notice::Broken(anomaly)),
+        Heard::Failed(anomaly) => Some(Notice::Failed(anomaly)),
+    }
+}
+
+impl SharedCursor {
+    fn hear(&mut self, reply: proto::ChangesReply) -> Option<Notice> {
+        self.read(reply).unwrap_or_else(|anomaly| Some(Notice::Failed(anomaly)))
+    }
+
+    fn read(&mut self, reply: proto::ChangesReply) -> Result<Option<Notice>, Anomaly> {
+        answers::from_database(self.id, &reply.database_id)?;
+        Ok(match reply.outcome.ok_or_else(malformed)? {
+            Outcome::Registered(proto::InterestRegistered { id, after, .. }) => {
+                if !self.asked.remove(&id) { return Err(malformed()); }
+                Some(if after == self.after.0 { Notice::Registered { id, after: self.after } } else { Notice::Broken(gap()) })
+            }
+            Outcome::InterestRefused(proto::InterestRefused { id, refusal }) => {
+                if !self.asked.remove(&id) { return Err(malformed()); }
+                self.followed.remove(&id);
+                Some(Notice::Refused { id, anomaly: status::refused(&refusal.ok_or_else(malformed)?) })
+            }
+            Outcome::Unregistered(id) => {
+                self.followed.remove(&id);
+                None
+            }
+            Outcome::Page(page) => self.page(&page)?,
+            Outcome::Restored(restored) => Some(Notice::Ended(CursorEnd::Restored(answers::restore(&restored)?))),
+            Outcome::Refusal(refusal) => told(end(self.id, Some(refusal))),
+            Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => told(end(self.id, refusal)),
+            // The authority lapsed. The next feed has a fresh one, and says so if that is refused too.
+            Outcome::Ended(_) | Outcome::AuthorityEnded(_) => Some(Notice::Broken(ended())),
+            Outcome::AuthorityUnregistered(_) => return Err(malformed()),
+            Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
+            | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_) | Outcome::CursorAcknowledged(_)
+            | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => None,
+        })
+    }
+
+    fn page(&mut self, page: &proto::RowChangePage) -> Result<Option<Notice>, Anomaly> {
+        let (through, commits) = match read_page(self.id, page, self.after, 0, |interest| self.followed.get(&interest))? {
+            Read::Gap => return Ok(Some(Notice::Broken(gap()))),
+            Read::Loss(rebuild) => return Ok(Some(Notice::Ended(CursorEnd::Expired(rebuild)))),
+            Read::Nothing => return Ok(None),
+            Read::Page { through, commits } => (through, commits),
+        };
+        self.after = through.basis.version();
+        let commits = commits.into_iter().map(|ChangeGroup { at, events }| ChangeGroup {
+            at, events: events.into_iter().map(|change| InterestEvent { interest: change.interest, event: event(change) }).collect(),
+        });
+        Ok(Some(Notice::Page(InterestPage { through, commits: commits.collect() })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proto::{RefusalEffect, refusal::Reason, row_change_page::LeftOut as Left};
+    use rtdb_typed::changes::LastRestore;
+
+    use super::*;
+
+    const ID: DatabaseId = DatabaseId([7; 16]);
+
+    fn cursor(after: u64, interests: &[u64]) -> SharedCursor {
+        SharedCursor {
+            id: ID, after: Version(after), followed: interests.iter().map(|&id| (id, ChangeProjection::Full)).collect(),
+            asked: interests.iter().copied().collect(),
+        }
+    }
+
+    fn reply(outcome: Outcome) -> proto::ChangesReply {
+        proto::ChangesReply { database_id: ID.0.to_vec().into(), outcome: Some(outcome), ..Default::default() }
+    }
+
+    fn registered(id: u64, after: u64) -> proto::ChangesReply {
+        reply(Outcome::Registered(proto::InterestRegistered { id, after, ..Default::default() }))
+    }
+
+    fn page(after: u64, through: u64, left_out: Left) -> proto::ChangesReply {
+        reply(Outcome::Page(proto::RowChangePage {
+            after, left_out: Some(left_out),
+            through: Some(proto::Cut { database_id: ID.0.to_vec().into(), position: Some(through), time_micros: Some(5) }),
+            ..Default::default()
+        }))
+    }
+
+    fn whole() -> Left { Left::NothingLeftOut(proto::Empty {}) }
+
+    fn refusal(reason: Reason) -> proto::Refusal { proto::Refusal::new(reason, RefusalEffect::NotApplied) }
+
+    #[test]
+    fn an_interest_joins_where_the_feed_stands() {
+        let mut feed = cursor(3, &[1, 2]);
+        assert_eq!(feed.hear(registered(1, 3)), Some(Notice::Registered { id: 1, after: Version(3) }));
+        assert!(matches!(feed.hear(page(3, 8, whole())), Some(Notice::Page(page)) if page.through.basis.position() == 8));
+        assert_eq!(feed.hear(registered(2, 8)), Some(Notice::Registered { id: 2, after: Version(8) }));
+        assert!(matches!(feed.hear(registered(2, 8)), Some(Notice::Failed(_))));
+    }
+
+    #[test]
+    fn a_page_or_a_registration_away_from_the_cursor_breaks_the_feed() {
+        assert!(matches!(cursor(3, &[1]).hear(registered(1, 4)), Some(Notice::Broken(_))));
+        assert!(matches!(cursor(3, &[1]).hear(page(4, 6, whole())), Some(Notice::Broken(_))));
+    }
+
+    #[test]
+    fn a_refused_interest_leaves_the_others_and_a_lapsed_authority_ends_the_feed() {
+        let mut feed = cursor(3, &[1, 2]);
+        let refused = reply(Outcome::InterestRefused(proto::InterestRefused { id: 1, refusal: Some(refusal(Reason::Unauthorized(Default::default()))) }));
+        assert!(matches!(feed.hear(refused), Some(Notice::Refused { id: 1, .. })));
+        assert_eq!(feed.hear(registered(2, 3)), Some(Notice::Registered { id: 2, after: Version(3) }));
+        let lapsed = proto::InterestEnded { id: 2, refusal: Some(refusal(Reason::Unauthorized(Default::default()))) };
+        assert!(matches!(feed.hear(reply(Outcome::Ended(lapsed))), Some(Notice::Broken(_))));
+    }
+
+    #[test]
+    fn a_restore_and_a_loss_end_the_cursor() {
+        let restored = proto::ChangesRestored { cap: Some(4), at: Some(9), cap_time_micros: None };
+        let restore = LastRestore { cap: Version(4), at: Version(9), cap_time: None };
+        assert_eq!(cursor(5, &[]).hear(reply(Outcome::Restored(restored))), Some(Notice::Ended(CursorEnd::Restored(restore))));
+        let told = cursor(3, &[1]).hear(page(3, 6, Left::LossUnrecorded(proto::Empty {})));
+        assert!(matches!(told, Some(Notice::Ended(CursorEnd::Expired(rebuild))) if rebuild.at_least == Some(Version(6))));
+    }
+}
