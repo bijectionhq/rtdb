@@ -26,7 +26,8 @@ use crate::pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_history::continuation::{Continuation, LiveWriter, continuation};
 use rtdb_cell_records::standing::{Service, Standing};
 use rtdb_head_look::told_end::hears_end;
-use rtdb_cell_bridge::seal_history::{HistoryError, HistoryStart, SealHistory};
+use rtdb_seal_history::{HistoryError, HistoryStart, SealHistory};
+use crate::seal_history::StoredSealHistory;
 
 mod audience;
 pub use audience::{AdmittedDatabase, FootprintAudience, ForkOpening};
@@ -760,7 +761,7 @@ impl HeadAccess {
         }
     }
 
-    pub async fn read(&self, pool: &str, database: AdmittedDatabase, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
+    pub async fn read(&self, pool: &str, database: AdmittedDatabase, writer_epoch: Option<u64>, history: Option<&StoredSealHistory>) -> Result<ConfirmedHead> {
         head_evidence::read(self.logs.as_ref(), self.registers.directory(), &self.cell, &Pool::new(pool), Db(database.uuid()), writer_epoch, history).await
     }
 
@@ -979,10 +980,10 @@ impl HeadAccess {
     ///
     /// `None` while the first writer has started and committed nothing: the log then has no frame that states it.
     /// `history` holds the root that a parked database without a signed birth was born on. Without it such a database is refused.
-    pub async fn version_line(&self, pool: &str, database: Uuid, history: Option<&SealHistory>) -> Result<Option<FrameCoordinates>> {
+    pub async fn version_line(&self, pool: &str, database: Uuid, history: Option<&StoredSealHistory>) -> Result<Option<FrameCoordinates>> {
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let observed = log.observe_head().await.map_err(keeper_refusal)?;
-        observed_line(&log, &observed, history.map(SealHistory::store)).await
+        observed_line(&log, &observed, history.map(StoredSealHistory::store)).await
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
@@ -1075,8 +1076,8 @@ impl HeadAccess {
 
     pub async fn restore_chain(
         &self, pool: &str, database: AdmittedDatabase, writer_epoch: Option<u64>,
-        history: &SealHistory, from_marker: Option<u64>, limit: usize,
-    ) -> std::result::Result<rtdb_cell_bridge::seal_history::RestoreChainPage, HistoryError> {
+        history: &StoredSealHistory, from_marker: Option<u64>, limit: usize,
+    ) -> std::result::Result<rtdb_seal_history::RestoreChainPage, HistoryError> {
         let database = database.uuid();
         let pool_log = self.logs.of(&Pool::new(pool)).await?;
         let db = Db(database);
@@ -1106,7 +1107,7 @@ impl SealHistoryRead {
     pub fn address(&self) -> &DbRef { &self.0.db }
 
     pub async fn page(
-        &self, history: &SealHistory, start: HistoryStart, through: Lsn, limit: usize,
+        &self, history: &StoredSealHistory, start: HistoryStart, through: Lsn, limit: usize,
     ) -> std::result::Result<Vec<SealedFrames>, HistoryError> {
         history.page(&self.0, start, through, limit).await
     }

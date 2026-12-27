@@ -197,7 +197,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-bridge/src/floor_evidence.rs"
+        "rust/crates/cell/src/floor_evidence.rs"
       ],
       "require": {
         "Heads resolves its positive floor by version": "let boundary = exact_floor_frame\\(&VerifiedFloorFrames,\\s*log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return Ok\\(FloorEvidence::Exact \\{ floor, boundary \\}\\);"
@@ -221,7 +221,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-bridge/src/seal_history.rs"
+        "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
         "SealsAfter checks undone intervals in the signed endpoint version": "if !page_step::archived_frame\\(frame\\.position\\(\\)\\?\\.0, boundary\\.0, names\\(&frame\\.witness\\.genesis\\.log_ref,\\s*&log\\.db\\)\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if let Some\\(\\(segment, chain\\)\\) = page_step::opening_at\\(asked\\.first, boundary\\.0, genesis\\) \\{\\s+let opened = &frame\\.witness\\.genesis;\\s+if !page_step::opens_at\\(opened\\.base\\.0, boundary\\.0, opened\\.id\\(\\) == segment, chain_base\\(segment\\) == chain\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+\\}\\s+let version = frame\\.checked_home_version\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, version\\)\\? \\{"
@@ -229,7 +229,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-bridge/src/seal_history.rs"
+        "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
         "a restore's predecessor is the Restored opening the retained restore index resolves, and nothing else is (A9)": "pub async fn predecessor\\(&self, log: &DatabaseLog, version: Version\\) -> Result<SealedRestore, HistoryError> \\{\\s*rtdb_reclaim_ledger::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\?\\s*\\.ok_or\\(HistoryError::Unsealable\\)\\s*\\}"

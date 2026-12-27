@@ -96,6 +96,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-seal-history.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-cell-bridge.workspace = true

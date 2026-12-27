@@ -23,7 +23,7 @@
     "rust/crates/typed-memory/src/memory/deadlines.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
     "rust/crates/cell/src/head_access/row_deadlines.rs",
-    "rust/crates/cell-bridge/src/seal_history.rs",
+    "rust/crates/cell/src/seal_history.rs",
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs",

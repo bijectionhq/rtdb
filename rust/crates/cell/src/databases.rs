@@ -75,7 +75,7 @@ pub fn pool_ports(
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
         )),
-        census_fence_reader: Some(Arc::new(WriterPorts::new(registers.control_records()))),
+        census_fence_reader: Some(census_fence_reader(registers.control_records())),
         reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(WriterPorts::new(registers.control_records()))),
         row_deadline_store: Some(registers.deadlines().clone()),
         fence_registers: None,
@@ -298,4 +298,9 @@ mod tests {
         serving.await.unwrap().unwrap();
         assert_eq!(dispatched.load(Ordering::SeqCst), 1);
     }
+}
+
+/// Bind the writer's census fence to the same control records as the cell.
+pub fn census_fence_reader(records: rtdb_cell_records::records::ControlRecords) -> Arc<dyn rtdb_writer::CensusFenceReader> {
+    Arc::new(WriterPorts::new(records))
 }

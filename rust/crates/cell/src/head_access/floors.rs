@@ -26,7 +26,7 @@ mod floors_w41_step;
 
 use std::collections::BTreeSet;
 
-use rtdb_cell_bridge::seal_history::ChainEnd;
+use rtdb_seal_history::ChainEnd;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_lineage::{lineage, lineage::Birth, lineage::Parent};
 use rtdb_value::coord::Version;
@@ -77,7 +77,7 @@ pub(crate) struct ChainRestore {
 }
 
 impl ChainRestore {
-    async fn of(entry: &rtdb_log::sealed_frame::SealedRestore, history: &SealHistory, log: &DatabaseLog) -> std::result::Result<Self, HistoryError> {
+    async fn of(entry: &rtdb_log::sealed_frame::SealedRestore, history: &StoredSealHistory, log: &DatabaseLog) -> std::result::Result<Self, HistoryError> {
         let previous_marker = match entry.previous_marker() {
             Some(version) => {
                 let previous = history.predecessor(log, version).await?.marker_position();
@@ -239,7 +239,7 @@ impl HeadAccess {
     /// footprint is; past [`MAX_INCARNATIONS`] incarnations or [`MAX_RESTORE_TARGETS`] promotable descendants it is
     /// refused `rtdb.cell/restore-targets`.
     pub async fn incarnation_floors(
-        &self, pool: &str, database: AdmittedDatabase, history: &SealHistory,
+        &self, pool: &str, database: AdmittedDatabase, history: &StoredSealHistory,
     ) -> std::result::Result<IncarnationFloors, HistoryError> {
         let database = database.uuid();
         let db = Db(database);

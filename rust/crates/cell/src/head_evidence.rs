@@ -14,9 +14,10 @@ use {
 };
 
 
-use rtdb_cell_bridge::floor_evidence::{FloorEvidence, restorable_floor};
+use rtdb_seal_history::FloorEvidence;
+use crate::floor_evidence::restorable_floor;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
-use rtdb_cell_bridge::seal_history::SealHistory;
+use crate::seal_history::StoredSealHistory;
 use rtdb_head_look::{read_head_end, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
 
 #[path = "head_evidence_step.rs"]
@@ -350,7 +351,7 @@ pub struct ConfirmedHead {
 }
 
 async fn birth_evidence(
-    log: &DatabaseLog, observed: &HeadObservation, history: Option<&SealHistory>,
+    log: &DatabaseLog, observed: &HeadObservation, history: Option<&StoredSealHistory>,
 ) -> Result<Option<SealedBirth>> {
     let mut birth = observed.birth(&log.db).map_err(log_error)?;
     let mut look = after_head(birth.is_some(), log.scoped_heads().is_some(), history.is_some());
@@ -381,7 +382,7 @@ async fn departed(
 
 /// The birth and the last restore of a database. One that ended states neither.
 async fn life(
-    log: &DatabaseLog, observed: &HeadObservation, history: Option<&SealHistory>,
+    log: &DatabaseLog, observed: &HeadObservation, history: Option<&StoredSealHistory>,
 ) -> Result<(Option<SealedBirth>, Option<rtdb_log::scoped_head::LastRestoreEvidence>)> {
     if matches!(observed.head.value, Head::Ended { .. }) { return Ok((None, None)); }
     let birth = birth_evidence(log, observed, history).await?;
@@ -390,7 +391,7 @@ async fn life(
 
 pub async fn read(
     logs: &dyn crate::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db,
-    writer_epoch: Option<u64>, history: Option<&SealHistory>,
+    writer_epoch: Option<u64>, history: Option<&StoredSealHistory>,
 ) -> Result<ConfirmedHead> {
     let log = logs.of(pool).await?;
     let observed = observe(&log, db).await?;

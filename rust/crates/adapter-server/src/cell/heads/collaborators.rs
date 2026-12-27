@@ -1,5 +1,5 @@
 use rtdb_cell::head_access::{FootprintInventory, ForkFilterReader, SealedChangesReader};
-use rtdb_cell_bridge::seal_history::SealHistory;
+use rtdb_cell::seal_history::StoredSealHistory;
 
 use super::route::PoolWatch;
 
@@ -8,7 +8,7 @@ use super::route::PoolWatch;
 #[derive(Default)]
 pub struct CellHeadsCollaborators {
     pub pool_watch: Option<PoolWatch>,
-    pub seal_history: Option<SealHistory>,
+    pub seal_history: Option<StoredSealHistory>,
     pub fork_filter_reader: Option<ForkFilterReader>,
     pub sealed_changes_reader: Option<SealedChangesReader>,
     pub footprint_inventory: Option<FootprintInventory>,

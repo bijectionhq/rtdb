@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-bridge/src/floor_evidence.rs"
+        "rust/crates/cell/src/floor_evidence.rs"
       ],
       "require": {
         "an open inherited floor follows predecessor evidence to the signed first frame and propagates loss": "let Predecessor::Empty \\{ opaque_root_digest \\} = first\\.genesis\\.predecessor else \\{ return Err\\(floor_unavailable\\(\\)\\) \\};\\s+if let Some\\(batch\\) = log\\.retained_frame_batch\\(first, first\\.genesis\\.base, None\\)\\.await\\?\\.into_option_or_loss\\(\\)\\? \\{\\s+return Ok\\(born_floor\\(SealedBirth::from_batch\\(batch\\)\\?\\)\\);\\s+\\}\\s+let birth = SealedCut \\{ through: Lsn\\(0\\), chain: EMPTY_CHAIN, opaque_root_digest \\};\\s+unwritten_floor\\(log, &birth, Some\\(first\\.id\\), history\\)\\.await\\s+\\}\\s+fn born_floor\\(birth: SealedBirth\\) -> FloorEvidence \\{\\s+if birth\\.is_forked\\(\\) \\{ FloorEvidence::Fork\\(birth\\) \\} else \\{ FloorEvidence::Genesis\\(Some\\(birth\\.witness\\.genesis\\.id\\(\\)\\)\\) \\}\\s+\\}[\\s\\S]*?let mut segment = value\\.segment\\(\\);\\s+while let Some\\(current\\) = segment \\{\\s+if matches!\\(current\\.genesis\\.predecessor, Predecessor::Empty \\{ \\.\\. \\}\\) \\{ return first_floor\\(log, &current, history\\)\\.await; \\}\\s+segment = log\\.predecessor_evidence\\(&current\\)\\.await\\.map_err\\(log_error\\)\\?\\s+\\.into_segment_or_loss\\(\\)\\?\\s+\\.map\\(\\|\\(older, _\\)\\| older\\);"
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-bridge/src/floor_evidence.rs"
+        "rust/crates/cell/src/floor_evidence.rs"
       ],
       "require": {
         "a committed owned floor precedes the inherited evidence": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+if\\s+floor\\.position\\s+>\\s+0\\s+\\{\\s+let\\s+boundary\\s+=\\s+exact_floor_frame\\(&VerifiedFloorFrames,\\s*log,\\s+head,\\s+history,\\s+Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return\\s+Ok\\(FloorEvidence::Exact\\s+\\{\\s+floor,\\s+boundary\\s+\\}\\);\\s+\\}\\s+if\\s+let\\s+Some\\(birth\\)\\s+=\\s+head\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Fork\\(birth\\)\\);\\s+\\}[\\s\\S]*?if\\s+let\\s+Head::Sealed\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=\\s+value\\s+&&\\s+cut\\.through\\s+==\\s+Lsn\\(0\\)\\s+\\{\\s+return\\s+unwritten_floor\\(log,\\s+cut,\\s+None,\\s+history\\)\\.await;\\s+\\}[\\s\\S]*?let\\s+image\\s+=\\s+StoredRoots\\(history\\.store\\(\\)\\)\\.image\\(&log\\.db,\\s+birth\\)\\.await\\?\\.ok_or_else\\(floor_unavailable\\)\\?;\\s+if\\s+floor_step::is_empty_image\\(birth\\.through\\.0,\\s+matches!\\(image\\.basis,\\s+RootBasis::Empty\\)\\)\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Genesis\\(opened\\)\\);\\s+\\}\\s+Err\\(floor_unavailable\\(\\)\\)",

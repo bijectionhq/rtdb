@@ -3681,35 +3681,35 @@ rust/crates/catalog/src/unit_set.rs	of_units	shell	takes the fingerprint of each
 rust/crates/catalog/src/unit_set.rs	put_unit_set	shell	writes the encoding of a set that is not empty and names its object
 rust/crates/catalog/src/unit_set.rs	read_unit_set	shell	charges and reads the object, and answers none for one that is missing or damaged
 rust/crates/cell-bridge/src/family_founder.rs	member_founder_authority	shell	Reads the birth lineage and looks up the named founder in the control records
-rust/crates/cell-bridge/src/floor_evidence.rs	born_floor	shell	names a birth as a fork or a genesis by its own is_forked
-rust/crates/cell-bridge/src/floor_evidence.rs	created_floor	shell	Answers Genesis for is_empty_image or a birth that is_created, and hands on to followed_floor.
-rust/crates/cell-bridge/src/floor_evidence.rs	exact_floor_frame	shell	passes the observed head, optional archive and requested version to floor_frame and maps absence to SEAL_UNAVAILABLE
-rust/crates/cell-bridge/src/floor_evidence.rs	first_floor	shell	reads the first frame of the first segment and hands on to born_floor, or to unwritten_floor where there is none
-rust/crates/cell-bridge/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
-rust/crates/cell-bridge/src/floor_evidence.rs	followed_floor	shell	Follows predecessor evidence from a hot genesis to a fork, a loss or the empty predecessor, and hands on to kept_floor.
-rust/crates/cell-bridge/src/floor_evidence.rs	kept_floor	shell	Reads the kept frame at the first position, then acts on the proved first_segment.
-rust/crates/cell-bridge/src/floor_evidence.rs	restorable_floor	shell	Reads the exact boundary of a positive floor, then the signed or kept fork birth, refuses an inherited cold image without one, and hands on to created_floor.
-rust/crates/cell-bridge/src/floor_evidence.rs	unwritten_floor	shell	reads the root that the database was born on, and is_empty_image says whether it is a genesis
-rust/crates/cell-bridge/src/seal_history.rs	archive	shell	opens the history archive for this store, domain, database and current replication policy
-rust/crates/cell-bridge/src/seal_history.rs	batch	shell	passes the seal and its bounds to batch_candidate before verifying the returned seal against the supplied genesis
-rust/crates/cell-bridge/src/seal_history.rs	check_anchor	shell	usable_genesis and held_anchor check the witness while probe dispatches lookups at the same signed end
-rust/crates/cell-bridge/src/seal_history.rs	check_genesis	shell	probe_genesis selects the source from usable_genesis and opens_at at the fixed first frame
-rust/crates/cell-bridge/src/seal_history.rs	check_head	shell	Reads the exact floor frame for floor_version, applies retired_at and checks restore boundaries when a restore is present.
-rust/crates/cell-bridge/src/seal_history.rs	check_head	shell	Resolves floor_version on the observed head, reports retired_at with the signed physical boundary and checks endpoints when the head has a restore.
-rust/crates/cell-bridge/src/seal_history.rs	check_restore_boundaries	shell	Reads the endpoints from ends, checks archived_frame and opening_at with opens_at, then asks about undo at each signed home version.
-rust/crates/cell-bridge/src/seal_history.rs	kept_any_birth	shell	passes the archive of the log to archived_birth; open callees: archived_birth (fold-persisted/src/history/evidence.rs)
-rust/crates/cell-bridge/src/seal_history.rs	kept_birth	shell	passes the retained birth and its fork status to fork_birth
-rust/crates/cell-bridge/src/seal_history.rs	kept_frame	shell	reads the archived frame and passes its database name check to named_frame
-rust/crates/cell-bridge/src/seal_history.rs	links	shell	opens and same_history gate the anchor while links_onto or starts_at and continuation_of verify its successor
-rust/crates/cell-bridge/src/seal_history.rs	live_seals	shell	reads the segment or its classified refusal then follows retained_batch for each signed opening
-rust/crates/cell-bridge/src/seal_history.rs	page	shell	projects the start position and checks the head before and after the read, including failures
-rust/crates/cell-bridge/src/seal_history.rs	page_seals	shell	dispatches probe_page at fixed physical bounds and maps an exhausted search to Unsealable
-rust/crates/cell-bridge/src/seal_history.rs	predecessor	shell	asks restore_marker for the exact version and maps a missing opening to Unsealable
-rust/crates/cell-bridge/src/seal_history.rs	read_boundary	shell	Uses the observed live frame or reads the retained frame at the same position, reporting absence as Unsealable.
-rust/crates/cell-bridge/src/seal_history.rs	read_page	shell	dispatches the checked anchor and page reads at remaining bounds then follows advance on each linked batch
-rust/crates/cell-bridge/src/seal_history.rs	restore_chain	shell	opens the admitted head and dispatches begin and RestoreWalk under the same floor
-rust/crates/cell-bridge/src/seal_history.rs	restore_head	shell	checks the observed head and follows restore_source to resolve a departure or local end
-rust/crates/cell-bridge/src/seal_history.rs	walk_restores	shell	follows RestoreWalk and serves only head_restore hits directly before passing each signed opening to take
+rust/crates/cell/src/floor_evidence.rs	born_floor	shell	names a birth as a fork or a genesis by its own is_forked
+rust/crates/cell/src/floor_evidence.rs	created_floor	shell	Answers Genesis for is_empty_image or a birth that is_created, and hands on to followed_floor.
+rust/crates/cell/src/floor_evidence.rs	exact_floor_frame	shell	passes the observed head, optional archive and requested version to floor_frame and maps absence to SEAL_UNAVAILABLE
+rust/crates/cell/src/floor_evidence.rs	first_floor	shell	reads the first frame of the first segment and hands on to born_floor, or to unwritten_floor where there is none
+rust/crates/cell/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
+rust/crates/cell/src/floor_evidence.rs	followed_floor	shell	Follows predecessor evidence from a hot genesis to a fork, a loss or the empty predecessor, and hands on to kept_floor.
+rust/crates/cell/src/floor_evidence.rs	kept_floor	shell	Reads the kept frame at the first position, then acts on the proved first_segment.
+rust/crates/cell/src/floor_evidence.rs	restorable_floor	shell	Reads the exact boundary of a positive floor, then the signed or kept fork birth, refuses an inherited cold image without one, and hands on to created_floor.
+rust/crates/cell/src/floor_evidence.rs	unwritten_floor	shell	reads the root that the database was born on, and is_empty_image says whether it is a genesis
+rust/crates/cell/src/seal_history.rs	archive	shell	opens the history archive for this store, domain, database and current replication policy
+rust/crates/cell/src/seal_history.rs	batch	shell	passes the seal and its bounds to batch_candidate before verifying the returned seal against the supplied genesis
+rust/crates/cell/src/seal_history.rs	check_anchor	shell	usable_genesis and held_anchor check the witness while probe dispatches lookups at the same signed end
+rust/crates/cell/src/seal_history.rs	check_genesis	shell	probe_genesis selects the source from usable_genesis and opens_at at the fixed first frame
+rust/crates/cell/src/seal_history.rs	check_head	shell	Reads the exact floor frame for floor_version, applies retired_at and checks restore boundaries when a restore is present.
+rust/crates/cell/src/seal_history.rs	check_head	shell	Resolves floor_version on the observed head, reports retired_at with the signed physical boundary and checks endpoints when the head has a restore.
+rust/crates/cell/src/seal_history.rs	check_restore_boundaries	shell	Reads the endpoints from ends, checks archived_frame and opening_at with opens_at, then asks about undo at each signed home version.
+rust/crates/cell/src/seal_history.rs	kept_any_birth	shell	passes the archive of the log to archived_birth; open callees: archived_birth (fold-persisted/src/history/evidence.rs)
+rust/crates/cell/src/seal_history.rs	kept_birth	shell	passes the retained birth and its fork status to fork_birth
+rust/crates/cell/src/seal_history.rs	kept_frame	shell	reads the archived frame and passes its database name check to named_frame
+rust/crates/cell/src/seal_history.rs	links	shell	opens and same_history gate the anchor while links_onto or starts_at and continuation_of verify its successor
+rust/crates/cell/src/seal_history.rs	live_seals	shell	reads the segment or its classified refusal then follows retained_batch for each signed opening
+rust/crates/cell/src/seal_history.rs	page	shell	projects the start position and checks the head before and after the read, including failures
+rust/crates/cell/src/seal_history.rs	page_seals	shell	dispatches probe_page at fixed physical bounds and maps an exhausted search to Unsealable
+rust/crates/cell/src/seal_history.rs	predecessor	shell	asks restore_marker for the exact version and maps a missing opening to Unsealable
+rust/crates/cell/src/seal_history.rs	read_boundary	shell	Uses the observed live frame or reads the retained frame at the same position, reporting absence as Unsealable.
+rust/crates/cell/src/seal_history.rs	read_page	shell	dispatches the checked anchor and page reads at remaining bounds then follows advance on each linked batch
+rust/crates/cell/src/seal_history.rs	restore_chain	shell	opens the admitted head and dispatches begin and RestoreWalk under the same floor
+rust/crates/cell/src/seal_history.rs	restore_head	shell	checks the observed head and follows restore_source to resolve a departure or local end
+rust/crates/cell/src/seal_history.rs	walk_restores	shell	follows RestoreWalk and serves only head_restore hits directly before passing each signed opening to take
 rust/crates/cell-bridge/src/standing_admission.rs	require_reader_scope	shell	checks quarantine and resumption before passing the epochs to WriterAdmission::require_scope
 rust/crates/cell-bridge/src/standing_admission.rs	writer_admission	shell	projects the closing scope, fence and retired epoch from Standing into WriterAdmission
 rust/crates/cell-bridge/src/writer_ports.rs	read	shell	reads the requested census fence or projects effective reservation limits through charging

@@ -3561,7 +3561,6 @@ dependencies = [
  "rtdb-buggify",
  "rtdb-catalog",
  "rtdb-cell",
- "rtdb-cell-bridge",
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
@@ -3592,6 +3591,7 @@ dependencies = [
  "rtdb-record-payload",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
+ "rtdb-seal-history",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx-contract",
@@ -3861,6 +3861,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
  "rtdb-row-deadlines",
+ "rtdb-seal-history",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -3886,21 +3887,16 @@ name = "rtdb-cell-bridge"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "logkeeper-contract",
  "rtdb-blob",
  "rtdb-cell-records",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-fold-persisted",
- "rtdb-frame-evidence",
  "rtdb-history",
  "rtdb-identity",
  "rtdb-lineage",
  "rtdb-log",
- "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
  "rtdb-store",
- "rtdb-tx-contract",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -3951,6 +3947,19 @@ dependencies = [
  "rtdb-value",
  "serde",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-seal-history"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "logkeeper-contract",
+ "rtdb-cell-records",
+ "rtdb-history",
+ "rtdb-log",
+ "rtdb-store",
+ "rtdb-value",
 ]
 
 [[package]]
@@ -5116,6 +5125,7 @@ dependencies = [
  "rtdb-resolve",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
+ "rtdb-seal-history",
  "rtdb-session",
  "rtdb-sql",
  "rtdb-sql-indexes",

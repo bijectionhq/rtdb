@@ -1,7 +1,7 @@
 //! Pair the server's page walk with the client's page verifier over one
 //! recorded history, while each request observes its own floor.
 
-#[path = "../../../../rust/crates/cell-bridge/src/seal_history/restore_walk.rs"]
+#[path = "../../../../rust/crates/cell/src/seal_history/restore_walk.rs"]
 mod restore_walk;
 
 use crate::chain_page::{ChainPage, ClaimedEnd, Origin, RestoreChainStart, VerifiedChainEnd, chain, ends, prefix, starts};

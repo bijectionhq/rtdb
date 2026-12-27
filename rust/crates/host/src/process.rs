@@ -1048,7 +1048,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     own_log.wall_gap().map(|gap| crate::meters::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
                 );
                 #[cfg(feature = "servers")]
-                let seal_history = rtdb_cell_bridge::seal_history::SealHistory::new(
+                let seal_history = rtdb_cell::seal_history::StoredSealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),
                 );
                 #[cfg(feature = "servers")]
@@ -1705,7 +1705,7 @@ async fn stateless_analytical_node(
                     &settings.runtime,
                 )?;
                 let cache_bytes = opener.settings().cache_bytes;
-                let seal_history = rtdb_cell_bridge::seal_history::SealHistory::new(
+                let seal_history = rtdb_cell::seal_history::StoredSealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),
                 );
                 let views = rtdb_cell::cut_views::CutViews::new(

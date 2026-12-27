@@ -4,7 +4,7 @@ pub mod collaborators;
 
 use bytes::Bytes;
 use rtdb_cell::head_evidence::{BindingRefusal, ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence};
-use rtdb_cell_bridge::floor_evidence::FloorEvidence;
+use rtdb_seal_history::FloorEvidence;
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
 use address_step::{Unbound, tells};

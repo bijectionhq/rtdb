@@ -362,13 +362,13 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 #[tokio::test]
 async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_intervals() {
     use logkeeper_contract::chain_base;
-    use rtdb_cell_bridge::seal_history::SealHistory;
+    use rtdb_cell::seal_history::StoredSealHistory;
     use rtdb_frame_evidence::frame_header::RestoredControlFields;
     use proto::seals_after_request::Start;
 
     let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(41));
     let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
-        seal_history: Some(SealHistory::new(store, "domain".into())), ..Default::default()
+        seal_history: Some(StoredSealHistory::new(store, "domain".into())), ..Default::default()
     });
     let db = fixture.create("orders", 41).await;
     let db_address = address(db);
@@ -508,14 +508,14 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
 #[tokio::test]
 async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering() {
     use proto::restore_chain_page::End;
-    use rtdb_cell_bridge::seal_history::SealHistory;
+    use rtdb_cell::seal_history::StoredSealHistory;
     use rtdb_frame_evidence::frame_header::RestoredControlFields;
     use rtdb_log::{restorable_floor::RestorableFloor};
 
     let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(43));
     let registers = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_parts(DueStore::new(registers.clone()), CellHeadsCollaborators {
-        seal_history: Some(SealHistory::new(store.clone(), "domain".into())), ..Default::default()
+        seal_history: Some(StoredSealHistory::new(store.clone(), "domain".into())), ..Default::default()
     });
     let db = fixture.create("orders", 43).await;
     let db_address = address(db);
@@ -744,13 +744,13 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
 #[tokio::test]
 async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lowered_by_a_promotable_fork() {
     use proto::incarnation::Opened;
-    use rtdb_cell_bridge::seal_history::SealHistory;
+    use rtdb_cell::seal_history::StoredSealHistory;
     use rtdb_frame_evidence::frame_header::{FrameCoordinates, RestoredControlFields};
     use rtdb_log::{restorable_floor::RestorableFloor};
 
     let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(43));
     let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
-        seal_history: Some(SealHistory::new(store.clone(), "domain".into())), ..Default::default()
+        seal_history: Some(StoredSealHistory::new(store.clone(), "domain".into())), ..Default::default()
     });
     let db = fixture.create("orders", 43).await;
     let db_address = address(db);

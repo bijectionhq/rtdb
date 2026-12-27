@@ -225,7 +225,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             return Err(error);
         }
     };
-    heads.bind_seal_history(rtdb_cell_bridge::seal_history::SealHistory::new(
+    heads.bind_seal_history(rtdb_cell::seal_history::StoredSealHistory::new(
         opener.buffers().object_store().clone(), opener.domain_name().into(),
     ));
     // A follower's one cut-view opener, for its family member reads; its bound is the databases it may follow at once.

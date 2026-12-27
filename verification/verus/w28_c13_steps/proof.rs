@@ -4,7 +4,7 @@
 mod page_step;
 #[path = "../../../rust/crates/tx/src/transact/unnamed_label_step.rs"]
 mod unnamed_label_step;
-#[path = "../../../rust/crates/cell-bridge/src/floor_evidence/floor_step.rs"]
+#[path = "../../../rust/crates/cell/src/floor_evidence/floor_step.rs"]
 mod floor_step;
 #[path = "../../../rust/crates/columnar/src/documents/union_step.rs"]
 mod union_step;
