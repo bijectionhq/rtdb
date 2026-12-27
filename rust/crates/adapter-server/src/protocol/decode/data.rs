@@ -497,6 +497,8 @@ pub struct DecodedRead {
     pub query_count: usize,
     pub query_digest: [u8; 32],
     pub queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
+    /// The join that a read asks for in place of queries.
+    pub join: std::result::Result<Option<rtdb_typed::query::join_read::JoinQuery>, proto::refusal::Reason>,
     /// The structural epochs the read requires at the cut it answers at.
     pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
@@ -536,9 +538,9 @@ fn read_fault(fault: ReadFault) -> Status {
 
 impl DecodedRead {
     /// The read as an archive can answer it, or none. An archive has one cut to a position and no writer, so it answers
-    /// a read at an exact cut of a named database and gives no epoch, signature, record or description.
+    /// a read at an exact cut of a named database and gives no epoch, signature, record or description. It runs no join.
     pub fn into_sealed(self) -> Option<DecodedSealedRead> {
-        let (ReadAt::Exact(at), Some(database), Ok(queries)) = (self.at, self.database, self.queries) else { return None };
+        let (ReadAt::Exact(at), Some(database), Ok(queries), Ok(None)) = (self.at, self.database, self.queries, self.join) else { return None };
         let asks = data_step::ArchiveReadAsks {
             queries: queries.len(),
             describes: self.describes,
@@ -603,6 +605,20 @@ fn check_read_redemption(request: &proto::ReadRequest, at: ReadAt) -> std::resul
     Ok(())
 }
 
+/// Refuses a join beside what only queries have. A join has no witness, no report and no page of its own size, and a
+/// speculative head answers none.
+fn check_read_join(request: &proto::ReadRequest, at: ReadAt) -> std::result::Result<(), Status> {
+    let Some(join) = &request.join else { return Ok(()) };
+    let alone = request.queries.is_empty() && request.unwitnessed && !request.report_work && request.max_page_bytes.is_none();
+    if !alone || at == ReadAt::Speculative {
+        return Err(invalid_request_status("a join is the one question of a committed, unwitnessed read"));
+    }
+    for relation in join.base.iter().chain(join.steps.iter().filter_map(|step| step.relation.as_ref())) {
+        table(relation.table.as_ref())?;
+    }
+    Ok(())
+}
+
 fn is_complete_query_shape(query: &proto::Query) -> bool {
     matches!(query.shape,
         Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)
@@ -651,6 +667,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         require_at_most(query_count, rtdb_typed::model::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
         let describes = validate_read_query_tables(&request.queries)?;
         check_read_redemption(request, at)?;
+        check_read_join(request, at)?;
         let cut_evidence = judge_read_cut_evidence(request, at)?;
         let witness = decode_read_witness(request.unwitnessed, request.record_answers);
         let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
@@ -672,6 +689,8 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             query_count,
             query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
             queries: typed_wire::queries(&request.queries).map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
+            join: request.join.as_ref().map(typed_wire::join).transpose()
+                .map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
             epochs,
             max_page_bytes: request.max_page_bytes,
             witness,
@@ -1386,6 +1405,38 @@ mod tests {
         assert_eq!(DecodedRead::try_from(&request).unwrap().database, None);
         request.identity = None;
         assert!(DecodedRead::try_from(&request).is_err(), "silence names no database");
+    }
+
+    #[test]
+    fn a_join_is_the_one_question_of_a_committed_unwitnessed_read() {
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, query::{equijoin::Mode, join_chain::TupleColumn, join_read::{Join, JoinOn, JoinOutput, JoinQuery}}};
+        let all = |name: &str| Predicate {
+            table: TableName::new("app", name).unwrap(), places: Default::default(), families: Default::default(), valid: ValidSelect::All, filter: None,
+        };
+        let id = |relation| TupleColumn { relation, field: "_id".into() };
+        let join = JoinQuery {
+            base: all("orders"),
+            joins: vec![Join { relation: all("customers"), mode: Mode::Inner, on: vec![JoinOn { left: id(0), right: "_id".into() }] }],
+            output: JoinOutput::Rows(vec![id(1)]), order: vec![], skip: 0, limit: 10,
+        };
+        let request = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&[7; 16]))), unwitnessed: true,
+            join: Some(typed_wire::join_to_wire(&join).unwrap()), ..Default::default()
+        };
+        assert_eq!(DecodedRead::try_from(&request).unwrap().join.unwrap(), Some(join));
+        let count = proto::Query { predicate: request.join.as_ref().unwrap().base.clone(), shape: Some(proto::query::Shape::Count(proto::Empty {})), ..Default::default() };
+        for refused in [
+            proto::ReadRequest { queries: vec![count], ..request.clone() },
+            proto::ReadRequest { unwitnessed: false, ..request.clone() },
+            proto::ReadRequest { report_work: true, ..request.clone() },
+            proto::ReadRequest { max_page_bytes: Some(1), ..request.clone() },
+            proto::ReadRequest { selector: ReadAt::Speculative.to_wire(), ..request.clone() },
+        ] {
+            assert!(DecodedRead::try_from(&refused).is_err());
+        }
+        let mut endless = request;
+        endless.join.as_mut().unwrap().limit = 0;
+        assert!(matches!(DecodedRead::try_from(&endless).unwrap().join, Err(proto::refusal::Reason::InvalidPredicate(_))));
     }
 
     #[test]

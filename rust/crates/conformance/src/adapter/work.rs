@@ -2,7 +2,10 @@ use bytes::Bytes;
 use rtdb_typed::{
     filter::{Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    query::{Query, Shape},
+    query::{
+        Query, Shape, equijoin::Mode, join_chain::TupleColumn,
+        join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery},
+    },
     submit::{Guard, Mutation, PutRow, Submit, Term},
 };
 use rtdb_value::coord::{DatabaseId, LogId};
@@ -105,6 +108,50 @@ impl Adapter {
                 matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) == unwitnessed));
         }
         let refusal = self.read_refusal(wire::ReadRequest { unwitnessed: true, record_answers: true, ..named }).await?;
+        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))), "received {refusal:?}");
+        Ok(())
+    }
+
+    /// A join answers pairs and groups at one named cut, goes on from the rows that the caller has, and stands alone in its read.
+    pub(super) async fn join(&mut self) -> Result<()> {
+        let table = self.work_table().await?;
+        let notes = Predicate {
+            table, places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+        };
+        let id = |relation| TupleColumn { relation, field: rtdb_typed::model::ID.into() };
+        let query = JoinQuery {
+            base: notes.clone(),
+            joins: vec![Join {
+                relation: notes, mode: Mode::Inner,
+                on: vec![JoinOn { left: TupleColumn { relation: 0, field: rtdb_typed::model::PLACE.into() }, right: rtdb_typed::model::PLACE.into() }],
+            }],
+            output: JoinOutput::Rows(vec![id(0), id(1)]), order: vec![JoinOrder { output: 1, descending: true }], skip: 0, limit: 3,
+        };
+        let head = wire::ReadRequest {
+            database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
+            writer_epoch: self.target.writer_epoch, wait_millis: 10_000, unwitnessed: true, join: Some(typed::join_to_wire(&query)?),
+            ..Default::default()
+        };
+        let first = self.read_page(head.clone()).await?;
+        let position = first.cut.as_ref().ok_or("the read page lacks its cut")?.told().map_err(|refused| refused.to_string())?.position;
+        let named = wire::ReadRequest { selector: Some(wire::read_request::Selector::At(position)), ..head };
+        let answer = async |adapter: &mut Self, query: &JoinQuery| -> Result<JoinAnswer> {
+            let page = adapter.read_page(wire::ReadRequest { join: Some(typed::join_to_wire(query)?), ..named.clone() }).await?;
+            assert!(page.answers.is_empty() && page.definitions.is_empty());
+            Ok(typed::join_answer(query, page.join.as_ref().ok_or("the read page lacks its join")?)?)
+        };
+        let begun = answer(self, &query).await?;
+        assert_eq!(begun, typed::join_answer(&query, first.join.as_ref().ok_or("the read page lacks its join")?)?);
+        let rest = answer(self, &JoinQuery { skip: 3, ..query.clone() }).await?;
+        assert_eq!((begun.rows.len(), begun.more, rest.rows.len(), rest.more), (3, true, 1, false));
+        let rows: Vec<_> = begun.rows.into_iter().chain(rest.rows).collect();
+        assert!(rows.is_sorted_by(|one, next| (&next[1], &one[0]) < (&one[1], &next[0])));
+
+        let counted = JoinQuery { output: JoinOutput::Groups { by: vec![id(0)], measures: vec![JoinMeasure::Count] }, order: vec![], ..query };
+        let groups = answer(self, &counted).await?;
+        assert_eq!(groups.rows.iter().map(|row| &row[1]).collect::<Vec<_>>(), [&Value::Int64(2), &Value::Int64(2)]);
+
+        let refusal = self.read_refusal(wire::ReadRequest { record_answers: true, unwitnessed: false, ..named.clone() }).await?;
         assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))), "received {refusal:?}");
         Ok(())
     }

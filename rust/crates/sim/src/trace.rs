@@ -3,7 +3,7 @@ use std::time::Duration;
 
 /// What a handle asked for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Call { Submit, Read, Changes, Pin, Unpin, RaiseFloor, WitnessedTime, Archive }
+pub enum Call { Submit, Read, Join, Changes, Pin, Unpin, RaiseFloor, WitnessedTime, Archive }
 
 /// How a call ended for its caller.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

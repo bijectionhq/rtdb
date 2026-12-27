@@ -1201,6 +1201,12 @@ It does not open while that record cannot be read.
 The error kind `ERROR_KIND_CONFLICT_READ_FENCE_ADVANCED` (77), `ConflictKind::ReadFenceAdvanced`, is gone, because nothing raises it any more.
 While nodes of both releases run, a node of the earlier one can promise the time of its read for an awake database, and a writer of this release does not hold it. Rely on no census of an awake database until every node runs this release.
 
+=== A read can join several tables
+
+`Database::query_join` joins two to eight tables at one cut and answers with rows or with groups, in a hosted and in an embedded database.
+On the wire it is `ReadRequest.join`, answered in `ReadPage.join`, under the capability `typed.join`.
+The database holds every table but the first while it joins, within 64 MiB, and refuses a join that needs more.
+
 === A read can say that it presents no witness
 
 `ReadRequest.unwitnessed` is new, under the capability `typed.unwitnessed-read`.

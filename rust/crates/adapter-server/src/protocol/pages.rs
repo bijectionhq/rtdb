@@ -730,6 +730,7 @@ pub async fn typed_read_page(
         witnessed_hi_micros: None,
         signed_cut: None,
         order_time_micros: read.order_time.map(|time| time.as_micros()),
+        join: read.join.as_ref().map(typed_wire::join_answer_to_wire),
     })
 }
 

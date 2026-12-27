@@ -8,7 +8,7 @@ use rtdb_typed::{
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut, Version}, error::UnavailableKind, id::Iid};
 
 use super::*;
-use crate::{Answered, Feed, Follow, Pin, ReadPage, tests::{ID, applied, lost, wait}};
+use crate::{Answered, Feed, Follow, JoinRequest, JoinedPage, Pin, ReadPage, tests::{ID, applied, lost, wait}};
 
 fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
@@ -119,6 +119,8 @@ impl Database for Model {
         Ok(stored.decided.iter().find(|(key, _)| *key == request.retry_key)
             .map_or(Settlement::Excluded, |(_, decision)| Settlement::Decided(decision.clone())))
     }
+
+    async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
 
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
         let stored = self.0.lock().unwrap();

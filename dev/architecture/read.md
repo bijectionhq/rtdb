@@ -2198,6 +2198,18 @@ All keys may coincide, so preserve every right ordinal in its original left slot
 Each intermediate level holds at most one `SIDE_LIMIT`-bounded `Tuples` window under its own `HoldAdmission`, anchors mid-run splits to at most one page of replay, and drops batch holds before descending.
 The terminal relationship streams surviving `(left, right)` pairs directly into the `JoinConsumer` without materializing extended tuples, validating parent and emission order fail-closed on open and evaluating ON predicates before matching and the final staged predicate once after matching.
 
+### One read that joins several tables
+
+`ReadRequest.join` (`typed.join`) asks one join in the place of the queries, and `ReadPage.join` answers it.
+`rtdb_typed::query::join_read` holds the question and the one operator that answers it, and a host gives it the pages of one table at a time through `JoinPages`.
+The hosted read gives them from `read_typed_at` with one head, one cut, one scope and the report of the read. The embedded database gives them from its own read while it holds the database.
+Admission, labels, masks and epochs are therefore those of a read of each table, and the operator adds no way around them.
+
+The join runs inside the fence of the read. The page takes its erasure evidence after the last table was read, so it covers every table of the join.
+The base passes in pages of 1024 rows, and each other relation is a `MaterializedRight`. All of it draws on one account, and a hosted join also pays for it out of the read memory of the node.
+A join does not name a query, so a head read that carries one does not count as an opening.
+It is refused `InvalidRequest` beside a query, `record_answers`, `report_work` or `max_page_bytes`, and where it is not `unwitnessed`. A speculative read refuses it.
+
 ### Maintained relational delta execution
 
 An owner can clone passive `DeltaJoin` and `Groups` state to stage a fallible batch with other operators. This copies all retained state. Discarding the candidate also discards its pending changes and any hold. The owner swaps in the candidate only after every operator and output conversion succeeds. `Groups::published_group_checked` selects a published group by key under the same whole-answer hold as `live_groups_checked`.

@@ -28,6 +28,7 @@ pub mod equijoin;
 mod group_limits;
 pub mod group_page;
 pub mod join_chain;
+pub mod join_read;
 pub mod join_traversal;
 pub mod resumable;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

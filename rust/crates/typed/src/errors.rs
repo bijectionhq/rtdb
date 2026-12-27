@@ -39,6 +39,12 @@ pub const READ_PAGE_BYTES: Code = Code::new(
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)),
 );
 
+/// A join that needs more than one join may hold. It would need as much again, so no later moment admits it.
+pub const JOIN_STATE: Code = Code::new(
+    "rtdb.typed/join-state",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)),
+);
+
 /// Disclosure-safe refusal when a single indivisible hit or page metadata exceeds the
 /// caller's requested `max_page_bytes` ceiling. Reports only the caller's own ceiling; [`first_row_exceeds_page`] also names the size of a row page's first row.
 pub fn read_page_bytes_exceeded(limit: u64) -> Anomaly {

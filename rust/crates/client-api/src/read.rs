@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_typed::{
     model::TableDef,
-    query::{Answer, Query},
+    query::{Answer, Query, join_read::{JoinAnswer, JoinQuery}},
     read::AdapterRow,
     recorded_answer::AnswerObservation,
 };
@@ -84,4 +84,30 @@ pub struct Answered {
     pub answer: Answer<AdapterRow, Continuation, ()>,
     /// Present for an answer of a read that records, where the shape of the query can be recorded.
     pub observation: Option<AnswerObservation>,
+}
+
+/// One join of several tables at one cut. The database runs it whole, so no caller pages through a table to join it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoinRequest {
+    /// Name the cut of the first page to read the pages after it.
+    pub at: ReadAt,
+    pub join: JoinQuery,
+    /// As [`ReadRequest::expect_epochs`].
+    pub expect_epochs: Option<EpochExpectation>,
+    /// As [`ReadRequest::verify`].
+    pub verify: bool,
+}
+
+impl JoinRequest {
+    pub fn new(at: ReadAt, join: JoinQuery) -> Self { Self { at, join, expect_epochs: None, verify: false } }
+}
+
+/// The rows of a join and the cut at which every table of it was read. Its other fields are those of a [`ReadPage`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoinedPage {
+    pub cut: TimedCut,
+    pub order_time: Option<Timestamp>,
+    pub epochs: Option<ObservedEpochs>,
+    pub verified: Option<VerifiedCut>,
+    pub answer: JoinAnswer,
 }

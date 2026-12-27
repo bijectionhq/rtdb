@@ -17,6 +17,7 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `submit` | Decides one request. The decision is durable before it is returned, and the same request again gets the same decision. |
 | `settle` | Finds out what became of a request whose answer was lost, and closes its key if nothing did. |
 | `read` | Answers every ask at one cut: the head, an exact version, or a version and whatever is newer. |
+| `query_join` | Joins two to eight tables at one cut inside the database, and answers with rows or with groups. |
 | `changes` | Waits for a commit after the cursor, and returns the first page that follows it, in whole commits. |
 | `pin`, `unpin` | Hold the history after a version, until a time, under a name of the caller's choice. |
 | `raise_floor` | Gives up the history below a version, as far as nothing keeps it, and names what kept it. |
@@ -83,6 +84,23 @@ An entry without an epoch is only observed.
 A page leaves its epochs out only for a read that checks none, where the history of the epochs no longer reaches back to the cut.
 
 `ReadRequest::verify` fails the read unless the client has verified the record at the cut, and `ReadPage::verified` then holds a `VerifiedCut`.
+
+### Joins
+
+`query_join` takes a `JoinRequest` and answers with a `JoinedPage`. The database runs the join, so no caller pages through a table to put pairs together.
+
+A join has a base and one to seven steps. Each step joins one table to a table before it by one to eight equal columns, as `Inner`, `Left`, `Semi` or `Anti`, and a null equals nothing.
+It answers with columns of the pairs, or with groups and their counts, sums, least and greatest values. Groups without a measure are the distinct keys.
+Every table is read at the cut of the page and under the authority of the handle, so a join shows no row that a read of its table would not show.
+An expired row that no sweep has removed yet is joined, as a read returns it. Name `_expires` in the filter of a table to leave such rows out.
+
+The rows go by the order of the request and then by the whole row.
+A page ends at the limit, which is at most 4096 rows, or at 8 MiB, and then says `more`. The next page names the cut of the first and skips the rows that the caller has.
+Each page runs the join again, so a caller that wants all of a large join asks for groups or for a high limit.
+
+Every table but the base is read whole and held while the join runs. What a join holds is at most 64 MiB, and one that needs more is refused for good, as a request over a memory limit.
+Put the largest table first, and give each other table a filter. A join uses no index of a step's column and takes no condition that compares two tables beside its keys.
+A page of a join carries no observation, so no submission can be guarded by it, and it has no form for a speculative read.
 
 ### What a handle of evidence says
 

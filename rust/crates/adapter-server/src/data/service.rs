@@ -1370,6 +1370,8 @@ impl DataService {
         }
         let mut request = DecodedRead::try_from(&body)?;
         let opening = service_step::is_opening_head_read(body.queries.is_empty(), request.at == ReadAt::Head, request.describes);
+        // A join names no query and is no opening all the same.
+        let opening = opening && body.join.is_none();
         if let Some(remaining) = remaining_deadline(self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)? {
             request.wait = request.wait.min(remaining);
         }

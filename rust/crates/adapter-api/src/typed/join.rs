@@ -1,0 +1,218 @@
+//! Joins on the wire: the request in `ReadRequest.join`, and its rows in `ReadPage.join`.
+use rtdb_typed::query::{
+    equijoin::Mode,
+    join_chain::TupleColumn,
+    join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery},
+};
+use rtdb_wire::status::Status;
+
+use super::{invalid, predicate, predicate_to_wire, value, value_to_wire};
+use crate::{data::v1::{self as proto, join as wire}, status::invalid_request_status};
+
+/// A relation or a value is named by a small number. One that has no form on the wire is one that no join has.
+fn ordinal(at: usize) -> Result<u32, Status> { u32::try_from(at).map_err(|_| invalid("a join names a relation or a value that it does not have")) }
+
+fn place(told: Option<u32>) -> Result<usize, Status> {
+    told.and_then(|at| usize::try_from(at).ok()).ok_or_else(|| invalid("a join column or order names its place"))
+}
+
+fn column_to_wire(column: &TupleColumn) -> Result<wire::Column, Status> {
+    Ok(wire::Column { relation: Some(ordinal(column.relation)?), field: column.field.clone() })
+}
+
+fn column(told: &wire::Column) -> Result<TupleColumn, Status> {
+    Ok(TupleColumn { relation: place(told.relation)?, field: told.field.clone() })
+}
+
+fn mode_to_wire(mode: Mode) -> wire::Mode {
+    match mode {
+        Mode::Inner => wire::Mode::Inner,
+        Mode::Left => wire::Mode::Left,
+        Mode::Semi => wire::Mode::Semi,
+        Mode::Anti => wire::Mode::Anti,
+    }
+}
+
+fn mode(told: i32) -> Result<Mode, Status> {
+    match wire::Mode::try_from(told) {
+        Ok(wire::Mode::Inner) => Ok(Mode::Inner),
+        Ok(wire::Mode::Left) => Ok(Mode::Left),
+        Ok(wire::Mode::Semi) => Ok(Mode::Semi),
+        Ok(wire::Mode::Anti) => Ok(Mode::Anti),
+        Ok(wire::Mode::Unspecified) | Err(_) => Err(invalid("a join step names its mode")),
+    }
+}
+
+fn step_to_wire(join: &Join) -> Result<wire::Step, Status> {
+    let on = join.on.iter().map(|on| Ok(wire::On { left: Some(column_to_wire(&on.left)?), right: on.right.clone() }))
+        .collect::<Result<_, Status>>()?;
+    Ok(wire::Step { relation: Some(predicate_to_wire(&join.relation)), mode: mode_to_wire(join.mode).into(), on })
+}
+
+fn step(told: &wire::Step) -> Result<Join, Status> {
+    let on = told.on.iter().map(|on| {
+        let left = on.left.as_ref().ok_or_else(|| invalid("a join key names its left column"))?;
+        Ok(JoinOn { left: column(left)?, right: on.right.clone() })
+    }).collect::<Result<_, Status>>()?;
+    Ok(Join { relation: predicate(told.relation.as_ref())?, mode: mode(told.mode)?, on })
+}
+
+fn measure_to_wire(measure: &JoinMeasure) -> Result<wire::Measure, Status> {
+    use wire::measure::Measure as Wire;
+    let measure = match measure {
+        JoinMeasure::Count => Wire::Count(proto::Empty {}),
+        JoinMeasure::Sum(at) => Wire::Sum(column_to_wire(at)?),
+        JoinMeasure::Min(at) => Wire::Min(column_to_wire(at)?),
+        JoinMeasure::Max(at) => Wire::Max(column_to_wire(at)?),
+    };
+    Ok(wire::Measure { measure: Some(measure) })
+}
+
+fn measure(told: &wire::Measure) -> Result<JoinMeasure, Status> {
+    use wire::measure::Measure as Wire;
+    match told.measure.as_ref().ok_or_else(|| invalid("a join measure names what it measures"))? {
+        Wire::Count(_) => Ok(JoinMeasure::Count),
+        Wire::Sum(at) => column(at).map(JoinMeasure::Sum),
+        Wire::Min(at) => column(at).map(JoinMeasure::Min),
+        Wire::Max(at) => column(at).map(JoinMeasure::Max),
+    }
+}
+
+fn output_to_wire(output: &JoinOutput) -> Result<wire::Output, Status> {
+    let columns = |columns: &[TupleColumn]| columns.iter().map(column_to_wire).collect::<Result<Vec<_>, _>>();
+    Ok(match output {
+        JoinOutput::Rows(shown) => wire::Output::Rows(wire::Columns { columns: columns(shown)? }),
+        JoinOutput::Groups { by, measures } => wire::Output::Groups(wire::Groups {
+            by: columns(by)?, measures: measures.iter().map(measure_to_wire).collect::<Result<_, _>>()?,
+        }),
+    })
+}
+
+fn output(told: Option<&wire::Output>) -> Result<JoinOutput, Status> {
+    Ok(match told.ok_or_else(|| invalid("a join names its output"))? {
+        wire::Output::Rows(shown) => JoinOutput::Rows(shown.columns.iter().map(column).collect::<Result<_, _>>()?),
+        wire::Output::Groups(groups) => JoinOutput::Groups {
+            by: groups.by.iter().map(column).collect::<Result<_, _>>()?,
+            measures: groups.measures.iter().map(measure).collect::<Result<_, _>>()?,
+        },
+    })
+}
+
+pub fn join_to_wire(join: &JoinQuery) -> Result<proto::Join, Status> {
+    Ok(proto::Join {
+        base: Some(predicate_to_wire(&join.base)),
+        steps: join.joins.iter().map(step_to_wire).collect::<Result<_, _>>()?,
+        output: Some(output_to_wire(&join.output)?),
+        order: join.order.iter()
+            .map(|key| Ok(wire::Order { output: Some(ordinal(key.output)?), descending: key.descending })).collect::<Result<_, Status>>()?,
+        skip: join.skip,
+        limit: join.limit,
+    })
+}
+
+/// The join of a request, if it is one that tables could answer.
+pub fn join(told: &proto::Join) -> Result<JoinQuery, Status> {
+    let join = JoinQuery {
+        base: predicate(told.base.as_ref())?,
+        joins: told.steps.iter().map(step).collect::<Result<_, _>>()?,
+        output: output(told.output.as_ref())?,
+        order: told.order.iter()
+            .map(|key| Ok(JoinOrder { output: place(key.output)?, descending: key.descending })).collect::<Result<_, Status>>()?,
+        skip: told.skip,
+        limit: told.limit,
+    };
+    join.check().map_err(|refused| invalid_request_status(refused.to_string()))?;
+    Ok(join)
+}
+
+pub fn join_answer_to_wire(answer: &JoinAnswer) -> proto::JoinRows {
+    let row = |values: &Vec<_>| proto::join_rows::Row { values: values.iter().map(value_to_wire).collect() };
+    proto::JoinRows { rows: answer.rows.iter().map(row).collect(), more: answer.more }
+}
+
+/// The rows of a page, each as wide as the request asked for and no more of them than its limit.
+pub fn join_answer(asked: &JoinQuery, told: &proto::JoinRows) -> Result<JoinAnswer, Status> {
+    let width = asked.output.width();
+    if told.rows.len() > asked.limit as usize || told.rows.iter().any(|row| row.values.len() != width) {
+        return Err(invalid("a join answered with rows that were not asked for"));
+    }
+    if told.more && told.rows.is_empty() { return Err(invalid("a join that goes on answered nothing")); }
+    let rows = told.rows.iter().map(|row| row.values.iter().map(|item| value(Some(item))).collect()).collect::<Result<_, Status>>()?;
+    Ok(JoinAnswer { rows, more: told.more })
+}
+
+#[cfg(test)]
+mod tests {
+    use prost::Message;
+    use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableName, Value}};
+
+    use super::*;
+
+    fn all(name: &str) -> Predicate {
+        let filter = Filter::Compare { column: Column::Field("open".into()), op: Compare::Eq, value: Value::Bool(true) };
+        Predicate {
+            table: TableName::new("app", name).unwrap(), places: [b"shop".to_vec()].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: Some(filter),
+        }
+    }
+
+    fn of(relation: usize, field: &str) -> TupleColumn { TupleColumn { relation, field: field.into() } }
+
+    fn asked(output: JoinOutput) -> JoinQuery {
+        let joined = |name, mode, relation| Join {
+            relation: all(name), mode, on: vec![JoinOn { left: of(relation, "key"), right: "_id".into() }],
+        };
+        JoinQuery {
+            base: all("orders"),
+            joins: vec![
+                joined("customers", Mode::Inner, 0), joined("regions", Mode::Left, 1), joined("holds", Mode::Anti, 0), joined("paid", Mode::Semi, 0),
+            ],
+            output, order: vec![JoinOrder { output: 1, descending: true }], skip: 7, limit: 2,
+        }
+    }
+
+    #[test]
+    fn a_join_comes_back_from_the_wire_as_it_was_sent() {
+        let groups = JoinOutput::Groups {
+            by: vec![of(1, "region")],
+            measures: vec![JoinMeasure::Count, JoinMeasure::Sum(of(0, "n")), JoinMeasure::Min(of(0, "n")), JoinMeasure::Max(of(2, "n"))],
+        };
+        for query in [asked(JoinOutput::Rows(vec![of(0, "_id"), of(2, "name")])), asked(groups)] {
+            let sent = join_to_wire(&query).unwrap().encode_to_vec();
+            assert_eq!(join(&proto::Join::decode(sent.as_slice()).unwrap()).unwrap(), query);
+        }
+    }
+
+    #[test]
+    fn what_the_wire_leaves_out_is_refused_and_never_read_as_the_base() {
+        let sent = join_to_wire(&asked(JoinOutput::Rows(vec![of(0, "_id"), of(2, "name")]))).unwrap();
+        let broken: [fn(&mut proto::Join); 6] = [
+            |join| join.steps[0].on[0].left.as_mut().unwrap().relation = None,
+            |join| join.steps[0].mode = 0,
+            |join| join.order[0].output = None,
+            |join| join.output = None,
+            |join| join.base = None,
+            |join| join.limit = 0,
+        ];
+        for break_it in broken {
+            let mut sent = sent.clone();
+            break_it(&mut sent);
+            assert!(join(&sent).is_err());
+        }
+    }
+
+    #[test]
+    fn an_answer_has_the_width_and_the_rows_that_were_asked_for() {
+        let query = asked(JoinOutput::Rows(vec![of(0, "_id"), of(2, "name")]));
+        let row = || vec![Value::Id(b"o1".to_vec()), Value::Null];
+        let answer = JoinAnswer { rows: vec![row(), row()], more: true };
+        assert_eq!(join_answer(&query, &join_answer_to_wire(&answer)).unwrap(), answer);
+        for wrong in [
+            JoinAnswer { rows: vec![row(), row(), row()], more: false },
+            JoinAnswer { rows: vec![vec![Value::Null]], more: false },
+            JoinAnswer { rows: vec![], more: true },
+        ] {
+            assert!(join_answer(&query, &join_answer_to_wire(&wrong)).is_err());
+        }
+    }
+}

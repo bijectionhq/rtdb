@@ -60,15 +60,17 @@ pub enum HostedCase {
     FamilyMemberRelay,
     /// A read whose caller presents no witness; the embedded engine takes it as a read option.
     UnwitnessedRead,
+    /// One join as a cell answers it; the embedded engine answers it through `Database::query_join`.
+    Join,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::ErasedAddress,
         Self::RefusalQueryWork, Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
         Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
         Self::FamilySubjectHits, Self::FamilyMemberRelay,
-        Self::UnwitnessedRead,
+        Self::UnwitnessedRead, Self::Join,
     ];
 
     pub const fn requires_family(&self) -> bool {
@@ -91,6 +93,7 @@ impl HostedCase {
             Self::FamilySubjectHits => &["typed.family-subject-hits"],
             Self::FamilyMemberRelay => &["typed.family-member-relay"],
             Self::UnwitnessedRead => &[rtdb_typed::read::UNWITNESSED_READ_FEATURE],
+            Self::Join => &[rtdb_typed::query::join_read::JOIN_FEATURE],
         }
     }
 }

@@ -3,6 +3,7 @@
 mod batch_order;
 mod feed;
 mod adapter_read;
+mod join_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_read_step;
 #[cfg(any(test, feature = "test-support"))]
@@ -48,4 +49,5 @@ pub use adapter_changes::{KeyedOwnerPage, KeyedOwnerReceipt, KeyedOwnerWindow, r
 pub use page_end::{FeedStop, PageEnd, first_stop, page_end};
 pub(crate) use adapter_read::{TypedReadOptions, capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};
 pub(crate) use adapter_read::family_subject_rows;
+pub(crate) use join_read::read_join_at;
 pub(crate) use adapter_changes::{read_adapter_keyed_changes, read_adapter_progress, readable, valid_slice};

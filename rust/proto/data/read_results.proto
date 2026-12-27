@@ -448,6 +448,15 @@ message SpeculativeReadHeader {
   uint64 position = 2;
 }
 
+// The rows of a join, each with a value for every column that the request named.
+message JoinRows {
+  message Row { repeated TypedValue values = 1; }
+  repeated Row rows = 1;
+  // Whether rows follow the last one, because of the limit or of the 8 MiB that one answer holds. The next page skips
+  // the rows that the caller has, at this cut.
+  bool more = 2;
+}
+
 message ReadPage {
   Cut cut = 1;
   // One answer per query, in request order.
@@ -513,6 +522,8 @@ message ReadPage {
   // Absent where the head has recorded no time yet, on a FamilySubjects page, which names no cut, and from a server
   // that predates the field. RTDB vouches for it; no seal covers it.
   optional sint64 order_time_micros = 23;
+  // Present exactly if the request asked for a join.
+  JoinRows join = 24;
 }
 
 message ReadReply {

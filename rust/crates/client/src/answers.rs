@@ -9,7 +9,7 @@ use rtdb_adapter_api::{
     status,
     typed::{self, SealedSectionCursor, epochs},
 };
-use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
+use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
 use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
@@ -138,11 +138,25 @@ pub(crate) fn selector(at: ReadAt) -> typed::ReadAt {
     }
 }
 
+/// The rows of a join, once the page answers exactly this request at a cut that it may have.
+pub(crate) fn joined(
+    id: DatabaseId, asked: &JoinRequest, evidence: Option<&WriterEvidence>, page: &proto::ReadPage,
+) -> Result<JoinedPage, Anomaly> {
+    if !step::is_whole(page.complete, page.answers.len(), 0) || !page.work.is_empty() { return Err(malformed()); }
+    page.admitted_edep().map_err(|_| malformed())?;
+    let epochs = observed_epochs(asked.expect_epochs.as_ref(), page.epochs.as_ref())?;
+    let cut = typed::read_admission::Page::admit(id, selector(asked.at), std::iter::empty(), false, true, page).map_err(unreadable)?.cut();
+    if !step::fits(asked_at(asked.at), cut.basis.version().0) { return Err(malformed()); }
+    let answer = typed::join_answer(&asked.join, page.join.as_ref().ok_or_else(malformed)?).map_err(unreadable)?;
+    let verified = evidence.map(|evidence| evidence.page(id, cut, page)).transpose()?;
+    Ok(JoinedPage { cut, order_time: page.order_time_micros.map(Timestamp), epochs, verified, answer })
+}
+
 /// No result escapes until every slot answers the request at this cut.
 pub(crate) fn page(
     id: DatabaseId, asked: &ReadRequest, sent: &proto::ReadRequest, evidence: Option<&WriterEvidence>, page: &proto::ReadPage,
 ) -> Result<ReadPage, Anomaly> {
-    if !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
+    if page.join.is_some() || !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
         return Err(malformed());
     }
     page.admitted_edep().map_err(|_| malformed())?;
@@ -384,6 +398,45 @@ mod tests {
         assert_eq!(anomaly.effect(), OutcomeEffect::NotApplied);
         assert_eq!(EpochMismatch::of_anomaly(&anomaly), Some(mismatch));
         assert_eq!(EpochMismatch::of_anomaly(&unread(None, &refusal)), None);
+    }
+
+    #[test]
+    fn a_page_answers_the_join_that_was_asked_and_no_other() {
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect}, model::{TableName, Value},
+            query::{equijoin::Mode, join_chain::TupleColumn, join_read::{Join, JoinOn, JoinOutput, JoinQuery}},
+        };
+        let notes = Predicate {
+            table: TableName::new("app", "notes").unwrap(), places: [b"one".to_vec()].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: None,
+        };
+        let id = |relation| TupleColumn { relation, field: "_id".into() };
+        let asked = JoinRequest::new(ReadAt::Exact(Version(4)), JoinQuery {
+            base: notes.clone(),
+            joins: vec![Join { relation: notes, mode: Mode::Inner, on: vec![JoinOn { left: id(0), right: "_id".into() }] }],
+            output: JoinOutput::Rows(vec![id(1)]), order: vec![], skip: 0, limit: 1,
+        });
+        let row = proto::join_rows::Row { values: vec![typed::value_to_wire(&Value::Id(vec![1]))] };
+        let page = proto::ReadPage {
+            cut: Some(at(4)), complete: true, order_time_micros: Some(9),
+            join: Some(proto::JoinRows { rows: vec![row.clone()], more: true }), ..Default::default()
+        };
+        let answered = joined(ID, &asked, None, &page).unwrap();
+        assert_eq!((answered.cut.basis.version(), answered.order_time), (Version(4), Some(Timestamp(9))));
+        assert_eq!((answered.answer.rows, answered.answer.more), (vec![vec![Value::Id(vec![1])]], true));
+        for wrong in [
+            proto::ReadPage { join: None, ..page.clone() },
+            proto::ReadPage { cut: Some(at(5)), ..page.clone() },
+            proto::ReadPage { complete: false, ..page.clone() },
+            proto::ReadPage { answers: vec![proto::Answer::default()], ..page.clone() },
+            proto::ReadPage { join: Some(proto::JoinRows { rows: vec![row.clone(), row], more: false }), ..page.clone() },
+            proto::ReadPage { join: Some(proto::JoinRows { rows: vec![proto::join_rows::Row::default()], more: false }), ..page.clone() },
+        ] {
+            assert_eq!(joined(ID, &asked, None, &wrong), Err(malformed()));
+        }
+        let request = ReadRequest { at: ReadAt::Exact(Version(4)), ..Default::default() };
+        let sent = proto::ReadRequest::default();
+        assert_eq!(super::page(ID, &request, &sent, None, &page), Err(malformed()), "rows of a join answer no other read");
     }
 
     #[test]

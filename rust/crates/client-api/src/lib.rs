@@ -30,7 +30,7 @@ pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
 pub use evidence::{CommitReceipt, CutRecord, VerifiedCut};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use interests::{CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
-pub use read::{Answered, Ask, Continuation, ReadAt, ReadPage, ReadRequest};
+pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest};
 pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
 /// The strength of a [`CommitReceipt`].
 pub use rtdb_history::writer_evidence::CommitEvidence;
@@ -61,6 +61,12 @@ pub trait Database: Send + Sync {
 
     /// Answers every ask at one cut.
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly>;
+
+    /// Joins several tables at one cut, where the data is, and answers with rows or with groups.
+    ///
+    /// The answer is whole up to its limit, or the call fails: a join that needs more than its share of memory is refused, and
+    /// no part of it passes for the whole. `JoinAnswer::more` tells that rows follow. Nothing of the answer can be guarded.
+    async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly>;
 
     /// Waits until the database commits something after the cursor, and returns the first page that follows it. The page holds
     /// whole commits and can hold none, where nothing up to its end is selected. The caller goes on from the end of the page.

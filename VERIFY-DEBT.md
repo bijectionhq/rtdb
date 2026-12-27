@@ -896,6 +896,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- feat(typed,client): one read joins several tables at one cut (2026-12-27, by reading). Nothing was compiled, linted, tested or proved, and `protoc` did not read the new messages.
+  Owes `cargo test --locked` of `rtdb-typed`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-database`, `rtdb-client-api`, `rtdb-client`, `rtdb-embedded`, `rtdb-sim` and `rtdb-conformance`; the new tests are in `query::join_read`, `typed::join`, `protocol::decode::data`, `answers` and `embedded/tests/session.rs`.
+  Owes `cargo test --locked -p rtdb-conformance --features adapter --test adapter` against a deployed cell, whose `HostedCase::Join` is the only test of the hosted path from the wire to the tables.
+  Owes `python3 verification/rtdb/shell_gate.py` with `--selftest`, because `adapter_read.rs`, `serving.rs`, `adapter.rs`, `service.rs` and `pages.rs` are quoted there, the Verus areas over them, and the generated census and inventory.
+  Not shown by a passing test: that no erase can run between the last page of a join and its erasure evidence, how long a join near 64 MiB takes against the delivery window, and what it takes from other reads of the node.
+
 - feat(sql,session): a statement reads the tables of an external source beside the stored ones (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-sql`, `rtdb-session` and `rtdb-engine`, and `cargo test --locked -p rtdb-host --test external_tables`, which is new.
   Every literal of `NodeServices` was found by text search, so a build of all targets has to confirm that none lacks `external_tables`.

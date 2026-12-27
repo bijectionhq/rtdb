@@ -613,7 +613,8 @@ impl ReadCall {
     async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {
         use adapter_step::CutProof;
         use rtdb_database::feeds::AdapterReadEvidence;
-        use rtdb_database::serving::CommittedReadOutcome;
+        use rtdb_database::serving::{CommittedReadOutcome, ReadBody};
+        use rtdb_typed::query::join_read::JOIN_FEATURE;
         use rtdb_typed::filter::ValidSelect;
 
         let database = self.database_id();
@@ -627,11 +628,12 @@ impl ReadCall {
             return Err(Reason::Unauthorized(Default::default()).into());
         }
         let expect_epochs = request.epochs;
-        let queries = request.queries?;
+        let (queries, join) = (request.queries?, request.join?);
         if queries.iter().any(|query| query.query.is_describe()) {
             self.admit_describe()?;
         }
-        self.admit_every_place(queries.iter().filter(|query| !query.query.is_describe()).flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()))?;
+        self.admit_every_place(queries.iter().filter(|query| !query.query.is_describe()).flat_map(|query| query.query.predicates())
+            .chain(join.iter().flat_map(|join| join.predicates())).any(|predicate| predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_typed::query::Shape::CountContributors(_)));
@@ -662,9 +664,12 @@ impl ReadCall {
         let scope = self.reader_scope();
         let record_answers = request.witness == AnswerWitness::Recorded;
         let unwitnessed = request.witness == AnswerWitness::Unasked;
+        let queries = join.map_or_else(|| ReadBody::Queries(queries), |join| ReadBody::Join(Box::new(join)));
         let (read, view, observed_epochs, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
+                let queries = queries.into_queries()
+                    .ok_or_else(|| Reason::Unsupported(proto::refusal::Unsupported { feature: JOIN_FEATURE.into() }))?;
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
                     &scope, &self.cancellation, request.work.clone(), request.max_page_bytes,

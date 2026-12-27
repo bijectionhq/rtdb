@@ -32,6 +32,7 @@ impl Database for Scripted {
         self.answers.lock().unwrap().pop_front().unwrap()
     }
     async fn read(&self, _: &ReadRequest) -> Result<ReadPage, Anomaly> { unimplemented!() }
+    async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
     async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { unimplemented!() }
     async fn unpin(&self, _: u64) -> Result<(), Anomaly> { unimplemented!() }

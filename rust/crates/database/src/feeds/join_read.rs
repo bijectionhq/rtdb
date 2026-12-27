@@ -1,0 +1,60 @@
+//! A join of several tables at one admitted cut.
+//!
+//! Every page comes from [`read_typed_at`] over one head, one cut and one scope, so a joined row was admitted, masked and
+//! checked for visibility as any other row of a typed read. The caller fences the delivery of the answer.
+
+use rtdb_typed::{
+    model::Row,
+    query::{Answer, Query, join_read::{JoinAnswer, JoinPage, JoinPages, JoinQuery, read_join}},
+    read::{Admission, ReadReport},
+    workspace::Account,
+};
+use rtdb_value::{census::CensusRegister, coord::TimedCut as Cut, error::Result, scope::ScopeFilter};
+
+use super::{TypedReadOptions, read_typed_at};
+use crate::{errors::broken_read, read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
+
+struct HeldPages<'a> {
+    head: &'a CapturedHead,
+    storage: &'a DatabaseFiles,
+    cut: Cut,
+    register: CensusRegister,
+    scope: &'a ScopeFilter,
+    /// Of the read that the join belongs to, so that its evidence covers every table that the join looked at.
+    report: &'a ReadReport,
+    /// What the join holds, in the memory that the node gives to reads. Each page has a budget of its own.
+    budget: ReadBudget,
+}
+
+impl JoinPages for HeldPages<'_> {
+    async fn page(&mut self, query: Query) -> Result<JoinPage> {
+        let page = read_typed_at(
+            self.head, self.storage, &[query], self.cut, self.register.clone(), self.scope, TypedReadOptions::default(), None, self.report,
+        ).await?;
+        let answered = page.answers.into_iter().next().ok_or_else(|| broken_read("A join page has no answer"))?;
+        let Answer::Rows { rows, resume } = answered.answer else {
+            return Err(broken_read("A join page is not a page of rows"));
+        };
+        let rows: Vec<Row> = rows.into_iter().map(|(row, _)| row).collect();
+        Ok(JoinPage { def: answered.def, rows, resume })
+    }
+
+    fn fund(&mut self, peak: u64) -> Result<()> {
+        match peak.checked_sub(self.budget.charged()) {
+            Some(more) if more > 0 => self.budget.charge(more),
+            _ => Ok(()),
+        }
+    }
+
+    async fn pause(&mut self) { tokio::task::yield_now().await }
+}
+
+/// The answer, and the memory that it is held against until it is on its way.
+pub(crate) async fn read_join_at(
+    head: &CapturedHead, storage: &DatabaseFiles, join: &JoinQuery, cut: Cut, register: CensusRegister, scope: &ScopeFilter,
+    report: &ReadReport,
+) -> Result<(JoinAnswer, ReadBudget)> {
+    let mut pages = HeldPages { head, storage, cut, register, scope, report, budget: storage.read_budget()? };
+    let answer = read_join(&mut pages, join, Account::default()).await?;
+    Ok((answer, pages.budget))
+}

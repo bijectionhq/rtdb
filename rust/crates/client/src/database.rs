@@ -8,12 +8,12 @@ use futures::{FutureExt, stream};
 use parking_lot::Mutex;
 use rtdb_adapter_api::{data::v1 as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, status, typed};
 use rtdb_client_api::{
-    Database, Decision, Feed, Follow, InterestSource, InterestStream, Pin, ReadAt, ReadPage, ReadRequest, Schema,
+    Database, Decision, Feed, Follow, InterestSource, InterestStream, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Schema,
     SchemaError, SchemaStatus, SubmitError, require_log, schema,
 };
 use rtdb_domain::names::PoolName;
 use rtdb_history::history_pin::RaisedFloor;
-use rtdb_typed::{read::UNWITNESSED_READ_FEATURE, submit::Submit};
+use rtdb_typed::{query::join_read::JOIN_FEATURE, read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use rtdb_value::{
     coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version},
     epochs::EpochExpectation,
@@ -211,6 +211,7 @@ impl HostedDatabase {
             if message.unwitnessed {
                 request.metadata_mut().append(REQUIRE_HEADER, MetadataValue::from_static(UNWITNESSED_READ_FEATURE));
             }
+            if message.join.is_some() { request.metadata_mut().append(REQUIRE_HEADER, MetadataValue::from_static(JOIN_FEATURE)); }
             let mut replies = self.connections.call(lane).read(request).await.map_err(answers::failed)?.into_inner();
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
@@ -394,6 +395,19 @@ impl Database for HostedDatabase {
         };
         self.read_page(request.at, request.expect_epochs.as_ref(), &message, |page| {
             answers::page(self.config.id, request, &message, evidence, page)
+        }).await
+    }
+
+    async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> {
+        // Nothing is sent for a join that no database could answer.
+        request.join.check()?;
+        let evidence = self.page_evidence(request.verify)?;
+        let message = proto::ReadRequest {
+            join: Some(typed::join_to_wire(&request.join).map_err(|status| answers::invalid(status.message()))?), unwitnessed: true,
+            ..self.read_message(request.at, request.expect_epochs.as_ref(), request.verify)
+        };
+        self.read_page(request.at, request.expect_epochs.as_ref(), &message, |page| {
+            answers::joined(self.config.id, request, evidence, page)
         }).await
     }
 

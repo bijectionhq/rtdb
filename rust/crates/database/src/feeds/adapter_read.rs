@@ -76,6 +76,8 @@ pub struct AdapterRows {
     pub custody_edep: Option<u64>,
     pub register: rtdb_value::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
+    /// The answer of a read that asked for a join. Such a read has no other answer.
+    pub join: Option<rtdb_typed::query::join_read::JoinAnswer>,
     /// Zero-copy columnar Arrow row pages (by query index) for eligible primary/scan queries.
     pub columnar_answers: BTreeMap<usize, rtdb_typed::read::ColumnarRows>,
     pub recorded_answers: Vec<Option<RecordedAnswer>>,
@@ -739,7 +741,7 @@ async fn read_typed_at_mode_inner(
         witnessed_lo: head.witnessed_lo(),
         order_time: head.order_time(cut),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
-        register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: merged_work,
+        register, answers, join: None, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: merged_work,
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })

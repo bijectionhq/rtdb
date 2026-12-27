@@ -211,6 +211,31 @@ pub struct CommittedRead {
     pub observed_epochs: Option<rtdb_value::epochs::ObservedEpochs>,
 }
 
+/// What one committed read asks: its queries, or one join of several tables. Either is answered at one cut.
+pub enum ReadBody {
+    Queries(Vec<rtdb_typed::query::Query>),
+    Join(Box<rtdb_typed::query::join_read::JoinQuery>),
+}
+
+impl From<Vec<rtdb_typed::query::Query>> for ReadBody {
+    fn from(queries: Vec<rtdb_typed::query::Query>) -> Self { Self::Queries(queries) }
+}
+
+impl ReadBody {
+    fn queries(&self) -> &[rtdb_typed::query::Query] {
+        match self { Self::Queries(queries) => queries, Self::Join(_) => &[] }
+    }
+
+    fn join(&self) -> Option<&rtdb_typed::query::join_read::JoinQuery> {
+        match self { Self::Queries(_) => None, Self::Join(join) => Some(join) }
+    }
+
+    /// The queries of a read that a speculative head can answer, which answers no join.
+    pub fn into_queries(self) -> Option<Vec<rtdb_typed::query::Query>> {
+        match self { Self::Queries(queries) => Some(queries), Self::Join(_) => None }
+    }
+}
+
 /// The outcome of a committed typed read that may carry a pre-scan structural epoch expectation.
 pub enum CommittedReadOutcome {
     /// The read's structural epoch expectation (if any) matched at `cut`, and the queries ran.
@@ -635,13 +660,13 @@ impl HostedDatabase {
     /// and whether to record answers for `Guard::Answer` / `HeldAnswers`.
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_columnar_bounded(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: impl Into<ReadBody>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read_with_epochs(queries, at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries.into(), at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// The cut that `read` is bounded by, which a followed replica may wait `until` to apply.
@@ -724,12 +749,12 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_at_least_columnar_bounded(
-        &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: impl Into<ReadBody>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.typed_read_with_epochs(queries, TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries.into(), TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -739,25 +764,25 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, scope, cancellation, work.into(), true, None, None, true)
+        self.adapter_read_replica_mode(queries.into(), read, until, evidence, scope, cancellation, work.into(), true, None, None, true)
             .await
             .and_then(CommittedReadOutcome::into_read)
     }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_replica_bounded(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: bijection_effects::Tick,
+        &self, queries: impl Into<ReadBody>, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.adapter_read_replica_mode(queries.into(), read, until, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_replica_mode(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: bijection_effects::Tick,
+        &self, queries: ReadBody, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
@@ -839,7 +864,7 @@ impl HostedDatabase {
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
-        self.typed_read_with_epochs(queries, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, None, true)
+        self.typed_read_with_epochs(queries.into(), at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, None, true)
             .await
             .and_then(CommittedReadOutcome::into_read)
     }
@@ -945,21 +970,39 @@ impl HostedDatabase {
         Ok(Ok((rows, epochs, observed_epochs)))
     }
 
+    /// Answers the join of a read inside the capture and the fence that the read already has.
+    #[allow(clippy::too_many_arguments)]
+    async fn answer_join(
+        &self, head: &CapturedHead, storage: &DatabaseFiles, join: &rtdb_typed::query::join_read::JoinQuery, cut: Cut,
+        exact: Option<u64>, scope: &ScopeFilter, work: &rtdb_typed::read::ReadReport, rows: &mut crate::feeds::AdapterRows,
+    ) -> Result<()> {
+        let register = exact.map_or_else(|| head.census_register().clone(), |p| head.census_register_at(p).clone());
+        let joined = crate::feeds::read_join_at(head, storage, join, cut, register, scope, work).await;
+        self.recheck_family_on_read_err(head, joined.is_err(), work).await?;
+        let (answer, held) = joined?;
+        rows.join = Some(answer);
+        rows.memory = Arc::new(held);
+        // The read had looked at no table when it took its evidence.
+        rows.custody_edep = work.evidence().cover;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn typed_read_with_epochs(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: ReadBody, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        rtdb_typed::count_contributors::redemption(&queries, at.exact().is_some())?;
+        let (asks, queries) = (&queries, queries.queries());
+        rtdb_typed::count_contributors::redemption(queries, at.exact().is_some())?;
         let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
         if !serving_step::strict_scan_shape_admitted(strict_scan, queries.len()) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
         }
         let options = crate::feeds::TypedReadOptions { record_answers, prefer_columnar, max_page_bytes };
-        let (work, queries) = (&work, &queries);
+        let work = &work;
         let (inner, view) = cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
             let custody = if record_answers && !strict_scan {
                 Some(self.tokens.admit_answers().await?)
@@ -976,6 +1019,9 @@ impl HostedDatabase {
                     Ok(done) => done,
                     Err(early) => return Ok(early),
                 };
+                if let Some(join) = asks.join() {
+                    self.answer_join(&head, &storage, join, cut, exact, scope, work, &mut rows).await?;
+                }
                 if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
                 Ok(TypedReadInner::Read { rows, epochs, observed_epochs })
             }).await

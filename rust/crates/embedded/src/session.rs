@@ -4,20 +4,21 @@ use std::{io, iter, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_client_api::{
-    Answered, Ask, ChangeEvent, ChangePage, Continuation, Database, Decision, Feed, Follow, Pin, ReadAt, ReadPage, ReadRequest, Rebuild,
+    Answered, Ask, ChangeEvent, ChangePage, Continuation, Database, Decision, Feed, Follow, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Rebuild,
     Schema, SchemaError, SchemaStatus, SubmitError, require_log, schema::{self, Awaited, SchemaHost},
 };
 use rtdb_history::history_pin::{FeedPinRequest, PinTerms, RaisedFloor};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, FeedEnd, LastRestore, ReceiptedChange},
-    query::{Query, SectionCursor},
+    query::{Answer, Query, SectionCursor, join_read::{JoinPage, JoinPages, read_join}},
     read::AnswerWitness,
     submit::Submit,
+    workspace::Account,
 };
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
 use rtdb_value::{
-    coord::{DatabaseId, TimedCut, Version}, epochs::{EpochRefusal, ObservedEpochs},
-    error::{Anomaly, BusyKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, hash::Digest,
+    coord::{DatabaseId, TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
+    error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, hash::Digest,
     scope::ScopeFilter, timestamp::Timestamp,
 };
 use tokio::sync::watch;
@@ -117,7 +118,7 @@ impl Session {
             database.resume().map_err(storage)?;
             require_reached(database, session_step::least(asked))?;
             // Under one lock with the read, so both stand at one cut.
-            let epochs = epochs(database, request, asked)?;
+            let epochs = epochs(database, request.expect_epochs.as_ref(), asked)?;
             let read = run_inline(database.read(&queries, session_step::exact(asked), &self.scope, usize::MAX, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
@@ -140,6 +141,21 @@ impl Session {
         })
     }
 
+    /// The whole join holds the database, so every page of it stands at one cut.
+    fn join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> {
+        if request.verify { return Err(uncertified()); }
+        let asked = asked(request.at);
+        let mut database = self.shared.core.database.lock();
+        database.resume().map_err(storage)?;
+        require_reached(&database, session_step::least(asked))?;
+        let epochs = epochs(&database, request.expect_epochs.as_ref(), asked)?;
+        let mut pages = HeldPages { database: &mut database, at: session_step::exact(asked), scope: &self.scope, stood: None };
+        let answer = run_inline(read_join(&mut pages, &request.join, Account::default()))
+            .map_err(|suspended| unavailable(&suspended.to_string()))??;
+        let (cut, order_time) = pages.stood.ok_or_else(|| broken("A join read no page"))?;
+        Ok(JoinedPage { cut, order_time, epochs, verified: None, answer })
+    }
+
     /// What follows the cursor now, or `None` if nothing does.
     fn followed(&self, follow: &Follow) -> Result<Option<Feed>, Anomaly> {
         let snapshot = {
@@ -150,6 +166,38 @@ impl Session {
         first_page(&snapshot, follow, &self.scope)
     }
 }
+
+/// The tables under a join, for as long as it holds the database.
+struct HeldPages<'a> {
+    database: &'a mut EmbeddedDatabase,
+    at: Option<u64>,
+    scope: &'a ScopeFilter,
+    /// The cut of the pages and the time that goes with it, once one was read.
+    stood: Option<(TimedCut, Option<Timestamp>)>,
+}
+
+impl JoinPages for HeldPages<'_> {
+    async fn page(&mut self, query: Query) -> Result<JoinPage, Anomaly> {
+        let options = ReadOptions { max_page_bytes: None, witness: AnswerWitness::Unasked };
+        // A page runs to its end here, so its own yields are not counted against those of the join.
+        let read = run_inline(self.database.read(&[query], self.at, self.scope, usize::MAX, options, None))
+            .map_err(|suspended| unavailable(&suspended.to_string()))?
+            .map_err(storage)?
+            .map_err(|refusal| refusal.reason)?;
+        self.stood = Some((read.cut, read.order_time.map(|time| time.timestamp())));
+        let answered = read.result.answers.into_iter().next().ok_or_else(|| broken("A page of a join has no answer"))?;
+        let Answer::Rows { rows, resume } = answered.answer else { return Err(broken("A page of a join is not a page of rows")) };
+        Ok(JoinPage { def: answered.def, rows: rows.into_iter().map(|(row, _)| row).collect(), resume })
+    }
+
+    /// The account of the join is its only bound: this process gives reads no memory of their own.
+    fn fund(&mut self, _: u64) -> Result<(), Anomaly> { Ok(()) }
+
+    /// Nobody else runs while a call holds the database.
+    async fn pause(&mut self) {}
+}
+
+fn broken(message: &str) -> Anomaly { Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), message) }
 
 fn read_options(request: &ReadRequest) -> ReadOptions {
     ReadOptions {
@@ -167,8 +215,8 @@ fn asked(at: ReadAt) -> Asked {
 }
 
 /// The structural epochs that the read expects, at the cut that it will answer at.
-fn epochs(database: &EmbeddedDatabase, request: &ReadRequest, asked: Asked) -> Result<Option<ObservedEpochs>, Anomaly> {
-    let Some(expected) = &request.expect_epochs else { return Ok(None) };
+fn epochs(database: &EmbeddedDatabase, expected: Option<&EpochExpectation>, asked: Asked) -> Result<Option<ObservedEpochs>, Anomaly> {
+    let Some(expected) = expected else { return Ok(None) };
     let snapshot = database.snapshot().map_err(storage)?;
     snapshot.check_structural_epochs(session_step::exact(asked).map(Version), expected).map(Some).map_err(EpochRefusal::into_anomaly)
 }
@@ -279,6 +327,8 @@ impl Database for Session {
     async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError> { self.decide(request) }
 
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> { self.answer(request) }
+
+    async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> { self.join(request) }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
         let mut turned = self.shared.core.turned.subscribe();

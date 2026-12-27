@@ -3,7 +3,7 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}, tim
 
 use async_trait::async_trait;
 use rtdb_client_api::{
-    Database, Decision, Feed, Follow, Pin, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
+    Database, Decision, Feed, Follow, JoinRequest, JoinedPage, Pin, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
     archive::{ArchiveError, ArchiveRequest, ArchiveSource, Delivery},
     schema::{self, Awaited, SchemaHost},
 };
@@ -72,6 +72,10 @@ impl Database for SimHandle {
     }
 
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> { self.ask(Call::Read, |session| now(session.read(request))) }
+
+    async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> {
+        self.ask(Call::Join, |session| now(session.query_join(request)))
+    }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
         let mut turned = self.machine.turned.subscribe();

@@ -551,6 +551,7 @@ impl Runner for Adapter {
             // The harness presents answers it observes as guards and held interests: every read is transactional.
             record_answers: true,
             unwitnessed: false,
+            join: None,
         });
         let mut stream = match self.data.read(request).await {
             Ok(reply) => reply.into_inner(),
@@ -842,6 +843,7 @@ impl crate::HostedCase {
             Self::FamilySubjectHits => adapter.family_subject_hits().await,
             Self::FamilyMemberRelay => adapter.family_member_relay().await,
             Self::UnwitnessedRead => adapter.unwitnessed_read().await,
+            Self::Join => adapter.join().await,
         }
     }
 }

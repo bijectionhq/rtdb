@@ -61,6 +61,7 @@
     "typed.held-answer-interest-recipe",
     "typed.held-unit-erasure",
     "typed.indexed-sealed-changes",
+    "typed.join",
     "typed.keyed-wakeups",
     "typed.keyed-wakeups-fixed-fanout",
     "typed.live-min-witness",
