@@ -21,7 +21,7 @@
     "proof::reads_w50_step::head": "rust/crates/cell/src/lifecycle/acts/reads_w50_step.rs",
     "proof::suspension_w50_step::retire_through": "rust/crates/cell/src/lifecycle/acts/suspension_w50_step.rs",
     "proof::verbs_w50_step::transfer": "rust/crates/cell/src/lifecycle/acts/verbs_w50_step.rs",
-    "proof::sources_w50_step::through": "rust/crates/text-epochs/src/epochs/sources_w50_step.rs",
+    "proof::sources_step::subtraction_through": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::laws::successor_clears_all_retired_epochs": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::a_retired_epoch_cannot_reopen": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::suspension_releases_and_is_read_after_settlement": "verification/verus/w50_a09_steps/laws.rs",
@@ -30,6 +30,23 @@
     "proof::laws::no_image_starts_after_the_erase_prefix": "verification/verus/w50_a09_steps/laws.rs"
   },
   "controls": {
+    "w50-a09-final-image": {
+      "defect": "Drops a final image that begins exactly one cut before erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "None => if from <= last { Some(last) } else { None },",
+          "replace": "None => if from < last { Some(last) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "subtraction_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w50-a09-successor": {
       "defect": "Accepts a successor at the predecessor epoch.",
       "mutate": [

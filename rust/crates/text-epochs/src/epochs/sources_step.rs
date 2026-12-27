@@ -1,7 +1,7 @@
 //! Which image of a source version may count, and which of its records a history takes.
 //!
 //! An image is one document of a row version, its negative, or nothing. [`crate::epochs_step`] says which signs a scope
-//! admits. `verification/verus/w26_c09_steps` mounts this file.
+//! admits. The Verus areas `w26_c09_steps` and `w50_a09_steps` mount this file.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -18,6 +18,18 @@ pub open spec fn sign_of(count: i128) -> i128 {
 /// A record goes behind the last one of its source, under the label that the source has.
 pub open spec fn taken(same_label: bool, last: Option<u64>, at: u64) -> bool {
     same_label && match last { Some(last) => last < at, None => true }
+}
+
+/// Consecutive starts partition the prefix ending at `last` into inclusive image intervals.
+pub open spec fn interval_end(from: u64, next: Option<u64>, last: u64) -> Option<u64> {
+    if from > last {
+        None
+    } else {
+        match next {
+            Some(at) => if from < at <= last { Some((at - 1) as u64) } else { None },
+            None => Some(last),
+        }
+    }
 }
 }
 
@@ -68,10 +80,7 @@ pub(crate) fn takes_record(same_label: bool, last: Option<u64>, at: u64) -> bool
 /// The final sample cut of an erased image, with `last` the cut immediately before erasure.
 /// A successor starts a new interval and must itself precede erasure.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> match next {
-        Some(at) => from < at <= last,
-        None => from <= last,
-    },
+    out == interval_end(from, next, last),
     out matches Some(through) ==> from <= through <= last,
     out matches Some(through) ==> match next {
         Some(at) => through + 1 == at,

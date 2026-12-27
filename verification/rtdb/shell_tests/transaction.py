@@ -1416,7 +1416,7 @@ class TransactionShellTests(ShellCase):
             ("each commit drops the resting places last, in its writer and in every replay",
              "meta.retire_resting_text();", ("",)),
             ("erase corrects each original source interval and subtracts remaining live contribution once",
-             "sources_w50_step::through(from.0, next, last.0).ok_or_else(invalid)?",
+             "sources_step::subtraction_through(from.0, successor, last.0).ok_or_else(invalid)?",
              ("last.0",)),
             ("erase corrects each original source interval and subtracts remaining live contribution once",
              "delta.subtract(live.edits());", ("",)),
