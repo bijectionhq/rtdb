@@ -4566,7 +4566,6 @@
         "rtdb_adapter_server::protocol::verb::ingress_step::relay_absent": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::relay_requirement": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::remote_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-        "rtdb_adapter_server::protocol::verb::ingress_step::slot_action": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::witness_headers": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::writer_read_verb": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::table::is_keyed_write": "rust/crates/adapter-server/src/protocol/verb/table.rs",
@@ -4979,12 +4978,6 @@
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "find": "whole.checked_sub(resumed)?.checked_mul(32)?",
           "replace": "whole.checked_sub(resumed)?.checked_mul(4)?"
-        },
-        "closed_channel_reused": {
-          "function": "rtdb_adapter_server::protocol::verb::ingress_step::slot_action",
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
-          "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
         },
         "complete_witness_dropped": {
           "function": "rtdb_adapter_server::data::adapter_step::missing_carrier",
@@ -12008,6 +12001,7 @@
         "rtdb_cell::edge::opening_step::admissible_limits": "rust/crates/cell/src/edge/opening_step.rs",
         "rtdb_cell::edge::opening_step::reserve_connection": "rust/crates/cell/src/edge/opening_step.rs",
         "rtdb_cell::edge::opening_step::select_ingress": "rust/crates/cell/src/edge/opening_step.rs",
+        "rtdb_cell::edge::pool_connections::pool_connections_step::slot_action": "rust/crates/cell/src/edge/pool_connections_step.rs",
         "rtdb_cell::followers::followers_step::counted": "rust/crates/cell/src/followers/followers_step.rs",
         "rtdb_cell::followers::followers_step::feed_capacity": "rust/crates/cell/src/followers/followers_step.rs",
         "rtdb_cell::followers::followers_step::follows": "rust/crates/cell/src/followers/followers_step.rs",
@@ -12967,6 +12961,12 @@
         "rtdb_cell::second_key_bucket::second_key_bucket_step::timeout_observation": "rust/crates/cell/src/second_key_bucket_step.rs"
       },
       "controls": {
+        "closed_channel_reused": {
+          "function": "rtdb_cell::edge::pool_connections::pool_connections_step::slot_action",
+          "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
+          "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
+          "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
+        },
         "a_deleted_receipt_says_never": {
           "function": "rtdb_cell::lifecycle::receipt_step::outsider_step",
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",

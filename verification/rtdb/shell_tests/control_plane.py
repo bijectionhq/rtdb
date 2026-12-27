@@ -3186,7 +3186,7 @@ class ControlPlaneShellTests(ShellCase):
         for original, mutant in (
             ("footprint.row_scope().map(|(places, _)| places)", "None"),
             ("|| footprint.membership().is_some()", "|| false"),
-            ("Root::Membership => {}", "Root::Membership => root.include(keys, &data, None),"),
+            ("Root::Membership => {}", "Root::Membership => root.include(&digest, &data, None),"),
             ("for place in places {", "for place in &selection.places {"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))

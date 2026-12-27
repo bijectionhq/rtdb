@@ -299,6 +299,13 @@ impl Fixture {
         Self::with_source(registers, Arc::new(EmptyAdvanceSource::default()), collaborators, None)
     }
 
+    pub(super) fn with_pool_envelope(source: rtdb_cell_membership::pool_envelope::PoolEnvelopeSource) -> Self {
+        Self::with_access(
+            DueStore::in_memory(), Arc::new(EmptyAdvanceSource::default()), CellHeadsCollaborators::default(), None,
+            |access| access.with_pool_envelope(source),
+        )
+    }
+
     /// A fixture whose retained-history reads open through a cut-view opener over the fixture's own pool log.
     pub fn with_sealed_changes(registers: DueStore, opener: rtdb_writer::DatabaseOpener) -> Self {
         Self::with_source(registers, Arc::new(EmptyAdvanceSource::default()), CellHeadsCollaborators::default(), Some(opener))
@@ -323,6 +330,16 @@ impl Fixture {
         source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
         collaborators: CellHeadsCollaborators,
         sealed_opener: Option<rtdb_writer::DatabaseOpener>,
+    ) -> Self {
+        Self::with_access(registers, source, collaborators, sealed_opener, |access| access)
+    }
+
+    fn with_access(
+        registers: DueStore,
+        source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
+        collaborators: CellHeadsCollaborators,
+        sealed_opener: Option<rtdb_writer::DatabaseOpener>,
+        completed: impl FnOnce(HeadAccess) -> HeadAccess,
     ) -> Self {
         let mut collaborators = collaborators;
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cluster(log_address::cluster(&placed().cell)).unwrap();
@@ -357,9 +374,9 @@ impl Fixture {
         let effects = rtdb_effects::system::effects();
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
         let watch = PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
-        let heads = NodeHeads::new(HeadAccess::new(
+        let heads = NodeHeads::new(completed(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
-        ), &rtdb_frame_evidence::frame_facts::AlignedFacts, CellHeadsCollaborators {
+        )), &rtdb_frame_evidence::frame_facts::AlignedFacts, CellHeadsCollaborators {
             pool_watch: Some(watch), ..collaborators
         });
         drop(tokio::spawn(follower.follow(CancellationToken::new())));

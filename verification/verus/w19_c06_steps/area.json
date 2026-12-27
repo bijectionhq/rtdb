@@ -6,6 +6,7 @@
     "rust/crates/identity/src/certificate.rs",
     "rust/crates/tx/src/record_effect.rs",
     "rust/crates/adapter-server/src/ingress.rs",
+    "rust/crates/cell/src/edge/pool_connections.rs",
     "rust/crates/deploy/src/providers/recovery.rs"
   ],
   "flags": [
@@ -53,7 +54,7 @@
     "proof::effect_step::is_keyed": "rust/crates/tx/src/record_effect/effect_step.rs",
     "proof::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::slot_action": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::pool_connections_step::slot_action": "rust/crates/cell/src/edge/pool_connections_step.rs",
     "proof::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::witness_headers": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::loss": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -166,14 +167,14 @@
       "defect": "A closed channel lends the next dial its earlier handshake.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
           "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
           "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
           "function": "slot_action",
           "category": "postcondition not satisfied"
         }

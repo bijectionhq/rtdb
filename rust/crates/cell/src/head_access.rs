@@ -11,6 +11,7 @@ use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, ended::HeadEnd, head_annex::
 use rtdb_store::register::Cell;
 use rtdb_attachment::access::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell_membership::pool_envelope::{PoolEnvelope, PoolEnvelopeSource};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::ForkBirthProof};
 use rtdb_writer::DatabaseOpener;
@@ -109,6 +110,7 @@ pub struct HeadAccess {
     owner_time_seats: std::sync::OnceLock<std::sync::Weak<crate::lifecycle::seats::Seats>>,
     /// The databases this node follows, which the judgement of listed deadlines shares. Absent in a process with none.
     pool_reads: std::sync::OnceLock<std::sync::Weak<crate::pool_reads::PoolReads>>,
+    pool_envelope: Option<PoolEnvelopeSource>,
 }
 
 pub struct ForkFilterReader {
@@ -296,8 +298,14 @@ impl HeadAccess {
         cell: Cell,
     ) -> Self {
         Self { registers, logs, pool_feed, cell, route_view: Arc::default(),
-            owner_time_seats: std::sync::OnceLock::new(), pool_reads: std::sync::OnceLock::new() }
+            owner_time_seats: std::sync::OnceLock::new(), pool_reads: std::sync::OnceLock::new(), pool_envelope: None }
     }
+
+    /// Answers the envelope of the pool that this node serves from `source`.
+    pub fn with_pool_envelope(self, source: PoolEnvelopeSource) -> Self { Self { pool_envelope: Some(source), ..self } }
+
+    /// The limits and headroom of the pool that this node serves, from memory. `None` for a node that has none to publish now.
+    pub fn pool_envelope(&self) -> Option<PoolEnvelope> { self.pool_envelope.as_ref()?.read() }
 
     pub fn cell(&self) -> &str { self.cell.as_str() }
 

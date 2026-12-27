@@ -23,9 +23,9 @@ CUSTODY = '## Custody quarantine\n**Consumer crates.** ' + ', '.join(f'`{name}`'
 class Architecture(unittest.TestCase):
     def test_adapter_server_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}
-        implementation_crates = ('store', 'writer')
+        implementation_crates = ('cell-due', 'cell-membership', 'keys', 'store', 'writer')
         packages['rtdb-adapter-server'] = package(
-            [(dst, None) for dst in ('value', 'database', 'cell', 'cell-records', 'cell-membership', 'cell-due', 'identity', *implementation_crates)]
+            [(dst, None) for dst in ('value', 'database', 'cell', 'cell-records', 'identity', *implementation_crates)]
             + [(dst, 'dev') for dst in implementation_crates]
         )
         self.assertEqual(ideal.inversions(packages), {

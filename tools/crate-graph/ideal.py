@@ -134,7 +134,7 @@ USES = {
     'principal': 'trust',
     'session': 'database principal trust',
     'adapter-api': 'recovery-proof trust',  # A client verifies a recovery receipt without key custody or storage.
-    'adapter-server': 'cell-bridge cell-records cell-membership cell-due grpc identity keys log net pool-feed trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell-bridge cell-records grpc identity log net pool-feed trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.

@@ -1,19 +1,17 @@
 //! The cell ingress: one cell-wide client HTTP/2 session, with a pool selected and authorized for each RPC and the
 //! call forwarded to a serving node of that pool.
 
-use std::{collections::BTreeMap, convert::Infallible, net::SocketAddr, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::SystemTime};
+use std::{convert::Infallible, net::SocketAddr, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::SystemTime};
 
 use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use parking_lot::Mutex;
-use rtdb_cell::peer::Dialer;
-use rtdb_cell_membership::routing::Candidate;
+use rtdb_cell::{edge::pool_connections::{PoolConnection, PoolConnections, PoolRouter}, peer::Dialer};
 use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
 use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, set_relay_witness, to_wire_witness};
 use rtdb_database::delivery::RelayWitness;
-use logkeeper_effects::{RelayAnchor, Tick};
+use logkeeper_effects::RelayAnchor;
 use rtdb_effects::Effects;
 use rtdb_grpc::origin::{DELEGATION_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient, unauthorized_pool};
@@ -23,7 +21,6 @@ use rtdb_domain::{names::PoolName};
 use rtdb_adapter_api::whole_stream::whole_request;
 use rtdb_adapter_api::pool_relay::{authorized_pool_feature, family_exchange_path, ingress_only_path};
 use rtdb_wire::grpc::pool::{take_database_target, take_target, target};
-use tokio::sync::OnceCell;
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
 
@@ -36,41 +33,19 @@ use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, RouteRefusal, W
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ingress_call_step;
 mod family;
-mod pool_router;
-pub use pool_router::PoolRouter;
 
-const MAX_CHANNELS: usize = 1024;
 const MAX_STREAMS_PER_CLIENT: u32 = 128;
 const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
 const DATA_READ: &str = "/rtdb.data.v1.Data/Read";
 
 /// A passive RPC router. Backend channels are shared by all clients of this ingress.
 pub struct RoutedIngress {
-    router: Arc<dyn PoolRouter>,
-    dialer: Dialer,
+    pools: PoolConnections<Channel>,
     clients: Arc<ClientPoolTrust>,
     effects: Effects,
-    candidates: usize,
-    channels: Mutex<BTreeMap<Upstream, CachedChannel>>,
 }
 
-#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
-struct Upstream {
-    pool: PoolName,
-    address: String,
-    node: String,
-    key: rtdb_crypto::KeyDigest,
-    /// Long-lived watches use a channel that cannot inherit a data answer's delivery cutoff.
-    watch: bool,
-}
-
-/// One physical connection and the proof from its handshake. Reconnection requires a new pair.
-#[derive(Clone)]
-struct PoolChannel {
-    channel: Channel,
-    peer: RelaySession,
-    closed: tokio_util::sync::CancellationToken,
-}
+type PoolChannel = PoolConnection<Channel>;
 
 /// A call whose client may use its pool, with what the ingress decided of its route.
 struct RoutedCall {
@@ -90,26 +65,19 @@ struct RoutedCall {
     report_deadline: bool,
 }
 
-struct CachedChannel {
-    channel: Arc<OnceCell<PoolChannel>>,
-    touched: Tick,
-}
-
 impl RoutedIngress {
     /// Routes over `router`'s pool members, dialled through `dialer`, for the clients `clients` admits; each call tries
     /// at most `candidates` members of its pool.
     pub fn new(
         router: Arc<dyn PoolRouter>, dialer: Dialer, clients: ClientPoolTrust, effects: Effects, candidates: usize,
     ) -> Arc<Self> {
-        Arc::new(Self { router, dialer, clients: Arc::new(clients), effects, candidates, channels: Mutex::default() })
+        let pools = PoolConnections::new(router, dialer, Arc::clone(effects.monotonic()), candidates, |stream| Box::pin(open_channel(stream)));
+        Arc::new(Self { pools, clients: Arc::new(clients), effects })
     }
 
     /// Backend channels spawn transport tasks on the worker that first dials them.
     pub fn for_worker(&self) -> Arc<Self> {
-        Arc::new(Self {
-            router: self.router.clone(), dialer: self.dialer.clone(), clients: self.clients.clone(),
-            effects: self.effects.clone(), candidates: self.candidates, channels: Mutex::default(),
-        })
+        Arc::new(Self { pools: self.pools.for_worker(), clients: self.clients.clone(), effects: self.effects.clone() })
     }
 
     /// Serves one HTTP/2 session terminated by the cell's client listener.
@@ -163,7 +131,7 @@ impl RoutedIngress {
                 rtdb_effects::yield_now().await;
             }
             refuse_family_exchange(request.uri().path())?;
-            route_database(self.router.as_ref(), &mut request).await?;
+            route_database(self.pools.router(), &mut request).await?;
             let now = self.effects.wall().now().to_system_time().ok_or_else(|| unavailable_status("The cell clock is outside the certificate time range", RefusalEffect::NotApplied))?;
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
@@ -293,62 +261,14 @@ impl RoutedIngress {
 
     fn channel(self: Arc<Self>, pool: PoolName, hint: Arc<str>, watch: bool) -> BoxFuture<'static, std::result::Result<PoolChannel, Status>> {
         Box::pin(async move {
-            for member in self.router.candidates(&pool, &hint, self.candidates) {
-                let Some(key) = member.record.writer_key() else { continue };
-                let upstream = Upstream {
-                    pool: pool.clone(), address: member.record.addr().to_owned(),
-                    node: member.record.node.as_str().to_owned(), key, watch,
-                };
-                let cached = self.slot(&upstream);
-                let expected = pool.clone();
-                let dialer = self.dialer.clone();
-                let result = cached.get_or_try_init(move || -> BoxFuture<'static, _> {
-                    Box::pin(Self::connect(dialer, expected, member))
-                }).await;
-                if let Ok(channel) = result {
-                    return Ok(channel.clone());
-                }
-            }
-            let error = Anomaly::from_code(rtdb_cell::edge::errors::NO_NODE, "The target pool has no reachable serving node");
-            Err(status_from_anomaly(error, RefusalEffect::NotApplied))
+            self.pools.connect(pool, hint, watch).await.map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
         })
     }
+}
 
-    fn slot(&self, upstream: &Upstream) -> Arc<OnceCell<PoolChannel>> {
-        use ingress_step::Slot;
-        let mut channels = self.channels.lock();
-        let touched = self.effects.monotonic().now();
-        let used = channels.len();
-        let existing = channels.get_mut(upstream).map(|entry| {
-            let closed = entry.channel.get().map(|connection| connection.closed.is_cancelled());
-            (entry, closed)
-        });
-        match ingress_step::slot_action(existing, used, MAX_CHANNELS) {
-            Slot::Reuse(entry) => {
-                entry.touched = touched;
-                return entry.channel.clone();
-            }
-            Slot::EvictOldest => {
-                if let Some(oldest) = channels.iter().min_by_key(|(_, entry)| entry.touched).map(|(key, _)| key.clone()) {
-                    channels.remove(&oldest);
-                }
-            }
-            Slot::Install => {}
-        }
-        let channel = Arc::new(OnceCell::new());
-        channels.insert(upstream.clone(), CachedChannel { channel: channel.clone(), touched });
-        channel
-    }
-
-    async fn connect(dialer: Dialer, pool: PoolName, member: Candidate) -> Result<PoolChannel> {
-        let connection = dialer.open_ingress_http2(&pool, &member).await?;
-        let peer = connection.relay_member(pool.as_str())?;
-        let closed = tokio_util::sync::CancellationToken::new();
-        let stream = connection.into_stream().with_guard(closed.clone().drop_guard());
-        let channel = rtdb_grpc::client::channel(Endpoint::from_static("http://rtdb-pool"), stream).await
-            .map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))?;
-        Ok(PoolChannel { channel, peer, closed })
-    }
+async fn open_channel(stream: NetStream) -> Result<Channel> {
+    rtdb_grpc::client::channel(Endpoint::from_static("http://rtdb-pool"), stream).await
+        .map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))
 }
 
 fn forwarded_effect(path: &str) -> RefusalEffect {
@@ -393,7 +313,7 @@ async fn route_database<B>(router: &dyn PoolRouter, request: &mut http::Request<
     *call.metadata_mut() = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
     let database = take_database_target(call.metadata_mut()).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
     if let Some(database) = database {
-        let pool = router.home(database.target).await.and_then(|pool| {
+        let pool = router.home(database.target.database, database.target.told).await.and_then(|pool| {
             pool.filter(|home| database.granted_pool.as_ref().is_none_or(|grant| grant == home))
                 .ok_or_else(unauthorized_pool)
         })
@@ -440,12 +360,15 @@ fn admit_route<B>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use parking_lot::Mutex;
     use prost::Message;
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_domain::names::CellName;
     use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
     use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{DATABASE_TARGET_HEADER, DatabaseTarget, POOL_TARGET_HEADER, target_database, target_owner_feed}};
-    use std::time::{Duration, UNIX_EPOCH};
+    use rtdb_cell_membership::routing::Candidate;
+    use rtdb_value::coord::DatabaseId;
+    use std::{collections::BTreeMap, time::{Duration, UNIX_EPOCH}};
 
     #[test]
     fn a_lost_forwarded_exchange_keeps_its_transport_code_and_typed_effect() {
@@ -648,9 +571,9 @@ mod tests {
     struct Homes(BTreeMap<[u8; 16], &'static str>, Mutex<Vec<Option<u64>>>);
 
     impl PoolRouter for Homes {
-        fn home(&self, target: DatabaseTarget) -> BoxFuture<'_, Result<Option<PoolName>>> {
-            self.1.lock().push(target.told);
-            let pool = self.0.get(&target.database.0).map(|pool| PoolName::try_from((*pool).to_owned())).transpose();
+        fn home(&self, database: DatabaseId, told: Option<u64>) -> BoxFuture<'_, Result<Option<PoolName>>> {
+            self.1.lock().push(told);
+            let pool = self.0.get(&database.0).map(|pool| PoolName::try_from((*pool).to_owned())).transpose();
             Box::pin(async move { pool })
         }
 
@@ -664,7 +587,7 @@ mod tests {
         let homes = Homes([(granted, "home"), (elsewhere, "owner")].into(), Mutex::default());
         let request = |database: [u8; 16], told: Option<u64>| {
             let mut call = tonic::Request::new(());
-            target_database(&mut call, DatabaseTarget { database: rtdb_value::coord::DatabaseId(database), told }, None);
+            target_database(&mut call, DatabaseTarget { database: DatabaseId(database), told }, None);
             let mut request = http::Request::builder().uri(DATA_READ).body(()).unwrap();
             *request.headers_mut() = call.metadata().clone().into_headers();
             request
@@ -693,7 +616,7 @@ mod tests {
         let pool = PoolName::try_from("home".to_owned()).unwrap();
         let request = |id| {
             let mut call = tonic::Request::new(());
-            let target = DatabaseTarget { database: rtdb_value::coord::DatabaseId(id), told: Some(8) };
+            let target = DatabaseTarget { database: DatabaseId(id), told: Some(8) };
             target_database(&mut call, target, Some(&pool));
             let mut request = http::Request::builder().uri(DATA_READ).body(()).unwrap();
             *request.headers_mut() = call.metadata().clone().into_headers();
@@ -722,7 +645,7 @@ mod tests {
         assert_eq!(*request.headers(), named);
         assert!(homes.1.lock().is_empty());
 
-        target_database(&mut call, DatabaseTarget { database: rtdb_value::coord::DatabaseId([1; 16]), told: None }, None);
+        target_database(&mut call, DatabaseTarget { database: DatabaseId([1; 16]), told: None }, None);
         *request.headers_mut() = call.metadata().clone().into_headers();
         assert_eq!(route_database(&homes, &mut request).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     }

@@ -1490,7 +1490,7 @@ class TrustShellTests(ShellCase):
             ("the cached pool channel cannot reconnect under an earlier handshake proof",
              "connection.closed.is_cancelled()", "false"),
             ("the cached pool channel cannot reconnect under an earlier handshake proof",
-             "slot_action(existing, used, MAX_CHANNELS)", "slot_action(existing, 0, MAX_CHANNELS)"),
+             "slot_action(existing, used, MAX_CONNECTIONS)", "slot_action(existing, 0, MAX_CONNECTIONS)"),
             ("the cached pool channel cannot reconnect under an earlier handshake proof",
              "connection.relay_member(pool.as_str())?", "other.relay_member(pool.as_str())?"),
             ("a gRPC channel takes its one authenticated stream once and never redials",

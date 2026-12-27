@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_database::read_progress::{FeedActivity, FeedTouch, FeedWatch, WatchChange};
 use logkeeper_effects::WallTime;
-use rtdb_keys::lineage::LineageKeys;
 use rtdb_typed::interest::WitnessInterest;
 use rtdb_value::{
     id::{Iid, TableRef},
@@ -34,10 +33,10 @@ struct Places {
 impl Places {
     fn depends(&self) -> Depends<Iid> { Depends { router: self.router, whole: self.whole, places: self.exact.iter().copied().collect() } }
 
-    fn include(&mut self, keys: &LineageKeys, table: &TableRef, place: Option<&[u8]>) {
+    fn include(&mut self, digest: impl Fn(&TableRef, &[u8]) -> Iid, table: &TableRef, place: Option<&[u8]>) {
         self.whole = witnesses_step::whole_after(self.whole, place.is_some());
         if let Some(place) = witnesses_step::exact_addition(self.whole, place) {
-            self.exact.insert(keys.change_place(table, place));
+            self.exact.insert(digest(table, place));
         } else if place.is_none() {
             self.exact.clear();
         }
@@ -55,7 +54,8 @@ impl WatchedWitness {
         }
     }
 
-    pub fn new(interest: WitnessInterest, keys: &LineageKeys) -> Self {
+    /// `digest` names a place of a table as the change feed of the database names it.
+    pub fn new(interest: WitnessInterest, digest: impl Fn(&TableRef, &[u8]) -> Iid) -> Self {
         use witnesses_step::Root;
         let selection = interest.evidence.selection();
         let data = selection.table.table_ref();
@@ -69,15 +69,15 @@ impl WatchedWitness {
         ) {
             Root::Exact(places) => {
                 for place in places {
-                    root.include(keys, &data, Some(place));
+                    root.include(&digest, &data, Some(place));
                 }
             }
             Root::Membership => {}
-            Root::Whole => root.include(keys, &data, None),
+            Root::Whole => root.include(&digest, &data, None),
         }
         footprint.visit_watch_places(|section, place| {
             let table = &section.table;
-            dependencies.entry(table.clone()).or_default().include(keys, table, place);
+            dependencies.entry(table.clone()).or_default().include(&digest, table, place);
         });
         for section in footprint.router_sections() {
             dependencies.entry(section.table.clone()).or_default().router = true;
@@ -180,6 +180,7 @@ pub struct Recheck {
 #[cfg(test)]
 mod tests {
     use rtdb_index::section::SectionKey;
+    use rtdb_keys::lineage::LineageKeys;
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
     use rtdb_typed::{filter::{ValidSelect, WitnessSelection}, model::TableName, summary_witness::SummaryWitness};
     use {rtdb_value::{index_key::{ordered_place, prefix_range}, coord::{Cut, TimedCut}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
@@ -200,7 +201,7 @@ mod tests {
         };
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let evidence = WitnessEvidence::new(cut, 0, &ScopeFilter::Unrestricted, selection, footprint, Timestamp(10));
-        WatchedWitness::new(WitnessInterest::new(evidence, None, false), keys)
+        WatchedWitness::new(WitnessInterest::new(evidence, None, false), |table, place| keys.change_place(table, place))
     }
 
     #[test]

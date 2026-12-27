@@ -1972,9 +1972,7 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     let limits = PoolLimits {
         max_nodes: std::num::NonZeroU32::new(12), max_open_per_node: 400, quota_bytes: 1 << 30, max_record_bytes: 1 << 20,
     };
-    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
-        pool_envelope: Some(PoolEnvelopeSource::new(pool.clone(), limits, Arc::clone(&membership), Arc::clone(&wall))), ..Default::default()
-    });
+    let fixture = Fixture::with_pool_envelope(PoolEnvelopeSource::new(pool.clone(), limits, Arc::clone(&membership), Arc::clone(&wall)));
     let envelope = || Arc::clone(&fixture.heads).bind(Arc::clone(&principal), None);
     assert_eq!(envelope().pool_envelope().await, Err(Reason::Unavailable(Empty {})));
 

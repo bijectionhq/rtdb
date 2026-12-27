@@ -33,8 +33,6 @@ rtdb-frame-evidence.workspace = true
 rtdb-principal.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
-rtdb-cell-due.workspace = true
-rtdb-cell-membership.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-crypto.workspace = true
 rtdb-database.workspace = true
@@ -45,7 +43,6 @@ rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
-rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-net.workspace = true
 rtdb-observe.workspace = true
@@ -67,6 +64,9 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-keys.workspace = true
+rtdb-cell-membership.workspace = true
+rtdb-cell-due.workspace = true
 rtdb-record-payload.workspace = true
 logkeeper-contract.workspace = true
 rtdb-head-look.workspace = true

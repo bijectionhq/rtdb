@@ -93,7 +93,7 @@ Bijection uses database routing for ordinary exact reads on cell ingress.
 Its signer-bound sessions restrict the resolved pool and need fresh authority after a move outside that restriction.
 Its control calls and pool feeds still address pools directly.
 
-`rtdb_adapter_server::ingress::PoolRouter` is the boundary.
+`rtdb_cell::edge::pool_connections::PoolRouter` is the boundary.
 The cell ingress takes from it the home of a database id and the members that can answer a call, and nothing else.
 `CellRouter` implements it from the membership and the route registers.
 

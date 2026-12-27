@@ -10,6 +10,8 @@ mod table;
 mod protocol { pub use crate::table::Verb; }
 #[path = "../../../rust/crates/adapter-server/src/protocol/verb/ingress_step.rs"]
 mod ingress_step;
+#[path = "../../../rust/crates/cell/src/edge/pool_connections_step.rs"]
+mod pool_connections_step;
 
 #[path = "../../../rust/crates/query-operators/src/runtime_schema/schema_step.rs"]
 mod schema_step;

@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/wire/src/grpc/pool.rs",
     "rust/crates/adapter-server/src/ingress.rs",
+    "rust/crates/cell/src/edge/pool_connections.rs",
     "rust/crates/adapter-server/src/data/service/unary.rs",
     "rust/crates/adapter-server/src/ingress/family.rs",
     "rust/crates/adapter-api/src/pool_relay.rs",
@@ -30,7 +31,7 @@
     "proof::laws::family_dispatch": "verification/verus/ingress_route/laws.rs",
     "proof::laws::live_failure_preserves_details": "verification/verus/ingress_route/laws.rs",
     "proof::laws::feed_failure_keeps_the_claim": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::slot_action": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::pool_connections_step::slot_action": "rust/crates/cell/src/edge/pool_connections_step.rs",
     "proof::ingress_step::finished_scan": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::laws::closed_slots_cannot_reuse_a_handshake": "verification/verus/ingress_route/laws.rs",
     "proof::laws::family_end_is_witnessed": "verification/verus/ingress_route/laws.rs",
@@ -190,14 +191,14 @@
       "defect": "A closed channel lends the next dial its earlier handshake.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
           "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
           "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
           "function": "slot_action",
           "category": "postcondition not satisfied"
         }

@@ -1231,8 +1231,7 @@ rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	sealed	shell	thin 
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	selection	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	supports_owner_feeds	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	update_cursor_pin	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	envelope	shell	copies limits and headroom from the same publication and projects optional writer estimates from its single capacity sample
-rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	pool_envelope	shell	delegates admission to reaches_cell before reading the membership source and reports an unavailable publication
+rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	pool_envelope	shell	delegates admission to reaches_cell before reading the publication of HeadAccess and copies its limits, headroom and single capacity sample
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	admit	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	advance_cursor	shell	authenticates the observed head, links one that head_advances names and takes its cut and its seal
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	apply_feed_change	shell	passes over what reads_change and needs_audience leave out, advances the cursor and publishes the change under the rechecked capability
@@ -1921,8 +1920,7 @@ rust/crates/adapter-server/src/dispatch.rs	take	shell	consumes the one-shot hand
 rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensions to DecodeMemory::of
 rust/crates/adapter-server/src/ingress.rs	admit_answer	shell	adapts response headers to ingress_step::answer and validates and fences the unique witness through RelayAnswer
 rust/crates/adapter-server/src/ingress.rs	admit_route	shell	applies authorizing_pool and relay_requirement to the target metadata and passes the selected pool to the client certificate validator
-rust/crates/adapter-server/src/ingress.rs	channel	shell	dials the ranked members in order up to the limit and takes the first that connects; open callees: slot, connect (this file)
-rust/crates/adapter-server/src/ingress.rs	connect	shell	opens the authenticated HTTP/2 channel with the ingress dialer and binds the relay member and close guard
+rust/crates/adapter-server/src/ingress.rs	channel	shell	takes a connection of rtdb-cell to the pool and maps its refusal to a status
 rust/crates/adapter-server/src/ingress.rs	for_worker	shell	clones the shared ingress dependencies with an empty worker channel map
 rust/crates/adapter-server/src/ingress.rs	forward	shell	admits the route, then ingress_step decides the forward and the witness headers; open callees: admit_route, forward_routed (this file)
 rust/crates/adapter-server/src/ingress.rs	forward_changes	shell	forwards the commands and replies of one feed; feed_claim and feed_end decide its claim and its end
@@ -1937,7 +1935,6 @@ rust/crates/adapter-server/src/ingress.rs	private_exchange	shell	names the refus
 rust/crates/adapter-server/src/ingress.rs	refuse_family_exchange	shell	maps family_exchange_path to the refusal
 rust/crates/adapter-server/src/ingress.rs	route_database	shell	puts the pool that the router found in place of the database that the request names; an absent database gets the refusal of an ungranted pool
 rust/crates/adapter-server/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
-rust/crates/adapter-server/src/ingress.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
 rust/crates/adapter-server/src/ingress/family.rs	answer_family_member	shell	reads one member by forward_family_member and sends its result back on the scan
 rust/crates/adapter-server/src/ingress/family.rs	data_client	shell	configures the shared message limit on the tonic client
 rust/crates/adapter-server/src/ingress/family.rs	family_client	shell	configures the shared message limit on the tonic client
@@ -5424,6 +5421,11 @@ rust/crates/cell/src/edge/ingress.rs	offer	shell	Tries ranked clients up to k an
 rust/crates/cell/src/edge/ingress.rs	sni_pool	shell	Lowercases the first label selected by label_end and passes it to PoolName validation
 rust/crates/cell/src/edge/ingress.rs	splice	shell	holds the pool permit while offering the hello and forwarding the answered stream
 rust/crates/cell/src/edge/ingress.rs	worker_for_shard	shell	Maps a shard to worker zero or its residue modulo the nonzero worker count
+rust/crates/cell/src/edge/pool_connections.rs	connect	shell	dials the ranked members in order up to the limit and takes the first that connects; open callees: slot, dial (this file)
+rust/crates/cell/src/edge/pool_connections.rs	dial	shell	dials the member as the cell ingress and binds the relay member and close guard to the opened channel
+rust/crates/cell/src/edge/pool_connections.rs	for_worker	shell	clones the shared dependencies with an empty connection map
+rust/crates/cell/src/edge/pool_connections.rs	new	shell	starts with an empty connection map
+rust/crates/cell/src/edge/pool_connections.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
 rust/crates/cell/src/followers.rs	active	shell	followers_step::follows and counted decide what is kept and counted
 rust/crates/cell/src/followers.rs	admitted	shell	passes the call to the replica
 rust/crates/cell/src/followers.rs	applied	shell	asks the replica for its applied head

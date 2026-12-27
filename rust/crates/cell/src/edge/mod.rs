@@ -7,3 +7,4 @@ pub mod front;
 pub mod ingress;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opening_step;
+pub mod pool_connections;

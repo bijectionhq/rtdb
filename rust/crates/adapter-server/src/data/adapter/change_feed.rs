@@ -375,7 +375,7 @@ impl ChangeFeedPort for FeedPort {
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok(WatchedWitness::new(WitnessInterest::new(witness, None, positioned), head.lineage_keys()))
+        Ok(WatchedWitness::new(WitnessInterest::new(witness, None, positioned), |table, place| head.lineage_keys().change_place(table, place)))
     }
 
     async fn admit_held_witness(
@@ -395,7 +395,7 @@ impl ChangeFeedPort for FeedPort {
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok(WatchedWitness::new(WitnessInterest::new(witness, filter, positioned), head.lineage_keys()))
+        Ok(WatchedWitness::new(WitnessInterest::new(witness, filter, positioned), |table, place| head.lineage_keys().change_place(table, place)))
     }
 
     async fn admit_indexed_selection(
@@ -415,7 +415,7 @@ impl ChangeFeedPort for FeedPort {
         attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok(WatchedWitness::new(interest, head.lineage_keys()))
+        Ok(WatchedWitness::new(interest, |table, place| head.lineage_keys().change_place(table, place)))
     }
 
     async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {

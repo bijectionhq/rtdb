@@ -1092,7 +1092,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
                     let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
                     let reader = SealedChangesReader::new(views.clone()).with_idle_beacon(beacon);
-                    let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
+                    let heads = NodeHeads::new(settings.access.with_pool_envelope(pool_envelope), settings.runtime.frame_facts(), CellHeadsCollaborators {
                         pool_watch: Some(PoolWatch::new(
                             pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
                         )),
@@ -1100,7 +1100,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         fork_filter_reader: Some(fork_filter_reader),
                         sealed_changes_reader: Some(reader),
                         footprint_inventory: Some(footprint_inventory),
-                        pool_envelope: Some(pool_envelope),
                         incidents: Some(incidents),
                         census_client_roots: configuration.census_client_roots.clone(),
                     });

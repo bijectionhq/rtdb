@@ -1100,7 +1100,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             cut, 0, &ScopeFilter::Unrestricted, selection, DerivedFootprint::place_selection(), Timestamp(10),
         );
         let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
-        Ok(WatchedWitness::new(WitnessInterest::new(evidence, None, positioned), &keys))
+        Ok(WatchedWitness::new(WitnessInterest::new(evidence, None, positioned), |table, place| keys.change_place(table, place)))
     }
 
     async fn admit_keyed(&self, admission: &Admission<Vec<u8>>, keyed: &rtdb_typed::changes::KeyedSelection) -> Outcome<()> {

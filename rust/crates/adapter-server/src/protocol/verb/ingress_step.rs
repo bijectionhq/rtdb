@@ -73,30 +73,6 @@ pub(crate) fn loss<C, E>(expired: bool, claim: C, error: E) -> Loss<C, E> {
     if expired { Loss::Deadline(claim) } else { Loss::Channel(claim, error) }
 }
 
-/// A pending dial is shared just like a live channel. A closed connection cannot lend its handshake to a new dial.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Slot<T> {
-    Reuse(T),
-    Install,
-    EvictOldest,
-}
-
-/// The inner option is the close sample, absent while the slot is still being initialized.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Reuse <==> (existing matches Some(pair) && pair.1 != Some(true)),
-        out matches Slot::Reuse(entry) ==> (existing matches Some(pair) && pair.0 == entry),
-        out is Install <==> !(out is Reuse) && used < limit,
-        out is EvictOldest <==> !(out is Reuse) && used >= limit,
-))]
-pub(crate) fn slot_action<T>(existing: Option<(T, Option<bool>)>, used: usize, limit: usize) -> Slot<T> {
-    match existing {
-        Some((entry, None | Some(false))) => Slot::Reuse(entry),
-        None | Some((_, Some(true))) => if used < limit { Slot::Install } else { Slot::EvictOldest },
-    }
-}
-
 /// Neither half of a finished family scan can be released without the other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -343,15 +319,6 @@ mod tests {
     fn a_deadline_drops_the_transport_error_and_keeps_the_claim() {
         assert!(matches!(loss(true, 7, 9), Loss::Deadline(7)));
         assert!(matches!(loss(false, 7, 9), Loss::Channel(7, 9)));
-    }
-
-    #[test]
-    fn a_full_cache_shares_pending_dials_but_drops_closed_connections() {
-        assert_eq!(slot_action(Some((5, None)), 1, 1), Slot::Reuse(5));
-        assert_eq!(slot_action(Some((5, Some(false))), 1, 1), Slot::Reuse(5));
-        assert_eq!(slot_action(Some((5, Some(true))), 1, 1), Slot::EvictOldest);
-        assert_eq!(slot_action::<u8>(None, 0, 1), Slot::Install);
-        assert_eq!(slot_action::<u8>(None, 1, 1), Slot::EvictOldest);
     }
 
     #[test]

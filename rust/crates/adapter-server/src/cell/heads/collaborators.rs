@@ -1,5 +1,4 @@
 use rtdb_cell::head_access::{FootprintInventory, ForkFilterReader, SealedChangesReader};
-use rtdb_cell_membership::pool_envelope::PoolEnvelopeSource;
 use rtdb_cell_bridge::seal_history::SealHistory;
 
 use super::route::PoolWatch;
@@ -13,7 +12,6 @@ pub struct CellHeadsCollaborators {
     pub fork_filter_reader: Option<ForkFilterReader>,
     pub sealed_changes_reader: Option<SealedChangesReader>,
     pub footprint_inventory: Option<FootprintInventory>,
-    pub pool_envelope: Option<PoolEnvelopeSource>,
     /// Where a head that contradicts the record of an end is reported. A node without it signs no end.
     pub incidents: Option<std::sync::Arc<dyn rtdb_observe::IncidentSink>>,
     /// The operator roots that this process's configuration names as census clients. A chain under one of them reads the

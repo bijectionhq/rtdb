@@ -2,7 +2,7 @@ use vstd::prelude::*;
 
 use crate::{family_step as family, ingress_call_step as feed};
 use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
-use crate::ingress_step::{slot_action, Slot};
+use crate::pool_connections_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
 use crate::route_step::{PoolRpc, family_exchange, ingress_only, owner_feed, pool_feature};
 use crate::pool_relay_step as relay;
