@@ -447,7 +447,7 @@ pub trait OwnerSectionSource: Sync {
 
 /// Resources and views are held by the caller at one admitted cut.
 pub trait SectionSource: OwnerSectionSource {
-    fn instant_selection(&self, query: &Query, budget: &mut Self::Budget) -> Result<series::Selection>;
+    fn instant_selection(&self, query: &Query, budget: &mut Self::Budget) -> impl Future<Output = Result<series::Selection>> + Send;
 
     fn generation(&self, table: &TableRef) -> u64;
     fn stage_progress(&self, key: &SectionKey) -> impl Future<Output = Result<StageProgress>> + Send;
@@ -1687,7 +1687,7 @@ async fn answer_at<S: SectionSource>(
         if defined.def.instant_series() {
             for &(number, query) in &selected {
                 let max_page_bytes = page_limit(number);
-                let selection = captured.instant_selection(query, admission)?;
+                let selection = captured.instant_selection(query, admission).await?;
                 if let Some(digest) = selection.digest { series_digests.insert(number, digest); }
                 let (mut answer, erasure) = selection.page(query, &page_cut)?;
                 if defined.def.column("accepted_micros").is_none()

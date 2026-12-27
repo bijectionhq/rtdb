@@ -710,8 +710,10 @@ Across accepted committed runs at most D new closure lookups succeed, with no se
 Rejected runs may repeat all their attachment lookups and alternating policies or units can expose every index leaf.
 Staged validation, delivery and cold scans check their own candidates, including hidden rows before the next visible result.
 Index storage includes linear nodes, labels and attachment digests, with shared unchanged subtrees.
-Admission hashes sample bytes and replacements copy paths, while rewind can decode the entire retained series.
-Fallback reads every candidate in the affected window and hashes the visible sample bytes.
+Admission commits to the SHA-256 digest of each value and replacements copy paths.
+A checkpoint stores the digest and length with the slot, so a rewind can rebuild evidence without fetching values.
+An uncovered scan resolves every candidate in the affected window and hashes visible commitments.
+Delivery fetches the value of a visible result or reduction input only after charging the request for it.
 Sum the expanded extents over actual block opens including repeats for decode charges, while scratch uses their maximum.
 Two uncovered histories can agree through lookahead and every subsequent slot except the final visible leaf, where a different origin changes the recorded commitment.
 Neither address enumeration nor history validation is bounded by the page limit.

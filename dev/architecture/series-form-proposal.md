@@ -1,6 +1,8 @@
 # Proposal: instant series leave the head
 
-**This is a proposal, and nothing in it is built.** It was written on 2026-12-23 from the source.
+This proposal describes the state on 2026-12-23.
+[Catalog format 35](storage.md#instant-series-value-pages) has since moved binary payloads out of the register and retired the 64 MiB limit.
+The proposal for partitioning the remaining indexes and feed history is still open.
 Nothing was compiled, run or measured. Every size is computed from the types or estimated, and is marked as one or the other.
 
 - **Asked:** may the samples of instant series move from the head into objects that each root names?
@@ -110,10 +112,8 @@ An erase also compares an image with its own rewrite, so it sees only what the r
 
 So the whole form should be built once. It does not depend on the joint reset. If it is ready by then, the old edits can go from the manifest without a second reader.
 
-## Until then
+## Interim recommendations at the time of the proposal
 
-- The limit of 64 MiB stays, and the refusal names it.
-- An application with more samples uses an ordinary table.
 - Each commit copies the whole manifest. Shared maps instead of vectors would copy only what the commit touches. The stored bytes stay the same, so this needs no answer and can come first.
 
 ## Not examined

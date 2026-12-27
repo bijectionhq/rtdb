@@ -73,54 +73,89 @@ impl Reduction {
                 Operator::Buckets { edges, span, measures } => {
                     edges.binary_search(at).is_ok_and(|i| i + (*span as usize) < edges.len())
                         && group.measures.len() == measures.len()
+                        && measures.iter().zip(&group.measures).all(|(measure, cell)| match measure {
+                            SeriesMeasure::Count => matches!(cell, Value::Int64(n) if *n > 0),
+                            SeriesMeasure::Present(_) => matches!(cell, Value::Int64(n) if *n >= 0),
+                            SeriesMeasure::ExactSum(_) | SeriesMeasure::ExactSumSquares(_) =>
+                                matches!(cell, Value::Null | Value::Utf8(_)),
+                            _ => numeric_cell(cell),
+                        })
                 }
-                Operator::Resample { instants, .. } => instants.get(index) == Some(at)
-                    && matches!(group.measures.as_slice(), [
-                        Value::Null | Value::Int64(_) | Value::Float64(_) | Value::Decimal { .. },
-                        Value::Int64(0..=4), Value::Null | Value::Timestamp(_), Value::Null | Value::Timestamp(_)
-                    ]),
+                Operator::Resample { instants, method, max_gap, .. } => instants.get(index) == Some(at)
+                    && admits_reading(*at, *method, *max_gap, &group.measures),
             }
         })
     }
 
-    pub(crate) fn run<A: Admission>(
-        &self, support: (i64, i64), memory: &mut A,
-        scan: impl FnOnce(&mut A, &mut dyn FnMut(i64, &[u8], &mut A) -> Result<()>) -> Result<()>,
-    ) -> Result<Vec<Group>> {
-        let mut frames = (self.input == Input::Frames).then(|| FrameWalk::new(support.0, support.1));
-        let grid;
-        let mut fold = match &self.operator {
-            Operator::Buckets { edges, span, measures } => {
-                memory.charge((size_of_val(edges.as_slice()) + measures.len() * size_of::<Option<bool>>()) as u64)?;
-                Fold::Buckets(BucketFold::new(panes(edges, *span)?, measures))
-            }
+    pub(crate) fn begin<'a>(
+        &'a self, grid: &'a mut Option<Instants>, support: (i64, i64), memory: &mut impl Admission,
+    ) -> Result<Accumulator<'a>> {
+        let frames = (self.input == Input::Frames).then(|| FrameWalk::new(support.0, support.1));
+        let held = match &self.operator {
+            Operator::Buckets { edges, measures, .. } =>
+                (size_of_val(edges.as_slice()) + measures.len() * (size_of::<Option<bool>>() + size_of::<Option<crate::series_buckets::Number>>())) as u64,
+            Operator::Resample { instants, .. } => size_of_val(instants.as_slice()) as u64,
+        };
+        memory.charge(held)?;
+        let fold = match &self.operator {
+            Operator::Buckets { edges, span, measures } =>
+                Fold::Buckets(BucketFold::new(panes(edges, *span)?, measures)),
             Operator::Resample { instants, field, method, max_gap } => {
-                memory.charge(size_of_val(instants.as_slice()) as u64)?;
-                grid = Instants::listed(instants.clone())?;
-                Fold::Resample(Resampler::new(&grid, *method, *max_gap)?, field, Vec::new())
+                let instants = grid.insert(Instants::listed(instants.clone())?);
+                Fold::Resample(Resampler::new(instants, *method, *max_gap)?, field, Vec::new())
             }
         };
-        scan(memory, &mut |at, bytes, memory| {
-            if let Some(walk) = &mut frames {
-                let (frame, held) = numeric::frame(at, bytes, memory)?;
-                memory.release(held);
-                walk.push(frame, memory, |sample, memory| fold.sample(sample, memory))
-            } else {
-                let (fields, held) = numeric::fields(bytes, memory)?;
-                let result = fold.fields(at, &fields, memory);
-                memory.release(held);
-                result
-            }
-        })?;
-        if let Some(walk) = frames {
-            walk.finish(memory, |sample, memory| fold.sample(sample, memory))?;
+        Ok(Accumulator { frames, fold, held })
+    }
+}
+
+fn numeric_cell(value: &Value) -> bool {
+    matches!(value, Value::Null | Value::Int64(_) | Value::Float64(_) | Value::Decimal { .. })
+}
+
+fn admits_reading(at: i64, method: Method, gap: i64, cells: &[Value]) -> bool {
+    let [value, Value::Int64(basis), before, after] = cells else { return false };
+    if !numeric_cell(value) { return false; }
+    match (*basis, before, after) {
+        (0, Value::Null, Value::Null) => matches!(value, Value::Null),
+        (1, Value::Timestamp(a), Value::Timestamp(b)) => *a == at && *b == at,
+        (2, Value::Timestamp(a), Value::Null) =>
+            method == Method::Previous && *a < at && at.abs_diff(*a) < gap as u64,
+        (3, Value::Null, Value::Timestamp(b)) =>
+            method == Method::Next && at < *b && at.abs_diff(*b) < gap as u64,
+        (4, Value::Timestamp(a), Value::Timestamp(b)) => method == Method::Linear
+            && *a < at && at < *b && a.abs_diff(*b) <= gap as u64
+            && matches!(value, Value::Null | Value::Float64(_)),
+        _ => false,
+    }
+}
+
+pub(crate) struct Accumulator<'a> {
+    frames: Option<FrameWalk>,
+    fold: Fold<'a>,
+    held: u64,
+}
+
+impl Accumulator<'_> {
+    pub(crate) fn push(&mut self, at: i64, bytes: &[u8], memory: &mut impl Admission) -> Result<()> {
+        if let Some(walk) = &mut self.frames {
+            let (frame, held) = numeric::frame(at, bytes, memory)?;
+            memory.release(held);
+            walk.push(frame, memory, |sample, memory| self.fold.sample(sample, memory))
+        } else {
+            let (fields, held) = numeric::fields(bytes, memory)?;
+            let result = self.fold.fields(at, &fields, memory);
+            memory.release(held);
+            result
         }
-        let groups = fold.finish(memory)?;
-        match &self.operator {
-            Operator::Buckets { edges, measures, .. } =>
-                memory.release((size_of_val(edges.as_slice()) + measures.len() * size_of::<Option<bool>>()) as u64),
-            Operator::Resample { instants, .. } => memory.release(size_of_val(instants.as_slice()) as u64),
+    }
+
+    pub(crate) fn finish(mut self, memory: &mut impl Admission) -> Result<Vec<Group>> {
+        if let Some(walk) = self.frames {
+            walk.finish(memory, |sample, memory| self.fold.sample(sample, memory))?;
         }
+        let groups = self.fold.finish(memory)?;
+        memory.release(self.held);
         Ok(groups)
     }
 }
@@ -192,10 +227,12 @@ mod tests {
             edges: vec![-1, 200_000], span: 1, measures: vec![SeriesMeasure::Count, SeriesMeasure::Sum("x".into())],
         }};
         let value = encode_fields(&[("x".into(), Value::Int64(2))].into()).unwrap();
-        let run = |memory: &mut Workspace| plan.run(plan.support()?, memory, |memory, push| {
-            for at in 0..131_072 { push(at, &value, memory)?; }
-            Ok(())
-        });
+        let run = |memory: &mut Workspace| {
+            let mut grid = None;
+            let mut fold = plan.begin(&mut grid, plan.support()?, memory)?;
+            for at in 0..131_072 { fold.push(at, &value, memory)?; }
+            fold.finish(memory)
+        };
         assert!(run(&mut Workspace::new(1)).is_err());
         let groups = run(&mut Workspace::new(64 << 10)).unwrap();
         assert!(plan.admits(&groups));

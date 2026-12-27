@@ -22,7 +22,7 @@ message InstantSeriesManifest {
   }
   message BlockEntry {
     bytes block_id = 1;
-    // `string object_key = 2` named a block in the object store. A block travels in the fold.
+    // `string object_key = 2` named a block in the object store. The fold carries the visibility index.
     reserved 2;
     reserved "object_key";
     optional bytes inline = 9;
@@ -76,6 +76,8 @@ message InstantSeriesManifest {
   repeated EditTime edit_times = 12;
   // How many entries `erased` has. A list that got lost reads as an empty one, so one without its count is refused.
   optional uint64 erased_count = 13;
+  // Origins through this version hold a digest and length in the value column and retained feed.
+  optional uint64 value_through = 14;
 }
 
 // What one transaction changes in the instant series, as its log entry carries it.

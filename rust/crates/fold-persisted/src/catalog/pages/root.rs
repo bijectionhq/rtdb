@@ -84,6 +84,7 @@ pub(super) struct RootImage {
     pub(super) fold: FoldImage,
     pub(super) head: HeadImage,
     pub(super) census: CensusPages,
+    pub(super) series: super::SeriesPages,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
     /// What the head's register snapshots take, by section. It is stored nowhere, and an opener counts it again.
@@ -98,7 +99,7 @@ impl RootImage {
         let salt = TopSalt::MISSING;
         Self {
             database_id, salt, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
-            head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
+            head: HeadImage::default(), series: super::SeriesPages::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             registers: SectionSizes::default(),
         }
     }
@@ -106,6 +107,7 @@ impl RootImage {
     /// The bytes that a head opened from this image keeps in memory: its registers, its schema page and its statistics page.
     fn held_bytes(&self) -> usize {
         root_step::held_root_bytes(self.head.bytes.len(), self.schema_page.bytes.len(), self.stats_page.bytes.len())
+            .saturating_add(self.series.held_bytes())
     }
 
     fn section_sizes(&self) -> SectionSizes {
@@ -115,12 +117,16 @@ impl RootImage {
     }
 
     pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ {
+        self.register_pages().chain(self.series.pages())
+    }
+
+    fn register_pages(&self) -> impl Iterator<Item = PageRef> + '_ {
         self.head.pages.iter().copied().chain(self.schema_page.pages.iter().copied()).chain(self.stats_page.page)
     }
 
 
     /// A new name for a page whose bytes are unchanged.
-    fn rename(&mut self, digest: Digest) -> PageAllocation<PageRef> {
+    pub(super) fn rename(&mut self, digest: Digest) -> PageAllocation<PageRef> {
         Ok(PageRef { name: self.next_name()?, digest })
     }
 
@@ -206,7 +212,11 @@ impl RootImage {
     fn record_head(
         &mut self, head: &DbHead, schema: &TableCatalog, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<()> {
-        let snapshots = extension.checkpoint(head, inventory)?;
+        let series = head.instant_series();
+        let (index, values) = series.checkpoint_values(head.head().basis.version())?;
+        self.series = self.series.clone().revised(self, &series.pages, values)?;
+        let indexed = head.with_instant_series(index);
+        let snapshots = extension.checkpoint(&indexed, inventory)?;
         self.record_head_snapshots(head, schema, snapshots)
     }
 
@@ -254,6 +264,8 @@ impl RootImage {
         let admitted = IndexHead::checkpoint_admissions(&snapshots, inventory)?;
         if crate::catalog::placed(admitted.schemas()) { return Err(retired_layout()); }
         let mut head = extension.open(&snapshots, inventory, frontier)?;
+        let through = head.head().basis.version();
+        head.index_mut().instant_series.bind_pages(self.series.clone(), through)?;
         head.census_fold_mut().install_rows(self.census.rows().clone())?;
         Ok(Some(head))
     }
@@ -435,7 +447,7 @@ pub(super) struct InstalledImage {
 impl InstalledImage {
     /// The store's byte cache admits each page under its own keyring lease, including pages inherited across roots.
     pub(super) async fn recheck(&self, store: &PageStore, root: PageRef) -> Result<()> {
-        for page in std::iter::once(root).chain(self.root.pages()) {
+        for page in std::iter::once(root).chain(self.root.register_pages()) {
             store.fetch(page).await?;
         }
         Ok(())
@@ -471,6 +483,7 @@ impl InstalledImage {
         let census = CensusPages::read(store, top.census, &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), salt: top.salt, version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
+            series: super::SeriesPages::installed(top.series)?,
             head, census, schema_page, stats_page, registers,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
@@ -508,7 +521,9 @@ impl BoundedCatalog {
                 Arc::make_mut(&mut schema).set_hlls(table, hlls);
             }
         }
-        Ok(Self { store, root: image.root.clone(), schema, sketches, tables: image.tables.clone(), cache,
+        let mut root = image.root.clone();
+        root.series.attach(&store);
+        Ok(Self { store, root, schema, sketches, tables: image.tables.clone(), cache,
             successors: Arc::new(NoSuccessors), absorbed: None })
     }
 
@@ -574,6 +589,7 @@ impl BoundedCatalog {
         let mut next = self.clone();
         let own = ObjectSpace::from(next.root.database_id);
         self.localize_table_pages(&mut next, own).await?;
+        next.root.series = self.root.series.localized(&mut next.root).await?;
         localize_root_pages(&mut next.root, &mut next.sketches, own)?;
         Ok(next)
     }
@@ -631,6 +647,7 @@ impl BoundedCatalog {
             head_pages.push(shift_ref(page)?);
         }
         next.root.head.pages = head_pages.into();
+        next.root.series = self.root.series.shifted(shift_ref)?;
         next.root.census = next.root.census.shift_fresh(&is_fresh, &shift_name)?;
         next.sketches = next.sketches.shift_fresh(&is_fresh, &shift_name)?;
         next.root.next_page = next_page;
@@ -653,10 +670,17 @@ impl BoundedCatalog {
         let root = ObjectRef { name: root_name(self.database_id(), publish.through), digest: publish.root };
         let Some(candidate) = self.with_publication_pages(base, root).await? else { return Ok(None) };
         match candidate.matches_publication(publish) {
-            Ok(matched) => Ok(matched.then_some(candidate)),
+            Ok(true) => Ok(Some(candidate.stored_series()?)),
+            Ok(false) => Ok(None),
             Err(error) if error.code == crate::errors::SKETCH_UNSEALED => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    pub(in crate::catalog) fn stored_series(mut self) -> Result<Self> {
+        self.root.series = super::SeriesPages::installed(self.root.series.directory())?;
+        self.root.series.attach(&self.store);
+        Ok(self)
     }
 
     /// This image under a salt of its own, for a root that is about to be written. A root that kept the salt of an earlier
@@ -812,6 +836,7 @@ impl BoundedCatalog {
         let mut pages = Vec::new();
         self.tables.write_pages(&since.tables, &fresh, &mut pages)?;
         self.root.census.write(&fresh, &mut pages);
+        self.root.series.write(&fresh, &mut pages)?;
         for (slot, page) in self.root.head.pages.iter().enumerate().filter(|(_, page)| fresh(page)) {
             pages.push((page.name, Bytes::from(register_page(&self.root.head.bytes, slot)?)));
         }
@@ -849,6 +874,7 @@ impl BoundedCatalog {
                 else { TopMeta::Paged(self.root.head.pages.to_vec()) },
             census: self.root.census.page(),
             schema: self.root.schema_page.pages.to_vec(),
+            series: self.root.series.directory(),
             stats: self.root.stats_page.page,
             sketches: self.sketches.top()?,
             tables: self.tables.top(&self.schema)?,

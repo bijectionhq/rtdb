@@ -95,7 +95,7 @@ pub async fn retained_hold_versions(
         }).await?;
         versions.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
     }
-    append_samples(head, admission, units, &mut versions)?;
+    append_samples(head, admission, units, &mut versions).await?;
     Ok(versions)
 }
 
@@ -162,7 +162,7 @@ fn held_event(
     })
 }
 
-fn append_samples(
+async fn append_samples(
     head: &super::super::HeadState, admission: &mut rtdb_catalog::Admission, units: &BTreeSet<Vec<u8>>,
     versions: &mut Vec<adapter::FamilyHoldVersion>,
 ) -> Result<()> {
@@ -172,7 +172,7 @@ fn append_samples(
     // The fence visits the issuer too. A native sample has no primary
     // history or unit posting and must never lower to Write::Erase.
     let masks = head.snapshot().lineage_erasures();
-    for (version, key, ordinal, sample) in head.meta.instant_series()
+    for (version, key, ordinal, mut sample) in head.meta.instant_series()
         .retained_samples(units, |unit| masks.closes_in_memory(&unit.0), admission)?
     {
         let table = TableName::new(&key.table.schema, &key.table.table).ok_or_else(fenced)?;
@@ -183,6 +183,7 @@ fn append_samples(
         let ancestor = rtdb_fold_core::ancestry::Ancestor::holder(ancestors, version.0).and_then(|at| ancestors.get(at))
             .map(|ancestor| ancestor.database_id);
         let writer = step::sample_writer(ancestor, head.meta.head().basis.database_id());
+        head.meta.instant_series().materialize(version, &mut sample, |bytes| admission.charge(bytes)).await?;
         let held = sample.hold_version(&table, &key.place, &key.series_id, version.0, ordinal, DatabaseId(writer), label)
             .ok_or_else(fenced)?;
         versions.push(held);

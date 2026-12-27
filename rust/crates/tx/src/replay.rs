@@ -3782,7 +3782,11 @@ mod stream_index_tests {
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), Some(2));
         assert_eq!(state.transactions.head().meta.census_fold().moment_time(), moment);
         let series = state.transactions.head().meta.instant_series();
-        assert_eq!(series.series[&key].blocks()[0].samples(|_| Ok(()))?, [kept]);
+        let mut rows = series.series[&key].blocks()[0].versioned_samples(|_| Ok(()))?;
+        assert_eq!(rows.len(), 1);
+        let (origin, mut row) = rows.pop().unwrap();
+        series.materialize(origin, &mut row, |_| Ok(())).await?;
+        assert_eq!(row, kept);
         Ok(())
     }
 

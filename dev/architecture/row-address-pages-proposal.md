@@ -168,7 +168,7 @@ With a window of 100 years neither moves, so what only they trim is never trimme
 |---|---|---|---|
 | Row addresses | about 155 bytes for each commit of one row | raise | 13 MB a day: this proposal |
 | Counts of text indexes (`TextEpochs`) | **each version of an indexed row**, about 56 bytes for each different term and 150 more | erase of the row only, not even by a raise | about 500 MB a day with 100 terms in each row. [Row 24](format-changes-before-first-data.md) removes it |
-| Instant series | each sample, 350 to 640 bytes, and each removal | raise, read floor, erase of the units | refused above 64 MiB. A new stored form is needed |
+| Instant series | visibility and retained edit indexes | raise, read floor, erase of the units | [format 35](storage.md#instant-series-value-pages) stores payloads separately |
 | Versions of globals (`GlobalGenerations`) | about 5 bytes for each `SetGlobal` | **nothing** | 160 MB a year, if each commit sets one ([row 65](format-changes-before-first-data.md)) |
 | Owner counters | each add and each settlement keeps an image, about 30 bytes | raise | 1 GB a year, if each commit counts |
 | Cover of custody (`CustodyEdepHistory`) | about 10 bytes for each rise of the dependency | raise | small: it rises with erases and imports |

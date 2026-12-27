@@ -1246,14 +1246,14 @@ impl OwnerSectionSource for DurableSections<'_> {
 }
 
 impl SectionSource for DurableSections<'_> {
-    fn instant_selection(&self, query: &Query, budget: &mut ReadBudget) -> Result<read::series::Selection> {
+    async fn instant_selection(&self, query: &Query, budget: &mut ReadBudget) -> Result<read::series::Selection> {
         let version = self.cut.basis.version();
         let head = self.head.fold();
         head.meta.check_retained_version(version)?;
         let label = self.visibility_column(&query.predicate.table.table_ref());
         let masks = head.snapshot().lineage_erasures();
-        head.meta.instant_series().select_samples(query, version, self.cut.system_time,
-            self.scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), budget, self.series_purpose)
+        head.meta.instant_series().read_samples(query, version, self.cut.system_time,
+            self.scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), budget, self.series_purpose).await
     }
 
     fn text_statistics(

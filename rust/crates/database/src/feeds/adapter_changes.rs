@@ -1272,7 +1272,13 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                         stands: before == Displaced::Standing || staged(false),
                     }
                 };
-                let change = if tells_series(kind, removed) { AdapterChange::InstantSeries(edit.clone()) } else { AdapterChange::ErasedSample };
+                let change = if tells_series(kind, removed) {
+                    let mut image = edit.clone();
+                    if let Op::Put(row) = &mut image.op {
+                        manifest.materialize(version, row, |bytes| budget.charge(bytes)).await?;
+                    }
+                    AdapterChange::InstantSeries(image)
+                } else { AdapterChange::ErasedSample };
                 touches.push(AdapterTouch {
                     at: version.0, event_key, key, change,
                     admission: None, before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None,

@@ -527,6 +527,114 @@ async fn published_table_bodies_reload_through_the_shared_page_cache() {
 }
 
 #[tokio::test]
+async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<()> {
+    use crate::history::InstantSeriesDelta;
+    use rtdb_typed::{
+        filter::{Predicate, ValidSelect},
+        instant::{Edit, Op, Sample},
+        model::TableName,
+        query::{Query, SeriesDirection, Shape},
+        read::series::Purpose,
+        workspace::Workspace,
+    };
+    use rtdb_value::{coord::{Cut, TimedCut}, scope::RowAccess};
+
+    let media = rtdb_unit_store::memory::MemoryUnits::new();
+    let store = Arc::clone(media.writer());
+    let inventory = crate::catalog::roots::base_inventory();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(4 << 20)));
+    let name = TableName::new("public", "docs").unwrap();
+    let put = |at_micros, value| Edit {
+        table: name.clone(), place: vec![1], series_id: vec![2], key_payload: vec![3], label: vec![4],
+        op: Op::Put(Sample {
+            at_micros, value, label: vec![4], units: [vec![5; 8]].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    };
+    let head = DbHead::genesis([1; 16]);
+    let admission = head.admitted_schemas().lazy_admissions_for(&inventory, |name| {
+        name == InstantSeriesDelta::NAME || name == crate::history::InstantSeriesManifest::NAME
+    })?.unwrap();
+    let head = head.admit_schemas(admission, &inventory)?
+        .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(1) })?
+        .apply_instant_series_delta(&InstantSeriesDelta {
+            version: Version(1), registrations: vec![table()],
+            edits: vec![put(-10, vec![7; 300_000]), put(9, vec![8; 100])],
+        })?;
+    let image = empty.step(Version(1), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(&head, &crate::BaseHead, &inventory)?;
+    let delta = image.write_delta(&empty, Lsn(1))?;
+    let edges = delta.life_edges()?;
+    let pages = image.root.series.pages().collect::<Vec<_>>();
+    assert_eq!(pages.len(), 3);
+    for page in &pages { assert!(edges[&delta.root().unwrap().name].contains(&page.edge())); }
+    let root = written(&image, &empty, &store).await;
+    let loaded = installed(root, &store).await.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+    let mut feed = loaded.instant_series().events[&Version(1)][0].1.clone();
+    let Op::Put(row) = &mut feed.op else { panic!() };
+    loaded.instant_series().materialize(Version(1), row, |_| Ok(())).await?;
+    assert_eq!(row.value, vec![7; 300_000]);
+    let replacement = InstantSeriesDelta {
+        version: Version(2), registrations: vec![],
+        edits: vec![put(-1, vec![1; 40]), put(9, vec![2; 40])],
+    };
+    let mut expire = put(12, vec![3; 40]);
+    let Op::Put(row) = &mut expire.op else { panic!() };
+    row.expires_micros = Some(8);
+    let span = InstantSeriesDelta {
+        version: Version(3), registrations: vec![],
+        edits: vec![
+            Edit { op: Op::Span { from: -10, to: Some(0) }, ..put(0, vec![]) },
+            Edit { op: Op::Point(9), ..put(9, vec![]) }, expire,
+        ],
+    };
+    let evolve = |base: &DbHead| -> Result<_> {
+        let mut series = base.instant_series().clone();
+        series.apply_delta(&replacement)?;
+        series.apply_delta(&span)?;
+        series.compact_through(Version(2))?;
+        Ok(series)
+    };
+    let raw = evolve(&head)?;
+    let mixed = evolve(&loaded)?;
+    assert_eq!(raw.checkpoint_values(Version(3))?.0.encode_standalone()?,
+        mixed.checkpoint_values(Version(3))?.0.encode_standalone()?);
+    let first = pages.iter().find(|page| page.digest == sha256(&vec![7; 256 << 10])).unwrap();
+    media.retire(&image.store.key(*first)?).await.unwrap();
+    let reopened = installed(root, &store).await;
+    let cold = reopened.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+    assert!(cold.instant_series().encode_standalone()?.len() < 16_384);
+    let query = |direction| Query {
+        predicate: Predicate { table: name.clone(), places: [vec![1]].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: None },
+        shape: Shape::InstantSeries { reduction: None, direction, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+        staged: Default::default(), section_after: None,
+    };
+    for (version, live_at) in [(2, 7), (3, 7), (3, 8)] {
+        let mut q = query(SeriesDirection::Descending);
+        q.predicate = q.predicate.and(rtdb_typed::filter::Filter::live_at(live_at));
+        let expected = raw.select_samples(&q, Version(version), Timestamp(3), RowAccess::All, None,
+            |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
+        let actual = mixed.read_samples(&q, Version(version), Timestamp(3), RowAccess::All, None,
+            |_| false, &mut Workspace::unlimited(), Purpose::Record).await?;
+        assert_eq!(actual, expected);
+    }
+    let tail = query(SeriesDirection::Descending);
+    let expected = head.instant_series().select_samples(&tail, Version(1), Timestamp(1), RowAccess::All, None,
+        |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
+    let actual = cold.instant_series().read_samples(&tail, Version(1), Timestamp(1), RowAccess::All, None,
+        |_| false, &mut Workspace::unlimited(), Purpose::Record).await?;
+    assert_eq!(actual, expected);
+    let replay = cold.instant_series().select_samples(&tail, Version(1), Timestamp(1), RowAccess::All, None,
+        |_| false, &mut Workspace::unlimited(), Purpose::Replay)?;
+    assert_eq!(replay.digest, actual.digest);
+    assert!(cold.instant_series().read_samples(&query(SeriesDirection::Ascending), Version(1), Timestamp(1),
+        RowAccess::All, None, |_| false, &mut Workspace::unlimited(), Purpose::Page).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn schema_slices_survive_page_reassignment_and_reopen_and_each_is_required() -> Result<()> {
     let media = rtdb_unit_store::memory::MemoryUnits::new();
     let store = Arc::clone(media.writer());
@@ -563,6 +671,7 @@ async fn schema_slices_survive_page_reassignment_and_reopen_and_each_is_required
 
 #[test]
 fn schema_slices_have_exact_extents_and_the_old_top_format_is_refused() {
+    refuses_retired_page_format(34);
     refuses_retired_page_format(33);
     let width = root::SCHEMA_WIDTH;
     for (slot, count, bytes) in [(0, 1, 0), (0, 2, width - 1), (1, 2, width + 1), (2, 2, 1)] {
@@ -724,7 +833,7 @@ fn the_catalog_walk_schedules_every_publication_edge_with_the_right_role() {
 
     let top = TopDependencies {
         tables: vec![1u8, 2], meta: vec![3, 4], census: Some(5),
-        schema: vec![6, 16], stats: Some(7), sketches: vec![8, 9],
+        schema: vec![6, 16], series: vec![], stats: Some(7), sketches: vec![8, 9],
     };
     assert_eq!(top.children(), vec![1, 2, 3, 4, 5, 6, 16, 7, 8, 9]);
     let mut full = top.schedule(true);
@@ -1342,7 +1451,7 @@ fn a_catalog_tail_round_trips_the_frontier_independently_of_pruning() {
             let page = TopPage {
                 format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: [3; 32], version_line: [3; 32],
                 at: through, next_page: 0, tail: TopTail::with_frontier(fold.frontier.map(|version| version.0)), fold,
-                head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), stats: None,
+                head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: Vec::new(), stats: None,
                 sketches: Vec::new(), tables: Vec::new(), pruning_frontiers: pruning, extension_refs: None,
             };
             let bytes = encode_top(&page).unwrap();
@@ -1485,7 +1594,7 @@ fn the_top_page_checks_its_own_cursor_and_the_subspace_of_every_child() -> Resul
     let reference = |space: SpaceId, seq| PageRef { name: ObjectName { space: space.into(), seq }, digest: [1; 32] };
     let mut top = TopPage {
         format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: database_id().0, version_line: database_id().0, at: 1, next_page: full,
-        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), stats: None,
+        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: Vec::new(), stats: None,
         sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
         extension_refs: None,
     };
@@ -1539,7 +1648,7 @@ fn delta_rejects_a_table_at_the_unissued_cursor_even_with_the_new_digest() -> Re
 fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     let page = TopPage {
         format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: [3; 32], version_line: [3; 32], at: 1, next_page: 0,
-        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), stats: None,
+        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: Vec::new(), stats: None,
         sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
         extension_refs: None,
     };

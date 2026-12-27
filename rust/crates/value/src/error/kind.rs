@@ -87,8 +87,6 @@ pub enum LimitKind {
     RecordSize,
     /// A row carries more row deadlines than its head holds.
     RowDeadlines,
-    /// The instant series of the database take as much of its root as they may, and the write puts more samples.
-    SeriesBytes,
     PinRead,
     PinDurable,
     PinSystem,

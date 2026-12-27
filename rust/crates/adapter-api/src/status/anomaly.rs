@@ -259,7 +259,6 @@ fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
         }),
         Limit::Page => (LimitKind::PageBytes.into(), rtdb_typed::errors::max_page_bytes(error)),
         Limit::Deadlines => (LimitKind::RowDeadlines.into(), Some(anomaly_step::limit_told(rtdb_history::row_deadline::MAX_ROW_DEADLINES))),
-        Limit::Series => (LimitKind::SeriesBytes.into(), Some(anomaly_step::limit_told(rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES))),
         Limit::Ordinary(original) => (table::refused_limit_number(original), None),
     };
     Reason::LimitExceeded(LimitExceeded { kind, limit, feed_item: None })
@@ -469,7 +468,7 @@ mod tests {
         assert!(matches!(reason(Kind::Conflict(ConflictKind::Conflict)), Reason::InvalidRequest(_)));
         for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
             AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
-            AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines, AnomalyLimit::SeriesBytes,
+            AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines,
             AnomalyLimit::PinRead, AnomalyLimit::PinDurable, AnomalyLimit::PinSystem, AnomalyLimit::PinAccount] {
             let number = table::refused_limit_number(class);
             assert_eq!(table::refused_limit_of(number), Some(class));
@@ -775,14 +774,6 @@ mod tests {
 
     #[test]
     fn limit_anomalies_produce_typed_limit_exceeded_instead_of_unsupported_strings() {
-        assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::SeriesBytes)).code(), "limit")),
-            Some(Reason::LimitExceeded(LimitExceeded {
-                kind: LimitKind::SeriesBytes.into(),
-                limit: Some(64 << 20),
-                feed_item: None,
-            }))
-        );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_LIMIT, "limit")),
             Some(Reason::LimitExceeded(LimitExceeded {

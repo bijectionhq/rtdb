@@ -421,7 +421,7 @@ impl InstantSeriesManifest {
                     PersistedTimeSeriesBlock::from_slots(block.created_at, Version(store.retained_floor), slots)?
                 });
             }
-            *store = super::PersistedTimeSeriesStore { retained_floor: store.retained_floor, ..Default::default() };
+            *store = super::PersistedTimeSeriesStore { retained_floor: store.retained_floor, value_through: store.value_through, ..Default::default() };
             for block in retained { store.append_entry(block)?; }
         }
         next.series.retain(|_, store| !store.is_empty());
@@ -1544,7 +1544,7 @@ impl super::PersistedTimeSeriesStore {
     }
 
     fn pack_settled(&self, floor: Version) -> Result<Self> {
-        let mut output = Self { retained_floor: floor.0, ..Default::default() };
+        let mut output = Self { retained_floor: floor.0, value_through: self.value_through, ..Default::default() };
         let mut run = Run::new();
         let mut upper = floor;
         for (index, block) in self.blocks.iter().enumerate() {
@@ -1553,7 +1553,7 @@ impl super::PersistedTimeSeriesStore {
                 output.append_entry(block.clone())?;
                 continue;
             }
-            let bytes = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
+            let bytes = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.packing_bytes;
             let load = Load { rows: block.row_count, bytes };
             match run.load().place(load) {
                 Place::Joins => {}

@@ -159,9 +159,51 @@ fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: 
     }, time.0)
 }
 
+fn push_evidence(stream: &mut range::Stream, values: &impl Values, version: Version, sample: &Sample) -> Result<()> {
+    match values.reference(version, sample)? {
+        Some((id, _)) => stream.push_value(version, sample, &id),
+        None => stream.push(version, sample),
+    }
+    Ok(())
+}
+
 fn named((place, id): &Address) -> Named<'_> { (place, id) }
 
+/// A stored value has an authenticated content name before delivery.
+/// At ordering only that name participates, so replay never issues I/O.
+pub trait Values: Sync {
+    fn reference(&self, origin: Version, sample: &Sample) -> Result<Option<([u8; 32], u64)>>;
+    fn load_scratch(&self, length: u64) -> u64;
+    fn load(&self, digest: [u8; 32], length: u64) -> impl Future<Output = Result<bytes::Bytes>> + Send;
+}
+
+struct Local;
+
+impl Values for Local {
+    fn reference(&self, _: Version, _: &Sample) -> Result<Option<([u8; 32], u64)>> { Ok(None) }
+    fn load_scratch(&self, _: u64) -> u64 { 0 }
+    async fn load(&self, _: [u8; 32], _: u64) -> Result<bytes::Bytes> { Err(crate::query::other_shape()) }
+}
+
+/// Only for a scan with no asynchronous input (memory or evidence replay).
+pub fn resident<T>(scan: impl Future<Output = Result<T>>) -> Result<T> {
+    use std::task::{Context, Poll, Waker};
+    match std::pin::pin!(scan).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(result) => result,
+        Poll::Pending => Err(invalid_predicate("Series delivery requires a page source")),
+    }
+}
+
 pub fn select<S: Seek, A: Admission>(
+    query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
+    time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+    closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
+) -> Result<Selection> {
+    resident(select_with(&Local, query, lower_bound, time, access, visibility, closed, budget, purpose))
+}
+
+pub async fn select_with<S: Seek, A: Admission>(
+    values: &impl Values,
     query: &Query, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
     time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
     closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
@@ -204,39 +246,45 @@ pub fn select<S: Seek, A: Admission>(
         let mut stream = range::Stream::default();
         let mut boundaries = BTreeMap::new();
         let mut scratch = 0;
-        let mut scan = |budget: &mut A, emit: &mut dyn FnMut(i64, &[u8], &mut A) -> Result<()>| -> Result<()> {
-            let (from, to) = support;
-            // Only the nearest visible frame before the support can cross its left edge.
-            let prior = (plan.input == crate::series_query::Input::Frames)
-                .then(|| from.checked_sub(1)).flatten().map(|hi| (i64::MIN, hi, true));
-            for (mut lo, mut hi, reverse) in [prior, Some((from, to - 1, false))].into_iter().flatten() {
-                while lo <= hi {
-                    let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
-                    let at = sample.at_micros;
-                    if visible(sample, time, access, visibility, place, &closed) {
-                        erasure.add_unit_refs(&sample.units, budget)?;
-                        if purpose != Purpose::Page {
-                            stream.push(version, sample);
-                            if reverse {
-                                budget.charge((160 + place.len() + id.len()) as u64)?;
-                                boundaries.insert(key.clone(), vec![at]);
-                            }
+        let mut grid = None;
+        let mut fold = if purpose == Purpose::Replay { None } else { Some(plan.begin(&mut grid, support, budget)?) };
+        let (from, to) = support;
+        // Only the nearest visible frame before the support can cross its left edge.
+        let prior = (plan.input == crate::series_query::Input::Frames)
+            .then(|| from.checked_sub(1)).flatten().map(|hi| (i64::MIN, hi, true));
+        for (mut lo, mut hi, reverse) in [prior, Some((from, to - 1, false))].into_iter().flatten() {
+            while lo <= hi {
+                let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
+                let at = sample.at_micros;
+                if visible(sample, time, access, visibility, place, &closed) {
+                    erasure.add_unit_refs(&sample.units, budget)?;
+                    if purpose != Purpose::Page {
+                        push_evidence(&mut stream, values, version, sample)?;
+                        if reverse {
+                            budget.charge((160 + place.len() + id.len()) as u64)?;
+                            boundaries.insert(key.clone(), vec![at]);
                         }
-                        emit(at, &sample.value, budget)?;
-                        if reverse { break; }
                     }
-                    let Some(rest) = step::rest(lo, hi, at, reverse) else { break };
-                    (lo, hi) = rest;
+                    if let Some(accumulator) = &mut fold {
+                        if let Some((id, len)) = values.reference(version, sample)? {
+                            let extra = values.load_scratch(len);
+                            budget.charge(len.saturating_add(extra))?;
+                            let payload = values.load(id, len).await?;
+                            budget.release(extra);
+                            accumulator.push(at, &payload, budget)?;
+                            drop(payload);
+                            budget.release(len);
+                        } else {
+                            accumulator.push(at, &sample.value, budget)?;
+                        }
+                    }
+                    if reverse { break; }
                 }
+                let Some(rest) = step::rest(lo, hi, at, reverse) else { break };
+                (lo, hi) = rest;
             }
-            Ok(())
-        };
-        let groups = if purpose == Purpose::Replay {
-            scan(budget, &mut |_, _, _| Ok(()))?;
-            None
-        } else {
-            Some(plan.run(support, budget, scan)?)
-        };
+        }
+        let groups = fold.map(|fold| fold.finish(budget)).transpose()?;
         budget.release(scratch);
         let digest = (purpose != Purpose::Page).then(|| {
             let mut hash = Sha256::new_with_prefix(b"rtdb.instant.reduction/v1\0");
@@ -331,21 +379,32 @@ pub fn select<S: Seek, A: Admission>(
                         boundaries.entry(key.clone()).or_default().push(at);
                     }
                     if let Some(stream) = &mut stream {
-                        stream.push(version, sample);
+                        push_evidence(stream, values, version, sample)?;
                         erasure.add_unit_refs(&sample.units, budget)?;
                     }
                     if deliver || (point && digest.is_some()) {
                         let bytes = (512 + place.len() + id.len() + sample.label.len() + sample.value.len()
                             + sample.units.iter().map(|unit| unit.len() + 64).sum::<usize>()) as u64;
                         budget.charge(bytes)?;
-                        let row = sample.clone().into_row(place.clone(), id.clone());
+                        let reference = values.reference(version, sample)?;
+                        let mut row = sample.clone().into_row(place.clone(), id.clone());
                         erasure.add_units(&row, budget)?;
                         if point && let Some(hash) = &mut digest {
                             budget.charge(bytes)?;
+                            let id = reference.map_or_else(|| <[u8; 32]>::from(Sha256::digest(&sample.value)), |(id, _)| id);
+                            let original = row.columns.insert("value".into(), Value::Binary(id.to_vec()));
                             bincode::serialize_into(&mut *hash, &(version.0, &row)).map_err(|_| invalid_predicate("Invalid series row"))?;
+                            if let Some(original) = original { row.columns.insert("value".into(), original); }
                             budget.release(bytes);
                         }
                         if deliver {
+                            if let Some((id, len)) = reference {
+                                budget.charge(len.saturating_mul(2))?;
+                                let payload = values.load(id, len).await?;
+                                row.columns.insert("value".into(), Value::Binary(payload.to_vec()));
+                                drop(payload);
+                                budget.release(len);
+                            }
                             let origin = if version.0 == 0 { AdapterOrigin::Staged }
                                 else { AdapterOrigin::Committed { database: None, position: version.0 } };
                             rows.push((row, origin));

@@ -63,9 +63,9 @@ fn field(hash: &mut Sha256, bytes: &[u8]) {
 }
 
 impl Piece {
-    fn leaf(version: Version, sample: &Sample) -> Self {
-        let Sample { at_micros, accepted_micros, expires_after_micros, expires_micros, value, label, units } = sample;
-        let mut hash = Sha256::new_with_prefix(b"rtdb.instant.leaf/v1\0");
+    fn leaf(version: Version, sample: &Sample, value_id: &[u8]) -> Self {
+        let Sample { at_micros, accepted_micros, expires_after_micros, expires_micros, value: _, label, units } = sample;
+        let mut hash = Sha256::new_with_prefix(b"rtdb.instant.leaf/v2\0");
         hash.update(version.0.to_be_bytes());
         let at = *at_micros;
         hash.update(at.to_be_bytes());
@@ -73,7 +73,7 @@ impl Piece {
             hash.update([u8::from(value.is_some())]);
             if let Some(value) = value { hash.update(value.to_be_bytes()); }
         }
-        field(&mut hash, value);
+        field(&mut hash, value_id);
         field(&mut hash, label);
         for unit in units { field(&mut hash, unit); }
         Self { span: Span { lo: at, hi: at }, hash: hash.finalize().into() }
@@ -100,7 +100,11 @@ impl Stream {
     pub(super) fn ordered(descending: bool) -> Self { Self { descending, ..Self::default() } }
 
     pub fn push(&mut self, version: Version, sample: &Sample) {
-        let mut piece = Piece::leaf(version, sample);
+        self.push_value(version, sample, &<[u8; 32]>::from(Sha256::digest(&sample.value)));
+    }
+
+    pub(super) fn push_value(&mut self, version: Version, sample: &Sample, value_id: &[u8]) {
+        let mut piece = Piece::leaf(version, sample, value_id);
         // Complementing signed keys reverses order and preserves every radix split.
         // Keep the original leaf hash and restore child order at each merge.
         if self.descending { piece.span = Span { lo: !sample.at_micros, hi: !sample.at_micros }; }
@@ -215,9 +219,13 @@ pub struct Index(Option<Arc<Node>>);
 
 impl Index {
     pub fn put(&mut self, version: Version, sample: &Sample) {
+        self.put_value(version, sample, &<[u8; 32]>::from(Sha256::digest(&sample.value)));
+    }
+
+    pub fn put_value(&mut self, version: Version, sample: &Sample, value_id: &[u8; 32]) {
         let deadline = ends_at(sample.expires_micros, sample.expires_after_micros);
         let leaf = Arc::new(Node {
-            piece: Piece::leaf(version, sample),
+            piece: Piece::leaf(version, sample, value_id),
             label: Some(Arc::from(sample.label.as_slice())),
             units: Some(sample.units.iter().map(|u| KeyId::of(u)).collect()),
             earliest: deadline,

@@ -951,7 +951,9 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         let manifest = self.view.meta().instant_series();
         let cut = manifest.check_retained_version(self.head.cut.through).map_err(|_| Refusal::EvidenceUnavailable)?;
         let Some(store) = manifest.series_store(&key) else { return Ok(()); };
-        for block in store.blocks().iter().filter(|block| block.created_at <= cut.version()) {
+        for block in store.blocks().iter().filter(|block| {
+            block.created_at <= cut.version() && block.overlaps_time(first, last)
+        }) {
             // The judge has no budget to refuse with: a refusal here would answer for the labels.
             let samples = block.samples(|_| Ok(())).map_err(|_| Refusal::EvidenceUnavailable)?;
             let start = samples.partition_point(|sample| sample.at_micros < first);

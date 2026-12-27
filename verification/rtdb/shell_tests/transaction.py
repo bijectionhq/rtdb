@@ -200,20 +200,14 @@ class TransactionShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("series-slots", law, before, (after,))
 
-    def test_an_instant_series_put_pays_for_the_whole_root(self):
+    def test_series_checkpoint_binds_values_and_masks(self):
         for law, original, mutant in (
-            ("a block pays for both its base mask and every retraction delta",
-             "block.retractions.deltas().iter()", "block.retractions.deltas().iter().skip(1)"),
-            ("every edit carries its names and puts also carry the value label and units",
-             ".chain(&sample.units)", ""),
-            ("the root counts registered and erased tables and every block of every series",
-             ".chain(self.erased.keys())", ""),
-            ("edit times and erase spans join the stored events and series in the measured root",
-             ".chain(marks)", ""),
-            ("only a batch containing puts owes the root size check",
-             "(!tables.is_empty()).then(|| self.root_bytes())", "Some(self.root_bytes())"),
-            ("only a batch containing puts owes the root size check",
-             "root_excess(measured, limit)", "root_excess(measured, usize::MAX)"),
+            ("a projected sample must name an installed value of the recorded length",
+             "!self.pages.contains(&id, len)", "false"),
+            ("checkpointing projects both retained edits and slots",
+             "self.project(version, row, &mut values)?;", ""),
+            ("a projected block preserves all retractions",
+             "indexed.retractions = block.retractions.clone();", ""),
         ):
             with self.subTest(law=law, original=original):
                 self.check_rejected_replacements("series-slots", law, original, (mutant,))

@@ -1158,7 +1158,13 @@ invariant ReadVerifiesDigestAndKey {
 -- A mask eliminates matching predecessor slots before any surviving sample is appended.
 -- Coalescing earlier masks must never enlarge the current operation's extent over staged samples.
 -- The transaction version identifies each appended block and each newly retracted slot.
--- A checkpoint retains the ordered sample payload, label, erasure membership, deadline and acceptance time together.
+-- A checkpoint binds each sample and retained put to its payload digest and length.
+-- A cut identifies which slots carry commitments, including packed slots whose original commit precedes the cut.
+-- Keep labels, erasure membership, deadlines, acceptance time, signed starts and retraction masks in the visibility index.
+-- Every value extent is a direct authenticated child of the root and contains at most 256 KiB.
+-- Installing a root and replaying evidence require no sample value reads.
+-- Delivery checks page digests, the exact length and the complete value commitment.
+-- A later root omits a value once neither a retained edit nor a retained slot names it.
 -- Recovery refuses an unregistered series, inconsistent inline descriptor or a replacement whose predecessor is still live at its creation cut.
 -- Transition export admits each selected table and place at one retained cut.
 -- Changed keys are candidates only. Both endpoint images come from admitted reads.

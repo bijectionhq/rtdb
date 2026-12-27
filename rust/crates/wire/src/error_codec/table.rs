@@ -61,7 +61,6 @@ pub fn limit_number(limit: LimitKind) -> i32 {
         LimitKind::PinSystem => 14,
         LimitKind::PinAccount => 15,
         LimitKind::RecordSize => 16,
-        LimitKind::SeriesBytes => 17,
     }
 }
 
@@ -84,7 +83,6 @@ pub fn limit_of(number: i32) -> Option<LimitKind> {
         14 => Some(LimitKind::PinSystem),
         15 => Some(LimitKind::PinAccount),
         16 => Some(LimitKind::RecordSize),
-        17 => Some(LimitKind::SeriesBytes),
         _ => None,
     }
 }
@@ -108,7 +106,6 @@ pub fn refused_limit_number(limit: LimitKind) -> i32 {
         LimitKind::PinSystem => 25,
         LimitKind::PinAccount => 26,
         LimitKind::RecordSize => 27,
-        LimitKind::SeriesBytes => 28,
     }
 }
 
@@ -131,7 +128,6 @@ pub fn refused_limit_of(number: i32) -> Option<LimitKind> {
         25 => Some(LimitKind::PinSystem),
         26 => Some(LimitKind::PinAccount),
         27 => Some(LimitKind::RecordSize),
-        28 => Some(LimitKind::SeriesBytes),
         _ => None,
     }
 }

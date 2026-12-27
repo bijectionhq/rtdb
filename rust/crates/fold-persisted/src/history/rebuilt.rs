@@ -16,7 +16,7 @@ impl DbHead {
         let IndexHead {
             cold_index, // dropped: the rebuilt files hold what it held
             staging: _, // kept: this database's own pages, and a birth starts with none
-            instant_series: _, // kept: its blocks travel inside the head, and a filtered birth selects them by series
+            instant_series: _, // kept: a filtered birth selects the visibility index and its referenced values by series
             catalog: _, // kept: it names a root by digest, which nothing opens
             // These name no object.
             cut: _, witness: _, lineage: _, definitions: _, retention: _, admitted: _, erasure: _, grouped_expiry_carries: _,

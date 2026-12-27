@@ -643,7 +643,7 @@ async fn write_candidate(
     for (key, bytes) in pages {
         put_page(store, key, bytes).await?;
     }
-    Ok(Some((root, sealed)))
+    Ok(Some((root, sealed.stored_series()?)))
 }
 
 /// Stores a page of a root under its number. Late bytes of an attempt whose keyring is retired hold a name and open for

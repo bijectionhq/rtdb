@@ -197,8 +197,10 @@
 -- A withheld staged winner leaves a vacancy and every staged put retains its recipe dependencies, including displaced and out-of-window puts.
 -- An empty window contributes no leaves.
 -- Scan on insufficient coverage or unresolved edits and propagate admission refusal.
--- An inline series indexes each signed instant by increasing creation version and immutable block slot.
--- Reject a replacement whose prior incarnation remains unmasked at its creation, and reject mixed object and inline series.
+-- A series indexes each signed instant by increasing creation version and immutable block slot.
+-- Select and authorize each winning slot before resolving any checkpoint value.
+-- A digest of the original binary value gives the same evidence for an indexed slot and a log put.
+-- Reject a replacement whose prior incarnation remains unmasked at its creation, and reject a checkpoint with unresolved value references.
 -- Refuse cuts below the sealed series floor before selection, including empty ranges and missing addresses.
 -- Refuse witness replay when the original basis is retired, even if the current selection agrees.
 -- At an admitted cut a packed creation decides availability, while the slot origin decides committed identity.

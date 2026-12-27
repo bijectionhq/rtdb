@@ -50,7 +50,6 @@ pub(super) enum Limit {
     Vector,
     Page,
     Deadlines,
-    Series,
     Ordinary(LimitKind),
 }
 
@@ -60,7 +59,6 @@ pub(super) enum Limit {
     out is Vector <==> (vector && class is RowCount),
     out is Page <==> (page && class is MemoryBudget),
     out is Deadlines <==> class is RowDeadlines,
-    out is Series <==> class is SeriesBytes,
     out matches Limit::Ordinary(original) ==> original == class,
 ))]
 pub(super) fn limit(class: LimitKind, pins: bool, vector: bool, page: bool) -> Limit {
@@ -71,7 +69,6 @@ pub(super) fn limit(class: LimitKind, pins: bool, vector: bool, page: bool) -> L
         LimitKind::RowCount if vector => Limit::Vector,
         LimitKind::MemoryBudget if page => Limit::Page,
         LimitKind::RowDeadlines => Limit::Deadlines,
-        LimitKind::SeriesBytes => Limit::Series,
         LimitKind::RowCount | LimitKind::MemoryBudget | LimitKind::Configuration | LimitKind::Program
         | LimitKind::MessageSize | LimitKind::RequestSize | LimitKind::QuerySpill | LimitKind::BatchSize
         | LimitKind::KeySize | LimitKind::RecordSize => Limit::Ordinary(class),

@@ -207,7 +207,7 @@ pub(super) fn select_samples(
 }
 
 impl SectionSource for MemorySections<'_> {
-    fn instant_selection(&self, query: &rtdb_typed::query::Query, budget: &mut Budget) -> Result<rtdb_typed::read::series::Selection> {
+    async fn instant_selection(&self, query: &rtdb_typed::query::Query, budget: &mut Budget) -> Result<rtdb_typed::read::series::Selection> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
         select_samples(self.state, query, self.cut.system_time, self.scope.for_table(label.is_some()), label, self.erased, budget, self.series_purpose)
     }

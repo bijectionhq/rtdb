@@ -133,7 +133,7 @@ impl DbHead {
             decided_through: _, // kept: versions go on in the source's line
             index_rows: _, // kept: the image ships every row and every index entry that the source has
             cold_index: _, // kept: the projection reads the archive, whose objects the image must ship
-            instant_series: _, // kept: its blocks travel inside the head
+            instant_series: _, // kept: the visibility index retains the inherited value directory
         } = next.index_mut();
         *lineage = Lineage {
             id: lineage.id,

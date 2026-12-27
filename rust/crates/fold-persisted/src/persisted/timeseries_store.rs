@@ -46,7 +46,7 @@ mod block_dates;
 use block_dates::{MaskRefusal, all_fit, mask_refusal, succeeds};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_entry;
-mod root_bytes;
+mod values;
 mod series_masks;
 pub use series_masks::{MasksAt, SeriesMasks};
 pub use sample_retention::{Displaced, DisplacedSamples, LostSamples};
@@ -75,7 +75,7 @@ use undone::UndoneVersions;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistedTimeSeriesBlock {
     pub block_id: [u8; 32],
-    /// The encoded block. It travels in the fold.
+    /// The encoded columns. Checkpoint slots carry value commitments through the manifest cut.
     pub bytes: Arc<[u8]>,
     pub encoded_bytes: u64,
     pub row_count: usize,
@@ -128,6 +128,10 @@ impl PersistedTimeSeriesBlock {
         }
     }
 
+    pub fn overlaps_time(&self, first: i64, last: i64) -> bool {
+        self.overlaps(first, last, &ZoneMapQuery::unrestricted())
+    }
+
     pub fn overlaps(&self, first: i64, last: i64, query: &ZoneMapQuery) -> bool {
         first <= last && self.decision_for_span_query(first, last, query).may_match()
     }
@@ -161,7 +165,7 @@ struct InlineEvidence {
 }
 
 impl InlineEvidence {
-    fn append<'a>(&mut self, entry: &PersistedTimeSeriesBlock, samples: impl Iterator<Item = (Version, &'a Sample)>) {
+    fn append<'a>(&mut self, value_through: u64, entry: &PersistedTimeSeriesBlock, samples: impl Iterator<Item = (Version, &'a Sample)>) -> Result<()> {
         self.since = self.since.max(entry.last_change());
         for (slot, (origin, sample)) in samples.enumerate() {
             // Admission requires the previous incarnation masked by this
@@ -169,9 +173,14 @@ impl InlineEvidence {
             // or incremental displacement removed it before this append.
             // `since` lies at or after every mask of the entry.
             if !entry.retractions.ever_hides(slot as u32) {
-                self.index.put(origin, sample);
+                if origin.0 <= value_through && origin.0 != 0 {
+                    self.index.put_value(origin, sample, &values::reference(&sample.value)?.0);
+                } else {
+                    self.index.put(origin, sample);
+                }
             }
         }
+        Ok(())
     }
 }
 
@@ -185,6 +194,7 @@ impl PersistedTimeSeriesBlock {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct InlineExtent {
     decode_bytes: u64,
+    packing_bytes: u64,
     starts: Arc<[i64]>,
 }
 
@@ -192,6 +202,7 @@ struct InlineExtent {
 /// and MVCC cut-stamped roaring retraction overlays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PersistedTimeSeriesStore {
+    value_through: u64,
     // Inherited from the manifest, so a detached store refuses the same cuts.
     retained_floor: u64,
     blocks: Vec<PersistedTimeSeriesBlock>,
@@ -251,7 +262,7 @@ impl PersistedTimeSeriesStore {
         let mut evidence = InlineEvidence { since: first.created_at, index: Index::default() };
         for block in &self.blocks {
             let Ok(samples) = block.versioned_samples(held_by_the_head) else { return };
-            evidence.append(block, samples.iter().map(|(origin, row)| (*origin, row)));
+            if evidence.append(self.value_through, block, samples.iter().map(|(origin, row)| (*origin, row))).is_err() { return; }
         }
         self.evidence = Some(evidence);
     }
@@ -335,12 +346,24 @@ impl PersistedTimeSeriesStore {
         let (payload_bytes, block, origins, samples) = Self::decode_block_samples(&entry)?;
         self.verify_registered_block(&entry, &block, &origins, &samples, registered_at)?;
         let held = Self::estimate_inline_decode_bytes(payload_bytes, &block, &samples);
+        // Packing boundaries must agree between log replay and an installed checkpoint.
+        let mut packing_bytes = 1024u64;
+        for (origin, sample) in origins.iter().zip(&samples) {
+            let length = if origin.0 != 0 && origin.0 <= self.value_through {
+                values::reference(&sample.value)?.1
+            } else {
+                sample.value.len() as u64
+            };
+            let units = sample.units.iter().map(|unit| 512 + unit.len() as u64).sum::<u64>();
+            packing_bytes = packing_bytes.saturating_add(512 + sample.label.len() as u64 + units)
+                .saturating_add(length.saturating_mul(3));
+        }
         if self.blocks.is_empty() {
             self.evidence = Some(InlineEvidence { since: entry.created_at, index: Index::default() });
         }
-        if let Some(evidence) = &mut self.evidence { evidence.append(&entry, origins.into_iter().zip(&samples)); }
+        if let Some(evidence) = &mut self.evidence { evidence.append(self.value_through, &entry, origins.into_iter().zip(&samples))?; }
         self.inline.push(InlineExtent {
-            decode_bytes: held,
+            decode_bytes: held, packing_bytes,
             starts: samples.iter().map(|sample| sample.at_micros).collect(),
         });
         for (slot, sample) in samples.iter().enumerate() {
@@ -435,6 +458,8 @@ impl Schema for InstantSeriesDelta {
 /// recovery, checkpoint restore, fork inheritance, and in-place restore.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InstantSeriesManifest {
+    pub(crate) pages: crate::catalog::SeriesPages,
+    value_through: u64,
     retained_floor: u64,
     pub registered_tables: BTreeMap<TableRef, Version>,
     /// Ordered transaction edits at or above the feed floor. Purging never renumbers a surviving event.
@@ -677,7 +702,17 @@ impl InstantSeriesManifest {
         self.events.insert(version, edits.iter().cloned().enumerate().map(|(i, edit)| (i as u64, edit)).collect());
     }
 
+    /// Ordering uses only commitments and the visibility index.
     pub fn select_samples(
+        &self, query: &rtdb_typed::query::Query, at: Version, time: Timestamp,
+        access: rtdb_value::scope::RowAccess<'_>, visibility: Option<&str>,
+        closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_typed::read::Admission,
+        purpose: rtdb_typed::read::series::Purpose,
+    ) -> Result<rtdb_typed::read::series::Selection> {
+        rtdb_typed::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
+    }
+
+    pub async fn read_samples(
         &self, query: &rtdb_typed::query::Query, at: Version, time: Timestamp,
         access: rtdb_value::scope::RowAccess<'_>, visibility: Option<&str>,
         closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_typed::read::Admission,
@@ -690,11 +725,11 @@ impl InstantSeriesManifest {
         }
         use rtdb_typed::read::series;
         let table = query.predicate.table.table_ref();
-        series::select(query, |(place, id)| {
+        series::select_with(self, query, |(place, id)| {
             let lower = InstantSeriesKey::new(table.clone(), place.clone(), id.clone());
             let (key, store) = self.series.range(lower..).next()?;
             (key.table == table).then(|| ((key.place.clone(), key.series_id.clone()), sample_retention::Cursor::new(store, at, &zones)))
-        }, time, access, visibility, closed, budget, purpose)
+        }, time, access, visibility, closed, budget, purpose).await
     }
 
     pub fn new() -> Self {
@@ -725,7 +760,7 @@ impl InstantSeriesManifest {
 
     fn store_mut(&mut self, key: InstantSeriesKey) -> &mut PersistedTimeSeriesStore {
         self.series.entry(key).or_insert_with(|| PersistedTimeSeriesStore {
-            retained_floor: self.retained_floor, ..Default::default()
+            retained_floor: self.retained_floor, value_through: self.value_through, ..Default::default()
         })
     }
 
@@ -800,6 +835,7 @@ impl InstantSeriesManifest {
     pub fn apply_delta(&mut self, delta: &InstantSeriesDelta) -> Result<()> {
         let InstantSeriesDelta { version, registrations, edits } = delta;
         self.require_transaction_version(*version)?;
+        if version.0 <= self.value_through { return Err(invalid("Series transaction precedes checkpoint")); }
         let mut next = self.clone();
         for table in registrations {
             next.registered_tables.entry(table.clone()).or_insert(*version);
@@ -848,12 +884,14 @@ impl InstantSeriesManifest {
     /// The restore to `cut`. An erase above it stays applied, and so does its mark.
     pub fn rewind(&mut self, cut: Version) -> Result<()> {
         admit_cut(self.retained_floor, cut)?;
+        self.value_through = self.value_through.min(cut.0);
         self.registered_tables.retain(|_, at| *at <= cut);
         let registered = &self.registered_tables;
         self.erased.retain(|table, _| registered.contains_key(table));
         self.events.retain(|at, _| *at <= cut);
         self.edit_times.retain(|at, _| *at <= cut);
         self.series.retain(|_, store| {
+            store.value_through = self.value_through;
             store.rewind(cut);
             !store.is_empty()
         });
@@ -972,7 +1010,7 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
         .map(|(at, time)| manifest_wire::EditTime { version: Some(at.0), time: Some(time.0) }).collect();
     Ok(proto::InstantSeriesManifest {
         retained_floor: Some(manifest.retained_floor), registered_tables, series, events, erased, edit_times,
-        erased_count: Some(manifest.erased.len() as u64),
+        erased_count: Some(manifest.erased.len() as u64), value_through: Some(manifest.value_through),
     })
 }
 
@@ -990,13 +1028,14 @@ fn decode_registered_tables(entries: Vec<manifest_wire::TableName>) -> Result<BT
 
 fn decode_manifest_series(
     entries: Vec<manifest_wire::SeriesEntry>,
+    value_through: u64,
     retained_floor: u64,
     registered_tables: &BTreeMap<TableRef, Version>,
 ) -> Result<BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>> {
     let mut series = BTreeMap::new();
     for entry in entries {
         let key = series_key(decode_table_ref(entry.schema, entry.table)?, entry.place, entry.series_id)?;
-        let mut store = PersistedTimeSeriesStore { retained_floor, ..Default::default() };
+        let mut store = PersistedTimeSeriesStore { retained_floor, value_through, ..Default::default() };
         let registered_at = registered_tables.get(&key.table)
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
         for entry in entry.blocks {
@@ -1080,9 +1119,10 @@ fn decode_manifest_edit_times(
 fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSeriesManifest> {
     let retained_floor = SNAPSHOT.required(msg.retained_floor, "the retained floor of the series")?;
     let registered_tables = decode_registered_tables(msg.registered_tables)?;
-    let series = decode_manifest_series(msg.series, retained_floor, &registered_tables)?;
+    let value_through = SNAPSHOT.required(msg.value_through, "the series value cut")?;
+    let series = decode_manifest_series(msg.series, value_through, retained_floor, &registered_tables)?;
     let mut manifest = InstantSeriesManifest {
-        retained_floor, registered_tables, series, events: BTreeMap::new(), erased: BTreeMap::new(),
+        value_through, pages: Default::default(), retained_floor, registered_tables, series, events: BTreeMap::new(), erased: BTreeMap::new(),
         edit_times: BTreeMap::new(),
     };
     decode_manifest_erased(&mut manifest, msg.erased_count, msg.erased)?;

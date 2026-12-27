@@ -1343,3 +1343,23 @@ An uncertain append or replacement yields the original keeper expectation.
 Reopen and replay before settling that expectation against the installation and incarnation.
 Retired evidence leaves the physical outcome undecided.
 Settlement never releases a logical reply.
+
+## Instant-series value pages
+
+Catalog format 35 separates the binary column of native series from the checkpoint visibility index.
+The register retains signed starts, origins, acceptance and expiry, labels, units, zone maps and cut-stamped retractions.
+A committed put through the checkpoint cut names its value by SHA-256 digest and unsigned length.
+Later log puts and staged values carry their original binary bytes, including values that happen to look like references.
+Slots retain the origin of their put when a floor packs them into a newer block.
+
+The top page authenticates an ordered directory of distinct values.
+Each entry names immutable pages of at most 256 KiB and a value shared by a feed edit and a slot has one entry.
+Publication reuses unchanged pages, rebases newly allocated names with the catalog and records every child in the reachability walk.
+A filtered fork and a checkpoint after erasure emit only entries referenced by the retained slots and feed.
+A reader checks the page digest and the reassembled length and digest before returning any bytes.
+
+Opening an image rebuilds the start and evidence indexes without reading value pages.
+A time seek checks the applicable mask and zone map and resolves custody and expiry before fetching a result.
+Synchronous conflict replay uses commitments alone.
+Open memory still scales with retained starts, edits, unit references and distinct value descriptors.
+The directory has one entry per distinct value and is subject to the catalog top-page bound.

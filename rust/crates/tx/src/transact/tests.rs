@@ -12,7 +12,6 @@ use super::*;
 
 mod basis_reads;
 mod pairs;
-mod series_limit;
 mod text_definitions;
 
 fn test_key(bytes: &[u8]) -> RetryIdentity {

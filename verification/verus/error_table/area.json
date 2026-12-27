@@ -257,8 +257,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        17 => Some(LimitKind::SeriesBytes),\n        _ => None,",
-          "replace": "        17 => Some(LimitKind::SeriesBytes),\n        _ => Some(LimitKind::MemoryBudget),"
+          "find": "        16 => Some(LimitKind::RecordSize),\n        _ => None,",
+          "replace": "        16 => Some(LimitKind::RecordSize),\n        _ => Some(LimitKind::MemoryBudget),"
         }
       ],
       "expect": [
