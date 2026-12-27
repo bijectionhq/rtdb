@@ -48,7 +48,7 @@ pub(crate) struct Reactors {
 }
 
 impl Reactors {
-    pub async fn bind<F, Serve>(address: SocketAddr, count: NonZeroUsize, bind: F) -> Result<Self>
+    pub(crate) async fn bind<F, Serve>(address: SocketAddr, count: NonZeroUsize, bind: F) -> Result<Self>
     where
         F: Fn(usize, SocketAddr, CancellationToken) -> Result<(SocketAddr, Serve)> + Clone + Send + 'static,
         Serve: Future<Output = Result<()>> + 'static,
@@ -94,7 +94,7 @@ impl Reactors {
         Ok(group)
     }
 
-    pub async fn run(self, shutdown: impl Future<Output = ()>) -> Result<()> {
+    pub(crate) async fn run(self, shutdown: impl Future<Output = ()>) -> Result<()> {
         self.start.cancel();
         tokio::select! {
             _ = shutdown => (),

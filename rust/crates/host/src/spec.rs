@@ -11,7 +11,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::AgentOptions;
 use rtdb_cell_records::records::HistoryPolicy;
 use rtdb_cell::edge::ingress::IngressOptions;
-pub use rtdb_cell::edge::ingress::IngressTopology;
+pub(crate) use rtdb_cell::edge::ingress::IngressTopology;
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
 use rtdb_store::register::Cell;
@@ -74,7 +74,7 @@ impl LocalListener {
     }
 
     /// Keep each local HTTP/2 session on its accepting reactor.
-    pub fn with_grpc_topology(mut self, topology: IngressTopology) -> Self {
+    pub(crate) fn with_grpc_topology(mut self, topology: IngressTopology) -> Self {
         self.grpc_topology = topology;
         self
     }

@@ -290,7 +290,7 @@ impl MemoryMedia {
     /// (`SimKeeperStore`s + `SimDisk` durable/unflushed WAL tails, `MemoryBlobStore` sealed objects,
     /// `RegisterSpace` cell registers, `KeyHome` buckets, `LocalKeyService` generations, and CA
     /// identity serials) onto independent `effects` with zero replay from step 0.
-    pub fn fork_snapshot(&self, effects: Effects) -> Result<Self> {
+    pub(crate) fn fork_snapshot(&self, effects: Effects) -> Result<Self> {
         use futures::FutureExt as _;
         use logkeeper_proto::{Bucket as _, Condition, Objects as _};
 
@@ -442,7 +442,7 @@ impl MemoryMedia {
 
     /// Client TLS configuration trusting [`Self::client_root`] over HTTP/2, validating certificates on this media's
     /// wall clock in simulation.
-    pub fn client_tls_config(&self) -> Result<Arc<rustls::ClientConfig>> {
+    pub(crate) fn client_tls_config(&self) -> Result<Arc<rustls::ClientConfig>> {
         let mut roots = rustls::RootCertStore::empty();
         roots
             .add(self.client_root().clone())
@@ -506,7 +506,7 @@ impl MemoryMedia {
 
     /// The port handles of one stateless analytical reader node of `pool`: as [`Self::providers`], under a fresh
     /// identity certified as an analytical reader, which starts only a stateless analytical node.
-    pub async fn analytical_providers(&self, pool: &str) -> Result<Providers> {
+    pub(crate) async fn analytical_providers(&self, pool: &str) -> Result<Providers> {
         self.node_providers(pool, PoolRole::AnalyticalReader).await
     }
 

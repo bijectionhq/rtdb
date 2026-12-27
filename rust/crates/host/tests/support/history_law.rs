@@ -31,7 +31,7 @@ pub enum Clause {
 
 impl Clause {
     /// The Lean statement of the clause.
-    pub fn law(self) -> &'static str {
+    pub(crate) fn law(self) -> &'static str {
         match self {
             Self::ErasedVersionsInvisible => "RTDB.System.Sim.HostHistory.erasedVersionsInvisible",
             Self::TagsNameOneVersion => "RTDB.System.Sim.HostHistory.tagsNameOneVersion",
@@ -50,7 +50,7 @@ impl Clause {
     }
 
     /// The `spec/rtdb.allium` system guarantees the clause refines.
-    pub fn guarantee(self) -> &'static str {
+    pub(crate) fn guarantee(self) -> &'static str {
         match self {
             Self::ErasedVersionsInvisible => "LogicalErasure",
             Self::TagsNameOneVersion => "KeyedRetryOnce, SerialHistory",
@@ -129,7 +129,7 @@ pub enum Act {
 
 impl Act {
     /// `HostOp.tag`.
-    pub fn tag(&self) -> Option<&str> {
+    pub(crate) fn tag(&self) -> Option<&str> {
         match self {
             Self::Insert { tag, .. } | Self::Increment { tag, .. } | Self::RollbackInsert { tag, .. } => Some(tag),
             Self::Delete { .. } | Self::Erase { .. } | Self::Transfer => None,
@@ -218,7 +218,7 @@ impl History<'_> {
     }
 
     /// `HostHistory.erasedVersionsInvisible`.
-    pub fn erased_versions_invisible(&self) -> Verdict {
+    pub(crate) fn erased_versions_invisible(&self) -> Verdict {
         for version in self.versions {
             for attempt in self.attempts {
                 if attempt.act != (Act::Erase { key: version.row.id }) {
@@ -321,7 +321,7 @@ impl History<'_> {
     }
 
     /// `HostHistory.incrementsFollow`.
-    pub fn increments_follow(&self) -> Verdict {
+    pub(crate) fn increments_follow(&self) -> Verdict {
         for version in self.versions {
             let (id, tag) = (version.row.id, version.row.val.as_str());
             let increment = Act::Increment { key: id, tag: tag.to_owned() };
@@ -504,7 +504,7 @@ impl Linearized<'_> {
     }
 
     /// `Linearized.receiptsStrictlyIncrease`.
-    pub fn receipts_strictly_increase(&self) -> Verdict {
+    pub(crate) fn receipts_strictly_increase(&self) -> Verdict {
         let mut sorted: Vec<&Receipt> = self.receipts.iter().collect();
         sorted.sort_by_key(|r| r.version);
         for pair in sorted.windows(2) {

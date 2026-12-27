@@ -16,13 +16,13 @@ use vstd::prelude::*;
 
 /// Maximum PEM bundle byte length accepted by `caCertificate` (64 KiB).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const MAX_CA_CERT_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_CA_CERT_BYTES: usize = 64 * 1024;
 
 /// Pure tag mirroring `AnalyticalReaderMode`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum AnalyticalModeTag {
+pub(crate) enum AnalyticalModeTag {
     ReadWrite,
     StatelessReader,
 }
@@ -31,7 +31,7 @@ pub enum AnalyticalModeTag {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum FlightSqlKind {
+pub(crate) enum FlightSqlKind {
     DefaultSettings,
     Unmounted,
     Configured,
@@ -43,7 +43,7 @@ pub enum FlightSqlKind {
         out matches Some(v) ==> value > 0i64 && v as int == value as int,
         out is None ==> value <= 0i64,
 ))]
-pub fn positive_i64(value: i64) -> Option<u64> {
+pub(crate) fn positive_i64(value: i64) -> Option<u64> {
     if value > 0 {
         Some(value as u64)
     } else {
@@ -58,7 +58,7 @@ pub fn positive_i64(value: i64) -> Option<u64> {
         parallelism >= 2usize ==> out == parallelism / 2usize,
         parallelism < 2usize ==> out == 1usize,
 ))]
-pub fn default_compaction_threads_for(parallelism: usize) -> usize {
+pub(crate) fn default_compaction_threads_for(parallelism: usize) -> usize {
     let half = parallelism / 2;
     if half >= 1 {
         half
@@ -71,7 +71,7 @@ pub fn default_compaction_threads_for(parallelism: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (mode is StatelessReader),
 ))]
-pub fn analytical_mode_is_reader(mode: AnalyticalModeTag) -> bool {
+pub(crate) fn analytical_mode_is_reader(mode: AnalyticalModeTag) -> bool {
     match mode {
         AnalyticalModeTag::StatelessReader => true,
         AnalyticalModeTag::ReadWrite => false,
@@ -82,7 +82,7 @@ pub fn analytical_mode_is_reader(mode: AnalyticalModeTag) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!is_empty && trimmed_eq),
 ))]
-pub fn analytical_endpoint_text_valid(is_empty: bool, trimmed_eq: bool) -> bool {
+pub(crate) fn analytical_endpoint_text_valid(is_empty: bool, trimmed_eq: bool) -> bool {
     !is_empty && trimmed_eq
 }
 
@@ -91,7 +91,7 @@ pub fn analytical_endpoint_text_valid(is_empty: bool, trimmed_eq: bool) -> bool 
     ensures
         out <==> (scheme_ok && has_host && username_empty && !has_password && !has_query && !has_fragment),
 ))]
-pub fn analytical_endpoint_parts_valid(
+pub(crate) fn analytical_endpoint_parts_valid(
     scheme_ok: bool,
     has_host: bool,
     username_empty: bool,
@@ -106,7 +106,7 @@ pub fn analytical_endpoint_parts_valid(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (secs > 0u64 || subsec_nanos > 0u32),
 ))]
-pub fn duration_is_positive(secs: u64, subsec_nanos: u32) -> bool {
+pub(crate) fn duration_is_positive(secs: u64, subsec_nanos: u32) -> bool {
     secs > 0 || subsec_nanos > 0
 }
 
@@ -114,7 +114,7 @@ pub fn duration_is_positive(secs: u64, subsec_nanos: u32) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> len <= MAX_CA_CERT_BYTES,
 ))]
-pub fn ca_bundle_size_valid(len: usize) -> bool {
+pub(crate) fn ca_bundle_size_valid(len: usize) -> bool {
     len <= MAX_CA_CERT_BYTES
 }
 
@@ -122,7 +122,7 @@ pub fn ca_bundle_size_valid(len: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !is_zero,
 ))]
-pub fn statement_timeout_kept(is_zero: bool) -> bool {
+pub(crate) fn statement_timeout_kept(is_zero: bool) -> bool {
     !is_zero
 }
 
@@ -132,7 +132,7 @@ pub fn statement_timeout_kept(is_zero: bool) -> bool {
         out <==> ((has_days || has_hours || has_mins || has_secs)
             && (!has_t || has_hours || has_mins || has_secs)),
 ))]
-pub fn duration_components_present(
+pub(crate) fn duration_components_present(
     has_days: bool,
     has_hours: bool,
     has_mins: bool,
@@ -152,7 +152,7 @@ pub fn duration_components_present(
         (digits == 0usize || digits > 9usize) ==> (out is None),
         (1usize <= digits && digits <= 9usize) ==> (out is Some && out->0 >= 1u64 && out->0 <= 100_000_000u64),
 ))]
-pub fn duration_fraction_scale(digits: usize) -> Option<u64> {
+pub(crate) fn duration_fraction_scale(digits: usize) -> Option<u64> {
     match digits {
         1 => Some(100_000_000),
         2 => Some(10_000_000),
@@ -174,7 +174,7 @@ pub fn duration_fraction_scale(digits: usize) -> Option<u64> {
         (has_field && is_null) ==> (out is Unmounted),
         (has_field && !is_null) ==> (out is Configured),
 ))]
-pub fn flight_sql_presence(has_field: bool, is_null: bool) -> FlightSqlKind {
+pub(crate) fn flight_sql_presence(has_field: bool, is_null: bool) -> FlightSqlKind {
     if !has_field {
         FlightSqlKind::DefaultSettings
     } else if is_null {
@@ -193,7 +193,7 @@ pub fn flight_sql_presence(has_field: bool, is_null: bool) -> FlightSqlKind {
             && secs as int * 1_000_000_000 + frac as int == nanos as int,
         out is None ==> nanos < 0i128 || nanos / 1_000_000_000 > u64::MAX as int,
 ))]
-pub fn non_negative_duration_nanos_parts(nanos: i128) -> Option<(u64, u32)> {
+pub(crate) fn non_negative_duration_nanos_parts(nanos: i128) -> Option<(u64, u32)> {
     if nanos < 0 {
         return None;
     }
@@ -209,6 +209,6 @@ pub fn non_negative_duration_nanos_parts(nanos: i128) -> Option<(u64, u32)> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (is_gt_zero && is_le_one),
 ))]
-pub fn ratio_bounds_valid(is_gt_zero: bool, is_le_one: bool) -> bool {
+pub(crate) fn ratio_bounds_valid(is_gt_zero: bool, is_le_one: bool) -> bool {
     is_gt_zero && is_le_one
 }
