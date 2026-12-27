@@ -42,7 +42,7 @@ fn unavailable(error: keyhome::Error) -> Anomaly {
 /// The operation that storage denied, and the object it was for.
 fn denial(error: keyhome::Error) -> Option<(logkeeper_contract::ObjectOperation, String)> {
     match error {
-        keyhome::Error::Denied { operation, object } => Some((operation, object)),
+        keyhome::Error::Denied { operation, object } => Some((rtdb_keys::register_media::object_operation(operation), object)),
         _ => None,
     }
 }
@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn a_denied_signer_key_read_is_a_definite_storage_denial() {
-        let denied = unavailable(keyhome::Error::Denied { operation: logkeeper_contract::ObjectOperation::Get, object: "due/v1".into() });
+        let denied = unavailable(keyhome::Error::Denied { operation: keyhome::KeyOperation::Get, object: "due/v1".into() });
         assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
         assert_eq!(denied.retry(), Retry::Never);
         assert_eq!(unavailable(keyhome::Error::Busy("throttled".into())).code, rtdb_trust::errors::GRANT_ROOTS);

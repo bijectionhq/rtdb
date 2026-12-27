@@ -29,6 +29,7 @@ verus = [
 
 [dependencies]
 rtdb-buggify.workspace = true
+logkeeper-segment-keys.workspace = true
 logkeeper-effects.workspace = true
 rtdb-budget.workspace = true
 rtdb-reclaim.workspace = true

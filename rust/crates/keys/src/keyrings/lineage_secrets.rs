@@ -60,7 +60,7 @@ impl HomeMedium {
 /// - `primary` decides. It is a one-bucket reader over the primary bucket alone, so it answers what the primary holds
 ///   or refuses. Whatever destroys, collects, retires or skips on the strength of a key object reads it here.
 pub struct PublicationKeyHome {
-    home: Arc<KeyHome>,
+    segments: logkeeper_segment_keys::SegmentKeyHome,
     primary: PrimaryReader,
     assurance: Option<ErasureAssurance>,
 }
@@ -84,13 +84,18 @@ impl PublicationKeyHome {
         runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
         let assurance = medium.assurance(primary.name(), replica.name()).await?;
+        let primary: Arc<dyn keyhome::KeyBucket> = Arc::new(logkeeper_segment_keys::ProtoBucket(primary));
+        let replica = Arc::new(logkeeper_segment_keys::ProtoBucket(replica));
         let deciding = PrimaryReader::open(domain, Arc::clone(&primary))?;
-        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?), primary: deciding, assurance })
+        let segments = logkeeper_segment_keys::SegmentKeyHome::open(
+            domain, primary, replica, keyhome::ReplicaPolicy::DeferredFollow, runtime,
+        ).await?;
+        Ok(Self { segments, primary: deciding, assurance })
     }
 
-    pub fn storage(&self) -> &Arc<KeyHome> {
-        &self.home
-    }
+    pub fn storage(&self) -> &Arc<KeyHome> { self.segments.home() }
+
+    pub fn segments(&self) -> &logkeeper_segment_keys::SegmentKeyHome { &self.segments }
 
     /// What it can assure of a destroyed key, `None` where the opener claimed nothing.
     pub fn assurance(&self) -> Option<ErasureAssurance> {
@@ -319,7 +324,7 @@ impl LineageSecrets {
         Ok(LineageKey::new(founder, self.key(LineageId(founder.into_bytes())).await?))
     }
 
-    /// `lineage`'s key, unwrapped at most [`keyhome::L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
+    /// `lineage`'s key, unwrapped at most [`keyhome::KEY_LEASE`] ago on the lease clock; concurrent callers share one unwrap. It
     /// never leaves the crate.
     pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
         Ok(self.leased(lineage, LeaseUse::Now).await?.0)
@@ -411,14 +416,14 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use keyhome::{MemoryKeyBucket, MemoryKms};
+    use keyhome::{MemoryKms};
     use logkeeper_proto::{Condition, Objects, RegisterError, Tag, Versioning};
     use tokio::sync::Notify;
 
     use super::*;
 
     struct DelayedCreateFollow {
-        bucket: MemoryKeyBucket,
+        bucket: crate::register_media::RegisterMedia,
         first_put: AtomicBool,
         started: Notify,
         resume: Notify,
@@ -459,7 +464,7 @@ mod tests {
             region: region.into(), versioning_never_enabled: true, replication: false, object_lock: false, object_store: Some(name.into()),
         };
         let open = async |medium: HomeMedium| {
-            let (primary, replica) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
+            let (primary, replica) = (Arc::new(crate::register_media::RegisterMedia::memory("a")), Arc::new(crate::register_media::RegisterMedia::memory("b")));
             PublicationKeyHome::open_on("test", primary, replica, &medium, keyhome::KeyRuntime::host()).await.map(|home| home.assurance())
         };
         let stored = async |first: BucketPosture, second: BucketPosture| {
@@ -489,11 +494,11 @@ mod tests {
     #[tokio::test]
     async fn an_adopted_family_key_derives_the_source_secret_and_is_destroyed_like_any_family_key() {
         let source = LineageSecrets::new(
-            Arc::new(PublicationKeyHome::open("source", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")), keyhome::KeyRuntime::host()).await.unwrap()),
+            Arc::new(PublicationKeyHome::open("source", Arc::new(crate::register_media::RegisterMedia::memory("a")), Arc::new(crate::register_media::RegisterMedia::memory("b")), keyhome::KeyRuntime::host()).await.unwrap()),
             Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy())),
         );
         let partner = LineageSecrets::new(
-            Arc::new(PublicationKeyHome::open("partner", Arc::new(MemoryKeyBucket::new("c")), Arc::new(MemoryKeyBucket::new("d")), keyhome::KeyRuntime::host()).await.unwrap()),
+            Arc::new(PublicationKeyHome::open("partner", Arc::new(crate::register_media::RegisterMedia::memory("c")), Arc::new(crate::register_media::RegisterMedia::memory("d")), keyhome::KeyRuntime::host()).await.unwrap()),
             Arc::new(MemoryKms::new(Key32::new([2; 32]), rtdb_effects::system::entropy())),
         );
         let lineage = LineageId([3; 16]);
@@ -515,10 +520,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_replica_alone_opens_a_lost_sources_lineage_key_and_never_a_retired_one() {
-        let replica = Arc::new(MemoryKeyBucket::new("replica"));
+        let replica = Arc::new(crate::register_media::RegisterMedia::memory("replica"));
         let kms: Arc<dyn Kms> = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
         let source = LineageSecrets::new(
-            Arc::new(PublicationKeyHome::open("source", Arc::new(MemoryKeyBucket::new("primary")), replica.clone(), keyhome::KeyRuntime::host()).await.unwrap()),
+            Arc::new(PublicationKeyHome::open("source", Arc::new(crate::register_media::RegisterMedia::memory("primary")), replica.clone(), keyhome::KeyRuntime::host()).await.unwrap()),
             Arc::clone(&kms),
         );
         let (live, retired) = (LineageId([3; 16]), LineageId([4; 16]));
@@ -527,21 +532,21 @@ mod tests {
         source.delete(retired).await.unwrap();
 
         // The primary bucket's region is lost: only the replica and the KMS key's replica remain.
-        let recovered = ReplicaLineageKeys::new(RecoveryReplica::open("source", replica.clone()).unwrap(), Arc::clone(&kms));
+        let recovered = ReplicaLineageKeys::new(RecoveryReplica::open("source", Arc::new(logkeeper_segment_keys::ProtoBucket(replica.clone()))).unwrap(), Arc::clone(&kms));
         assert_eq!(recovered.domain(), "source");
         assert_eq!(recovered.key(live).await.unwrap().as_bytes(), source.key(live).await.unwrap().as_bytes());
         assert!(matches!(recovered.key(retired).await, Err(Error::Punctured)), "an acknowledged retirement stays");
         assert!(matches!(recovered.key(LineageId([5; 16])).await, Err(Error::NotFound(_))));
 
-        let other_domain = ReplicaLineageKeys::new(RecoveryReplica::open("other", replica).unwrap(), kms);
+        let other_domain = ReplicaLineageKeys::new(RecoveryReplica::open("other", Arc::new(logkeeper_segment_keys::ProtoBucket(replica))).unwrap(), kms);
         assert!(matches!(other_domain.key(live).await, Err(Error::NotFound(_))), "a replica opens only its own domain");
     }
 
     #[tokio::test]
     async fn a_late_create_follow_cannot_overwrite_a_lineage_tombstone() {
-        let primary = Arc::new(MemoryKeyBucket::new("primary"));
+        let primary = Arc::new(crate::register_media::RegisterMedia::memory("primary"));
         let secondary = Arc::new(DelayedCreateFollow {
-            bucket: MemoryKeyBucket::new("secondary"), first_put: AtomicBool::new(true),
+            bucket: crate::register_media::RegisterMedia::memory("secondary"), first_put: AtomicBool::new(true),
             started: Notify::new(), resume: Notify::new(),
         });
         let home = Arc::new(PublicationKeyHome::open("test", primary.clone(), secondary.clone(), keyhome::KeyRuntime::host()).await.unwrap());

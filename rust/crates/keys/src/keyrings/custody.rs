@@ -26,7 +26,7 @@ pub(super) fn context(lineage: [u8; 16], origin: [u8; 16], group: [u8; 16]) -> V
 mod tests {
     use std::sync::Arc;
 
-    use keyhome::{Error, Key32, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Error, Key32, MemoryKms};
 
     use super::super::{LineageId, LineageSecrets, PublicationKeyHome};
 
@@ -35,8 +35,8 @@ mod tests {
         let home = Arc::new(
             PublicationKeyHome::open(
                 "domain",
-                Arc::new(MemoryKeyBucket::new("primary")),
-                Arc::new(MemoryKeyBucket::new("secondary")),
+                Arc::new(crate::register_media::RegisterMedia::memory("primary")),
+                Arc::new(crate::register_media::RegisterMedia::memory("secondary")),
                 keyhome::KeyRuntime::host(),
             )
             .await

@@ -10,10 +10,11 @@ use std::{
 };
 
 use logkeeper_effects::Monotonic;
+use rtdb_keys::generation::{GenerationEvidence, GenerationKey};
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
     DurablePoint, EndCause, Head, HeadLease, HeadVersion, EvidenceVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Cause, Sealed,
-    SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
+    SegmentId, SegmentReads, SegmentRef, Unknown, UnknownCause, VerifiedAppend,
     VerifiedAppendError, Versioned, WriteFailure, WriteResult, Writer,
 };
 use rtdb_frame_evidence::writer_evidence::segment_genesis_digest;
@@ -110,6 +111,7 @@ pub struct Continued<'a> {
 /// A fenced reseal never rolls in place. Fenced means another writer may hold authority, so the writer tears down and
 /// re-wakes through the fenced path; only a roll whose segment is unfenced ([`Seat::unfenced`]) keeps the seat.
 pub struct Seat {
+    recovery_key: Mutex<Option<GenerationKey>>,
     // Bound once before the first seated send, across rolls and same-segment resumptions.
     settlement_origin: std::sync::OnceLock<(DatabaseLog, u64)>,
     clock_offset_us: AtomicI64,
@@ -588,6 +590,7 @@ impl Seat {
             None => OwedRows::foreign(database),
         };
         Self {
+            recovery_key: Mutex::new(None),
             settlement_origin: Default::default(),
             held: Arc::new(RwLock::new(writer)),
             asked: Notify::new(),
@@ -1181,16 +1184,20 @@ impl Seat {
         self.observed(checkpoint.map_err(WriteFailure::Definite)).map_err(definite)
     }
 
-    /// The capability's segment writer key lent for writer-tenure statements (`Writer::tenure_signer`), with the
-    /// keeper-authenticated evidence of the same segment's tenure (its header, writer binding and the members' signed
-    /// positions from `Writer::stamps`). Both are read under one hold of the capability, so no roll moves either to
-    /// another segment; evidence that does not yet hold a position proves no tenure for it.
-    pub async fn tenure(&self) -> ReadResult<(TenureSigner, TenureEvidence)> {
+    /// Read the generation and its keeper positions under the same seat hold.
+    pub async fn tenure(&self, epoch: u64) -> ReadResult<(GenerationKey, GenerationEvidence)> {
         let held = self.held.read().await;
         let writer = held.as_ref().ok_or(Cause::Fenced)?;
-        let signer = self.observed(writer.tenure_signer().map_err(WriteFailure::Definite)).map_err(definite)?;
         let stamps = writer.stamps().await?;
-        Ok((signer, TenureEvidence::of(writer.segment(), stamps)))
+        if self.is_withdrawn() { return Err(Cause::Fenced); }
+        let segment = writer.segment();
+        let mut current = lock(&self.recovery_key);
+        if !current.as_ref().is_some_and(|key| key.names(segment.id, epoch)) {
+            *current = GenerationKey::draw(segment.id, epoch, rtdb_effects::system::entropy().as_ref());
+        }
+        let signer = current.as_ref().ok_or(Cause::Busy)?;
+        let evidence = signer.evidence(segment, stamps).ok_or(Cause::Corrupted)?;
+        Ok((signer.clone(), evidence))
     }
 
     pub async fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> {
@@ -2065,7 +2072,7 @@ pub mod test_support {
 
     use logkeeper_contract::{
         AppendExpectation, Appended, BatchSeal, BoxFuture, Checkpoint, Digest32, Head, LeaseStart, LiveSettlement, Lsn, Pending,
-        ReadResult, Record, ResealFailed, SegmentRef, Stamps, TenureSigner, Versioned, WriteResult, Writer,
+        ReadResult, Record, ResealFailed, SegmentRef, Stamps, Versioned, WriteResult, Writer,
     };
 
     use super::lock;
@@ -2155,7 +2162,6 @@ pub mod test_support {
         fn installed_head(&self) -> &Versioned<Head> { self.inner.installed_head() }
         fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.inner.settle_live() }
-        fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
         fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> {
             let action = lock(&self.script).pop_front().unwrap_or(AckRewrite::Pass);
             let pending = self.inner.append(at, records, start)?;
@@ -3187,20 +3193,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_seat_lends_its_segment_key_with_that_segments_tenure_evidence() {
+    async fn a_seat_keeps_a_distinct_recovery_key_per_generation() {
         let (_world, _log, writer) = hot_writer().await;
         let seat = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let segment = seat.segment();
-        let (signer, evidence) = seat.tenure().await.unwrap();
-        assert_eq!(signer.segment(), segment.id);
-        assert_eq!(signer.public_key(), segment.genesis.segment_key);
-        let statement = b"recovery certificate";
-        assert!(logkeeper_contract::verify_tenure(&signer.public_key(), statement, &signer.sign(statement)));
-        assert_eq!(evidence.header, segment.genesis.header());
-        assert_eq!(TenureEvidence::decode(&evidence.bytes()).as_ref(), Some(&evidence));
+        let (signer, evidence) = seat.tenure(1).await.unwrap();
+        assert!(signer.names(segment.id, 1));
+        assert_ne!(signer.public_key().raw(), segment.genesis.segment_key.as_slice());
+        let again = seat.tenure(1).await.unwrap();
+        assert_eq!(again.0.public_key(), signer.public_key());
+        assert!(again.1.same_generation(&evidence));
+        let next = seat.tenure(2).await.unwrap();
+        assert_ne!(next.0.public_key(), signer.public_key());
+        assert!(!next.1.same_generation(&evidence));
+        assert_eq!(GenerationEvidence::decode(&evidence.bytes()).as_ref(), Some(&evidence));
 
         seat.withdraw().await;
-        assert!(seat.tenure().await.is_err(), "a withdrawn seat lends no tenure");
+        assert!(seat.tenure(1).await.is_err(), "a withdrawn seat lends no tenure");
     }
 
     /// A capability that never has room, as while other writers hold the node's memory.

@@ -884,7 +884,8 @@ impl RecoveryWitness {
         let key = WitnessKey::tenure(domain, database, epoch, through);
         update(self.registers(), &key, |record: Option<TenureRecord>| match record {
             Some(held) if keeps(&held.evidence) => Ok(Step::Done(())),
-            _ => Ok(Step::Write(TenureRecord { evidence: evidence.to_vec() }, ())),
+            Some(_) => Err(fault("A different recovery key or generation is already recorded for this cut")),
+            None => Ok(Step::Write(TenureRecord { evidence: evidence.to_vec() }, ())),
         }).await
     }
 
@@ -1223,7 +1224,7 @@ impl CertificatePublications for RecoveryWitness {
     }
 }
 
-/// One cut's writer tenure: the canonical bytes of Logkeeper's `TenureEvidence` (segment header, writer binding and
+/// One cut's writer tenure: the canonical bytes of RTDB's `GenerationEvidence` (segment header, writer binding and
 /// members' signed positions), which any reader verifies under the source Cell's trust anchors.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

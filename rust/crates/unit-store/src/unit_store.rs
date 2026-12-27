@@ -2169,8 +2169,8 @@ mod tests {
         use rtdb_keys::keyrings::{LineageSecrets, PublicationKeyHome, key_runtime};
         let home = PublicationKeyHome::open(
             "test",
-            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-            Arc::new(keyhome::MemoryKeyBucket::new("replica")),
+            Arc::new(rtdb_keys::register_media::RegisterMedia::memory("primary")),
+            Arc::new(rtdb_keys::register_media::RegisterMedia::memory("replica")),
             key_runtime(&effects),
         ).await.unwrap();
         let kms = keyhome::MemoryKms::new(keyhome::Key32::new([7; 32]), effects.entropy().clone());
@@ -2721,10 +2721,10 @@ mod tests {
         use logkeeper_proto::Bucket;
         use rtdb_keys::keyrings::{LineageSecrets, PublicationKeyHome};
 
-        let primary: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let replica_keys: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("replica"));
+        let primary: Arc<dyn Bucket> = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("primary"));
+        let replica_keys: Arc<dyn Bucket> = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("replica"));
         let home = PublicationKeyHome::open("test", primary, replica_keys.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_effects::system::entropy()));
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = Arc::new(UnitKeyrings::with_clock(
             Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(),
@@ -2737,7 +2737,7 @@ mod tests {
         store.publish_erase_closure([key.clone()]).await.unwrap();
         let sealed = history.get(&key);
 
-        let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(keyhome::MemoryKeyBucket::new("new-replica")), keyhome::KeyRuntime::host()).await.unwrap();
+        let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(rtdb_keys::register_media::RegisterMedia::memory("new-replica")), keyhome::KeyRuntime::host()).await.unwrap();
         let replica_lineage = Arc::new(LineageSecrets::with_clock(Arc::new(replica_home), kms, clock.clone()));
         let replica_store = || open_at_root(
             Arc::new(UnitKeyrings::with_clock(replica_lineage.clone(), clock.clone())), PlaintextTier::Off,
@@ -3140,7 +3140,7 @@ mod tests {
         let sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap().slice(physical.start as usize..physical.end as usize);
         let stalled = reader.read_at(0..4, async {
             puncture_elsewhere(&store, &raw, &key, &clock).await;
-            clock.advance(keyhome::L_KEY);
+            clock.advance(keyhome::KEY_LEASE);
             Ok(sealed.clone())
         });
         assert!(matches!(stalled.await, Err(Error::KeyPunctured { .. })));
@@ -3158,7 +3158,7 @@ mod tests {
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable");
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable", "a leased keyring serves until its lease ends");
-        clock.advance(keyhome::L_KEY);
+        clock.advance(keyhome::KEY_LEASE);
         let erased = store.read_object(&unit, ObjectRead::Whole).await.unwrap_err();
         assert!(matches!(&erased, Error::KeyPunctured { .. }));
         assert_eq!(rtdb_value::error::Anomaly::from(erased).code.name, "rtdb/unit-unreadable");
@@ -3235,7 +3235,7 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"hot page", "served without reading or opening the unit again");
         }
-        clock.advance(keyhome::L_KEY);
+        clock.advance(keyhome::KEY_LEASE);
         assert!(store.read_object(&unit, ObjectRead::Whole).await.is_err(), "past the lease the cached plaintext is not served");
         raw.put(&unit, sealed).await.unwrap();
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"hot page");
@@ -3267,7 +3267,7 @@ mod tests {
 
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable", "another node's puncture reaches the cache with the lease");
-        clock.advance(keyhome::L_KEY);
+        clock.advance(keyhome::KEY_LEASE);
         for _ in 0..2 {
             assert_eq!(rtdb_value::error::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code.name, "rtdb/unit-unreadable");
         }
@@ -3288,7 +3288,7 @@ mod tests {
         lease.publish(&pool, &unit, || panic!("an invalidated fill was published"));
 
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
-        clock.advance(keyhome::L_KEY);
+        clock.advance(keyhome::KEY_LEASE);
         assert!(!lease.admits(&pool, &unit));
         let refused = pool.get(&unit).await.err().unwrap();
         assert_eq!(rtdb_value::error::Anomaly::from(refused).code.name, "rtdb/unit-unreadable");
@@ -3390,7 +3390,7 @@ mod tests {
             third_store.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone()).await,
             Err(Error::KeyPunctured { .. })
         ));
-        clock.advance(keyhome::L_KEY);
+        clock.advance(keyhome::KEY_LEASE);
         assert!(
             third_store
                 .put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext)

@@ -123,7 +123,7 @@ fn lineage(founder: Uuid) -> LineageId { LineageId(founder.into_bytes()) }
 fn key_home_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match error {
         keyhome::Error::Denied { operation, object } => Anomaly::from_code(
-            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {operation} of {object}"),
+            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {operation:?} of {object}"),
         ),
         keyhome::Error::Punctured => Anomaly::from_code(errors::LINEAGE_DESTROYED,
             format!("The fork family of {founder} was destroyed with its last member")),
@@ -147,7 +147,7 @@ impl LineageSecret for DatabaseSecret {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Key32, MemoryKms};
 
     use super::*;
     use crate::keyrings::PublicationKeyHome;
@@ -169,7 +169,7 @@ mod tests {
     #[tokio::test]
     async fn an_evicted_founder_is_read_from_the_birth_records_again() {
         let home = Arc::new(PublicationKeyHome::open(
-            "d", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")), keyhome::KeyRuntime::host(),
+            "d", Arc::new(crate::register_media::RegisterMedia::memory("a")), Arc::new(crate::register_media::RegisterMedia::memory("b")), keyhome::KeyRuntime::host(),
         ).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([5; 32]), rtdb_effects::system::entropy()));
         let records = Arc::new(OneFamily(AtomicUsize::new(0)));

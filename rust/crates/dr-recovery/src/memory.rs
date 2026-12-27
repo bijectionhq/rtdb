@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
+use keyhome::{Key32, MemoryKms};
 use logkeeper_proto::Bucket;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::{
@@ -33,9 +33,9 @@ pub async fn regional_key_home(domain: &str, serving: &str, recovery: &str) -> R
     let kms: Arc<dyn keyhome::Kms> = Arc::new(MemoryKms::new(
         Key32::draw(effects.entropy().as_ref()).map_err(|error| refused(error.into()))?, effects.entropy().clone(),
     ));
-    let lineage_replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new(recovery));
+    let lineage_replica: Arc<dyn Bucket> = Arc::new(rtdb_keys::register_media::RegisterMedia::memory(recovery));
     let home = PublicationKeyHome::open(
-        domain, Arc::new(MemoryKeyBucket::new(serving)), lineage_replica.clone(), rtdb_keys::keyrings::key_runtime(&effects),
+        domain, Arc::new(rtdb_keys::register_media::RegisterMedia::memory(serving)), lineage_replica.clone(), rtdb_keys::keyrings::key_runtime(&effects),
     ).await.map_err(refused)?;
     let lineages = Arc::new(LineageSecrets::new(Arc::new(home), kms.clone()));
     Ok(RegionalKeyHome {

@@ -91,7 +91,7 @@ impl DatabaseSubkeys {
 
 fn binding(place: &str) -> Binding { Binding::new(PLACE_PURPOSE).with_str(place) }
 
-/// Opens the secrets of a process's databases and holds their keys for at most [`keyhome::L_KEY`] from the start of the read, and no
+/// Opens the secrets of a process's databases and holds their keys for at most [`keyhome::KEY_LEASE`] from the start of the read, and no
 /// longer than the generation that opened them.
 pub struct DatabaseSecrets(Source);
 

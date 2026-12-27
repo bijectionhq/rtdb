@@ -136,7 +136,7 @@ impl Markers {
 }
 
 async fn keyrings(
-    first: &Arc<keyhome::MemoryKeyBucket>, second: &Arc<keyhome::MemoryKeyBucket>, kms: &Arc<keyhome::MemoryKms>, lease: &Arc<ManualLeaseClock>,
+    first: &Arc<rtdb_keys::register_media::RegisterMedia>, second: &Arc<rtdb_keys::register_media::RegisterMedia>, kms: &Arc<keyhome::MemoryKms>, lease: &Arc<ManualLeaseClock>,
 ) -> Arc<UnitKeyrings> {
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", first.clone(), second.clone(), keyhome::KeyRuntime::host()).await.unwrap();
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms.clone(), lease.clone()));
@@ -148,8 +148,8 @@ struct World {
     cell: Cell,
     lease: Arc<ManualLeaseClock>,
     kms: Arc<keyhome::MemoryKms>,
-    serving: Arc<keyhome::MemoryKeyBucket>,
-    recovery: Arc<keyhome::MemoryKeyBucket>,
+    serving: Arc<rtdb_keys::register_media::RegisterMedia>,
+    recovery: Arc<rtdb_keys::register_media::RegisterMedia>,
     copies: Arc<MemoryBlobStore>,
     /// The root and its forks.
     members: Vec<Uuid>,
@@ -159,7 +159,7 @@ impl World {
     async fn open() -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([41; 32]), rtdb_effects::system::entropy()));
-        let (serving, recovery) = (Arc::new(keyhome::MemoryKeyBucket::new("serving")), Arc::new(keyhome::MemoryKeyBucket::new("recovery")));
+        let (serving, recovery) = (Arc::new(rtdb_keys::register_media::RegisterMedia::memory("serving")), Arc::new(rtdb_keys::register_media::RegisterMedia::memory("recovery")));
         let copies = MemoryBlobStore::new("copies");
         let keys = keyrings(&serving, &recovery, &kms, &lease).await;
         let cell = Cell::with_recovery_region(keys, lease.clone(), RegionCopies(copies.clone()));

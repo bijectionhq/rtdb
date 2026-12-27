@@ -4,7 +4,7 @@ mod write_step;
 
 /// Fail only selected secondary writes. Reads and unrelated key creation remain available.
 pub struct RecoveryKeyBucket {
-    pub inner: keyhome::MemoryKeyBucket,
+    pub inner: rtdb_keys::register_media::RegisterMedia,
     pub faults: parking_lot::Mutex<std::collections::BTreeMap<String, RecoveryWrites>>,
 }
 

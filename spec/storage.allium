@@ -384,6 +384,9 @@
 -- A recovery certificate leaves RTDB as an opaque envelope: a proof kind and bytes that RTDB alone reads.
 -- One verifier judges every kind against trust roots that the caller obtained apart from the envelope, and refuses a proof of one kind under the root of another.
 -- A hosted certificate lies on the chain that the key-home view witnesses. A single log's certificate is a committed frame that shows a version, from the certified writer of that embedded database.
+-- Each serving seat generates a separate RTDB signing key for its writer epoch and installed segment.
+-- Before signing a cut it registers that key, generation and signed keeper positions in the recovery witness.
+-- A retry cannot substitute another key or generation at that cut.
 -- A recovery certificate binds an independent base, the contiguous suffix and the writer's keeper-authenticated tenure.
 -- The certificate's parent prefix contains the entire signed object inventory for that database cut.
 -- Preparation and restore refuse object keys outside the certificate prefix and references to the certificate itself.

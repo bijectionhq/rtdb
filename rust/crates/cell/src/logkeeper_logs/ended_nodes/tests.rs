@@ -20,13 +20,13 @@ const DB: Uuid = Uuid::from_u128(7);
 /// Both logs can need another key pass and a separate keeper release.
 const PASSES: usize = 12;
 
-async fn key_home(keepers: &logkeeper_testkit::MemoryKeepers) -> Arc<keyhome::KeyHome> {
-    let serving = Arc::new(keyhome::MemoryKeyBucket::new("serving"));
-    let recovery = Arc::new(keyhome::MemoryKeyBucket::new("recovery"));
+async fn key_home(keepers: &logkeeper_testkit::MemoryKeepers) -> logkeeper_segment_keys::SegmentKeyHome {
+    let serving = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("serving"));
+    let recovery = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("recovery"));
     keepers.read_keys(rtdb_log::memory::key_copies(serving.clone(), recovery.clone()));
-    Arc::new(keyhome::KeyHome::open(
-        logkeeper_testkit::TEST_SCOPE, serving, recovery, keyhome::KeyRuntime::host(),
-    ).await.unwrap())
+    logkeeper_segment_keys::SegmentKeyHome::open(
+        logkeeper_testkit::TEST_SCOPE, Arc::new(logkeeper_segment_keys::ProtoBucket(serving)), Arc::new(logkeeper_segment_keys::ProtoBucket(recovery)), keyhome::ReplicaPolicy::DeferredFollow, keyhome::KeyRuntime::host(),
+    ).await.unwrap()
 }
 
 async fn release_pass(job: &EndedNodes) -> usize {
@@ -148,7 +148,7 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     assert!(owed >= 2, "the release worker saw both logs before the node was forgotten");
     assert!(records.served_log_nodes(&pool).await.unwrap().is_empty(), "the row went last");
     let ledger = CollectionRecords::new(job.store.as_ref());
-    let keys = home.segment_inventory(&job.own_log.scope.pool.domain).unwrap();
+    let keys = home.inventory(&rtdb_log::log_address::scope_id(&job.own_log.scope.pool.domain)).unwrap();
     for (log, db) in [NodeLog::Served, NodeLog::Probe].into_iter().zip(databases) {
         assert_eq!(logs.standing(log).await.unwrap(), Standing::Ended);
         let database = Uuid::from_u128(db.0);

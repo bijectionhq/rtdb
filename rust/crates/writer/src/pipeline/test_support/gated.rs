@@ -4,7 +4,7 @@ use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, Orderin
 
 use futures::future::BoxFuture;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, Digest32, LeaseStart, Lsn, Pending, ReadResult, Record, Cause, ResealFailed, SegmentRef, Stamps, TenureSigner,
+    BatchSeal, Checkpoint, Digest32, LeaseStart, Lsn, Pending, ReadResult, Record, Cause, ResealFailed, SegmentRef, Stamps,
     WriteFailure, WriteResult, Writer,
 };
 use tokio::sync::{oneshot, watch};
@@ -97,7 +97,6 @@ impl Writer for GatedWriter {
     fn settle_live(&self) -> BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {
         self.inner.settle_live()
     }
-    fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
     fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
     fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
     fn crowded(&self) -> bool { self.inner.crowded() }

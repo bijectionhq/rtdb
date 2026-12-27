@@ -1113,7 +1113,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
         WitnessTime::new(rtdb_effects::manual::SharedWall::over(source_cell.time.clone()), Duration::ZERO),
     ));
     let material = |region: &str| Arc::new(RegionalFamilyMaterial::new(
-        RegionalMedium::new(region.to_owned(), Arc::new(keyhome::MemoryKeyBucket::new(region))).unwrap(),
+        RegionalMedium::new(region.to_owned(), Arc::new(rtdb_keys::register_media::RegisterMedia::memory(region))).unwrap(),
     ));
     let recovery = material("west");
     let heads = FamilyHeads::new(witness("east"), material("east"), recovery.clone()).unwrap();

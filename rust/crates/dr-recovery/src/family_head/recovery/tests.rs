@@ -4,8 +4,8 @@ use rtdb_value::coord::{Cut, Version};
 
 use rtdb_crypto::{SigningKey, signed::Signable as _};
 
-/// A segment writer key lent for writer-tenure statements: it signs `logkeeper/tenure/v1\0 || message`, as
-/// `logkeeper_contract::TenureSigner` does.
+/// A segment writer key lent for writer-tenure statements: it signs `rtdb/recovery/certificate/v1\0 || message`, as
+/// `rtdb_keys::generation::GenerationKey` does.
 struct TestWriter(SigningKey);
 
 impl Signer for TestWriter {
@@ -14,7 +14,7 @@ impl Signer for TestWriter {
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        let statement = [logkeeper_contract::SignKind::Tenure.context(), message].concat();
+        let statement = [rtdb_keys::generation::CONTEXT, message].concat();
         self.0.sign_cose(&statement)
     }
 
@@ -255,6 +255,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
 
         async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, _: u64) -> Result<Tenure> {
             Ok(Tenure {
+        segment: logkeeper_contract::SegmentId(1),
                 domain: StorageDomain::new(bucket.domain.as_str())?, database: bucket.database, epoch,
                 start: 5, end: 9, signer: self.signer.clone(),
             })
@@ -558,6 +559,7 @@ fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
         certified: HeadIdentity { revision: 3, digest: [3; 32] }, bucket,
     };
     let mut tenure = Tenure {
+        segment: logkeeper_contract::SegmentId(1),
         domain: StorageDomain::new("test").unwrap(), database: body.bucket.database,
         epoch: NonZeroU64::MIN, start: 7, end: 8,
         signer: PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, &[4; 32]).unwrap(),
@@ -580,6 +582,7 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     let bucket = bucket();
     let live = eligible(&bucket, window(), bucket.start, 2, DataKey::new([7; 32]));
     let mut tenure = Tenure {
+        segment: logkeeper_contract::SegmentId(1),
         domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
         database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
         signer: writer.public_key().clone(),
@@ -631,6 +634,7 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
     let live = eligible(&bucket, window(), bucket.start, 2, DataKey::new([7; 32]));
     let writer = test_writer(7);
     let tenure = Tenure {
+        segment: logkeeper_contract::SegmentId(1),
         domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
         database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
         signer: writer.public_key().clone(),

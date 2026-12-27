@@ -98,12 +98,12 @@ mod tests {
                 let home = keyhome::KeyHome::open(name,
                     Arc::new(keyhome::MemoryKeyBucket::new("primary")),
                     Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-                    keyhome::KeyRuntime::host(),
+                    keyhome::ReplicaPolicy::DeferredFollow, keyhome::KeyRuntime::host(),
                 ).await.unwrap();
                 homes.push(NodeKeyHome {
                     home: Arc::new(home),
                     second: Arc::new(SecondKeyBucket::new(
-                        Arc::new(keyhome::MemoryKeyBucket::new("secondary")), Arc::clone(det.effects().monotonic()),
+                        Arc::new(rtdb_keys::register_media::RegisterMedia::memory("secondary")), Arc::clone(det.effects().monotonic()),
                     )),
                 });
             }

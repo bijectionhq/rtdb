@@ -168,7 +168,7 @@ const PGWIRE_TLS_NAME: &str = "localhost";
 pub enum SegmentKey {
     Absent,
     /// The key, opened under the key-encryption key of its pool's owner group.
-    Present(keyhome::Key32),
+    Present(logkeeper_contract::Key32),
     /// Deleted: a tombstone retired the path.
     Retired,
 }
@@ -247,7 +247,7 @@ pub struct Cell {
     returns_at_fence: Arc<std::sync::Mutex<Option<(SegmentId, KeeperId)>>>,
     registers: DueStore,
     register_store: rtdb_store::register::RegisterStore,
-    heads: Arc<keyhome::MemoryKeyBucket>,
+    heads: Arc<rtdb_keys::register_media::RegisterMedia>,
     control: tokio::sync::OnceCell<TestControl>,
     authority: Arc<LocalAuthority>,
     /// The storage domain's provider leaf: the S3 bucket every node of the pool opens.
@@ -394,7 +394,7 @@ impl Cell {
             returns_at_fence: Arc::default(),
             registers: DueStore::new(register_store.space().clone()),
             register_store,
-            heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
+            heads: Arc::new(rtdb_keys::register_media::RegisterMedia::memory("logkeeper")),
             control: tokio::sync::OnceCell::new(),
             authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
@@ -442,7 +442,7 @@ impl Cell {
 
     pub fn register_store(&self) -> &rtdb_store::register::RegisterStore { &self.register_store }
 
-    pub fn head_objects(&self) -> &keyhome::MemoryKeyBucket { &self.heads }
+    pub fn head_objects(&self) -> &rtdb_keys::register_media::RegisterMedia { &self.heads }
 
     /// The storage domain's objects as S3 holds them, by the keys the domain names them with: listed, and read where
     /// they are plaintext, under keyrings of their own that open no unit of the domain.
@@ -672,7 +672,7 @@ impl Cell {
         if let Some(lifetime) = options.segment_lifetime { config.segment_lifetime = lifetime; }
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
-        let kept_keys = Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms));
+        let kept_keys = Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms));
         let pool_keks = Arc::new(rtdb_cell::pool_kek::key_home::KeyHomePoolKeks::new(Arc::clone(&kept_keys)));
         let segment_keys = Arc::new(CreatedKeys {
             home: kept_keys,
@@ -826,10 +826,10 @@ impl Cell {
     }
 
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
-    /// (`keyhome::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/log/<log>/seg/<segment>`.
+    /// (`logkeeper_segment_keys::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/log/<log>/seg/<segment>`.
     pub async fn segment_key(&self, pool: &str, db: Db, segment: SegmentId) -> Result<SegmentKey> {
         let (home, kms) = self.key_home().await?;
-        match keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms).segment_key(pool, log_address::log_id(db.0), segment).await {
+        match logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms).segment_key(pool, log_address::log_id(db.0), segment).await {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
             Err(keyhome::Error::NotFound(_)) => Ok(SegmentKey::Absent),
@@ -866,7 +866,7 @@ impl Cell {
     /// tombstones included. The raw home listing includes every key object.
     pub async fn segment_keys(&self) -> Result<Vec<(Db, SegmentId)>> {
         use logkeeper_proto::Bucket as _;
-        let primary = keyhome::FileKeyBucket::new("primary", self.key_files.0.join("primary"));
+        let primary = rtdb_keys::register_media::RegisterMedia(keyhome::FileKeyBucket::new("primary", self.key_files.0.join("primary")));
         let home = logkeeper_proto::key_home_prefix(DOMAIN);
         let names = primary.list(&format!("{home}log/")).await
             .map_err(|error| Anomaly::from_code(KEY_HOME, format!("{error:?}")))?;
@@ -876,8 +876,8 @@ impl Cell {
             let path = name.strip_prefix(&home).ok_or_else(invalid)?;
             let id = path.strip_prefix("log/").and_then(|name| name.split_once('/'))
                 .and_then(|(id, _)| u128::from_str_radix(id, 16).ok()).ok_or_else(invalid)?;
-            let prefix = keyhome::seg_prefix(logkeeper_contract::LogId(id));
-            let segment = keyhome::parse_canonical_segment_name(&prefix, path).ok_or_else(invalid)?;
+            let prefix = logkeeper_segment_keys::seg_prefix(logkeeper_contract::LogId(id));
+            let segment = logkeeper_segment_keys::parse_canonical_segment_name(&prefix, path).ok_or_else(invalid)?;
             keys.push((Db(uuid::Uuid::from_u128(id)), segment));
         }
         keys.sort();
@@ -938,7 +938,7 @@ impl Cell {
         let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), group.cluster.clone(), group.owner.clone());
         let (home, kms) = self.key_home().await?;
         let log = logkeeper::Log::new(
-            port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms)),
+            port, self.head_registers(), Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms)),
             logkeeper::KeeperSet::new(self.keepers.members()), group.cluster.clone(), group.owner.clone(), LogConfig::new(Q),
             self.keepers.identities(),
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
@@ -1031,8 +1031,8 @@ impl Cell {
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key"), rtdb_effects::system::entropy()).map_err(key_home)?);
         let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open_on(
             DOMAIN,
-            Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
-            Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
+            Arc::new(rtdb_keys::register_media::RegisterMedia(keyhome::FileKeyBucket::new("primary", root.join("primary")))),
+            Arc::new(rtdb_keys::register_media::RegisterMedia(keyhome::FileKeyBucket::new("secondary", root.join("secondary")))),
             &rtdb_keys::keyrings::HomeMedium::LocalFiles,
             keyhome::KeyRuntime::host(),
         ).await.map_err(key_home)?);
@@ -1099,7 +1099,7 @@ impl PoolLogs for TierLogs {
 
 /// Records the Logkeeper head comparisons made by the fixture's writers.
 struct HeadRegisters {
-    store: Arc<keyhome::MemoryKeyBucket>,
+    store: Arc<rtdb_keys::register_media::RegisterMedia>,
     cases: Arc<std::sync::Mutex<HeadCases>>,
 }
 
@@ -1107,7 +1107,7 @@ type SegmentKeyCreation = (SegmentId, [u8; 32]);
 
 /// The key home's segment keys, recording each create on the cell.
 struct CreatedKeys {
-    home: Arc<keyhome::SegmentKeys>,
+    home: Arc<logkeeper_segment_keys::SegmentKeys>,
     created: Arc<std::sync::Mutex<Vec<SegmentKeyCreation>>>,
 }
 

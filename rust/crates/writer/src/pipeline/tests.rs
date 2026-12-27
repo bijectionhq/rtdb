@@ -1427,7 +1427,7 @@ fn output_keyrings(record: &rtdb_catalog::PublishRecord) -> std::collections::BT
 
 /// A key-home bucket that refuses every write while `failing` is set.
 struct FailingBucket {
-    inner: keyhome::MemoryKeyBucket,
+    inner: rtdb_keys::register_media::RegisterMedia,
     failing: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -1460,10 +1460,10 @@ impl Bucket for FailingBucket {
 async fn failing_keyrings() -> (Arc<UnitKeyrings>, Arc<std::sync::atomic::AtomicBool>) {
     let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let bucket = |name: &str| -> Arc<dyn Bucket> {
-        Arc::new(FailingBucket { inner: keyhome::MemoryKeyBucket::new(name), failing: Arc::clone(&failing) })
+        Arc::new(FailingBucket { inner: rtdb_keys::register_media::RegisterMedia::memory(name), failing: Arc::clone(&failing) })
     };
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_effects::system::entropy()));
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     (Arc::new(UnitKeyrings::new(lineages)), failing)
 }

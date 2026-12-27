@@ -71,7 +71,10 @@ impl PoolKeys {
     async fn home(&self) -> Result<Arc<KeyHome>> {
         let mut opened = self.home.lock().await;
         if let Some(home) = opened.as_ref() { return Ok(Arc::clone(home)); }
-        let home = KeyHome::open(&self.domain, Arc::clone(&self.primary), Arc::clone(&self.replica), self.runtime.clone()).await?;
+        let home = KeyHome::open(&self.domain,
+            Arc::new(logkeeper_segment_keys::ProtoBucket(Arc::clone(&self.primary))),
+            Arc::new(logkeeper_segment_keys::ProtoBucket(Arc::clone(&self.replica))),
+            keyhome::ReplicaPolicy::DeferredFollow, self.runtime.clone()).await?;
         Ok(Arc::clone(opened.insert(Arc::new(home))))
     }
 
@@ -113,14 +116,14 @@ impl PoolKeys {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use keyhome::{MemoryKeyBucket, MemoryKms};
+    use keyhome::{MemoryKms};
 
     use super::*;
 
     /// The two buckets and the KMS of one domain, and the pool in it whose keys a test asks for.
     pub(crate) struct TestCustody {
-        pub(crate) primary: Arc<MemoryKeyBucket>,
-        pub(crate) replica: Arc<MemoryKeyBucket>,
+        pub(crate) primary: Arc<crate::register_media::RegisterMedia>,
+        pub(crate) replica: Arc<crate::register_media::RegisterMedia>,
         pub(crate) kms: Arc<MemoryKms>,
         pub(crate) domain: DomainName,
         pub(crate) cell: CellName,
@@ -130,7 +133,7 @@ pub(crate) mod test_support {
     impl TestCustody {
         pub(crate) fn new() -> Self {
             Self {
-                primary: Arc::new(MemoryKeyBucket::new("primary")), replica: Arc::new(MemoryKeyBucket::new("replica")),
+                primary: Arc::new(crate::register_media::RegisterMedia::memory("primary")), replica: Arc::new(crate::register_media::RegisterMedia::memory("replica")),
                 kms: Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy())),
                 domain: DomainName::try_from("domain".to_owned()).unwrap(),
                 cell: CellName::try_from("cell".to_owned()).unwrap(),
@@ -139,7 +142,10 @@ pub(crate) mod test_support {
         }
 
         pub(crate) async fn home(&self) -> KeyHome {
-            KeyHome::open("domain", self.primary.clone(), self.replica.clone(), runtime()).await.unwrap()
+            KeyHome::open("domain",
+                Arc::new(logkeeper_segment_keys::ProtoBucket(self.primary.clone())),
+                Arc::new(logkeeper_segment_keys::ProtoBucket(self.replica.clone())),
+                keyhome::ReplicaPolicy::DeferredFollow, runtime()).await.unwrap()
         }
     }
 

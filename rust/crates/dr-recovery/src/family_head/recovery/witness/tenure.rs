@@ -1,23 +1,11 @@
-//! The writer tenure a recovery certificate is signed under, from Logkeeper's writer-tenure contract.
-//!
-//! - The source signs each database certificate with the Logkeeper segment writer key of the segment holding the
-//!   certified cut, lent as a `logkeeper_contract::TenureSigner` ([`WriterTenureSigner`]): a writer-tenure statement
-//!   (`logkeeper/tenure/v1\0`), which never verifies as a batch seal or a checkpoint.
-//! - Before it signs, the source records that segment's `TenureEvidence` (segment header, writer binding and members'
-//!   signed positions) in the recovery witness under the cut ([`KeeperTenures::record`]). The witness is the MRSC
-//!   table both regions read strongly consistent, so the evidence survives the loss of the serving region and of its
-//!   keepers.
-//! - Every reader, the partner region included, verifies that evidence offline under the source Cell's trust anchors
-//!   and accepts the key only for a tenure of the certified database whose keeper-authenticated interval holds the cut
-//!   ([`KeeperTenures`] as [`WriterTenures`]). The witness stores nothing it trusts: a forged or stale record proves
-//!   nothing.
-//! - [`KeeperTenures`] holds no writer and so signs nothing: the serving Cell's resident tenures lend the signer of a
-//!   seat they hold and record its evidence here first.
+//! The serving seat registers its RTDB recovery key and the signed keeper positions for one log generation.
+//! Recovery checks the binding, the writer epoch and the quorum under the source cell's trust anchors.
 
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{EvidenceVerifier, Lsn, TenureEvidence, TenureSigner};
+use logkeeper_contract::{EvidenceVerifier, Lsn};
+use rtdb_keys::generation::{GenerationEvidence, GenerationKey, VerifiedGeneration};
 use rtdb_crypto::{PublicKey, SignatureAlgorithm, Signer};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -46,24 +34,24 @@ impl KeeperTenures {
     /// Fresh evidence: the stamps answer the round that the open segment's writer just asked. It shows no living
     /// writer, and the caller checks that by itself. What is already recorded is kept evidence.
     pub async fn record(
-        &self, domain: &StorageDomain, database: Uuid, epoch: NonZeroU64, through: u64, evidence: &TenureEvidence,
+        &self, domain: &StorageDomain, database: Uuid, epoch: NonZeroU64, through: u64, evidence: &GenerationEvidence,
     ) -> Result<()> {
-        self.named(domain.as_str(), database, through, evidence.verify_now(self.verifier.now()))?;
+        self.named(domain.as_str(), database, through, evidence.verify_now(epoch.get(), self.verifier.now()))?;
         let keeps = |held: &[u8]| {
-            TenureEvidence::decode(held).is_some_and(|held| self.kept(domain.as_str(), database, through, &held).is_ok())
+            GenerationEvidence::decode(held).is_some_and(|held| held.same_generation(evidence) && self.kept(domain.as_str(), database, epoch, through, &held).is_ok())
         };
         self.witness.record_tenure(domain.as_str(), database, epoch, through, &evidence.bytes(), keeps).await
     }
 
     /// The tenure that recorded `evidence` proves. Kept evidence.
-    fn kept(&self, domain: &str, database: Uuid, through: u64, evidence: &TenureEvidence) -> Result<logkeeper_contract::Tenure> {
-        self.named(domain, database, through, evidence.verify(self.verifier.as_ref()))
+    fn kept(&self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64, evidence: &GenerationEvidence) -> Result<VerifiedGeneration> {
+        self.named(domain, database, through, evidence.verify(epoch.get(), self.verifier.as_ref()))
     }
 
     /// The tenure `proven` under the trust anchors, only if it is one of `database` in `domain` holding `through`.
     fn named(
-        &self, domain: &str, database: Uuid, through: u64, proven: Option<logkeeper_contract::Tenure>,
-    ) -> Result<logkeeper_contract::Tenure> {
+        &self, domain: &str, database: Uuid, through: u64, proven: Option<VerifiedGeneration>,
+    ) -> Result<VerifiedGeneration> {
         let tenure = proven
             .ok_or_else(|| fault("Writer tenure evidence does not verify under the source Cell's trust anchors"))?;
         match record_step::check_tenure(
@@ -86,31 +74,30 @@ impl WriterTenures for KeeperTenures {
     async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure> {
         let bytes = self.witness.tenure_evidence(&bucket.domain, bucket.database, epoch, through).await?
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "No writer tenure is recorded for the certified cut"))?;
-        let evidence = TenureEvidence::decode(&bytes).ok_or_else(|| fault("Recorded writer tenure evidence does not decode"))?;
-        let proven = self.kept(&bucket.domain, bucket.database, through, &evidence)?;
+        let evidence = GenerationEvidence::decode(&bytes).ok_or_else(|| fault("Recorded writer tenure evidence does not decode"))?;
+        let proven = self.kept(&bucket.domain, bucket.database, epoch, through, &evidence)?;
         let end = rtdb_value::counter::next_u64(proven.through.0, || fault("A writer tenure reaches no end"))?;
         Ok(Tenure {
             domain: StorageDomain::new(bucket.domain.as_str())?,
             database: bucket.database,
             epoch,
+            segment: proven.segment,
             start: proven.base.0,
             end,
-            signer: PublicKey::from_raw(SignatureAlgorithm::Ed25519, &proven.segment_key)?,
+            signer: PublicKey::from_raw(SignatureAlgorithm::Ed25519, &proven.key)?,
         })
     }
 }
 
-/// A Logkeeper segment writer key lent for writer-tenure statements, as the [`Signer`] a recovery certificate is
-/// signed with. It signs COSE statements only, each as `logkeeper/tenure/v1\0 || Sig_structure`, which
-/// `Signed::verify_in_context` checks.
+/// A generation key can sign only RTDB recovery statements.
 pub struct WriterTenureSigner {
-    tenure: TenureSigner,
+    tenure: GenerationKey,
     public: PublicKey,
 }
 
 impl WriterTenureSigner {
-    pub fn new(tenure: TenureSigner) -> Result<Self> {
-        let public = PublicKey::from_raw(SignatureAlgorithm::Ed25519, &tenure.public_key())?;
+    pub fn new(tenure: GenerationKey) -> Result<Self> {
+        let public = tenure.public_key().clone();
         Ok(Self { tenure, public })
     }
 }
@@ -121,7 +108,7 @@ impl Signer for WriterTenureSigner {
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        Ok(self.tenure.sign(message))
+        self.tenure.sign(message)
     }
 
     fn public_key(&self) -> &PublicKey {

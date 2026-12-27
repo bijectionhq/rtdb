@@ -168,7 +168,7 @@ pub struct MemoryMedia {
     registers: RegisterSpace,
     #[cfg(feature = "sim")]
     registers_store: Arc<MemoryBlobStore>,
-    heads: Arc<keyhome::MemoryKeyBucket>,
+    heads: Arc<rtdb_keys::register_media::RegisterMedia>,
     objects: Arc<MemoryBlobStore>,
     keepers: KeeperSet,
     ports: KeeperPorts,
@@ -181,7 +181,7 @@ pub struct MemoryMedia {
     kms_key: [u8; 32],
     /// RTDB's own two key buckets.
     #[cfg(feature = "sim")]
-    key_buckets: [Arc<keyhome::MemoryKeyBucket>; 2],
+    key_buckets: [Arc<rtdb_keys::register_media::RegisterMedia>; 2],
     /// The log's two key buckets, which the keepers read and whose writes a simulation fails.
     #[cfg(feature = "sim")]
     recovery: Arc<rtdb_cell::recovery_key_bucket::RecoveryKeyBucket>,
@@ -191,7 +191,7 @@ pub struct MemoryMedia {
 
 /// RTDB's key home over `own` and that of the log over `log`. No key lies in both, and one KMS key wraps for the two.
 fn key_homes(
-    own: &[Arc<keyhome::MemoryKeyBucket>; 2], log: [Arc<dyn logkeeper_proto::Bucket>; 2], kms_key: [u8; 32], effects: &Effects,
+    own: &[Arc<rtdb_keys::register_media::RegisterMedia>; 2], log: [Arc<dyn logkeeper_proto::Bucket>; 2], kms_key: [u8; 32], effects: &Effects,
 ) -> Result<(KeyHomeMedia, LogKeyMedia)> {
     let domain = StorageDomain::new(MEMORY_DOMAIN)?;
     let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone()));
@@ -245,18 +245,18 @@ impl MemoryMedia {
         effects.entropy().fill_bytes(&mut kms_key).map_err(|_| rtdb_value::errors::entropy_failed())?;
         #[cfg(feature = "sim")]
         let recovery = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
-            inner: keyhome::MemoryKeyBucket::new("log-secondary"), faults: Default::default(),
+            inner: rtdb_keys::register_media::RegisterMedia::memory("log-secondary"), faults: Default::default(),
         });
         #[cfg(not(feature = "sim"))]
-        let recovery = Arc::new(keyhome::MemoryKeyBucket::new("log-secondary"));
+        let recovery = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("log-secondary"));
         #[cfg(feature = "sim")]
         let primary = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
-            inner: keyhome::MemoryKeyBucket::new("log-primary"), faults: Default::default(),
+            inner: rtdb_keys::register_media::RegisterMedia::memory("log-primary"), faults: Default::default(),
         });
         #[cfg(not(feature = "sim"))]
-        let primary = Arc::new(keyhome::MemoryKeyBucket::new("log-primary"));
+        let primary = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("log-primary"));
         set.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
-        let key_buckets = [Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary"))];
+        let key_buckets = [Arc::new(rtdb_keys::register_media::RegisterMedia::memory("primary")), Arc::new(rtdb_keys::register_media::RegisterMedia::memory("secondary"))];
         let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], kms_key, &effects)?;
         let registers_store = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers"));
         let (registers, _) = registers_store.open_with_retirement(&StorageRoot::root())?;
@@ -266,7 +266,7 @@ impl MemoryMedia {
             registers: registers.registers,
             #[cfg(feature = "sim")]
             registers_store,
-            heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
+            heads: Arc::new(rtdb_keys::register_media::RegisterMedia::memory("logkeeper")),
             objects: MemoryBlobStore::new(MEMORY_CELL),
             keepers: set,
             ports,
@@ -295,24 +295,24 @@ impl MemoryMedia {
         use logkeeper_proto::{Bucket as _, Condition, Objects as _};
 
         #[allow(clippy::expect_used, reason = "Only simulations and tests link it.")]
-        fn clone_key_bucket(src: &keyhome::MemoryKeyBucket) -> keyhome::MemoryKeyBucket {
+        fn clone_key_bucket(src: &rtdb_keys::register_media::RegisterMedia) -> rtdb_keys::register_media::RegisterMedia {
             let versioning = src
                 .versioning()
                 .now_or_never()
-                .expect("MemoryKeyBucket::versioning is immediate")
-                .expect("MemoryKeyBucket::versioning succeeds");
-            let dst = keyhome::MemoryKeyBucket::with_versioning(src.name(), versioning);
+                .expect("rtdb_keys::register_media::RegisterMedia::versioning is immediate")
+                .expect("rtdb_keys::register_media::RegisterMedia::versioning succeeds");
+            let dst = rtdb_keys::register_media::RegisterMedia::with_versioning(src.name(), versioning);
             for path in src.paths() {
                 if let Some((bytes, _tag)) = src
                     .get(&path)
                     .now_or_never()
-                    .expect("MemoryKeyBucket::get is immediate")
-                    .expect("MemoryKeyBucket::get succeeds")
+                    .expect("rtdb_keys::register_media::RegisterMedia::get is immediate")
+                    .expect("rtdb_keys::register_media::RegisterMedia::get succeeds")
                 {
                     let _ = dst
                         .put_if(&path, bytes, Condition::Absent)
                         .now_or_never()
-                        .expect("MemoryKeyBucket::put_if is immediate");
+                        .expect("rtdb_keys::register_media::RegisterMedia::put_if is immediate");
                 }
             }
             dst
@@ -661,7 +661,7 @@ mod tests;
 /// its cache private to KeyHome, exposing only service or exact puncture.
 #[cfg(feature = "sim")]
 pub struct SimulatedKeyReader {
-    keys: Arc<keyhome::SegmentKeys>,
+    keys: Arc<logkeeper_segment_keys::SegmentKeys>,
     log: logkeeper_contract::LogRef,
     segment: logkeeper_contract::SegmentId,
 }
@@ -716,7 +716,7 @@ impl MemoryMedia {
             let segment = logkeeper_contract::SegmentId(u128::from_be_bytes(name));
             let mut key = [0; 32];
             self.effects.entropy().fill_bytes(&mut key).map_err(|_| rtdb_value::errors::entropy_failed())?;
-            keys.create(log, segment, version, &keyhome::Key32::new(key)).await
+            keys.create(log, segment, version, &logkeeper_contract::Key32::new(key)).await
                 .map_err(|error| Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
             ids.push(segment);
         }

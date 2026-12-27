@@ -15,7 +15,7 @@ use std::{
 
 use logkeeper_effects::{Entropy, Monotonic};
 use uuid::Uuid;
-pub use keyhome::{Key32, L_KEY, LeaseClock};
+pub use keyhome::{Key32, KEY_LEASE as L_KEY, LeaseClock};
 use swap_answer::HomeRefusal;
 
 mod custody;
@@ -141,10 +141,9 @@ fn home_protocol_error(key: String, error: keyhome::Error) -> Error {
     match error {
         keyhome::Error::Punctured => Error::KeyPunctured { key },
         keyhome::Error::Denied { operation, object } => Error::PermissionDenied {
-            key: object, message: format!("The key home denied {operation}"),
+            key: object, message: format!("The key home denied {operation:?}"),
         },
         keyhome::Error::NotFound(_) => Error::UnitKeyMissing { key },
-        keyhome::Error::Refused { code, detail } => Error::KeyHomeRefused { key, code, detail },
         other => Error::KeyHomeInvalid { key, reason: other.to_string() },
     }
 }
@@ -1331,7 +1330,7 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Key32, MemoryKms};
     use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
     use crate::memory::{ManualLeaseClock, memory_keyrings};
     use rtdb_blob::Observed;
@@ -1364,9 +1363,6 @@ mod tests {
         assert!(matches!(map(keyhome::Error::NotFound("ring".into())), Error::UnitKeyMissing { .. }));
         assert!(matches!(map(keyhome::Error::Conflict), Error::KeyHomeConflict { .. }));
         assert!(matches!(map(keyhome::Error::Invalid("bad request".into())), Error::KeyHomeInvalid { .. }));
-        let refusal = map(keyhome::Error::Refused { code: "judge".into(), detail: "no".into() });
-        assert!(!refusal.is_unknown_write());
-        assert_eq!(rtdb_value::error::Anomaly::from(refusal).context["judge"], "judge");
         assert!(matches!(UnitKeyrings::closure_result::<()>(ring, Err(keyhome::Error::Unsettled("lost".into()))),
             Err(Error::KeyHomeUnsettled { .. })));
         assert!(matches!(UnitKeyrings::closure_result::<()>(ring, Err(keyhome::Error::Busy("slot".into()))), Ok(None)));
@@ -1530,7 +1526,7 @@ mod tests {
     }
 
     struct PausedBucket {
-        inner: MemoryKeyBucket,
+        inner: crate::register_media::RegisterMedia,
         remaining: AtomicUsize,
         pause_write: AtomicBool,
         opened: Notify,
@@ -1600,13 +1596,13 @@ mod tests {
     ) {
         let clock = Arc::new(ManualLeaseClock::default());
         let bucket = Arc::new(PausedBucket {
-            inner: MemoryKeyBucket::new("primary"),
+            inner: crate::register_media::RegisterMedia::memory("primary"),
             remaining: AtomicUsize::new(0),
             pause_write: AtomicBool::new(false),
             opened: Notify::new(),
             resume: Notify::new(),
         });
-        let home = Arc::new(PublicationKeyHome::open("test", bucket.clone(), Arc::new(MemoryKeyBucket::new("secondary")), keyhome::KeyRuntime::host()).await.unwrap());
+        let home = Arc::new(PublicationKeyHome::open("test", bucket.clone(), Arc::new(crate::register_media::RegisterMedia::memory("secondary")), keyhome::KeyRuntime::host()).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
         let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock.clone()));
@@ -1896,7 +1892,7 @@ mod tests {
 
     /// A key-home bucket that can refuse every write, and can answer every read `Busy` once its next write lands.
     struct FaultingBucket {
-        inner: MemoryKeyBucket,
+        inner: crate::register_media::RegisterMedia,
         refuse_writes: AtomicBool,
         busy_after_write: AtomicBool,
         busy: AtomicBool,
@@ -1905,7 +1901,7 @@ mod tests {
     impl FaultingBucket {
         fn new(name: &'static str) -> Arc<Self> {
             Arc::new(Self {
-                inner: MemoryKeyBucket::new(name), refuse_writes: AtomicBool::new(false),
+                inner: crate::register_media::RegisterMedia::memory(name), refuse_writes: AtomicBool::new(false),
                 busy_after_write: AtomicBool::new(false), busy: AtomicBool::new(false),
             })
         }
@@ -1941,7 +1937,7 @@ mod tests {
     async fn a_landed_swap_read_back_from_a_lagging_recovery_copy_is_not_refused_as_moved() {
         let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
         let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(MemoryKms::new(Key32::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_effects::system::entropy()));
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/e/0").unwrap();
@@ -1971,7 +1967,7 @@ mod tests {
     async fn a_lagging_secondary_serves_a_reader_and_decides_nothing_while_the_primary_is_out() {
         let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
         let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(MemoryKms::new(Key32::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_effects::system::entropy()));
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/e/0").unwrap();
@@ -2002,7 +1998,7 @@ mod tests {
     async fn an_absence_in_the_secondary_is_not_a_missing_keyring_while_the_primary_is_out() {
         let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
         let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(MemoryKms::new(Key32::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_effects::system::entropy()));
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
         let ring = KeyringId { lineage: LineageId([8; 16]), keyring: [7; 16] };
         keyrings.lineages().create(ring.lineage).await.unwrap();
@@ -2166,7 +2162,7 @@ mod tests {
     /// A recovery-region bucket that refuses every keyring write while `refusing` is set, as a recovery region out of
     /// reach for the key home's follow.
     struct RecoveryRefusing {
-        inner: MemoryKeyBucket,
+        inner: crate::register_media::RegisterMedia,
         refusing: std::sync::atomic::AtomicBool,
     }
 
@@ -2198,10 +2194,10 @@ mod tests {
     }
 
     /// Keyrings over a serving-region bucket and a recovery-region bucket the test can take out of reach.
-    async fn two_regions() -> (Arc<UnitKeyrings>, Arc<MemoryKeyBucket>, Arc<RecoveryRefusing>, Arc<ManualLeaseClock>) {
+    async fn two_regions() -> (Arc<UnitKeyrings>, Arc<crate::register_media::RegisterMedia>, Arc<RecoveryRefusing>, Arc<ManualLeaseClock>) {
         let clock = Arc::new(ManualLeaseClock::default());
-        let serving = Arc::new(MemoryKeyBucket::new("primary"));
-        let recovery = Arc::new(RecoveryRefusing { inner: MemoryKeyBucket::new("secondary"), refusing: Default::default() });
+        let serving = Arc::new(crate::register_media::RegisterMedia::memory("primary"));
+        let recovery = Arc::new(RecoveryRefusing { inner: crate::register_media::RegisterMedia::memory("secondary"), refusing: Default::default() });
         let home = Arc::new(PublicationKeyHome::open("test", serving.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
@@ -2212,7 +2208,7 @@ mod tests {
         format!("keys/test/keyrings/{}/{}", hex_bytes(&ring.lineage.0), hex_bytes(&ring.keyring))
     }
 
-    async fn held(bucket: &MemoryKeyBucket, ring: KeyringId) -> Option<Bytes> {
+    async fn held(bucket: &crate::register_media::RegisterMedia, ring: KeyringId) -> Option<Bytes> {
         bucket.get(&keyring_path(ring)).await.unwrap().map(|(bytes, _)| bytes)
     }
 
@@ -2394,7 +2390,7 @@ mod tests {
     /// A serving-region bucket that goes `Busy` immediately after accepting its first armed keyring replace, forcing
     /// the post-`Unsettled` read-back onto the lagging recovery bucket and the next retry attempt into `Busy`.
     struct PrimaryBusyAfterWrite {
-        inner: MemoryKeyBucket,
+        inner: crate::register_media::RegisterMedia,
         arm: std::sync::atomic::AtomicBool,
         busy: std::sync::atomic::AtomicBool,
     }
@@ -2433,12 +2429,12 @@ mod tests {
     async fn a_keyring_update_preserves_unsettled_across_later_errors_and_exhaustion() {
         let clock = Arc::new(ManualLeaseClock::default());
         let serving = Arc::new(PrimaryBusyAfterWrite {
-            inner: MemoryKeyBucket::new("primary"),
+            inner: crate::register_media::RegisterMedia::memory("primary"),
             arm: Default::default(),
             busy: Default::default(),
         });
         let recovery = Arc::new(RecoveryRefusing {
-            inner: MemoryKeyBucket::new("secondary"),
+            inner: crate::register_media::RegisterMedia::memory("secondary"),
             refusing: Default::default(),
         });
         let home = Arc::new(PublicationKeyHome::open("test", serving.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());

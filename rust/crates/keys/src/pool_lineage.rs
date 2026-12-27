@@ -1,7 +1,7 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use futures::future::BoxFuture;
-use keyhome::{LeaseClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, Result};
+use keyhome::{LeaseClock, Change, Error, Held, Key32, KeyHome, Kms, KEY_LEASE as L_KEY, Result};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_effects::plan::{drive, lent};
 
@@ -216,7 +216,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use bytes::Bytes;
-    use keyhome::{MemoryKeyBucket, MemoryKms};
+    use keyhome::{MemoryKms};
     use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
     use crate::names::LineageId;
 
@@ -294,15 +294,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_lineage_kek_read_uses_the_replica_on_busy_and_propagates_a_definite_refusal() {
-        let primary = Arc::new(MemoryKeyBucket::new("primary"));
-        let replica = Arc::new(MemoryKeyBucket::new("replica"));
+        let primary = Arc::new(crate::register_media::RegisterMedia::memory("primary"));
+        let replica = Arc::new(crate::register_media::RegisterMedia::memory("replica"));
         let home = PublicationKeyHome::open("domain", primary, replica.clone(), keyhome::KeyRuntime::host()).await.unwrap();
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let key = Key32::new([2; 32]);
         let writer = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         let wrapped = writer.wrap(b"lineage", &key).await.unwrap();
         let busy = Arc::new(FaultedBucket {
-            bucket: Arc::new(MemoryKeyBucket::new("primary")), refuse_get: Some(RegisterError::Busy), refuse_put: None,
+            bucket: Arc::new(crate::register_media::RegisterMedia::memory("primary")), refuse_get: Some(RegisterError::Busy), refuse_put: None,
         });
         let home = PublicationKeyHome::open("domain", busy, replica.clone(), keyhome::KeyRuntime::host()).await.unwrap();
         let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap(), key);
 
         let denied = Arc::new(FaultedBucket {
-            bucket: Arc::new(MemoryKeyBucket::new("primary")),
+            bucket: Arc::new(crate::register_media::RegisterMedia::memory("primary")),
             refuse_get: Some(RegisterError::denied(logkeeper_proto::ObjectOperation::Get, "lineage key")),
             refuse_put: None,
         });
@@ -321,8 +321,8 @@ mod tests {
 
     #[tokio::test]
     async fn failover_unwraps_once_per_birth_pool_and_preserves_lineage_destruction() {
-        let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
-        let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
+        let primary: Arc<dyn Bucket> = Arc::new(crate::register_media::RegisterMedia::memory("primary"));
+        let replica: Arc<dyn Bucket> = Arc::new(crate::register_media::RegisterMedia::memory("replica"));
         let home = Arc::new(PublicationKeyHome::open("domain", primary.clone(), replica.clone(), keyhome::KeyRuntime::host()).await.unwrap());
         let kms = Arc::new(CountedKms::new());
         let node = |pool: &str| Arc::new(PoolLineageKms::new(&home, pool.into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap());
@@ -353,8 +353,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_creator_retries_the_replica_copy_of_a_partly_written_pool_kek() {
-        let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
-        let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
+        let primary: Arc<dyn Bucket> = Arc::new(crate::register_media::RegisterMedia::memory("primary"));
+        let replica: Arc<dyn Bucket> = Arc::new(crate::register_media::RegisterMedia::memory("replica"));
         let unavailable = Arc::new(FaultedBucket {
             bucket: Arc::clone(&replica), refuse_get: None, refuse_put: Some(RegisterError::Busy),
         });
@@ -378,8 +378,8 @@ mod tests {
 
     #[tokio::test]
     async fn legacy_lineage_ciphertext_is_refused_without_a_kms_call() {
-        let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
-        let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
+        let primary: Arc<dyn Bucket> = Arc::new(crate::register_media::RegisterMedia::memory("primary"));
+        let replica: Arc<dyn Bucket> = Arc::new(crate::register_media::RegisterMedia::memory("replica"));
         let home = PublicationKeyHome::open("domain", primary.clone(), replica.clone(), keyhome::KeyRuntime::host()).await.unwrap();
         let kms = Arc::new(CountedKms::new());
         let context = b"rtdb/keyhome/lineage/v1/test";

@@ -9,6 +9,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod bucket;
+pub mod register_media;
+pub mod generation;
 pub(crate) use service::{unwrap_wrapped_key, wrap_with_key};
 pub mod compartment;
 #[cfg(test)]

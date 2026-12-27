@@ -7,7 +7,8 @@ use rtdb_attachment::due::DueSet;
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef};
 use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Checkpoint, Head, HeadVersion, KeyDigest, Lsn, NO_ROOT, Cause, TenureEvidence, TenureSigner, Versioned, WriteFailure};
+use rtdb_keys::generation::{GenerationEvidence, GenerationKey};
+use logkeeper_contract::{Checkpoint, Head, HeadVersion, KeyDigest, Lsn, NO_ROOT, Cause, Versioned, WriteFailure};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
@@ -49,8 +50,8 @@ pub struct ParkImage<'a> {
     pub epoch: rtdb_value::coord::WriterEpoch,
     pub root: &'a RootRef,
     pub segment: logkeeper_contract::SegmentId,
-    pub signer: TenureSigner,
-    pub evidence: TenureEvidence,
+    pub signer: GenerationKey,
+    pub evidence: GenerationEvidence,
 }
 
 /// Certifies the exact root while the writer has closed admission and still holds its tenure.
@@ -188,7 +189,7 @@ impl SeatLifecycle<'_> {
             self.database.require_settled_restore(&observed)?;
             if let Some(certify) = certify {
                 let certified = async {
-                    let (signer, evidence) = seat.writer.tenure().await.map_err(rtdb_log::log_error)?;
+                    let (signer, evidence) = seat.writer.tenure(seat.epoch.0).await.map_err(rtdb_log::log_error)?;
                     certify.certify(ParkImage {
                         database: seat.log.database(), epoch: writer_epoch.epoch, root: &root,
                         segment: seat.segment().id, signer, evidence,

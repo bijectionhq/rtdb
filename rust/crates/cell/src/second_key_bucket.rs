@@ -160,7 +160,7 @@ mod tests {
         let clock = Arc::clone(det.effects().monotonic());
         det.block_on(async {
             let faults = parking_lot::Mutex::new([("down".to_owned(), RecoveryWrites::default())].into());
-            let inner = Arc::new(RecoveryKeyBucket { inner: keyhome::MemoryKeyBucket::new("secondary"), faults });
+            let inner = Arc::new(RecoveryKeyBucket { inner: rtdb_keys::register_media::RegisterMedia::memory("secondary"), faults });
             let second = SecondKeyBucket::new(inner, Arc::clone(&clock));
             let write = |key| second.put_if(key, Bytes::from_static(b"key"), Condition::Absent);
 
@@ -181,7 +181,7 @@ mod tests {
         let clock = Arc::clone(det.effects().monotonic());
         det.block_on(async {
             for (bucket, answers) in [
-                (Arc::new(keyhome::MemoryKeyBucket::new("secondary")) as Arc<dyn Bucket>, true),
+                (Arc::new(rtdb_keys::register_media::RegisterMedia::memory("secondary")) as Arc<dyn Bucket>, true),
                 (Arc::new(Unreachable) as Arc<dyn Bucket>, false),
             ] {
                 let second = Arc::new(SecondKeyBucket::new(bucket, Arc::clone(&clock)));

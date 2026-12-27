@@ -1919,7 +1919,7 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let coverage = cold.value.checkpoint().unwrap();
 
-    let bucket = Arc::new(keyhome::MemoryKeyBucket::new("recovery"));
+    let bucket = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("recovery"));
     let root = format!("log/{:032x}/segments/{:032x}", log.db.db.as_u128(), segment.id.0);
     let slots = [format!("{root}/manifest"), format!("{root}/chunks/{:016x}", segment.genesis.base.0)];
     let ciphertext = bytes::Bytes::from_static(b"shipped segment");

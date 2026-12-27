@@ -1,7 +1,8 @@
 use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, SegmentRef, TenureEvidence, TenureSigner, Versioned};
+use rtdb_keys::generation::{GenerationEvidence, GenerationKey};
+use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, SegmentRef, Versioned};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
 use crate::recovery::{Withdrawn, Won};
@@ -102,7 +103,7 @@ pub(super) enum WriterControl {
     OpenWriter { won: Box<Won>, reply: Reply<Version> },
     OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
     SeatGrant(Reply<SeatGrant>),
-    Tenure { epoch: WriterEpoch, reply: Reply<(TenureSigner, TenureEvidence)> },
+    Tenure { epoch: WriterEpoch, reply: Reply<(GenerationKey, GenerationEvidence)> },
     Restrict { narrowing: Narrowing, reply: Reply<Drained> },
     /// Answers once no equivocation is being recorded, since the writer records one before it goes on.
     SettleEquivocation(Reply<()>),
@@ -1401,7 +1402,7 @@ impl WriterHandle {
     }
 
     /// Lends the segment key and evidence only while this actor holds the requested writer epoch.
-    pub async fn tenure(&self, epoch: WriterEpoch) -> Result<(TenureSigner, TenureEvidence)> {
+    pub async fn tenure(&self, epoch: WriterEpoch) -> Result<(GenerationKey, GenerationEvidence)> {
         self.call_control(|reply| WriterControl::Tenure { epoch, reply }).await
     }
 

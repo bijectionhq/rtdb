@@ -44,7 +44,7 @@ impl SessionStateKeys {
 
 #[cfg(test)]
 mod tests {
-    use keyhome::{Error, MemoryKeyBucket};
+    use keyhome::{Error};
     use logkeeper_proto::{Condition, Objects as _};
 
     use super::*;
@@ -71,7 +71,7 @@ mod tests {
     async fn a_key_that_the_primary_lost_is_neither_copied_back_nor_drawn_again() {
         let mut at = TestCustody::new();
         keys(&at).stage(1).await.unwrap();
-        at.primary = Arc::new(MemoryKeyBucket::new("primary"));
+        at.primary = Arc::new(crate::register_media::RegisterMedia::memory("primary"));
         assert!(matches!(keys(&at).stage(1).await, Err(Error::Diverged(_))));
         assert!(matches!(keys(&at).open(1).await, Err(Error::Unavailable(_))));
         assert!(at.primary.paths().is_empty());
@@ -81,7 +81,7 @@ mod tests {
     async fn a_key_that_the_replica_lost_follows_the_primary_again() {
         let mut at = TestCustody::new();
         let key = keys(&at).stage(1).await.unwrap();
-        at.replica = Arc::new(MemoryKeyBucket::new("replica"));
+        at.replica = Arc::new(crate::register_media::RegisterMedia::memory("replica"));
         assert_eq!(keys(&at).open(1).await.unwrap().as_bytes(), key.as_bytes());
         assert!(at.replica.paths().is_empty(), "opening writes nothing");
         assert_eq!(keys(&at).stage(1).await.unwrap().as_bytes(), key.as_bytes());

@@ -77,8 +77,8 @@ fn local_home(bound: &Bound<'_>, path: &std::path::Path) -> Result<Home> {
     let kms = keyhome::FileKms::open(path.join(step::kms_file()), bound.effects().entropy().clone()).map_err(key_home_error)?;
     let primary = step::primary_directory();
     let replica = step::replica_directory();
-    Ok((Arc::new(keyhome::FileKeyBucket::with_sync_policy(primary, path.join(primary), sync)),
-        Arc::new(keyhome::FileKeyBucket::with_sync_policy(replica, path.join(replica), sync)),
+    Ok((Arc::new(rtdb_keys::register_media::RegisterMedia(keyhome::FileKeyBucket::with_sync_policy(primary, path.join(primary), sync))),
+        Arc::new(rtdb_keys::register_media::RegisterMedia(keyhome::FileKeyBucket::with_sync_policy(replica, path.join(replica), sync))),
         HomeMedium::LocalFiles, Arc::new(kms)))
 }
 
@@ -140,7 +140,7 @@ pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
 
 fn key_home_error(error: keyhome::Error) -> Anomaly {
     if let keyhome::Error::Denied { operation, object } = error {
-        return rtdb_log::log_error(logkeeper_contract::Cause::StorageDenied { operation, object });
+        return rtdb_log::log_error(logkeeper_contract::Cause::StorageDenied { operation: rtdb_keys::register_media::object_operation(operation), object });
     }
     Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }

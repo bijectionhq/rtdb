@@ -29,15 +29,15 @@ pub(super) const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1
 
 #[tokio::test]
 async fn segment_key_listing_authenticates_the_wrapping_group_across_moves() {
-    use keyhome::{Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Key32, MemoryKms};
     use logkeeper_proto::Condition;
     use logkeeper_contract::{HeadVersion, LogId, SegmentId, SegmentKeyError};
 
-    let primary = Arc::new(MemoryKeyBucket::new("primary"));
-    let secondary = Arc::new(MemoryKeyBucket::new("secondary"));
-    let home = Arc::new(KeyHome::open("domain", primary.clone(), secondary.clone(), keyhome::KeyRuntime::host()).await.unwrap());
+    let primary = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("primary"));
+    let secondary = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("secondary"));
+    let home = logkeeper_segment_keys::SegmentKeyHome::open("domain", Arc::new(logkeeper_segment_keys::ProtoBucket(primary.clone())), Arc::new(logkeeper_segment_keys::ProtoBucket(secondary.clone())), keyhome::ReplicaPolicy::DeferredFollow, keyhome::KeyRuntime::host()).await.unwrap();
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
-    let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
+    let keys = logkeeper_segment_keys::SegmentKeys::new(home.clone(), kms.clone());
     let source = LogRef { cluster: ClusterId::new("cell").unwrap(), owner: logkeeper_testkit::test_group("source"), log: LogId(1) };
     let target = LogRef { owner: logkeeper_testkit::test_group("target"), ..source.clone() };
     let foreign = LogRef {
@@ -46,9 +46,9 @@ async fn segment_key_listing_authenticates_the_wrapping_group_across_moves() {
     };
     let first = SegmentId(1);
     let next = SegmentId(2);
-    let source_key = Key32::new([2; 32]);
+    let source_key = logkeeper_contract::Key32::new([2; 32]);
     keys.create(&source, first, HeadVersion(1), &source_key).await.unwrap();
-    keys.create(&target, next, HeadVersion(3), &Key32::new([3; 32])).await.unwrap();
+    keys.create(&target, next, HeadVersion(3), &logkeeper_contract::Key32::new([3; 32])).await.unwrap();
     let mut listed = keys.list(source.log).await.unwrap();
     listed.sort_by_key(|key| key.segment.0);
     assert_eq!(listed.into_iter().map(|key| (key.segment, key.owner, key.expected)).collect::<Vec<_>>(),
@@ -58,48 +58,48 @@ async fn segment_key_listing_authenticates_the_wrapping_group_across_moves() {
     assert!(matches!(keys.get(&foreign, first).await, Err(SegmentKeyError::Invalid(_))));
 
     let path = logkeeper_proto::segment_key_path(source.log, first);
-    let stored = home.read(&path).await.unwrap().unwrap();
+    let stored = home.home().read(&path).await.unwrap().unwrap();
     let mut legacy = stored.payload().to_vec();
     assert_eq!(legacy[0], 5);
     legacy[0] = 4;
-    assert!(matches!(home.commit(&path, keyhome::Change::Replace { base: &stored, payload: &legacy }).await,
+    assert!(matches!(home.home().commit(&path, keyhome::Change::Replace { base: &stored, payload: &legacy }).await,
         Err(keyhome::Error::Invalid(_))));
     // Only the test's backing bucket can install the malformed envelope.
-    home.commit("fixture", keyhome::Change::Create(&legacy)).await.unwrap();
-    let prefix = logkeeper_proto::key_home_prefix(home.scope());
+    home.home().commit("fixture", keyhome::Change::Create(&legacy)).await.unwrap();
+    let prefix = logkeeper_proto::key_home_prefix(home.home().scope());
     let body = primary.get(&format!("{prefix}fixture")).await.unwrap().unwrap().0;
     let object = logkeeper_proto::segment_key_object(&source.owner.scope, source.log, first);
     let tag = primary.get(&object).await.unwrap().unwrap().1;
     primary.put_if(&object, body, Condition::Matches(tag)).await.unwrap();
-    let reopened = keyhome::SegmentKeys::new(home, kms);
+    let reopened = logkeeper_segment_keys::SegmentKeys::new(home, kms);
     assert!(matches!(reopened.segment_key(source.owner.group.as_str(), source.log, first).await,
         Err(keyhome::Error::Unsupported(_))));
 }
 
 #[tokio::test]
 async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
-    use keyhome::{Change, Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Change, Key32, MemoryKms};
     use logkeeper_contract::{HeadVersion, LogId, SegmentId};
 
-    let serving = Arc::new(MemoryKeyBucket::new("serving"));
+    let serving = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("serving"));
     let recovery = Arc::new(RecoveryKeyBucket {
-        inner: MemoryKeyBucket::new("recovery"), faults: Default::default(),
+        inner: rtdb_keys::register_media::RegisterMedia::memory("recovery"), faults: Default::default(),
     });
-    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_SCOPE, serving.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
+    let home = logkeeper_segment_keys::SegmentKeyHome::open(logkeeper_testkit::TEST_SCOPE, Arc::new(logkeeper_segment_keys::ProtoBucket(serving.clone())), Arc::new(logkeeper_segment_keys::ProtoBucket(recovery.clone())), keyhome::ReplicaPolicy::DeferredFollow, keyhome::KeyRuntime::host()).await.unwrap();
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
-    let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
+    let keys = logkeeper_segment_keys::SegmentKeys::new(home.clone(), kms.clone());
     let log = LogRef { cluster: ClusterId::new("cell").unwrap(), owner: logkeeper_testkit::test_group("old"), log: LogId(1) };
     let segment = SegmentId(2);
-    keys.create(&log, segment, HeadVersion(1), &Key32::new([2; 32])).await.unwrap();
+    keys.create(&log, segment, HeadVersion(1), &logkeeper_contract::Key32::new([2; 32])).await.unwrap();
     let path = logkeeper_proto::segment_key_path(log.log, segment);
     let stored = logkeeper_proto::segment_key_object(&log.owner.scope, log.log, segment);
     let live = recovery.get(&stored).await.unwrap().unwrap().0;
 
     recovery.faults.lock().insert(stored.clone(), Default::default());
-    assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Invalid(_))));
+    assert!(matches!(home.home().commit(&path, Change::Retire).await, Err(keyhome::Error::Invalid(_))));
     assert!(matches!(keys.delete(&logkeeper_testkit::dead_key(&log, segment)).await,
         Err(logkeeper_contract::SegmentKeyError::Unavailable(_))));
-    assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
+    assert!(matches!(home.home().read(&path).await, Err(keyhome::Error::Punctured)));
     let inventory = keys.retirement_inventory(&log.owner.scope).unwrap().unwrap();
     let error = keys.follow_retirement(&log.owner.scope, log.log, segment).await.unwrap_err();
     assert_eq!(retirement_error(error), rtdb_log::log_error(Cause::Busy));
@@ -122,8 +122,8 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
 
     // Lose the answer before the journal CAS. A new process has neither
     // a local puncture nor the original wrapping group in its request.
-    let restarted = Arc::new(KeyHome::open(logkeeper_testkit::TEST_SCOPE, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
-    let retry = keyhome::SegmentKeys::new(restarted, kms);
+    let restarted = logkeeper_segment_keys::SegmentKeyHome::open(logkeeper_testkit::TEST_SCOPE, Arc::new(logkeeper_segment_keys::ProtoBucket(serving)), Arc::new(logkeeper_segment_keys::ProtoBucket(recovery.clone())), keyhome::ReplicaPolicy::DeferredFollow, keyhome::KeyRuntime::host()).await.unwrap();
+    let retry = logkeeper_segment_keys::SegmentKeys::new(restarted, kms);
     recovery.faults.lock().insert(stored.clone(), Default::default());
     assert!(!retry.follow_retirement(&log.owner.scope, LogId(99), segment).await.unwrap());
     assert!(!retry.follow_retirement(&log.owner.scope, log.log, SegmentId(3)).await.unwrap());
@@ -132,25 +132,25 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
 
 #[tokio::test]
 async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_kek_is_punctured() {
-    use keyhome::{Change, Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Change, Key32, MemoryKms};
     use logkeeper_contract::{HeadVersion, LogId, SegmentId, SegmentKeyError};
 
-    let serving = Arc::new(MemoryKeyBucket::new("serving"));
-    let recovery = Arc::new(MemoryKeyBucket::new("recovery"));
-    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_SCOPE, serving.clone(), recovery, keyhome::KeyRuntime::host()).await.unwrap());
+    let serving = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("serving"));
+    let recovery = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("recovery"));
+    let home = logkeeper_segment_keys::SegmentKeyHome::open(logkeeper_testkit::TEST_SCOPE, Arc::new(logkeeper_segment_keys::ProtoBucket(serving.clone())), Arc::new(logkeeper_segment_keys::ProtoBucket(recovery)), keyhome::ReplicaPolicy::DeferredFollow, keyhome::KeyRuntime::host()).await.unwrap();
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
-    let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
+    let keys = logkeeper_segment_keys::SegmentKeys::new(home.clone(), kms.clone());
     let log = LogRef { cluster: ClusterId::new("cell").unwrap(), owner: logkeeper_testkit::test_group("old"), log: LogId(1) };
     let segment = SegmentId(2);
-    keys.create(&log, segment, HeadVersion(1), &Key32::new([2; 32])).await.unwrap();
+    keys.create(&log, segment, HeadVersion(1), &logkeeper_contract::Key32::new([2; 32])).await.unwrap();
     // Inject physical loss of the group key. Ordinary callers cannot retire a KEK.
-    home.commit("fixture", Change::Retire).await.unwrap();
-    let prefix = logkeeper_proto::key_home_prefix(home.scope());
+    home.home().commit("fixture", Change::Retire).await.unwrap();
+    let prefix = logkeeper_proto::key_home_prefix(home.home().scope());
     let marker = serving.get(&format!("{prefix}fixture")).await.unwrap().unwrap().0;
     let object = format!("{prefix}kek/old");
     let tag = serving.get(&object).await.unwrap().unwrap().1;
     serving.put_if(&object, marker, logkeeper_proto::Condition::Matches(tag)).await.unwrap();
-    let reopened = keyhome::SegmentKeys::new(home.clone(), kms);
+    let reopened = logkeeper_segment_keys::SegmentKeys::new(home.clone(), kms);
     assert!(matches!(reopened.get(&log, segment).await,
         Err(SegmentKeyError::Corrupt(message)) if message.contains("missing group KEK")));
 
@@ -160,13 +160,11 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
     assert_eq!(inventory.unretired_page(log.log, None, 1).await.unwrap().segments, vec![segment]);
 }
 
-pub(super) async fn test_key_home() -> Arc<keyhome::KeyHome> {
-    Arc::new(keyhome::KeyHome::open(
-        logkeeper_testkit::TEST_SCOPE,
-        Arc::new(keyhome::MemoryKeyBucket::new("serving")),
-        Arc::new(keyhome::MemoryKeyBucket::new("recovery")),
+pub(super) async fn test_key_home() -> logkeeper_segment_keys::SegmentKeyHome {
+    logkeeper_segment_keys::SegmentKeyHome::open(
+        logkeeper_testkit::TEST_SCOPE, Arc::new(logkeeper_segment_keys::ProtoBucket(Arc::new(rtdb_keys::register_media::RegisterMedia::memory("serving")))), Arc::new(logkeeper_segment_keys::ProtoBucket(Arc::new(rtdb_keys::register_media::RegisterMedia::memory("recovery")))), keyhome::ReplicaPolicy::DeferredFollow,
         keyhome::KeyRuntime::host(),
-    ).await.unwrap())
+    ).await.unwrap()
 }
 
 async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: &str) -> rtdb_identity::NodeIdentity {
@@ -227,7 +225,7 @@ fn keeper_hint_publication_requires_native_ipv6_endpoints() {
 
 /// Hints of which one object can go missing, as a damaged or restored store loses it.
 struct LosingHints {
-    kept: keyhome::MemoryKeyBucket,
+    kept: rtdb_keys::register_media::RegisterMedia,
     lost: std::sync::OnceLock<String>,
 }
 
@@ -255,7 +253,7 @@ impl logkeeper::Objects for LosingHints {
 #[tokio::test]
 async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
     use logkeeper_proto::{HintBucket, hint_members_key};
-    let objects = keyhome::MemoryKeyBucket::new("logkeeper");
+    let objects = rtdb_keys::register_media::RegisterMedia::memory("logkeeper");
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     let far = now + 60_000;
     let live = [
@@ -299,7 +297,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
 
 #[tokio::test]
 async fn a_configured_zone_no_keeper_provisioned_fails_the_refresh_instead_of_reading_empty() {
-    let objects = keyhome::MemoryKeyBucket::new("logkeeper");
+    let objects = rtdb_keys::register_media::RegisterMedia::memory("logkeeper");
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     let served = hint(1, "euw1-az1", now + 60_000, &["[2001:db8::1]:5448"]);
     provision_zone(&objects, "cell", &served.zone).await.unwrap();
@@ -351,11 +349,11 @@ async fn logs_for_pool_with_port(
 
 /// Two nodes of the pool `pool` over the same head registers, keepers, control records and key home.
 pub(super) async fn two_nodes(
-    keepers: &logkeeper_testkit::MemoryKeepers, home: &Arc<keyhome::KeyHome>, records: &rtdb_cell_records::records::ControlRecords,
+    keepers: &logkeeper_testkit::MemoryKeepers, home: &logkeeper_segment_keys::SegmentKeyHome, records: &rtdb_cell_records::records::ControlRecords,
 ) -> [Arc<super::LogkeeperLogs>; 2] {
     let store = Arc::new(logkeeper::MemoryRegisters::new());
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([1; 32]), rtdb_effects::system::entropy()));
-    let keys: Arc<dyn SegmentKeys> = Arc::new(keyhome::SegmentKeys::new(Arc::clone(home), kms));
+    let keys: Arc<dyn SegmentKeys> = Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.clone(), kms));
     let node = || async {
         logs_of_node(keepers, &store, "pool", Arc::clone(&keys), records.clone(), |key, node, cluster, group| {
             keepers.port(key, node, cluster, group)

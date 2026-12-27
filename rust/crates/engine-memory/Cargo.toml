@@ -13,6 +13,7 @@ sim = ["rtdb-engine/sim", "rtdb-log/sim"]
 
 [dependencies]
 rtdb-store.workspace = true
+logkeeper-segment-keys.workspace = true
 rtdb-attachment.workspace = true
 async-trait.workspace = true
 futures.workspace = true

@@ -718,9 +718,10 @@ async fn a_loss_renews_its_reader_grant_only_later_and_also_after_the_fence() {
 }
 
 mod tenures {
+    use rtdb_keys::generation::{GenerationEvidence, GenerationKey};
     use logkeeper_contract::{
         Checkpoint, CheckpointEvidence, ClusterId, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, PositionState, Predecessor, ScopeId,
-        SegmentGenesis, SegmentRef, SignedPosition, Signer as SegmentSigner, Stamps, TenureEvidence, TenureSigner,
+        SegmentGenesis, SegmentRef, SignedPosition, Signer as SegmentSigner, Stamps,
         ZERO_NONCE, Zone,
     };
     use logkeeper_testkit::{TestIdentities, bind_writer, group_in, older_header, unbound_writer};
@@ -779,13 +780,13 @@ mod tenures {
     }
 
     /// Keepers 1 and 2 hold through `held`; keeper 3 holds nothing past the base.
-    fn evidence(ids: &TestIdentities, segment: &SegmentRef, held: u64) -> TenureEvidence {
+    fn evidence(ids: &TestIdentities, segment: &SegmentRef, held: u64) -> GenerationEvidence {
         let stamp = |k: u128, accepted: u64| SignedPosition::sign(
             &ids.issue(KeeperId(k), zone(k)), logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)), segment.id, PositionState::Open, Lsn(accepted), [0; 32], 1_000, logkeeper_contract::ClockBounds::DEFAULT, ZERO_NONCE,
         ).unwrap();
-        TenureEvidence::of(segment, Stamps {
+        GenerationKey::fixture(segment.id, EPOCH.get(), &[6; 32]).unwrap().evidence(segment, Stamps {
             segment: segment.id, nonce: None, stamps: vec![stamp(1, held), stamp(2, held + 3), stamp(3, 10)],
-        })
+        }).unwrap()
     }
 
     #[tokio::test]
@@ -798,6 +799,11 @@ mod tenures {
         let domain = StorageDomain::new("domain").unwrap();
         let database = bucket(1).database;
 
+        let proof = evidence(&ids, &segment, 20);
+        assert!(proof.verify_now(EPOCH.get() + 1, ids.as_ref()).is_none());
+        let mut altered = proof.bytes();
+        *altered.last_mut().unwrap() ^= 1;
+        assert!(GenerationEvidence::decode(&altered).unwrap().verify_now(EPOCH.get(), ids.as_ref()).is_none());
         let foreign = StorageDomain::new("other").unwrap();
         assert!(source.record(&foreign, database, EPOCH, 15, &evidence(&ids, &segment, 20)).await.is_err());
         assert!(source.record(&domain, database, EPOCH, 10, &evidence(&ids, &segment, 20)).await.is_err());
@@ -820,7 +826,7 @@ mod tenures {
         }
         let tenure = partner.tenure(&bucket(1), EPOCH, 15).await.unwrap();
         assert_eq!((tenure.start, tenure.end, tenure.epoch, tenure.database), (11, 21, EPOCH, database));
-        let lent = TenureSigner::new(&segment, Arc::new(SegmentSigner::from_seed(&[5; 32]))).unwrap();
+        let lent = GenerationKey::fixture(segment.id, EPOCH.get(), &[6; 32]).unwrap();
         let signer = WriterTenureSigner::new(lent).unwrap();
         assert_eq!(tenure.signer, *signer.public_key());
         assert!(signer.sign(b"bare").is_err(), "a writer-tenure signer signs COSE tenure statements only");
@@ -848,10 +854,10 @@ async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<rtdb_keys::Buc
     let domain = StorageDomain::new("domain").unwrap();
     let (serving, recovery) = regional_media();
     let generations = Arc::new(rtdb_keys::BucketKeyService::open(domain.clone(), serving, recovery.clone(), &rtdb_effects::system::effects()).await.unwrap());
-    let replica = Arc::new(keyhome::MemoryKeyBucket::new("b"));
+    let replica = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("b"));
     let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]), rtdb_effects::system::entropy()));
     let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open(
-        "domain", Arc::new(keyhome::MemoryKeyBucket::new("a")), replica.clone(),
+        "domain", Arc::new(rtdb_keys::register_media::RegisterMedia::memory("a")), replica.clone(),
         keyhome::KeyRuntime::host(),
     ).await.unwrap());
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(home, Arc::clone(&kms)));

@@ -1893,7 +1893,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         records.clone(), Arc::new(StatelessDrain),
     ).unwrap();
     assert!(matches!(control_member.renew_once().await, PresenceState::Active { .. }));
-    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), &effects, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
+    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(rtdb_keys::register_media::RegisterMedia::memory("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), &effects, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
     let node_member = write_member(&node, MemberRole::Node {
         writer_key: node.key_digest(), addr: "[::1]:1".into(), client: None, serves_cache: false,
         cache: None, schemas: Default::default(), draining: false,
@@ -3072,7 +3072,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         use rtdb_value::coord::Cut;
 
         struct LaggingRecovery {
-            bucket: keyhome::MemoryKeyBucket,
+            bucket: rtdb_keys::register_media::RegisterMedia,
             existing: Mutex<BTreeSet<String>>,
             hold_updates: AtomicBool,
         }
@@ -3111,11 +3111,11 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }
 
         let recovery = Arc::new(LaggingRecovery {
-            bucket: keyhome::MemoryKeyBucket::new("recovery"),
+            bucket: rtdb_keys::register_media::RegisterMedia::memory("recovery"),
             existing: Mutex::default(),
             hold_updates: AtomicBool::new(false),
         });
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone(), keyhome::KeyRuntime::host())
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(rtdb_keys::register_media::RegisterMedia::memory("serving")), recovery.clone(), keyhome::KeyRuntime::host())
             .await.unwrap();
         let lease = Arc::new(ManualLeaseClock::default());
         let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([41; 32]), rtdb_effects::system::entropy()));

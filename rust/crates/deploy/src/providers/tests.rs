@@ -61,7 +61,7 @@ async fn a_segment_key_lies_in_the_logs_own_key_home() {
         log: logkeeper_contract::LogId(1),
     };
     let version = logkeeper_contract::HeadVersion(1);
-    keys.create(&log, logkeeper_contract::SegmentId(1), version, &keyhome::Key32::new([7; 32])).await.unwrap();
+    keys.create(&log, logkeeper_contract::SegmentId(1), version, &logkeeper_contract::Key32::new([7; 32])).await.unwrap();
     let home = directory.path().join("keys");
     for copy in ["primary", "secondary"] {
         assert!(home.join("log").join(copy).exists(), "{copy}");

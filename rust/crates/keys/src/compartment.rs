@@ -38,7 +38,7 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Key32, MemoryKms};
     use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
     use rtdb_blob::key::ObjectKey;
 
@@ -49,7 +49,7 @@ mod tests {
     };
 
     struct RecoveryRefusingBucket {
-        inner: MemoryKeyBucket,
+        inner: crate::register_media::RegisterMedia,
         refusing: AtomicBool,
     }
 
@@ -115,9 +115,9 @@ mod tests {
     #[tokio::test]
     async fn publications_under_one_scope_share_its_keyring_and_never_an_ordinal() {
         let clock = Arc::new(ManualLeaseClock::default());
-        let serving = Arc::new(MemoryKeyBucket::new("serving"));
+        let serving = Arc::new(crate::register_media::RegisterMedia::memory("serving"));
         let recovery = Arc::new(RecoveryRefusingBucket {
-            inner: MemoryKeyBucket::new("recovery"),
+            inner: crate::register_media::RegisterMedia::memory("recovery"),
             refusing: AtomicBool::new(false),
         });
         let home = Arc::new(

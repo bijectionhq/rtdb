@@ -371,7 +371,7 @@ pub async fn database_destroyed(store: &UnitStore, secrets: &KeyHomeLineageSecre
 
 #[cfg(test)]
 mod tests {
-    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Key32, MemoryKms};
     use rtdb_keys::keyrings::PublicationKeyHome;
     use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::{DataKey, lineage::{LineageKeys, LineageSecrets as _}}};
 
@@ -384,7 +384,7 @@ mod tests {
 
     async fn secrets(store: Arc<UnitStore>) -> KeyHomeLineageSecrets {
         let home = Arc::new(PublicationKeyHome::open(
-            "d", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")),
+            "d", Arc::new(rtdb_keys::register_media::RegisterMedia::memory("a")), Arc::new(rtdb_keys::register_media::RegisterMedia::memory("b")),
             keyhome::KeyRuntime::host(),
         ).await.unwrap());
         family_secrets(store, Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]), rtdb_effects::system::entropy())))))

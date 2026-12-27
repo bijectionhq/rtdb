@@ -7,8 +7,9 @@ use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through_for_read};
 use std::sync::Arc;
 
+use rtdb_keys::generation::{GenerationEvidence, GenerationKey};
 use logkeeper_contract::{
-    Head, HeadVersion, Lsn, Predecessor, Cause, TenureEvidence, TenureSigner, Unknown,
+    Head, HeadVersion, Lsn, Predecessor, Cause, Unknown,
     UnknownCause, Versioned, WriteFailure,
 };
 use rtdb_log::{DatabaseLog, RootBasis, checked_head, log_anomaly, write_anomaly, seat::{RecoveryError, Seat}, segment_log::SeatedLog};
@@ -426,7 +427,7 @@ impl WriterCore {
 }
 
 impl SeatStatus<'_> {
-    pub(super) async fn tenure(&self, epoch: WriterEpoch) -> Result<(TenureSigner, TenureEvidence)> {
+    pub(super) async fn tenure(&self, epoch: WriterEpoch) -> Result<(GenerationKey, GenerationEvidence)> {
         if self.database.authority()?.epoch != epoch {
             return Err(rtdb_log::log_error(Cause::Fenced));
         }
@@ -438,7 +439,7 @@ impl SeatStatus<'_> {
         if !seat.matches_observed(&observed) {
             return Err(rtdb_log::log_error(Cause::Fenced));
         }
-        seat.writer.tenure().await.map_err(rtdb_log::log_error)
+        seat.writer.tenure(seat.epoch.0).await.map_err(rtdb_log::log_error)
     }
 
     /// The writer tick's head observation, needed only while the seat has no current lease.

@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_effects::{Entropy, Monotonic};
-use keyhome::{Key32, Kms, MemoryKeyBucket, MemoryKms};
+use keyhome::{Key32, Kms, MemoryKms};
 use logkeeper::{LogConfig, Objects};
 use logkeeper_contract::{ClockBounds, HeadReads, Heads, NodeId, Replication, SegmentReads};
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
@@ -79,16 +79,16 @@ pub(super) struct Storage {
 
 /// The keys of the database, which end with the process.
 struct Keys {
-    primary: Arc<MemoryKeyBucket>,
-    secondary: Arc<MemoryKeyBucket>,
+    primary: Arc<rtdb_keys::register_media::RegisterMedia>,
+    secondary: Arc<rtdb_keys::register_media::RegisterMedia>,
     kms: Arc<dyn Kms>,
     home: Arc<PublicationKeyHome>,
 }
 
 impl Keys {
     async fn open(effects: &Effects) -> Result<Self> {
-        let primary = Arc::new(MemoryKeyBucket::new("primary"));
-        let secondary = Arc::new(MemoryKeyBucket::new("secondary"));
+        let primary = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("primary"));
+        let secondary = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("secondary"));
         let kms = Arc::new(MemoryKms::new(Key32::new(random(effects.entropy().as_ref())?), Arc::clone(effects.entropy())));
         let home = PublicationKeyHome::open(DOMAIN, primary.clone(), secondary.clone(), key_runtime(effects)).await.map_err(unfit)?;
         Ok(Self { primary, secondary, kms, home: Arc::new(home) })
@@ -142,8 +142,8 @@ impl NodeLog {
         let boundary = ports.boundary(random(effects.entropy().as_ref())?, node, pool.clone());
         let verifier = boundary.verifier(ports.verifier());
         let parent_roots = Arc::new(ParentRoots::reading(Arc::clone(&verifier)));
-        let heads: Arc<dyn Objects> = Arc::new(MemoryKeyBucket::new("logkeeper"));
-        let segment_keys = Arc::new(keyhome::SegmentKeys::new(Arc::clone(keys.home.storage()), Arc::clone(&keys.kms)));
+        let heads: Arc<dyn Objects> = Arc::new(rtdb_keys::register_media::RegisterMedia::memory("logkeeper"));
+        let segment_keys = Arc::new(logkeeper_segment_keys::SegmentKeys::new(keys.home.segments().clone(), Arc::clone(&keys.kms)));
         let tier = LogTier::new(
             boundary, heads, cell.clone(), pool.clone(), LIMITS.quiet_ms(), Scale::default().log_config(LogConfig::new(LIMITS.quiet())),
             verifier, segment_keys, node_ports(effects),

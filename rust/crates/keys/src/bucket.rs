@@ -333,7 +333,7 @@ fn unordered() -> Anomaly {
 }
 
 /// `generation`'s master as `medium` holds it, unwrapped under `medium`'s domain key and leased for at most
-/// [`keyhome::L_KEY`] from the start of the bucket read, with the end of that lease.
+/// [`keyhome::KEY_LEASE`] from the start of the bucket read, with the end of that lease.
 async fn unwrap_master(
     masters: &Leases<ServiceGeneration, DataKey>, medium: &Medium, domain: &StorageDomain, generation: ServiceGeneration,
     purpose: LeaseUse,
@@ -539,7 +539,7 @@ impl RetirementBackend for BucketKeyService {
 
 #[cfg(test)]
 mod tests {
-    use keyhome::L_KEY;
+    use keyhome::KEY_LEASE;
     use rtdb_value::{coord::SpaceId, error::UnavailableKind};
 
     use super::{memory::ReplaceFault, *};

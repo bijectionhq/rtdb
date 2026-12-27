@@ -65,10 +65,11 @@ pub fn activation_for_test() -> RecoveryActivation {
 
 /// A keeper-authenticated writer signing key at its position interval: the Logkeeper segment writer key of the
 /// writer tenure that wrote the certified cut, lent for writer-tenure statements only
-/// ([`logkeeper_contract::SignKind::Tenure`]), with the positions a quorum of its keepers signed it holds.
+/// ([`rtdb_keys::generation::CONTEXT`]), with the positions a quorum of its keepers signed it holds.
 /// One writer epoch spans every segment its writer rolled onto, each under a fresh key, so a tenure is one segment's
 /// interval within the epoch.
 pub struct Tenure {
+    pub segment: logkeeper_contract::SegmentId,
     pub domain: StorageDomain,
     pub database: Uuid,
     pub epoch: NonZeroU64,
@@ -182,7 +183,7 @@ fn open_certificate(
 ) -> Result<(CertificateBody, Vec<u8>)> {
     let opened = open_bucket_record(expected, locator, live.key(), sealed)?;
     let body = Signed::<CertificateBody>::from_bytes(&opened)
-        .and_then(|signed| signed.verify_in_context(&tenure.signer, logkeeper_contract::SignKind::Tenure.context()))
+        .and_then(|signed| signed.verify_in_context(&tenure.signer, rtdb_keys::generation::CONTEXT))
         .map_err(|_| fault("Recovery certificate signature does not check"))?;
     if body.bucket != *expected || !tenure.covers(&body) {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));

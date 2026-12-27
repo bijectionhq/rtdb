@@ -474,7 +474,7 @@ async fn a_damaged_root_of_the_deadline_index_holds_no_review_and_each_is_told_t
 }
 
 struct RecoveryBucket {
-    objects: keyhome::MemoryKeyBucket,
+    objects: rtdb_keys::register_media::RegisterMedia,
     refuse_writes: std::sync::atomic::AtomicBool,
     paused: Mutex<Option<String>>,
     blocked: tokio::sync::Notify,
@@ -515,14 +515,14 @@ impl Bucket for RecoveryBucket {
 
 async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::UnitKeyrings>, Arc<RecoveryBucket>) {
     let recovery = Arc::new(RecoveryBucket {
-        objects: keyhome::MemoryKeyBucket::new("recovery"),
+        objects: rtdb_keys::register_media::RegisterMedia::memory("recovery"),
         refuse_writes: std::sync::atomic::AtomicBool::new(false),
         paused: Mutex::default(),
         blocked: tokio::sync::Notify::new(),
     });
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(rtdb_keys::register_media::RegisterMedia::memory("serving")), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_effects::system::entropy()));
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
     let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock));
     (keyrings, recovery)
@@ -530,11 +530,11 @@ async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::Uni
 
 async fn keyrings_that_state_local_files() -> Arc<rtdb_keys::keyrings::UnitKeyrings> {
     let home = rtdb_keys::keyrings::PublicationKeyHome::open_on(
-        "test", Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+        "test", Arc::new(rtdb_keys::register_media::RegisterMedia::memory("primary")), Arc::new(rtdb_keys::register_media::RegisterMedia::memory("secondary")),
         &rtdb_keys::keyrings::HomeMedium::LocalFiles, keyhome::KeyRuntime::host(),
     ).await.unwrap();
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_effects::system::entropy()));
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
     Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock))
 }

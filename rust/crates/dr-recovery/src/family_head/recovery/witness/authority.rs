@@ -97,7 +97,7 @@ impl ReplicaRecoveryKeys {
         if !authority_step::named_region(region.len()) {
             return Err(fault("Recovery keys need their region"));
         }
-        let replica = keyhome::RecoveryReplica::open(domain.as_str(), replica).map_err(|error| {
+        let replica = rtdb_keys::register_media::recovery_replica(domain.as_str(), replica).map_err(|error| {
             Anomaly::from_code(KEY_HOME, format!("The key replica of {} does not open: {error}", domain.as_str()))
         })?;
         Ok(Self {

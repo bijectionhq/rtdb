@@ -126,7 +126,8 @@ impl WriterImageSource {
         let history = self.databases.opener().export_image(log, head, cut).await?;
         let authority = self.binding.bind(cell, at.database, Some(bucket_time)).await?;
         let writer = self.binding.tenures.signer(&authority.bucket, at.writer_epoch, at.position).await?;
-        if writer.public_key().raw() != segment.genesis.segment_key.as_slice() {
+        let recorded = self.binding.tenures.tenure(&authority.bucket, at.writer_epoch, at.position).await?;
+        if recorded.segment != segment.id || writer.public_key() != &recorded.signer {
             return Err(superseded());
         }
         let capture = self.assemble(at.writer_epoch, history, authority, writer).await?;

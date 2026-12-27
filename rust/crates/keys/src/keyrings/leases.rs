@@ -18,7 +18,7 @@ use tokio::{
     task::AbortHandle,
 };
 
-use keyhome::{L_KEY, LeaseClock};
+use keyhome::{KEY_LEASE as L_KEY, LeaseClock};
 use logkeeper_contract::KEY_WATCH;
 use rtdb_effects::plan::{drive, lent};
 
@@ -389,7 +389,7 @@ async fn expire<K, V>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyhome::{L_KEY, LeaseClock};
+    use keyhome::{KEY_LEASE as L_KEY, LeaseClock};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[derive(Default)]

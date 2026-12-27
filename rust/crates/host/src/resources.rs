@@ -199,8 +199,8 @@ impl LogKeyMedia {
 
     /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
     /// this key home (IDEAL §0.1).
-    pub async fn segment_keys(&self) -> Result<Arc<keyhome::SegmentKeys>> {
-        Ok(Arc::new(keyhome::SegmentKeys::new(self.node_home().await?.home, Arc::clone(&self.kms))))
+    pub async fn segment_keys(&self) -> Result<Arc<logkeeper_segment_keys::SegmentKeys>> {
+        Ok(Arc::new(logkeeper_segment_keys::SegmentKeys::new(self.buckets.home().await?.segments().clone(), Arc::clone(&self.kms))))
     }
 }
 
@@ -269,7 +269,7 @@ fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
     if let keyhome::Error::Denied { operation, object } = error {
         use rtdb_value::error::{Anomaly, ForbiddenKind, Kind};
         return Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-            format!("The key home denied {operation} of {object}"));
+            format!("The key home denied {operation:?} of {object}"));
     }
     rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }

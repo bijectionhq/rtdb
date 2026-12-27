@@ -3,7 +3,7 @@
 use std::{fmt, ops::Deref, time::SystemTime};
 
 use logkeeper_contract::{ClusterId, OwnerGroup, ScopeId, Zone};
-use logkeeper_net::{CallerError, GroupSan, RoleSan, SAN_PREFIX, San, Sans};
+use logkeeper_net::{CallerError, RoleSan, SAN_PREFIX, San, Sans};
 use rtdb_crypto::KeyDigest;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
@@ -348,12 +348,7 @@ const ROLE_PREFIX: &str = "urn:rtdb:role:";
 /// scope. Each name of RTDB's is one that Logkeeper takes. A name that it did not take
 /// would be missing, and [`SubjectCodec::decode`] refuses a certificate without it.
 fn logkeeper_names(subject: &NodeSubject) -> impl Iterator<Item = San> {
-    let group = match &subject.scope.pool {
-        NodePool::Keeper => Some(GroupSan::Keepers),
-        pool @ (NodePool::Control | NodePool::Ingress | NodePool::Data(_)) => {
-            OwnerGroup::new(pool.as_str()).map(GroupSan::Data)
-        }
-    };
+    let group = OwnerGroup::new(subject.scope.pool.as_str());
     let placement = match &subject.placement {
         Some(CertificatePlacement::StorageDomain(domain)) => ScopeId::new(domain.as_str()).map(San::Scope),
         Some(CertificatePlacement::KeeperZone(zone)) => Zone::new(zone.as_str()).map(San::Zone),
@@ -394,14 +389,11 @@ impl SubjectCodec for UrnSubjectCodec {
         if !subject_step::decoded_core_uris_present(stated.node.is_some(), stated.cluster.is_some(), stated.group.is_some()) {
             return Err(invalid("The certificate lacks a node, cluster or group URI"));
         }
-        let Sans { node: Some(node), cluster: Some(cluster), group: Some(group), scope: domain, zone, role: access } = stated else {
+        let Sans { node: Some(node), cluster: Some(cluster), group: Some(group), scope: domain, zone, role: access, writer_key: None } = stated else {
             return Err(invalid("The certificate lacks a node, cluster or group URI"));
         };
         let node = NodeId::new(Uuid::from_u128(node.0)).map_err(|_| invalid("A node URI needs a nonzero UUID"))?;
-        let scope = PoolAddress::new(cluster.as_str(), match &group {
-            GroupSan::Keepers => KEEPERS_POOL,
-            GroupSan::Data(name) => name.as_str(),
-        })?;
+        let scope = PoolAddress::new(cluster.as_str(), group.as_str())?;
         let named = named.map(|value| names_step::reading_role(value)
             .ok_or_else(|| invalid("A role URI names a follower or an analytical reader"))).transpose()?;
         let role = pool_role::stated(scope.pool.kind(), named, access.map(Access::from))
@@ -665,7 +657,7 @@ mod tests {
             let uris = codec.encode(&subject(pool));
             let stated = Sans::read(uris.iter().map(String::as_str)).unwrap();
             let name = OwnerGroup::new(pool).unwrap();
-            assert_eq!((stated.group, stated.role), (Some(GroupSan::Data(name)), None));
+            assert_eq!((stated.group, stated.role), (Some(name), None));
             assert_eq!((stated.scope, stated.zone), (None, None));
         }
     }

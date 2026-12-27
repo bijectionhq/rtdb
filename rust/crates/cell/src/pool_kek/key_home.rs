@@ -17,10 +17,10 @@ use rtdb_value::error::{Anomaly, Result};
 ///
 /// It shares the segment keys of the log client, so this node seals under a new generation at once. Every other node of
 /// the pool finds it within `L_KEY`.
-pub struct KeyHomePoolKeks(Arc<keyhome::SegmentKeys>);
+pub struct KeyHomePoolKeks(Arc<logkeeper_segment_keys::SegmentKeys>);
 
 impl KeyHomePoolKeks {
-    pub fn new(keys: Arc<keyhome::SegmentKeys>) -> Self { Self(keys) }
+    pub fn new(keys: Arc<logkeeper_segment_keys::SegmentKeys>) -> Self { Self(keys) }
 }
 
 #[async_trait]
@@ -42,7 +42,7 @@ impl PoolKeks for KeyHomePoolKeks {
 /// A key home that gave no answer can be asked again, also through another node. Every other error is definite.
 fn refused(error: keyhome::Error) -> Anomaly {
     match error {
-        keyhome::Error::Denied { operation, object } => rtdb_log::storage_denied(operation, object),
+        keyhome::Error::Denied { operation, object } => rtdb_log::storage_denied(rtdb_keys::register_media::object_operation(operation), object),
         error => match refusal(is_unanswered(&error)) {
             Refusal::AskAgain =>
                 Anomaly::from_code(crate::errors::KEY_HOME, format!("The key home did not settle the pool's KEK: {error}")),
@@ -65,7 +65,7 @@ mod tests {
 
     #[test]
     fn only_an_unanswered_key_home_is_asked_again() {
-        let denied = refused(keyhome::Error::Denied { operation: logkeeper_contract::ObjectOperation::Put, object: "kek/p".into() });
+        let denied = refused(keyhome::Error::Denied { operation: keyhome::KeyOperation::Put, object: "kek/p".into() });
         assert_eq!(denied.retry(), Retry::Never);
         assert_eq!(refused(keyhome::Error::Invalid("exhausted".into())).retry(), Retry::Never);
         for error in [keyhome::Error::Busy("slow".into()), keyhome::Error::Unavailable("down".into()), keyhome::Error::Unsettled("lost".into())] {

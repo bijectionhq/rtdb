@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use futures::FutureExt;
-use keyhome::{BootClock, Key32, MemoryKeyBucket, MemoryKms};
+use keyhome::{BootClock, Key32, MemoryKms};
 use crate::keyrings::{LineageSecrets, PublicationKeyHome};
 use logkeeper_proto::Bucket;
 use parking_lot::Mutex;
@@ -180,7 +180,7 @@ impl KeyService for LocalKeyService {
 /// A listable register bucket for tests that also need a head census.
 #[cfg(feature = "test-support")]
 pub fn register_bucket(name: &str) -> Arc<dyn Bucket> {
-    Arc::new(MemoryKeyBucket::new(name))
+    Arc::new(crate::register_media::RegisterMedia::memory(name))
 }
 
 /// Keyrings in an in-memory key home under an in-memory KMS.
@@ -199,15 +199,15 @@ pub fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effects::Ef
 #[cfg(feature = "test-support")]
 pub fn memory_segment_keys(domain: &str) -> BlobResult<Arc<dyn logkeeper_contract::SegmentKeys>> {
     let (home, kms) = memory_home(domain, &rtdb_effects::system::effects())?;
-    Ok(Arc::new(keyhome::SegmentKeys::new(home.storage().clone(), kms)))
+    Ok(Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms)))
 }
 
 fn memory_home(domain: &str, effects: &rtdb_effects::Effects) -> BlobResult<(Arc<PublicationKeyHome>, Arc<MemoryKms>)> {
     let (primary, secondary): (Arc<dyn Bucket>, Arc<dyn Bucket>) = (
-        Arc::new(MemoryKeyBucket::new("primary")),
-        Arc::new(MemoryKeyBucket::new("secondary")),
+        Arc::new(crate::register_media::RegisterMedia::memory("primary")),
+        Arc::new(crate::register_media::RegisterMedia::memory("secondary")),
     );
-    // MemoryKeyBucket::versioning is an immediate read. Poll the ordinary
+    // crate::register_media::RegisterMedia::versioning is an immediate read. Poll the ordinary
     // validated open once, including inside a driven task, without starting
     // another executor or silently accepting a pending validation.
     let home = PublicationKeyHome::open(domain, primary, secondary, crate::keyrings::key_runtime(effects))
