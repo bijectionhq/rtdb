@@ -1,6 +1,7 @@
 //! Composition laws for the login and the keys of an account, the window of a feed, the objects beside a head and the stored
 //! values of a series.
 
+use crate::{admin_step, archive_step, head_objects_step, numeric_w40_step as numeric, window_step};
 use vstd::prelude::*;
 
 verus! {
@@ -50,6 +51,16 @@ proof fn only_a_write_leaves_a_doubt(failure: head_objects_step::Failure)
 {
 }
 
+proof fn a_tag_names_one_value(one: numeric::Stored, other: numeric::Stored)
+    requires numeric::tag_of(one) == numeric::tag_of(other),
+    ensures one == other,
+{
+}
 
+proof fn a_tag_names_one_spacing(one: numeric::Spaced, other: numeric::Spaced)
+    requires numeric::spacing_of(one) == numeric::spacing_of(other),
+    ensures one == other,
+{
+}
 
 }

@@ -12,6 +12,8 @@ mod lost_end_w39_step;
 mod root_basis_step;
 #[path = "../../../rust/crates/scalar/src/scalar_key_step.rs"]
 mod scalar_key_step;
+#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs"]
+mod series_w40_step;
 
 mod laws;
 

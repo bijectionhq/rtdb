@@ -1,5 +1,6 @@
 //! Laws of the scalar keys, the pages of a series value, the origin of a root and the start after a loss.
 
+use crate::{capabilities_step, lost_end_w39_step, root_basis_step, scalar_key_step, series_w40_step as pages};
 use vstd::prelude::*;
 
 verus! {
@@ -31,8 +32,55 @@ proof fn signs_sort_as_their_numbers()
 {
 }
 
+proof fn a_length_has_one_page_count(length: int, one: int, other: int)
+    requires 0 <= length, pages::paged(length, one), pages::paged(length, other),
+    ensures one == other,
+{
+}
 
+proof fn every_page_holds_something(length: int, count: int, index: int)
+    requires pages::paged(length, count), 0 <= index < count,
+    ensures 0 < pages::part(length - index * pages::PAGE) <= pages::PAGE,
+{
+}
 
+/// Taking the next page leaves exactly the bytes for the remaining pages.
+proof fn pages_leave_no_gap(length: int, count: int)
+    requires pages::paged(length, count), count > 0,
+    ensures
+        0 <= length - pages::part(length),
+        pages::paged(length - pages::part(length), count - 1),
+{
+}
+
+proof fn a_full_page_has_the_declared_width(left: int)
+    requires left >= pages::PAGE,
+    ensures pages::part(left) == pages::PAGE,
+{
+}
+
+proof fn a_page_starts_after_its_predecessors(length: int, count: int, index: int)
+    requires pages::paged(length, count), 0 <= index < count,
+    ensures
+        pages::paged(length - index * pages::PAGE, count - index),
+        index + 1 < count ==> index * pages::PAGE + pages::part(length - index * pages::PAGE)
+            == (index + 1) * pages::PAGE,
+{
+}
+
+/// A prefix that spans two pages stops at its requested length or exhausts both pages.
+fn a_prefix_stops_at_its_bound(first: usize, second: usize, wanted: usize) -> (held: usize)
+    ensures held <= wanted, held <= first + second, held == wanted || held == first + second,
+{
+    let initial = pages::taken(first, wanted, 0);
+    initial + pages::taken(second, wanted, initial)
+}
+
+fn a_complete_prefix_takes_no_more(page: usize, wanted: usize) -> (taken: usize)
+    ensures taken == 0,
+{
+    pages::taken(page, wanted, wanted)
+}
 
 /// No root stands on a checkpoint of its own log and of its parent's at once.
 proof fn a_root_has_one_origin<T>(origin: root_basis_step::Origin<T>)

@@ -31,14 +31,10 @@
     "proof::scalar_key_step::place_of": "rust/crates/scalar/src/scalar_key_step.rs",
     "proof::scalar_key_step::pair_of": "rust/crates/scalar/src/scalar_key_step.rs",
     "proof::scalar_key_step::last_pair": "rust/crates/scalar/src/scalar_key_step.rs",
-    "proof::series_step::width": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
-    "proof::series_step::page_count": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
-    "proof::series_step::right_count": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
-    "proof::series_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
-    "proof::series_step::right_part": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
-    "proof::series_step::part_range": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
-    "proof::series_step::raised": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
-    "proof::series_step::needs_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::taken": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::kept_evidence_step::last_names": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
     "proof::kept_evidence_step::is_disposed": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
     "proof::capabilities_step::is_name_byte": "rust/crates/client/src/capabilities_step.rs",
@@ -61,7 +57,11 @@
     "proof::laws::a_root_has_one_origin": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::a_fork_is_born_at_zero": "verification/verus/w39_c04_steps/laws.rs",
     "proof::laws::the_separator_is_in_no_name": "verification/verus/w39_c04_steps/laws.rs",
-    "proof::laws::a_foreign_start_keeps_nothing": "verification/verus/w39_c04_steps/laws.rs"
+    "proof::laws::a_foreign_start_keeps_nothing": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::a_full_page_has_the_declared_width": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::a_page_starts_after_its_predecessors": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::a_prefix_stops_at_its_bound": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::a_complete_prefix_takes_no_more": "verification/verus/w39_c04_steps/laws.rs"
   },
   "controls": {
     "w39_c04_scalar_tag_of": {

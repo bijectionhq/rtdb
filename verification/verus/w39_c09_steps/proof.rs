@@ -10,6 +10,8 @@ mod succession_step;
 mod unborn_step;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs"]
 mod basis_codec_step;
+#[path = "../../../rust/crates/client/src/evidence/evidence_w40_step.rs"]
+mod evidence_w40_step;
 
 mod laws;
 

@@ -35,7 +35,7 @@
     "proof::unborn_step::length_bytes": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
     "proof::unborn_step::length_of": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
     "proof::unborn_step::is_whole": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
-    "proof::evidence_step::shows_committed": "rust/crates/client/src/evidence/evidence_step.rs",
+    "proof::evidence_w40_step::shows_committed": "rust/crates/client/src/evidence/evidence_w40_step.rs",
     "proof::basis_codec_step::tag_of": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
     "proof::basis_codec_step::stated_by": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
     "proof::laws::a_place_comes_back_from_the_wire": "verification/verus/w39_c09_steps/laws.rs",
