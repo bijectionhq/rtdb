@@ -11893,3 +11893,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(cell): isolate ingress listeners and routed connections (unverified)
   Run `cargo test --locked -p rtdb-cell-ingress`, `cargo test --locked -p rtdb-host --test edge_ingress` and `cargo test --locked -p rtdb-adapter-services ingress`.
   Recheck the ingress and peer opening Verus areas and the cell-ingress shell against the moved sources.
+
+- refactor(cell): bind keeper and key custody outside the authority (unverified)
+  Run `cargo test --locked -p rtdb-cell-custody`, `cargo test --locked -p rtdb-cell disposal`, `cargo test --locked -p rtdb-log scoped_head` and `cargo test --locked -p rtdb-host --features sim --test cell`.
+  Verify the key-home and keeper proof areas, evidence reader, release passes, host simulation features and lockfile.

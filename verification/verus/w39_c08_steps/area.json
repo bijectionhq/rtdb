@@ -4,7 +4,7 @@
     "rust/crates/client-api/src/archive.rs",
     "rust/crates/client/src/admin.rs",
     "rust/crates/client/src/window.rs",
-    "rust/crates/cell/src/head_objects.rs",
+    "rust/crates/cell-custody/src/head_objects.rs",
     "rust/crates/typed-model/src/series_query/numeric.rs"
   ],
   "flags": [
@@ -23,9 +23,9 @@
     "proof::admin_step::key_millis": "rust/crates/client/src/admin/admin_step.rs",
     "proof::window_w39_step::takes": "rust/crates/client/src/window/window_w39_step.rs",
     "proof::window_w39_step::is_new_outage": "rust/crates/client/src/window/window_w39_step.rs",
-    "proof::head_objects_step::lies_below": "rust/crates/cell/src/head_objects/head_objects_step.rs",
-    "proof::head_objects_step::read_told": "rust/crates/cell/src/head_objects/head_objects_step.rs",
-    "proof::head_objects_step::write_told": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+    "proof::head_objects_step::lies_below": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+    "proof::head_objects_step::read_told": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+    "proof::head_objects_step::write_told": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
     "proof::numeric_w40_step::value_tag": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::tagged_value": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::spacing_tag": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
@@ -184,14 +184,14 @@
       "defect": "Takes a name that only begins like the folder for one in it.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
           "find": "    if key[folder.len()] != 47 {\n        return false;\n    }\n    let mut at",
           "replace": "    if key[folder.len()] != 47 {\n        return true;\n    }\n    let mut at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
           "function": "lies_below",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Calls a failed read ambiguous.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
           "find": "Failure::Unsent | Failure::Unknown => Told::Busy,\n    }\n}\n\n/// What a failed write",
           "replace": "Failure::Unsent | Failure::Unknown => Told::Ambiguous,\n    }\n}\n\n/// What a failed write"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
           "function": "read_told",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "Says that nothing changed after a write that may have been served.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
           "find": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Ambiguous,",
           "replace": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Busy,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
           "function": "write_told",
           "category": "postcondition not satisfied"
         }

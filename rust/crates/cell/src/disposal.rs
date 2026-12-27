@@ -611,26 +611,7 @@ pub(crate) trait DatabaseHeads: Send + Sync {
     async fn head(&self, pool: &Pool, db: Db) -> Result<Option<ObservedHead>>;
 }
 
-/// What lies beside the heads in the cell's registers, read alone. A key names its place from the root of the bucket.
-struct BesideHeads(rtdb_blob::RegisterSpace);
-
-impl logkeeper::Objects for BesideHeads {
-    fn get<'a>(
-        &'a self, key: &'a str,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-        Box::pin(async move {
-            let outside = || logkeeper::RegisterError::Failed(format!("{key} is outside the cell's registers"));
-            let key = rtdb_blob::ObjectKey::new(key).ok().and_then(|key| key.strip_prefix(self.0.prefix())).ok_or_else(outside)?;
-            self.0.get_tagged(&key, &rtdb_blob::ReadContext::foreground()).await.map_err(|_| logkeeper::RegisterError::Busy)
-        })
-    }
-
-    fn put_if<'a>(
-        &'a self, key: &'a str, _: bytes::Bytes, _: logkeeper::Condition,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
-        Box::pin(async move { Err(logkeeper::RegisterError::denied(logkeeper_contract::ObjectOperation::Put, key)) })
-    }
-}
+use rtdb_log::scoped_head::BesideHeads;
 
 /// [`DatabaseHeads`] read as the control role reads them: the heads from Logkeeper's registers, and the evidence that an End
 /// names from the registers of the cell.

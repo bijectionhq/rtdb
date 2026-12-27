@@ -166,7 +166,7 @@ Root collection grants keys through the ranking of the [root retention model](..
 * **Dispatch.** A keeper gives up records only with their whole segment (Logkeeper `src/log/maintenance/release.rs`, `Maintenance::release`).
   The Lean model keeps the per-member trim step, so it allows more runs than production has, and the trim results below are results about that model.
   Any pool of the domain can retire the key under Logkeeper's coverage rules.
-  The segment's own pool requests every physical release, starting with the first, through Logkeeper (`cell/src/keeper_releases.rs`).
+  The segment's own pool requests every physical release, starting with the first, through Logkeeper (`cell-custody/src/keeper_releases.rs`).
   Logkeeper admits that pool only once both key buckets show retirement.
   A keeper releases them only after it reads in both key buckets that the segment's key is retired.
   Logkeeper runs one exchange per requested member and reports the entire attempt.
@@ -381,7 +381,7 @@ Paths are relative to `rust/crates/`.
 | `cell/src/disposal.rs`, `log/src/terminal_register.rs`, `cell-registers/src/{records,fences}.rs` and `records/*.rs` | Control records of a database, a pool or a node | The drop is proven, or the delete names the write that was judged (`Erase.JudgedDelete`) |
 | `cell-registers/src/records.rs` `retire_membership`, `records/routes.rs` `trim_route_journal` | Old membership changes and route pages | A published summary or floor names what stays, and a reader starts there |
 
-`blob`, `store`, `unit-store`, `keys` and `cell/src/logkeeper_logs.rs` hold the primitives. They decide nothing.
+`blob`, `store`, `unit-store`, `keys` and `cell-custody/src/logkeeper_logs.rs` hold the primitives. They decide nothing.
 
 #### What a stale or a repeated deletion finds
 

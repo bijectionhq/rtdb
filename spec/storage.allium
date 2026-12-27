@@ -687,7 +687,7 @@ value KeyGeneration {
 -- The registers bucket refuses every principal a put that carries neither If-None-Match nor If-Match under registers/rtdb/*, and Logkeeper's registers bucket refuses it for every object.
 -- Logkeeper's registers bucket is encrypted under the object store's own key, so a keeper needs no right on any KMS key.
 -- The objects that RTDB keeps beside a head, under registers/rtdb/keepers/<domain>/<database>/, lie in RTDB's registers bucket under RTDB's KMS key, in every deployment, and never in the bucket that holds the heads.
--- The cell routes each object of the log tier by its key: a key under registers/ goes to the cell's registers, and head/ and every other key to Logkeeper's (cell/src/head_objects.rs).
+-- The cell routes each object of the log tier by its key: a key under registers/ goes to the cell's registers, and head/ and every other key to Logkeeper's (cell-custody/src/head_objects.rs).
 -- The tombstone of an unborn database is the one RTDB object at a head key, so it lies in Logkeeper's bucket. It has to race the birth on the same slot, and one create-only write decides only within one object.
 -- Each of the two key homes has a primary and a recovery bucket and its own multi-Region KMS key, and a deployment that names one KMS key for both is refused.
 -- Member bucket grants bind the caller's role and pool tag to the owning account and cover the single storage domain of the cell.

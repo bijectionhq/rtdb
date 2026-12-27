@@ -7,7 +7,7 @@
     "rust/crates/recovery-proof/src/verified.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
     "rust/crates/unit-store/src/unit.rs",
-    "rust/crates/cell/src/logkeeper_logs.rs",
+    "rust/crates/cell-custody/src/logkeeper_logs.rs",
     "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs",
     "rust/crates/adapter-services/src/data/service/member_probe.rs"
   ],
@@ -83,15 +83,15 @@
     "proof::unit_step::cursor_start": "rust/crates/unit-store/src/unit/unit_step.rs",
     "proof::unit_step::body_start": "rust/crates/unit-store/src/unit/unit_step.rs",
     "proof::unit_step::seal_capacity": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::logkeeper_logs_step::later_sequence": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::issued": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::claim_plan": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::recovery_plan": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::route_taken": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::hull_ends": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::range_continues": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::settling_pause": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::logkeeper_logs_step::owner_name": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::later_sequence": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::issued": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::claim_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::recovery_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::route_taken": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::hull_ends": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::range_continues": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::settling_pause": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+    "proof::logkeeper_logs_step::owner_name": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::member_probe_step::read_nanos": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
     "proof::member_probe_step::skew_micros": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
     "proof::member_probe_step::told": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
@@ -1243,14 +1243,14 @@
       "defect": "Takes a delivery vector back.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "if seen < held { held } else { seen }",
           "replace": "if seen < held { seen } else { held }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "later_sequence",
           "category": "postcondition not satisfied"
         }
@@ -1260,14 +1260,14 @@
       "defect": "Asks for the vector of an owner that gave nothing.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "    sequence != 0",
           "replace": "    sequence != 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "issued",
           "category": "postcondition not satisfied"
         }
@@ -1277,14 +1277,14 @@
       "defect": "Lets a member ask its pool for the claims that it keeps.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "ClaimPlan::Own,\n        (false",
           "replace": "ClaimPlan::Pool,\n        (false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "claim_plan",
           "category": "postcondition not satisfied"
         }
@@ -1294,14 +1294,14 @@
       "defect": "Ships recovery history from a single keeper.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "    else { RecoveryPlan::Refused }",
           "replace": "    else { RecoveryPlan::Ship }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "recovery_plan",
           "category": "postcondition not satisfied"
         }
@@ -1311,14 +1311,14 @@
       "defect": "Takes an inactive route.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "    if active { selected } else { false }",
           "replace": "    if active { selected } else { selected }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "route_taken",
           "category": "postcondition not satisfied"
         }
@@ -1328,14 +1328,14 @@
       "defect": "Ends the hull of an open interval.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "    left && right\n",
           "replace": "    left || right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "hull_ends",
           "category": "postcondition not satisfied"
         }
@@ -1345,14 +1345,14 @@
       "defect": "Goes on in a range that its successors took over.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "    successors == 0\n",
           "replace": "    successors != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "range_continues",
           "category": "postcondition not satisfied"
         }
@@ -1362,14 +1362,14 @@
       "defect": "Waits the idle time after a failed pass.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "    if failed { retry } else { idle }\n",
           "replace": "    if failed { idle } else { idle }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "settling_pause",
           "category": "postcondition not satisfied"
         }
@@ -1379,14 +1379,14 @@
       "defect": "Names every owner alike.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "find": "    (owner % 0x1_0000_0000_0000_0000) as u64",
           "replace": "    (owner % 0x1_0000_0000) as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
           "function": "owner_name",
           "category": "postcondition not satisfied"
         }

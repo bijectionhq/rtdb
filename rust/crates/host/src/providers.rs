@@ -21,7 +21,7 @@ use rtdb_keys::session_state::SessionStateKeys;
 use rtdb_keys::keyrings::UnitKeyrings;
 use tokio::sync::watch;
 
-use rtdb_cell::due_signing::DueSigningCustody;
+use rtdb_cell_custody::due_signing::DueSigningCustody;
 
 /// One process's port handles, sealed per role.
 pub enum Providers {

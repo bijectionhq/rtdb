@@ -37,13 +37,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-pub mod due_signing;
 pub mod errors;
-pub mod head_objects;
-pub mod logkeeper_logs;
-#[cfg(any(test, feature = "sim"))]
-pub mod recovery_key_bucket;
-pub mod second_key_bucket;
 pub mod admin;
 pub mod agent;
 pub mod analytical_pool;
@@ -58,7 +52,6 @@ pub(crate) mod fresh;
 pub mod floor_evidence;
 pub mod seal_history;
 pub mod head_access;
-pub mod keeper_releases;
 pub mod pool_feed;
 pub mod head_evidence;
 pub mod handoff;
@@ -66,10 +59,9 @@ pub mod kept_seal;
 pub mod seat;
 pub mod lifecycle;
 pub mod followers;
-mod passes;
+pub mod passes;
 pub mod pool_kek;
 pub mod pool_reads;
-pub mod read_only_reclaim;
 pub mod peer;
 pub mod probe;
 pub mod residency;

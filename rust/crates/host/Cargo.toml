@@ -39,13 +39,14 @@ test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "r
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
 memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
-sim = ["memory", "rtdb-cell/sim", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
+sim = ["memory", "rtdb-cell-custody/sim", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
 # The host and cluster simulations share the same fault decorators and history oracle.
 test-fixtures = [
     "sim", "test-support", "rtdb-blob/test-support", "rtdb-effects/deterministic",
     "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-net/test-support",
 ]
 verus = [
+    "rtdb-cell-custody/verus",
     "rtdb-cell-ingress/verus",
     "rtdb-reclaim/verus",
     "logkeeper-contract/verus",
@@ -97,6 +98,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-custody.workspace = true
 rtdb-cell-ingress.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true

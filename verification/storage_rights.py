@@ -49,12 +49,12 @@ WRAPPED = {
     ("rust/crates/deploy/src/providers/head_look.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, whose table is iam.rs"),
     ("rust/crates/deploy/src/providers/key_home.rs", ".versioning"): (1, "OPEN_HOME"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", ".versioning"): (1, "OPEN_KEYS"),
-    ("rust/crates/cell/src/second_key_bucket.rs", ".versioning"): (2, "OPEN_KEYS, for a node's second key bucket"),
+    ("rust/crates/cell-custody/src/second_key_bucket.rs", ".versioning"): (2, "OPEN_KEYS, for a node's second key bucket"),
     ("rust/crates/log/src/recovery_history.rs", ".versioning"): (1, "OPEN_HISTORY"),
 }
 # Media of tests and simulations, which reach no AWS.
 SIMULATED = {
-    "rust/crates/cell/src/logkeeper_logs.rs", "rust/crates/host/src/memory.rs", "rust/crates/keys/src/compartment.rs",
+    "rust/crates/cell-custody/src/logkeeper_logs.rs", "rust/crates/host/src/memory.rs", "rust/crates/keys/src/compartment.rs",
 }
 
 # An act that no role sends, with its reason.

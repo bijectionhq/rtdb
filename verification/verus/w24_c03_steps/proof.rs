@@ -4,7 +4,7 @@
 mod pending_step;
 #[path = "../../../rust/crates/blob/src/read_reservation_step.rs"]
 mod read_reservation_step;
-#[path = "../../../rust/crates/cell/src/logkeeper_logs/leaving_step.rs"]
+#[path = "../../../rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs"]
 mod leaving_step;
 #[path = "../../../rust/crates/cell-membership/src/membership/control_step.rs"]
 mod control_step;

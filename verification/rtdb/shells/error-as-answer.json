@@ -67,7 +67,7 @@
         "rust/crates/erasure/src/storage.rs",
         "rust/crates/fold-persisted/src/index.rs",
         "rust/crates/grpc/src/admission.rs",
-        "rust/crates/cell/src/logkeeper_logs/served_watch.rs",
+        "rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs",
         "rust/crates/identity/src/network_caps/members.rs",
         "rust/crates/keys/src/keyrings/leases.rs",
         "rust/crates/log/src/database_scope.rs",

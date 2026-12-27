@@ -5,7 +5,7 @@
     "rust/crates/adapter-api/src/evidence/purge.rs",
     "rust/crates/pg-codec/src/text/column.rs",
     "rust/crates/attachment/src/timer.rs",
-    "rust/crates/cell/src/keeper_releases.rs",
+    "rust/crates/cell-custody/src/keeper_releases.rs",
     "rust/crates/gc/src/coverage.rs"
   ],
   "flags": [
@@ -35,11 +35,11 @@
     "proof::purge_step::check": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::laws::purge_requires_the_signed_assurance": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::changed_content_precedes_assurance": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::keeper_releases_step::cycle_total": "rust/crates/cell/src/keeper_releases_step.rs",
-    "proof::keeper_releases_step::credit": "rust/crates/cell/src/keeper_releases_step.rs",
-    "proof::keeper_releases_step::accumulate": "rust/crates/cell/src/keeper_releases_step.rs",
-    "proof::keeper_releases_step::outstanding": "rust/crates/cell/src/keeper_releases_step.rs",
-    "proof::keeper_releases_step::inspect_ledger": "rust/crates/cell/src/keeper_releases_step.rs",
+    "proof::keeper_releases_step::cycle_total": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+    "proof::keeper_releases_step::credit": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+    "proof::keeper_releases_step::accumulate": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+    "proof::keeper_releases_step::outstanding": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+    "proof::keeper_releases_step::inspect_ledger": "rust/crates/cell-custody/src/keeper_releases_step.rs",
     "proof::coverage_step::needs_ending": "rust/crates/gc/src/coverage_step.rs",
     "proof::coverage_step::drop_end": "rust/crates/gc/src/coverage_step.rs",
     "proof::coverage_step::after_tombstone": "rust/crates/gc/src/coverage_step.rs",
@@ -317,14 +317,14 @@
       "defect": "Discards earlier pages from the traversal total.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "find": "else { prior + page }",
           "replace": "else { page }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "function": "cycle_total",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Counts failures as settled.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "find": "Some(false) | None => 0",
           "replace": "Some(false) | None => 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "function": "credit",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "Loses the last settlement.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "find": "    total + one",
           "replace": "    total"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "function": "accumulate",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Reports the full initial debt after partial settlement.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "find": "{ Some(rows - settled) }",
           "replace": "{ Some(rows) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "function": "outstanding",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Checks for release while live segments remain.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "find": "matches!(live, Some(false))",
           "replace": "matches!(live, Some(true))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
           "function": "inspect_ledger",
           "category": "postcondition not satisfied"
         }

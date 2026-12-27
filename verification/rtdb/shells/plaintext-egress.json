@@ -39,7 +39,7 @@
       "exclude": [
         "rust/crates/adapter-services/src/admin/root_admin.rs",
         "rust/crates/cell/src/peer/idle_owner.rs",
-        "rust/crates/cell/src/logkeeper_logs.rs",
+        "rust/crates/cell-custody/src/logkeeper_logs.rs",
         "rust/crates/read-tiers/src/peer_server.rs",
         "rust/crates/log/src/memory/fixture.rs",
         "rust/crates/log/src/memory/simulated.rs",

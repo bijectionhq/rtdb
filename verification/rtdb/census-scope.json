@@ -715,7 +715,7 @@
       "test": "rust/crates/cell/src/peer.rs::only_a_reader_of_the_pool_asks_a_node_to_keep_its_served_claims"
     },
     "rust/crates/cell/src/probe.rs::ask": {
-      "test": "rust/crates/cell/src/logkeeper_logs/tests.rs::a_probe_that_failed_answers_for_a_minute_and_leaves_the_node_serving"
+      "test": "rust/crates/cell-custody/src/logkeeper_logs/tests.rs::a_probe_that_failed_answers_for_a_minute_and_leaves_the_node_serving"
     },
     "rust/crates/cell/src/seat.rs::runtime": {
       "model": "CellConcurrency",
@@ -1096,25 +1096,25 @@
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/health/checks.rs::public_readiness_follows_the_listener_lifecycle"
     },
-    "rust/crates/cell/src/logkeeper_logs.rs::run_keepers": {
+    "rust/crates/cell-custody/src/logkeeper_logs.rs::run_keepers": {
       "model": "Settling",
-      "test": "rust/crates/cell/src/logkeeper_logs/tests.rs::a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone"
+      "test": "rust/crates/cell-custody/src/logkeeper_logs/tests.rs::a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone"
     },
-    "rust/crates/cell/src/logkeeper_logs/advance_reads.rs::join": {
+    "rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs::join": {
       "model": "Settling",
-      "test": "rust/crates/cell/src/logkeeper_logs/advance_reads/tests.rs::many_subscribers_at_one_cursor_share_one_held_read_and_are_all_woken_by_its_answer"
+      "test": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads/tests.rs::many_subscribers_at_one_cursor_share_one_held_read_and_are_all_woken_by_its_answer"
     },
-    "rust/crates/cell/src/logkeeper_logs/ended_nodes.rs::run": {
+    "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs::run": {
       "model": "Settling",
-      "test": "rust/crates/cell/src/logkeeper_logs/ended_nodes/tests.rs::a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go"
+      "test": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/tests.rs::a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go"
     },
-    "rust/crates/cell/src/logkeeper_logs/leaving.rs::run": {
+    "rust/crates/cell-custody/src/logkeeper_logs/leaving.rs::run": {
       "model": "Settling",
-      "test": "rust/crates/cell/src/logkeeper_logs/settling/tests.rs::a_stop_waits_for_the_pass_and_then_goes_first"
+      "test": "rust/crates/cell-custody/src/logkeeper_logs/settling/tests.rs::a_stop_waits_for_the_pass_and_then_goes_first"
     },
-    "rust/crates/cell/src/logkeeper_logs/served_watch.rs::run": {
+    "rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs::run": {
       "model": "Settling",
-      "test": "rust/crates/cell/src/logkeeper_logs/settling/tests.rs::a_stop_waits_for_the_pass_and_then_goes_first"
+      "test": "rust/crates/cell-custody/src/logkeeper_logs/settling/tests.rs::a_stop_waits_for_the_pass_and_then_goes_first"
     },
     "rust/crates/sim/src/clock.rs::poll": {
       "test": "rust/crates/sim/src/clock.rs::a_step_ends_the_earliest_wait_alone_and_a_dropped_wait_holds_no_seat"
@@ -1213,9 +1213,9 @@
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/runtime.rs::stateless_reader_server_assembly_sets_serving_role_and_flight_transport_mode"
     },
-    "rust/crates/cell/src/second_key_bucket.rs::probe": {
+    "rust/crates/cell-custody/src/second_key_bucket.rs::probe": {
       "model": "HostLifecycle",
-      "test": "rust/crates/cell/src/second_key_bucket.rs::a_probe_shows_a_region_that_never_replies_while_no_key_is_made"
+      "test": "rust/crates/cell-custody/src/second_key_bucket.rs::a_probe_shows_a_region_that_never_replies_while_no_key_is_made"
     },
     "rust/crates/telemetry/src/tracing.rs::export_all": {
       "model": "Stepping",

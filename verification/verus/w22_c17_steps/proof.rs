@@ -8,7 +8,7 @@ mod purge_step;
 mod column_step;
 #[path = "../../../rust/crates/attachment/src/timer/name_step.rs"]
 mod name_step;
-#[path = "../../../rust/crates/cell/src/keeper_releases_step.rs"]
+#[path = "../../../rust/crates/cell-custody/src/keeper_releases_step.rs"]
 mod keeper_releases_step;
 #[path = "../../../rust/crates/gc/src/coverage_step.rs"]
 mod coverage_step;

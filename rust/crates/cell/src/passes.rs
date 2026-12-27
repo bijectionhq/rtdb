@@ -20,10 +20,10 @@ use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use cadence::{Cadence, CadenceAct, CadenceNews, CadenceSource};
-pub(crate) use due_step::Due;
+pub use due_step::Due;
 
 /// One job, and what it carries from one pass to the next.
-pub(crate) trait Job: Send {
+pub trait Job: Send {
     /// Ends when the next pass is due. It is asked once before each pass, also before the first one.
     fn due(&mut self) -> impl Future<Output = Due> + Send;
 
@@ -32,7 +32,7 @@ pub(crate) trait Job: Send {
 
 /// Runs `job` until `stopped` or until nothing is due any more. The stop goes first where both are ready, and drops a pass
 /// where it stands.
-pub(crate) async fn run_job(job: impl Job, stopped: impl Future<Output = ()> + Send) {
+pub async fn run_job(job: impl Job, stopped: impl Future<Output = ()> + Send) {
     drive_exclusive(Cadence::Resting, &mut JobDesk(job), &mut Stop(stopped.boxed())).await;
 }
 

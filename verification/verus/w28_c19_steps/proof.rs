@@ -6,7 +6,7 @@ mod successors_step;
 mod front_step;
 #[path = "../../../rust/crates/history/src/row_deadline/role.rs"]
 mod role;
-#[path = "../../../rust/crates/cell/src/due_signing_step.rs"]
+#[path = "../../../rust/crates/cell-custody/src/due_signing_step.rs"]
 mod due_signing_step;
 
 mod laws;

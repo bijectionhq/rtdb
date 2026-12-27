@@ -82,12 +82,12 @@
  "L-sync": {
   "async-lock": ["erase-ledger", "fold-persisted", "query-operators"],
   "event-listener": ["fold-persisted"],
-  "futures": ["adapter-server", "adapter-services", "blob", "cell", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "client", "client-api", "database", "dr-recovery", "erase-ledger", "erasure", "flight-sql", "fold-persisted", "grpc", "keys", "log", "maintenance", "native-api", "plan", "query", "query-scan", "reclaim-ledger", "row-deadline-store", "session", "sql-indexes", "tx", "unit-store", "writer"],
+  "futures": ["adapter-server", "adapter-services", "blob", "cell", "cell-custody", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "client", "client-api", "database", "dr-recovery", "erase-ledger", "erasure", "flight-sql", "fold-persisted", "grpc", "keys", "log", "maintenance", "native-api", "plan", "query", "query-scan", "reclaim-ledger", "row-deadline-store", "session", "sql-indexes", "tx", "unit-store", "writer"],
   "futures-util": [],
-  "parking_lot": ["adapter-feeds", "adapter-services", "blob", "catalog", "cell", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "client", "cow-tree", "database", "domain", "dr-recovery", "embedded", "eval", "fold-persisted", "identity", "keys", "local-log", "log", "query", "query-scan", "read-tiers", "record-payload", "served", "session", "typed-engine", "unit-store"],
-  "tokio": ["adapter-feeds", "adapter-services", "auth", "blob", "cell", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "client", "database", "dr-recovery", "embedded", "erasure", "flight-sql", "fork-staging", "grpc", "grpc-flight", "identity", "identity-aws", "keys", "lineage", "local-log", "log", "maintenance", "pgwire", "query-operators", "read-tiers", "served", "session", "store", "trust", "writer"],
+  "parking_lot": ["adapter-feeds", "adapter-services", "blob", "catalog", "cell", "cell-custody", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "client", "cow-tree", "database", "domain", "dr-recovery", "embedded", "eval", "fold-persisted", "identity", "keys", "local-log", "log", "query", "query-scan", "read-tiers", "record-payload", "served", "session", "typed-engine", "unit-store"],
+  "tokio": ["adapter-feeds", "adapter-services", "auth", "blob", "cell", "cell-custody", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "client", "database", "dr-recovery", "embedded", "erasure", "flight-sql", "fork-staging", "grpc", "grpc-flight", "identity", "identity-aws", "keys", "lineage", "local-log", "log", "maintenance", "pgwire", "query-operators", "read-tiers", "served", "session", "store", "trust", "writer"],
   "tokio-stream": ["adapter-services", "grpc"],
-  "tokio-util": ["adapter-feeds", "adapter-services", "auth", "blob", "catalog", "cell", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "database", "erasure", "flight-sql", "fold-persisted", "grpc", "identity", "maintenance", "native-api", "pgwire", "query", "query-operators", "query-scan", "resolve", "session", "trust", "unit-store", "writer"]
+  "tokio-util": ["adapter-feeds", "adapter-services", "auth", "blob", "catalog", "cell", "cell-custody", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "database", "erasure", "flight-sql", "fold-persisted", "grpc", "identity", "maintenance", "native-api", "pgwire", "query", "query-operators", "query-scan", "resolve", "session", "trust", "unit-store", "writer"]
  },
  "L-transport": {
   "arrow-flight": ["flight-sql", "grpc-flight", "native-api"],
@@ -123,7 +123,7 @@
   "tempfile": ["embedded", "read-tiers", "scratch"]
  },
  "L-observe": {
-  "tracing": ["adapter-feeds", "adapter-services", "auth", "cell", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "read-tiers", "reclaim-ledger", "served", "session", "trust", "tx", "unit-store", "writer"]
+  "tracing": ["adapter-feeds", "adapter-services", "auth", "cell", "cell-custody", "cell-due", "cell-ingress", "cell-membership", "cell-registers", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "read-tiers", "reclaim-ledger", "served", "session", "trust", "tx", "unit-store", "writer"]
  },
  "L-fixture": {
   "ts-rs": ["geometry"]

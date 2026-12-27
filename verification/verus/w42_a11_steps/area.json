@@ -2,7 +2,7 @@
   "summary": "Family membership and failed delivery evidence, keeper wait expiry and IPC alignment padding.",
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family.rs",
-    "rust/crates/cell/src/logkeeper_logs.rs",
+    "rust/crates/cell-custody/src/logkeeper_logs.rs",
     "rust/crates/ipc/src/lib.rs"
   ],
   "flags": [
@@ -15,7 +15,7 @@
   "required_functions": {
     "proof::family_w42_step::member_at": "rust/crates/typed-memory/src/durable/local/family_w42_step.rs",
     "proof::family_w42_step::delivery_record": "rust/crates/typed-memory/src/durable/local/family_w42_step.rs",
-    "proof::logkeeper_logs_w42_step::rejoin": "rust/crates/cell/src/logkeeper_logs_w42_step.rs",
+    "proof::logkeeper_logs_w42_step::rejoin": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
     "proof::lib_w42_step::padding": "rust/crates/ipc/src/lib_w42_step.rs"
   },
   "controls": {
@@ -57,14 +57,14 @@
       "defect": "Ends a wait with one nanosecond left.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs_w42_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
           "find": "    remaining_ns != 0\n",
           "replace": "    remaining_ns > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs_w42_step.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
           "function": "rejoin",
           "category": "postcondition not satisfied"
         }

@@ -33,7 +33,7 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::passes::{Due, Job, run_job};
+use rtdb_cell::passes::{Due, Job, run_job};
 
 /// One node's part in emptying the keepers of its own pool.
 pub struct KeeperReleases {

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use logkeeper_effects::WallClock;
-use crate::peer::keeper_probes::{KeeperProbes, Word};
+use rtdb_cell::peer::keeper_probes::{KeeperProbes, Word};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::plan::drive;
 use rtdb_store::register::{NodeId, Pool};

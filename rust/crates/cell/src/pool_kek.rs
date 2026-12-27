@@ -4,8 +4,6 @@
 //! a key. A rotation protects the segments that are created after it. Nothing here wraps an older segment's key again or
 //! retires an older generation.
 
-pub mod key_home;
-
 use async_trait::async_trait;
 use rtdb_store::register::Pool;
 use rtdb_value::error::Result;

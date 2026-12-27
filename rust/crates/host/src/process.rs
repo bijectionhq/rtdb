@@ -22,7 +22,7 @@ use crate::database_runtime::{self, Installation};
 #[cfg(feature = "servers")]
 use crate::spec::IngressSections;
 use crate::spec::NodeSections;
-use rtdb_cell::logkeeper_logs::LogkeeperLogs;
+use rtdb_cell_custody::logkeeper_logs::LogkeeperLogs;
 #[cfg(feature = "servers")]
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
@@ -240,7 +240,7 @@ pub(crate) fn worker_jobs(
 
 /// The opener of the storage domain over `media` for a read follower, which reads the domain's databases and never
 /// writes, collects or disposes of them: it takes `Keys::Shared` and no provider retirement handle, as a worker does,
-/// and its reclaim follows successors and refuses to collect ([`rtdb_cell::read_only_reclaim::ReadOnlyReclaim`]). With `cache`, the
+/// and its reclaim follows successors and refuses to collect ([`rtdb_cell_custody::read_only_reclaim::ReadOnlyReclaim`]). With `cache`, the
 /// follower's disk cache, its immutable objects are read from that cache before storage.
 pub(crate) fn follower_opener(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
@@ -269,13 +269,13 @@ pub(crate) fn follower_opener(
         settings: opened.settings,
         parent_roots,
         incidents,
-        reclaim: Arc::new(rtdb_cell::read_only_reclaim::ReadOnlyReclaim::new()),
+        reclaim: Arc::new(rtdb_cell_custody::read_only_reclaim::ReadOnlyReclaim::new()),
         ports,
     })
 }
 
 /// Read-only storage opener for a disaggregated stateless analytical reader node: drops any retirement handles,
-/// uses [`rtdb_cell::read_only_reclaim::ReadOnlyReclaim`], mounts the `rtdb-read-tiers` [`DiskCache`], and isolates
+/// uses [`rtdb_cell_custody::read_only_reclaim::ReadOnlyReclaim`], mounts the `rtdb-read-tiers` [`DiskCache`], and isolates
 /// reads under `analytical_memory` with no writer tenure or compaction/reclaim loops.
 #[expect(clippy::too_many_arguments, reason = "the domain's media, caches and pool seat are each the caller's")]
 pub(crate) fn analytical_reader_opener(
@@ -304,7 +304,7 @@ pub(crate) fn analytical_reader_opener(
         settings: opened.settings,
         parent_roots,
         incidents,
-        reclaim: Arc::new(rtdb_cell::read_only_reclaim::ReadOnlyReclaim::new()),
+        reclaim: Arc::new(rtdb_cell_custody::read_only_reclaim::ReadOnlyReclaim::new()),
         ports,
     })
 }
@@ -418,7 +418,7 @@ struct NodeSettings {
     /// Reaches the own logs of nodes of the pool that ended.
     node_logs: Arc<LogkeeperLogs>,
     /// Watches this node's served log. `None` in a process that keeps none.
-    served_watch: Option<Arc<rtdb_cell::logkeeper_logs::ServedLogWatch>>,
+    served_watch: Option<Arc<rtdb_cell_custody::logkeeper_logs::ServedLogWatch>>,
     /// Shows other nodes of the pool that its keepers take a new segment.
     keeper_probe: Option<Arc<rtdb_cell::probe::NodeProbe>>,
     access: rtdb_cell::head_access::HeadAccess,
@@ -1040,9 +1040,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let demand_registration = (
                     read_demand,
                     own_log.append_capacity().map(|capacity| {
-                        rtdb_cell::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
+                        rtdb_cell_custody::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
-                    rtdb_cell::logkeeper_logs::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
+                    rtdb_cell_custody::logkeeper_logs::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                     settings.served_watch.as_ref().map(|watch| watch.register(metrics, Arc::clone(metrics.memory()))).transpose()?,
                     crate::meters::register_destroyed_store_answers(metrics)?,
                     crate::meters::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
@@ -1159,7 +1159,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
     }
     {
-        let releases = rtdb_cell::keeper_releases::KeeperReleases::new(
+        let releases = rtdb_cell_custody::keeper_releases::KeeperReleases::new(
             rtdb_store::register::Cell::new(settings.own_log.scope.cell.as_str()), pool.clone(), settings.own_log.clone(),
             Arc::clone(databases.opener().store()), settings.registers.control_records(),
         );
@@ -1353,7 +1353,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         });
     }
     {
-        let ended = rtdb_cell::logkeeper_logs::EndedNodes {
+        let ended = rtdb_cell_custody::logkeeper_logs::EndedNodes {
             logs: Arc::clone(&settings.node_logs), own_log: settings.own_log.clone(), store: unit_store,
             records: registers.control_records(), membership: Arc::clone(&membership),
             cell: agent.seats().cell().clone(), pool: pool.clone(), node: rtdb_store::register::NodeId::new(agent.node_id()),
@@ -1367,7 +1367,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let node = rtdb_store::register::NodeId::new(agent.node_id());
         let dialer = Dialer::new(settings.network.clone(), settings.identity.clone(), ASK_WITHIN, Arc::clone(effects.wall()))?;
         let stopping = Arc::clone(&agent);
-        let leaving = rtdb_cell::logkeeper_logs::Leaving {
+        let leaving = rtdb_cell_custody::logkeeper_logs::Leaving {
             watch,
             probes: KeeperProbes::new(
                 dialer, registers.control_records(), agent.seats().cell().clone(), pool.clone(), node.clone(),

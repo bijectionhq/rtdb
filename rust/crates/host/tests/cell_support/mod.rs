@@ -674,7 +674,7 @@ impl Cell {
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
         let kept_keys = Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms));
-        let pool_keks = Arc::new(rtdb_cell::pool_kek::key_home::KeyHomePoolKeks::new(Arc::clone(&kept_keys)));
+        let pool_keks = Arc::new(rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks::new(Arc::clone(&kept_keys)));
         let segment_keys = Arc::new(CreatedKeys {
             home: kept_keys,
             created: Arc::clone(&self.created_keys),
@@ -860,7 +860,7 @@ impl Cell {
     /// The heads, and beside them in the cell's registers what a node keeps of each, as a process of the host sees them.
     fn head_registers(&self) -> Arc<dyn Objects> {
         let heads = Arc::new(HeadRegisters { store: self.heads.clone(), cases: Arc::clone(&self.head_cases) });
-        Arc::new(rtdb_cell::head_objects::HeadObjects::new(heads, self.register_store.space().clone()))
+        Arc::new(rtdb_cell_custody::head_objects::HeadObjects::new(heads, self.register_store.space().clone()))
     }
 
     /// Every database and segment with an object under `keys/e2e/log/<log>/seg/` in the key home's primary bucket,
@@ -1477,8 +1477,8 @@ impl Node {
     pub fn log(&self) -> &PoolLog { self.agent.seats().pool_log() }
 
     /// This node's part in emptying its own pool's keepers, which the host runs on a timer.
-    pub fn keeper_releases(&self) -> rtdb_cell::keeper_releases::KeeperReleases {
-        rtdb_cell::keeper_releases::KeeperReleases::new(
+    pub fn keeper_releases(&self) -> rtdb_cell_custody::keeper_releases::KeeperReleases {
+        rtdb_cell_custody::keeper_releases::KeeperReleases::new(
             rtdb_store::register::Cell::new(CELL), self.pool(), self.log().clone(), Arc::clone(self.storage().store()),
             self.registers().control_records(),
         )

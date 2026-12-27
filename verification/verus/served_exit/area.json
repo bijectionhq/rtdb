@@ -8,14 +8,14 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/cell/src/logkeeper_logs/leaving.rs",
+    "rust/crates/cell-custody/src/logkeeper_logs/leaving.rs",
     "rust/crates/cell-registers/src/records/served_logs.rs",
     "rust/crates/log/src/probe.rs"
   ],
   "required_functions": {
-    "proof::give_up::begin": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
-    "proof::give_up::GiveUp::on": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
-    "proof::give_up::GiveUp::step": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+    "proof::give_up::begin": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
+    "proof::give_up::GiveUp::on": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
+    "proof::give_up::GiveUp::step": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
     "proof::exit_limit::exit": "rust/crates/cell-registers/src/records/exit_limit.rs",
     "proof::pace::reply": "rust/crates/cell/src/probe/pace.rs",
     "proof::laws::a_log_that_is_back_keeps_its_node": "verification/verus/served_exit/laws.rs",
@@ -98,14 +98,14 @@
       "defect": "The other node rolled its log before the break, and the node takes that as proof that the keepers work now.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
           "find": "(Stage::Asking { .. }, Told::Took { age, failing }) if age <= failing =>",
           "replace": "(Stage::Asking { .. }, Told::Took { age, failing }) if age <= failing || failing > 0 =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "Nobody knows who won the pool's exit, and the node leaves.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
           "find": "(Stage::Winning, Told::NotWon) => Next::Done(Err(Stays::NotWon)),",
           "replace": "(Stage::Winning, Told::NotWon) =>\n                Next::Ask(Act::Look { won: true }, GiveUp { stage: Stage::Looking { won: true } }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "The log came back while the exit was won, and the node leaves all the same.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
           "find": "(Stage::Winning, Told::Won) =>\n                Next::Ask(Act::Look { won: true }, GiveUp { stage: Stage::Looking { won: true } }),",
           "replace": "(Stage::Winning, Told::Won) => Next::Ask(Act::Leave, GiveUp { stage: Stage::Leaving }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -149,14 +149,14 @@
       "defect": "A keeper restarts, and the node looks for the way out at once.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
           "find": "    if failing >= GIVE_UP_AFTER_MILLIS {\n        Next::Ask",
           "replace": "    if failing > 0 {\n        Next::Ask"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }

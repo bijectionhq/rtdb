@@ -11890,8 +11890,7 @@
         "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
         "rust/crates/cell/src/lifecycle/seats/roll_run.rs",
         "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
-        "rust/crates/cell/src/lifecycle/tenure.rs",
-        "rust/crates/cell/src/recovery_key_bucket/write_step.rs"
+        "rust/crates/cell/src/lifecycle/tenure.rs"
       ],
       "required": {
         "rtdb_cell::admin::admin_step::mutates": "rust/crates/cell/src/admin_step.rs",
@@ -12166,7 +12165,6 @@
         "rtdb_cell::disposal::disposal_step::terminal_evidence": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unbound_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
-        "rtdb_cell::due_signing::due_signing_step::told": "rust/crates/cell/src/due_signing_step.rs",
         "rtdb_cell::floor_evidence::floor_step::is_empty_image": "rust/crates/cell/src/floor_evidence/floor_step.rs",
         "rtdb_cell::followers::followers_step::counted": "rust/crates/cell/src/followers/followers_step.rs",
         "rtdb_cell::followers::followers_step::feed_capacity": "rust/crates/cell/src/followers/followers_step.rs",
@@ -12309,21 +12307,6 @@
         "rtdb_cell::head_evidence::head_evidence_step::name_standing": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::tells_end": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
-        "rtdb_cell::head_objects::head_objects_step::lies_below": "rust/crates/cell/src/head_objects/head_objects_step.rs",
-        "rtdb_cell::head_objects::head_objects_step::read_told": "rust/crates/cell/src/head_objects/head_objects_step.rs",
-        "rtdb_cell::head_objects::head_objects_step::write_told": "rust/crates/cell/src/head_objects/head_objects_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::accumulate": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::credit": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::cycle_total": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::inspect_ledger": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::outstanding": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_w32_step::carried_total": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_w32_step::counted": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_w32_step::free_slots": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_w32_step::is_abandoned": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_w32_step::is_reported": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_w32_step::issued_cutoff": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_w32_step::starts_over": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::settles_first": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::birth_admission_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -12907,63 +12890,6 @@
         "rtdb_cell::lifecycle::wake_step::refused_step": "rust/crates/cell/src/lifecycle/wake_step.rs",
         "rtdb_cell::lifecycle::wake_step::reseal": "rust/crates/cell/src/lifecycle/wake_step.rs",
         "rtdb_cell::lifecycle::wake_step::wake_step": "rust/crates/cell/src/lifecycle/wake_step.rs",
-        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::after_hold": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::is_handed_off": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::lands": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::next_flight": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::routed": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::answer": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::is_named": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remains_blocked": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remember": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::settled": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_cell::logkeeper_logs::give_up::GiveUp::on": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
-        "rtdb_cell::logkeeper_logs::give_up::GiveUp::step": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
-        "rtdb_cell::logkeeper_logs::give_up::begin": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
-        "rtdb_cell::logkeeper_logs::leaving::leaving_step::exit_is_won": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_cell::logkeeper_logs::leaving::leaving_step::is_same_break": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_cell::logkeeper_logs::leaving::leaving_step::standing": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_cell::logkeeper_logs::leaving::leaving_step::told_millis": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_cell::logkeeper_logs::leaving::leaving_step::tries_again": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::claim_plan": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::hull_ends": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::issued": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::later_sequence": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::owner_name": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::range_continues": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::recovery_plan": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::route_taken": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::settling_pause": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell::logkeeper_logs::logkeeper_logs_w42_step::rejoin": "rust/crates/cell/src/logkeeper_logs_w42_step.rs",
-        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::break_told": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::gauge_bytes": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::lasts": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::owes_word": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::same_break": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::shown": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::was_told": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_cell::logkeeper_logs::settle_node::SettleNode::on": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
-        "rtdb_cell::logkeeper_logs::settle_node::SettleNode::step": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
-        "rtdb_cell::logkeeper_logs::settle_node::ask": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
-        "rtdb_cell::logkeeper_logs::settle_node::begin": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
-        "rtdb_cell::logkeeper_logs::settle_node::begin_close": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
-        "rtdb_cell::logkeeper_logs::settle_node::end_served": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
-        "rtdb_cell::logkeeper_logs::settle_node::go_on": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
-        "rtdb_cell::logkeeper_logs::settle_node::pass_over": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
-        "rtdb_cell::logkeeper_logs::settling::Settling::turn": "rust/crates/cell/src/logkeeper_logs/settling.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::a_place_names_one_source": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::a_retry_only_hides_what_is_owed": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::act": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::awaits_retry": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::hears": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::idle_posture": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::is_waiting": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::place": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::posture": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_cell::logkeeper_logs::settling::settling_step::rank": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
         "rtdb_cell::node_dues::drop_due_step::drop_due": "rust/crates/cell/src/node_dues/drop_due_step.rs",
         "rtdb_cell::node_dues::node_dues_step::archive_owes_collection": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::classify_standing_head": "rust/crates/cell/src/node_dues/node_dues_step.rs",
@@ -13126,7 +13052,6 @@
         "rtdb_cell::pool_feed::position_step::scan_floor": "rust/crates/cell/src/pool_feed/position_step.rs",
         "rtdb_cell::pool_feed::position_step::spread_us": "rust/crates/cell/src/pool_feed/position_step.rs",
         "rtdb_cell::pool_feed::position_step::still_writes": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_kek::key_home::key_home_step::refusal": "rust/crates/cell/src/pool_kek/key_home_step.rs",
         "rtdb_cell::pool_reads::family_step::member_gate": "rust/crates/cell/src/pool_reads/family_step.rs",
         "rtdb_cell::pool_reads::family_step::read_by": "rust/crates/cell/src/pool_reads/family_step.rs",
         "rtdb_cell::pool_reads::pool_reads_step::addresses": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
@@ -13220,16 +13145,6 @@
         "rtdb_cell::seat::seat_step::maintenance": "rust/crates/cell/src/seat_step.rs",
         "rtdb_cell::seat::seat_step::must_stop": "rust/crates/cell/src/seat_step.rs",
         "rtdb_cell::seat::seat_step::shutdown": "rust/crates/cell/src/seat_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::answers": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::failure_count": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::nanos_part": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::observation": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::opened": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::probe_interval_seconds": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::probe_limit_seconds": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::refusal": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::seconds_part": "rust/crates/cell/src/second_key_bucket_step.rs",
-        "rtdb_cell::second_key_bucket::second_key_bucket_step::timeout_observation": "rust/crates/cell/src/second_key_bucket_step.rs",
         "rtdb_cell::store_admission::store_admission_step::append_ceiling": "rust/crates/cell/src/store_admission_step.rs",
         "rtdb_cell::store_admission::store_admission_step::generation_of": "rust/crates/cell/src/store_admission_step.rs",
         "rtdb_cell::store_admission::store_admission_step::is_admitted": "rust/crates/cell/src/store_admission_step.rs",
@@ -13739,24 +13654,6 @@
           "file": "rust/crates/cell/src/passes/cadence.rs",
           "find": "(Self::Resting, CadenceSource::Due) => Some(1),",
           "replace": "(Self::Resting, CadenceSource::Due) => Some(0),"
-        },
-        "cell_ended_nodes_step_remains_blocked": {
-          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remains_blocked",
-          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "held == turn && match decision {\n        None => true,",
-          "replace": "held == turn && match decision {\n        None => false,"
-        },
-        "cell_ended_nodes_step_remember": {
-          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remember",
-          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "Some(first) if !blocked => first",
-          "replace": "Some(first) => first"
-        },
-        "cell_ended_nodes_step_settled": {
-          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::settled",
-          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "(Err(_), Some(error)) => Err(error),",
-          "replace": "(_, Some(error)) => Err(error),"
         },
         "cell_export_matches": {
           "function": "rtdb_cell::lifecycle::desk::operations::operations_step::export_matches",
@@ -15673,60 +15570,6 @@
           "find": "    domain && class\n}\n\n/// The generation",
           "replace": "    domain || class\n}\n\n/// The generation"
         },
-        "w14_c05_logkeeper_logs_claim_plan": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::claim_plan",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "ClaimPlan::Own,\n        (false",
-          "replace": "ClaimPlan::Pool,\n        (false"
-        },
-        "w14_c05_logkeeper_logs_hull_ends": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::hull_ends",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    left && right\n",
-          "replace": "    left || right\n"
-        },
-        "w14_c05_logkeeper_logs_issued": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::issued",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    sequence != 0",
-          "replace": "    sequence != 1"
-        },
-        "w14_c05_logkeeper_logs_later_sequence": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::later_sequence",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "if seen < held { held } else { seen }",
-          "replace": "if seen < held { seen } else { held }"
-        },
-        "w14_c05_logkeeper_logs_owner_name": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::owner_name",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    (owner % 0x1_0000_0000_0000_0000) as u64",
-          "replace": "    (owner % 0x1_0000_0000) as u64"
-        },
-        "w14_c05_logkeeper_logs_range_continues": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::range_continues",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    successors == 0\n",
-          "replace": "    successors != 0\n"
-        },
-        "w14_c05_logkeeper_logs_recovery_plan": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::recovery_plan",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    else { RecoveryPlan::Refused }",
-          "replace": "    else { RecoveryPlan::Ship }"
-        },
-        "w14_c05_logkeeper_logs_route_taken": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::route_taken",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    if active { selected } else { false }",
-          "replace": "    if active { selected } else { selected }"
-        },
-        "w14_c05_logkeeper_logs_settling_pause": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::settling_pause",
-          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    if failed { retry } else { idle }\n",
-          "replace": "    if failed { idle } else { idle }\n"
-        },
         "w15_c02_desk_founder_tag": {
           "function": "rtdb_cell::lifecycle::desk::desk_step::founder_tag",
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
@@ -16924,66 +16767,6 @@
           "find": "lifecycle_ns != 0 && shipper_ns != 0",
           "replace": "shipper_ns != 0"
         },
-        "w19_c18_second_key_bucket_answers": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::answers",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    match lost { None => true, Some(compared) => compared }\n}",
-          "replace": "    match lost { None => false, Some(compared) => compared }\n}"
-        },
-        "w19_c18_second_key_bucket_failure_count": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::failure_count",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    if answer { 0 } else { 1 }\n}",
-          "replace": "    if answer { 1 } else { 0 }\n}"
-        },
-        "w19_c18_second_key_bucket_nanos_part": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::nanos_part",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    (nanos % 1_000_000_000) as u32\n}",
-          "replace": "    0\n}"
-        },
-        "w19_c18_second_key_bucket_observation": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::observation",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    let count = failure_count(answer);\n    if count == 0 { Observation::Answered } else { Observation::Failed(count) }\n}",
-          "replace": "    let count = failure_count(answer);\n    if count != 0 { Observation::Answered } else { Observation::Failed(count) }\n}"
-        },
-        "w19_c18_second_key_bucket_opened": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::opened",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    (0, now)\n}",
-          "replace": "    (1, now)\n}"
-        },
-        "w19_c18_second_key_bucket_probe_interval_seconds": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::probe_interval_seconds",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    15\n}",
-          "replace": "    10\n}"
-        },
-        "w19_c18_second_key_bucket_probe_limit_seconds": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::probe_limit_seconds",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    10\n}",
-          "replace": "    15\n}"
-        },
-        "w19_c18_second_key_bucket_refusal": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::refusal",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    match reply { Ok(_) => None, Err(error) => Some(error) }\n}",
-          "replace": "    match reply { Ok(_) | Err(_) => None }\n}"
-        },
-        "w19_c18_second_key_bucket_seconds_part": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::seconds_part",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    (nanos / 1_000_000_000) as u64\n}",
-          "replace": "    0\n}"
-        },
-        "w19_c18_second_key_bucket_timeout_observation": {
-          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::timeout_observation",
-          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
-          "find": "    observation(false)\n}",
-          "replace": "    observation(true)\n}"
-        },
         "w19_c19_handoff_claim": {
           "function": "rtdb_cell::handoff::handoff_step::claim",
           "file": "rust/crates/cell/src/handoff_step.rs",
@@ -17716,36 +17499,6 @@
           "find": "None => false,",
           "replace": "None => true,"
         },
-        "w22_c17_keeper_releases_accumulate": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::accumulate",
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "    total + one",
-          "replace": "    total"
-        },
-        "w22_c17_keeper_releases_credit": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::credit",
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "Some(false) | None => 0",
-          "replace": "Some(false) | None => 1"
-        },
-        "w22_c17_keeper_releases_cycle_total": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::cycle_total",
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "else { prior + page }",
-          "replace": "else { page }"
-        },
-        "w22_c17_keeper_releases_inspect_ledger": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::inspect_ledger",
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "matches!(live, Some(false))",
-          "replace": "matches!(live, Some(true))"
-        },
-        "w22_c17_keeper_releases_outstanding": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::outstanding",
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "{ Some(rows - settled) }",
-          "replace": "{ Some(rows) }"
-        },
         "w22_c18_placed_caller_claimed_child": {
           "function": "rtdb_cell::lifecycle::placed_caller::placed_caller_step::claimed_child",
           "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
@@ -17901,36 +17654,6 @@
           "file": "rust/crates/cell/src/peer/pool_dues_step.rs",
           "find": "None => u32::MAX,",
           "replace": "None => 0u32,"
-        },
-        "w23_c01_ended_answer": {
-          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::answer",
-          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "    if done { yes } else { no }\n}\n",
-          "replace": "    yes\n}\n"
-        },
-        "w23_c01_ended_has_lasted": {
-          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted",
-          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "    elapsed >= least\n}\n\n/// The turn",
-          "replace": "    true\n}\n\n/// The turn"
-        },
-        "w23_c01_ended_is_named": {
-          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::is_named",
-          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "        Some(first) => first,\n        None => false,",
-          "replace": "        Some(first) => first,\n        None => true,"
-        },
-        "w23_c01_ended_tells_operator": {
-          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator",
-          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "    !told && has_lasted(elapsed, least)\n",
-          "replace": "    has_lasted(elapsed, least)\n"
-        },
-        "w23_c01_ended_turn_of": {
-          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of",
-          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "        -1 - ((-1 - now) as u64 / 14_400_000) as i64\n",
-          "replace": "        0\n"
         },
         "w23_c14_key_watch_failure_for": {
           "function": "rtdb_cell::agent::key_watch::key_watch_step::failure_for",
@@ -18213,113 +17936,6 @@
           "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
           "find": "        Some(same) => same,\n",
           "replace": "        Some(_) => true,\n"
-        },
-        "w24_c02_served_break_told": {
-          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::break_told",
-          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "    if told { Some((number, lasted)) } else { None }\n}\n\n/// What the gauge",
-          "replace": "    if told { None } else { Some((number, lasted)) }\n}\n\n/// What the gauge"
-        },
-        "w24_c02_served_gauge_bytes": {
-          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::gauge_bytes",
-          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "fn gauge_bytes() -> usize { 1024 }",
-          "replace": "fn gauge_bytes() -> usize { 0 }"
-        },
-        "w24_c02_served_lasts": {
-          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::lasts",
-          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "-> bool { lasted >= after }\n\n/// Whether an operator is told now",
-          "replace": "-> bool { lasted > after }\n\n/// Whether an operator is told now"
-        },
-        "w24_c02_served_owes_word": {
-          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::owes_word",
-          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "-> bool { lasts(lasted, after) && !told }",
-          "replace": "-> bool { lasts(lasted, after) }"
-        },
-        "w24_c02_served_same_break": {
-          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::same_break",
-          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "-> bool { seen == number }",
-          "replace": "-> bool { seen <= number }"
-        },
-        "w24_c02_served_shown": {
-          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::shown",
-          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "        Some(lasted) => lasted,\n",
-          "replace": "        Some(_) => none,\n"
-        },
-        "w24_c02_served_was_told": {
-          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::was_told",
-          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "same_break(seen, number) && told,",
-          "replace": "same_break(seen, number) || told,"
-        },
-        "w24_c03_leaving_exit_is_won": {
-          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::exit_is_won",
-          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => false }\n}",
-          "replace": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => true }\n}",
-          "defect": "Leaves the pool where nobody knows who won."
-        },
-        "w24_c03_leaving_is_same_break": {
-          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::is_same_break",
-          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked == now\n}",
-          "replace": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked <= now\n}",
-          "defect": "Takes a later break for the one that the node asks about."
-        },
-        "w24_c03_leaving_standing": {
-          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::standing",
-          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { Some(lasted) } else { None }, None => None }\n}",
-          "replace": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { None } else { Some(lasted) }, None => None }\n}",
-          "defect": "Tells how long another break has lasted."
-        },
-        "w24_c03_leaving_told_millis": {
-          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::told_millis",
-          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { u64::MAX }\n}",
-          "replace": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { 0 }\n}",
-          "defect": "Takes a time that no word holds for no time."
-        },
-        "w24_c03_leaving_tries_again": {
-          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::tries_again",
-          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => true }\n}",
-          "replace": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => false }\n}",
-          "defect": "Ends the watch where no break was told."
-        },
-        "w24_c04_advance_reads_after_hold": {
-          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::after_hold",
-          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "if advanced { AfterHold::Advanced } else { AfterHold::Elapsed }",
-          "replace": "AfterHold::Advanced"
-        },
-        "w24_c04_advance_reads_is_handed_off": {
-          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::is_handed_off",
-          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "    !(routed && owned)\n",
-          "replace": "    !routed\n"
-        },
-        "w24_c04_advance_reads_lands": {
-          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::lands",
-          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "        Some(id) => id == own,\n",
-          "replace": "        Some(_) => true,\n"
-        },
-        "w24_c04_advance_reads_next_flight": {
-          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::next_flight",
-          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "{ 0 } else { started + 1 }",
-          "replace": "{ 0 } else { started }"
-        },
-        "w24_c04_advance_reads_routed": {
-          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::routed",
-          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "if again { Routed::Refused } else { Routed::Hold(held) }",
-          "replace": "Routed::Hold(held)"
         },
         "w24_c07_incident_parks_segment": {
           "function": "rtdb_cell::lifecycle::incident::incident_step::parks_segment",
@@ -19407,54 +19023,6 @@
           "find": "    match view { Some(route) => route, None => None }\n",
           "replace": "    None\n"
         },
-        "w27_c02_settling_act": {
-          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::act",
-          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Settling::Reading => Some(SettlingAct::ReadHeads),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n",
-          "replace": "        Settling::Reading => Some(SettlingAct::Settle),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n"
-        },
-        "w27_c02_settling_awaits_retry": {
-          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::awaits_retry",
-          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "Settling::Waiting { retry } => retry,",
-          "replace": "Settling::Waiting { .. } => false,"
-        },
-        "w27_c02_settling_hears": {
-          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::hears",
-          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "SettlingSource::Owed => !awaits_retry(state),",
-          "replace": "SettlingSource::Owed => true,"
-        },
-        "w27_c02_settling_idle_posture": {
-          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::idle_posture",
-          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "    if is_waiting(state) { Posture::Resting } else { Posture::Ended }",
-          "replace": "    Posture::Resting"
-        },
-        "w27_c02_settling_is_waiting": {
-          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::is_waiting",
-          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Settling::Waiting { .. } => true,\n        Settling::Pass | Settling::Reading | Settling::Stopped => false,",
-          "replace": "        Settling::Waiting { .. } | Settling::Stopped => true,\n        Settling::Pass | Settling::Reading => false,"
-        },
-        "w27_c02_settling_place": {
-          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::place",
-          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        SettlingSource::Stop => 0,\n        SettlingSource::Owed => 1,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#[",
-          "replace": "        SettlingSource::Stop => 1,\n        SettlingSource::Owed => 0,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#["
-        },
-        "w27_c02_settling_posture": {
-          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::posture",
-          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Some(act) => Posture::Acting(act),",
-          "replace": "        Some(_) => Posture::Resting,"
-        },
-        "w27_c02_settling_rank": {
-          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::rank",
-          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "    if hears(state, source) { Some(place(source)) } else { None }",
-          "replace": "    Some(place(source))"
-        },
         "w27_c11_store_admission_advance": {
           "function": "rtdb_cell::control::store_admission::store_admission_step::advance",
           "file": "rust/crates/cell/src/control/store_admission_step.rs",
@@ -19888,12 +19456,6 @@
           "replace": "    from\n",
           "defect": "Reads the start of the last window again."
         },
-        "w28_c16_pool_kek_refusal": {
-          "function": "rtdb_cell::pool_kek::key_home::key_home_step::refusal",
-          "file": "rust/crates/cell/src/pool_kek/key_home_step.rs",
-          "find": "if unanswered { Refusal::AskAgain } else { Refusal::Definite }",
-          "replace": "Refusal::AskAgain"
-        },
         "w28_c17_placement_names_database": {
           "function": "rtdb_cell::lifecycle::placement::placement_step::names_database",
           "file": "rust/crates/cell/src/lifecycle/placement_step.rs",
@@ -19920,12 +19482,6 @@
           "find": "        Some((_, pause)) => Some(pause),\n",
           "replace": "        Some(_) => None,\n",
           "defect": "Starts the pauses over after each try."
-        },
-        "w28_c19_due_signing_told": {
-          "function": "rtdb_cell::due_signing::due_signing_step::told",
-          "file": "rust/crates/cell/src/due_signing_step.rs",
-          "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
-          "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
         },
         "w28_c20_audience_admits": {
           "function": "rtdb_cell::head_access::audience::audience_step::admits",
@@ -20089,48 +19645,6 @@
           "find": "        Some(false) => Reserved::Elsewhere,\n",
           "replace": "        Some(false) => Reserved::Here,\n",
           "defect": "Judges a fork that another pool reserved."
-        },
-        "w32_c10_keeper_releases_carried_total": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_w32_step::carried_total",
-          "file": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    if last { 0 } else { unsettled }\n",
-          "replace": "    unsettled\n"
-        },
-        "w32_c10_keeper_releases_counted": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_w32_step::counted",
-          "file": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "{ failures } else { failures + 1 }\n}\n\n/// Whether a listing",
-          "replace": "{ failures } else { failures }\n}\n\n/// Whether a listing"
-        },
-        "w32_c10_keeper_releases_free_slots": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_w32_step::free_slots",
-          "file": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    if held < most { most - held } else { 0 }\n}\n\n/// What the count",
-          "replace": "    if held < most { most } else { 0 }\n}\n\n/// What the count"
-        },
-        "w32_c10_keeper_releases_is_abandoned": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_w32_step::is_abandoned",
-          "file": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    failures >= limit\n",
-          "replace": "    failures > limit\n"
-        },
-        "w32_c10_keeper_releases_is_reported": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_w32_step::is_reported",
-          "file": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    last && unsettled > 0\n",
-          "replace": "    last\n"
-        },
-        "w32_c10_keeper_releases_issued_cutoff": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_w32_step::issued_cutoff",
-          "file": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    if at > retry { at - retry } else { 0 }\n",
-          "replace": "    if at > retry { at } else { 0 }\n"
-        },
-        "w32_c10_keeper_releases_starts_over": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_w32_step::starts_over",
-          "file": "rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    !accepted || ended\n",
-          "replace": "    ended\n"
         },
         "w33_c09_head_evidence_bound_to": {
           "function": "rtdb_cell::head_evidence::head_evidence_w33_step::bound_to",
@@ -20350,27 +19864,6 @@
           "find": "    !nil && databases <= ids / 2\n",
           "replace": "    databases <= ids / 2\n"
         },
-        "w39_c08_head_objects_lies_below": {
-          "function": "rtdb_cell::head_objects::head_objects_step::lies_below",
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
-          "find": "    if key[folder.len()] != 47 {\n        return false;\n    }\n    let mut at",
-          "replace": "    if key[folder.len()] != 47 {\n        return true;\n    }\n    let mut at",
-          "defect": "Takes a name that only begins like the folder for one in it."
-        },
-        "w39_c08_head_objects_read_told": {
-          "function": "rtdb_cell::head_objects::head_objects_step::read_told",
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
-          "find": "Failure::Unsent | Failure::Unknown => Told::Busy,\n    }\n}\n\n/// What a failed write",
-          "replace": "Failure::Unsent | Failure::Unknown => Told::Ambiguous,\n    }\n}\n\n/// What a failed write",
-          "defect": "Calls a failed read ambiguous."
-        },
-        "w39_c08_head_objects_write_told": {
-          "function": "rtdb_cell::head_objects::head_objects_step::write_told",
-          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
-          "find": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Ambiguous,",
-          "replace": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Busy,",
-          "defect": "Says that nothing changed after a write that may have been served."
-        },
         "w41-c04-admission-fork-shape": {
           "function": "rtdb_cell::lifecycle::desk::admission::admission_w41_step::fork_shape",
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
@@ -20425,12 +19918,6 @@
           "file": "rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs",
           "find": "        -whole - 1\n",
           "replace": "        -whole\n"
-        },
-        "w42-a11-logkeeper-logs-rejoin": {
-          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_w42_step::rejoin",
-          "file": "rust/crates/cell/src/logkeeper_logs_w42_step.rs",
-          "find": "    remaining_ns != 0\n",
-          "replace": "    remaining_ns > 1\n"
         },
         "w42-a19-analytical-refusal": {
           "function": "rtdb_cell::peer::node::node_w42_step::analytical_refusal",
@@ -147377,6 +146864,527 @@
           "find": "    next.push(0);\n",
           "replace": "    next.push(1);\n",
           "defect": "Skips the keys between the entry and the byte that is appended."
+        }
+      }
+    },
+    "rust/crates/cell-custody": {
+      "areas_only": [
+        "rust/crates/cell-custody/src/recovery_key_bucket/write_step.rs"
+      ],
+      "required": {
+        "rtdb_cell_custody::due_signing::due_signing_step::told": "rust/crates/cell-custody/src/due_signing_step.rs",
+        "rtdb_cell_custody::head_objects::head_objects_step::lies_below": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+        "rtdb_cell_custody::head_objects::head_objects_step::read_told": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+        "rtdb_cell_custody::head_objects::head_objects_step::write_told": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_step::accumulate": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_step::credit": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_step::cycle_total": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_step::inspect_ledger": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_step::outstanding": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::carried_total": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::counted": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::free_slots": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::is_abandoned": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::is_reported": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::issued_cutoff": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+        "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::starts_over": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::after_hold": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::is_handed_off": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::lands": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::next_flight": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::routed": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::answer": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::is_named": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::remains_blocked": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::remember": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::settled": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::give_up::GiveUp::on": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
+        "rtdb_cell_custody::logkeeper_logs::give_up::GiveUp::step": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
+        "rtdb_cell_custody::logkeeper_logs::give_up::begin": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
+        "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::exit_is_won": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::is_same_break": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::standing": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::told_millis": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::tries_again": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::claim_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::hull_ends": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::issued": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::later_sequence": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::owner_name": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::range_continues": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::recovery_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::route_taken": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::settling_pause": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_w42_step::rejoin": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::break_told": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::gauge_bytes": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::lasts": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::owes_word": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::same_break": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::shown": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::was_told": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settle_node::SettleNode::on": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell_custody::logkeeper_logs::settle_node::SettleNode::step": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell_custody::logkeeper_logs::settle_node::ask": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell_custody::logkeeper_logs::settle_node::begin": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell_custody::logkeeper_logs::settle_node::begin_close": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell_custody::logkeeper_logs::settle_node::end_served": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell_custody::logkeeper_logs::settle_node::go_on": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell_custody::logkeeper_logs::settle_node::pass_over": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::Settling::turn": "rust/crates/cell-custody/src/logkeeper_logs/settling.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::a_place_names_one_source": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::a_retry_only_hides_what_is_owed": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::act": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::awaits_retry": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::hears": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::idle_posture": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::is_waiting": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::place": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::posture": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::settling::settling_step::rank": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell_custody::pool_kek::key_home::key_home_step::refusal": "rust/crates/cell-custody/src/pool_kek/key_home_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::answers": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::failure_count": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::nanos_part": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::observation": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::opened": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::probe_interval_seconds": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::probe_limit_seconds": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::refusal": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::seconds_part": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::timeout_observation": "rust/crates/cell-custody/src/second_key_bucket_step.rs"
+      },
+      "controls": {
+        "cell_ended_nodes_step_remains_blocked": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::remains_blocked",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "held == turn && match decision {\n        None => true,",
+          "replace": "held == turn && match decision {\n        None => false,"
+        },
+        "cell_ended_nodes_step_remember": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::remember",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "Some(first) if !blocked => first",
+          "replace": "Some(first) => first"
+        },
+        "cell_ended_nodes_step_settled": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::settled",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "(Err(_), Some(error)) => Err(error),",
+          "replace": "(_, Some(error)) => Err(error),"
+        },
+        "w14_c05_logkeeper_logs_claim_plan": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::claim_plan",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "ClaimPlan::Own,\n        (false",
+          "replace": "ClaimPlan::Pool,\n        (false"
+        },
+        "w14_c05_logkeeper_logs_hull_ends": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::hull_ends",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    left && right\n",
+          "replace": "    left || right\n"
+        },
+        "w14_c05_logkeeper_logs_issued": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::issued",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    sequence != 0",
+          "replace": "    sequence != 1"
+        },
+        "w14_c05_logkeeper_logs_later_sequence": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::later_sequence",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "if seen < held { held } else { seen }",
+          "replace": "if seen < held { seen } else { held }"
+        },
+        "w14_c05_logkeeper_logs_owner_name": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::owner_name",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    (owner % 0x1_0000_0000_0000_0000) as u64",
+          "replace": "    (owner % 0x1_0000_0000) as u64"
+        },
+        "w14_c05_logkeeper_logs_range_continues": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::range_continues",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    successors == 0\n",
+          "replace": "    successors != 0\n"
+        },
+        "w14_c05_logkeeper_logs_recovery_plan": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::recovery_plan",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    else { RecoveryPlan::Refused }",
+          "replace": "    else { RecoveryPlan::Ship }"
+        },
+        "w14_c05_logkeeper_logs_route_taken": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::route_taken",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    if active { selected } else { false }",
+          "replace": "    if active { selected } else { selected }"
+        },
+        "w14_c05_logkeeper_logs_settling_pause": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::settling_pause",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    if failed { retry } else { idle }\n",
+          "replace": "    if failed { idle } else { idle }\n"
+        },
+        "w19_c18_second_key_bucket_answers": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::answers",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    match lost { None => true, Some(compared) => compared }\n}",
+          "replace": "    match lost { None => false, Some(compared) => compared }\n}"
+        },
+        "w19_c18_second_key_bucket_failure_count": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::failure_count",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    if answer { 0 } else { 1 }\n}",
+          "replace": "    if answer { 1 } else { 0 }\n}"
+        },
+        "w19_c18_second_key_bucket_nanos_part": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::nanos_part",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    (nanos % 1_000_000_000) as u32\n}",
+          "replace": "    0\n}"
+        },
+        "w19_c18_second_key_bucket_observation": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::observation",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    let count = failure_count(answer);\n    if count == 0 { Observation::Answered } else { Observation::Failed(count) }\n}",
+          "replace": "    let count = failure_count(answer);\n    if count != 0 { Observation::Answered } else { Observation::Failed(count) }\n}"
+        },
+        "w19_c18_second_key_bucket_opened": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::opened",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    (0, now)\n}",
+          "replace": "    (1, now)\n}"
+        },
+        "w19_c18_second_key_bucket_probe_interval_seconds": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::probe_interval_seconds",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    15\n}",
+          "replace": "    10\n}"
+        },
+        "w19_c18_second_key_bucket_probe_limit_seconds": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::probe_limit_seconds",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    10\n}",
+          "replace": "    15\n}"
+        },
+        "w19_c18_second_key_bucket_refusal": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::refusal",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    match reply { Ok(_) => None, Err(error) => Some(error) }\n}",
+          "replace": "    match reply { Ok(_) | Err(_) => None }\n}"
+        },
+        "w19_c18_second_key_bucket_seconds_part": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::seconds_part",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    (nanos / 1_000_000_000) as u64\n}",
+          "replace": "    0\n}"
+        },
+        "w19_c18_second_key_bucket_timeout_observation": {
+          "function": "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::timeout_observation",
+          "file": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+          "find": "    observation(false)\n}",
+          "replace": "    observation(true)\n}"
+        },
+        "w22_c17_keeper_releases_accumulate": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_step::accumulate",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+          "find": "    total + one",
+          "replace": "    total"
+        },
+        "w22_c17_keeper_releases_credit": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_step::credit",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+          "find": "Some(false) | None => 0",
+          "replace": "Some(false) | None => 1"
+        },
+        "w22_c17_keeper_releases_cycle_total": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_step::cycle_total",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+          "find": "else { prior + page }",
+          "replace": "else { page }"
+        },
+        "w22_c17_keeper_releases_inspect_ledger": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_step::inspect_ledger",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+          "find": "matches!(live, Some(false))",
+          "replace": "matches!(live, Some(true))"
+        },
+        "w22_c17_keeper_releases_outstanding": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_step::outstanding",
+          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
+          "find": "{ Some(rows - settled) }",
+          "replace": "{ Some(rows) }"
+        },
+        "w23_c01_ended_answer": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::answer",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "    if done { yes } else { no }\n}\n",
+          "replace": "    yes\n}\n"
+        },
+        "w23_c01_ended_has_lasted": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "    elapsed >= least\n}\n\n/// The turn",
+          "replace": "    true\n}\n\n/// The turn"
+        },
+        "w23_c01_ended_is_named": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::is_named",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "        Some(first) => first,\n        None => false,",
+          "replace": "        Some(first) => first,\n        None => true,"
+        },
+        "w23_c01_ended_tells_operator": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "    !told && has_lasted(elapsed, least)\n",
+          "replace": "    has_lasted(elapsed, least)\n"
+        },
+        "w23_c01_ended_turn_of": {
+          "function": "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "        -1 - ((-1 - now) as u64 / 14_400_000) as i64\n",
+          "replace": "        0\n"
+        },
+        "w24_c02_served_break_told": {
+          "function": "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::break_told",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "    if told { Some((number, lasted)) } else { None }\n}\n\n/// What the gauge",
+          "replace": "    if told { None } else { Some((number, lasted)) }\n}\n\n/// What the gauge"
+        },
+        "w24_c02_served_gauge_bytes": {
+          "function": "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::gauge_bytes",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "fn gauge_bytes() -> usize { 1024 }",
+          "replace": "fn gauge_bytes() -> usize { 0 }"
+        },
+        "w24_c02_served_lasts": {
+          "function": "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::lasts",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { lasted >= after }\n\n/// Whether an operator is told now",
+          "replace": "-> bool { lasted > after }\n\n/// Whether an operator is told now"
+        },
+        "w24_c02_served_owes_word": {
+          "function": "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::owes_word",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { lasts(lasted, after) && !told }",
+          "replace": "-> bool { lasts(lasted, after) }"
+        },
+        "w24_c02_served_same_break": {
+          "function": "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::same_break",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { seen == number }",
+          "replace": "-> bool { seen <= number }"
+        },
+        "w24_c02_served_shown": {
+          "function": "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::shown",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "        Some(lasted) => lasted,\n",
+          "replace": "        Some(_) => none,\n"
+        },
+        "w24_c02_served_was_told": {
+          "function": "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::was_told",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "same_break(seen, number) && told,",
+          "replace": "same_break(seen, number) || told,"
+        },
+        "w24_c03_leaving_exit_is_won": {
+          "function": "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::exit_is_won",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => false }\n}",
+          "replace": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => true }\n}",
+          "defect": "Leaves the pool where nobody knows who won."
+        },
+        "w24_c03_leaving_is_same_break": {
+          "function": "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::is_same_break",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked == now\n}",
+          "replace": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked <= now\n}",
+          "defect": "Takes a later break for the one that the node asks about."
+        },
+        "w24_c03_leaving_standing": {
+          "function": "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::standing",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { Some(lasted) } else { None }, None => None }\n}",
+          "replace": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { None } else { Some(lasted) }, None => None }\n}",
+          "defect": "Tells how long another break has lasted."
+        },
+        "w24_c03_leaving_told_millis": {
+          "function": "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::told_millis",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { u64::MAX }\n}",
+          "replace": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { 0 }\n}",
+          "defect": "Takes a time that no word holds for no time."
+        },
+        "w24_c03_leaving_tries_again": {
+          "function": "rtdb_cell_custody::logkeeper_logs::leaving::leaving_step::tries_again",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => true }\n}",
+          "replace": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => false }\n}",
+          "defect": "Ends the watch where no break was told."
+        },
+        "w24_c04_advance_reads_after_hold": {
+          "function": "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::after_hold",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "if advanced { AfterHold::Advanced } else { AfterHold::Elapsed }",
+          "replace": "AfterHold::Advanced"
+        },
+        "w24_c04_advance_reads_is_handed_off": {
+          "function": "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::is_handed_off",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "    !(routed && owned)\n",
+          "replace": "    !routed\n"
+        },
+        "w24_c04_advance_reads_lands": {
+          "function": "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::lands",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "        Some(id) => id == own,\n",
+          "replace": "        Some(_) => true,\n"
+        },
+        "w24_c04_advance_reads_next_flight": {
+          "function": "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::next_flight",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "{ 0 } else { started + 1 }",
+          "replace": "{ 0 } else { started }"
+        },
+        "w24_c04_advance_reads_routed": {
+          "function": "rtdb_cell_custody::logkeeper_logs::advance_reads::advance_reads_step::routed",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "if again { Routed::Refused } else { Routed::Hold(held) }",
+          "replace": "Routed::Hold(held)"
+        },
+        "w27_c02_settling_act": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::act",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Settling::Reading => Some(SettlingAct::ReadHeads),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n",
+          "replace": "        Settling::Reading => Some(SettlingAct::Settle),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n"
+        },
+        "w27_c02_settling_awaits_retry": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::awaits_retry",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "Settling::Waiting { retry } => retry,",
+          "replace": "Settling::Waiting { .. } => false,"
+        },
+        "w27_c02_settling_hears": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::hears",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "SettlingSource::Owed => !awaits_retry(state),",
+          "replace": "SettlingSource::Owed => true,"
+        },
+        "w27_c02_settling_idle_posture": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::idle_posture",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "    if is_waiting(state) { Posture::Resting } else { Posture::Ended }",
+          "replace": "    Posture::Resting"
+        },
+        "w27_c02_settling_is_waiting": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::is_waiting",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Settling::Waiting { .. } => true,\n        Settling::Pass | Settling::Reading | Settling::Stopped => false,",
+          "replace": "        Settling::Waiting { .. } | Settling::Stopped => true,\n        Settling::Pass | Settling::Reading => false,"
+        },
+        "w27_c02_settling_place": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::place",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        SettlingSource::Stop => 0,\n        SettlingSource::Owed => 1,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#[",
+          "replace": "        SettlingSource::Stop => 1,\n        SettlingSource::Owed => 0,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#["
+        },
+        "w27_c02_settling_posture": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::posture",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Some(act) => Posture::Acting(act),",
+          "replace": "        Some(_) => Posture::Resting,"
+        },
+        "w27_c02_settling_rank": {
+          "function": "rtdb_cell_custody::logkeeper_logs::settling::settling_step::rank",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "    if hears(state, source) { Some(place(source)) } else { None }",
+          "replace": "    Some(place(source))"
+        },
+        "w28_c16_pool_kek_refusal": {
+          "function": "rtdb_cell_custody::pool_kek::key_home::key_home_step::refusal",
+          "file": "rust/crates/cell-custody/src/pool_kek/key_home_step.rs",
+          "find": "if unanswered { Refusal::AskAgain } else { Refusal::Definite }",
+          "replace": "Refusal::AskAgain"
+        },
+        "w28_c19_due_signing_told": {
+          "function": "rtdb_cell_custody::due_signing::due_signing_step::told",
+          "file": "rust/crates/cell-custody/src/due_signing_step.rs",
+          "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
+          "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
+        },
+        "w32_c10_keeper_releases_carried_total": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::carried_total",
+          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+          "find": "    if last { 0 } else { unsettled }\n",
+          "replace": "    unsettled\n"
+        },
+        "w32_c10_keeper_releases_counted": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::counted",
+          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+          "find": "{ failures } else { failures + 1 }\n}\n\n/// Whether a listing",
+          "replace": "{ failures } else { failures }\n}\n\n/// Whether a listing"
+        },
+        "w32_c10_keeper_releases_free_slots": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::free_slots",
+          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+          "find": "    if held < most { most - held } else { 0 }\n}\n\n/// What the count",
+          "replace": "    if held < most { most } else { 0 }\n}\n\n/// What the count"
+        },
+        "w32_c10_keeper_releases_is_abandoned": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::is_abandoned",
+          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+          "find": "    failures >= limit\n",
+          "replace": "    failures > limit\n"
+        },
+        "w32_c10_keeper_releases_is_reported": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::is_reported",
+          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+          "find": "    last && unsettled > 0\n",
+          "replace": "    last\n"
+        },
+        "w32_c10_keeper_releases_issued_cutoff": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::issued_cutoff",
+          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+          "find": "    if at > retry { at - retry } else { 0 }\n",
+          "replace": "    if at > retry { at } else { 0 }\n"
+        },
+        "w32_c10_keeper_releases_starts_over": {
+          "function": "rtdb_cell_custody::keeper_releases::keeper_releases_w32_step::starts_over",
+          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
+          "find": "    !accepted || ended\n",
+          "replace": "    ended\n"
+        },
+        "w39_c08_head_objects_lies_below": {
+          "function": "rtdb_cell_custody::head_objects::head_objects_step::lies_below",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+          "find": "    if key[folder.len()] != 47 {\n        return false;\n    }\n    let mut at",
+          "replace": "    if key[folder.len()] != 47 {\n        return true;\n    }\n    let mut at",
+          "defect": "Takes a name that only begins like the folder for one in it."
+        },
+        "w39_c08_head_objects_read_told": {
+          "function": "rtdb_cell_custody::head_objects::head_objects_step::read_told",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+          "find": "Failure::Unsent | Failure::Unknown => Told::Busy,\n    }\n}\n\n/// What a failed write",
+          "replace": "Failure::Unsent | Failure::Unknown => Told::Ambiguous,\n    }\n}\n\n/// What a failed write",
+          "defect": "Calls a failed read ambiguous."
+        },
+        "w39_c08_head_objects_write_told": {
+          "function": "rtdb_cell_custody::head_objects::head_objects_step::write_told",
+          "file": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+          "find": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Ambiguous,",
+          "replace": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Busy,",
+          "defect": "Says that nothing changed after a write that may have been served."
+        },
+        "w42-a11-logkeeper-logs-rejoin": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_w42_step::rejoin",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
+          "find": "    remaining_ns != 0\n",
+          "replace": "    remaining_ns > 1\n"
         }
       }
     }

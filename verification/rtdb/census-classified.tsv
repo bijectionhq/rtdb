@@ -6255,10 +6255,10 @@ rust/crates/cell/src/disposal.rs	selected_drop	shell	reads the selected envelope
 rust/crates/cell/src/disposal.rs	selected_terminal	shell	projects the End variant for terminal_evidence and asks for the selected predecessor
 rust/crates/cell/src/disposal.rs	statement	shell	reads one record and takes its statement; open callees: destroyed_keeper_store (cell-registers/src/records/keeper_release.rs)
 rust/crates/cell/src/disposal.rs	unwritten_fork	shell	reads the birth of the child; disposal_step::unwritten_fork decides, and only then the same child register is read for a root of its own, with either read error propagated
-rust/crates/cell/src/due_signing.rs	denial	shell	projects the denied operation and object of a key-home error
-rust/crates/cell/src/due_signing.rs	open	shell	passes the version to the custody of the keys
-rust/crates/cell/src/due_signing.rs	stage	shell	passes the version to the custody of the keys
-rust/crates/cell/src/due_signing.rs	unavailable	shell	builds the anomaly that told selects
+rust/crates/cell-custody/src/due_signing.rs	denial	shell	projects the denied operation and object of a key-home error
+rust/crates/cell-custody/src/due_signing.rs	open	shell	passes the version to the custody of the keys
+rust/crates/cell-custody/src/due_signing.rs	stage	shell	passes the version to the custody of the keys
+rust/crates/cell-custody/src/due_signing.rs	unavailable	shell	builds the anomaly that told selects
 rust/crates/cell-ingress/src/front.rs	alpn	shell	maps each selected ingress to its wire protocol name
 rust/crates/cell-ingress/src/front.rs	choose	shell	compares the named pool, projects the served protocol and writes what admitted answers into the TLS configuration
 rust/crates/cell-ingress/src/front.rs	chosen	shell	projects ALPN membership for select_ingress with both listener handles
@@ -6578,34 +6578,34 @@ rust/crates/cell/src/head_evidence.rs	routed_binding	shell	covers and name_refus
 rust/crates/cell/src/head_evidence.rs	told	shell	told_end decides; maps its answer
 rust/crates/cell/src/head_evidence.rs	told_by_name	shell	told maps the records for told_end
 rust/crates/cell/src/head_evidence.rs	unrouted	shell	told decides; the shell reads the name, the loss and the end
-rust/crates/cell/src/head_objects.rs	beside_head	shell	head_objects_step::lies_below decides; names the key within the registers
-rust/crates/cell/src/head_objects.rs	failure	shell	names the errors of the store for head_objects_step
-rust/crates/cell/src/head_objects.rs	get	shell	reads the object where beside_head places it
-rust/crates/cell/src/head_objects.rs	get_if_changed	shell	reads the object where beside_head places it, whole where no tag is known
-rust/crates/cell/src/head_objects.rs	put_if	shell	puts the object under its condition where beside_head places it; an occupied or changed one is lost
-rust/crates/cell/src/head_objects.rs	told	shell	words what head_objects_step tells of a failure as an error of Logkeeper
-rust/crates/cell/src/head_objects.rs	unread	shell	head_objects_step::read_told decides
-rust/crates/cell/src/head_objects.rs	unwritten	shell	head_objects_step::write_told decides
-rust/crates/cell/src/keeper_releases.rs	admit	shell	begins one departure for each hold without one
-rust/crates/cell/src/keeper_releases.rs	advance	shell	uses ListingWalk to detect cycles across passes
-rust/crates/cell/src/keeper_releases.rs	advance_departures	shell	applies inspect_ledger and the ledger departure result, releasing segments only on completion and passing unfinished scans to keep_departure
-rust/crates/cell/src/keeper_releases.rs	after	shell	asks the walk for the next continuation
-rust/crates/cell/src/keeper_releases.rs	begin	shell	starts an independent listing walk
-rust/crates/cell/src/keeper_releases.rs	count_page	shell	outstanding, cycle_total, carried_total and is_reported decide
-rust/crates/cell/src/keeper_releases.rs	discover	shell	fills open slots in order and visits one extra hold with an independent cursor when full
-rust/crates/cell/src/keeper_releases.rs	due	shell	waits the configured retry interval before yielding a pass
-rust/crates/cell/src/keeper_releases.rs	failed	shell	restarts after three consecutive failures to resume
-rust/crates/cell/src/keeper_releases.rs	holds	shell	starts a bounded traversal of departing databases
-rust/crates/cell/src/keeper_releases.rs	issued_through	shell	issued_cutoff decides; reads the wall clock
-rust/crates/cell/src/keeper_releases.rs	keep_departure	shell	promotes the tagged scan when free_slots gives room and otherwise spends one lookahead turn through resume
-rust/crates/cell/src/keeper_releases.rs	keeps_segments	shell	reads the public chain and tells a failed read as none
-rust/crates/cell/src/keeper_releases.rs	list_parked	shell	adds each database of one page that is not under way
-rust/crates/cell/src/keeper_releases.rs	node_log_rounds	shell	one round for each of the two logs of the node
-rust/crates/cell/src/keeper_releases.rs	pass	shell	advances ongoing departures even after failed discovery, retaining their original tags
-rust/crates/cell/src/keeper_releases.rs	resume	shell	spends one step of the allowance and notes when none is left
-rust/crates/cell/src/keeper_releases.rs	run	shell	runs release, holds and three directory scans independently until stopped
-rust/crates/cell/src/keeper_releases.rs	settle	shell	reads the destruction statement of each owing member and settles the row
-rust/crates/cell/src/keeper_releases.rs	visit	shell	one page of the task at hand
+rust/crates/cell-custody/src/head_objects.rs	beside_head	shell	head_objects_step::lies_below decides; names the key within the registers
+rust/crates/cell-custody/src/head_objects.rs	failure	shell	names the errors of the store for head_objects_step
+rust/crates/cell-custody/src/head_objects.rs	get	shell	reads the object where beside_head places it
+rust/crates/cell-custody/src/head_objects.rs	get_if_changed	shell	reads the object where beside_head places it, whole where no tag is known
+rust/crates/cell-custody/src/head_objects.rs	put_if	shell	puts the object under its condition where beside_head places it; an occupied or changed one is lost
+rust/crates/cell-custody/src/head_objects.rs	told	shell	words what head_objects_step tells of a failure as an error of Logkeeper
+rust/crates/cell-custody/src/head_objects.rs	unread	shell	head_objects_step::read_told decides
+rust/crates/cell-custody/src/head_objects.rs	unwritten	shell	head_objects_step::write_told decides
+rust/crates/cell-custody/src/keeper_releases.rs	admit	shell	begins one departure for each hold without one
+rust/crates/cell-custody/src/keeper_releases.rs	advance	shell	uses ListingWalk to detect cycles across passes
+rust/crates/cell-custody/src/keeper_releases.rs	advance_departures	shell	applies inspect_ledger and the ledger departure result, releasing segments only on completion and passing unfinished scans to keep_departure
+rust/crates/cell-custody/src/keeper_releases.rs	after	shell	asks the walk for the next continuation
+rust/crates/cell-custody/src/keeper_releases.rs	begin	shell	starts an independent listing walk
+rust/crates/cell-custody/src/keeper_releases.rs	count_page	shell	outstanding, cycle_total, carried_total and is_reported decide
+rust/crates/cell-custody/src/keeper_releases.rs	discover	shell	fills open slots in order and visits one extra hold with an independent cursor when full
+rust/crates/cell-custody/src/keeper_releases.rs	due	shell	waits the configured retry interval before yielding a pass
+rust/crates/cell-custody/src/keeper_releases.rs	failed	shell	restarts after three consecutive failures to resume
+rust/crates/cell-custody/src/keeper_releases.rs	holds	shell	starts a bounded traversal of departing databases
+rust/crates/cell-custody/src/keeper_releases.rs	issued_through	shell	issued_cutoff decides; reads the wall clock
+rust/crates/cell-custody/src/keeper_releases.rs	keep_departure	shell	promotes the tagged scan when free_slots gives room and otherwise spends one lookahead turn through resume
+rust/crates/cell-custody/src/keeper_releases.rs	keeps_segments	shell	reads the public chain and tells a failed read as none
+rust/crates/cell-custody/src/keeper_releases.rs	list_parked	shell	adds each database of one page that is not under way
+rust/crates/cell-custody/src/keeper_releases.rs	node_log_rounds	shell	one round for each of the two logs of the node
+rust/crates/cell-custody/src/keeper_releases.rs	pass	shell	advances ongoing departures even after failed discovery, retaining their original tags
+rust/crates/cell-custody/src/keeper_releases.rs	resume	shell	spends one step of the allowance and notes when none is left
+rust/crates/cell-custody/src/keeper_releases.rs	run	shell	runs release, holds and three directory scans independently until stopped
+rust/crates/cell-custody/src/keeper_releases.rs	settle	shell	reads the destruction statement of each owing member and settles the row
+rust/crates/cell-custody/src/keeper_releases.rs	visit	shell	one page of the task at hand
 rust/crates/cell/src/kept_seal.rs	keep	shell	encodes the seal and stores it as evidence of its database
 rust/crates/cell/src/kept_seal.rs	read	shell	reads the named evidence and decodes it; no name reads as no seal, and a missing object is refused
 rust/crates/cell/src/lib.rs	fresh_uuid	shell	draws one id
@@ -7760,97 +7760,97 @@ rust/crates/cell/src/lifecycle/started.rs	ours	shell	projects only a definite Lo
 rust/crates/cell/src/lifecycle/started.rs	own_write	shell	counts a send before polling and applies after_reply to the current count and the answer of the supplied non-write predicate
 rust/crates/cell/src/lifecycle/started.rs	to_its_end	shell	passes the act to run and drops any undeliverable answer inside its tracked task
 rust/crates/cell/src/lifecycle/started.rs	told	shell	maps errors through with_prior_use_unknown exactly when left_open holds
-rust/crates/cell/src/logkeeper_logs.rs	await_advance	shell	Waits on the shared keeper read and yields on elapsed answers only while rejoin admits the remaining time.
-rust/crates/cell/src/logkeeper_logs.rs	bound	shell	gives a process without a member certificate the read-only ports alone
-rust/crates/cell/src/logkeeper_logs.rs	carry_out	shell	does the one act that the core decided on, and tells how it ended
-rust/crates/cell/src/logkeeper_logs.rs	checked_replay_bounds	shell	reads both cursors of a replay and refuses a ceiling of another replay; require_ascending compares them
-rust/crates/cell/src/logkeeper_logs.rs	claim_keeper	shell	claim_plan decides
-rust/crates/cell/src/logkeeper_logs.rs	client	shell	takes the log of the tier
-rust/crates/cell/src/logkeeper_logs.rs	decode_cursor_token	shell	reads the parts of a cursor; keeper_range decides on its interval
-rust/crates/cell/src/logkeeper_logs.rs	delivered_at	shell	issued decides whether the owner has a vector there
-rust/crates/cell/src/logkeeper_logs.rs	delivered_through	shell	later_sequence decides what the vector holds of each source
-rust/crates/cell/src/logkeeper_logs.rs	encode_cursor_token	shell	passes the cursor to encode_keeper_cursor
-rust/crates/cell/src/logkeeper_logs.rs	encode_keeper_cursor	shell	writes the parts of a cursor
-rust/crates/cell/src/logkeeper_logs.rs	ended_node_logs	shell	addresses the logs of an ended node after writes.member, which decides
-rust/crates/cell/src/logkeeper_logs.rs	get	shell	passes the call to the inner bucket
-rust/crates/cell/src/logkeeper_logs.rs	hull	shell	hull_ends decides whether the interval has an end
-rust/crates/cell/src/logkeeper_logs.rs	keeper_advance	shell	reads the head of one advance; feed_end decides whether its feed has ended
-rust/crates/cell/src/logkeeper_logs.rs	keeper_range	shell	FeedKey decides on both ends of the interval
-rust/crates/cell/src/logkeeper_logs.rs	list	shell	passes the call to the inner bucket
-rust/crates/cell/src/logkeeper_logs.rs	list_sizes_page	shell	passes the call to the inner bucket
-rust/crates/cell/src/logkeeper_logs.rs	lookup	shell	route_taken decides on each route that the keepers name
-rust/crates/cell/src/logkeeper_logs.rs	member	shell	gives the certificate of a member, or refuses
-rust/crates/cell/src/logkeeper_logs.rs	name	shell	passes the call to the inner bucket
-rust/crates/cell/src/logkeeper_logs.rs	of	shell	addresses the log of one pool in the node's own domain, with what the node holds for it
-rust/crates/cell/src/logkeeper_logs.rs	over	shell	puts the tier together; placement, recovery_plan and claim_plan decide what it holds
-rust/crates/cell/src/logkeeper_logs.rs	own_claims	shell	gives the served log of a member, or refuses
-rust/crates/cell/src/logkeeper_logs.rs	owner_page	shell	asks the owner of the stream for one page; a cursor below its floor is told the floor
-rust/crates/cell/src/logkeeper_logs.rs	page_end	shell	range_continues decides whether the owner goes on or its successors begin
-rust/crates/cell/src/logkeeper_logs.rs	placement	shell	the names of the certificate decide; each bad one keeps its own error
-rust/crates/cell/src/logkeeper_logs.rs	pool_feed	shell	puts a feed over this tier
-rust/crates/cell/src/logkeeper_logs.rs	put_if	shell	test support: counts the calls of a watched path, and loses one reply when the test asks for it
-rust/crates/cell/src/logkeeper_logs.rs	put_retired	shell	passes the call to the inner bucket
-rust/crates/cell/src/logkeeper_logs.rs	range_from	shell	puts a range and the cursor at its start together
-rust/crates/cell/src/logkeeper_logs.rs	read	shell	reads one page through owner_page, keeper_advance and page_end
-rust/crates/cell/src/logkeeper_logs.rs	recover_served	shell	opens the revocations of its own claims and settles the open ones; open callees: own_claims (this file), settle_open_claims (this file)
-rust/crates/cell/src/logkeeper_logs.rs	refresh_keepers	shell	passes the call to the tier
-rust/crates/cell/src/logkeeper_logs.rs	register_append_metrics	shell	gives the registry the last coherent totals of the capacity
-rust/crates/cell/src/logkeeper_logs.rs	replay	shell	refuses a replay without a ceiling as a gap, and passes the checked bounds to replay_between
-rust/crates/cell/src/logkeeper_logs.rs	replay_between	shell	asks the keepers for the changes between checked bounds; a stream or a start that they gave up is a gap
-rust/crates/cell/src/logkeeper_logs.rs	replayed_page	shell	tells a change of the selection as a gap, and otherwise moves the cursor to the last change or the ceiling
-rust/crates/cell/src/logkeeper_logs.rs	require_ascending	shell	refuses a ceiling before its start; compares each source and the order of one owner
-rust/crates/cell/src/logkeeper_logs.rs	run_served	shell	drives the settler, whose core decides
-rust/crates/cell/src/logkeeper_logs.rs	segment_shipper	shell	recovery_plan decides
-rust/crates/cell/src/logkeeper_logs.rs	served_claims	shell	opens the node's own served log and its probe
-rust/crates/cell/src/logkeeper_logs.rs	settle_open_claims	shell	reads the checked head of each database with an open claim, which settles it
-rust/crates/cell/src/logkeeper_logs.rs	sources	shell	settling_pause decides how long the settler waits; the core decides what each piece of news does
-rust/crates/cell/src/logkeeper_logs.rs	start_retirements	shell	starts the retirements of the tier after writes.member, which decides whether it may; open callees: member (this file)
-rust/crates/cell/src/logkeeper_logs.rs	stream_interval	shell	copies both ends of the range
-rust/crates/cell/src/logkeeper_logs.rs	tier_error	shell	tells an input error of the tier from any other
-rust/crates/cell/src/logkeeper_logs.rs	versioning	shell	passes the call to the inner bucket
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	current_route	shell	reads the routes of a range and takes the one of the stream
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	drop	shell	takes the read out of the map where `lands` says that it is its own
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	head	shell	passes the read to the shared reads of a head
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	held_wait	shell	reads the routes and holds; `routed` and `after_hold` decide each step
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	hold	shell	passes the call to PoolFeed::await_advance; open callees: await_advance (cell/src/logkeeper_logs.rs)
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	new	shell	starts with no read in flight
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	routes	shell	passes the call to PoolFeed::advance_routes
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	told	shell	names the answer of the owner to `after_hold` and its step to the subscribers
-rust/crates/cell/src/logkeeper_logs/advance_reads.rs	wait	shell	passes the held wait to the shared reads of a cursor
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes; ended_nodes_step::answer words a yes or no
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	claimed	shell	names what came of the claims for the plan
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	end_probe	shell	ends the probe log
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	end_served	shell	ends the served log and answers by ended_nodes_step::answer; logs what an operator gave up
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	forget	shell	deletes the row of the node
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	found	shell	names where a log stands for the plan
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	log_node	shell	parses the ID of a node and refuses one that is no UUID
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	named	shell	names a log of the plan for the log crate
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	pass	shell	lists the nodes with logs, forgets those that are gone and visits each other one
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	passes	shell	sleeps between two passes and logs a pass that failed
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	release	shell	reads the ended log, hands it to the ledger and answers by ended_nodes_step::answer
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	settle	shell	opens the ended logs once, drives the settlement plan with timed calls and delegates refusal precedence and the final reply to ended_nodes_step
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	settled	shell	retains a permanent refusal for this assignment and reports it immediately
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	stays	shell	ended_nodes_step::tells_operator decides; logs why the row stays
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	visit	shell	only a lease that was read as ended counts, then ended_nodes_step::has_lasted decides; keeps what is known of the node
-rust/crates/cell/src/logkeeper_logs/ended_nodes.rs	works_on	shell	ended_nodes_step::turn_of and ended_nodes_step::is_named decide; asks the membership for the first node
-rust/crates/cell/src/logkeeper_logs/leaving.rs	ask	shell	asks another node and passes its word on
-rust/crates/cell/src/logkeeper_logs/leaving.rs	carry_out	shell	carries out each request of the plan by its own method
-rust/crates/cell/src/logkeeper_logs/leaving.rs	hand_over	shell	logs the incident and awaits the normal stop
-rust/crates/cell/src/logkeeper_logs/leaving.rs	leave	shell	drives the plan of give_up over a told break
-rust/crates/cell/src/logkeeper_logs/leaving.rs	millis	shell	reads a time in milliseconds; leaving_step::told_millis decides
-rust/crates/cell/src/logkeeper_logs/leaving.rs	standing	shell	reads the told break; leaving_step::standing decides
-rust/crates/cell/src/logkeeper_logs/leaving.rs	win	shell	asks for the exit of the pool and logs an unknown answer; leaving_step::exit_is_won decides
-rust/crates/cell/src/logkeeper_logs/leaving.rs	write	shell	records the served log of this node
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	look	shell	reads the segment for an untold break and reports it only after standing_still rechecks its number
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	mark_told	shell	Marks the break of same_break as told, with its segment.
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	metrics	shell	Reserves gauge_bytes and builds one gauge from the time of shown.
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	register	shell	Registers the gauge with the metrics of the process.
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	report	shell	Logs the incident with the fields of one break.
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	standing	shell	Reads the break that stands and keeps its count where same_break says so.
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	standing_still	shell	Reads the break that stands and keeps the one of same_break.
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	told_break	shell	Hands the break that stands to break_told.
-rust/crates/cell/src/logkeeper_logs/served_watch.rs	untold	shell	Hands the break that stands to owes_word.
-rust/crates/cell/src/logkeeper_logs/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
+rust/crates/cell-custody/src/logkeeper_logs.rs	await_advance	shell	Waits on the shared keeper read and yields on elapsed answers only while rejoin admits the remaining time.
+rust/crates/cell-custody/src/logkeeper_logs.rs	bound	shell	gives a process without a member certificate the read-only ports alone
+rust/crates/cell-custody/src/logkeeper_logs.rs	carry_out	shell	does the one act that the core decided on, and tells how it ended
+rust/crates/cell-custody/src/logkeeper_logs.rs	checked_replay_bounds	shell	reads both cursors of a replay and refuses a ceiling of another replay; require_ascending compares them
+rust/crates/cell-custody/src/logkeeper_logs.rs	claim_keeper	shell	claim_plan decides
+rust/crates/cell-custody/src/logkeeper_logs.rs	client	shell	takes the log of the tier
+rust/crates/cell-custody/src/logkeeper_logs.rs	decode_cursor_token	shell	reads the parts of a cursor; keeper_range decides on its interval
+rust/crates/cell-custody/src/logkeeper_logs.rs	delivered_at	shell	issued decides whether the owner has a vector there
+rust/crates/cell-custody/src/logkeeper_logs.rs	delivered_through	shell	later_sequence decides what the vector holds of each source
+rust/crates/cell-custody/src/logkeeper_logs.rs	encode_cursor_token	shell	passes the cursor to encode_keeper_cursor
+rust/crates/cell-custody/src/logkeeper_logs.rs	encode_keeper_cursor	shell	writes the parts of a cursor
+rust/crates/cell-custody/src/logkeeper_logs.rs	ended_node_logs	shell	addresses the logs of an ended node after writes.member, which decides
+rust/crates/cell-custody/src/logkeeper_logs.rs	get	shell	passes the call to the inner bucket
+rust/crates/cell-custody/src/logkeeper_logs.rs	hull	shell	hull_ends decides whether the interval has an end
+rust/crates/cell-custody/src/logkeeper_logs.rs	keeper_advance	shell	reads the head of one advance; feed_end decides whether its feed has ended
+rust/crates/cell-custody/src/logkeeper_logs.rs	keeper_range	shell	FeedKey decides on both ends of the interval
+rust/crates/cell-custody/src/logkeeper_logs.rs	list	shell	passes the call to the inner bucket
+rust/crates/cell-custody/src/logkeeper_logs.rs	list_sizes_page	shell	passes the call to the inner bucket
+rust/crates/cell-custody/src/logkeeper_logs.rs	lookup	shell	route_taken decides on each route that the keepers name
+rust/crates/cell-custody/src/logkeeper_logs.rs	member	shell	gives the certificate of a member, or refuses
+rust/crates/cell-custody/src/logkeeper_logs.rs	name	shell	passes the call to the inner bucket
+rust/crates/cell-custody/src/logkeeper_logs.rs	of	shell	addresses the log of one pool in the node's own domain, with what the node holds for it
+rust/crates/cell-custody/src/logkeeper_logs.rs	over	shell	puts the tier together; placement, recovery_plan and claim_plan decide what it holds
+rust/crates/cell-custody/src/logkeeper_logs.rs	own_claims	shell	gives the served log of a member, or refuses
+rust/crates/cell-custody/src/logkeeper_logs.rs	owner_page	shell	asks the owner of the stream for one page; a cursor below its floor is told the floor
+rust/crates/cell-custody/src/logkeeper_logs.rs	page_end	shell	range_continues decides whether the owner goes on or its successors begin
+rust/crates/cell-custody/src/logkeeper_logs.rs	placement	shell	the names of the certificate decide; each bad one keeps its own error
+rust/crates/cell-custody/src/logkeeper_logs.rs	pool_feed	shell	puts a feed over this tier
+rust/crates/cell-custody/src/logkeeper_logs.rs	put_if	shell	test support: counts the calls of a watched path, and loses one reply when the test asks for it
+rust/crates/cell-custody/src/logkeeper_logs.rs	put_retired	shell	passes the call to the inner bucket
+rust/crates/cell-custody/src/logkeeper_logs.rs	range_from	shell	puts a range and the cursor at its start together
+rust/crates/cell-custody/src/logkeeper_logs.rs	read	shell	reads one page through owner_page, keeper_advance and page_end
+rust/crates/cell-custody/src/logkeeper_logs.rs	recover_served	shell	opens the revocations of its own claims and settles the open ones; open callees: own_claims (this file), settle_open_claims (this file)
+rust/crates/cell-custody/src/logkeeper_logs.rs	refresh_keepers	shell	passes the call to the tier
+rust/crates/cell-custody/src/logkeeper_logs.rs	register_append_metrics	shell	gives the registry the last coherent totals of the capacity
+rust/crates/cell-custody/src/logkeeper_logs.rs	replay	shell	refuses a replay without a ceiling as a gap, and passes the checked bounds to replay_between
+rust/crates/cell-custody/src/logkeeper_logs.rs	replay_between	shell	asks the keepers for the changes between checked bounds; a stream or a start that they gave up is a gap
+rust/crates/cell-custody/src/logkeeper_logs.rs	replayed_page	shell	tells a change of the selection as a gap, and otherwise moves the cursor to the last change or the ceiling
+rust/crates/cell-custody/src/logkeeper_logs.rs	require_ascending	shell	refuses a ceiling before its start; compares each source and the order of one owner
+rust/crates/cell-custody/src/logkeeper_logs.rs	run_served	shell	drives the settler, whose core decides
+rust/crates/cell-custody/src/logkeeper_logs.rs	segment_shipper	shell	recovery_plan decides
+rust/crates/cell-custody/src/logkeeper_logs.rs	served_claims	shell	opens the node's own served log and its probe
+rust/crates/cell-custody/src/logkeeper_logs.rs	settle_open_claims	shell	reads the checked head of each database with an open claim, which settles it
+rust/crates/cell-custody/src/logkeeper_logs.rs	sources	shell	settling_pause decides how long the settler waits; the core decides what each piece of news does
+rust/crates/cell-custody/src/logkeeper_logs.rs	start_retirements	shell	starts the retirements of the tier after writes.member, which decides whether it may; open callees: member (this file)
+rust/crates/cell-custody/src/logkeeper_logs.rs	stream_interval	shell	copies both ends of the range
+rust/crates/cell-custody/src/logkeeper_logs.rs	tier_error	shell	tells an input error of the tier from any other
+rust/crates/cell-custody/src/logkeeper_logs.rs	versioning	shell	passes the call to the inner bucket
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	current_route	shell	reads the routes of a range and takes the one of the stream
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	drop	shell	takes the read out of the map where `lands` says that it is its own
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	head	shell	passes the read to the shared reads of a head
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	held_wait	shell	reads the routes and holds; `routed` and `after_hold` decide each step
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	hold	shell	passes the call to PoolFeed::await_advance; open callees: await_advance (cell-custody/src/logkeeper_logs.rs)
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	new	shell	starts with no read in flight
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	routes	shell	passes the call to PoolFeed::advance_routes
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	told	shell	names the answer of the owner to `after_hold` and its step to the subscribers
+rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	wait	shell	passes the held wait to the shared reads of a cursor
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes; ended_nodes_step::answer words a yes or no
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	claimed	shell	names what came of the claims for the plan
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	end_probe	shell	ends the probe log
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	end_served	shell	ends the served log and answers by ended_nodes_step::answer; logs what an operator gave up
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	forget	shell	deletes the row of the node
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	found	shell	names where a log stands for the plan
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	log_node	shell	parses the ID of a node and refuses one that is no UUID
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	named	shell	names a log of the plan for the log crate
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	pass	shell	lists the nodes with logs, forgets those that are gone and visits each other one
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	passes	shell	sleeps between two passes and logs a pass that failed
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	release	shell	reads the ended log, hands it to the ledger and answers by ended_nodes_step::answer
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	settle	shell	opens the ended logs once, drives the settlement plan with timed calls and delegates refusal precedence and the final reply to ended_nodes_step
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	settled	shell	retains a permanent refusal for this assignment and reports it immediately
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	stays	shell	ended_nodes_step::tells_operator decides; logs why the row stays
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	visit	shell	only a lease that was read as ended counts, then ended_nodes_step::has_lasted decides; keeps what is known of the node
+rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	works_on	shell	ended_nodes_step::turn_of and ended_nodes_step::is_named decide; asks the membership for the first node
+rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	ask	shell	asks another node and passes its word on
+rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	carry_out	shell	carries out each request of the plan by its own method
+rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	hand_over	shell	logs the incident and awaits the normal stop
+rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	leave	shell	drives the plan of give_up over a told break
+rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	millis	shell	reads a time in milliseconds; leaving_step::told_millis decides
+rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	standing	shell	reads the told break; leaving_step::standing decides
+rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	win	shell	asks for the exit of the pool and logs an unknown answer; leaving_step::exit_is_won decides
+rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	write	shell	records the served log of this node
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	look	shell	reads the segment for an untold break and reports it only after standing_still rechecks its number
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	mark_told	shell	Marks the break of same_break as told, with its segment.
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	metrics	shell	Reserves gauge_bytes and builds one gauge from the time of shown.
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	register	shell	Registers the gauge with the metrics of the process.
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	report	shell	Logs the incident with the fields of one break.
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	standing	shell	Reads the break that stands and keeps its count where same_break says so.
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	standing_still	shell	Reads the break that stands and keeps the one of same_break.
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	told_break	shell	Hands the break that stands to break_told.
+rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	untold	shell	Hands the break that stands to owes_word.
+rust/crates/cell-custody/src/logkeeper_logs/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
 rust/crates/cell/src/node_dues.rs	after_erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	after_erase_owed	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	archive_frontier_below	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
@@ -8161,9 +8161,9 @@ rust/crates/cell/src/pool_feed.rs	verify_head	shell	validates head binding and h
 rust/crates/cell/src/pool_feed.rs	verify_seal	shell	Checks the scoped genesis and feed key before asking VerifiedSeal to authenticate the batch.
 rust/crates/cell/src/pool_feed/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
 rust/crates/cell/src/pool_feed/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
-rust/crates/cell/src/pool_kek/key_home.rs	answer	shell	passes the request to keyhome::SegmentKeys and renames its answer
-rust/crates/cell/src/pool_kek/key_home.rs	is_unanswered	shell	Names the errors of the key home that leave the outcome of a request open.
-rust/crates/cell/src/pool_kek/key_home.rs	refused	shell	pool_kek_step::refusal decides whether the key home may be asked again; the arms name the error.
+rust/crates/cell-custody/src/pool_kek/key_home.rs	answer	shell	passes the request to keyhome::SegmentKeys and renames its answer
+rust/crates/cell-custody/src/pool_kek/key_home.rs	is_unanswered	shell	Names the errors of the key home that leave the outcome of a request open.
+rust/crates/cell-custody/src/pool_kek/key_home.rs	refused	shell	pool_kek_step::refusal decides whether the key home may be asked again; the arms name the error.
 rust/crates/cell/src/pool_reads.rs	address_of	shell	reads the pool of a route and its log within the shard scope
 rust/crates/cell/src/pool_reads.rs	addressed	shell	resolves a name by the name record, and an id only for a capability
 rust/crates/cell/src/pool_reads.rs	admit	shell	refuses by the first step that answers no, in one order
@@ -8202,30 +8202,30 @@ rust/crates/cell/src/probe.rs	ask	shell	Serializes probe requests, follows pace:
 rust/crates/cell/src/probe.rs	new	shell	Stores the probe log, revocations and clock with an empty result and an unlocked turn.
 rust/crates/cell/src/probe.rs	no_word	shell	Wraps the supplied probe failure in LOG_UNAVAILABLE.
 rust/crates/cell/src/probe.rs	roll	shell	Forwards the node’s head reader to roll_probe.
-rust/crates/cell/src/read_only_reclaim.rs	admit_pending	shell	a read follower refuses it
-rust/crates/cell/src/read_only_reclaim.rs	collect	shell	a read follower refuses it
-rust/crates/cell/src/read_only_reclaim.rs	default	shell	passes on to new
-rust/crates/cell/src/read_only_reclaim.rs	dispose_ended	shell	a read follower refuses it
-rust/crates/cell/src/read_only_reclaim.rs	erase_retirement_windows	shell	a read follower has none
-rust/crates/cell/src/read_only_reclaim.rs	erasure_behind	shell	a read follower has the default
-rust/crates/cell/src/read_only_reclaim.rs	new	shell	takes the reach that retires nothing
-rust/crates/cell/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses it
-rust/crates/cell/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
-rust/crates/cell/src/read_only_reclaim.rs	run_erasures	shell	a read follower refuses it
-rust/crates/cell/src/read_only_reclaim.rs	successors_through	shell	passes the call to the reach
-rust/crates/cell/src/recovery_key_bucket.rs	get	shell	forwards the read at the requested path
-rust/crates/cell/src/recovery_key_bucket.rs	get	shell	passes reads directly to the memory bucket
-rust/crates/cell/src/recovery_key_bucket.rs	list	shell	forwards the listing under the supplied path
-rust/crates/cell/src/recovery_key_bucket.rs	list	shell	passes through the requested prefix
-rust/crates/cell/src/recovery_key_bucket.rs	list_sizes_page	shell	forwards the prefix, resume key and page limit
-rust/crates/cell/src/recovery_key_bucket.rs	list_sizes_page	shell	passes the prefix, cursor and limit to the inner bucket
-rust/crates/cell/src/recovery_key_bucket.rs	name	shell	borrows the inner bucket name
-rust/crates/cell/src/recovery_key_bucket.rs	name	shell	returns the memory bucket name
-rust/crates/cell/src/recovery_key_bucket.rs	put_if	shell	counts polls and stored writes around the bucket call and delivers the refusal or lost acknowledgement selected by write_step
-rust/crates/cell/src/recovery_key_bucket.rs	put_if	shell	records the simulated attempt and returns Busy before a blocked write or Ambiguous after a stored write loses its reply
-rust/crates/cell/src/recovery_key_bucket.rs	put_retired	shell	forwards the retirement marker with its original condition
-rust/crates/cell/src/recovery_key_bucket.rs	put_retired	shell	passes the retirement marker and condition through without write fault injection
-rust/crates/cell/src/recovery_key_bucket.rs	versioning	shell	forwards the bucket versioning query
+rust/crates/cell-custody/src/read_only_reclaim.rs	admit_pending	shell	a read follower refuses it
+rust/crates/cell-custody/src/read_only_reclaim.rs	collect	shell	a read follower refuses it
+rust/crates/cell-custody/src/read_only_reclaim.rs	default	shell	passes on to new
+rust/crates/cell-custody/src/read_only_reclaim.rs	dispose_ended	shell	a read follower refuses it
+rust/crates/cell-custody/src/read_only_reclaim.rs	erase_retirement_windows	shell	a read follower has none
+rust/crates/cell-custody/src/read_only_reclaim.rs	erasure_behind	shell	a read follower has the default
+rust/crates/cell-custody/src/read_only_reclaim.rs	new	shell	takes the reach that retires nothing
+rust/crates/cell-custody/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses it
+rust/crates/cell-custody/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
+rust/crates/cell-custody/src/read_only_reclaim.rs	run_erasures	shell	a read follower refuses it
+rust/crates/cell-custody/src/read_only_reclaim.rs	successors_through	shell	passes the call to the reach
+rust/crates/cell-custody/src/recovery_key_bucket.rs	get	shell	forwards the read at the requested path
+rust/crates/cell-custody/src/recovery_key_bucket.rs	get	shell	passes reads directly to the memory bucket
+rust/crates/cell-custody/src/recovery_key_bucket.rs	list	shell	forwards the listing under the supplied path
+rust/crates/cell-custody/src/recovery_key_bucket.rs	list	shell	passes through the requested prefix
+rust/crates/cell-custody/src/recovery_key_bucket.rs	list_sizes_page	shell	forwards the prefix, resume key and page limit
+rust/crates/cell-custody/src/recovery_key_bucket.rs	list_sizes_page	shell	passes the prefix, cursor and limit to the inner bucket
+rust/crates/cell-custody/src/recovery_key_bucket.rs	name	shell	borrows the inner bucket name
+rust/crates/cell-custody/src/recovery_key_bucket.rs	name	shell	returns the memory bucket name
+rust/crates/cell-custody/src/recovery_key_bucket.rs	put_if	shell	counts polls and stored writes around the bucket call and delivers the refusal or lost acknowledgement selected by write_step
+rust/crates/cell-custody/src/recovery_key_bucket.rs	put_if	shell	records the simulated attempt and returns Busy before a blocked write or Ambiguous after a stored write loses its reply
+rust/crates/cell-custody/src/recovery_key_bucket.rs	put_retired	shell	forwards the retirement marker with its original condition
+rust/crates/cell-custody/src/recovery_key_bucket.rs	put_retired	shell	passes the retirement marker and condition through without write fault injection
+rust/crates/cell-custody/src/recovery_key_bucket.rs	versioning	shell	forwards the bucket versioning query
 rust/crates/cell/src/residency.rs	admit_wake	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/residency.rs	after	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/residency.rs	attach	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 5 <= 8)
@@ -8321,20 +8321,20 @@ rust/crates/cell/src/seat/maintenance.rs	restore_to	shell	passes the call to the
 rust/crates/cell/src/seat/maintenance.rs	restrict	shell	passes the call to the writer
 rust/crates/cell/src/seat/maintenance.rs	retained_root	shell	passes the call to the writer
 rust/crates/cell/src/seat/maintenance.rs	set_history_window	shell	passes the call to the writer
-rust/crates/cell/src/second_key_bucket.rs	answers	shell	maps register errors to the comparison outcome used by the bucket rule
-rust/crates/cell/src/second_key_bucket.rs	get	shell	forwards the object read and observes its reply
-rust/crates/cell/src/second_key_bucket.rs	get_if_changed	shell	forwards the conditional read and observes its reply
-rust/crates/cell/src/second_key_bucket.rs	list	shell	forwards the prefix listing and observes its reply
-rust/crates/cell/src/second_key_bucket.rs	list_sizes	shell	forwards the size listing and observes its reply
-rust/crates/cell/src/second_key_bucket.rs	list_sizes_page	shell	forwards the bounded page request and observes its reply
-rust/crates/cell/src/second_key_bucket.rs	name	shell	borrows the underlying bucket name
-rust/crates/cell/src/second_key_bucket.rs	new	shell	opens the clock and failure counter
-rust/crates/cell/src/second_key_bucket.rs	note	shell	applies the observation to the clock or failure counter
-rust/crates/cell/src/second_key_bucket.rs	noted	shell	records the observed reply and returns it unchanged
-rust/crates/cell/src/second_key_bucket.rs	put_if	shell	forwards the conditional write and observes its reply
-rust/crates/cell/src/second_key_bucket.rs	put_retired	shell	forwards the retirement marker and observes its reply
-rust/crates/cell/src/second_key_bucket.rs	reading	shell	samples the counter and the time since the last answer
-rust/crates/cell/src/second_key_bucket.rs	versioning	shell	forwards the version query and observes its reply
+rust/crates/cell-custody/src/second_key_bucket.rs	answers	shell	maps register errors to the comparison outcome used by the bucket rule
+rust/crates/cell-custody/src/second_key_bucket.rs	get	shell	forwards the object read and observes its reply
+rust/crates/cell-custody/src/second_key_bucket.rs	get_if_changed	shell	forwards the conditional read and observes its reply
+rust/crates/cell-custody/src/second_key_bucket.rs	list	shell	forwards the prefix listing and observes its reply
+rust/crates/cell-custody/src/second_key_bucket.rs	list_sizes	shell	forwards the size listing and observes its reply
+rust/crates/cell-custody/src/second_key_bucket.rs	list_sizes_page	shell	forwards the bounded page request and observes its reply
+rust/crates/cell-custody/src/second_key_bucket.rs	name	shell	borrows the underlying bucket name
+rust/crates/cell-custody/src/second_key_bucket.rs	new	shell	opens the clock and failure counter
+rust/crates/cell-custody/src/second_key_bucket.rs	note	shell	applies the observation to the clock or failure counter
+rust/crates/cell-custody/src/second_key_bucket.rs	noted	shell	records the observed reply and returns it unchanged
+rust/crates/cell-custody/src/second_key_bucket.rs	put_if	shell	forwards the conditional write and observes its reply
+rust/crates/cell-custody/src/second_key_bucket.rs	put_retired	shell	forwards the retirement marker and observes its reply
+rust/crates/cell-custody/src/second_key_bucket.rs	reading	shell	samples the counter and the time since the last answer
+rust/crates/cell-custody/src/second_key_bucket.rs	versioning	shell	forwards the version query and observes its reply
 rust/crates/cell/src/store_admission.rs	admitted	shell	subscribes once to the channel; open callees: subscribe (cell/src/followers.rs or cell/src/head_access/route_view.rs)
 rust/crates/cell/src/store_admission.rs	append_ceiling	shell	reads the newest observation; store_admission_step::newest_ceiling says what it allows
 rust/crates/cell/src/store_admission.rs	check	shell	asks the enrollment, then whether the cell is its own, then the newest observation

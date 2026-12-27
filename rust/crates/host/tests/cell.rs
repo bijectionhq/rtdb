@@ -1541,7 +1541,7 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
 
 /// Asks the keepers until one row settles. A keeper that dropped the segment signs it only after its next checkpoint, when
 /// none of its files holds the records.
-async fn settle_one(releases: &rtdb_cell::keeper_releases::KeeperReleases) {
+async fn settle_one(releases: &rtdb_cell_custody::keeper_releases::KeeperReleases) {
     let patience = tokio::time::Instant::now() + Duration::from_secs(60);
     let mut after = None;
     loop {

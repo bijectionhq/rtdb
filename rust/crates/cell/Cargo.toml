@@ -11,8 +11,6 @@ description = "RTDB cell lifecycle, control, residency and peer orchestration"
 verify = true
 
 [features]
-# The key bucket whose writes a simulation makes fail.
-sim = []
 test-support = ["rtdb-erasure/test-support", "rtdb-writer/test-support"]
 verus = [
     "rtdb-fork-staging/verus",
@@ -87,10 +85,7 @@ rtdb-row-deadline-store.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-fork-staging.workspace = true
 rtdb-unit-store.workspace = true
-logkeeper.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-proto.workspace = true
-keyhome.workspace = true
 rtdb-writer.workspace = true
 rtdb-wire.workspace = true
 rtdb-erasure.workspace = true
@@ -115,6 +110,8 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+logkeeper.workspace = true
+logkeeper-proto.workspace = true
 rtdb-format.workspace = true
 rtdb-tx.workspace = true
 rtdb-erasure = { workspace = true, features = ["test-support"] }

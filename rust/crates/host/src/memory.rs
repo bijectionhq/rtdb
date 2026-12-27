@@ -184,9 +184,9 @@ pub struct MemoryMedia {
     key_buckets: [Arc<keyhome::MemoryKeyBucket>; 2],
     /// The log's two key buckets, which the keepers read and whose writes a simulation fails.
     #[cfg(feature = "sim")]
-    recovery: Arc<rtdb_cell::recovery_key_bucket::RecoveryKeyBucket>,
+    recovery: Arc<rtdb_cell_custody::recovery_key_bucket::RecoveryKeyBucket>,
     #[cfg(feature = "sim")]
-    primary: Arc<rtdb_cell::recovery_key_bucket::RecoveryKeyBucket>,
+    primary: Arc<rtdb_cell_custody::recovery_key_bucket::RecoveryKeyBucket>,
 }
 
 /// RTDB's key home over `own` and that of the log over `log`. No key lies in both, and one KMS key wraps for the two.
@@ -244,13 +244,13 @@ impl MemoryMedia {
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key).map_err(|_| rtdb_value::errors::entropy_failed())?;
         #[cfg(feature = "sim")]
-        let recovery = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
+        let recovery = Arc::new(rtdb_cell_custody::recovery_key_bucket::RecoveryKeyBucket {
             inner: keyhome::MemoryKeyBucket::new("log-secondary"), faults: Default::default(),
         });
         #[cfg(not(feature = "sim"))]
         let recovery = Arc::new(keyhome::MemoryKeyBucket::new("log-secondary"));
         #[cfg(feature = "sim")]
-        let primary = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
+        let primary = Arc::new(rtdb_cell_custody::recovery_key_bucket::RecoveryKeyBucket {
             inner: keyhome::MemoryKeyBucket::new("log-primary"), faults: Default::default(),
         });
         #[cfg(not(feature = "sim"))]
@@ -323,11 +323,11 @@ impl MemoryMedia {
         let (registers_opened, _) = registers_store.open_with_retirement(Arc::clone(effects.monotonic()), &StorageRoot::root())?;
         let objects = self.objects.fork_snapshot();
         let heads = Arc::new(clone_key_bucket(&self.heads));
-        let primary = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
+        let primary = Arc::new(rtdb_cell_custody::recovery_key_bucket::RecoveryKeyBucket {
             inner: clone_key_bucket(&self.primary.inner),
             faults: Default::default(),
         });
-        let recovery = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
+        let recovery = Arc::new(rtdb_cell_custody::recovery_key_bucket::RecoveryKeyBucket {
             inner: clone_key_bucket(&self.recovery.inner),
             faults: Default::default(),
         });
@@ -550,7 +550,7 @@ impl MemoryMedia {
             heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
-            pool_keks: Arc::new(rtdb_cell::pool_kek::key_home::KeyHomePoolKeks::new(Arc::clone(&segment_keys))),
+            pool_keks: Arc::new(rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks::new(Arc::clone(&segment_keys))),
             segment_keys,
             log_key_home: self.log_keys.node_home().await?,
             domain,
