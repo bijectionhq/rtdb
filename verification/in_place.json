@@ -495,6 +495,7 @@
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::rest_of": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::valid_start": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::value_charge": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -508,6 +509,7 @@
         "rtdb_adapter_api::typed::work::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::reported": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed_step::change_projection_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
@@ -3951,6 +3953,18 @@
           "find": "(true, None) => Err(EntryProblem::Unversioned),",
           "replace": "(true, None) => Ok(0),",
           "defect": "Reads version zero where the entry tells none."
+        },
+        "work_region_claims_distance": {
+          "function": "rtdb_adapter_api::typed::work::work_step::strategy_class",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "27 => Some(Choice::Region),",
+          "replace": "27 => Some(Choice::Distance),"
+        },
+        "work_total_claims_ordered_access": {
+          "function": "rtdb_adapter_api::typed::work::work_step::access_class",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "11 => Some(Access::Total),",
+          "replace": "11 => Some(Access::Ordered),"
         },
         "zero_retirement_opener": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::opener",

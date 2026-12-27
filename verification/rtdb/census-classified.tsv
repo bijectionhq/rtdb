@@ -1053,6 +1053,7 @@ rust/crates/adapter-api/src/typed/wire_ipc.rs	utc_timestamp_type	shell	builds on
 rust/crates/adapter-api/src/typed/wire_ipc.rs	vector_type	shell	converts the length of a vector to the width that a column type holds
 rust/crates/adapter-api/src/typed/wire_ipc.rs	weight_of_all	shell	adds the weight of each column through wire_ipc_step::bounded_sum
 rust/crates/adapter-api/src/typed/work.rs	access_path_from_wire	shell	Maps protobuf access paths and hands required-tag admission to work_step::required.
+rust/crates/adapter-api/src/typed/work.rs	access_to_wire	shell	Projects the typed access path through the same exhaustive tag table as the decoder.
 rust/crates/adapter-api/src/typed/work.rs	exact_fallback_from_wire	shell	Converts the optional fallback field by protobuf variant and propagates an unknown number.
 rust/crates/adapter-api/src/typed/work.rs	executor_from_wire	shell	Converts the optional executor field by protobuf variant and propagates an unknown number.
 rust/crates/adapter-api/src/typed/work.rs	physical_strategy_from_wire	shell	Maps protobuf strategies and hands required-tag admission to work_step::required.
@@ -1061,12 +1062,13 @@ rust/crates/adapter-api/src/typed/work.rs	plan_domain_from_wire	shell	Maps proto
 rust/crates/adapter-api/src/typed/work.rs	plan_domain_to_wire	shell	maps each plan domain variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	plan_receipt_from_wire	shell	Decodes the bounded alternatives after alternatives_fit and returns only a well-formed typed receipt.
 rust/crates/adapter-api/src/typed/work.rs	plan_receipt_to_wire	shell	Encodes the chosen strategy and the prefix returned by work_step::reported.
+rust/crates/adapter-api/src/typed/work.rs	read_execution	shell	Applies read_tags and permits_access before admitting fallback and executor tags.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_from_wire	shell	Maps protobuf rejection reasons and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_to_wire	shell	maps each rejection reason variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	requirement	shell	exhaustively projects typed executor variants to the five Requirement families consumed by permits_access and permits_strategy
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_from_wire	shell	Maps protobuf selection bases and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	maps each selection basis variant to its matching protobuf variant
-rust/crates/adapter-api/src/typed/work.rs	validate_plan_for_query_work	shell	exhaustively projects each AccessPath and PhysicalStrategy and passes the receipt verdict, executor and precision fields to plan_matches
+rust/crates/adapter-api/src/typed/work.rs	validate_plan_for_query_work	shell	Passes the pinned wire tags to access_class and strategy_class before plan_matches judges the executor and precision.
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_read_query_work	shell	maps read_tags, permits_access, completion and receipt to wire errors and passes the decoded plan with the original metadata to validate_plan_for_query_work
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
 rust/crates/adapter-api/src/whole_stream.rs	call	shell	pins the delegated gRPC call for the Answering future
@@ -2268,7 +2270,6 @@ rust/crates/adapter-server/src/protocol/native.rs	refused_submit	shell	converts 
 rust/crates/adapter-server/src/protocol/native.rs	removal_units	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	required_rights	shell	collects access requirements for both branches and the common guards
 rust/crates/adapter-server/src/protocol/native.rs	submit	shell	decodes the wire envelope and preserves its typed budget errors
-rust/crates/adapter-server/src/protocol/pages.rs	access_to_wire	shell	exhaustive typed AccessPath to protobuf namesake, round-tripped through the adapter API work decoder
 rust/crates/adapter-server/src/protocol/pages.rs	aligned_read_page	shell	refuses a columnar answer and passes any other on to the aligned page
 rust/crates/adapter-server/src/protocol/pages.rs	answer_to_wire	shell	picks the columnar or the row encoder
 rust/crates/adapter-server/src/protocol/pages.rs	answers_section_rows	shell	matches the variant of the answer

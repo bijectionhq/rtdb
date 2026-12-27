@@ -79,57 +79,17 @@ pub fn validate_plan_for_query_work(
     exact_fallback: Option<ExactFallback>,
     has_join: bool,
 ) -> bool {
-    use work_step::{Access, Choice, Requirement};
-    use PhysicalStrategy as Strategy;
+    use work_step::Requirement;
 
-    let path = match access {
-        AccessPath::NoAccess => Access::Empty,
-        AccessPath::PlaceSeek => Access::Place,
-        AccessPath::PrimaryKeySeek => Access::Primary,
-        AccessPath::OrderedIndexSeek => Access::Ordered,
-        AccessPath::UnitsSeek => Access::Units,
-        AccessPath::WholeTable => Access::Whole,
-        AccessPath::Text => Access::Text,
-        AccessPath::VectorExact => Access::ExactVector,
-        AccessPath::VectorApproximate => Access::ApproximateVector,
-        AccessPath::Spatial => Access::Spatial,
-        AccessPath::Fuse => Access::Fusion,
-        AccessPath::Total => Access::Total,
-    };
-    let choice = match plan.chosen {
-        Strategy::NoAccess => Choice::Empty,
-        Strategy::PlaceScan => Choice::Place,
-        Strategy::PrimaryKeySeek => Choice::Key,
-        Strategy::PrimaryColumnarScan => Choice::Columnar,
-        Strategy::OrderedIndexSeek => Choice::Seek,
-        Strategy::GroupIndexOnly => Choice::Grouped,
-        Strategy::UnitsSeek => Choice::Units,
-        Strategy::WholeTableScan => Choice::Scan,
-        Strategy::RankTextBm25 => Choice::Text,
-        Strategy::RankVectorExact => Choice::ExactVector,
-        Strategy::RankVectorApproximate => Choice::ApproximateVector,
-        Strategy::RankSpatialRegion => Choice::Region,
-        Strategy::RankSpatialDistance => Choice::Distance,
-        Strategy::RankFused => Choice::Fusion,
-        Strategy::JoinExistence | Strategy::JoinPoints | Strategy::JoinRuns | Strategy::JoinBatch
-        | Strategy::ProbeBatch | Strategy::ProbeRun | Strategy::JoinNested | Strategy::JoinSeek
-        | Strategy::JoinMerge | Strategy::JoinSorted | Strategy::JoinOrderCosted | Strategy::JoinOrderStatic
-        | Strategy::GroupMaintainedDelta | Strategy::GroupRetainedPages | Strategy::GroupOrderedSeek
-        | Strategy::GroupMaterializedFold | Strategy::WindowStreamingIndex | Strategy::WindowTopKPerPartition
-        | Strategy::WindowMaterializedSort => Choice::OtherOperator,
-    };
+    let Some(path) = work_step::access_class(access_to_wire(access) as i32) else { return false };
+    let Some(choice) = work_step::strategy_class(physical_strategy_to_wire(plan.chosen) as i32) else { return false };
     work_step::plan_matches(
         plan.is_well_formed(), path, choice, executor.map_or(Requirement::Any, requirement),
         exact, exact_fallback.is_some(), has_join,
     )
 }
 
-/// Validate a completed `ReadPage.work[i]` entry against its expected plan-presence rule:
-/// `expect_plan == false` for `Answer::Described` (metadata query), `true` for all other shapes.
-pub fn validate_wire_read_query_work(
-    work: &proto::QueryWork,
-    expect_plan: bool,
-) -> Result<Option<PlanReceipt>, Status> {
+fn read_execution(work: &proto::QueryWork) -> Result<(AccessPath, Option<Executor>, Option<ExactFallback>), Status> {
     let (access, executor) = work_step::read_tags(work.submit.is_some(), work.access, work.executor)
         .ok_or_else(|| invalid("completed read query work cannot carry submit work"))?;
     let access = access_path_from_wire(access)?;
@@ -145,6 +105,16 @@ pub fn validate_wire_read_query_work(
         }
     }
     let exact_fallback = exact_fallback_from_wire(work.exact_fallback)?;
+    Ok((access, executor, exact_fallback))
+}
+
+/// Validate a completed `ReadPage.work[i]` entry against its expected plan-presence rule:
+/// `expect_plan == false` for `Answer::Described` (metadata query), `true` for all other shapes.
+pub fn validate_wire_read_query_work(
+    work: &proto::QueryWork,
+    expect_plan: bool,
+) -> Result<Option<PlanReceipt>, Status> {
+    let (access, executor, exact_fallback) = read_execution(work)?;
     let join = work.join.as_ref().map(|join| work_step::Join {
         spatial: access == AccessPath::Spatial, typed: executor == Some(Executor::TypedPages),
         left: join.left_rows_examined, right: join.right_rows_examined,
@@ -189,23 +159,51 @@ pub fn validate_wire_refusal_query_work(work: &proto::QueryWork) -> Result<Acces
     access_path_from_wire(work.access)
 }
 
+// Both directions of each required tag use one exhaustive table. The numbers checked
+// against prost are also the inputs to the access and strategy contracts.
+macro_rules! encode_tag {
+    ($value:expr, $native:ident, $wire:path, { $($from:ident => $to:ident = $number:literal,)* }) => {{
+        use $wire as Wire;
+        const _: () = { $(assert!(Wire::$to as i32 == $number);)* };
+        match $value { $($native::$from => Wire::$to,)* }
+    }};
+}
+
+macro_rules! decode_tag {
+    ($value:expr, $native:ident, $wire:path, { $($from:ident => $to:ident = $number:literal,)* }) => {{
+        use $wire as Wire;
+        match $value {
+            Wire::Unspecified => None,
+            $(Wire::$to => Some($native::$from),)*
+        }
+    }};
+}
+
+macro_rules! access_path_tags {
+    ($direction:ident, $value:expr) => {
+        $direction!($value, AccessPath, proto::query_work::AccessPath, {
+            NoAccess => NoAccess = 1,
+            PlaceSeek => PlaceSeek = 2,
+            PrimaryKeySeek => PrimaryKeySeek = 12,
+            OrderedIndexSeek => OrderedIndexSeek = 3,
+            UnitsSeek => UnitsSeek = 4,
+            WholeTable => WholeTable = 5,
+            Text => Text = 6,
+            VectorExact => VectorExact = 7,
+            VectorApproximate => VectorApproximate = 8,
+            Spatial => Spatial = 9,
+            Fuse => Fuse = 10,
+            Total => Total = 11,
+        })
+    };
+}
+
+pub fn access_to_wire(value: AccessPath) -> proto::query_work::AccessPath {
+    access_path_tags!(encode_tag, value)
+}
+
 fn access_path_from_wire(wire: i32) -> Result<AccessPath, Status> {
-    use proto::query_work::AccessPath as Wire;
-    let decoded = Wire::try_from(wire).map(|tag| match tag {
-        Wire::Unspecified => None,
-        Wire::NoAccess => Some(AccessPath::NoAccess),
-        Wire::PlaceSeek => Some(AccessPath::PlaceSeek),
-        Wire::PrimaryKeySeek => Some(AccessPath::PrimaryKeySeek),
-        Wire::OrderedIndexSeek => Some(AccessPath::OrderedIndexSeek),
-        Wire::UnitsSeek => Some(AccessPath::UnitsSeek),
-        Wire::WholeTable => Some(AccessPath::WholeTable),
-        Wire::Text => Some(AccessPath::Text),
-        Wire::VectorExact => Some(AccessPath::VectorExact),
-        Wire::VectorApproximate => Some(AccessPath::VectorApproximate),
-        Wire::Spatial => Some(AccessPath::Spatial),
-        Wire::Fuse => Some(AccessPath::Fuse),
-        Wire::Total => Some(AccessPath::Total),
-    });
+    let decoded = proto::query_work::AccessPath::try_from(wire).map(|tag| access_path_tags!(decode_tag, tag));
     work_step::required(decoded).map_err(|fault| match fault {
         TagFault::Unknown => invalid("unknown query work access path"),
         TagFault::Unspecified => invalid("unspecified query work access path"),
@@ -235,114 +233,78 @@ fn exact_fallback_from_wire(wire: i32) -> Result<Option<ExactFallback>, Status> 
     }
 }
 
-fn plan_domain_to_wire(domain: PlanDomain) -> proto::plan_receipt::PlanDomain {
-    use proto::plan_receipt::PlanDomain as Wire;
-    match domain {
-        PlanDomain::Scan => Wire::Scan,
-        PlanDomain::JoinAccess => Wire::JoinAccess,
-        PlanDomain::JoinProbe => Wire::JoinProbe,
-        PlanDomain::JoinOrder => Wire::JoinOrder,
-        PlanDomain::Group => Wire::Group,
-        PlanDomain::Rank => Wire::Rank,
-        PlanDomain::Window => Wire::Window,
-    }
+macro_rules! plan_domain_tags {
+    ($direction:ident, $value:expr) => {
+        $direction!($value, PlanDomain, proto::plan_receipt::PlanDomain, {
+            Scan => Scan = 1,
+            JoinAccess => JoinAccess = 2,
+            JoinProbe => JoinProbe = 3,
+            JoinOrder => JoinOrder = 4,
+            Group => Group = 5,
+            Rank => Rank = 6,
+            Window => Window = 7,
+        })
+    };
+}
+
+fn plan_domain_to_wire(value: PlanDomain) -> proto::plan_receipt::PlanDomain {
+    plan_domain_tags!(encode_tag, value)
 }
 
 fn plan_domain_from_wire(wire: i32) -> Result<PlanDomain, Status> {
-    use proto::plan_receipt::PlanDomain as Wire;
-    let decoded = Wire::try_from(wire).map(|tag| match tag {
-        Wire::Unspecified => None,
-        Wire::Scan => Some(PlanDomain::Scan),
-        Wire::JoinAccess => Some(PlanDomain::JoinAccess),
-        Wire::JoinProbe => Some(PlanDomain::JoinProbe),
-        Wire::JoinOrder => Some(PlanDomain::JoinOrder),
-        Wire::Group => Some(PlanDomain::Group),
-        Wire::Rank => Some(PlanDomain::Rank),
-        Wire::Window => Some(PlanDomain::Window),
-    });
+    let decoded = proto::plan_receipt::PlanDomain::try_from(wire).map(|tag| plan_domain_tags!(decode_tag, tag));
     work_step::required(decoded).map_err(|fault| match fault {
         TagFault::Unknown => invalid("unknown plan receipt domain"),
         TagFault::Unspecified => invalid("unspecified plan receipt domain"),
     })
 }
 
-fn physical_strategy_to_wire(strategy: PhysicalStrategy) -> proto::plan_receipt::PhysicalStrategy {
-    use proto::plan_receipt::PhysicalStrategy as Wire;
-    match strategy {
-        PhysicalStrategy::NoAccess => Wire::NoAccess,
-        PhysicalStrategy::PrimaryKeySeek => Wire::PrimaryKeySeek,
-        PhysicalStrategy::OrderedIndexSeek => Wire::OrderedIndexSeek,
-        PhysicalStrategy::UnitsSeek => Wire::UnitsSeek,
-        PhysicalStrategy::PrimaryColumnarScan => Wire::PrimaryColumnarScan,
-        PhysicalStrategy::PlaceScan => Wire::PlaceScan,
-        PhysicalStrategy::WholeTableScan => Wire::WholeTableScan,
-        PhysicalStrategy::JoinExistence => Wire::JoinExistence,
-        PhysicalStrategy::JoinPoints => Wire::JoinPoints,
-        PhysicalStrategy::JoinRuns => Wire::JoinRuns,
-        PhysicalStrategy::JoinBatch => Wire::JoinBatch,
-        PhysicalStrategy::ProbeBatch => Wire::ProbeBatch,
-        PhysicalStrategy::ProbeRun => Wire::ProbeRun,
-        PhysicalStrategy::JoinNested => Wire::JoinNested,
-        PhysicalStrategy::JoinSeek => Wire::JoinSeek,
-        PhysicalStrategy::JoinMerge => Wire::JoinMerge,
-        PhysicalStrategy::JoinSorted => Wire::JoinSorted,
-        PhysicalStrategy::JoinOrderCosted => Wire::JoinOrderCosted,
-        PhysicalStrategy::JoinOrderStatic => Wire::JoinOrderStatic,
-        PhysicalStrategy::GroupIndexOnly => Wire::GroupIndexOnly,
-        PhysicalStrategy::GroupMaintainedDelta => Wire::GroupMaintainedDelta,
-        PhysicalStrategy::GroupRetainedPages => Wire::GroupRetainedPages,
-        PhysicalStrategy::GroupOrderedSeek => Wire::GroupOrderedSeek,
-        PhysicalStrategy::GroupMaterializedFold => Wire::GroupMaterializedFold,
-        PhysicalStrategy::RankVectorApproximate => Wire::RankVectorApproximate,
-        PhysicalStrategy::RankVectorExact => Wire::RankVectorExact,
-        PhysicalStrategy::RankSpatialRegion => Wire::RankSpatialRegion,
-        PhysicalStrategy::RankSpatialDistance => Wire::RankSpatialDistance,
-        PhysicalStrategy::RankTextBm25 => Wire::RankTextBm25,
-        PhysicalStrategy::RankFused => Wire::RankFused,
-        PhysicalStrategy::WindowStreamingIndex => Wire::WindowStreamingIndex,
-        PhysicalStrategy::WindowTopKPerPartition => Wire::WindowTopKPerPartition,
-        PhysicalStrategy::WindowMaterializedSort => Wire::WindowMaterializedSort,
-    }
+macro_rules! physical_strategy_tags {
+    ($direction:ident, $value:expr) => {
+        $direction!($value, PhysicalStrategy, proto::plan_receipt::PhysicalStrategy, {
+            NoAccess => NoAccess = 1,
+            PrimaryKeySeek => PrimaryKeySeek = 2,
+            OrderedIndexSeek => OrderedIndexSeek = 3,
+            UnitsSeek => UnitsSeek = 4,
+            PrimaryColumnarScan => PrimaryColumnarScan = 5,
+            PlaceScan => PlaceScan = 6,
+            WholeTableScan => WholeTableScan = 7,
+            JoinExistence => JoinExistence = 8,
+            JoinPoints => JoinPoints = 9,
+            JoinRuns => JoinRuns = 10,
+            JoinBatch => JoinBatch = 11,
+            ProbeBatch => ProbeBatch = 12,
+            ProbeRun => ProbeRun = 13,
+            JoinNested => JoinNested = 14,
+            JoinSeek => JoinSeek = 15,
+            JoinMerge => JoinMerge = 16,
+            JoinSorted => JoinSorted = 17,
+            JoinOrderCosted => JoinOrderCosted = 18,
+            JoinOrderStatic => JoinOrderStatic = 19,
+            GroupIndexOnly => GroupIndexOnly = 20,
+            GroupMaintainedDelta => GroupMaintainedDelta = 21,
+            GroupRetainedPages => GroupRetainedPages = 22,
+            GroupOrderedSeek => GroupOrderedSeek = 23,
+            GroupMaterializedFold => GroupMaterializedFold = 24,
+            RankVectorApproximate => RankVectorApproximate = 25,
+            RankVectorExact => RankVectorExact = 26,
+            RankSpatialRegion => RankSpatialRegion = 27,
+            RankSpatialDistance => RankSpatialDistance = 28,
+            RankTextBm25 => RankTextBm25 = 29,
+            RankFused => RankFused = 30,
+            WindowStreamingIndex => WindowStreamingIndex = 31,
+            WindowTopKPerPartition => WindowTopKPerPartition = 32,
+            WindowMaterializedSort => WindowMaterializedSort = 33,
+        })
+    };
+}
+
+fn physical_strategy_to_wire(value: PhysicalStrategy) -> proto::plan_receipt::PhysicalStrategy {
+    physical_strategy_tags!(encode_tag, value)
 }
 
 fn physical_strategy_from_wire(wire: i32) -> Result<PhysicalStrategy, Status> {
-    use proto::plan_receipt::PhysicalStrategy as Wire;
-    let decoded = Wire::try_from(wire).map(|tag| match tag {
-        Wire::Unspecified => None,
-        Wire::NoAccess => Some(PhysicalStrategy::NoAccess),
-        Wire::PrimaryKeySeek => Some(PhysicalStrategy::PrimaryKeySeek),
-        Wire::OrderedIndexSeek => Some(PhysicalStrategy::OrderedIndexSeek),
-        Wire::UnitsSeek => Some(PhysicalStrategy::UnitsSeek),
-        Wire::PrimaryColumnarScan => Some(PhysicalStrategy::PrimaryColumnarScan),
-        Wire::PlaceScan => Some(PhysicalStrategy::PlaceScan),
-        Wire::WholeTableScan => Some(PhysicalStrategy::WholeTableScan),
-        Wire::JoinExistence => Some(PhysicalStrategy::JoinExistence),
-        Wire::JoinPoints => Some(PhysicalStrategy::JoinPoints),
-        Wire::JoinRuns => Some(PhysicalStrategy::JoinRuns),
-        Wire::JoinBatch => Some(PhysicalStrategy::JoinBatch),
-        Wire::ProbeBatch => Some(PhysicalStrategy::ProbeBatch),
-        Wire::ProbeRun => Some(PhysicalStrategy::ProbeRun),
-        Wire::JoinNested => Some(PhysicalStrategy::JoinNested),
-        Wire::JoinSeek => Some(PhysicalStrategy::JoinSeek),
-        Wire::JoinMerge => Some(PhysicalStrategy::JoinMerge),
-        Wire::JoinSorted => Some(PhysicalStrategy::JoinSorted),
-        Wire::JoinOrderCosted => Some(PhysicalStrategy::JoinOrderCosted),
-        Wire::JoinOrderStatic => Some(PhysicalStrategy::JoinOrderStatic),
-        Wire::GroupIndexOnly => Some(PhysicalStrategy::GroupIndexOnly),
-        Wire::GroupMaintainedDelta => Some(PhysicalStrategy::GroupMaintainedDelta),
-        Wire::GroupRetainedPages => Some(PhysicalStrategy::GroupRetainedPages),
-        Wire::GroupOrderedSeek => Some(PhysicalStrategy::GroupOrderedSeek),
-        Wire::GroupMaterializedFold => Some(PhysicalStrategy::GroupMaterializedFold),
-        Wire::RankVectorApproximate => Some(PhysicalStrategy::RankVectorApproximate),
-        Wire::RankVectorExact => Some(PhysicalStrategy::RankVectorExact),
-        Wire::RankSpatialRegion => Some(PhysicalStrategy::RankSpatialRegion),
-        Wire::RankSpatialDistance => Some(PhysicalStrategy::RankSpatialDistance),
-        Wire::RankTextBm25 => Some(PhysicalStrategy::RankTextBm25),
-        Wire::RankFused => Some(PhysicalStrategy::RankFused),
-        Wire::WindowStreamingIndex => Some(PhysicalStrategy::WindowStreamingIndex),
-        Wire::WindowTopKPerPartition => Some(PhysicalStrategy::WindowTopKPerPartition),
-        Wire::WindowMaterializedSort => Some(PhysicalStrategy::WindowMaterializedSort),
-    });
+    let decoded = proto::plan_receipt::PhysicalStrategy::try_from(wire).map(|tag| physical_strategy_tags!(decode_tag, tag));
     work_step::required(decoded).map_err(|fault| match fault {
         TagFault::Unknown => invalid("unknown plan receipt physical strategy"),
         TagFault::Unspecified => invalid("unspecified plan receipt physical strategy"),
@@ -378,63 +340,42 @@ fn selection_basis_from_wire(wire: i32) -> Result<SelectionBasis, Status> {
     })
 }
 
-fn rejection_reason_to_wire(reason: RejectionReason) -> proto::plan_receipt::RejectionReason {
-    use proto::plan_receipt::RejectionReason as Wire;
-    match reason {
-        RejectionReason::DisallowedByScope => Wire::DisallowedByDisclosure,
-        RejectionReason::RequiresExactAnswer => Wire::RequiresExactAnswer,
-        RejectionReason::ContinuationForbidsApproximate => Wire::ContinuationForbidsApproximate,
-        RejectionReason::StagedOverlayPresent => Wire::StagedOverlayPresent,
-        RejectionReason::ExpiryProjectionRequired => Wire::ExpiryProjectionRequired,
-        RejectionReason::ValidTimeIncompatible => Wire::ValidTimeIncompatible,
-        RejectionReason::RowExclusionSensitive => Wire::RowExclusionSensitive,
-        RejectionReason::MissingIndex => Wire::MissingIndex,
-        RejectionReason::OrderNotSatisfied => Wire::OrderNotSatisfied,
-        RejectionReason::NonUniqueKey => Wire::NonUniqueKey,
-        RejectionReason::ResidualPredicatePresent => Wire::ResidualPredicatePresent,
-        RejectionReason::OverflowRequiresCompleteFold => Wire::OverflowRequiresCompleteFold,
-        RejectionReason::EagerBoundCheckRequired => Wire::EagerBoundCheckRequired,
-        RejectionReason::OverMemoryBound => Wire::OverMemoryBound,
-        RejectionReason::NoActiveRouter => Wire::NoActiveRouter,
-        RejectionReason::NoRetainedState => Wire::NoRetainedState,
-        RejectionReason::NotDeltaEligible => Wire::NotDeltaEligible,
-        RejectionReason::HigherEstimatedCost => Wire::HigherEstimatedCost,
-        RejectionReason::SpeculationBudgetExhausted => Wire::SpeculationBudgetExhausted,
-        RejectionReason::StatisticsUnavailable => Wire::StatisticsUnavailable,
-        RejectionReason::UnsupportedShape => Wire::UnsupportedShape,
-        RejectionReason::StatisticsStale => Wire::StatisticsStale,
-        RejectionReason::NonCommutingJoin => Wire::NonCommutingJoin,
-    }
+macro_rules! rejection_reason_tags {
+    ($direction:ident, $value:expr) => {
+        $direction!($value, RejectionReason, proto::plan_receipt::RejectionReason, {
+            DisallowedByScope => DisallowedByDisclosure = 1,
+            RequiresExactAnswer => RequiresExactAnswer = 2,
+            ContinuationForbidsApproximate => ContinuationForbidsApproximate = 3,
+            StagedOverlayPresent => StagedOverlayPresent = 4,
+            ExpiryProjectionRequired => ExpiryProjectionRequired = 5,
+            ValidTimeIncompatible => ValidTimeIncompatible = 6,
+            RowExclusionSensitive => RowExclusionSensitive = 7,
+            MissingIndex => MissingIndex = 8,
+            OrderNotSatisfied => OrderNotSatisfied = 9,
+            NonUniqueKey => NonUniqueKey = 10,
+            ResidualPredicatePresent => ResidualPredicatePresent = 11,
+            OverflowRequiresCompleteFold => OverflowRequiresCompleteFold = 12,
+            EagerBoundCheckRequired => EagerBoundCheckRequired = 13,
+            OverMemoryBound => OverMemoryBound = 14,
+            NoActiveRouter => NoActiveRouter = 15,
+            NoRetainedState => NoRetainedState = 16,
+            NotDeltaEligible => NotDeltaEligible = 17,
+            HigherEstimatedCost => HigherEstimatedCost = 18,
+            SpeculationBudgetExhausted => SpeculationBudgetExhausted = 19,
+            StatisticsUnavailable => StatisticsUnavailable = 20,
+            UnsupportedShape => UnsupportedShape = 21,
+            StatisticsStale => StatisticsStale = 22,
+            NonCommutingJoin => NonCommutingJoin = 23,
+        })
+    };
+}
+
+fn rejection_reason_to_wire(value: RejectionReason) -> proto::plan_receipt::RejectionReason {
+    rejection_reason_tags!(encode_tag, value)
 }
 
 fn rejection_reason_from_wire(wire: i32) -> Result<RejectionReason, Status> {
-    use proto::plan_receipt::RejectionReason as Wire;
-    let decoded = Wire::try_from(wire).map(|tag| match tag {
-        Wire::Unspecified => None,
-        Wire::DisallowedByDisclosure => Some(RejectionReason::DisallowedByScope),
-        Wire::RequiresExactAnswer => Some(RejectionReason::RequiresExactAnswer),
-        Wire::ContinuationForbidsApproximate => Some(RejectionReason::ContinuationForbidsApproximate),
-        Wire::StagedOverlayPresent => Some(RejectionReason::StagedOverlayPresent),
-        Wire::ExpiryProjectionRequired => Some(RejectionReason::ExpiryProjectionRequired),
-        Wire::ValidTimeIncompatible => Some(RejectionReason::ValidTimeIncompatible),
-        Wire::RowExclusionSensitive => Some(RejectionReason::RowExclusionSensitive),
-        Wire::MissingIndex => Some(RejectionReason::MissingIndex),
-        Wire::OrderNotSatisfied => Some(RejectionReason::OrderNotSatisfied),
-        Wire::NonUniqueKey => Some(RejectionReason::NonUniqueKey),
-        Wire::ResidualPredicatePresent => Some(RejectionReason::ResidualPredicatePresent),
-        Wire::OverflowRequiresCompleteFold => Some(RejectionReason::OverflowRequiresCompleteFold),
-        Wire::EagerBoundCheckRequired => Some(RejectionReason::EagerBoundCheckRequired),
-        Wire::OverMemoryBound => Some(RejectionReason::OverMemoryBound),
-        Wire::NoActiveRouter => Some(RejectionReason::NoActiveRouter),
-        Wire::NoRetainedState => Some(RejectionReason::NoRetainedState),
-        Wire::NotDeltaEligible => Some(RejectionReason::NotDeltaEligible),
-        Wire::HigherEstimatedCost => Some(RejectionReason::HigherEstimatedCost),
-        Wire::SpeculationBudgetExhausted => Some(RejectionReason::SpeculationBudgetExhausted),
-        Wire::StatisticsUnavailable => Some(RejectionReason::StatisticsUnavailable),
-        Wire::UnsupportedShape => Some(RejectionReason::UnsupportedShape),
-        Wire::StatisticsStale => Some(RejectionReason::StatisticsStale),
-        Wire::NonCommutingJoin => Some(RejectionReason::NonCommutingJoin),
-    });
+    let decoded = proto::plan_receipt::RejectionReason::try_from(wire).map(|tag| rejection_reason_tags!(decode_tag, tag));
     work_step::required(decoded).map_err(|fault| match fault {
         TagFault::Unknown => invalid("unknown plan receipt rejection reason"),
         TagFault::Unspecified => invalid("unspecified plan receipt rejection reason"),
@@ -446,6 +387,14 @@ mod tests {
     use prost::Message;
 
     use super::*;
+
+    #[test]
+    fn only_defined_access_and_strategy_tags_have_a_plan_class() {
+        for tag in -1..=34 {
+            assert_eq!(work_step::access_class(tag).is_some(), access_path_from_wire(tag).is_ok());
+            assert_eq!(work_step::strategy_class(tag).is_some(), physical_strategy_from_wire(tag).is_ok());
+        }
+    }
 
     #[test]
     fn query_work_distinguishes_optional_tags_from_unknown_and_missing_required_values() {

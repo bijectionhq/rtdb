@@ -220,6 +220,82 @@ pub(super) enum Choice {
     Region, Distance, Fusion, OtherOperator,
 }
 
+/// The access and strategy tags of evidence.proto are pinned by the codec tables.
+/// A join, a window or a non-index grouping cannot stand for a standalone read strategy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 1 <= tag && tag <= 12,
+    out == Some(Access::Empty) <==> (tag == 1),
+    out == Some(Access::Place) <==> (tag == 2),
+    out == Some(Access::Primary) <==> (tag == 12),
+    out == Some(Access::Ordered) <==> (tag == 3),
+    out == Some(Access::Units) <==> (tag == 4),
+    out == Some(Access::Whole) <==> (tag == 5),
+    out == Some(Access::Text) <==> (tag == 6),
+    out == Some(Access::ExactVector) <==> (tag == 7),
+    out == Some(Access::ApproximateVector) <==> (tag == 8),
+    out == Some(Access::Spatial) <==> (tag == 9),
+    out == Some(Access::Fusion) <==> (tag == 10),
+    out == Some(Access::Total) <==> (tag == 11),
+))]
+pub(super) fn access_class(tag: i32) -> Option<Access> {
+    match tag {
+        1 => Some(Access::Empty),
+        2 => Some(Access::Place),
+        12 => Some(Access::Primary),
+        3 => Some(Access::Ordered),
+        4 => Some(Access::Units),
+        5 => Some(Access::Whole),
+        6 => Some(Access::Text),
+        7 => Some(Access::ExactVector),
+        8 => Some(Access::ApproximateVector),
+        9 => Some(Access::Spatial),
+        10 => Some(Access::Fusion),
+        11 => Some(Access::Total),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 1 <= tag && tag <= 33,
+    out == Some(Choice::Empty) <==> (tag == 1),
+    out == Some(Choice::Key) <==> (tag == 2),
+    out == Some(Choice::Seek) <==> (tag == 3),
+    out == Some(Choice::Units) <==> (tag == 4),
+    out == Some(Choice::Columnar) <==> (tag == 5),
+    out == Some(Choice::Place) <==> (tag == 6),
+    out == Some(Choice::Scan) <==> (tag == 7),
+    out == Some(Choice::OtherOperator) <==> (
+        (8 <= tag && tag <= 19) || (21 <= tag && tag <= 24) || (31 <= tag && tag <= 33)
+    ),
+    out == Some(Choice::Grouped) <==> (tag == 20),
+    out == Some(Choice::ApproximateVector) <==> (tag == 25),
+    out == Some(Choice::ExactVector) <==> (tag == 26),
+    out == Some(Choice::Region) <==> (tag == 27),
+    out == Some(Choice::Distance) <==> (tag == 28),
+    out == Some(Choice::Text) <==> (tag == 29),
+    out == Some(Choice::Fusion) <==> (tag == 30),
+))]
+pub(super) fn strategy_class(tag: i32) -> Option<Choice> {
+    match tag {
+        1 => Some(Choice::Empty),
+        2 => Some(Choice::Key),
+        3 => Some(Choice::Seek),
+        4 => Some(Choice::Units),
+        5 => Some(Choice::Columnar),
+        6 => Some(Choice::Place),
+        7 => Some(Choice::Scan),
+        8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 21 | 22 | 23 | 24 | 31 | 32 | 33 => Some(Choice::OtherOperator),
+        20 => Some(Choice::Grouped),
+        25 => Some(Choice::ApproximateVector),
+        26 => Some(Choice::ExactVector),
+        27 => Some(Choice::Region),
+        28 => Some(Choice::Distance),
+        29 => Some(Choice::Text),
+        30 => Some(Choice::Fusion),
+        _ => None,
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn supports(access: Access, choice: Choice) -> bool {

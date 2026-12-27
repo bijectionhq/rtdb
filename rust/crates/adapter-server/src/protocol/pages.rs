@@ -821,7 +821,7 @@ fn depend(footprint: &mut Option<proto::ReadFootprint>, dependency: Option<&prot
 }
 
 pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
-    let access = access_to_wire(work.access);
+    let access = typed_wire::work::access_to_wire(work.access);
     let executor = executor_to_wire(work.executor);
     let exact_fallback = fallback_to_wire(work.exact_fallback);
     proto::QueryWork {
@@ -846,26 +846,6 @@ pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
         member_roots: work.member_roots,
         submit: None,
         plan: work.plan.as_ref().map(typed_wire::work::plan_receipt_to_wire),
-    }
-}
-
-fn access_to_wire(access: rtdb_typed::read::AccessPath) -> proto::query_work::AccessPath {
-    use proto::query_work::AccessPath as Wire;
-    use rtdb_typed::read::AccessPath;
-
-    match access {
-        AccessPath::NoAccess => Wire::NoAccess,
-        AccessPath::PlaceSeek => Wire::PlaceSeek,
-        AccessPath::PrimaryKeySeek => Wire::PrimaryKeySeek,
-        AccessPath::OrderedIndexSeek => Wire::OrderedIndexSeek,
-        AccessPath::UnitsSeek => Wire::UnitsSeek,
-        AccessPath::WholeTable => Wire::WholeTable,
-        AccessPath::Text => Wire::Text,
-        AccessPath::VectorExact => Wire::VectorExact,
-        AccessPath::VectorApproximate => Wire::VectorApproximate,
-        AccessPath::Spatial => Wire::Spatial,
-        AccessPath::Fuse => Wire::Fuse,
-        AccessPath::Total => Wire::Total,
     }
 }
 
@@ -1525,7 +1505,7 @@ mod tests {
             NoAccess, PlaceSeek, PrimaryKeySeek, OrderedIndexSeek, UnitsSeek, WholeTable,
             Text, VectorExact, VectorApproximate, Spatial, Fuse, Total,
         ] {
-            let work = proto::QueryWork { access: access_to_wire(path) as i32, ..Default::default() };
+            let work = proto::QueryWork { access: typed_wire::work::access_to_wire(path) as i32, ..Default::default() };
             let decoded = proto::QueryWork::decode(work.encode_to_vec().as_slice()).unwrap();
             assert_eq!(validate_wire_refusal_query_work(&decoded).unwrap(), path);
         }

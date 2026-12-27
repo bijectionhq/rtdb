@@ -238,10 +238,10 @@ class ProtocolsShellTests(ShellCase):
         counts = "Completed read admission binds the two sides probes and original total before the plan"
         plan = "Only the original checked plan can answer a completed read"
         for law, original, mutant in (
-            (access, "AccessPath::Total => Access::Total,", "AccessPath::Total => Access::Ordered,"),
-            (access, "AccessPath::VectorExact => Access::ExactVector,", "AccessPath::VectorExact => Access::ApproximateVector,"),
-            (strategy, "Strategy::RankSpatialRegion => Choice::Region,", "Strategy::RankSpatialRegion => Choice::Distance,"),
-            (strategy, "Strategy::WindowMaterializedSort => Choice::OtherOperator,", "Strategy::WindowMaterializedSort => Choice::Grouped,"),
+            (access, "Total => Total = 11,", "Total => OrderedIndexSeek = 3,"),
+            (access, "VectorExact => VectorExact = 7,", "VectorExact => VectorApproximate = 8,"),
+            (strategy, "RankSpatialRegion => RankSpatialRegion = 27,", "RankSpatialRegion => RankSpatialDistance = 28,"),
+            (strategy, "WindowMaterializedSort => WindowMaterializedSort = 33,", "WindowMaterializedSort => GroupIndexOnly = 20,"),
             (strategy, "plan.is_well_formed(), path, choice,", "true, path, choice,"),
             (strategy, "executor.map_or(Requirement::Any, requirement)", "Requirement::Any"),
             (strategy, "exact, exact_fallback.is_some(), has_join,", "exact, false, true,"),
