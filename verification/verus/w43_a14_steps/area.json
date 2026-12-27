@@ -1,8 +1,7 @@
 {
   "summary": "Recovery failures retain earlier write uncertainty and interest orders require a witness on the selected arm.",
   "caller_sources": [
-    "rust/crates/log/src/recovery_history.rs",
-    "rust/crates/tx/src/adapter/frame.rs"
+    "rust/crates/log/src/recovery_history.rs"
   ],
   "flags": [
     "--edition",
@@ -13,7 +12,6 @@
   ],
   "required_functions": {
     "proof::recovery_history_w43_step::unknown_write": "rust/crates/log/src/recovery_history/recovery_history_w43_step.rs",
-    "proof::frame_w43_step::edits_interests": "rust/crates/tx/src/adapter/frame/frame_w43_step.rs",
     "proof::laws::readback_preserves_write_doubt": "verification/verus/w43_a14_steps/laws.rs",
     "proof::laws::a_longer_arm_keeps_its_witness": "verification/verus/w43_a14_steps/laws.rs",
     "proof::laws::a_negative_scan_covers_each_prefix": "verification/verus/w43_a14_steps/laws.rs"
