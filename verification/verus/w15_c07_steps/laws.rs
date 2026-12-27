@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{engine_step, fences_step, pages_step, prepared_step, row_deadlines_step, text_step};
+use crate::{engine_step, pages_step, prepared_step, row_deadlines_step, text_step};
 use vstd::prelude::*;
 
 verus! {
@@ -136,12 +136,6 @@ proof fn written_digits_fit_a_byte(high: u8, middle: u8, low: u8)
         text_step::octal(high, middle, low) ==> 0 <= text_step::octal_value(high, middle, low) <= 255,
         text_step::hex_value(high) >= 0 && text_step::hex_value(low) >= 0
             ==> 0 <= text_step::hex_value(high) * 16 + text_step::hex_value(low) <= 255,
-{
-}
-
-/// The end of the identifiers is the only one without bytes, where no lineage ends at the empty identifier.
-proof fn only_the_last_end_is_empty(upper: Option<&[u8]>)
-    ensures fences_step::end_bytes(upper).len() == 0 <==> (upper matches Some(bytes) ==> bytes@.len() == 0),
 {
 }
 

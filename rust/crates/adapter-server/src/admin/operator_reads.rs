@@ -7,11 +7,10 @@ use rtdb_cell::{
     control::ControlPlane,
     lifecycle::region_recovery::{OperatorRecovery, SurvivingCertificate, SurvivingCertificateRequest},
 };
-use rtdb_cell_records::{fences::census::CensusPage, records::StoreAdmissionRecord};
+use rtdb_cell_records::records::StoreAdmissionRecord;
 use rtdb_domain::cell_account::{AccountId, CellAccount, CellAccountPage};
 use rtdb_keys::family_head::recovery::CertificateReadRefusal;
-use rtdb_trust::operator::OperatorActor;
-use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_value::error::Result;
 
 use super::{cell_operator::CellOperatorService, grant_roots::{GrantRootAdmin, GrantRootReads}};
 
@@ -45,13 +44,6 @@ impl<'a> OperatorReads<'a> {
     }
 
     pub async fn store_admission(&self) -> Result<Option<StoreAdmissionRecord>> { self.plane.store_admission().await }
-
-    /// One page of a census. Control authorizes `operator` for the lineage of the rebuild that the census names.
-    pub async fn fence_rebuild(
-        &self, operator: OperatorActor, rebuild: uuid::Uuid, after: Option<DatabaseId>, limit: usize,
-    ) -> Result<CensusPage> {
-        self.plane.read_fence_rebuild(operator, rebuild, after, limit).await
-    }
 
     /// The certified cuts of other cells. Refused while recovery is disabled.
     pub fn coverage(&self) -> Result<&'a dyn CellCoverageRead> {

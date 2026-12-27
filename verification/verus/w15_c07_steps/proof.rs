@@ -10,8 +10,6 @@ mod engine_step;
 mod pages_step;
 #[path = "../../../rust/crates/pg-codec/src/text/text_step.rs"]
 mod text_step;
-#[path = "../../../rust/crates/adapter-api/src/typed/fences/fences_step.rs"]
-mod fences_step;
 
 mod laws;
 

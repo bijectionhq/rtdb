@@ -1,7 +1,7 @@
-//! Composition laws for local writer keys, listed changes, route steps and the census of a fence rebuild.
+//! Composition laws for local writer keys, listed changes and route steps.
 
 use crate::{
-    fence_recovery_w33_step, local_step,
+    local_step,
     phase_step::{self, Act, Phase},
     transition_w33_step::{self, Asked},
     transitions_step,
@@ -57,22 +57,6 @@ proof fn a_settling_route_takes_no_step(asked: Asked)
     ensures
         !transition_w33_step::applies(asked, Phase::Replacing),
         !transition_w33_step::applies(asked, Phase::MovePublished),
-{
-}
-
-/// Each next page begins behind the one before it, so no directory is read in a circle.
-proof fn a_directory_is_read_forwards(began: Option<u128>, one: u128, last: Option<u128>, other: u128, end: Option<u128>)
-    requires
-        fence_recovery_w33_step::leads_on(Some(one), last, began),
-        fence_recovery_w33_step::leads_on(Some(other), end, Some(one)),
-    ensures one < other, last == Some(one), began matches Some(id) ==> id < other,
-{
-}
-
-/// A member whose Drop was ordered was frozen, so it never settles as one that was not born.
-proof fn an_ordered_member_was_born(frozen: Option<bool>)
-    requires fence_recovery_w33_step::ordered(frozen),
-    ensures frozen is Some,
 {
 }
 

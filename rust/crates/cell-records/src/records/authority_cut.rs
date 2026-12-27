@@ -74,8 +74,7 @@ impl Family {
             Self::Writers | Self::Homes => &[C::Route, C::RoutePoolReference, C::Quarantine],
             Self::Lifecycle => &[
                 C::RouteJournal, C::RoutePoolClosure, C::RoutePoolDrain, C::PoolSegmentHold, C::DropEvidence, C::TerminalSealEvidence,
-                C::QuarantineEvidence, C::ParkedSeal, C::FenceEnrollment, C::FenceLineage, C::FenceInstallation,
-                C::FenceRebuild,
+                C::QuarantineEvidence, C::ParkedSeal,
             ],
         }
     }

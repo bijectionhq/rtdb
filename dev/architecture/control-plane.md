@@ -46,10 +46,9 @@ An `Unknown` round is neither liveness nor a fence, so the due retries; contradi
 The pool-side `SealAbsent` receiver resolves the same exact read for its observed predecessor before sealing.
 A writer adapter relay and a claimed scope job also carry that candidate through TLS and require its lease and any publication to remain fresh before sending.
 An admitted follower relay carries its selected rank entry through TLS and releases the adapter opening only to the same cell, pool, node and follower role while the lease and publication remain fresh.
-Fence recovery sends pool-ranked and writer-specific requests using the selected publication's writer evidence, whose lease and refresh deadline are checked after TLS.
-On the receiving node only Control can dispatch a fence recovery, while Control or a live same-pool member can dispatch a terminal seal.
+On the receiving node Control or a live same-pool member can dispatch a terminal seal.
 `LifecycleActs::dispatch_act` returns the terminal work intact before any seal read, keeping the local desk and authenticated peer dispatch separate.
-The peer handler binds that work or Control's fence request in a move-only `HostLifecycleRead<T>`.
+The peer handler binds that work in a move-only `HostLifecycleRead<T>`.
 The [read authority record](read.md#answer-release-authority) lists its two consumers and the effects they admit.
 A Fence or Orphan due can schedule seating only from a verified keeper fence of the segment in its checked Hot revision.
 An unresolved operation or a missing current segment leaves the invitation eligible for retry.
@@ -213,8 +212,8 @@ Cell.Restore decodes the suspended scope, same-database target, retry key, the s
 A restore undoes commits, and a pin that the caller placed can be one of them.
 The caller therefore suspends the database, looks at what the restore would undo, and orders it for exactly that suspension. The order says nothing about holds.
 [`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
-It also asks who began the suspension, because an operator freezes a database to look at something and Control freezes one for a fence rebuild.
-A hosted caller restores under neither. It restores under the suspension of any hosted caller, because the service that freezes a database and reads it need not be the one that restores it.
+It also asks who began the suspension, because an operator freezes a database to look at something.
+A hosted caller does not restore under that. It restores under the suspension of any hosted caller, because the service that freezes a database and reads it need not be the one that restores it.
 The configured operator restores under any.
 A `Drop` has no such rule: a legal hold is the means to stop a deletion, and a freeze is not.
 RTDB checks that nothing was committed after that look.
@@ -439,12 +438,7 @@ The record of a follower, an analytical reader or a Control process names no key
 A node ID is the ID of the ECS task, and a process keeps its key for its life, so a replaced task has another ID and a renewed certificate has the same key.
 Membership supplies the positive writer evidence used by a redirect, first from the current local publication and then from a direct observation.
 After a failed dispatch dial, Membership may supply a changed address for the same eligible writer from its exact advertisement.
-Control sends a fence-recovery frame only after the peer certificate matches the selected advertisement's cell, pool, member role, node and writer key.
-A census member with no born head is settled by a permanent unborn fence, never by the expiry of a fork reservation.
 Before deleting the reservation record the reserving pool records the fenced fork id in the create-only UnbornBirth register.
-A later disposal call can still answer retired-unborn after the pool address has gone.
-The admitted rebuild shares one monotonic cutoff across Home enumeration, route and membership reads, and recovery peer exchanges.
-If the cutoff interrupts an enrollment page, the rebuild keeps its existing loss admission for the retry under the same rebuild identity.
 A member record splits into its advertisement (`MemberAdvert`: node, instance, build revision, zone, role), which enters the log only when it changes, and its lease (`MemberLease`: expiry and utilization), which only the summary carries.
 Every `COMPACT_EVERY` entries the refresher writes a checkpoint at the summary's log version, then retires log entries at or below the previous checkpoint and checkpoints older than it, so a reader of the previous summary still finds what it names.
 A reader whose log version is at or above the summary's log floor catches up from the log; an older one reads the checkpoint and the entries after it.
@@ -681,9 +675,7 @@ The table says who finds the mark when the process dies between the two.
 | An erase that its descendants were told of | The `Erasure`, `AfterErase` and `ScopeJob` due items | With that item | None: the rows are already hidden. |
 | A Publish, or the root of a flush | Nobody has to, so no due item is armed. What stands in the log is taken up by the next writer, and what does not is uploaded objects that no root names. The collection of the database removes them. | At the next open or collection | None. A caller of the Publish repeats it and gets the decision that stands. |
 | A Drop that was judged and did not end the head | The `Dispose` due item, armed before the Drop is judged. It tells an operator (`rtdb_drop_unfinished_total`), who looks at the legal holds again and repeats the Drop or resumes the database. | After 30 minutes, and again about every minute | The database stays stopped, as [below](#receipts-of-a-suspension). |
-| A fence rebuild that is not published | An operator, by the same rebuild identity. Every control process reports the identity as an incident (`report_open_rebuilds`). | After 30 minutes, which one call can take, and again after each 30 minutes | The fences of that one lineage are refused. |
 | A terminal revocation that the published grant roots lack | Every control process (`run_revocation_carry`), and each start of one | A minute. After three minutes of failures an incident. | Wakeups to the events of the revoked writer go on ([What a revocation stops](trust.md#what-a-revocation-stops)). |
-| A member of a rebuild census whose disposal began | An operator, who reads it in the census | No bound | A frozen member is stopped. |
 
 ### What stands still while Control or a pool is away
 
@@ -1234,7 +1226,7 @@ An Attach without a name is always allowed, and a grant over the cell binds any 
 | Resume whose caller left before its answer | the next wake, due, Suspend, Resume, Restore or Drop finishes it, and a repeat reads the same receipt |
 | Resume that a later Suspend or Drop could not finish before its writer was seated | that order withdraws it, and its receipt stays open. A Suspend under another key takes the suspension over in the same write, so a copy of the old Resume is answered Gone and lifts nothing. After a Drop that was refused, the suspension stands under its own name and a repeat of the Resume lifts it. A repeat of the Suspend that began the suspension withdraws nothing, because it can be older than the Resume |
 | Resume of the same suspension at the same cut under a new key, after another order resumed it and before a later suspension or restore | the receipt of that Resume, with the new key |
-| Resume of the caller's own suspension after a Drop was ordered over it, or once a fence rebuild relies on it | `Suspended` with the epoch and fence that stand |
+| Resume of the caller's own suspension after a Drop was ordered over it, | `Suspended` with the epoch and fence that stand |
 | Resume of a freeze that another order, another caller, an operator or Control began, or of an epoch that nothing retired | `Suspended` with the epoch and fence that stand |
 | Resume of a retired epoch while a later suspension stands | `Gone` |
 | ReadSuspension or ListForks for a retired epoch below the suspended one | `Gone` with the suspended epoch |
@@ -1256,7 +1248,7 @@ A later suspension or a restored writer forgets that replay.
 The host supplies authenticated receipts and administrative authority, including admission of the caller.
 [`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) asks a hosted `Restore` only for the kind of the beginner: a hosted caller, and not the operator or Control.
 
-No Resume and no Restore of a hosted caller ends a suspension on which a Drop or a fence rebuild relies (`Service::Suspended.relied_on`).
+No Resume and no Restore of a hosted caller ends a suspension on which a Drop relies (`Service::Suspended.relied_on`).
 A freeze alone relies on none. The caller reads the legal holds after it, and gives the database back if one stands.
 A Drop is judged first, against the head, the writer epoch and the fence of its statement, and only then marks the suspension (`PoolHeads::rely_for_drop`), before it parks or ends anything.
 So a Drop that is refused leaves the caller able to resume, and one that was judged is not outrun by a Resume.
@@ -1318,7 +1310,7 @@ That holds also where the only entry of its erase ledger cannot be read under a 
 The statement ends the database and not its disposal: its files wait until that entry can be read or an operator removes it ([erasure](erasure.md#a-first-entry-that-cannot-be-read)).
 The statement counts in the same way under a restore that hides the head. If the entry or the restore's receipt cannot be read, nobody can finish the restore now, and maybe nobody ever can. The drop then ends the parked base below it, and takes the restore with it. Without the statement the drop is refused, and the refusal names it.
 Any other failed read goes on with a warning. So does a database that no writer can open, parked or not, that is quarantined, or whose suspension carries the mark already.
-The answer tells how many were lost (`Dropped.owner_counters_lost`), and leaves the number out where nobody could count them. The disposal of a fence rebuild always gives them up.
+The answer tells how many were lost (`Dropped.owner_counters_lost`), and leaves the number out where nobody could count them.
 A retry of a counter waits at most one hour. After a change of the writer a counter that was tried can be retired or parked at once.
 Every order that drops a database carries a `rtdb.disposal.v1.DropStatement`, what the owner of the database states, and `DropRecord.basis` keeps it; an order without one is refused.
 The statement says what the end covers, and RTDB asks for no reason.
@@ -1894,7 +1886,7 @@ A build from before this field cannot read an ended record.
 The processes of the pool read its member records, and so does every ingress and every control replica of the cell, for every pool.
 All of them therefore run a build that has the field before the first statement in the cell, and none returns to an older build after it.
 Nothing enforces this order, and `settle_member` cannot check it: no record lists the ingress replicas, the control roster forgets lapsed ones, and store admission binds only nodes that write.
-An older build fails closed: its census of the pool stays incomplete, and it answers `Unknown` for that writer, so it cannot take the fence recovery that needs the writer's settled absence.
+An older build fails closed: its census of the pool stays incomplete, and it answers `Unknown` for that writer, so it settles no absence of that writer.
 A pool's `membership` is its log version when that stood before and after the read, and 0 otherwise.
 The control roster drops expired replicas at its next write, so the control pool always answers 0, and a control replica has no record to settle.
 A member that is missing is not known to have stopped, and a later one can still join.
@@ -1929,7 +1921,7 @@ Reservation limits use the dedicated database's immutable birth ceiling and an e
 - A node's only client entry is its client front; the engine binds no socket of its own, and tests reach the pgwire and gRPC servers through `serve_connection` over memory streams.
 - One process binds one peer listener; every mutual TLS protocol between cell processes is an ALPN on it, so no protocol has a dedicated port.
 - No gRPC service is served by more than one plane, so a service's full method set answers on its plane and no listener answers a partial subset with `UNIMPLEMENTED`.
-- Operator-only RPCs live in `rtdb.operator.v1`, except for the takeover of a lost region, which is the service `rtdb.admin.v1.RegionAdmin`: the cell accounts, fence actor resolution and fence register rebuild, recovery reads, the forced `SwapFenceLineage`, grant-root administration, `RevokePrincipal`, `RetirePool`, `Move`, `Drain`, reservation limits, store admission and `finish-block`.
+- Operator-only RPCs live in `rtdb.operator.v1`, except for the takeover of a lost region, which is the service `rtdb.admin.v1.RegionAdmin`: the cell accounts, recovery reads, grant-root administration, `RevokePrincipal`, `RetirePool`, `Move`, `Drain`, reservation limits, store admission and `finish-block`.
 - Tenant lifecycle authorized by the tenant's own capability or configured account stays on the client plane: `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume`, and the six calls of `rtdb.admin.v1.Admin`.
 - A capability that covers the whole cell orders a `Drop`, `Restore`, `Suspend`, `ReadSuspension` or `Resume` only for a database whose audience holds its assigned key or account. Another tenant's database and an unknown one get the same `Forbidden`. A repeat of the caller's own admitted order is answered from its receipt after disposal deleted the birth record.
 - Read-only access is authorization only: a principal whose grant or capability lacks write is refused writes with `rtdb.auth/read-only-grant` on every protocol, and no listener carries a read-only mode.
@@ -2136,148 +2128,15 @@ While a node cannot read the record or reach keeper time for 15 seconds, it stop
 
 ## Tenure fences
 
-A fence lineage is identified by the cell, the authenticated actor and a stable lineage name the caller chooses (1 to 64 bytes of `[0-9A-Za-z._-]`, compared as exact bytes).
-The actor is the authenticated stable actor, not the receipt principal: `rtdb_principal::Principal::fence_actor` is the `rtdb.fence/actor/v1` purpose of `rtdb_trust::actor::digest` over `Principal::stable_actor`, the one proved-`TenantSelector` derivation that `Principal::capability_actor` (permit provenance) also uses.
-A key-only capability chain names `CapabilityKey { cell, first-delegated key }`, the selector its tenant member and permit provenance use, so one service's ledger and data grants, and a rotated process key under the same first-delegated key, share one fence actor.
-A proved local or OIDC account names its issuer-qualified identity, and a named but unproved account, a pool-signed ticket or a chain of another cell has no fence actor and is refused.
-`NodeHeads::fence_actor` qualifies the derivation with the node's cell, and lineage swaps, enrollment listings and the submit session all take their actor from it.
-`rtdb_typed::fence::FenceNamespace::of_lineage` derives the lineage namespace as a domain-separated SHA-256 of the `FenceActor` and the length-prefixed name.
-Requests carry only the name, so the actor half always comes from authentication.
-A fence-writing submit binds its actor through `AdapterSubmitOptions::fence_actor` into `GuardedWrite::with_fence_actor`, and the canonical request carries it beside the name under the `\xffrtdb.fence-lineage.v2\0` prefix, so ordered judgment, replay and the home register check all read `GuardedWrite::fence_namespace`.
-One actor therefore holds many independent lineages, and every register, installation record, rebuild admission, directory entry, Home drain counter, ledger stamp mark and folded fence authority below is keyed by one lineage namespace.
-Native Submit names the lineage in `SubmitRequest.fence_lineage` exactly when a branch carries a fence write.
-The cell keeps a conditional enrollment directory keyed by lineage namespace, ledger identity and database identity.
-`Data.ListFenceEnrollments` names one lineage and lists the authenticated actor's enrollments for it.
-The cursor resumes after the last returned ledger and database pair, with the current name and drop evidence obtained from cell registers.
-Home enrolls before admitting a first fence mutation, and a fork or loss birth enrolls the ledger scopes it inherits before adopting its cold head.
-Terminal disposal removes the database's entries after checking that no other pool still owns it.
-An enrolled database stays in its cell when moved.
-The cell lineage register admits swaps by compare-and-set over the observed edition and keeps superseded ledger identities sealed.
-`Data.SwapFenceLineage` binds ordinary requests to the authenticated actor's named lineage and the proposed ledger's write authority.
-The operator mTLS listener admits a forced sibling switch for an explicit fence actor digest and lineage name, and the switch touches only that lineage.
-The reply carries the lineage namespace that fence ids and `Data.ReadFences` use, and `fence_actor`, the 32-byte digest that owns the lineage.
-`rtdb_principal::fence_actor_digest` is the one fence actor derivation; `Principal::fence_actor` passes its own `stable_actor`, and a lint forbids the fence digest purpose anywhere else.
-Clients learn the digest without re-deriving it: `Data.ListFenceEnrollments` and the swap reply carry it, and `Data.ReadFenceActor` (an empty request) returns the caller's own digest from `BoundHeads::fence_actor`, or `rtdb.auth/no-stable-actor`.
-That code is its own kind, `ForbiddenKind::NoStableActor` (`ERROR_KIND_FORBIDDEN_NO_STABLE_ACTOR`, Data `Refusal.no_stable_actor`), so it crosses every process boundary and decodes to the same native code; a fence-writing Submit from a principal without a stable actor is refused with it before ordering.
-A read call of the operator service holds `OperatorReads` and never the control plane, so it can give no order.
-On the operator mTLS listener, `Operator.ResolveFenceActor` takes one `CapabilityKey` and returns its digest in the control plane's own cell through `rtdb_principal::named_stable_actor` (exactly as a principal proving that key would derive it) and the same `fence_actor_digest`.
-The Cell service and the operator service name an identity by its capability key alone. `CapabilityAudience.keys` lists each admitted key once, with the Erase and Export that the birth adds to it.
-An account that a host proves at its own login (the configured user list or OIDC) is a member only of a standalone host's databases: the creator, `tenantGrants` of a genesis database, and `tenant_grants` of `admin create` may still name one, and `rtdb_domain::tenant::TenantSelector` keeps those kinds for them.
-These reads grant nothing; only the forced swap and `Operator.RebuildFenceRegisters` accept a named digest, on the operator listener.
-The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
-The reply gives the winning store edition and sealed sets to stamp before a sweep continues.
-The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.
-### Declared register loss: rebuild, frozen census and disposal receipts
+RTDB keeps no register of the lineages of a caller's fences, and no call reads, swaps or rebuilds one.
+A caller that fences its own work keeps the fence as a row of the database that it fences, and guards that row in the commit that relies on it.
+The guard and the row are in one log, so no second register has to agree with it, and a loss of the registers loses no fence.
+A restore takes the row back with the database, and a fork starts with it.
+So a caller whose fence must never go back also keeps its highest value in a database that it does not restore, and raises the row again after a restore and in a fork before it goes on.
 
-The operator declares register loss with `Operator.RebuildFenceRegisters` on the same-Cell HTTP/2 operator listener, beside `Operator.ResolveFenceActor` and the forced swap, naming the fence actor digest, the lineage name and a stable rebuild UUID.
-The framed peer protocol carries no operator requests.
-The operator listener supplies the certified `OperatorActor` to every RPC over the admitted connection.
-`ControlPlane::{rebuild_fence_lineage, read_fence_rebuild, dispose_fence_rebuild_member}` authorize that actor with `rtdb_trust::operator::authorize` for `OperatorTarget::FenceLineage` of the bound lineage, under the Cell's terminal principal revocations, and advance the same permit before releasing an answer.
-
-`rtdb_cell_records::fences::census::FenceCensus` is a passive directory in the cell-admin `fence-rebuild` register family, keyed by rebuild UUID.
-Its head binds the UUID to one `FenceRebuildIdentity { rebuild, actor, lineage }` before any rebuild effect; a UUID bound to another lineage is refused `rtdb/fence-rebuild-conflict` (`Conflict(FenceRebuildConflict)`).
-Before that, `FenceRebuilder::rebuild_declared_loss` asks the ledgers once. A lineage that neither the Cell nor a ledger knows is refused `rtdb/fence-rebuild-unknown`, and one whose highest issuer has no stamp in any ledger `rtdb/fence-registers-unavailable`, because the mark of such a rebuild would never go away.
-After the binding it writes the drain admission, drains live writers, seals positively absent ones, and recovers the stamp.
-Control enumerates physical heads and relays drains to the writer key named by each routed hot home.
-Only a same-pool member with a fresh positive Absent observation can seal that writer's epoch.
-The pool reads marked ledger folds at or beyond the drained physical positions and pages each complete stamp at one edition.
-
-Under the drain admission the rebuild takes the census at one cut: the union of every disposal-index entry of the lineage (`FenceEnrollments::indexed_enrollments`, which a namespace rebuild never clears) and the directory of every observed born, unended head, routed or not.
-Completeness rests on one ordering over the linearizable register store.
-`FenceEnrollments::create` writes the disposal entry and namespace entry and then reads the lineage's rebuild admission, refusing an ordinary enrollment while it drains; Home's first fence write and every fork or loss birth inheriting the lineage enroll through it before taking effect.
-The rebuild writes the drain admission before its census reads the index, so either the enrollment observes the drain and never takes effect, or the census observes its disposal entry.
-No member can join after the freeze and be missed.
-An observed head whose directory cannot be read refuses `rtdb/fence-census-unsettled` (`Busy(FenceCensusUnsettled)`), leaving the lineage frozen for a retry, where recovery used to omit it.
-Each member records its standing at the cut: `Routed` or `Unrouted` with pool and writer epoch, `Unborn` (enrolled, no born head), `Ended` with pool, or `Damaged` with the pool that its head names.
-
-A damaged head contradicts itself (`rtdb/head-damaged`), and no act ends it, so a rebuild that waited for it would never close.
-The rebuild sets such a database aside by name (`fences/set_aside.rs`): it is not drained, sealed or read, the census lists it as `Damaged` even where no enrollment names it, an incident tells the operator, and `DisposeFenceRebuildMember` refuses it with `rtdb/head-damaged` and records nothing.
-A head that gave no answer, or that does not decode at all, is not set aside. It keeps the rebuild open.
-One lineage does wait for a damaged head: the one that may have a ledger there.
-A home marks the lineage in its annex before its first append as a ledger, and enrolls before that. So the database is no ledger only if its annex can be read and has no mark, and no enrollment names it as one.
-Otherwise the lineage that is published could be behind the one that this ledger recorded, and the rebuild is refused `rtdb/head-damaged` with the database, before it marks anything if the head was damaged by then. Other lineages go on.
-If the ledger's head is damaged after the rebuild began, the lineage stays in draining and refuses every enrollment. If the annex of a damaged head cannot be read, every lineage waits. No act of an operator ends either state today.
-The census freezes before the namespace directory is restored from it and before the lineage is published; a frozen census never takes again, and each take writes its members under its own take number so a losing or interrupted take cannot overwrite the take that froze.
-
-`Operator.ReadFenceRebuild` pages a census and its receipts by rebuild UUID in ascending database order, and an unknown UUID is refused `rtdb/fence-rebuild-unknown` (`NotFound(FenceRebuildUnknown)`).
-`Operator.DisposeFenceRebuildMember` disposes one frozen member: its first call binds the caller label (`Disposing`), suspends a born member at the epoch its head has then and records it `Frozen` with that epoch.
-The owner of the legal holds reads them after that, because the live writer could commit one before.
-The second call carries the decision and the frozen epoch, and every retry replays the scoped lifecycle Drop under the receipt key fixed by the rebuild, the database and the issuance of that order.
-A frozen member waits for its decision alone and `ReadFenceRebuild` shows it; the other members go on.
-If somebody resumes the member, the Drop is refused `WriterEpochStale`, and both calls are made again.
-The first call starts a deletion, so it is never made for a database that shall go on serving: it stops the writer, and the disposal has no call that wakes it.
-A member that keeps a hold stays suspended, and is dropped once the hold has ended and the second call is made.
-An operator sees the wait in `ReadFenceRebuild`: `frozen` names the epoch and since when the member waits for a decision about its holds.
-A routed, unrouted or since-born member is dropped at its frozen writer epoch in the pool that routes it; an ended member records `AlreadyEnded`, also after a Drop refused as gone, but only when its head is ended; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
-The receipt of an ended member also says how it had ended (`MemberEnd`), read from the head by the same decision as every other answer about an end. That also holds for a member that had ended at the cut.
-The kind is absent where the head does not say, and in a receipt from before it was kept. Nobody may read an absent kind as a drop.
-A Control process from before this field cannot read a member record that carries it. It refuses the page of the census with that member, and a repeat of its disposal, until it is upgraded. It changes nothing meanwhile. So upgrade every Control process before you dispose of ended members.
-The first receipt (`Disposed`) is retained with the census for the life of the Cell, and terminal disposal of the database removes only its directory entries.
-A retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
-The census includes every enrolled database of the lineage, including a client's serving original; a client that keeps its original excludes it itself.
-
-### Open operator decision: a declared loss that no stamp can repair
-
-Status: a design, not built. The owner decides.
-
-A rebuild recovers the lineage from the ledgers' own histories.
-`recover_lineage` (`rtdb-cell/src/fence_rebuild.rs`) needs the complete stamp of the greatest edition that any drained ledger shows.
-Where no ledger recorded the lineage, the rebuild ends with the lineage that stands.
-Where none stands either, and where the greatest edition has no complete stamp, the rebuild is refused before it marks anything.
-
-One case is left: the ledgers could answer that first question, and a greater edition without its stamp is recorded before the drain.
-A swap answers its winner so that the winner stamps before it acts, so this takes a ledger that stamped the edition and is lost in between, or a client that acts before it stamps.
-By then `begin_rebuild` has written the drain admission, and nothing closes it.
-While it stands, the cell refuses every read of the lineage, every swap, every new enrollment, every first installation, and a rebuild under another UUID.
-The same UUID repeats the same scan and the same refusal.
-Databases outside this identity are not affected.
-
-What the cell knows at that point:
-
-- Every live writer drained, and every absent writer was sealed. Unknown presence refuses earlier, so this scan is complete over the observed heads.
-- Every enrolled database, from the disposal index and the scanned directories.
-- The greatest edition and the sealed sets that the scanned ledgers show, possibly none. They are a lower bound.
-- A swap answers its winner so that the winner stamps before it acts. Without any stamp, no surviving ledger acted under the lost lineage. A ledger that is gone may have.
-
-Before anybody states anything, the cell reads the lineage register again:
-
-- A lineage stands at the greatest edition that the scan shows, or at a later one. Then nothing is lost: the register is itself the missing stamp, and the rebuild ends with it. No operator is needed.
-- A lineage stands at an earlier edition, or none stands. Only a statement of the operator ends the rebuild. The cell never takes the last complete stamp instead: it would forget what the later editions sealed.
-
-What the operator must state, on the operator listener, with the UUID of the open rebuild:
-
-1. The lineage that serves from now on: the ledger's database id with its restore marker and epoch.
-2. Every ledger that must stay sealed, and the marker and epoch below which the serving ledger is sealed.
-3. That each ledger that is gone will not come back. The cell cannot check this.
-
-What the cell checks before it accepts the statement:
-
-- The rebuild with this UUID is still draining, and a scan in the same call finds no complete stamp. A stamp always wins over a statement.
-- The serving ledger exists, and the statement does not seal it.
-- The statement contains every sealed set that the scan shows, and its edition passes every edition that the scan shows.
-- Every other scanned ledger with a record of this identity is in the sealed set, or the refusal names it.
-- The statement is published by the exchange that ends every rebuild, under the drain mark that this call read. A later edition that stands then still stays.
-
-What the cell proposes to the operator: the serving ledger of the greatest edition, sealed below its last stamped place, or below its first place where no stamp names that ledger.
-A place that is too low only refuses a later clean-up. One that is too high would seal keys that are in use.
-
-What may be lost:
-
-- A seal that only the lost register and a lost ledger knew. If the operator leaves that ledger out and it returns, it can win a later swap and act beside the serving ledger.
-- The order of editions. A lost ledger can hold a stamp of an edition that the cell never saw. The published lineage takes the next store epoch after the greatest known one, and that can equal a lost one after an earlier rebuild. The drain record therefore has to keep the lineage of the rebuild that it replaces, which `start_rebuild` overwrites today.
-- No row and no acknowledged write is lost. The decision is only about who may write fences next.
-
-How the drain closes: the stated lineage goes through the ordinary publication (`FenceRebuildDrain::publish`) under the same UUID.
-The census freezes first, and a crash resumes with the same statement.
-The census head records the statement and the operator, because it is a claim and not evidence.
-A second, different statement under the same UUID is refused.
-
-Two alternatives were set aside:
-
-- Withdraw the drain and make the identity new again. Any ledger could then install itself, including a sealed one, and nobody would have stated that this is safe.
-- Take the lineage from the enrollment directory. The directory says which ledgers ever enrolled, and not which one won.
-
-Recommendation: build the statement. Until then this case needs an engineer, and the identity's fences stay refused.
+The writer, the transaction core, the fold and the typed crates still hold the ledger of tenure fences: the port `rtdb_writer::FenceRegisters`, `rtdb_typed::fence` and the edits that a stored frame may carry.
+No hosted node implements the port and no request can carry an edit, so a hosted ledger stays empty.
+The ledger is part of the stored forms, so it leaves in a cut of its own that resets the databases.
 
 ## Database runtime services
 

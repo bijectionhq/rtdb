@@ -120,14 +120,6 @@ pub enum ControlFamily {
     PoolSigner,
     /// Pool-scoped lifecycle request retry receipt.
     LifecycleRetry,
-    /// One installation's enrollment of a database for a ledger identity.
-    FenceEnrollment,
-    /// One installation's current fence lineage and its sealed predecessors.
-    FenceLineage,
-    /// The one-time installation admission, outside the lost lineage objects.
-    FenceInstallation,
-    /// Control-owned fence recovery progress, outside the fence installation's lost prefix.
-    FenceRebuild,
     /// A replacement Cell's claims for one declared regional loss import: the source database's import record and the
     /// replacement database's source mapping.
     RegionImport,
@@ -242,16 +234,8 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::PoolSigner)
     } else if word == "lifecycle-retry"@ {
         Some(ControlFamily::LifecycleRetry)
-    } else if word == "fence-enrollment"@ {
-        Some(ControlFamily::FenceEnrollment)
-    } else if word == "fence-lineage"@ {
-        Some(ControlFamily::FenceLineage)
-    } else if word == "fence-installation"@ {
-        Some(ControlFamily::FenceInstallation)
     } else if word == "reservation-limits"@ {
         Some(ControlFamily::ReservationLimits)
-    } else if word == "fence-rebuild"@ {
-        Some(ControlFamily::FenceRebuild)
     } else if word == "region-import"@ {
         Some(ControlFamily::RegionImport)
     } else if word == "store-admission"@ {
@@ -374,11 +358,7 @@ impl ControlFamily {
             Self::FounderTrust => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-trust", 1),
             Self::PoolSigner => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
             Self::LifecycleRetry => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
-            Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),
-            Self::FenceLineage => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-lineage", 1),
-            Self::FenceInstallation => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-installation", 1),
             Self::ReservationLimits => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits", 2),
-            Self::FenceRebuild => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
             Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 2),
             Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
             Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),

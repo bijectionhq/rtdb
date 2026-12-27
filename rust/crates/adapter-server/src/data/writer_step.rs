@@ -23,7 +23,6 @@ pub(super) enum WriterVerb {
     /// `at_epoch` says that the request names a writer epoch.
     EraseStatus { at_epoch: bool },
     RaiseFloor,
-    SwapFenceLineage,
     /// `writes` says that the first submit of the session does more than erase.
     Submit { writes: bool },
 }
@@ -82,7 +81,6 @@ pub(super) fn verb_of(call: WriterVerb) -> Verb {
         WriterVerb::ReadPinRegister => Verb::ReadPinRegister,
         WriterVerb::EraseStatus { .. } => Verb::EraseStatus,
         WriterVerb::RaiseFloor => Verb::RaiseFloor,
-        WriterVerb::SwapFenceLineage => Verb::SwapFenceLineage,
         WriterVerb::Submit { .. } => Verb::Submit,
     }
 }
@@ -92,7 +90,7 @@ pub(super) fn needs(call: WriterVerb) -> Needs {
     match call {
         WriterVerb::Place { binds_unit } =>
             Needs { grant: if binds_unit { Grant::Write } else { Grant::Read }, whole: false, opens: WriterPurpose::Serving },
-        WriterVerb::RaiseFloor | WriterVerb::SwapFenceLineage =>
+        WriterVerb::RaiseFloor =>
             Needs { grant: Grant::Write, whole: false, opens: WriterPurpose::Serving },
         // The pin register lists what every reader of the database holds.
         WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>
@@ -176,7 +174,7 @@ mod tests {
     fn a_writer_call_has_the_verb_of_its_name() {
         for call in [
             WriterVerb::Place { binds_unit: true }, WriterVerb::PinFeed, WriterVerb::ReleaseFeedPin, WriterVerb::ReadPinRegister,
-            WriterVerb::EraseStatus { at_epoch: true }, WriterVerb::RaiseFloor, WriterVerb::SwapFenceLineage,
+            WriterVerb::EraseStatus { at_epoch: true }, WriterVerb::RaiseFloor,
             WriterVerb::Submit { writes: true },
         ] {
             let name = format!("{call:?}");

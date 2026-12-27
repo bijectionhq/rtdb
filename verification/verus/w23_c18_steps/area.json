@@ -1,10 +1,9 @@
 {
-  "summary": "Projection charges, typed judgment, fence census, publication keys, recovery segments and PostgreSQL types.",
+  "summary": "Projection charges, typed judgment, publication keys, recovery segments and PostgreSQL types.",
   "caller_sources": [
     "rust/crates/query-scan/src/projection.rs",
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
-    "rust/crates/cell/src/fence_rebuild.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication/files.rs",
     "rust/crates/log/src/recovery_history/segments.rs",
     "rust/crates/pg-codec/src/pg_type.rs"
@@ -42,14 +41,6 @@
     "proof::receipt_step::comparable": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
     "proof::receipt_step::seat": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
     "proof::laws::frameless_comparison_requires_retirement_at_the_same_seat": "verification/verus/w23_c18_steps/laws.rs",
-    "proof::fence_rebuild_step::drained_through": "rust/crates/cell/src/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::resume": "rust/crates/cell/src/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::leads": "rust/crates/cell/src/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::member_key": "rust/crates/cell/src/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::advance": "rust/crates/cell/src/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::include": "rust/crates/cell/src/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::standing_or_unborn": "rust/crates/cell/src/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::member_standing": "rust/crates/cell/src/fence_rebuild_step.rs",
     "proof::files_step::pack16": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
     "proof::files_step::read16": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
     "proof::files_step::pack32": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
@@ -80,9 +71,6 @@
     "proof::pg_type_step::array_member": "rust/crates/pg-codec/src/pg_type_step.rs",
     "proof::laws::bounded_reservation_covers_each_selected_position": "verification/verus/w23_c18_steps/laws.rs",
     "proof::laws::assigned_census_time_survives_a_second_observation": "verification/verus/w23_c18_steps/laws.rs",
-    "proof::laws::draining_two_homes_in_either_order_gives_the_same_prefix": "verification/verus/w23_c18_steps/laws.rs",
-    "proof::laws::tied_cursors_consume_both_sides_once": "verification/verus/w23_c18_steps/laws.rs",
-    "proof::laws::an_unenrolled_damaged_head_precedes_a_later_enrollment": "verification/verus/w23_c18_steps/laws.rs",
     "proof::laws::a_producer_word_retains_both_halves": "verification/verus/w23_c18_steps/laws.rs",
     "proof::laws::a_chunk_and_the_following_append_share_one_boundary": "verification/verus/w23_c18_steps/laws.rs",
     "proof::laws::every_catalog_array_identifies_its_element": "verification/verus/w23_c18_steps/laws.rs",
@@ -491,142 +479,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
           "function": "answer_validation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_fence_rebuild_drained_through": {
-      "defect": "Lets a later drain lower the recorded prefix.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "find": "    if previous > through { previous } else { through }\n",
-          "replace": "    through\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "function": "drained_through",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_fence_rebuild_resume": {
-      "defect": "Treats unknown presence as confirmed absence.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "find": "FenceHomePresence::Unknown => None,",
-          "replace": "FenceHomePresence::Unknown => Some(false),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "function": "resume",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_fence_rebuild_leads": {
-      "defect": "Fails to consume a tied census cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "find": "(Some(a), Some(b)) => a <= b,",
-          "replace": "(Some(a), Some(b)) => a < b,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "function": "leads",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_fence_rebuild_member_key": {
-      "defect": "Loses the database of an enrollment with no head.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "find": "    if leads(enrolled, observed) { enrolled } else { observed }\n",
-          "replace": "    observed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "function": "member_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_fence_rebuild_advance": {
-      "defect": "Consumes a later standing for an earlier enrollment.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "find": "leads(standing, enrollment)",
-          "replace": "leads(enrollment, standing)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "function": "advance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_fence_rebuild_include": {
-      "defect": "Omits a damaged head without enrollment.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "find": "    enrolled || damaged\n",
-          "replace": "    enrolled\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "function": "include",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_fence_rebuild_standing_or_unborn": {
-      "defect": "Treats a known member as unborn.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "find": "    match observed { Some(value) => value, None => unborn }\n",
-          "replace": "    unborn\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "function": "standing_or_unborn",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_fence_rebuild_member_standing": {
-      "defect": "Skips the set-aside standing at the merge.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "find": "if include(enrolled, damaged) {",
-          "replace": "if include(enrolled, false) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/fence_rebuild_step.rs",
-          "function": "member_standing",
           "category": "postcondition not satisfied"
         }
       ]

@@ -218,9 +218,6 @@ A row can name several functions that ask one question.
 | `cell/src/lifecycle/seats.rs`, `pool_heads.rs` | `observe`, `read`, `read_for_attach` | `Err(NotFound) => Ok(None)` | Is there a head? | cannot fail | `DatabaseLog::head` gives `NotFound` only for a register that was read and is empty. |
 | `cell/src/lifecycle/seats/restore.rs` | the replay of a recorded restore | `Err(NotFound) => false` | Does this pool still serve the database? | safe | No timer is reconciled for a database without a head. |
 | `cell/src/node_dues.rs` | `drive_frame_drops`, `due_place` | `Err(NotFound) => Ok(..)` | Is there a head to act on? | safe | Without a head there is nothing to park or move. The due then reads the head itself before it acts. |
-| `cell/src/control/fence_recovery.rs` | `observed_homes`, `ask_writer` | `Err(NotFound or RetiredUnborn) => None` | Is this database a home of the fence? | cannot fail | The register was read and holds no head. Any other refusal ends the recovery. |
-| `cell/src/control/fence_recovery.rs` | `observed_homes` | a damaged head as no home | Is this database a home of the fence? | safe | The head was read and serves nothing. The census names it, and a lineage that may have its ledger there is refused. A head that nobody could read ends the recovery. |
-| `cell/src/head_access.rs` | the fence enrolment list | `Err(NotFound) => false` | Was the database disposed of? | safe | Not disposed, so its enrolment stays. |
 | `cell/src/head_access.rs`, `head_access/row_deadlines.rs` | `read_feed_head`, `moved_from`, `row_deadline_read` | `Err(NotFound) => Ok(None)` | Does this pool hold the database? | cannot fail | The register was read and holds no head. |
 | `cell/src/lifecycle/acts/birth.rs` | `refused_fork` | `Ok(false) or Err(_) => refused` | Can no fork exist under this id any more? | safe | The first refusal stands. "Spent" is said only after the id is read as spent or its head slot is fenced. |
 | `cell/src/lifecycle/pool_heads.rs` | `birth_slot` | `Err(NotFound) => Free` | What does the head slot hold? | cannot fail | The register was read and is empty. A fenced slot has its own answer. |
@@ -236,7 +233,6 @@ A row can name several functions that ask one question.
 | `cell/src/pool_reads.rs` | `admit` | a name that this pool does not bind as "gone" | Is the database gone? | fixed | The name can have moved or be not bound yet. An admitted caller hears `Moved` or a retry, and anybody else hears what an unknown name is told. |
 | `cell/src/head_evidence.rs`, `head_access.rs`, `head_access/row_deadlines.rs` | `told`, `headless` | a missing route, name or head as "gone" | Did it end? | fixed | `NameGone::UnderWay` while the birth record stands. A caller asks again. |
 | `writer/src/pipeline/grant.rs`, `cell/src/lifecycle/seats/parking.rs`, `acts/suspension.rs` | `retired_suspension` | a retired epoch as "gone" | Does the database live? | fixed | The refusal carries the scope in force. |
-| `cell/src/control/fence_recovery.rs` | `homes`, `census_enrollments`, `standings` | another pool in the route as "no home" | Is this member born, and does a writer hold its fences? | fixed | Only the head says so. A move writes its head before its route, so a member in a move was recorded as unborn and its directory was left out. |
 | `cell/src/node_dues.rs` | `after_erase_owed` | absent ledger entry as "nothing owed" | Does the erase still owe a router retirement? | fixed | Only a retired entry owes none (`ledger_says`). Before, an entry that was not shown settled the due for good, and a retired one kept it for ever. |
 | `cell/src/node_dues.rs` | `run_app_due` | `Done` for work that nobody ran | Did the application's due run? | fixed | No application is mounted, so a due of one is refused and stays. |
 | `cell/src/lifecycle/region_recovery/enrollment.rs` | `check` | `Err(_) => Unreachable` | Does this cell still have the writer generation? | safe | The write is refused, and its outcome is not claimed. |
@@ -253,9 +249,9 @@ A row can name several functions that ask one question.
 | `cell-records/src/records/principal_receipt_births.rs`, `receipt_reclamation.rs` | `authority_matches`, `receipt_authority_matches` | `.is_ok_and` | Is the authority still the same? | safe | "No" stops the sweep. |
 | `cell-records/src/records/principal_receipt_births.rs`, `receipt_reclamation.rs` | the page sweeps | `let Ok else`, `Err(_)` | May this row go? | safe | The row stays and the pass counts as incomplete. |
 | `cell-records/src/records/terminal_evidence_cutover.rs` | both checks | `.is_err()`, `.ok()` | Is every record versioned? | safe | Refused. |
-| `cell-records/src/fences/rebuild.rs`, `seal_history.rs` | `complete_rebuild`, `links` | `.is_ok_and`, `.is_ok()` | Is the stamp the same, and do the segments link? | safe | Refused. |
+| `seal_history.rs` | `links` | `.is_ok()` | Do the segments link? | safe | Refused. |
 | `cell-records/src/timing.rs` | `receipt_watermark_cutoff` | `Err(_) => BeforeEpoch` | Up to when may receipts go? | safe | None goes. |
-| `cell-records/src/fences.rs`, `records/receipts.rs`, `records/routes.rs` | the key decoders | `.ok()?` | What does this key name? | safe | Refused by the caller. |
+| `cell-records/src/records/receipts.rs`, `records/routes.rs` | the key decoders | `.ok()?` | What does this key name? | safe | Refused by the caller. |
 | `cell-due/src/due_queue.rs` | `from_index`, `from_parts`, the subjects | `.ok()?` | Which due is this? | safe | A malformed one is refused. |
 | `cell-due/src/due_queue.rs` | `holds_after_erase_claim` | `from_str(..).ok()` | Is the claim held? | safe | Not held, so the act that needs it does not run. |
 | `cell-due/src/due_runner/firing.rs` | `fire_marker` | `.ok()` | Which fork does the marker name? | safe | A malformed marker is an error. The marker stays. |
@@ -300,7 +296,7 @@ A row can name several functions that ask one question.
 | `adapter-server/src/data/adapter/change_feed.rs` | `floor_delivery`, `witness_advances`, `floors_for`, `retained_floor_for` | `let Ok else`, `Unwitnessed` | May this floor or time be told? | safe | It is not told. |
 | `adapter-server/src/data/adapter/change_feed.rs` | `same_authority` | `is_ok() == is_ok()` | Did the authority change? | safe | A change reopens the feed. |
 | `adapter-server/src/data/service.rs` | `route_read` | `?.ok()` | Is there a time ceiling? | safe | It is left out, and then the answer cannot close a wait. |
-| `adapter-server/src/data/service.rs` | `fence_actor`, `admit`, `obtain_read_index`, `relay_witness` | `.ok()?` | Is the caller or the field valid? | safe | Refused. |
+| `adapter-server/src/data/service.rs` | `admit`, `obtain_read_index`, `relay_witness` | `.ok()?` | Is the caller or the field valid? | safe | Refused. |
 | `adapter-server/src/cell/lifecycle.rs` | `bind` | `.is_ok()` | Is the caller the cell operator? | safe | The caller is judged as an ordinary one. |
 | `adapter-server/src/cell/heads/route.rs` | `database_route` | inner `Err(_)` | Is the database bound here? | cannot fail | The inner error is the typed refusal of the register. `end_or_unknown` then tells a covering grant how the database ended. Read errors propagate. |
 | `adapter-server/src/cell/heads/route/footprint.rs` | `footprint_access`, `of` | `.ok()`, inner `Err(_)` | May this caller read the footprint? | safe | `Unauthorized` follows a rights check that needs no read. A read error is `Unavailable`. |

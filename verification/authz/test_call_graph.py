@@ -492,13 +492,11 @@ class HostLifecycleTests(unittest.TestCase):
     token = "rtdb_cell::peer::node::HostLifecycleRead"
     mint = token + "::<T>::admitted"
     seal = "rtdb_cell::lifecycle::acts::LifecycleActs::seal_peer_terminal"
-    recover = "rtdb_cell::lifecycle::seats::fence_recovery::<impl rtdb_cell::lifecycle::seats::Seats>::recover_fences"
 
     def setUp(self):
         release = json.loads(POLICY.read_text())["profiles"]["release"]
         consumers = {
             self.seal: f"{self.token}<rtdb_cell::lifecycle::acts::TerminalSeal>",
-            self.recover: f"{self.token}<rtdb_cell::fence_recovery_wire::FenceRecoveryRequest>",
         }
         boundaries = {key: rule for key, rule in release["boundaries"].items()
                       if rule.get("consumes", "").split("<")[0] == self.token}
@@ -508,17 +506,13 @@ class HostLifecycleTests(unittest.TestCase):
         self.assertEqual(release["authority_types"][self.token]["internal"], ["read"])
         self.assertEqual(release["entrypoints"][self.host], "host")
         self.nodes = {
-            self.host: {"calls": [self.mint, self.seal, self.recover, "seal_body", "recovery_body"]},
+            self.host: {"calls": [self.mint, self.seal, "seal_body"]},
             self.mint: {"constructs": [self.token]},
             self.seal: {"owned_args": [consumers[self.seal]], "calls": ["seal_body"],
                         "async_body": {"symbol": "seal_body", "owned": [consumers[self.seal]]}},
-            self.recover: {"owned_args": [consumers[self.recover]], "calls": ["recovery_body"],
-                           "async_body": {"symbol": "recovery_body", "owned": [consumers[self.recover]]}},
             "seal_body": {"calls": ["seal_terminal"]},
-            "recovery_body": {"calls": ["sealed_reader_at_head"]},
-            "seal_terminal": {"unresolved": ["bb1:dispatch:rtdb_blob::store::BlobStore::get_tagged"]},
-            "sealed_reader_at_head": {"calls": ["head_fresh"]},
-            "head_fresh": {"unresolved": ["bb2:dispatch:rtdb_blob::store::BlobStore::read"]},
+            "seal_terminal": {"unresolved": ["bb1:dispatch:rtdb_blob::store::BlobStore::get_tagged",
+                                              "bb2:dispatch:rtdb_blob::store::BlobStore::read"]},
             "serve": {}, "probe": {}, "relay": {},
         }
         self.stores = set()
@@ -544,29 +538,25 @@ class HostLifecycleTests(unittest.TestCase):
             (directory / "blob.json").write_text(json.dumps({"crate": "rtdb_blob", "features": [], "functions": {}}))
             return check(compiled_graph(directory, "hosted", self.reviewed), self.reviewed)
 
-    def test_only_the_two_consumers_cover_the_four_dispatched_reads(self):
+    def test_only_the_consumer_covers_the_four_dispatched_reads(self):
         self.assertEqual(self.inspect_graph(), ({}, {}))
-        self.nodes[self.host]["calls"].extend(["seal_terminal", "sealed_reader_at_head"])
+        self.nodes[self.host]["calls"].append("seal_terminal")
         failures, _ = self.inspect_graph()
         self.assertEqual(set(failures), {(store, "unmediated-read") for store in self.stores})
 
-    def test_neither_a_borrow_nor_another_operation_is_the_consumed_request(self):
-        for consumer, other in ((self.seal, self.recover), (self.recover, self.seal)):
-            original = self.nodes[consumer]["owned_args"]
-            for args in ([], self.nodes[other]["owned_args"]):
-                self.nodes[consumer]["owned_args"] = args
-                with self.subTest(consumer=consumer, args=args), self.assertRaisesRegex(ValueError, "does not consume"):
-                    self.inspect_graph()
-            self.nodes[consumer]["owned_args"] = original
+    def test_neither_a_borrow_nor_another_request_is_the_consumed_request(self):
+        for args in ([], [f"{self.token}<another_request>"]):
+            self.nodes[self.seal]["owned_args"] = args
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "does not consume"):
+                self.inspect_graph()
 
     def test_non_host_paths_cannot_construct_or_consume_the_host_request(self):
         self.nodes[self.host]["calls"].append("relay")
         for entry, origin in (("serve", "client"), ("probe", "public"), ("relay", "relayed")):
-            self.nodes[entry]["calls"] = [self.mint, self.seal, self.recover]
+            self.nodes[entry]["calls"] = [self.mint, self.seal]
             failures, _ = self.inspect_graph()
             self.assertIn((self.mint, f"unreviewed-constructor:{self.token}"), failures)
-            for consumer in (self.seal, self.recover):
-                self.assertIn((consumer, f"{origin}-entered-internal"), failures)
+            self.assertIn((self.seal, f"{origin}-entered-internal"), failures)
             self.nodes[entry]["calls"] = []
 
     def test_an_alternate_host_constructor_is_rejected(self):
@@ -575,7 +565,7 @@ class HostLifecycleTests(unittest.TestCase):
         self.assertIn((self.host, f"unreviewed-constructor:{self.token}"), failures)
 
     def test_a_body_must_capture_its_own_consumers_exact_authority(self):
-        for body in ({"symbol": "seal_body", "owned": []}, self.nodes[self.recover]["async_body"]):
+        for body in ({"symbol": "seal_body", "owned": []}, {"symbol": "seal_body", "owned": [f"{self.token}<another_request>"]}):
             self.nodes[self.seal]["async_body"] = body
             with self.subTest(body=body), self.assertRaisesRegex(ValueError, "lacks its reviewed authority"):
                 self.inspect_graph()
@@ -583,7 +573,7 @@ class HostLifecycleTests(unittest.TestCase):
     def test_a_separate_poller_and_deferred_body_have_no_callers_admission(self):
         self.nodes[self.host]["calls"].append("other_task")
         self.nodes["other_task"] = {"calls": ["seal_body"]}
-        self.reviewed["profiles"]["hosted"]["dispatches"] = {self.host: ["recovery_body"]}
+        self.reviewed["profiles"]["hosted"]["dispatches"] = {self.host: ["seal_body"]}
         failures, _ = self.inspect_graph()
         self.assertEqual(set(failures), {(store, "unmediated-read") for store in self.stores})
 

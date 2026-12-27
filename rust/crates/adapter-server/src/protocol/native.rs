@@ -15,7 +15,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{fence::FenceLineageName, generation_floor::GenerationLease, model::TableName, submit::{self as tx, HistoryWindow}};
+use rtdb_typed::{generation_floor::GenerationLease, model::TableName, submit::{self as tx, HistoryWindow}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{admission::ClientAdmissionTag, error::Anomaly, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
@@ -124,7 +124,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             cancelled,
             erasures,
             fit_denials,
-            fences,
             ..
         } => SubmitResult::Applied(proto::Applied {
             write_admission: None,
@@ -136,7 +135,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
             frame: None,
-            fences: fences.into_iter().map(typed_wire::fences::state_to_wire).collect(),
             fit_denials: fit_denials.iter().map(typed_wire::bound_group_to_wire).collect(),
             adds: adds.into_iter().map(add_result).collect(),
             condition_adds: condition_adds.into_iter().map(add_result).collect(),
@@ -204,20 +202,12 @@ pub fn receipt_submit(
     };
     match evidence {
         tx::Evidence::Validated { head, branch, fences } => {
-            use native_step::Validation;
-            match native_step::validation(db_log.bytes(), head.cut.log.bytes(), fences.as_ref()) {
-                Validation::WrongLog => Err(unavailable()),
-                Validation::FenceNoop(fences) => Ok(SubmitResult::FenceNoop(proto::Applied {
-                    cut: Some(submit_cut_to_wire(database, *head)),
-                    took_alternative: *branch == tx::Branch::Alternative,
-                    fences: fences.iter().copied().map(typed_wire::fences::state_to_wire).collect(),
-                    ..Default::default()
-                })),
-                Validation::Validated => Ok(SubmitResult::Validated(proto::Validated {
-                    cut: Some(submit_cut_to_wire(database, *head)),
-                    took_alternative: Some(*branch == tx::Branch::Alternative),
-                })),
-            }
+            // A receipt of fences answers no request that the wire can carry.
+            if !native_step::validates(db_log.bytes(), head.cut.log.bytes(), fences.is_some()) { return Err(unavailable()); }
+            Ok(SubmitResult::Validated(proto::Validated {
+                cut: Some(submit_cut_to_wire(database, *head)),
+                took_alternative: Some(*branch == tx::Branch::Alternative),
+            }))
         }
         // A key whose receipt was erased or undone is decided. It is no refusal of this request, so it has its own outcome.
         tx::Evidence::Unrecorded(tx::Refusal::RetryUnverifiable { position }) => {
@@ -269,7 +259,7 @@ pub fn lower_data_submit(
     };
     let transaction = decode_transaction(request, frame.within, append_bytes, memory)?;
     if native_step::ordered_transaction(!transaction.fences.is_empty(), request.custody_edep.is_some()) {
-        return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
+        return Err(invalid_request_status("An expected incarnation and erasure dependency stamps require an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
 }
@@ -325,7 +315,6 @@ pub struct SubmitTransaction {
     pub(crate) ops: Vec<tx::Mutation>,
     pub(crate) alternative: Option<tx::Alternative>,
     within: Option<tx::HistoryWindow>,
-    fence_lineage: Option<FenceLineageName>,
     blinding: Option<tx::Blinding>,
     pub fences: FencePremises,
 }
@@ -345,7 +334,7 @@ impl SubmitTransaction {
 
     pub fn bind(self, db_log: LogId) -> tx::Submit {
         tx::Submit {
-            fence_lineage: self.fence_lineage,
+            fence_lineage: None,
             blinding: self.blinding,
             database_id: db_log.bytes(),
             retry_key: self.retry_key,
@@ -370,13 +359,12 @@ fn decode_transaction(
     Ok(SubmitTransaction {
         retry_key: retry_identity(request.retry_identity.as_ref())?,
         guards: lower_common_guards(request)?,
-        fence_lineage: fence_lineage(request, &ops, alternative.as_ref())?,
         blinding: blinding(request)?,
         ops,
         alternative,
         within,
         fences: FencePremises {
-            claims: typed_wire::fences::claims(&request.fence_claims)?,
+            claims: Vec::new(),
             expected_incarnation: expected_incarnation(request)?,
         },
     })
@@ -385,28 +373,13 @@ fn decode_transaction(
 /// The incarnation that the write is for, or none if the request says that any is right. Silence is refused.
 fn expected_incarnation(request: &proto::SubmitRequest) -> Result<Option<rtdb_typed::fence::FenceIncarnation>, Status> {
     proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)?
-        .map(|bytes| typed_wire::fences::incarnation(bytes)).transpose()
+        .map(|bytes| typed_wire::incarnation(bytes)).transpose()
 }
 
 /// The requester's blinding value. Absence and a value are the two forms, so an empty value is refused.
 fn blinding(request: &proto::SubmitRequest) -> Result<Option<tx::Blinding>, Status> {
     request.blinding.as_deref().map(|value| value.try_into().map(tx::Blinding::new)
         .map_err(|_| invalid_request_status("A blinding value has 32 bytes"))).transpose()
-}
-
-/// The submit's lineage name, present exactly when either branch writes a fence.
-fn fence_lineage(
-    request: &proto::SubmitRequest, ops: &[tx::Mutation], alternative: Option<&tx::Alternative>,
-) -> Result<Option<FenceLineageName>, Status> {
-    use native_step::WriteLineage;
-    let fence_lineage = request.fence_lineage.as_deref().map(|name| FenceLineageName::new(name)
-        .ok_or_else(|| invalid_request_status("A fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]"))).transpose()?;
-    let writes = |branch: &[tx::Mutation]| branch.iter().any(|op| matches!(op, tx::Mutation::Fence(_)));
-    match native_step::write_lineage(fence_lineage, writes(ops), alternative.is_some_and(|arm| writes(&arm.on_false))) {
-        WriteLineage::Mismatch => Err(invalid_request_status("A submit names a fence lineage exactly when it carries a fence write")),
-        WriteLineage::Unfenced => Ok(None),
-        WriteLineage::Fenced(name) => Ok(Some(name)),
-    }
 }
 
 /// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
@@ -759,10 +732,6 @@ fn lower_mutations(
             }
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Wakeup(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),
-            Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),
-            Some(Op::SealFenceRange(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::seal(wire)?)),
-            Some(Op::ConfirmFences(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::confirm(wire)?)),
-            Some(Op::LineageStamp(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::stamp_write(wire)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
             }
@@ -792,7 +761,7 @@ mod tests {
         assert!(receipt_submit(database, &receipt(other, database, None)).is_err());
         assert!(receipt_submit(database, &receipt(database, other, Some(vec![]))).is_err());
         assert!(matches!(receipt_submit(database, &receipt(database, database, None)), Ok(SubmitResult::Validated(_))));
-        assert!(matches!(receipt_submit(database, &receipt(database, database, Some(vec![]))), Ok(SubmitResult::FenceNoop(_))));
+        assert!(receipt_submit(database, &receipt(database, database, Some(vec![]))).is_err());
     }
 
 
@@ -1312,51 +1281,6 @@ mod tests {
         let unit = |generation| generation_unit(&proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation });
         assert_eq!(unit(Some(0)).unwrap(), rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 0 }.to_unit());
         assert_eq!(unit(None).unwrap_err().message(), "generation is missing");
-    }
-
-    #[test]
-    fn a_submit_names_a_valid_fence_lineage_exactly_when_it_writes_a_fence() {
-        use rtdb_typed::fence::{FenceKey, FenceLineage, FenceValue, FenceWrite};
-
-        let database = DatabaseId([7; 16]);
-        let raise = tx::Mutation::Fence(FenceWrite::Raise {
-            key: FenceKey { lineage: FenceLineage::first(DatabaseId([8; 16])), slot: 1 },
-            value: FenceValue::at(2).unwrap(),
-            issued_under: None,
-        });
-        let submit = tx::Submit {
-            fence_lineage: FenceLineageName::new("installation-a"), blinding: None, database_id: LogId::of(database).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops: vec![raise], alternative: None, within: None,
-        };
-        let mut wire = typed_wire::submit_to_wire(&submit, database, "ledger", Some(1), None).unwrap();
-        assert_eq!(wire.fence_lineage.as_deref(), Some("installation-a"));
-        assert_eq!(decode_transaction(&wire, None, 1 << 20, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().bind(LogId::of(database)), submit);
-
-        for refused in [None, Some("not a name".to_owned()), Some("x".repeat(65))] {
-            wire.fence_lineage = refused;
-            assert!(decode_transaction(&wire, None, 1 << 20, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
-        }
-        wire.fence_lineage = Some("installation-a".into());
-        wire.mutations.clear();
-        assert!(decode_transaction(&wire, None, 1 << 20, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err(), "a lineage name without a fence write is refused");
-
-        let conditional = tx::Submit {
-            ops: vec![],
-            alternative: Some(tx::Alternative {
-                condition: tx::Condition::RequireUnique(tx::UniqueCondition {
-                    table: TableName::new("app", "jobs").unwrap(), index: "by_id".into(),
-                    place: vec![1], values: vec![rtdb_typed::model::Value::Int64(1)],
-                }),
-                on_false: submit.ops.clone(),
-            }),
-            ..submit
-        };
-        let wire = typed_wire::submit_to_wire(&conditional, database, "ledger", Some(1), None).unwrap();
-        let mut received = proto::SubmitRequest::decode(wire.encode_to_vec().as_slice()).unwrap();
-        let memory = MemoryBudget::new(1 << 26);
-        assert_eq!(decode_transaction(&received, None, 1 << 20, &memory).unwrap().bind(LogId::of(database)), conditional);
-        received.fence_lineage = None;
-        assert!(decode_transaction(&received, None, 1 << 20, &memory).is_err());
     }
 
 }

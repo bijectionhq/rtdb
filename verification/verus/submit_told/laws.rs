@@ -21,12 +21,6 @@ pub(crate) fn a_refusal_is_told_as_itself(answer: Answer)
     assert(out is RecordedRefusal <==> answer is RefusedAtCut);
 }
 
-/// A write that only its fences would have changed appended nothing, and the reply does not pass it for a commit.
-pub(crate) fn a_write_of_fences_alone_is_no_commit() {
-    let out = told(Answer::FenceNoop);
-    assert(!(out is Applied));
-}
-
 /// The reply keeps the submitted details and selects exactly the original cut or the original exchange.
 pub(crate) fn refusal_keeps_its_source<C, E, D>(cut: Option<C>, exchange: E, details: D) {
     let tag = refusal_answer(&cut);

@@ -1153,8 +1153,6 @@ class ControlPlaneShellTests(ShellCase):
              'step::flush_account(capability, values.next(), values.next().is_some())', 'step::flush_account(false, values.next(), false)'),
             ("pool retirement uses the admitted grant and the requested mode under one permit",
              'retire_pool(permit, pool, mode, body.retry_key, chain)', 'retire_pool(permit, pool, mode, body.retry_key, Vec::new())'),
-            ("client swaps reject retired operator selectors",
-             'proto::SwapFenceLineageReply, CheckedRequestCodec::default()', 'proto::SwapFenceLineageReply'),
             ("operator replies check retired fields before release",
              'OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new', 'OperatorClient, ProstCodec, ProstCodec::new'),
             ("each typed RPC advances its permit before release",
@@ -6262,25 +6260,15 @@ class ControlPlaneShellTests(ShellCase):
              "Err(registers_unavailable().with_prior_use_unknown())", "Err(registers_unavailable())"),
         ):
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,))
-        enrollment = "fence_enrollment: state.fences.grant(),"
 
     def test_fence_recovery_peer_rechecks_absence_and_ledger_marks(self):
         for law, original, mutant in (
-            ("the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)",
-             "let NamedWriter::Absent(absence) =",
-             "let (NamedWriter::Absent(absence) | NamedWriter::Unknown) ="),
-            ("the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)",
-             "if observed.writer_epoch != epoch { return Err(registers_unavailable()); }",
-             ""),
-            ("the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)",
-             "let over = self.seal_over(db, &observed.head, Permit::from(&absence))?;",
-             "let over = self.seal_over(db, &observed.head, Permit::Unborn { version: observed.head.version.0 })?;"),
             ("the pool opens a recovery ledger only after checking its namespace mark (R84 Appendix F R2)",
              "if !annex.lineage_stamps.contains(&namespace.0) { return Err(registers_unavailable()); }",
              ""),
             ("only cell control can relay recovery work to a pool (R84 Appendix F R1)",
-             "Request::FenceRecovery(_) | Request::PartnerRecovery(_) => Asks::Recovery,",
-             "Request::FenceRecovery(_) | Request::PartnerRecovery(_) => Asks::Read,"),
+             "Request::PartnerRecovery(_) => Asks::Recovery,",
+             "Request::PartnerRecovery(_) => Asks::Read,"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -6354,34 +6342,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
-    def test_fence_lineage_swap_cannot_escalate_or_reinstall_after_loss(self):
-        for law, original, mutant in (
-            ("the public lineage swap refuses force and explicit namespace (R84 Section 3.1)",
-             "reserved 4, 5;", "bool force = 4;"),
-            ("a pending installation passes to the next ledger only while no lineage exists",
-             "Installation::Pending { own: *held == first }", "Installation::Pending { own: true }"),
-            ("first installation cannot recreate a lost lineage object (R84 Appendix F TH10)",
-             "Some(InstallationState::Installed) => Installation::Installed,",
-             "Some(InstallationState::Installed) => Installation::Unrecorded,"),
-        ):
-            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
-
-    def test_fence_enrollment_listing_is_bound_to_the_authenticated_namespace(self):
-        derive = "FenceNamespace::of_lineage(self.heads.fence_actor(&self.principal)?, lineage)"
-        for law, original, mutant in (
-            ("the enrollment directory lists only the authenticated namespace (R84 Section 3.1)", derive,
-             "FenceNamespace::of_lineage(rtdb_typed::fence::FenceActor::new([0; 32]), lineage)"),
-            ("the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",
-             "self.heads.access.fence_enrollments(self.fence_namespace(lineage)?, after, limit)",
-             "self.heads.access.fence_enrollments(rtdb_typed::fence::FenceNamespace([0; 32]), after, limit)"),
-            ("an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)", derive,
-             "FenceNamespace::of_lineage(rtdb_typed::fence::FenceActor::new(crate::protocol::principal::submit_principal(&self.principal)), lineage)"),
-            ("an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)",
-             "self.0.heads.access.swap_fence_lineage(self.0.fence_namespace(lineage)?, proposal, database)",
-             "self.0.heads.access.swap_fence_lineage(rtdb_typed::fence::FenceNamespace([0; 32]), proposal, database)"),
-        ):
-            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
-
     def test_fence_lineages_are_independent_per_authenticated_actor_and_name(self):
         for law, original, mutant in (
             ("home admits fence writes only in the authenticated principal's named lineage (R84 Section 3.1)",
@@ -6395,36 +6355,8 @@ class ControlPlaneShellTests(ShellCase):
              "name.len() <= Self::MAX_BYTES", "name.len() <= usize::MAX"),
             ("a lineage name is bounded canonical bytes",
              "byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')", "byte != 0"),
-            ("a native submit names a fence lineage exactly when it carries a fence write",
-             "WriteLineage::Mismatch => Err(invalid_request_status(\"A submit names a fence lineage exactly when it carries a fence write\")),",
-             "WriteLineage::Mismatch => Ok(None),"),
-            ("a native submit names a fence lineage exactly when it carries a fence write",
-             "alternative.is_some_and(|arm| writes(&arm.on_false))", "false"),
-            ("a native submit names a fence lineage exactly when it carries a fence write",
-             "write_lineage(fence_lineage, writes(ops),", "write_lineage(fence_lineage, false,"),
-            ("a native submit names a fence lineage exactly when it carries a fence write",
-             "WriteLineage::Fenced(name) => Ok(Some(name)),", "WriteLineage::Fenced(_) => Ok(None),"),
             ("a canonical request carries a fence submit's lineage name with its fence writes",
              "if !submission.submit.fence_lineage_matches_writes() {", "if false {"),
-            ("an operator override names one actor's one lineage (R84 Section 3.1)",
-             "Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))",
-             "Ok(FenceNamespace(operator_actor(request)?.digest()))"),
-            ("an operator override names one actor's one lineage (R84 Section 3.1)",
-             "exact_bytes::<32>(&request.fence_actor)", "forged_actor()"),
-        ):
-            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
-
-    def test_a_fence_read_captures_the_committed_head_and_current_incarnation(self):
-        for law, original, mutant in (
-            ("the fence page captures one committed home head (R84 Section 3.1)",
-             "let head = self.linearizable_head().await?;\n        let cut = head.cut();",
-             "let head = self.applied_head().await?;\n        let cut = head.cut();"),
-            ("the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)",
-             "u128::from_be_bytes(incarnation.database.0), incarnation.marker.0",
-             "u128::from_be_bytes(incarnation.database.0), confirmation.incarnation.marker.0"),
-            ("the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)",
-             "fences_step::same_namespace(&confirmation.range.namespace.0, &namespace.0)",
-             "true"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -6474,10 +6406,6 @@ class ControlPlaneShellTests(ShellCase):
             ("a global and a counter settlement need every label before the submit judge", "!submit.admits_unlabelled_writes(visibility)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, ("false",))
-        self.check_rejected_replacements(
-            "adapter-controls", "the permit of a fence swap reads the labels that the caller writes on the next ledger",
-            "authority_step::lineage_swap(change, every_label)", ("authority_step::lineage_swap(change, true)",),
-        )
 
     def test_retained_submit_precedes_fresh_fence_admission(self):
         self.check_rejected_replacements(
@@ -6500,26 +6428,6 @@ class ControlPlaneShellTests(ShellCase):
              "authority.admit_floor(issuer)?;", ("let _ = (authority, issuer);",)),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, mutants)
-
-    def test_tenure_fence_directory_and_swaps_use_conditional_writes(self):
-        for law, original, mutant in (
-            ("a database enrollment uses a create-only directory entry (R84 F5)",
-             "ensure(&self.store, &key, &value).await.map_err(after_write)?;",
-             "let _ = key;"),
-            ("a later swap never reintroduces a sealed ledger id (R84 Appendix E)",
-             "if current.sealed_ids().contains(&proposal.next.ledger) {", "if false {"),
-            ("a fence write without an answer is told as unknown",
-             "Exchanged::Unsettled => Err(unanswered(key)),", "Exchanged::Unsettled => Err(registers_unavailable()),"),
-            ("a rebuild writes its lineage over the one that it judged and deletes none",
-             "standing.as_ref().map(epoch), recovered.map(epoch)", "None, recovered.map(epoch)"),
-            ("a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)",
-             "if !dominant {", "if false {"),
-            ("a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)",
-             "Some(Ok(standing)) if standing == current =>", "Some(Ok(_)) =>"),
-            ("a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)",
-             "generation.get().checked_add(1)", "generation.get().checked_add(0)"),
-        ):
-            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
     def test_tenure_fence_noops_read_back_only_committed_states(self):
         self.check_rejected_replacements(
@@ -6563,118 +6471,8 @@ class ControlPlaneShellTests(ShellCase):
             ("registers.current_lineage(&cell, namespace).await?;",),
         )
 
-    def test_tenure_fence_birth_and_move_keep_directory_custody(self):
-        self.check_rejected_replacements(
-            "tenure-fences", "a fence birth enrolls before the cold head is published (R84 F5)",
-            ".enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;", (";",),
-        )
-        self.check_rejected_replacements(
-            "tenure-fences", "a cross-cell move of a fence database is refused (R84 F6)",
-            "if from != to && floors.ledgers().next().is_some() {", ("if false {",),
-        )
-
-    def test_tenure_fence_rebuild_waits_for_drain_and_uses_the_stamped_floor(self):
-        self.check_rejected_replacements(
-            "tenure-fences", "the admitted operator passes the same deadline into the rebuild", ("let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;\n"
-                                                                                                 "        let budget = &DispatchBudget::within(self.dialer.monotonic(), FENCE_RECOVERY_BUDGET);\n"
-                                                                                                 "        let answer = async {\n"
-                                                                                                 "            let outcome = self.rebuild_fence_registers(&identity, budget).await?;"), (("let budget = &DispatchBudget::within(self.dialer.monotonic(), FENCE_RECOVERY_BUDGET);\n"
-                                                                                                          "        let answer = async {\n"
-                                                                                                          "            let outcome = self.rebuild_fence_registers(&identity, budget).await?;"), ("let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;\n"
-                                                                                                          "        let budget = &DispatchBudget::within(self.dialer.monotonic(), FENCE_RECOVERY_BUDGET);\n"
-                                                                                                          "        let answer = async {\n"
-                                                                                                          "            let outcome = self.rebuild_fence_registers(&identity, &DispatchBudget::within(self.dialer.monotonic(), FENCE_RECOVERY_BUDGET)).await?;"),),
-        )
-        for law, original, mutant in (
-            ("rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)",
-             "FenceHomePresence::Unknown => return Err(registers_unavailable()),\n            };\n            drained.entry",
-             "FenceHomePresence::Unknown => self.pools.fence_absent(home).await?,\n            };\n            drained.entry"),
-            ("rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)",
-             "self.pools.drain(home, namespace, rebuild).await?", "Lsn(0)"),
-            ("each marked ledger scan reaches its drain prefix (R84 Appendix F R2)",
-             "ledger.through < *through", "false"),
-            ("rebuild advances the epoch of the highest complete stamp (R84 TH10)",
-             "stamp.issuer() == authority.floor()", "true"),
-            ("rebuild advances the epoch of the highest complete stamp (R84 TH10)",
-             "issuer.store_epoch.checked_add(1)", "issuer.store_epoch.checked_add(0)"),
-        ):
-            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
-
     def test_tenure_fence_census_is_frozen_complete_and_disposed_once(self):
         for law, original, mutants in (
-            ("an ordinary enrollment rechecks the rebuild admission after writing its directory entries",
-             "        if rebuild.is_none() {\n            self.require_unfrozen(namespace).await.map_err(after_write)?;\n        }\n", ("",)),
-            ("a draining lineage refuses ordinary enrollment",
-             "if usable(held.map(|held| held.value.mark())) { Ok(()) }", ("if true { Ok(()) }",)),
-            ("the indexed census keeps every enrollment attempt of the lineage",
-             "        self.complete_disposal_index().await?;\n        let wanted", ("        let wanted",)),
-            ("a rebuild that has no lineage to end with is refused before it marks anything",
-             "recover_lineage(namespace, &nothing_drained, &known)?.as_ref()).await?;", ("None).await.ok();",)),
-            ("a rebuild that has no lineage to end with is refused before it marks anything",
-             "if !self.lineages.rebuild_began(namespace, identity.rebuild).await? {", ("if false {",)),
-            ("a rebuild identity binds its lineage before any rebuild effect",
-             "let bound = self.census.bind(identity).await?;\n        self.rebuild_bound",
-             ("let bound = CensusState::Taking;\n        self.rebuild_bound",)),
-            ("the census freezes under the drain admission before the directory is restored and the lineage published",
-             "let census = self.census.freeze(identity, taken.members, now_millis).await?;\n        drain.prepare_directory(self.directory).await?;",
-             ("drain.prepare_directory(self.directory).await?;\n        let census = self.census.freeze(identity, taken.members, now_millis).await?;",)),
-            ("the census is the union of the disposal index and the complete projection",
-             "census_of(indexed.into_iter().chain(projected), &standings)",
-             ("census_of(projected, &standings)", "census_of(indexed, &standings)")),
-            ("a damaged head stops the lineage that may have its ledger there, and no other",
-             "waits(member.mark, named.contains(&member.database))", ("false", "true")),
-            ("only a head that was read and is damaged is set aside, and an unread one keeps the rebuild open",
-             "Err(_) => Seen::Unread,", ("Err(_) => Seen::Empty,",)),
-            ("only a head that was read and is damaged is set aside, and an unread one keeps the rebuild open",
-             "Ok(CensusHead::Damaged(_)) => Seen::Damaged,", ("Ok(CensusHead::Damaged(_)) => Seen::Empty,",)),
-            ("a member with a damaged head is never disposed of",
-             "own, disposable(held.standing.place()), act)", ("own, true, act)",)),
-            ("a rebuild identity bound to another lineage is refused",
-             "            Some(held) if held.identity != *identity => Ruling::Refuse(another_lineage()),\n            Some(_) => Ruling::Keep,",
-             ("            Some(_) => Ruling::Keep,",)),
-            ("a frozen census never takes again and only the current take freezes",
-             "Some(held) if held.take == claimed.take => {", ("Some(held) => {",)),
-            ("each take writes its members under its own take number",
-             "&[CENSUS, &rebuild.simple().to_string(), TAKE, &Self::take_segment(take), &database.hex()]",
-             ("&[CENSUS, &rebuild.simple().to_string(), TAKE, &database.hex()]",)),
-            ("a disposal keeps its first receipt and refuses another caller label",
-             "held.disposal.caller_label().is_some_and(|bound| bound == caller_label);",
-             ("true;",)),
-            ("no member is disposed before its census freezes",
-             "let CensusState::Frozen { .. } = held.state else { return Err(census_unsettled(",
-             ("let (CensusState::Frozen { .. } | CensusState::Taking) = held.state else { return Err(census_unsettled(",)),
-            ("an unreadable member directory refuses the census instead of omitting the member",
-             "Err(_) => return Err(census_unsettled(\"A census member's directory is unreadable\")),",
-             ("Err(_) => (Vec::new(), None),",)),
-            ("no page of a member's directory is read below the head that named the member, nor below the page before it",
-             "if read < through { return Err(census_unsettled(\"A census member's directory is older than its head\")); }", ("",)),
-            ("no page of a member's directory is read below the head that named the member, nor below the page before it",
-             "                through = read;\n", ("",)),
-            ("the census reads every head that has not ended, wherever its route points",
-             "let mut scans = stream::iter(candidates).map(|home| async move {\n            let mut found",
-             ("let mut scans = stream::iter(candidates).map(|home| async move {\n            if home.pool != own { return Ok(Vec::new()); }\n            let mut found",)),
-            ("a head in another pool than its route is a born member",
-             "standing_of(&home.observed, home.pool, route.is_some())",
-             ("standing_of(&home.observed, home.pool, route.is_some_and(|route| route.value.pool == home.pool))",)),
-            ("every operator fence call is authorized for its exact lineage before any effect and re-advanced before release",
-             "let answer = self.dispose_member(&census, rebuild, database, &caller_label, order.as_ref()).await;\n        self.release_fence_operator(&permit, answer.map",
-             ("let answer = self.dispose_member(&census, rebuild, database, &caller_label, order.as_ref()).await;\n        Ok::<_, Anomaly>(permit).and(answer.map",)),
-            ("an operator fence operation targets the named lineage and only a census read is a read",
-             "OperatorFenceRequest::Rebuild { .. } | OperatorFenceRequest::Dispose { .. } => OperatorEffect::Write,\n        OperatorFenceRequest::Read { .. } => OperatorEffect::Read,",
-             ("OperatorFenceRequest::Rebuild { .. } => OperatorEffect::Write,\n        OperatorFenceRequest::Read { .. } | OperatorFenceRequest::Dispose { .. } => OperatorEffect::Read,",)),
-            ("a census member is frozen before its owner decides and dropped only under an order over that freeze",
-             "let issued = census.order_drop(rebuild, database, caller_label, order.writer_epoch.get(), now).await?;",
-             ("let issued = now;",)),
-            ("a census member is frozen before its owner decides and dropped only under an order over that freeze",
-             "match (member_work(ordered, order.is_some(), seen), order, settled) {",
-             ("match (member_work(false, order.is_some(), seen), order, settled) {",)),
-            ("a census disposal drops at the frozen writer epoch under a receipt key fixed by the rebuild and database",
-             "key: format!(\"dispose-{}\", database.hex()) };", ("key: Uuid::new_v4().to_string() };",)),
-            ("a census records already-ended after a refused Drop only from an ended head",
-             "UnbornSettlement::Born { .. } => Err(census_unsettled(",
-             ("UnbornSettlement::Born { .. } => Ok(MemberOutcome::AlreadyEnded(None)).or(Err(census_unsettled(",)),
-            ("an unborn member settles only from its head: born drops, retired records, absent refuses",
-             "Err(Refusal::NotFound) => Err(census_unsettled(", ("Err(Refusal::NotFound) => Ok(UnbornSettlement::Retired).or(Err(census_unsettled(",)),
             ("the operator listener hands each call the operator its handshake proved",
              'actor: OperatorActor::from_handshake(&certified)', ('unchecked',)),
         ):
@@ -7185,38 +6983,12 @@ class ControlPlaneShellTests(ShellCase):
     def test_fence_actor_mutants(self):
         """Fence lineages belong to the authenticated stable actor, never to a grant-scoped receipt principal."""
         for law, original, mutant in (
-            ("the fence actor is the fence-purpose digest of the proved stable selector in the realm",
-             "Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))",
-             "Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::ReceiptOwner, &actor))"),
-            ("a principal's fence actor is the shared digest of its own stable actor",
-             "fence_actor_digest(self.stable_actor(realm))",
-             "Ok(self.receipt_namespace().into_bytes())"),
-            ("capability provenance and fence lineages share one stable-actor derivation",
+            ("capability provenance has one stable-actor derivation",
              "        self.stable_actor(self.capability()?.cell())\n",
              "        rtdb_domain::tenant::TenantSelector::from_member(self.capability()?.cell(), self.tenant_member()?)\n"),
-            ("capability provenance and fence lineages share one stable-actor derivation",
+            ("capability provenance has one stable-actor derivation",
              "rtdb_domain::tenant::TenantSelector::from_member(realm, self.tenant_member()?)",
              "rtdb_domain::tenant::TenantSelector::from_member(realm, self.tenant_member()?).filter(|_| self.is_keyed_only())"),
-            ("the fence actor digest has its own domain",
-             'Purpose::FenceActor => FENCE_ACTOR,', 'Purpose::FenceActor => RECEIPT_OWNER,'),
-            ("node heads derive the fence actor from the principal in the node's own cell",
-             "principal.fence_actor(&realm).map(rtdb_typed::fence::FenceActor::new)",
-             "Ok(rtdb_typed::fence::FenceActor::new(principal.receipt_namespace().into_bytes()))"),
-            ("every bound lineage swap and enrollment listing keys its lineage by the stable fence actor",
-             "FenceNamespace::of_lineage(self.heads.fence_actor(&self.principal)?, lineage)",
-             "FenceNamespace::of_lineage(rtdb_typed::fence::FenceActor::new(crate::protocol::principal::submit_principal(&self.principal)), lineage)"),
-            ("a submit session takes its fence actor from the node's heads, never from the request",
-             "DataRoutes::Pool(pool) => pool.heads.fence_actor(admitted.principal()).ok(),",
-             "DataRoutes::Pool(_) => None,"),
-            ("each submit of the session carries the session's authenticated fence actor",
-             "call.submit(writer, order, decided, fence_actor)",
-             "call.submit(writer, order, decided, None)"),
-            ("a fence-writing submit without a stable actor is refused before ordering",
-             "authority_step::submit_actor(submit.needs_actor(), fence_actor)",
-             "authority_step::submit_actor(false, fence_actor)"),
-            ("a fence-writing submit without a stable actor is refused before ordering",
-             ".map_err(|_| Reason::NoStableActor(proto::Empty {}))?;",
-             ".map_err(|_| Reason::Unauthorized(Default::default()))?;"),
             ("the ordered submit binds the authenticated fence actor to its request",
              "\n            .with_fence_actor(options.fence_actor.take())", ""),
             ("fence authorization reads the bound actor's lineage",
@@ -7243,58 +7015,8 @@ class ControlPlaneShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("fence-actor", law, original, (mutant,))
         for original, mutant in (
-            ("self.heads.fence_actor(&self.principal)?",
-             "rtdb_typed::fence::FenceActor::new(crate::protocol::principal::submit_principal(&self.principal))"),
             ("request.fence_namespace().ok_or_else(unbound_lineage)?", "submit.fence_namespace(*principal).ok_or_else(unbound_lineage)?"),
-            ("Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))",
-             "Ok(FenceNamespace::of_lineage(FenceActor::new(principal.receipt_namespace().into_bytes()), &lineage_name(&request.lineage)?))"),
         ):
             with self.subTest(forbidden=mutant):
                 self.check_forbidden_replacements(
                     "fence-actor", "no fence lineage is keyed by a receipt principal or grant-scoped namespace", original, (mutant,))
-        self.check_forbidden_replacements(
-            "fence-actor", "only the shared derivation computes a fence actor digest",
-            "principal.fence_actor(&realm).map(rtdb_typed::fence::FenceActor::new)",
-            ("principal.stable_actor(&realm).map(|actor| rtdb_typed::fence::FenceActor::new("
-             "rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))).ok_or_else(no_actor)",))
-
-    def test_fence_actor_read_mutants(self):
-        """The fence actor reads report the shared derivation's digest and never take one from a request."""
-        for law, original, mutant in (
-            ("an operator-named actor is a valid member of the operator's own realm",
-             "rtdb_domain::tenant::TenantSelector::from_member(realm, selector.member_in(realm)?)",
-             "Some(selector.clone())"),
-            ("a bound principal's reported fence actor is the node's derivation for that principal",
-             "    pub fn fence_actor(&self) -> Result<rtdb_typed::fence::FenceActor> {\n        self.heads.fence_actor(&self.principal)\n",
-             "    pub fn fence_actor(&self) -> Result<rtdb_typed::fence::FenceActor> {\n        Ok(rtdb_typed::fence::FenceActor::new([0; 32]))\n"),
-            ("the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation",
-             "rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(realm, &selector))",
-             "rtdb_auth::fence_actor_digest(Some(selector))"),
-            ("the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation",
-             "CellName::try_from(self.cell().to_owned())",
-             "CellName::try_from(\"cell\".to_owned())"),
-            ("swap and enrollment replies report the authenticated actor that keys their lineage",
-             "fences::reply(actor, namespace, swap)",
-             "fences::reply(FenceActor::new(namespace.0), namespace, swap)"),
-            ("swap and enrollment replies report the authenticated actor that keys their lineage",
-             "Ok(UnaryAnswer::cleared(Cleared::unerasable(enrollment_page(entries, limit, actor), NoErasable::FenceEnrollments), release))",
-             "Ok(UnaryAnswer::cleared(Cleared::unerasable(enrollment_page(entries, limit, FenceActor::new([0; 32])), NoErasable::FenceEnrollments), release))"),
-            ("the enrollment cursor resumes at the last returned ledger and database",
-             "ledger: DatabaseId(ledger), database: DatabaseId(database)",
-             "ledger: DatabaseId(database), database: DatabaseId(ledger)"),
-            ("the enrollment cursor resumes at the last returned ledger and database",
-             "fences_step::enrollment_key(&last.enrollment.ledger.0, &last.enrollment.database.0)",
-             "fences_step::enrollment_key(&last.enrollment.database.0, &last.enrollment.ledger.0)"),
-            ("the caller's fence actor read reports its own authenticated actor",
-             "let actor = self.heads(&admitted, None)?.fence_actor()",
-             "let actor = rtdb_auth::fence_actor_digest(None).map(FenceActor::new)"),
-            ("the caller's fence actor read names nothing",
-             "message ReadFenceActorRequest {}",
-             "message ReadFenceActorRequest {\n  bytes fence_actor = 1;\n}"),
-        ):
-            with self.subTest(law=law, mutant=mutant):
-                self.check_rejected_replacements("fence-actor", law, original, (mutant,))
-        self.check_forbidden_replacements(
-            "fence-actor", "the data listener never builds a fence actor from request bytes",
-            "let actor = heads.fence_actor().map_err(|error| before(pre(error)))?;",
-            ("let actor = FenceActor::new(body.lineage.as_bytes().try_into().unwrap_or_default());",))

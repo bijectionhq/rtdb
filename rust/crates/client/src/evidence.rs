@@ -48,11 +48,6 @@ impl WriterEvidence {
     ) -> Result<Option<CommitReceipt>, Anomaly> {
         let (verifier, owner) = (self.verifier(id), self.owner.into_bytes());
         let commitment = match &reply.outcome {
-            Some(Outcome::Applied(applied)) if applied.batch_digest.is_empty() => {
-                // The fences stood already. An answer that lost its record on the way does not pass for this.
-                let _ = verifier.unrecorded(reply).map_err(unproven)?;
-                return Ok(None);
-            }
             Some(Outcome::Applied(applied)) => verifier.applied(applied, &owner, request),
             Some(Outcome::ErasedLate(late)) => verifier.erased_late(late, &owner, request),
             Some(Outcome::Refusal(refusal)) if refusal.recorded_cut.is_some() => {

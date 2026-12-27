@@ -1082,10 +1082,8 @@ class TrustShellTests(ShellCase):
     def test_host_lifecycle_read_mutants(self):
         private = "the host read owns a private request with a private constructor and moves it out once"
         terminal = "a peer terminal read is minted only for an admitted seal from Control or a live pool member"
-        recovery = "only Control dispatches the exact fence recovery under a host read"
         standing = "a node reads for each request the record that its table names"
         seal = "the peer seal consumes the terminal read and seals exactly its database and evidence"
-        fold = "recovery consumes its own host read before selecting either fold"
         capture = "only a function's own async body carries its captured ADT inputs"
         for law, original, mutant in (
             (capture, "CoroutineSource::Fn", "CoroutineSource::Block"),
@@ -1102,7 +1100,6 @@ class TrustShellTests(ShellCase):
             (standing, "Ok(images.admits(peer) && Membership::", "Ok(Membership::"),
             (standing, "self.controls.require(peer, seen).await.map(|()| true)", "self.controls.require(peer, Seen::Kept).await.map(|()| true)"),
             (terminal, "acts.seal_peer_terminal(HostLifecycleRead::admitted(seal), &right)", "acts.seal_terminal(seal.db, seal.evidence)"),
-            (recovery, "recover_fences(read, self.wall.as_ref())", "recover_fences(request, self.wall.as_ref())"),
             ("the shared dispatcher returns the terminal request intact before sealing",
              "return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence }))", "self.seal_terminal(db, evidence).await"),
             (seal, "read: HostLifecycleRead<TerminalSeal>", "read: &HostLifecycleRead<TerminalSeal>"),
@@ -1110,10 +1107,6 @@ class TrustShellTests(ShellCase):
             (seal, "self.started.for_caller(right, async move { acts.seal_terminal(seal.db, seal.evidence).await }).await",
              "acts.seal_terminal(seal.db, seal.evidence).await"),
             (terminal, "acts.dispatch_for_caller(act, Some(&right))", "acts.dispatch_for_caller(act, None)"),
-            (fold, "read: HostLifecycleRead<FenceRecoveryRequest>", "read: &HostLifecycleRead<FenceRecoveryRequest>"),
-            (fold, "match read.into_request()", "match other"),
-            (fold, "self.read_fence_fold(Db(database.uuid()), None)", "self.read_fence_fold(other, None)"),
-            (fold, "None).await?;\n                if read < through { return Err(registers_unavailable()); }", "None).await?;"),
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
         for law, original, mutant in (
@@ -1267,26 +1260,6 @@ class TrustShellTests(ShellCase):
              "Timestamp(end_micros(millis))", "Timestamp(millis)"),
             ("the configured head checks the authorized name against the recorded birth",
              "configured_birth(birth_name.map(|birth| birth == name))", "true"),
-            ("only the authenticated actor admits its own enrollment page",
-             "self.fence_actor(realm)? != actor", "false"),
-            ("only the authenticated actor admits its own enrollment page",
-             "capability: self.capability().cloned()", "capability: None"),
-            ("only a configured fence actor can release without a chain window",
-             "sampled: bijection_effects::Tick, wall: WallTime", "sampled: std::time::Instant, wall: WallTime"),
-            ("only a configured fence actor can release without a chain window",
-             "chain.observed_roots(wall)?", "old_roots"),
-            ("the fence actor's capability bounds disposal observations",
-             "observation.capability().expires_at(), sampled, wall", "WallTime::MAX, sampled, wall"),
-            ("enrollment status revalidates the actor after observing disposal",
-             "Renewed::once(&self.principal, wall.now()).await?.principal()", "self.principal"),
-            ("enrollment status revalidates the actor after observing disposal",
-             ".principal().fence_enrollment_read(&realm, actor.digest())?", "other"),
-            ("the listing spends the release of the authenticated enrollment page",
-             "self.released_directory(Verb::ListFenceEnrollments", "self.unary_directory(Verb::ListFenceEnrollments"),
-            ("the listing spends the release of the authenticated enrollment page",
-             "&lineage, after, PageSize(limit).ask(),", "&lineage, after, limit,"),
-            ("the listing spends the release of the authenticated enrollment page",
-             "UnaryAnswer::cleared(Cleared::unerasable(enrollment_page(entries, limit, actor), NoErasable::FenceEnrollments), release)", "UnaryAnswer::refused(enrollment_page(entries, limit, actor))"),
             ("a directory page admits the requested selection at current roots",
              "authorization::authorize_directory_page(self.observed_roots(now)?, cell, page)", "authorization::authorize_directory_page(old, cell, page)"),
             ("the directory permit releases by value under both observation and chain deadlines",

@@ -5,7 +5,7 @@
 
 use rtdb_value::error::{Failure, OutcomeClass, StorageRefusal};
 
-use crate::data::v1::{Refusal, refusal::{self, Effect, Reason, fenced::Denial}};
+use crate::data::v1::{Refusal, refusal::{self, Effect, Reason}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod storage_step;
@@ -63,9 +63,6 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::KeyColumnChanged(_) | Reason::PublicationWrongDatabase(_) | Reason::ClientAdmissionTagInvalid(_)
         | Reason::ClientAdmissionTagTooLarge(_) | Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_)
         | Reason::SplitChildRejected(_) | Reason::ZeroVector(_) => Because::InvalidRequest,
-
-        // The open has not enrolled the fence yet.
-        Reason::Fenced(fenced) if fenced.denial == Denial::Unenrolled as i32 => return PASSES,
 
         Reason::Conflict(_) | Reason::Fenced(_) | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_)
         | Reason::CounterBound(_) | Reason::PinConflict(_) | Reason::NameTaken(_) | Reason::HeadMoved(_)
@@ -160,17 +157,6 @@ mod tests {
         let ahead = Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "refused")
             .with_remedy(Remedy::CutPastHead { greatest: Some(7) });
         assert_eq!(unapplied_class(&reason_for_anomaly(&ahead)), OutcomeClass::Refused(StorageRefusal::BasisAhead));
-    }
-
-    #[test]
-    fn a_fence_that_is_not_enrolled_yet_passes_and_every_other_denial_is_a_conflict() {
-        let denied = |denial: Denial| unapplied_class(&Reason::Fenced(refusal::Fenced {
-            fence: Some(Default::default()), denial: denial.into(), ..Default::default()
-        }));
-        assert_eq!(denied(Denial::Unenrolled), OutcomeClass::Failed(Failure::Transient));
-        for denial in [Denial::Unspecified, Denial::Unconfirmed] {
-            assert_eq!(denied(denial), OutcomeClass::Refused(StorageRefusal::GuardConflict));
-        }
     }
 
     #[test]

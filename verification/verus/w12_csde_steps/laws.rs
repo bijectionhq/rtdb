@@ -252,9 +252,6 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let fs_q = head_access_step::feed_standing_kind(head_access_step::StandingFeedInput::Quarantined);
     let ol_b = head_access_step::observed_line_source(true, head_access_step::HeadLineKind::EndWithoutRoot);
     let ol_n = head_access_step::observed_line_source(false, head_access_step::HeadLineKind::EndWithoutRoot);
-    let eh_ok = head_access_step::enrollment_head_verdict(true, false);
-    let eh_ne = head_access_step::enrollment_head_verdict(false, true);
-    let eh_err = head_access_step::enrollment_head_verdict(false, false);
     let jh_end = head_access_step::judged_head_outcome(true, true, false, false);
     let jh_unk = head_access_step::judged_head_outcome(false, false, true, false);
     let jh_err = head_access_step::judged_head_outcome(false, false, false, false);
@@ -301,7 +298,7 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let rt_bad = head_access_step::route_confirmation_matches(true, true, true, false);
     let pf_no = head_access_step::pool_feed_matches_pool(true, false);
     assert(fs_end is None && fs_q matches Some(head_access_step::FeedStandingTag::Quarantined));
-    assert(ol_b is SignedBirth && ol_n is None && eh_ok is Disposed && eh_ne is NotDisposed && eh_err is PropagateError);
+    assert(ol_b is SignedBirth && ol_n is None);
     assert(jh_end is ReadEnded && jh_unk is Unknown && jh_err is PropagateError && !of_no && of_ok);
     assert(!rc_no && !sb_no && qe_yes && (af <==> in_force > current_floor) && !un_no && !sg_bad && !rt_bad && !pf_no);
 }

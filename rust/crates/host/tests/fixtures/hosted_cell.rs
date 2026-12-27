@@ -7,15 +7,14 @@ use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_catalog::Limits;
 use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
-use rtdb_cell_records::fences::{FenceLineageProposal, FenceLineages, FenceSwapAuthority, HostedFenceRegisters};
 use rtdb_log::{CellLimits, terminal_register::Registers};
 use rtdb_store::register::Cell;
-use rtdb_typed::fence::{FenceLineage, FenceNamespace};
+use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, LineageStamp};
 use {
     rtdb_keys::StorageDomain,
     rtdb_unit_store::{cache::BufferPool, keyrings::L_KEY, retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}},
 };
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use uuid::Uuid;
 use {rtdb_budget::memory::MemoryBudget};
@@ -40,10 +39,24 @@ pub struct HostedCell {
     leaf: Arc<MemoryBlobStore>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
-    /// The domain's registers, where the fence lineages of its actors stand.
-    registers: Registers,
+    /// The fence lineages of its actors.
+    lineages: Arc<Lineages>,
     /// The erasure incidents the domain's collection and writers record.
     incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
+}
+
+/// The fence registers that the writers of a test cell ask. No hosted cell keeps any.
+#[derive(Default)]
+struct Lineages(parking_lot::Mutex<std::collections::BTreeMap<FenceNamespace, LineageStamp>>);
+
+#[async_trait::async_trait]
+impl rtdb_writer::FenceRegisters for Lineages {
+    async fn enroll(&self, _: &Cell, _: FenceNamespace, _: DatabaseId, _: DatabaseId) -> Result<()> { Ok(()) }
+
+    async fn current_lineage(&self, _: &Cell, namespace: FenceNamespace) -> Result<LineageStamp> {
+        self.0.lock().get(&namespace).cloned().ok_or_else(|| Anomaly::from_code(
+            rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE, "The test cell holds no such lineage"))
+    }
 }
 
 /// What the keepers of a cell run on.
@@ -203,9 +216,10 @@ impl HostedCell {
             Arc::clone(units.keys().clock()),
         );
         let scope = CellLogs::scope();
+        let lineages = Arc::new(Lineages::default());
         let ports = PoolPorts {
             masking_marks: Some(masking_marks),
-            fence_registers: Some(Arc::new(HostedFenceRegisters::new(registers.objects().clone()))),
+            fence_registers: Some(Arc::clone(&lineages) as Arc<dyn rtdb_writer::FenceRegisters>),
             row_deadline_store: Some(due_store.deadlines().clone()),
             due_reporter: Some(rtdb_cell_due::due_runner::CellDueReporter::new(
                 due_store,
@@ -244,7 +258,7 @@ impl HostedCell {
             Keepers::OnDisk => CellLogs::on_disk(opener, jobs, store),
         }.with_limits(limits);
         logs.set_keeper_interval(0, 1);
-        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, registers, incidents: recorder }
+        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, lineages, incidents: recorder }
     }
 
     /// Creates and opens databases through the keeper's scoped head register.
@@ -265,15 +279,14 @@ impl HostedCell {
         let logs = self.logs.with_storage(self.logs.storage().clone().with_erase_inflight(erase_inflight));
         Self {
             memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection), leaf: Arc::clone(&self.leaf),
-            lease: Arc::clone(&self.lease), registers: self.registers.clone(), incidents: Arc::clone(&self.incidents),
+            lease: Arc::clone(&self.lease), lineages: Arc::clone(&self.lineages), incidents: Arc::clone(&self.incidents),
         }
     }
 
-    /// Installs `first` as the lineage of `namespace` in the cell's fence register, as an installation of the actor does.
+    /// Installs `first` as the lineage of `namespace`, as the actor's own register does.
     pub async fn install_fence_lineage(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<()> {
-        let proposal = FenceLineageProposal { next: first, sealed_ids: Default::default(), sealed_below: first };
-        FenceLineages::new(self.registers.objects().clone(), Cell::new(CellLogs::scope().cell.as_str()))
-            .swap(namespace, &proposal, FenceSwapAuthority::Installation(self.store())).await?;
+        let issuer = FenceIssuer { store_epoch: 0, generation: std::num::NonZeroU64::MIN, lineage: first };
+        self.lineages.0.lock().insert(namespace, LineageStamp::new(issuer, Default::default(), first).expect("a first lineage seals nothing"));
         Ok(())
     }
 

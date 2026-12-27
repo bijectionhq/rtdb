@@ -241,13 +241,6 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::FenceRecovery(request) => {
-                let read = HostLifecycleRead::admitted(request);
-                match self.node.seats().recover_fences(read, self.wall.as_ref()).await {
-                    Ok(answer) => Answer::FenceRecovery(answer),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
             Request::PartnerRecovery(request) => match &self.partner {
                 Some(partner) => match partner.answer(request, self.node.residency()).await {
                     Ok(answer) => Answer::PartnerRecovery(answer),
@@ -407,7 +400,7 @@ impl Handler for FollowerHandler {
                 Err(error) => Answer::refused(&error),
             },
             Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers
-            | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
+            | Request::Act(_) | Request::Read(_) | Request::PartnerRecovery(_)
             | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. }
             | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) | Request::PoolKek(_) => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
@@ -432,7 +425,7 @@ pub struct AnalyticalReaderHandler;
 impl Handler for AnalyticalReaderHandler {
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let answer = match request {
-            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
+            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Act(_) | Request::Read(_)
             | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
             | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. }
             | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) | Request::PoolKek(_) => {

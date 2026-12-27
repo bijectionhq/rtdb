@@ -82,7 +82,7 @@ impl KeeperProbes {
             Answer::Refused(error) => Err(error),
             Answer::Verdict(_) | Answer::KeysProved(_) | Answer::Done | Answer::Acted(_)
             | Answer::GrantRootRotated(_) | Answer::Read(_) | Answer::RoutesAppended(_)
-            | Answer::FenceRecovery(_) | Answer::PartnerRecovery(_) | Answer::RecoveryImageShipped(_)
+            | Answer::PartnerRecovery(_) | Answer::RecoveryImageShipped(_)
             | Answer::Maintenance { .. } | Answer::ScopeJob(_) | Answer::ReceiptBirth(_)
             | Answer::ReceiptBirthsReclaimed { .. } | Answer::PoolKek(_)
             | Answer::RefusedUnrecorded(_) => Ok(Word::None),

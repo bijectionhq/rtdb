@@ -22,18 +22,15 @@ rust/crates/adapter-api/src/evidence/answer.rs	register	shell	gathers what the s
 rust/crates/adapter-api/src/evidence/answer.rs	seal_pending	shell	signs the statement over the answer and keeps its seal
 rust/crates/adapter-api/src/evidence/answer.rs	seal_pool_page	shell	signs the statement over the page and keeps its seal; open callees: pool_watch (this file)
 rust/crates/adapter-api/src/evidence/answer.rs	seal_register	shell	signs the statement over the register and keeps its seal
-rust/crates/adapter-api/src/evidence/answer.rs	seal_transitions	shell	signs the statement over the reply and keeps its seal
 rust/crates/adapter-api/src/evidence/answer.rs	seal_unproven	shell	signs the statement over the answer and keeps its seal
 rust/crates/adapter-api/src/evidence/answer.rs	selection	shell	hashes the encoded intervals in their order
 rust/crates/adapter-api/src/evidence/answer.rs	sign	shell	signs the claim of a statement
-rust/crates/adapter-api/src/evidence/answer.rs	transitions	shell	gathers what the statement over observed transitions binds
 rust/crates/adapter-api/src/evidence/answer.rs	unproven	shell	gathers what the statement over an unproven erase binds
 rust/crates/adapter-api/src/evidence/answer.rs	unsealed	shell	copies the evidence without its seal
 rust/crates/adapter-api/src/evidence/answer.rs	verify	shell	opens the signed claim; judge::answers decides
 rust/crates/adapter-api/src/evidence/answer.rs	verify_pending	shell	the statement's verify decides
 rust/crates/adapter-api/src/evidence/answer.rs	verify_pool_page	shell	the statement's verify decides
 rust/crates/adapter-api/src/evidence/answer.rs	verify_register	shell	the statement's verify decides; open callees: verify (this file)
-rust/crates/adapter-api/src/evidence/answer.rs	verify_transitions	shell	checks the seal of the reply against the statement over it
 rust/crates/adapter-api/src/evidence/answer.rs	verify_unproven	shell	the statement's verify decides
 rust/crates/adapter-api/src/evidence/audit.rs	answer_rows	shell	picks the row stream by the kind of answer, and refuses a kind without one
 rust/crates/adapter-api/src/evidence/audit.rs	canonical_arrow_row_bytes	shell	writes the header and the columns of a row; audit_step::begins_at and stated_time give its times
@@ -720,30 +717,6 @@ rust/crates/adapter-api/src/typed/epochs.rs	expectation	shell	transposes optiona
 rust/crates/adapter-api/src/typed/epochs.rs	expectation_to_wire	shell	projects the expectation in order using write_bucket for each optional coordinate
 rust/crates/adapter-api/src/typed/epochs.rs	observed_epochs_from_wire	shell	exact_frame guards the zip, aligned checks each domain after read_bucket and present reads the catalog
 rust/crates/adapter-api/src/typed/epochs.rs	observed_epochs_to_wire	shell	Projects the complete slices returned by exact_frame through write_bucket in expectation order
-rust/crates/adapter-api/src/typed/fences.rs	claim_to_wire	shell	copies the claim to the wire
-rust/crates/adapter-api/src/typed/fences.rs	claims	shell	decodes each claim
-rust/crates/adapter-api/src/typed/fences.rs	confirm	shell	gathers the inputs and acts on the result; fences_step::confirms_end decides
-rust/crates/adapter-api/src/typed/fences.rs	fixed	shell	gathers the inputs and acts on the result; fences_step::exact_width decides
-rust/crates/adapter-api/src/typed/fences.rs	id	shell	decodes the namespace and the key
-rust/crates/adapter-api/src/typed/fences.rs	id_to_wire	shell	copies the identifier to the wire
-rust/crates/adapter-api/src/typed/fences.rs	incarnation	shell	decodes the fixed width of an incarnation
-rust/crates/adapter-api/src/typed/fences.rs	invalid	shell	builds the refusal of an operand
-rust/crates/adapter-api/src/typed/fences.rs	issuer	shell	decodes an issuer, or refuses without one
-rust/crates/adapter-api/src/typed/fences.rs	issuer_to_wire	shell	copies the issuer to the wire
-rust/crates/adapter-api/src/typed/fences.rs	ledger_ids	shell	gathers the inputs and acts on the result; fences_step::none_repeated decides
-rust/crates/adapter-api/src/typed/fences.rs	lineage	shell	decodes the fixed width of a lineage
-rust/crates/adapter-api/src/typed/fences.rs	mutation_to_wire	shell	gathers the inputs and acts on the result; fences_step::written_end decides
-rust/crates/adapter-api/src/typed/fences.rs	raise	shell	decodes the parts of a raise
-rust/crates/adapter-api/src/typed/fences.rs	seal	shell	decodes the span; FenceSpan::new refuses
-rust/crates/adapter-api/src/typed/fences.rs	stamp	shell	decodes the parts of a stamp; LineageStamp::new refuses
-rust/crates/adapter-api/src/typed/fences.rs	stamp_to_wire	shell	copies the stamp to the wire
-rust/crates/adapter-api/src/typed/fences.rs	stamp_write	shell	decodes the stamp and its ledger flag
-rust/crates/adapter-api/src/typed/fences.rs	state	shell	gathers the inputs and acts on the result; fences_step::positive decides
-rust/crates/adapter-api/src/typed/fences.rs	state_to_wire	shell	copies the state to the wire
-rust/crates/adapter-api/src/typed/fences.rs	submit_premises	shell	writes the claims and the incarnation into the request
-rust/crates/adapter-api/src/typed/fences.rs	upper_bytes	shell	projects the end of a span
-rust/crates/adapter-api/src/typed/fences.rs	value	shell	gathers the inputs and acts on the result; fences_step::told_value decides
-rust/crates/adapter-api/src/typed/fences.rs	value_to_wire	shell	maps each value to its wire variant
 rust/crates/adapter-api/src/typed/outcome.rs	address	shell	maps the address of a deadline; a missing row or table is refused
 rust/crates/adapter-api/src/typed/outcome.rs	applied	shell	maps each field of an applied reply and passes on the refusal of its parts
 rust/crates/adapter-api/src/typed/outcome.rs	armed	shell	read_event checks the repeated event before conversion to a UUID and maps generation, width and nil errors to tonic
@@ -876,7 +849,6 @@ rust/crates/adapter-api/src/typed/submit.rs	number_type	shell	maps each number o
 rust/crates/adapter-api/src/typed/submit.rs	ordinary_interest	shell	certified: all_distinct and limit_of decide; WakeupInterest::new checks the rest
 rust/crates/adapter-api/src/typed/submit.rs	owed_from_wire	shell	maps each wire kind to its answer; an unstated one is refused
 rust/crates/adapter-api/src/typed/submit.rs	owed_to_wire	shell	maps each answer to owed work to its wire kind
-rust/crates/adapter-api/src/typed/submit.rs	premise_op	shell	maps each premise operation to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	put_columns	shell	declared_identifier decides each name; puts each value or term in its list
 rust/crates/adapter-api/src/typed/submit.rs	put_image	shell	certified: valid_start decides where the valid time begins; assembles the row
 rust/crates/adapter-api/src/typed/submit.rs	put_rows_to_wire	shell	certified: cell_fits decides each value; collects the columns and encodes the rows
@@ -896,8 +868,6 @@ rust/crates/adapter-api/src/typed/submit.rs	wakeup_to_wire	shell	check decides w
 rust/crates/adapter-api/src/typed/submit.rs	window_to_wire	shell	maps each kind of history window to its two ends
 rust/crates/adapter-api/src/typed/submit_refusal.rs	binding_conflict	shell	gives a refused binding its wire coordinates from binding_coordinates and what stands at the place
 rust/crates/adapter-api/src/typed/submit_refusal.rs	capacity_received	shell	reads the bound of a capacity refusal, unless submit_refusal_w37_step::is_pin_register
-rust/crates/adapter-api/src/typed/submit_refusal.rs	fence_received	shell	reads the fence and the state that submit_refusal_w37_step::raised finds
-rust/crates/adapter-api/src/typed/submit_refusal.rs	fence_refusal	shell	gives each fence refusal its wire reason, with the state that was read, if there is one
 rust/crates/adapter-api/src/typed/submit_refusal.rs	malformed	shell	builds the one refusal of a malformed message
 rust/crates/adapter-api/src/typed/submit_refusal.rs	minimum_generation	shell	takes the least generation of a floor, if it has one
 rust/crates/adapter-api/src/typed/submit_refusal.rs	naming	shell	builds the reason that submit_refusal_step::named chooses
@@ -996,20 +966,8 @@ rust/crates/adapter-server/src/admin/cell_operator.rs	not_applied	shell	words th
 rust/crates/adapter-server/src/admin/cell_operator.rs	read_recovery	shell	names_cell decides; reads the latest cut and has its certificate verified
 rust/crates/adapter-server/src/admin/cell_operator.rs	read_surviving_certificate	shell	decodes the request, makes one call and names each answer
 rust/crates/adapter-server/src/admin/cell_operator.rs	record_destroyed_region	shell	decodes the request, makes one call and copies the record into its wire form
-rust/crates/adapter-server/src/admin/cell_operator.rs	resolve_fence_actor	shell	named_stable_actor decides; decodes the identity and derives its digest
 rust/crates/adapter-server/src/admin/cell_operator.rs	set	shell	ordered decides the state; edits one account and words the outcome
 rust/crates/adapter-server/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	census_drop	shell	decodes a drop statement after valid_drop pairs it with the epoch
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	census_member	shell	encodes the member and receipt using member_epoch and disposal_pending
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	database_id	shell	decodes the fixed width identifier and checks named_database
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	dispose_fence_rebuild_member	shell	decodes the disposal and passes the checked label and the statement to the control plane
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	member_end	shell	transcribes each terminal variant and its successor into the wire type
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	member_standing	shell	projects each standing onto its wire tag, pool and optional epoch
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	page_limit	shell	maps admitted_limit refusal to the census status
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	read_fence_rebuild	shell	decodes the optional cursor selected by has_cursor and fetches the census page
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_fence_registers	shell	decodes the operator request and sends the admitted identity to the control plane
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_id	shell	parses the UUID and uses named_rebuild to reject nil
-rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_reply	shell	encodes the control plane page using census_totals for the frozen counts
 rust/crates/adapter-server/src/admin/database.rs	database_id	shell	maps named_database rejection to the admin RPC status
 rust/crates/adapter-server/src/admin/grant_roots.rs	decoded_ceiling	shell	decodes the scope and maps a rejected ceiling to RPC status
 rust/crates/adapter-server/src/admin/grant_roots.rs	edit	shell	passes the decoded change to the admin port and returns its acknowledgement
@@ -1046,12 +1004,10 @@ rust/crates/adapter-server/src/admin/operator.rs	retire	shell	sends the validate
 rust/crates/adapter-server/src/admin/operator.rs	retirement_chain	shell	reads the capability header and passes the decoded typed reason to retirement_grant after chain_only
 rust/crates/adapter-server/src/admin/operator.rs	retirement_mode	shell	passes the optional epoch, wire tag and both desk commands to retirement and maps rejection to InvalidRequest
 rust/crates/adapter-server/src/admin/operator.rs	store_admission	shell	projects optional store admission into the wire reply
-rust/crates/adapter-server/src/admin/operator.rs	swap	shell	converts the request and forwards the proposal to the control plane
 rust/crates/adapter-server/src/admin/operator_reads.rs	account	shell	reads one account at the desk
 rust/crates/adapter-server/src/admin/operator_reads.rs	accounts	shell	reads one page of accounts at the desk
 rust/crates/adapter-server/src/admin/operator_reads.rs	cell	shell	gives back what it holds; open callees: cell (adapter-server/src/data/adapter/publication.rs)
 rust/crates/adapter-server/src/admin/operator_reads.rs	coverage	shell	hands out the recovery port
-rust/crates/adapter-server/src/admin/operator_reads.rs	fence_rebuild	shell	reads one page of the rebuild census; open callees: read_fence_rebuild (adapter-server/src/admin/cell_operator/fence_rebuild.rs)
 rust/crates/adapter-server/src/admin/operator_reads.rs	store_admission	shell	reads the store admission of the cell; open callees: store_admission (adapter-server/src/admin/operator.rs)
 rust/crates/adapter-server/src/admin/operator_reads.rs	surviving_certificate	shell	asks the recovery port for a certificate; open callees: read_surviving_certificate (adapter-server/src/admin/cell_operator.rs)
 rust/crates/adapter-server/src/admin/root_admin.rs	admit	shell	hands each connection with an accepted handshake to the server and logs any other
@@ -1089,7 +1045,6 @@ rust/crates/adapter-server/src/cell/heads/route.rs	answer_one	shell	Resolves the
 rust/crates/adapter-server/src/cell/heads/route.rs	armed_deadlines	shell	passes the call on with its own arguments; open callees: read_armed_deadlines (adapter-server/src/cell/heads/route/row_deadlines.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	authorize_whole_name	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	capable_binding	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-server/src/cell/heads/route.rs	capable_ledger_name	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	configured_position	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	configured_whole_release	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	confirm_region	shell	asks the cell for the region of the pool of the scope and maps the refusal
@@ -1101,10 +1056,6 @@ rust/crates/adapter-server/src/cell/heads/route.rs	directory_release	shell	thin 
 rust/crates/adapter-server/src/cell/heads/route.rs	end_or_unknown	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	feed_position	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	feed_watch	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-server/src/cell/heads/route.rs	fence_actor	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-server/src/cell/heads/route.rs	fence_enrollments	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-server/src/cell/heads/route.rs	fence_ledger_name	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-server/src/cell/heads/route.rs	fence_namespace	shell	passes the call on with its own arguments; open callees: of_lineage (typed/src/fence.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	fired_deadlines	shell	passes the call on with its own arguments; open callees: read_fired_deadlines (adapter-server/src/cell/heads/route/row_deadlines.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	fmt	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	fork_filter_opening	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1147,7 +1098,6 @@ rust/crates/adapter-server/src/cell/heads/route.rs	served	shell	thin cell-heads 
 rust/crates/adapter-server/src/cell/heads/route.rs	serving_scope	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/cell/heads/route.rs	subscribe	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	subscribe_feed	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-server/src/cell/heads/route.rs	swap_fence_lineage	shell	passes the swap to the pool's access under the caller's namespace; open callees: swap_fence_lineage (adapter-server/src/data/service/fences.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	told	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	unnamed	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	within_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1552,7 +1502,6 @@ rust/crates/adapter-server/src/data/adapter.rs	check_read_scope	shell	dispatches
 rust/crates/adapter-server/src/data/adapter.rs	check_reader_authority	shell	passes the call on with its own arguments; open callees: advance_reader_authority (this file)
 rust/crates/adapter-server/src/data/adapter.rs	checked_read_outcome	shell	rechecks scope after failure and on each streamed capture, passing the outcome through after_scope and discarding work when authority fails
 rust/crates/adapter-server/src/data/adapter.rs	clock_bounds_evidence	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-server/src/data/adapter.rs	confirmed_fences	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	cut_refusal_for_kind	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	database_id	shell	gives back what it holds
 rust/crates/adapter-server/src/data/adapter.rs	database_name	shell	gives back what it holds
@@ -1574,7 +1523,6 @@ rust/crates/adapter-server/src/data/adapter.rs	missing_db_line	shell	thin adapte
 rust/crates/adapter-server/src/data/adapter.rs	missing_line_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	name	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	permit_change	shell	authority_step decides
-rust/crates/adapter-server/src/data/adapter.rs	permit_lineage_swap	shell	authority_step decides
 rust/crates/adapter-server/src/data/adapter.rs	pin_feed	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	pin_register	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	place_census	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -1679,7 +1627,6 @@ rust/crates/adapter-server/src/data/service.rs	check_handed	shell	thin data-serv
 rust/crates/adapter-server/src/data/service.rs	check_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	check_relayed_page	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	check_replica_delivery	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	control_ops_subgroup	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	data_ops_subgroup	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	deadline_exceeded_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	decode_binary_metadata	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1687,11 +1634,9 @@ rust/crates/adapter-server/src/data/service.rs	decode_carried_index_values	shell
 rust/crates/adapter-server/src/data/service.rs	decode_place_census_args	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	decode_signed_cut_metadata	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	dispatch_control_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_data_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_directory	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_family_place	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	dispatch_fences	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_lifecycle	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_lifecycle_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_pins	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1702,8 +1647,6 @@ rust/crates/adapter-server/src/data/service.rs	erase_status	shell	thin data-serv
 rust/crates/adapter-server/src/data/service.rs	family_member_routing	shell	gives back what it holds
 rust/crates/adapter-server/src/data/service.rs	family_relay_capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	feed_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	fence_actor	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	fence_lineage	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	finish_owner_scoped_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	forwarded_commands	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	frame_witness	shell	only the serving origin samples the keeper at this window before passing FrameSource to frame_delivery
@@ -1845,15 +1788,6 @@ rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	encode
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	probe	shell	Seals the member delegation for a single RPC and passes the delivery cutoff and untouched reply to release_probe before decode.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	read_descendant_probe	shell	Dispatches the authorized probe under probe_shape, rejects_binding and reads_at, with a peer witness or member_served and a bounded local grant
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	write_visibility	shell	Projects the capability's exact write labels and reader scope into DecisionScope.
-rust/crates/adapter-server/src/data/service/fences.rs	enrollment_cursor	shell	Wraps both fixed-width identifiers from read_cursor in database IDs.
-rust/crates/adapter-server/src/data/service/fences.rs	enrollment_page	shell	Encodes the cut page and the enrollment key of its resume item.
-rust/crates/adapter-server/src/data/service/fences.rs	list_fence_enrollments	shell	Checks the page size and spends the directory release with the actor and enrollment page.
-rust/crates/adapter-server/src/data/service/fences.rs	page	shell	Paginates listed entries and renders namespace seals and current confirmations.
-rust/crates/adapter-server/src/data/service/fences.rs	range	shell	Encodes the range bounds and optional incarnation.
-rust/crates/adapter-server/src/data/service/fences.rs	read_fence_actor	shell	Reads and encodes the authenticated actor from the admitted heads.
-rust/crates/adapter-server/src/data/service/fences.rs	read_fences	shell	Decodes identifiers, invokes the confirmed read and releases a reply accepted by reply_fits.
-rust/crates/adapter-server/src/data/service/fences.rs	swap_fence_lineage	shell	the authority permits the swap; one call carries it out; open callees: unary_request (adapter-server/src/data/service/unary.rs), lineage_name (adapter-server/src/protocol/fences.rs), fence_actor (adapter-server/src/data/service.rs), run_until (adapter-server/src/data/service.rs), fence_ledger_name (adapter-server/src/cell/heads/route.rs), writer (adapter-server/src/data/service.rs), permit_change (adapter-server/src/data/adapter.rs), permit_lineage_swap (adapter-server/src/data/adapter.rs), check (adapter-server/src/data/service.rs or adapter-server/src/data/service/family_subjects.rs), fence_lineage (adapter-server/src/data/service.rs or adapter-server/src/protocol/native.rs), reply (adapter-server/src/protocol/fences.rs)
-rust/crates/adapter-server/src/data/service/observation.rs	observe_transitions	shell	checks the length of the nonce and of the selection and reads the export at the writer; open callees: unary_writer_read (this service)
 rust/crates/adapter-server/src/data/service/page_release.rs	announce	shell	uses page_route to require a cutoff and takes a keeper witness only for that cutoff on a routed reply
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_page	shell	hands the transport deadline and routing bit to routed_answer_cutoff before meeting the freshly read authority and announcing
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_refusal	shell	supplies no custody deadline to routed_answer_cutoff and passes its result to announce
@@ -2016,11 +1950,6 @@ rust/crates/adapter-server/src/protocol/epochs.rs	epochs_to_wire	shell	Encodes t
 rust/crates/adapter-server/src/protocol/epochs.rs	expectation	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/epochs.rs	mismatch_reason	shell	Projects epoch_mismatch_to_wire into EpochMismatch and maps inconsistent evidence to Internal
 rust/crates/adapter-server/src/protocol/errors.rs	unusable_cursor	shell	Constructs the typed subscription cursor anomaly with its fixed CursorUnusable remedy
-rust/crates/adapter-server/src/protocol/fences.rs	lineage_name	shell	constructs the typed name after valid_name checks the wire bytes
-rust/crates/adapter-server/src/protocol/fences.rs	operator_actor	shell	Decodes the operator field through exact_bytes at the actor width and maps absence to an invalid request
-rust/crates/adapter-server/src/protocol/fences.rs	operator_namespace	shell	passes the call on with its own arguments; open callees: of_lineage (typed/src/fence.rs), operator_actor (this file), lineage_name (this file)
-rust/crates/adapter-server/src/protocol/fences.rs	proposal	shell	puts each value in the field that names it; open callees: ledger_ids (adapter-api/src/typed/fences.rs)
-rust/crates/adapter-server/src/protocol/fences.rs	reply	shell	Transcribes Swapped with its issuer generation and stamp or Current with its issuer, carrying the supplied actor and namespace in both replies
 rust/crates/adapter-server/src/protocol/fields.rs	admit_page_limit	shell	request_limit::admitted_limit decides
 rust/crates/adapter-server/src/protocol/fields.rs	anchored	shell	fields_step::anchored and certificate_alone decide
 rust/crates/adapter-server/src/protocol/fields.rs	birth_provenance	shell	verify_birth_cut decides
@@ -2137,7 +2066,6 @@ rust/crates/adapter-server/src/protocol/native.rs	decode_client_admission_tag	sh
 rust/crates/adapter-server/src/protocol/native.rs	decode_generation_lease	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	decode_transaction	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	expected_incarnation	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-server/src/protocol/native.rs	fence_lineage	shell	Parses the name and projects fence writes from both arms into write_lineage, preserving its name or refusal.
 rust/crates/adapter-server/src/protocol/native.rs	from	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	generation_unit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_add	shell	converts between native submit fields and the typed transaction representation
@@ -2408,7 +2336,6 @@ rust/crates/adapter-server/src/verbs/data.rs	answer_erased	shell	checks database
 rust/crates/adapter-server/src/verbs/data.rs	applied	shell	checks the cut and fences, projects frame and decision widths to reply_step and verifies the Exact frame with exact_applied_frame
 rust/crates/adapter-server/src/verbs/data.rs	change_page	shell	Binds the database and feed terms to page_fits and admit_page, dispatches live_proof to the corresponding witness check and uses change_groups for disclosure.
 rust/crates/adapter-server/src/verbs/data.rs	erased_late	shell	filters by names_erasures then delegates to the applied frame verifier
-rust/crates/adapter-server/src/verbs/data.rs	fence_noop	shell	checks the cut and fence values with their decoders and projects all other Applied fields into fence_only
 rust/crates/adapter-server/src/verbs/data.rs	page_cut	shell	decodes the named cut and optional speculative header and projects evidence presence
 rust/crates/adapter-server/src/verbs/data.rs	raised_floor	shell	passes the requested database and floor to admit_raise and preserves the unsettled effect on rejection
 rust/crates/adapter-server/src/verbs/data.rs	read_page	shell	projects counts into page_is_whole and each original work slot into answer_work then runs the plan and clock decoders
@@ -4038,91 +3965,6 @@ rust/crates/cell-records/src/extension.rs	serialize	shell	Passes the standard ba
 rust/crates/cell-records/src/extension.rs	unsupported	shell	constructs EXTENSION_UNSUPPORTED with fixed wording
 rust/crates/cell-records/src/feed_keys.rs	feed_key	shell	reads the named birth once and renders the selected lookup result as bytes or a register refusal
 rust/crates/cell-records/src/feed_keys.rs	register_error	shell	projects register denial, uncertainty and busy status into refusal and formats the failed read
-rust/crates/cell-records/src/fences.rs	after_write	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	backfill_disposal_page	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
-rust/crates/cell-records/src/fences.rs	before_own_write	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
-rust/crates/cell-records/src/fences.rs	change	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 4 <= 8)
-rust/crates/cell-records/src/fences.rs	clear_preceding_directory	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
-rust/crates/cell-records/src/fences.rs	complete_disposal_index	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 8 <= 8)
-rust/crates/cell-records/src/fences.rs	create	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
-rust/crates/cell-records/src/fences.rs	create_first	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
-rust/crates/cell-records/src/fences.rs	current	shell	takes the value of tagged; open callees: tagged (this file)
-rust/crates/cell-records/src/fences.rs	current_lineage	shell	passes the call to FenceLineages::current
-rust/crates/cell-records/src/fences.rs	cutover_continuation	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 7 <= 8)
-rust/crates/cell-records/src/fences.rs	descends_from	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
-rust/crates/cell-records/src/fences.rs	enroll	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	enroll_birth	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
-rust/crates/cell-records/src/fences.rs	enrollment_key	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	ensure	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 6 <= 8)
-rust/crates/cell-records/src/fences.rs	ensure_error	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
-rust/crates/cell-records/src/fences.rs	ensure_once	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
-rust/crates/cell-records/src/fences.rs	ensure_outcome_kind	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
-rust/crates/cell-records/src/fences.rs	index	shell	one create of the index entry; open callees: create (this file)
-rust/crates/cell-records/src/fences.rs	indexed_enrollments	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 6 <= 8)
-rust/crates/cell-records/src/fences.rs	install	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 8 <= 8)
-rust/crates/cell-records/src/fences.rs	installation_key	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	invalid_proposal	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	invalid_record	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	list	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	maybe_install_first	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
-rust/crates/cell-records/src/fences.rs	new	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	parse	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	parse_database	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 3 <= 8)
-rust/crates/cell-records/src/fences.rs	parse_namespace	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 5 <= 8)
-rust/crates/cell-records/src/fences.rs	preceding_directory_entries	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 7 <= 8)
-rust/crates/cell-records/src/fences.rs	publish_rebuilt	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 4 <= 8)
-rust/crates/cell-records/src/fences.rs	read_error	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	registers_unavailable	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	remove_disposed	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 3 <= 8)
-rust/crates/cell-records/src/fences.rs	require_installed_or_unseen	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 4 <= 8)
-rust/crates/cell-records/src/fences.rs	require_move_cell	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
-rust/crates/cell-records/src/fences.rs	require_unfrozen	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
-rust/crates/cell-records/src/fences.rs	settle_installation	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
-rust/crates/cell-records/src/fences.rs	stamp	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	successor	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 4 <= 8)
-rust/crates/cell-records/src/fences.rs	swap	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
-rust/crates/cell-records/src/fences.rs	tell	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 6 <= 8)
-rust/crates/cell-records/src/fences.rs	unanswered	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences.rs	write_error	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
-rust/crates/cell-records/src/fences/census.rs	advance_disposal	shell	disposing decides; names each refusal
-rust/crates/cell-records/src/fences/census.rs	another_label	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/cell-records/src/fences/census.rs	another_lineage	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/cell-records/src/fences/census.rs	begin_disposal	shell	disposing decides through advance_disposal; tells a settled disposal from one to run
-rust/crates/cell-records/src/fences/census.rs	bind	shell	refuses another lineage and keeps the one that is bound
-rust/crates/cell-records/src/fences/census.rs	caller_label	shell	reads the label that a disposal is bound to
-rust/crates/cell-records/src/fences/census.rs	census_unsettled	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/cell-records/src/fences/census.rs	damaged_member	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/cell-records/src/fences/census.rs	frozen_member	shell	refuses a census that is not frozen
-rust/crates/cell-records/src/fences/census.rs	head_key	shell	puts the key of the head together
-rust/crates/cell-records/src/fences/census.rs	held	shell	one read of the head of the census
-rust/crates/cell-records/src/fences/census.rs	identity	shell	refuses an unknown rebuild
-rust/crates/cell-records/src/fences/census.rs	member_key	shell	puts the key of a member under its take together
-rust/crates/cell-records/src/fences/census.rs	namespace	shell	one call of FenceNamespace::of_lineage
-rust/crates/cell-records/src/fences/census.rs	order_drop	shell	disposing decides through advance_disposal, and issued_at the time
-rust/crates/cell-records/src/fences/census.rs	page	shell	page_limit and is_listed_member decide; reads each member of the frozen take
-rust/crates/cell-records/src/fences/census.rs	place	shell	names the place of each standing
-rust/crates/cell-records/src/fences/census.rs	rebuild_conflict	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/cell-records/src/fences/census.rs	rebuild_unknown	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/cell-records/src/fences/census.rs	record_frozen	shell	disposing decides through advance_disposal; makes the frozen member
-rust/crates/cell-records/src/fences/census.rs	settle_disposal	shell	disposing decides through advance_disposal; keeps the receipt
-rust/crates/cell-records/src/fences/census.rs	stage	shell	names_epoch decides over the frozen epoch; names the stage of each disposal
-rust/crates/cell-records/src/fences/census.rs	take_prefix	shell	puts the prefix of a take together
-rust/crates/cell-records/src/fences/rebuild.rs	begin_rebuild	shell	start_rebuild settles the mark before the returned stage is wrapped with its tag or lineage
-rust/crates/cell-records/src/fences/rebuild.rs	complete_rebuild	shell	swaps the drain mark for the published one and reads it again where the write was not applied
-rust/crates/cell-records/src/fences/rebuild.rs	draining	shell	reads one listed mark and projects it by open_rebuild
-rust/crates/cell-records/src/fences/rebuild.rs	enroll	shell	passes the enrollment and the rebuild to the directory; open callees: create (cell-records/src/fences.rs)
-rust/crates/cell-records/src/fences/rebuild.rs	mark	shell	projects the stored rebuild stage and UUID to the matching Mark variant
-rust/crates/cell-records/src/fences/rebuild.rs	next_cursor	shell	maps the tail of a page to the cursor behind it; the listing walk refuses a repeated continuation
-rust/crates/cell-records/src/fences/rebuild.rs	open_rebuilds	shell	pages through the listed marks; complete_names and next_cursor refuse a page that is not whole
-rust/crates/cell-records/src/fences/rebuild.rs	prepare_directory	shell	require_rebuild decides between the read and the clearing of the preceding directory; open callees: preceding_directory_entries (cell-records/src/fences.rs), require_rebuild (this file), clear_preceding_directory (cell-records/src/fences.rs)
-rust/crates/cell-records/src/fences/rebuild.rs	publish	shell	publishes the lineage, settles the installation and completes the rebuild, in that order; open callees: publish_rebuilt (cell-records/src/fences.rs), settle_installation (cell-records/src/fences.rs), complete_rebuild (this file)
-rust/crates/cell-records/src/fences/rebuild.rs	reads_published	shell	reads the mark again; confirms_publication compares the rebuild and the stamp
-rust/crates/cell-records/src/fences/rebuild.rs	rebuild_began	shell	reads the mark once and passes its stage and the requested identity to began
-rust/crates/cell-records/src/fences/rebuild.rs	require_available	shell	usable decides whether the observed mark permits returning the register tag
-rust/crates/cell-records/src/fences/rebuild.rs	require_known	shell	rebuilt judges the standing and recovered store epochs before marking
-rust/crates/cell-records/src/fences/rebuild.rs	require_rebuild	shell	drain_step::is_own compares the mark that stands with the tag of the drain
-rust/crates/cell-records/src/fences/rebuild.rs	stamp	shell	reads the underlying rebuild stamp
-rust/crates/cell-records/src/fences/rebuild.rs	start_rebuild	shell	change applies the marking ruling and translates the refused or missing mark to unavailability
 rust/crates/cell-records/src/floor_evidence.rs	created_floor	shell	Answers Genesis for is_empty_image or a birth that is_created, and hands on to followed_floor.
 rust/crates/cell-records/src/floor_evidence.rs	exact_floor_frame	shell	passes the observed head, optional archive and requested version to floor_frame and maps absence to SEAL_UNAVAILABLE
 rust/crates/cell-records/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
@@ -5211,7 +5053,6 @@ rust/crates/cell/src/control.rs	execute_admin_mutation	shell	thin control wrappe
 rust/crates/cell/src/control.rs	execute_admin_pool_query	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_query	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_route_or_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	force_swap_fence_lineage	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	found	shell	passes the route and the head of an id to the founder records, which open or create its authority
 rust/crates/cell/src/control.rs	founder_authority	shell	passes the call to member_founder_authority
 rust/crates/cell/src/control.rs	genesis	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5327,50 +5168,6 @@ rust/crates/cell/src/control/balancer/pressure.rs	on	shell	looks up the database
 rust/crates/cell/src/control/balancer/pressure.rs	pressure	shell	forwards the total and largest database count to occupancy
 rust/crates/cell/src/control/balancer/pressure.rs	refresh	shell	samples the tip and its rate as defer_tip, rate_sample and scan_after decide
 rust/crates/cell/src/control/balancer/pressure.rs	sampled	shell	counts live writers by pressure_w29_step::tally and includes the loads that recent_load admits
-rust/crates/cell/src/control/fence_recovery.rs	address	shell	resolves the pool and Cell into a head address
-rust/crates/cell/src/control/fence_recovery.rs	admit_fence_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-records/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
-rust/crates/cell/src/control/fence_recovery.rs	ask_member	shell	sends one request and decodes its fence answer
-rust/crates/cell/src/control/fence_recovery.rs	ask_pool	shell	tries the resolved writer candidates within the dispatch budget
-rust/crates/cell/src/control/fence_recovery.rs	ask_writer	shell	checks the observed writer epoch and contacts the resolved writer
-rust/crates/cell/src/control/fence_recovery.rs	census_enrollments	shell	reads the directories of the heads that have not ended
-rust/crates/cell/src/control/fence_recovery.rs	damaged_marks	shell	reads damaged annexes and projects the mark decision
-rust/crates/cell/src/control/fence_recovery.rs	dispose_fence_rebuild_member	shell	authorizes and dispatches the requested disposal
-rust/crates/cell/src/control/fence_recovery.rs	dispose_member	shell	begins the disposal and settles it by where the member is now
-rust/crates/cell/src/control/fence_recovery.rs	dispose_settled	shell	carries out the work that the member step names
-rust/crates/cell/src/control/fence_recovery.rs	drain	shell	sends the drain request and decodes its through position
-rust/crates/cell/src/control/fence_recovery.rs	drop_census_member	shell	submits the scoped drop and reopens the member on a gone receipt
-rust/crates/cell/src/control/fence_recovery.rs	drop_issued	shell	projects a disposal to its freeze and the order of its Drop
-rust/crates/cell/src/control/fence_recovery.rs	due	shell	waits for the next tick
-rust/crates/cell/src/control/fence_recovery.rs	end_since_cut	shell	maps the head read and its retry classification to end evidence
-rust/crates/cell/src/control/fence_recovery.rs	enroll_directory	shell	reads the pages of one directory in order
-rust/crates/cell/src/control/fence_recovery.rs	extend_seals	shell	inserts sealed ids and checks progress and the continuation cursor
-rust/crates/cell/src/control/fence_recovery.rs	fence_absent	shell	sends the absent writer seal request and decodes its position
-rust/crates/cell/src/control/fence_recovery.rs	fence_census	shell	makes a census over its own objects and Cell
-rust/crates/cell/src/control/fence_recovery.rs	fence_operation	shell	serializes the operation and identifies the operator effect
-rust/crates/cell/src/control/fence_recovery.rs	freeze_census_member	shell	builds the suspension request and calls freeze_for_drop
-rust/crates/cell/src/control/fence_recovery.rs	homes	shell	reads published membership for hot heads and assembles their writer presence
-rust/crates/cell/src/control/fence_recovery.rs	ledger	shell	reads ledger pages and restores authority from the validated branch
-rust/crates/cell/src/control/fence_recovery.rs	ledger_page	shell	fetches one ledger page and validates its lower bound
-rust/crates/cell/src/control/fence_recovery.rs	marked_ledgers	shell	reads annexes and lists the marked ledgers at their drain floors
-rust/crates/cell/src/control/fence_recovery.rs	member_head	shell	resolves the log address and reads its head
-rust/crates/cell/src/control/fence_recovery.rs	member_settlement	shell	projects a head read into the member settlement
-rust/crates/cell/src/control/fence_recovery.rs	observed_homes	shell	reads each head of the cell and keeps the damaged ones apart
-rust/crates/cell/src/control/fence_recovery.rs	pass	shell	reads open rebuilds and reports incidents from the unfinished tracker
-rust/crates/cell/src/control/fence_recovery.rs	presence	shell	translates membership answers through the writer presence decision
-rust/crates/cell/src/control/fence_recovery.rs	read_fence_rebuild	shell	reads one authorized census page
-rust/crates/cell/src/control/fence_recovery.rs	rebuild_fence_lineage	shell	acquires the permit and dispatches the rebuild
-rust/crates/cell/src/control/fence_recovery.rs	rebuild_fence_registers	shell	invokes the rebuilder with the scoped pool services
-rust/crates/cell/src/control/fence_recovery.rs	receipt	shell	projects the member outcome to its recorded disposal receipt
-rust/crates/cell/src/control/fence_recovery.rs	release_fence_operator	shell	advances the operator watermark after a successful answer
-rust/crates/cell/src/control/fence_recovery.rs	report_open_rebuilds	shell	runs the open rebuild reporting job
-rust/crates/cell/src/control/fence_recovery.rs	require_next_page	shell	refuses a page that the step does not let lead on
-rust/crates/cell/src/control/fence_recovery.rs	require_registered	shell	compares the pool of a head with the registered one
-rust/crates/cell/src/control/fence_recovery.rs	reservation_home	shell	reads the route, then the reserved pool, then the retirement record, and answers with the first that is there
-rust/crates/cell/src/control/fence_recovery.rs	resume	shell	sends the resume request to the current writer
-rust/crates/cell/src/control/fence_recovery.rs	seen	shell	projects a settlement to what the member step sees
-rust/crates/cell/src/control/fence_recovery.rs	settle_standing	shell	reads the pool and the head of a member by its standing in the census
-rust/crates/cell/src/control/fence_recovery.rs	standing_of	shell	projects the observed head and route into census standing
-rust/crates/cell/src/control/fence_recovery.rs	standings	shell	reads routes for observed heads and rejects duplicate database entries
 rust/crates/cell/src/control/partner_node.rs	another_answer	shell	constructs UNEXPECTED_ANSWER for the recovery node
 rust/crates/cell/src/control/partner_node.rs	ask	shell	resolves the designated node and sends a partner request
 rust/crates/cell/src/control/partner_node.rs	bear	shell	delivers a birth request and marks uncertain use on failure
@@ -5502,15 +5299,6 @@ rust/crates/cell/src/edge/ingress.rs	offer	shell	Tries ranked clients up to k an
 rust/crates/cell/src/edge/ingress.rs	sni_pool	shell	Lowercases the first label selected by label_end and passes it to PoolName validation
 rust/crates/cell/src/edge/ingress.rs	splice	shell	holds the pool permit while offering the hello and forwarding the answered stream
 rust/crates/cell/src/edge/ingress.rs	worker_for_shard	shell	Maps a shard to worker zero or its residue modulo the nonzero worker count
-rust/crates/cell/src/fence_rebuild.rs	census_of	shell	merges ordered enrollments and standings under the census cursor and membership decisions
-rust/crates/cell/src/fence_rebuild.rs	damaged_ledger	shell	adds the database identifier to HEAD_DAMAGED
-rust/crates/cell/src/fence_rebuild.rs	known_ledgers	shell	checks set-aside heads against both enrollment sources with waits
-rust/crates/cell/src/fence_rebuild.rs	rebuild_bound	shell	drains or fences homes, freezes the census and publishes before resuming writers
-rust/crates/cell/src/fence_rebuild.rs	rebuild_declared_loss	shell	checks the known lineage before binding an identity and forwarding to rebuild_bound
-rust/crates/cell/src/fence_rebuild.rs	recover_lineage	shell	checks ledger prefixes and folds observed authorities through their join
-rust/crates/cell/src/fence_rebuild.rs	recovered_stamp	shell	requires the complete floor stamp and constructs the checked successor epoch
-rust/crates/cell/src/fence_rebuild.rs	resume_live	shell	resumes only the homes selected by the presence decision
-rust/crates/cell/src/fence_rebuild.rs	take_census	shell	reads both enrollment sources and standings at the frozen cut for census_of
 rust/crates/cell/src/followers.rs	active	shell	followers_step::follows and counted decide what is kept and counted
 rust/crates/cell/src/followers.rs	admitted	shell	passes the call to the replica
 rust/crates/cell/src/followers.rs	applied	shell	asks the replica for its applied head
@@ -5568,12 +5356,10 @@ rust/crates/cell/src/head_access.rs	confirm_sealed_hold	shell	runs its checks in
 rust/crates/cell/src/head_access.rs	cut_opening	shell	passes the call to read_parked_cut_opening
 rust/crates/cell/src/head_access.rs	decode_feed_standing	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	disposed_end	shell	passes what the disposal kept to hears_end
-rust/crates/cell/src/head_access.rs	enrollment_disposed	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	feed_head_key_and_seal	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	feed_head_standing	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	feed_pin_witness	shell	reads the lower bound of one witnessed time of the pool's log
 rust/crates/cell/src/head_access.rs	feed_verifier	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
-rust/crates/cell/src/head_access.rs	fence_enrollments	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	fork_opening_birth_feed_key	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	head_in_pool	shell	reads the head and passes a missing or moved one to head_evidence
 rust/crates/cell/src/head_access.rs	headed_end	shell	asks the grant before each answer; head_access_w34_step judges a head that could not be read
@@ -5610,7 +5396,6 @@ rust/crates/cell/src/head_access.rs	serving_epoch	shell	served decides; the epoc
 rust/crates/cell/src/head_access.rs	signed_binding	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	standing_feed_input	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	standing_hold	shell	opens the terminal evidence and passes its deadline to lapse::lapsed, pinned by sealed-changes
-rust/crates/cell/src/head_access.rs	swap_fence_lineage	shell	FenceLineages::swap decides
 rust/crates/cell/src/head_access.rs	told_end	shell	reads the birth record and passes an admitted caller to headed_end, any other to disposed_end
 rust/crates/cell/src/head_access.rs	unnamed	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	version_line	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
@@ -5767,7 +5552,6 @@ rust/crates/cell/src/head_evidence.rs	how_of	shell	maps each reading of an End f
 rust/crates/cell/src/head_evidence.rs	life	shell	reads the birth and the last restore of a head without an End
 rust/crates/cell/src/head_evidence.rs	loss_read_of	shell	maps the stage of a recorded loss
 rust/crates/cell/src/head_evidence.rs	lost	shell	copies the ids of the loss
-rust/crates/cell/src/head_evidence.rs	member_end	shell	member decides; the shell maps its answers
 rust/crates/cell/src/head_evidence.rs	name_read_of	shell	reads what the name serves; head_evidence_w33_step::bound_to decides
 rust/crates/cell/src/head_evidence.rs	name_refusal	shell	name_standing and told decide; the shell reads the records that they ask for
 rust/crates/cell/src/head_evidence.rs	observe	shell	observes the head once; check_head decides
@@ -6665,9 +6449,6 @@ rust/crates/cell/src/lifecycle/seats/birth.rs	signed_source	shell	reads the pare
 rust/crates/cell/src/lifecycle/seats/birth.rs	told	shell	hands an answer or its refusal back with the edge
 rust/crates/cell/src/lifecycle/seats/birth.rs	unpublished	shell	gives the annex of a birth its standing where the log has registers
 rust/crates/cell/src/lifecycle/seats/birth.rs	write_birth	shell	writes the image that the plan names
-rust/crates/cell/src/lifecycle/seats/fence_recovery.rs	read_fence_fold	shell	checks the required annex mark and opens the observed head for the fold
-rust/crates/cell/src/lifecycle/seats/fence_recovery.rs	scan_page	shell	copies the ledgers selected by page_action and returns the resume_index cursor
-rust/crates/cell/src/lifecycle/seats/fence_recovery.rs	seal_absent	shell	passes the exact absent writer evidence through the quarantine and seal checks
 rust/crates/cell/src/lifecycle/seats/fork.rs	abort_fork_edge	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	admitted_selection	shell	Admits the filter of a prepared fork and joins it with its exact cut.
 rust/crates/cell/src/lifecycle/seats/fork.rs	adopt_fork_head	shell	Installs the head of a prepared child, or takes the one that adopted_head_is_ended leaves standing.
@@ -9728,7 +9509,6 @@ rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of t
 rust/crates/database/src/serving.rs	check_speculative_read_gate	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	check_typed_read_epochs	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
-rust/crates/database/src/serving.rs	confirmed_fences	shell	copies the fences of one linearizable head; open callees: state (database/src/delivery/egress.rs)
 rust/crates/database/src/serving.rs	execute_typed_read_queries	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	explicit_ceilings	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
@@ -26253,9 +26033,6 @@ rust/crates/principal/src/lib.rs	coverage_memory_bytes	shell	thin principal orch
 rust/crates/principal/src/lib.rs	decision_visibility	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	embedded_owner	shell	names the root account, the policy of the superuser and the proof of the embedding, and passes them to configured
 rust/crates/principal/src/lib.rs	entry	shell	projects the login out of the authority, or none for a key alone
-rust/crates/principal/src/lib.rs	fence_actor	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/principal/src/lib.rs	fence_actor_digest	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/principal/src/lib.rs	fence_enrollment_read	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	for_account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	grant_id_on	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	grant_ids	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
@@ -26269,7 +26046,6 @@ rust/crates/principal/src/lib.rs	keyed	shell	thin principal orchestration shell 
 rust/crates/principal/src/lib.rs	labels_on	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	may_handoff_writer	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	memory_bytes	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/principal/src/lib.rs	named_stable_actor	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	new	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	position	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/principal/src/lib.rs	proved_account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
@@ -32172,7 +31948,6 @@ rust/crates/trust/src/authorization.rs	authorize_footprint	shell	requires whole-
 rust/crates/trust/src/authorization.rs	authorize_member_page	shell	delegates member id and expiry check to verified decision::member_page_admitted
 rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	checks actor realm membership and delegates to verified decision::copy_actor_bound
 rust/crates/trust/src/authorization.rs	bounded_release	shell	bounds AnswerRelease by minimum of root freshness, chain expiry, and suspend window
-rust/crates/trust/src/authorization.rs	for_fence_enrollments	shell	delegates fence enrollment observation deadlines to bounded_release
 rust/crates/trust/src/authorization.rs	into_answer_release	shell	checks permit Read/chain binding and delegates to bounded_release
 rust/crates/trust/src/authorization.rs	into_write_admission	shell	projects actor membership and delegates to verified decision::write_admission
 rust/crates/trust/src/authorization.rs	record_copy_export	shell	verifies recorded stream version matches cell position and builds PermitProvenance

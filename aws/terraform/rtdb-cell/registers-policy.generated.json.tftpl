@@ -22,14 +22,11 @@
     {"Sid": "ControlBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["registers/rtdb/pool/*/self/*"], ["registers/rtdb/pool/*/pool-mutable/*"], ["registers/rtdb/cell/${cell}/cell-create/*"], ["registers/rtdb/cell/${cell}/cell-admin/*"], ["registers/rtdb/cell/${cell}/cell-trust-create/*"], ["registers/rtdb/cell/${cell}/cell-control/*"]))}}}},
     {"Sid": "ReadPoolDomain", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}},
     {"Sid": "BindPoolDomain", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
-    {"Sid": "ControlFenceLineage", "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-mutable/rtdb-cell/fence-lineage/*"])}},
-    {"Sid": "ControlFenceInstallationRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-mutable/rtdb-cell/fence-installation/*"])}},
-    {"Sid": "ControlFenceRecoveryHeads", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}},
+    {"Sid": "ControlHeadCensusRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}},
     {"Sid": "ControlKeeperEvidence", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/keepers/*/evidence/*"])}},
     {"Sid": "ControlKeeperEvidenceDelete", "Effect": "Allow", "Action": ["s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/keepers/*/evidence/*"])}, "Condition": {"Null": {"s3:if-match": "false"}, "StringNotEquals": {"s3:if-match": "*"}}},
     {"Sid": "ControlKeeperEvidenceList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["registers/rtdb/keepers/*/evidence/*"])}}}},
     {"Sid": "ControlHeadCensusList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([log_registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["head/"])}}}},
-    {"Sid": "ControlFenceRecoveryList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["registers/rtdb/cell/${cell}/cell-create/rtdb-cell/fence-enrollment"], ["registers/rtdb/cell/${cell}/cell-create/rtdb-cell/fence-enrollment/*"]))}}}},
     {"Sid": "ControlTerminalPrincipalRevocationList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["registers/rtdb/cell/${cell}/cell-trust-create/rtdb-cell/terminal-principal-revocation/*"])}}}}
   ],
   "control_break_glass": [

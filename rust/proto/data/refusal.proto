@@ -3,7 +3,6 @@ syntax = "proto3";
 package rtdb.data.v1;
 
 import "data/evidence.proto";
-import "data/fences_and_generations.proto";
 import "data/types.proto";
 
 // R45: the class of a database's pin register a history pin is counted in. Each class has its own budget.
@@ -46,9 +45,9 @@ message Refusal {
       bytes owner = 5;
       // The version that stands: of a grant root, or of the decision that ended a staged publication.
       uint64 version = 6;
-      // The current fence lineage.
-      Lineage lineage = 7;
     }
+    reserved 7;
+    reserved "lineage";
   }
 
   message Unauthorized {
@@ -194,18 +193,8 @@ message Refusal {
   message BackupErased { uint64 erase_at = 1; }
   message Fenced {
     optional uint64 epoch = 1;
-    FenceId fence = 2;
-    FenceValue current = 3;
-    optional uint64 raised_at = 4;
-    // Why a claim under the fence was refused without a judgement of its value. Unspecified if the value refused it.
-    Denial denial = 5;
-    enum Denial {
-      DENIAL_UNSPECIFIED = 0;
-      // The state of the fence is not confirmed.
-      DENIAL_UNCONFIRMED = 1;
-      // The fence is not enrolled in the current open yet. The same request can succeed later.
-      DENIAL_UNENROLLED = 2;
-    }
+    reserved 2 to 5;
+    reserved "fence", "current", "raised_at", "denial";
   }
   // An operation temporarily refused before effect. Other Busy reasons with dedicated arms use those arms.
   message Busy {

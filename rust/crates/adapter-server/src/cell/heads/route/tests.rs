@@ -31,7 +31,7 @@ use super::*;
 use super::test_fixtures::{
     EmptyAdvanceSource, Fixture, Q, SeedCustody, address, configured_reader, empty_root, evidence_record,
     evidence_record_at, evidence_record_with_birth, footprint_query, footprint_reader, placed, query,
-    reader, restored_evidence_record, chains_within, route_feed_chains, sealed_restore_from_singleton,
+    reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 };
 
 #[tokio::test]
@@ -2467,33 +2467,6 @@ async fn a_grant_hears_the_incarnation_of_its_own_database_under_the_published_n
 }
 
 #[tokio::test]
-async fn a_grant_opens_a_fence_ledger_for_a_swap_only_with_write_on_that_database() {
-    use rtdb_trust::capability::LabelCoverage;
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let ledger = fixture.create("ledger", 131).await;
-    let other = fixture.create("other", 132).await;
-    let read = RightSet::only(Right::Read);
-    let write = read.with(Right::Write);
-    let issue = chains_within(&fixture, store, write.with(Right::ReadProtected)).await;
-    let over = |db: Db, labels, rights| Arc::clone(&fixture.heads).bind(issue(rtdb_trust::capability::Coverage::Database {
-        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels,
-    }, rights), None);
-    let asked = DatabaseId(ledger.0.into_bytes());
-    assert_eq!(over(ledger, LabelCoverage::All, write).fence_ledger_name(asked).await, Ok("ledger".to_owned()));
-    let part = LabelCoverage::Only(rtdb_value::scope::ScopeGrant {
-        read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into(),
-    });
-    for refused in [
-        over(ledger, LabelCoverage::All, read), over(other, LabelCoverage::All, write), over(ledger, part, write.with(Right::ReadProtected)),
-    ] {
-        assert_eq!(refused.fence_ledger_name(asked).await, Err(Reason::Unauthorized(Default::default())));
-        assert_eq!(refused.fence_ledger_name(DatabaseId([0x77; 16])).await, Err(Reason::Unauthorized(Default::default())));
-    }
-}
-
-#[tokio::test]
 async fn heads_reports_created_birth_before_and_after_restorable_floor_advances() {
     use crate::protocol::seal_evidence::verify_created_birth;
     use proto::restorable_floor::Evidence;
@@ -3606,18 +3579,4 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     assert_eq!(due.owner, Some(0));
     assert_eq!(due.lineage_id.as_deref(), Some(due.scope.as_ref().unwrap().r#ref.as_ref().unwrap().database_id.as_ref()), "a founder names its own family");
     assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));
-}
-
-#[tokio::test]
-async fn a_bound_principal_reports_the_fence_actor_its_lineages_are_keyed_by() {
-    let fixture = Fixture::new();
-    let bound = fixture.heads.clone().bind(reader(&["orders"]).await, None);
-    let realm = rtdb_domain::names::CellName::try_from(fixture.heads.access.cell().to_owned()).unwrap();
-    let actor = bound.fence_actor().unwrap();
-    let own = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "reader".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
-    assert_eq!(actor.digest(), rtdb_principal::fence_actor_digest(Some(own.clone())).unwrap());
-    assert_eq!(actor.digest(), rtdb_principal::fence_actor_digest(rtdb_principal::named_stable_actor(&realm, &own)).unwrap(),
-        "the operator read of the same identity resolves the same digest");
-    let lineage = rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap();
-    assert_eq!(bound.fence_namespace(&lineage).unwrap(), rtdb_typed::fence::FenceNamespace::of_lineage(actor, &lineage));
 }

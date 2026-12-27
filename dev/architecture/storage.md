@@ -116,7 +116,7 @@ On S3 a conditional write is done only by a direct `200` with one entity tag, or
 A reply with an `Age` or `Content-Range` header may describe another request, so it settles no write and proves no absence or unchanged object; a denial stays a denial.
 A `304` confirms the version that was asked for only if it names no other one.
 A write that found no credentials to sign it and a write to a bucket that does not exist are definite failures; a credentials provider that timed out leaves the outcome unknown.
-The checked-in cell IAM template grants fence recovery `ListBucket` at the `head/` census prefix and `GetObject` under that physical Logkeeper namespace.
+The checked-in cell IAM template grants Control `ListBucket` at the `head/` census prefix and `GetObject` under that physical Logkeeper namespace.
 RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter before handing them to `keyhome::AwsKms` for segment keys.
 Each recovery-region S3 or KMS origin needs its own entry in the grant.
 Deploy binds the process's AWS composition once (`providers::Bound`); every S3 bucket and KMS client is scoped to its own bucket or service origins in the region its key ARN or the process names, and all of them share the one explicit credential provider.

@@ -99,7 +99,6 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::AssertFailed) => Reason::AssertFailed(Default::default()),
         Kind::Conflict(ConflictKind::Fenced) => Reason::Fenced(Fenced {
             epoch: error.epoch_in_force(),
-            ..Default::default()
         }),
         Kind::Conflict(ConflictKind::WakeupFiringNotPending) => Reason::WakeupFiringNotPending(Empty {}),
         Kind::Conflict(ConflictKind::WakeupSourcesRetired) => Reason::WakeupSourcesRetired(Empty {}),
@@ -110,9 +109,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::RankedContinuationStale) => Reason::RankedContinuationStale(Empty {}),
         Kind::Conflict(ConflictKind::FusionImageConflict) => Reason::FusionImageConflict(Empty {}),
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
-        Kind::Conflict(ConflictKind::FenceLineageSuperseded) => conflict(error.current_lineage().map(|current| Standing::Lineage(proto::Lineage {
-            generation: Some(current.generation), lineage: current.lineage.to_vec().into(), store_epoch: Some(current.store_epoch),
-        }))),
+        Kind::Conflict(ConflictKind::FenceLineageSuperseded) => conflict(None),
         Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),
         Kind::Conflict(ConflictKind::WriterEpochStale) => Reason::WriterEpochStale(WriterEpochStale { current_scope: scope_told(error) }),
         Kind::Conflict(ConflictKind::Quarantined) => Reason::WriterQuarantined(Empty {}),
@@ -825,7 +822,7 @@ mod tests {
     fn each_decision_leaf_names_its_refusal_whatever_the_code_text() {
         let database = [4; 16];
         let cases = [
-            (Kind::Conflict(ConflictKind::Fenced), Reason::Fenced(Fenced { fence: None, current: None, raised_at: None, epoch: Some(3) })),
+            (Kind::Conflict(ConflictKind::Fenced), Reason::Fenced(Fenced { epoch: Some(3) })),
             (Kind::Conflict(ConflictKind::NameTaken), Reason::NameTaken(NameTaken { name: "orders".into() })),
             (Kind::Conflict(ConflictKind::ForkReservationMissing), Reason::ForkReservationMissing(Empty {})),
             (Kind::Conflict(ConflictKind::ForkAttachSelected), Reason::ForkAttachSelected(Empty {})),

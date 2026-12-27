@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{census_step, replaced_step, segment_step, transact_step, vector_step, window_step};
+use crate::{replaced_step, segment_step, transact_step, vector_step, window_step};
 use vstd::prelude::*;
 
 verus! {
@@ -46,13 +46,6 @@ proof fn the_last_end_ignores_the_order(held: Option<i64>, one: i64, other: i64)
     ensures
         replaced_step::later_of(Some(replaced_step::later_of(held, one)), other)
             == replaced_step::later_of(Some(replaced_step::later_of(held, other)), one),
-{
-}
-
-/// A take that accepts two members in a row accepts neither again after them.
-proof fn a_take_never_goes_back(first: u128, second: u128)
-    requires census_step::follows(Some(first), second),
-    ensures !census_step::follows(Some(second), first), !census_step::follows(Some(second), second),
 {
 }
 

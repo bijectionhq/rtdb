@@ -15,7 +15,6 @@ use super::account_state_step::{Ordered, ordered};
 use super::operator_reads::OperatorReads;
 use crate::protocol::{RefusalEffect, status::{WriteStatus, status_from_anomaly, unsupported_status}};
 
-mod fence_rebuild;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order_step;
 
@@ -96,13 +95,6 @@ impl OperatorReads<'_> {
         })
     }
 
-    /// The stable fence actor digest of one operator-named capability key in this cell, by the same derivation its holder's
-    /// own authenticated calls use. It grants nothing: a forced swap or rebuild still names the digest explicitly.
-    pub(super) async fn resolve_fence_actor(&self, body: proto::ResolveFenceActorRequest) -> Result<proto::ResolveFenceActorReply, Status> {
-        let realm = rtdb_domain::names::CellName::try_from(self.cell().to_owned()).map_err(not_applied)?;
-        resolve_fence_actor(&realm, body)
-    }
-
     pub(super) async fn read_recovery(&self, body: proto::ReadCellRecoveryRequest) -> Result<proto::ReadCellRecoveryReply, Status> {
         if !order_step::names_cell(body.source_cell.len()) { return Err(invalid_request_status("A source Cell is required")); }
         let port = self.coverage().map_err(not_applied)?;
@@ -145,46 +137,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_operator_fence_actor_read_resolves_the_digest_a_capability_holder_derives_for_itself() {
-        use rtdb_domain::{names::CellName, tenant::TenantSelector};
-
-        let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let named = |cell: &str, key_digest: Vec<u8>| proto::ResolveFenceActorRequest {
-            key: Some(cell::CapabilityKey { cell: cell.into(), key_digest: key_digest.into() }),
-        };
-        let resolved = resolve_fence_actor(&cell, named("cell", vec![7; 32])).unwrap();
-        let derived = rtdb_principal::fence_actor_digest(Some(TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] }))
-            .unwrap();
-        assert_eq!(resolved.fence_actor.as_slice(), &derived);
-        assert_ne!(resolve_fence_actor(&cell, named("cell", vec![8; 32])).unwrap().fence_actor, resolved.fence_actor);
-
-        let elsewhere = resolve_fence_actor(&cell, named("other", vec![7; 32])).unwrap_err();
-        assert_eq!(elsewhere.code(), tonic::Code::PermissionDenied, "another cell's key has no stable actor here");
-        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&elsewhere).unwrap().kind, rtdb_principal::errors::NO_STABLE_ACTOR.kind);
-        assert!(resolve_fence_actor(&cell, named("cell", vec![7; 31])).is_err(), "a key digest is 32 bytes");
-        assert_eq!(resolve_fence_actor(&cell, proto::ResolveFenceActorRequest::default()).unwrap_err().code(),
-            tonic::Code::InvalidArgument);
-    }
-
-    #[test]
     fn an_account_opens_only_by_the_number_that_says_open() {
         assert_eq!(ordered(proto::CellAccountState::Open.into()), Some(Ordered::Open));
         assert_eq!(ordered(proto::CellAccountState::Closed.into()), Some(Ordered::Closed));
         for unsaid in [proto::CellAccountState::Unspecified.into(), -1, 3] { assert_eq!(ordered(unsaid), None); }
     }
-}
-
-/// Decodes the named capability key and resolves its fence actor in `realm`: a malformed key is refused with its typed
-/// selector code, and one that is no key of `realm` with `rtdb.auth/no-stable-actor`.
-fn resolve_fence_actor(
-    realm: &rtdb_domain::names::CellName, body: proto::ResolveFenceActorRequest,
-) -> Result<proto::ResolveFenceActorReply, Status> {
-    let key = body.key.ok_or_else(|| invalid_request_status("A fence actor read names one capability key"))?;
-    let selector = crate::protocol::decode::cell::capability_key(&key).map_err(not_applied)?;
-    let actor = rtdb_principal::fence_actor_digest(rtdb_principal::named_stable_actor(realm, &selector)).map_err(not_applied)?;
-    Ok(proto::ResolveFenceActorReply {
-        fence_actor: crate::protocol::fences::actor_to_wire(rtdb_typed::fence::FenceActor::new(actor)).to_vec(),
-    })
 }
 
 /// The account that owns the cell, for a call about the accounts that it manages.

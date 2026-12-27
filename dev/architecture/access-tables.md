@@ -41,7 +41,7 @@ The second one delays a write and never forges one, so it alone is no reason for
 | Call | What the sender names | What proves it | Finding |
 |---|---|---|---|
 | `Act`, `Read` | Principal, database, order | Live entry of the Control process. An act reads it anew, a read reuses it no longer than its lease | Closed. The principal is Control's word, and Control judged it |
-| `FenceRecovery`, `PartnerRecovery`, `PoolKek` | Pool, database, key | Live entry, read anew | Closed |
+| `PartnerRecovery`, `PoolKek` | Pool, database, key | Live entry, read anew | Closed |
 | `RootsRotated` | A version of the grant roots | Live entry, reused no longer than its lease | Closed. Before, a former Control could name the highest version and stop all admission |
 | `AppendRoutes` | The pool | Live entry | Sound |
 | `Maintenance.Apply` | Database, work | Live entry at the open and at each call | Sound |
@@ -167,14 +167,12 @@ The rows say what a call asks for beyond that, and what is marked.
 
 | Call | Who, beyond the door | What another caller learns |
 |---|---|---|
-| `Read`, `ReadFences`, `Changes`, `LookupWakeupLane`, `LookupWakeupLayout` | A grant to read | Nothing |
+| `Read`, `Changes`, `LookupWakeupLane`, `LookupWakeupLayout` | A grant to read | Nothing |
 | `ReadIndex` | A node of the pool that relays the call of a client. A client itself is refused | Nothing |
 | `PlaceCensus` | The right to footprints | Nothing |
-| `ReadFenceActor`, `ListFenceEnrollments` | A grant to read | Nothing. Also a caller in the audience hears of its own actor alone |
 | `Place` | A grant to read. A key that is the address of a unit binding needs a grant to write | Nothing |
 | `Submit` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |
 | `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name. A capability has to see every row, as an account does | Nothing |
-| `SwapFenceLineage` | A configured grant to write the whole name, or a capability with Read and Write on all rows of the next ledger, audience first | Nothing |
 | `EraseStatus` | The right to erase the name | Nothing |
 | `RaiseFloor` | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
 | `Read` and `Changes` of a sealed database, `PendingRowDues`, `WakeupDebt` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |

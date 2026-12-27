@@ -892,18 +892,6 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     let replies = client.clone().submit(vec![write]).await.unwrap();
     let [reply] = replies.as_slice() else { panic!("expected one Submit reply: {replies:?}") };
     assert!(answered(reply), "the relayed write is answered by the writer's node: {reply:?}");
-    for routed in [false, true] {
-        let mut reader = client.clone();
-        let mut request = reader.request(proto::ReadFencesRequest {
-            database: "tenant".into(), database_id: super::support::database_id("tenant").to_vec().into(),
-            namespace: vec![7; 32].into(), limit: 1, ..Default::default()
-        });
-        if routed {
-            request.metadata_mut().insert(rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER, "forward".parse().unwrap());
-        }
-        let fences = reader.client.read_fences(request).await.expect("a relayed writer read is released here by its origin's witness");
-        assert_eq!(fences.metadata().get(rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER).is_some(), routed);
-    }
     assert_eq!(reply.database_id.as_ref(), &super::support::database_id("tenant"));
     assert_eq!(receiver.server.status().sessions, 0);
     drop(client);
@@ -2757,36 +2745,6 @@ use rtdb_adapter_server::data::service::DataRoutes;
             ..puts(15, &[row_at(b"0", b"retried")])
         };
         assert!(matches!(submit_at(&mut client, retry, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
-        running.stop().await;
-    }
-
-    #[tokio::test]
-    async fn an_epoch_and_configured_principal_do_not_grant_private_transition_export() {
-        use rtdb_typed::replication::observation::{Request, encode, relation};
-        let running = start().await;
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-        cell.create(DATABASE).await;
-        let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(
-            Arc::clone(seat.handle()), Arc::clone(&cell.memory),
-        ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
-        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
-        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted(
-            "tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 }, permit,
-        ).await.unwrap();
-        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let table = rtdb_typed::model::TableName::new("app", "records").unwrap();
-        let selection = Request::Baseline {
-            relations: vec![relation(&table, b"one")], dependencies: Default::default(),
-        };
-        let request = client.request(proto::ObserveTransitionsRequest {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
-            selection: encode(&selection).unwrap().into(), nonce: Bytes::from_static(&[7; 32]),
-        });
-        let status = client.client.observe_transitions(request).await.unwrap_err();
-        let refusal = decode_status_refusal(&status).unwrap();
-        assert!(matches!(refusal.reason, Some(Reason::Forbidden(_) | Reason::Unauthorized(_))));
         running.stop().await;
     }
 

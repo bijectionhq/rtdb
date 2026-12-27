@@ -51,7 +51,6 @@ pub enum PendingRowDuesResponse {
 
 pub enum SubmitResult {
     Applied(proto::Applied),
-    FenceNoop(proto::Applied),
     Validated(proto::Validated),
     /// The key was decided at this cut and its answer is gone. Never evidence that nothing was applied.
     AnswerErased(proto::AnswerErased),

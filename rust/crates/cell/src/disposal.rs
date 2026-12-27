@@ -848,8 +848,6 @@ impl RegisterDisposer<'_> {
             let access = rtdb_cell_records::records::EndedAccess::of(db, pool, &admitted.unwrap_or_default());
             records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end, at, access)).await?;
         }
-        rtdb_cell_records::fences::FenceEnrollments::new(records.store().clone(), cell.clone())
-            .remove_disposed(rtdb_value::coord::DatabaseId::from_uuid(db.0)).await?;
         self.forget_unselected_terminal_evidence(cell, db, selected_predecessor).await?;
         if let Some(route) = records.read_route(cell, db).await?
             && route.value.pool == *pool

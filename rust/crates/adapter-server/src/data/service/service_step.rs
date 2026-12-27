@@ -38,7 +38,7 @@ pub enum FeedWitnessMode {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DispatchGroup {
     DataOps,
-    ControlOps,
+    WakeupOps,
     LifecycleOps,
     Unknown,
 }
@@ -236,14 +236,14 @@ pub fn place_census_has_epoch(has_writer_epoch: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         code == 1u8 ==> out is DataOps,
-        code == 2u8 ==> out is ControlOps,
+        code == 2u8 ==> out is WakeupOps,
         code == 3u8 ==> out is LifecycleOps,
         (code == 0u8 || code > 3u8) ==> out is Unknown,
 ))]
 pub fn dispatch_group_of(code: u8) -> DispatchGroup {
     match code {
         1 => DispatchGroup::DataOps,
-        2 => DispatchGroup::ControlOps,
+        2 => DispatchGroup::WakeupOps,
         3 => DispatchGroup::LifecycleOps,
         _ => DispatchGroup::Unknown,
     }

@@ -12,11 +12,6 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Verb {
-    ReadFences,
-    ObserveTransitions,
-    ListFenceEnrollments,
-    SwapFenceLineage,
-    ReadFenceActor,
     Read,
     ReadIndex,
     FamilyRelayCapabilities,
@@ -48,10 +43,6 @@ pub enum Verb {
     SetCellAccount,
     GetCellAccount,
     ListCellAccounts,
-    ResolveFenceActor,
-    RebuildFenceRegisters,
-    ReadFenceRebuild,
-    DisposeFenceRebuildMember,
     WatchSession,
     Heads,
     SealsAfter,
@@ -115,23 +106,22 @@ pub(crate) enum Work {
 pub(crate) fn work(verb: Verb) -> Work {
     match verb {
         Verb::Submit => Work::ChangesUnderKey,
-        Verb::SwapFenceLineage | Verb::PinFeed | Verb::ReleaseFeedPin
+        Verb::PinFeed | Verb::ReleaseFeedPin
         | Verb::RaiseFloor
-        | Verb::RecordDestroyedRegion | Verb::SetCellAccount | Verb::RebuildFenceRegisters
-        | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot
+        | Verb::RecordDestroyedRegion | Verb::SetCellAccount
+        | Verb::RotateGrantRoot
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
-        Verb::ReadFences | Verb::ObserveTransitions
-        | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::ReadIndex
+        Verb::Read | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
         | Verb::Place | Verb::PlaceCensus | Verb::Changes
         | Verb::LookupWakeupLane | Verb::LookupWakeupLayout | Verb::PendingRowDues
         | Verb::WakeupDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
         | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::LogicalCensus
         | Verb::Capabilities | Verb::ReadCellRecovery | Verb::ReadSurvivingRecoveryCertificate | Verb::GetCellAccount
-        | Verb::ListCellAccounts | Verb::ResolveFenceActor | Verb::ReadFenceRebuild | Verb::WatchSession
+        | Verb::ListCellAccounts | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::FeedPosition | Verb::PoolWatch | Verb::ArmedDeadlines
         | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation

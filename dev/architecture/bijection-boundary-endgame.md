@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The seven gRPC services declare 97 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 30, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 24, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 98.
+The seven gRPC services declare 87 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 25, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 19, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 88.
 
 ## The six primitives
 
@@ -50,12 +50,11 @@ No primitive names a pool, a member, a shard or a route.
 | Today | Endgame |
 | --- | --- |
 | `Submit` | Commit. A large batch is [one request](#one-submit-for-every-batch) of the stream. |
-| `SwapFenceLineage`, `Place` | Commit, as edits of a system table. |
+| `Place` | Commit, as an edit of a system table. |
 | `Read`, `ReadIndex` | Read. A sealed database is a cut that no longer moves, and `Read` answers it as such. |
-| `ReadFences`, `ListFenceEnrollments`, `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
-| `ReadFenceActor` | Read, over the row of the caller itself. |
+| `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
-| `Changes`, `ObserveTransitions` | Watch. The history of a sealed database is a range that ends. |
+| `Changes` | Watch. The history of a sealed database is a range that ends. |
 | `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |
 | `ReadRecoveryCertificate` | Attest. |
@@ -81,7 +80,7 @@ No primitive names a pool, a member, a shard or a route.
 | `Rtdb`: `Query`, `Transact`, `TxStatus`, `Changes`, `Capabilities` | The SQL form of Read, Commit and Watch. `TxStatus` is the repeat of a Commit under its retry key. |
 | `Admin`: `CreateDatabase`, `DeleteDatabase`, `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase`, `ResumeDatabase` | Database and Attest. An application reaches them through the `AdminClient` of `rtdb-client`. `DeleteDatabase` with `cascade_forks` ends a database and all its forks in one idempotent call (built, unverified). |
 | `RegionAdmin.FailoverRegion` | It stays on the operator listener. It replaced the three calls that fenced a lost cell, imported a database of it and freed one from a spent id, and it answers one signed certificate (built, unverified). |
-| `Operator`: all 24 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. |
+| `Operator`: all 19 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. |
 | `Maintenance.Apply`, `PeerPort.Mark` | Peer, as today. |
 
 ## The router

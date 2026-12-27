@@ -6,7 +6,7 @@ use rtdb_value::{error::{
 }, timestamp::Timestamp};
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
-use crate::data::v1::{Refusal, refusal::{self, Reason, conflict::Standing, fenced::Denial}};
+use crate::data::v1::{Refusal, refusal::{self, Reason}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod received_step;
@@ -83,7 +83,7 @@ fn stated(reason: &Reason) -> Option<Anomaly> {
         Reason::Undone(undone) => undone_told(undone),
         Reason::OutOfWindow(window) => Some(window_told(reason, window)),
         Reason::InvalidRequest(request) => request_told(reason, request),
-        Reason::Fenced(refusal::Fenced { epoch: Some(epoch), .. }) => {
+        Reason::Fenced(refusal::Fenced { epoch: Some(epoch) }) => {
             Some(told(leaf(reason), "A later writer has fenced this one").with_epoch_in_force(*epoch))
         }
         _ => named(reason).or_else(|| bounded(reason)),
@@ -219,15 +219,8 @@ fn leaf(reason: &Reason) -> Kind {
         Reason::Suspended(_) => Kind::Conflict(ConflictKind::Suspended),
         Reason::HeadMoved(_) => Kind::Conflict(ConflictKind::HeadMoved),
         Reason::Undone(_) => Kind::Conflict(ConflictKind::CutUndone),
-        Reason::Fenced(cause) => match cause.denial() {
-            Denial::Unspecified => Kind::Conflict(ConflictKind::Fenced),
-            Denial::Unconfirmed => Kind::Conflict(ConflictKind::FencesUnconfirmed),
-            Denial::Unenrolled => Kind::Busy(BusyKind::FencesUnenrolled),
-        },
-        Reason::Conflict(cause) => match cause.standing {
-            Some(Standing::Lineage(_)) => Kind::Conflict(ConflictKind::FenceLineageSuperseded),
-            _ => Kind::Conflict(ConflictKind::Conflict),
-        },
+        Reason::Fenced(_) => Kind::Conflict(ConflictKind::Fenced),
+        Reason::Conflict(_) => Kind::Conflict(ConflictKind::Conflict),
         Reason::WriterEpochStale(_) => Kind::Conflict(ConflictKind::WriterEpochStale),
         Reason::WriterQuarantined(_) => Kind::Conflict(ConflictKind::Quarantined),
         Reason::IncarnationChanged(_) => Kind::Conflict(ConflictKind::IncarnationChanged),

@@ -3,7 +3,6 @@
 //! [`HostedDatabase`] answers `rtdb_client_api::Database` over `rtdb.data.v1`, [`InterestHub`] shares one change feed among all that
 //! a process follows, and [`AdminClient`] gives the orders of `rtdb.admin.v1`. This crate owns everything between the caller and
 //! the cell: the connections, the second copy of a slow read, the order of submissions, the change feed and the retries.
-//! [`HostedArchive`] answers `rtdb_client_api::archive::ArchiveSource` for the custodian of a copy.
 //! `dev/architecture/client.md` states what it promises. It reads no clock of its own: time and randomness come with [`Effects`].
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -13,7 +12,6 @@
 
 pub mod admin;
 mod answers;
-mod archive;
 mod arrow;
 mod capabilities;
 mod connections;
@@ -40,7 +38,6 @@ mod submission_step;
 #[cfg(test)]
 mod test_clock;
 
-pub use archive::{HostedArchive, StatingPool};
 pub use arrow::{ArrowPage, ArrowPages, ArrowScan, Custody, ERROR_HEADER, Fetched, FromRows, ReadError, ReadStatus, read_arrow_stream};
 pub use capabilities::Capabilities;
 pub use connections::{Channels, Connections, Effects, Origin};

@@ -2,48 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/control/fence_recovery.rs"
-      ],
-      "require": {
-        "the admitted operator passes the same deadline into the rebuild": "let permit = self\\.admit_fence_operator\\(operator, fence_operation\\(&identity, &request\\)\\)\\.await\\?;\\s*let budget = &DispatchBudget::within\\(self\\.dialer\\.monotonic\\(\\), FENCE_RECOVERY_BUDGET\\);\\s*let answer = async \\{\\s*let outcome = self\\.rebuild_fence_registers\\(&identity, budget\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs"
-      ],
-      "require": {
-        "the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)": "if observed\\.writer_epoch != epoch \\{ return Err\\(registers_unavailable\\(\\)\\); \\}\\s*(?://[^\\n]*\\n\\s*)*Standing::read_live\\(&self\\.log\\(db\\), &observed\\.head\\)\\.await\\?\\.require_unquarantined\\(db\\)\\?;\\s*let subject = HotWriter::bound\\(&self\\.log\\(db\\), &observed\\.head\\)\\.ok_or_else\\(registers_unavailable\\)\\?;\\s*let deadline = &DispatchBudget::standard\\(self\\.own\\.monotonic\\(\\)\\);\\s*let NamedWriter::Absent\\(absence\\) =\\s*Membership::exact_writer_standing\\(&self\\.records, &self\\.cell, self\\.pool\\(\\), subject, wall, deadline\\)\\.await\\s*else \\{\\s*return Err\\(registers_unavailable\\(\\)\\);\\s*\\};\\s*absence\\.trace_nomination\\(\\);\\s*let over = self\\.seal_over\\(db, &observed\\.head, Permit::from\\(&absence\\)\\)\\?;\\s*let way = self\\.look_unopened\\(&self\\.log\\(db\\), &observed\\.head\\)\\.await\\?;\\s*let sealed = self\\.seal_hot\\(db, over, &observed\\.head, &way, None\\)\\.await\\?",
-        "the pool opens a recovery ledger only after checking its namespace mark (R84 Appendix F R2)": "if !annex\\.lineage_stamps\\.contains\\(&namespace\\.0\\) \\{ return Err\\(registers_unavailable\\(\\)\\); \\}[\\s\\S]*?opener\\.reader_at_head\\(log, observed\\.head, opener\\.units\\(\\)\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "only cell control can relay recovery work to a pool (R84 Appendix F R1)": "Request::FenceRecovery\\(_\\)\\s*\\|\\s*Request::PartnerRecovery\\(_\\)\\s*=>\\s*Asks::Recovery,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/control/fence_recovery.rs"
-      ],
-      "require": {
-        "the Home census and writer membership read settle within the rebuild deadline": "let keys = self\\.budget\\.run\\(self\\.plane\\.heads\\.keys\\(\\)\\)\\.await[\\s\\S]*?self\\.budget\\.run\\(self\\.plane\\.heads\\.read_key\\(&cell, &key\\)\\)\\.await[\\s\\S]*?let view = budget\\.run\\(Membership::published\\(records, pool\\)\\)\\.await\\.ok_or_else\\(registers_unavailable\\)\\?\\?;",
-        "an expired directory lookup cannot turn into a partial success": "let page = self\\.ask_pool\\(&home\\.pool, home\\.database, request\\)\\.await;\\s*if self\\.budget\\.expired\\(\\) \\{ return Err\\(registers_unavailable\\(\\)\\); \\}\\s*let \\(read, ledgers, next\\) = match page \\{",
-        "both recovery paths send through the selected member identity": "async fn ask_member\\([\\s\\S]*?let answer = self\\.plane\\.dialer\\.request_writer_peer\\(member, request, self\\.budget\\)\\.await\\?;[\\s\\S]*?let key = database\\.hex\\(\\);[\\s\\S]*?let DispatchResolution::Live\\(targets\\) = self\\.plane\\.edge\\.resolve_dispatch\\(pool, &key, self\\.budget\\)\\.await[\\s\\S]*?targets\\.into_iter\\(\\)\\.take\\(CANDIDATES\\)[\\s\\S]*?self\\.ask_member\\(&candidate, &request\\)\\.await[\\s\\S]*?if head\\.head\\.owner != log_address::group_id\\(&address\\.pool\\) \\|\\| head\\.writer_epoch != home\\.writer_epoch \\{ return Ok\\(None\\); \\}[\\s\\S]*?let HomeWriter::Live\\(member\\) = Membership::resolve_home_writer\\(\\s*self\\.plane\\.desk\\.records\\(\\), self\\.plane\\.desk\\.cell\\(\\), &control_pool, &home\\.pool,\\s*genesis\\.writer, self\\.plane\\.wall\\.as_ref\\(\\), deadline,\\s*\\)\\.await\\? else \\{ return Err\\(registers_unavailable\\(\\)\\) \\};\\s*self\\.ask_member\\(&member, &peer::Request::FenceRecovery\\(request\\)\\)\\.await",
-        "an unreadable member directory refuses the census instead of omitting the member": "let \\(read, ledgers, next\\) = match page \\{\\s*Ok\\(FenceRecoveryAnswer::Directory \\{ through, ledgers, next \\}\\) => \\(through, ledgers, next\\),\\s*Ok\\(_\\) => return Err\\(invalid_record\\(\\)\\),\\s*Err\\(_\\) => return Err\\(census_unsettled\\(",
-        "the census reads every head that has not ended, wherever its route points": "async fn census_enrollments\\([\\s\\S]*?\\.filter\\(\\|home\\| !matches!\\(home\\.observed\\.head\\.value, Head::Ended { \\.\\. \\}\\)\\)\\s*\\.collect\\(\\);\\s*let mut scans = stream::iter\\(candidates\\)\\.map\\(\\|home\\| async move \\{\\s*let mut found = Vec::new\\(\\);",
-        "no page of a member's directory is read below the head that named the member, nor below the page before it": "let mut through = home\\.observed\\.head\\.value\\.recorded\\(\\);\\s*loop \\{\\s*let request = FenceRecoveryRequest::Directory \\{ database: home\\.database, namespace, through, after \\};[\\s\\S]*?if read < through \\{ return Err\\(census_unsettled\\([^;]*;\\s*\\}\\s*through = read;",
-        "a head in another pool than its route is a born member": "fn standing_of\\([\\s\\S]*?Head::Ended { \\.\\. \\} => MemberStanding::Ended \\{ pool \\},[\\s\\S]*?async fn standings\\([\\s\\S]*?standing_of\\(&home\\.observed, home\\.pool, route\\.is_some\\(\\)\\)",
-        "every operator fence call is authorized for its exact lineage before any effect and re-advanced before release": "async fn admit_fence_operator\\([\\s\\S]*?rtdb_trust::operator::authorize\\(&cell, operator, operation, current, self\\.wall\\.now\\(\\)\\)[\\s\\S]*?async fn release_fence_operator<T>\\([\\s\\S]*?let answer = answer\\?;\\s*behind_what_stands\\(permit\\.writes\\(\\), self\\.advance_operator\\(permit\\)\\.await\\)\\?;[\\s\\S]*?pub async fn read_fence_rebuild\\([\\s\\S]*?let identity = census\\.identity\\(rebuild\\)\\.await\\?;[\\s\\S]*?let permit = self\\.admit_fence_operator\\(operator, fence_operation\\(&identity, &request\\)\\)\\.await\\?;\\s*let answer = census\\.page\\(rebuild, after, limit\\)\\.await;\\s*self\\.release_fence_operator\\(&permit, answer\\)\\.await[\\s\\S]*?pub async fn dispose_fence_rebuild_member\\([\\s\\S]*?let identity = census\\.identity\\(rebuild\\)\\.await\\?;[\\s\\S]*?let permit = self\\.admit_fence_operator\\(operator, fence_operation\\(&identity, &request\\)\\)\\.await\\?;\\s*let answer = self\\.dispose_member\\(&census, rebuild, database, &caller_label, order\\.as_ref\\(\\)\\)\\.await;\\s*self\\.release_fence_operator\\(&permit, answer\\.map",
-        "an operator fence operation targets the named lineage and only a census read is a read": "OperatorFenceRequest::Rebuild \\{ \\.\\. \\} \\| OperatorFenceRequest::Dispose \\{ \\.\\. \\} => OperatorEffect::Write,\\s*OperatorFenceRequest::Read \\{ \\.\\. \\} => OperatorEffect::Read,[\\s\\S]*?target: OperatorTarget::FenceLineage \\{ actor: identity\\.actor\\.digest\\(\\), lineage: identity\\.lineage\\.as_str\\(\\)\\.to_owned\\(\\) \\},",
-        "a census disposal drops at the frozen writer epoch under a receipt key fixed by the rebuild and database": "let \\(writer_epoch, statement\\) = \\(order\\.writer_epoch\\.get\\(\\), &order\\.statement\\);[\\s\\S]*?let key = ReceiptKey \\{ issued_at_millis, principal, key: format!\\(\"dispose-\\{\\}\", database\\.hex\\(\\)\\) \\};[\\s\\S]*?self\\.desk\\.admit_scoped_drop\\(&caller, &key, now, pool\\.clone\\(\\), db, writer_epoch, caller_label\\.to_vec\\(\\), statement\\.clone\\(\\),(?:\\s*//[^\\n]*\\n)*\\s*true,\\s*\\)\\.await",
-        "a census member is frozen before its owner decides and dropped only under an order over that freeze": "match \\(member_work\\(ordered, order\\.is_some\\(\\), seen\\), order, settled\\) \\{\\s*\\(MemberWork::Drop, Some\\(order\\), _\\) => \\{\\s*(?://[^\\n]*\\n\\s*)*let issued = census\\.order_drop\\(rebuild, database, caller_label, order\\.writer_epoch\\.get\\(\\), now\\)\\.await\\?;\\s*self\\.drop_census_member\\(rebuild, database, pool, order, caller_label, issued\\)\\.await\\?[\\s\\S]*?\\(MemberWork::Freeze, _, UnbornSettlement::Born \\{ writer_epoch \\}\\) => \\{\\s*let \\(frozen, fence\\) = self\\.freeze_census_member\\(rebuild, database, pool, writer_epoch, now\\)\\.await\\?;\\s*return census\\.record_frozen\\(rebuild, database, caller_label, frozen, fence, now\\)\\.await;",
-        "a census records already-ended after a refused Drop only from an ended head": "Err\\(error\\) if error\\.is_gone\\(\\) => match self\\.member_settlement\\(database, pool\\)\\.await\\? \\{\\s*UnbornSettlement::Ended\\(end\\) => Ok\\(MemberOutcome::AlreadyEnded\\(end\\)\\),\\s*UnbornSettlement::Retired => Ok\\(MemberOutcome::RetiredUnborn\\),\\s*UnbornSettlement::Born \\{ \\.\\. \\} => Err\\(census_unsettled\\(",
-        "an unborn member settles only from its head: born drops, retired records, absent refuses": "Err\\(refusal\\) if is_retired_unborn\\(&refusal\\) => Ok\\(UnbornSettlement::Retired\\),\\s*Err\\(Refusal::NotFound\\) => Err\\(census_unsettled\\(",
-        "only a head that was read and is damaged is set aside, and an unread one keeps the rebuild open": "let\\s*seen\\s*=\\s*match\\s*&read\\s*\\{\\s*Ok\\(CensusHead::Read\\(\\.\\.\\)\\)\\s*=>\\s*Seen::Head,\\s*Ok\\(CensusHead::Damaged\\(_\\)\\)\\s*=>\\s*Seen::Damaged,\\s*Err\\(Refusal::NotFound\\)\\s*=>\\s*Seen::Empty,\\s*Err\\(refusal\\)\\s*if\\s*is_retired_unborn\\(refusal\\)\\s*=>\\s*Seen::Empty,\\s*Err\\(_\\)\\s*=>\\s*Seen::Unread,\\s*\\};\\s*match\\s*\\(place\\(seen\\),\\s*read\\)\\s*\\{\\s*\\(Place::Home\\s*\\|\\s*Place::SetAside,\\s*Ok\\(head\\)\\)\\s*=>\\s*Ok\\(Some\\(head\\)\\),\\s*\\(Place::Nothing,\\s*_\\)\\s*=>\\s*Ok\\(None\\),\\s*\\(_,\\s*Err\\(error\\)\\)\\s*=>\\s*Err\\(rtdb_log::log_error\\(error\\)\\),"
+        "only cell control can relay recovery work to a pool (R84 Appendix F R1)": "Request::PartnerRecovery\\(_\\)\\s*=>\\s*Asks::Recovery,"
       }
     },
     {
@@ -60,32 +22,6 @@
       ],
       "require": {
         "writer evidence checks the exact cell pool role node and key under its freshness limit": "impl WriterPeer \\{[\\s\\S]*?fn authenticates\\(&self, peer: &rtdb_identity::Certified, now: Millis\\) -> bool \\{\\s*now < self\\.valid_before\\s*&& peer\\.scope\\.cell\\.as_str\\(\\) == self\\.cell\\.as_str\\(\\)\\s*&& peer\\.scope\\.pool\\(\\) == self\\.pool\\.as_str\\(\\)\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.role == rtdb_identity::PoolRole::Member\\s*&& peer\\.node\\.to_string\\(\\) == self\\.node\\.as_str\\(\\)\\s*&& peer\\.key == self\\.writer\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell-records/src/fences.rs"
-      ],
-      "require": {
-        "a pending installation passes to the next ledger only while no lineage exists": "Some\\(InstallationState::Installing \\{ first: held \\}\\) => Installation::Pending \\{ own: \\*held == first \\},\\s*\\};\\s*let registered = !matches!\\(held, Installation::Installed\\)\\s*&& self\\.store\\.read\\(&key\\)\\.await\\.map_err\\(read_error\\)\\?\\.is_some\\(\\);\\s*match install_step\\(held, registered\\) \\{[\\s\\S]*?InstallStep::Propose => \\{\\s*self\\.installs\\.replace_observed\\(&read, &InstallationState::Installing \\{ first \\}\\)[\\s\\S]*?InstallStep::Create => \\{\\s*self\\.create_first\\(&key, first\\)\\.await\\?;",
-        "first installation cannot recreate a lost lineage object (R84 Appendix F TH10)": "Some\\(InstallationState::Installed\\) => Installation::Installed,[\\s\\S]*?InstallStep::Answer => return self\\.current\\(namespace\\)\\.await,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route.rs"
-      ],
-      "require": {
-        "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)": "pub fn fence_namespace\\(&self, lineage: &rtdb_typed::fence::FenceLineageName\\) -> Result<rtdb_typed::fence::FenceNamespace> \\{\\s*Ok\\(rtdb_typed::fence::FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)\\)\\s*\\}[\\s\\S]*?self\\.heads\\.access\\.fence_enrollments\\(self\\.fence_namespace\\(lineage\\)\\?, after, limit\\)\\.await",
-        "an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)": "pub fn fence_namespace\\(&self, lineage: &rtdb_typed::fence::FenceLineageName\\) -> Result<rtdb_typed::fence::FenceNamespace> \\{\\s*Ok\\(rtdb_typed::fence::FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)\\)\\s*\\}[\\s\\S]*?self\\.0\\.heads\\.access\\.swap_fence_lineage\\(self\\.0\\.fence_namespace\\(lineage\\)\\?, proposal, database\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/service/fences.rs"
-      ],
-      "require": {
-        "the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)": "confirmed: register\\.confirmations\\(\\)\\.filter\\(\\|confirmation\\| \\{\\s*fences_step::current_confirmation\\(\\s*fences_step::same_namespace\\(&confirmation\\.range\\.namespace\\.0, &namespace\\.0\\),\\s*\\(u128::from_be_bytes\\(confirmation\\.incarnation\\.database\\.0\\), confirmation\\.incarnation\\.marker\\.0\\),\\s*\\(u128::from_be_bytes\\(incarnation\\.database\\.0\\), incarnation\\.marker\\.0\\),\\s*\\)\\s*\\}\\)\\.map\\(\\|confirmation\\| range\\(confirmation\\.range, Some\\(confirmation\\.incarnation\\)\\)\\)\\.collect\\(\\)"
       }
     },
     {
@@ -161,18 +97,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/fences.rs"
-      ],
-      "require": {
-        "a fence write without an answer is told as unknown": "let failure = if error\\.effect\\(\\) == OutcomeEffect::MayHaveApplied \\{\\s*Failure::Unanswered[\\s\\S]*?match step::told\\(asked, failure, wrote\\) \\{\\s*Told::AsItIs => error,[\\s\\S]*?Exchanged::Unsettled => Err\\(unanswered\\(key\\)\\),",
-        "a rebuild writes its lineage over the one that it judged and deletes none": "async fn publish_rebuilt\\([\\s\\S]*?change\\(&self\\.store, &key, Attempts::Unbounded, \\|held\\| \\{[\\s\\S]*?step::rebuilt\\(standing\\.as_ref\\(\\)\\.map\\(epoch\\), recovered\\.map\\(epoch\\)\\)[\\s\\S]*?\\(Ruling::Keep, _\\) => Ruling::Keep,",
-        "a database enrollment uses a create-only directory entry (R84 F5)": "ensure\\(&self\\.store, &key, &value\\)\\.await\\.map_err\\(after_write\\)\\?;[\\s\\S]*?async fn ensure<[\\s\\S]*?Some\\(_\\) => Ruling::<T, \\(\\)>::Keep,\\s*None => Ruling::Write\\(value\\.clone\\(\\)\\),",
-        "a later swap never reintroduces a sealed ledger id (R84 Appendix E)": "else if current\\.sealed_ids\\(\\)\\.contains\\(&proposal\\.next\\.ledger\\) \\{\\s*Proposed::SealedLedger\\s*\\} else if proposal\\.next\\.ledger == issuer\\.lineage\\.ledger \\{[\\s\\S]*?match \\(swapping\\(proposed, ",
-        "a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)": "if !dominant \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}\\s*let next = successor\\(&current, proposal\\)\\?;[\\s\\S]*?Some\\(Ok\\(standing\\)\\) if standing == current => Ruling::Write\\(HeldFenceLineage::from\\(&next\\)\\),\\s*Some\\(_\\) \\| None => Ruling::Refuse\\(\\(\\)\\),[\\s\\S]*?generation\\.get\\(\\)\\.checked_add\\(1\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
@@ -208,44 +132,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/fences.rs"
-      ],
-      "require": {
-        "a cross-cell move of a fence database is refused (R84 F6)": "if from != to && floors\\.ledgers\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FENCE_ENROLLED_CELL_MOVE,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/fence_rebuild.rs"
-      ],
-      "require": {
-        "rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)": "FenceHomePresence::Live => self\\.pools\\.drain\\(home, namespace, rebuild\\)\\.await\\?,\\s*FenceHomePresence::Absent => self\\.pools\\.fence_absent\\(home\\)\\.await\\?,\\s*FenceHomePresence::Unknown => return Err\\(registers_unavailable\\(\\)\\),[\\s\\S]*?self\\.known_ledgers\\(namespace, &drained\\)\\.await\\?",
-        "each marked ledger scan reaches its drain prefix (R84 Appendix F R2)": "drained\\.get\\(&ledger\\.database\\)\\.is_some_and\\(\\|through\\| ledger\\.through < \\*through\\)",
-        "rebuild advances the epoch of the highest complete stamp (R84 TH10)": "highest_stamp\\(\\)\\.filter\\(\\|stamp\\| stamp\\.issuer\\(\\) == authority\\.floor\\(\\)\\)[\\s\\S]*?issuer\\.store_epoch\\.checked_add\\(1\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/fences_enrolled.rs"
       ],
       "require": {
         "each open replaces claim tags even if its enrollment is empty (R84 Appendix F T1)": "let mut register = before\\.clone\\(\\);\\s*register\\.clear_claim_enrollments\\(\\);\\s*for \\(&\\(namespace, ledger\\), &issuer\\) in &self\\.tags"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "the fence page captures one committed home head (R84 Section 3.1)": "pub async fn confirmed_fences\\([\\s\\S]*?let head = self\\.linearizable_head\\(\\)\\.await\\?;\\s*let cut = head\\.cut\\(\\);\\s*let meta = &head\\.registers\\(\\)\\.state\\(\\)\\.meta;\\s*Ok\\(\\(cut, meta\\.fence_incarnation\\(\\), meta\\.fence_floors\\(\\)\\.clone\\(\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/birth.rs"
-      ],
-      "require": {
-        "a fence birth enrolls before the cold head is published (R84 F5)": "enroll_birth\\(DatabaseId::from_uuid\\(db\\.0\\), folded\\.fence_floors\\(\\)\\)\\.await\\?;\\s*let deadlines = self\\.birth_deadline_roots\\(&registered, &folded, succession\\)\\.await\\?;[\\s\\S]*?log\\.create_with_deadlines\\(image\\.root, unpublished\\(&log, deadlines\\)\\?\\)\\.ours\\(\\)\\.await"
       }
     },
     {
@@ -346,22 +236,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
-      ],
-      "require": {
-        "a native submit names a fence lineage exactly when it carries a fence write": "let fence_lineage = request\\.fence_lineage\\.as_deref\\(\\)\\.map\\(\\|name\\| FenceLineageName::new\\(name\\)\\s*\\.ok_or_else\\(\\|\\| invalid_request_status\\(\"[^\"]*\"\\)\\)\\)\\.transpose\\(\\)\\?;\\s*let writes = \\|branch: &\\[tx::Mutation\\]\\| branch\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, tx::Mutation::Fence\\(_\\)\\)\\);\\s*match native_step::write_lineage\\(fence_lineage, writes\\(ops\\), alternative\\.is_some_and\\(\\|arm\\| writes\\(&arm\\.on_false\\)\\)\\) \\{\\s*WriteLineage::Mismatch => Err\\(invalid_request_status\\(\"[^\"]*\"\\)\\),\\s*WriteLineage::Unfenced => Ok\\(None\\),\\s*WriteLineage::Fenced\\(name\\) => Ok\\(Some\\(name\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/protocol/fences.rs"
-      ],
-      "require": {
-        "an operator override names one actor's one lineage (R84 Section 3.1)": "(?s)exact_bytes::<32>\\(&request\\.fence_actor\\)\\.map\\(FenceActor::new\\).*?Ok\\(FenceNamespace::of_lineage\\(operator_actor\\(request\\)\\?, \\&lineage_name\\(\\&request\\.lineage\\)\\?\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/family/request.rs"
       ],
       "require": {
@@ -374,59 +248,6 @@
       ],
       "require": {
         "the framed TLS dial independently checks the cell": "if !peer_step::may_connect\\(same_cell\\(&peer\\.scope\\.cell, &own\\.scope\\.cell\\), peer\\.scope\\.same_pool\\(&own\\.scope\\), peer\\.shares_home\\(&own\\)\\) \\{\\s*return Err\\(invalid\\(\"The Cell peer certificate names another cell, or another storage domain for this pool\"\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell-records/src/fences.rs"
-      ],
-      "require": {
-        "an ordinary enrollment rechecks the rebuild admission after writing its directory entries": "self\\.index\\(namespace, enrollment\\)\\.await\\?;\\s*let key = self\\.enrollment_key\\(namespace, enrollment\\)\\?;\\s*let value = HeldEnrollment::Entry \\{ write_id: Uuid::from_bytes\\(rtdb_effects::entropy::random_uuid_bytes\\(\\)\\), rebuild \\};\\s*ensure\\(&self\\.store, &key, &value\\)\\.await\\.map_err\\(after_write\\)\\?;\\s*if rebuild\\.is_none\\(\\) \\{\\s*self\\.require_unfrozen\\(namespace\\)\\.await\\.map_err\\(after_write\\)\\?;\\s*\\}",
-        "a draining lineage refuses ordinary enrollment": "if usable\\(held\\.map\\(\\|held\\| held\\.value\\.mark\\(\\)\\)\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(registers_unavailable\\(\\)\\) \\}",
-        "the indexed census keeps every enrollment attempt of the lineage": "pub async fn indexed_enrollments\\([\\s\\S]*?self\\.complete_disposal_index\\(\\)\\.await\\?;[\\s\\S]*?if entry_namespace != wanted \\{ continue; \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/fence_rebuild.rs"
-      ],
-      "require": {
-        "a rebuild that has no lineage to end with is refused before it marks anything": "if !self\\.lineages\\.rebuild_began\\(namespace, identity\\.rebuild\\)\\.await\\? \\{\\s*let nothing_drained = BTreeMap::new\\(\\);\\s*let known = self\\.known_ledgers\\(namespace, &nothing_drained\\)\\.await\\?;\\s*self\\.lineages\\.require_known\\(namespace, recover_lineage\\(namespace, &nothing_drained, &known\\)\\?\\.as_ref\\(\\)\\)\\.await\\?;\\s*\\}\\s*let bound = self\\.census\\.bind\\(identity\\)",
-        "a rebuild identity binds its lineage before any rebuild effect": "let bound = self\\.census\\.bind\\(identity\\)\\.await\\?;\\s*self\\.rebuild_bound\\(identity, bound, now_millis\\)\\.await\\.map_err\\(after_write\\)\\s*\\}\\s*async fn rebuild_bound\\([\\s\\S]*?let rebuild_state = self\\.lineages\\.begin_rebuild\\(namespace, rebuild\\)\\.await\\?;",
-        "the census freezes under the drain admission before the directory is restored and the lineage published": "let taken = self\\.take_census\\(namespace\\)\\.await\\?;\\s*let census = self\\.census\\.freeze\\(identity, taken\\.members, now_millis\\)\\.await\\?;\\s*drain\\.prepare_directory\\(self\\.directory\\)\\.await\\?;[\\s\\S]*?drain\\.publish\\(recovered\\.as_ref\\(\\)\\)\\.await\\?;",
-        "the census is the union of the disposal index and the complete projection": "let indexed = self\\.directory\\.indexed_enrollments\\(namespace\\)\\.await\\?;\\s*let projected = self\\.pools\\.census_enrollments\\(namespace\\)\\.await\\?;\\s*let standings = self\\.pools\\.standings\\(\\)\\.await\\?;\\s*Ok\\(census_of\\(indexed\\.into_iter\\(\\)\\.chain\\(projected\\), &standings\\)\\)",
-        "a damaged head stops the lineage that may have its ledger there, and no other": "let\\s*MarkedLedgers\\s*\\{\\s*listings,\\s*set_aside\\s*\\}\\s*=\\s*self\\.pools\\.marked_ledgers\\(namespace,\\s*drained\\)\\.await\\?;\\s*if\\s*!set_aside\\.is_empty\\(\\)\\s*\\{\\s*let\\s*mut\\s*enrollments\\s*=\\s*self\\.directory\\.indexed_enrollments\\(namespace\\)\\.await\\?;\\s*enrollments\\.extend\\(self\\.pools\\.census_enrollments\\(namespace\\)\\.await\\?\\);\\s*let\\s*named:\\s*BTreeSet<_>\\s*=\\s*enrollments\\.into_iter\\(\\)\\.map\\(\\|enrollment\\|\\s*enrollment\\.ledger\\)\\.collect\\(\\);\\s*if\\s*let\\s*Some\\(ledger\\)\\s*=\\s*set_aside\\.iter\\(\\)\\.find\\(\\|member\\|\\s*waits\\(member\\.mark,\\s*named\\.contains\\(&member\\.database\\)\\)\\)\\s*\\{\\s*return\\s*Err\\(damaged_ledger\\(ledger\\.database\\)\\);\\s*\\}\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell-records/src/fences/census.rs"
-      ],
-      "require": {
-        "a rebuild identity bound to another lineage is refused": "pub async fn bind\\([\\s\\S]*?Some\\(held\\) if held\\.identity != \\*identity => Ruling::Refuse\\(another_lineage\\(\\)\\),\\s*Some\\(_\\) => Ruling::Keep,",
-        "a frozen census never takes again and only the current take freezes": "pub async fn freeze\\([\\s\\S]*?Some\\(HeldCensus \\{ state: CensusState::Frozen \\{ \\.\\. \\}, \\.\\. \\}\\) => Ruling::Keep,\\s*Some\\(held\\) => match held\\.take\\.checked_add\\(1\\) \\{[\\s\\S]*?Some\\(HeldCensus \\{ state: CensusState::Frozen \\{ \\.\\. \\}, \\.\\. \\}\\) => Ruling::Keep,\\s*Some\\(held\\) if held\\.take == claimed\\.take => \\{\\s*Ruling::Write\\(HeldCensus \\{ state: CensusState::Frozen",
-        "each take writes its members under its own take number": "fn member_key\\(&self, rebuild: Uuid, take: u64, database: DatabaseId\\)[\\s\\S]*?&\\[CENSUS, &rebuild\\.simple\\(\\)\\.to_string\\(\\), TAKE, &Self::take_segment\\(take\\), &database\\.hex\\(\\)\\]",
-        "a disposal keeps its first receipt and refuses another caller label": "let own = held\\.disposal\\.caller_label\\(\\)\\.is_some_and\\(\\|bound\\| bound == caller_label\\);\\s*match disposing\\(held\\.disposal\\.stage\\(epoch\\), own, [\\s\\S]*?Ruling::Keep => Ruling::Keep,[\\s\\S]*?Blocked::OtherCaller\\) => Ruling::Refuse\\(another_label\\(\\)\\),",
-        "no member is disposed before its census freezes": "let CensusState::Frozen \\{ \\.\\. \\} = held\\.state else \\{ return Err\\(census_unsettled\\(",
-        "a member with a damaged head is never disposed of": "match disposing\\(held\\.disposal\\.stage\\(epoch\\), own, disposable\\(held\\.standing\\.place\\(\\)\\), act\\) \\{[\\s\\S]*?Blocked::Damaged\\) => Ruling::Refuse\\(damaged_member\\(database\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/admin.rs",
-        "rust/crates/cell/src/control.rs",
-        "rust/crates/cell/src/control/administration.rs"
-      ],
-      "forbid": {
-        "the framed admin protocol carries no fence register rebuild": "RebuildFenceRegisters|FenceRegistersRebuilt"
-      }
-    },
-    {
-      "paths": [
-        "rust/proto/data/fences_and_generations.proto"
-      ],
-      "require": {
-        "the public lineage swap refuses force and explicit namespace (R84 Section 3.1)": "(?s)message SwapFenceLineageRequest \\{.*?reserved 4, 5;.*?reserved \"force\", \"namespace\";"
       }
     },
     {

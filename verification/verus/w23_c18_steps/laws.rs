@@ -1,6 +1,6 @@
 //! Composition laws for the production decisions mounted by this area.
 
-use crate::{fence_rebuild_step, files_step, judgment_step, pg_type_step, projection_step, receipt_step, ship_step};
+use crate::{files_step, judgment_step, pg_type_step, projection_step, receipt_step, ship_step};
 use vstd::prelude::*;
 
 verus! {
@@ -59,29 +59,6 @@ proof fn retirement_bounds_a_grant_without_rejudging_it(grant: i64, assigned: Op
         let mint = judgment_step::mint_clock_spec(census, Some(bound));
         census == grant && mint >= grant && mint >= bound && (mint == grant || mint == bound)
     }),
-{
-}
-
-proof fn draining_two_homes_in_either_order_gives_the_same_prefix(a: u64, b: u64, c: u64)
-    ensures fence_rebuild_step::frontier(fence_rebuild_step::frontier(a, b), c)
-        == fence_rebuild_step::frontier(fence_rebuild_step::frontier(a, c), b),
-{
-}
-
-proof fn tied_cursors_consume_both_sides_once(id: u128, damaged: bool)
-    ensures
-        fence_rebuild_step::first_key(Some(id), Some(id)) == Some(id),
-        fence_rebuild_step::at_front(Some(id), Some(id)),
-        fence_rebuild_step::belongs(fence_rebuild_step::at_front(Some(id), Some(id)), damaged),
-{
-}
-
-proof fn an_unenrolled_damaged_head_precedes_a_later_enrollment(head: u128, later: u128)
-    requires head < later,
-    ensures
-        fence_rebuild_step::first_key(Some(later), Some(head)) == Some(head),
-        !fence_rebuild_step::at_front(Some(later), Some(head)),
-        fence_rebuild_step::belongs(false, true),
 {
 }
 

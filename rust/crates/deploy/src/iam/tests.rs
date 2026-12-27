@@ -670,18 +670,10 @@ fn a_pool_root_writes_only_its_own_pool() {
 }
 
 #[test]
-fn control_fence_recovery_can_list_and_read_the_physical_heads() {
+fn control_can_list_and_read_the_physical_heads() {
     use rtdb_log::scoped_head::HeadCensus;
 
     let control = section(None, "control");
-    let list = statement(&control, "ControlFenceRecoveryList");
-    let enrollments = "registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment";
-    assert_eq!(list["Effect"], "Allow");
-    assert_eq!(strings(&list["Action"]), ["s3:ListBucket"]);
-    assert_eq!(strings(&list["Resource"]), [REGISTERS]);
-    assert_eq!(list["Condition"], json!({
-        "StringLike": {"s3:prefix": [enrollments, format!("{enrollments}/*")]}
-    }));
     let census = statement(&control, "ControlHeadCensusList");
     assert_eq!(census["Effect"], "Allow");
     assert_eq!(strings(&census["Action"]), ["s3:ListBucket"]);
@@ -689,7 +681,7 @@ fn control_fence_recovery_can_list_and_read_the_physical_heads() {
     assert_eq!(census["Condition"], json!({"StringLike": {"s3:prefix": [HeadCensus::PREFIX]}}));
     let key = logkeeper::locator::head_key(&log_ref("domain"));
     assert!(key.starts_with(HeadCensus::PREFIX));
-    let get = statement(&control, "ControlFenceRecoveryHeads");
+    let get = statement(&control, "ControlHeadCensusRead");
     assert_eq!(get["Effect"], "Allow");
     assert_eq!(strings(&get["Action"]), ["s3:GetObject"]);
     let [pattern] = <[String; 1]>::try_from(strings(&get["Resource"])).unwrap();
@@ -881,26 +873,25 @@ fn keeper_sidecars_are_conditional_registers_of_rtdb_and_evidence_is_create_only
 #[test]
 fn effective_control_list_distinguishes_the_census_grant_from_bucket_listing() {
     let control = [section(None, "control"), section(None, "bucket"), section(None, "log_bucket")].concat();
-    let family = ControlFamily::FenceEnrollment.declaration();
+    let family = ControlFamily::NameIndex.declaration();
     let exact = family.prefix("c1", &[]).unwrap();
     let scoped = family.prefix("c1", &["ns"]).unwrap();
     let exact = format!("registers/{exact}");
     let scoped = format!("registers/{scoped}");
-    for (prefix, recovery_grant, bucket_grant) in [
-        ("head/", false, false),
-        (exact.trim_end_matches('/'), true, true),
-        (exact.as_str(), true, true),
-        (scoped.as_str(), true, true),
-        ("head/d1/", false, false),
-        ("head-annex/", false, false),
-        ("registers/rtdb/cell/c12/", false, false),
-        ("", false, false),
+    for (prefix, bucket_grant) in [
+        ("head/", false),
+        (exact.trim_end_matches('/'), true),
+        (exact.as_str(), true),
+        (scoped.as_str(), true),
+        ("head/d1/", false),
+        ("head-annex/", false),
+        ("registers/rtdb/cell/c12/", false),
+        ("", false),
     ] {
         let context = [("aws:SecureTransport", "true"), ("s3:prefix", prefix)];
         let matches = s3_decisions(&control, "s3:ListBucket", REGISTERS, &context);
-        assert_eq!(matches.iter().any(|statement| statement["Sid"] == "ControlFenceRecoveryList"), recovery_grant, "{prefix}");
         assert_eq!(matches.iter().any(|statement| statement["Sid"] == "ControlBucketList"), bucket_grant, "{prefix}");
-        assert_eq!(s3_allowed(&control, "s3:ListBucket", REGISTERS, &context), recovery_grant || bucket_grant, "{prefix}");
+        assert_eq!(s3_allowed(&control, "s3:ListBucket", REGISTERS, &context), bucket_grant, "{prefix}");
     }
     for (prefix, census) in [("head/", true), ("head/d1/", false), ("head-annex/", false), ("hint/c1/", false), (scoped.as_str(), false), ("", false)] {
         let context = [("aws:SecureTransport", "true"), ("s3:prefix", prefix)];

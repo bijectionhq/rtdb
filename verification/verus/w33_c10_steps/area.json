@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for local writer keys, listed changes, route steps, the census of a fence rebuild, tier scopes and unread evidence.",
+  "summary": "Pure decisions for local writer keys, listed changes, route steps, tier scopes and unread evidence.",
   "caller_sources": [
     "rust/crates/crypto/src/local.rs",
     "rust/crates/typed-memory/src/memory/transitions.rs",
     "rust/crates/cell-records/src/records/routes/transition.rs",
-    "rust/crates/cell/src/control/fence_recovery.rs",
     "rust/crates/log/src/keeper/tier.rs",
     "rust/crates/log/src/refusal.rs"
   ],
@@ -24,10 +23,6 @@
     "proof::transition_w33_step::is_proposed": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
     "proof::transition_w33_step::has_next": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
     "proof::transition_w33_step::is_bound": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
-    "proof::fence_recovery_w33_step::page_leads_on": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-    "proof::fence_recovery_w33_step::pool_now": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-    "proof::fence_recovery_w33_step::drop_ordered": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-    "proof::fence_recovery_w33_step::may_be_unborn": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
     "proof::tier_w33_step::call_ends_in_time": "rust/crates/log/src/keeper/tier_w33_step.rs",
     "proof::tier_w33_step::is_own_scope": "rust/crates/log/src/keeper/tier_w33_step.rs",
     "proof::refusal_w33_step::condemns": "rust/crates/log/src/refusal/refusal_w33_step.rs",
@@ -47,9 +42,7 @@
     "proof::laws::adjoining_changes_leave_no_gap": "verification/verus/w33_c10_steps/laws.rs",
     "proof::laws::an_unlisted_edit_stops_the_listing_of_each_place": "verification/verus/w33_c10_steps/laws.rs",
     "proof::laws::a_proposed_step_applies": "verification/verus/w33_c10_steps/laws.rs",
-    "proof::laws::a_settling_route_takes_no_step": "verification/verus/w33_c10_steps/laws.rs",
-    "proof::laws::a_directory_is_read_forwards": "verification/verus/w33_c10_steps/laws.rs",
-    "proof::laws::an_ordered_member_was_born": "verification/verus/w33_c10_steps/laws.rs"
+    "proof::laws::a_settling_route_takes_no_step": "verification/verus/w33_c10_steps/laws.rs"
   },
   "controls": {
     "w33_c10_local_writer_domain": {
@@ -184,74 +177,6 @@
         {
           "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
           "function": "is_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_recovery_page_leads_on": {
-      "defect": "Reads a directory again from the place where the page began.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-          "find": "            Some(began) => id > began,\n",
-          "replace": "            Some(began) => id >= began,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-          "function": "page_leads_on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_recovery_pool_now": {
-      "defect": "Looks for a moved member in the pool that it left.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-          "find": "        Some(pool) => pool,\n        None => census,\n",
-          "replace": "        Some(_) => census,\n        None => census,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-          "function": "pool_now",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_recovery_drop_ordered": {
-      "defect": "Takes every frozen member for one whose Drop was ordered.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-          "find": "        Some(issued) => issued,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-          "function": "drop_ordered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_recovery_may_be_unborn": {
-      "defect": "Settles a member that was frozen as one that was never born.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-          "find": "        Some(_) => false,\n        None => true,\n",
-          "replace": "        Some(_) => true,\n        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs",
-          "function": "may_be_unborn",
           "category": "postcondition not satisfied"
         }
       ]

@@ -296,6 +296,19 @@ A `Changes` feed opens with `until.sealed`, which carries the interests, the wri
 Such an open with a name, `require_seal_evidence`, `event_pages`, `cursor_pin_id`, `cursor_account` or `holds_nothing` is refused `InvalidRequest`.
 Both answer through a cell ingress under a fresh keeper witness, like every other read and feed.
 
+=== RTDB keeps no register of a caller's fences
+
+The protocol of tenure fences is gone from the wire, with its messages and registers.
+
+* `rtdb.data.v1.Data` no longer has `ReadFences`, `ObserveTransitions`, `ListFenceEnrollments`, `SwapFenceLineage` and `ReadFenceActor`.
+* The operator service no longer has `SwapFenceLineage`, `ResolveFenceActor`, `RebuildFenceRegisters`, `ReadFenceRebuild` and `DisposeFenceRebuildMember`.
+* `Submit` no longer takes `fence_lineage`, `fence_claims` and the mutations `raise_fence`, `seal_fence_range`, `confirm_fences` and `lineage_stamp`, and no reply tells of a fence.
+* `HostedArchive` is gone from `rtdb-client`. A copy of a hosted database is no longer taken through it.
+
+A caller that fences its own work keeps the fence as a row and guards that row in the batch that relies on it.
+A restore takes the row back with the database. Keep the highest value in a database that you do not restore, and raise the row again after a restore.
+The registers `fence-enrollment`, `fence-lineage`, `fence-installation` and `fence-rebuild` of a cell are not read any more, so make a cell that has them anew.
+
 === The wire says wakeup where it said reaction
 
 Every name of `rtdb.data.v1` and `rtdb.error.v1` that said `reaction` says `wakeup`, at the same tag and with the same meaning.

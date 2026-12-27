@@ -25,14 +25,6 @@ pub(crate) fn with_list(entries: u64, list: usize) -> u64 {
     if more <= u64::MAX - entries { entries + more } else { u64::MAX }
 }
 
-/// The conditions that a write states: its guards and its fence claims.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == capped(guards + claims),
-))]
-pub(crate) fn conditions(guards: usize, claims: usize) -> u64 {
-    with_list(guards as u64, claims)
-}
-
 /// Whether an operation that was refused may still have changed durable state. A recorded refusal is final: it applied nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (uncertain && !recorded),

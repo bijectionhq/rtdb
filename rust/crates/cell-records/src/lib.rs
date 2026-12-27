@@ -14,7 +14,6 @@ pub mod byte_text;
 pub mod ended_name;
 pub mod errors;
 pub mod extension;
-pub mod fences;
 pub mod feed_keys;
 pub mod floor_evidence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

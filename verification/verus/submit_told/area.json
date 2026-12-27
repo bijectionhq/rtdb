@@ -16,8 +16,7 @@
     "proof::laws::refusal_keeps_its_source": "verification/verus/submit_told/laws.rs",
     "proof::laws::mismatched_source_is_never_released": "verification/verus/submit_told/laws.rs",
     "proof::laws::a_change_that_stands_is_never_told_as_refused": "verification/verus/submit_told/laws.rs",
-    "proof::laws::a_refusal_is_told_as_itself": "verification/verus/submit_told/laws.rs",
-    "proof::laws::a_write_of_fences_alone_is_no_commit": "verification/verus/submit_told/laws.rs"
+    "proof::laws::a_refusal_is_told_as_itself": "verification/verus/submit_told/laws.rs"
   },
   "controls": {
     "a_refusal_without_a_cut_is_tagged_as_recorded": {
@@ -34,23 +33,6 @@
       "defect": "A recorded verdict can silently lose its cut.",
       "mutate": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","find":"(Told::RecordedRefusal, None) | (Told::Refusal, Some(_)) => None,","replace":"(Told::RecordedRefusal, None) => Some((Refusal::Unrecorded(exchange), details)), (Told::Refusal, Some(_)) => None,"}],
       "expect": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","function":"refusal_parts","category":"postcondition not satisfied"}]
-    },
-    "fences_alone_pass_for_a_commit": {
-      "defect": "A write that appended nothing is told as applied.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
-          "find": "Answer::FenceNoop => Told::Fences,",
-          "replace": "Answer::FenceNoop => Told::Applied,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
-          "function": "told",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "an_unrecorded_refusal_claims_a_cut": {
       "defect": "A refusal that the log does not hold is told as recorded.",

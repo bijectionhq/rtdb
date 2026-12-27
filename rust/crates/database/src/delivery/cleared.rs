@@ -44,8 +44,6 @@ impl<T> Answer<T> {
 /// owes no closure check. Each case names the whole content of the reply it exempts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NoErasable {
-    /// Raised fence numbers and confirmed incarnations under digests the fencing application derived.
-    FenceRegister,
     /// The declared key column's name, the lane's hash range and the change positions a wakeup has consumed.
     /// A position is a commit version with the digest of a table name, a row address and an ordinal, never of a value.
     WakeupLane,
@@ -64,8 +62,6 @@ pub enum NoErasable {
     /// The groups a database declared for its census, its cut and its suspension identity, with no total, or
     /// the totals of a birth root that holds no row.
     CensusRegister,
-    /// The fence lineages an actor enrolled, by the names it gave them.
-    FenceEnrollments,
 }
 
 /// A check made outside the view a value was read from, after the value was computed. Each case names the whole check,

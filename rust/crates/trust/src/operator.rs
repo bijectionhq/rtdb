@@ -65,12 +65,11 @@ impl OperatorActor {
     }
 }
 
-/// The exact Cell, founder, fence, database, route or extension target an operation names.
+/// The exact Cell, founder, database, route or extension target an operation names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OperatorTarget {
     Accounts { account: Option<String> },
     Recovery { source: String },
-    FenceActor,
     GrantRoots { root: Option<String> },
     Revocation { principal: [u8; 32] },
     RetirePool { pool: String },
@@ -81,7 +80,6 @@ pub enum OperatorTarget {
     StoreAdmission,
     FounderTrust,
     Founder { founder: [u8; 16] },
-    FenceLineage { actor: [u8; 32], lineage: String },
     Create { pool: String, name: String },
     Fork { parent: String, child: String },
     Database { name: String },
@@ -125,11 +123,11 @@ pub fn authorize(
 /// The match is exhaustive so that a new target needs its own decision here.
 fn operator_grant(operation: &OperatorOperation) -> bool {
     match &operation.target {
-        OperatorTarget::Accounts { .. } | OperatorTarget::Recovery { .. } | OperatorTarget::FenceActor
+        OperatorTarget::Accounts { .. } | OperatorTarget::Recovery { .. }
         | OperatorTarget::GrantRoots { .. } | OperatorTarget::Revocation { .. } | OperatorTarget::RetirePool { .. }
         | OperatorTarget::Members { .. }
         | OperatorTarget::Node { .. } | OperatorTarget::ReservationLimits { .. } | OperatorTarget::StoreAdmission
-        | OperatorTarget::FounderTrust | OperatorTarget::Founder { .. } | OperatorTarget::FenceLineage { .. }
+        | OperatorTarget::FounderTrust | OperatorTarget::Founder { .. }
         | OperatorTarget::Create { .. } | OperatorTarget::Fork { .. } | OperatorTarget::Database { .. }
         | OperatorTarget::Quarantine { .. } | OperatorTarget::Move { .. } | OperatorTarget::Route { .. }
         | OperatorTarget::PoolSigner { .. } | OperatorTarget::PoolKek { .. } | OperatorTarget::Extension { .. } => true,

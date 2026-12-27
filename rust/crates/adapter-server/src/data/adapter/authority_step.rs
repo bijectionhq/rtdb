@@ -1,5 +1,4 @@
-//! What a data call may ask beyond the right that bound it: every place, a guard over every place, a table's layout, a change,
-//! and the swap of a fence lineage.
+//! What a data call may ask beyond the right that bound it: every place, a guard over every place, a table's layout, and a change.
 //!
 //! The Verus area `place_authority` proves over these functions that a caller without the writer epoch reads every place
 //! only when it may read every row, and guards every place only when it may also write and span.
@@ -137,39 +136,10 @@ pub(super) fn change(changes: bool) -> Option<Change> {
     if changes { Some(Change { _sealed: () }) } else { None }
 }
 
-/// Permits one swap of a fence lineage. Only [`lineage_swap`] makes one.
-pub(crate) struct LineageSwap {
-    _sealed: (),
-}
-
-/// A swap seals the ledger before it, which holds back the writes of others, so its caller writes every label.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Some == writes_every_label))]
-pub(super) fn lineage_swap(_change: Change, writes_every_label: bool) -> Option<LineageSwap> {
-    if writes_every_label { Some(LineageSwap { _sealed: () }) } else { None }
-}
-
 /// Whether a submission may be decided. One that only erases needs no Write, as the right to erase admitted it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (writes || erases_only)))]
 pub(super) fn submits(writes: bool, erases_only: bool) -> bool {
     writes || erases_only
-}
-
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct MissingActor;
-
-/// Only fences and owner counters bind an actor. A missing identity cannot be synthesized.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Err <==> required && actor is None,
-    out == Ok(None) <==> !required,
-    required && actor is Some ==> out == Ok(actor),
-))]
-pub(super) fn submit_actor<A>(required: bool, actor: Option<A>) -> Result<Option<A>, MissingActor> {
-    if !required { return Ok(None); }
-    match actor {
-        Some(identity) => Ok(Some(identity)),
-        None => Err(MissingActor),
-    }
 }
 
 /// Ordering honors a requested epoch. Serving authority always names the writer answering now.

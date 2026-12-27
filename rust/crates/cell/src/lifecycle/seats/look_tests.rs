@@ -89,15 +89,6 @@ impl Simulated {
         }).await
     }
 
-    /// The seal of a rebuild that needs the last writer gone.
-    async fn seal_absent(&self) -> Result<Lsn> {
-        let wall = rtdb_effects::system::wall();
-        self.settled(async || {
-            let epoch = self.log.observe_head().await.unwrap().writer_epoch;
-            self.seats.seal_absent(DB, epoch, wall.as_ref()).await
-        }).await
-    }
-
     async fn open(&self) -> Result<SealOutcome> {
         self.settled(async || {
             let hot = self.log.observe_head().await.unwrap().into_head();
@@ -119,7 +110,6 @@ impl Simulated {
         if !EMPTY_COPY_EXPIRES { return self.assert_opened(opened, acknowledged); }
         assert_eq!(opened.err().expect("the way down is gone").code, code);
         assert_eq!(self.stopped_open().await.unwrap_err().code, code);
-        assert_eq!(self.seal_absent().await.unwrap_err().code, code);
         assert_eq!(self.log.observe_head().await.unwrap().head, before, "the head is untouched");
         assert!(self.seats.held(DB).is_none());
     }

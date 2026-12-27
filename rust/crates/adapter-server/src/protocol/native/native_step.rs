@@ -30,33 +30,6 @@ pub(crate) enum Debit {
 verus! {
 pub(crate) open spec fn frame_control(tag: bool, lease: bool, epochs: bool, quorum: bool) -> bool { tag || lease || epochs || quorum }
 pub(crate) open spec fn transaction_control(fences: bool, custody: bool) -> bool { fences || custody }
-
-// lean-link: submit_order = RTDB.Transaction.Submission.lineageFrame
-pub(super) open spec fn write_lineage_spec(named: bool, primary: bool, alternative: bool) -> bool {
-    if named { primary || alternative } else { !primary && !alternative }
-}
-}
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum WriteLineage<T> {
-    Mismatch,
-    Unfenced,
-    Fenced(T),
-}
-
-/// A conditional fence write needs its lineage before either arm has been chosen.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    !(out is Mismatch) <==> write_lineage_spec(name is Some, primary, alternative),
-    out is Unfenced <==> name is None && !primary && !alternative,
-    out is Fenced <==> name is Some && (primary || alternative),
-    out matches WriteLineage::Fenced(held) ==> name == Some(held),
-))]
-pub(super) fn write_lineage<T>(name: Option<T>, primary: bool, alternative: bool) -> WriteLineage<T> {
-    match (name, primary || alternative) {
-        (Some(held), true) => WriteLineage::Fenced(held),
-        (None, false) => WriteLineage::Unfenced,
-        (Some(_), false) | (None, true) => WriteLineage::Mismatch,
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -180,28 +153,13 @@ pub(super) fn receipt<T>(named: [u8; 16], held: [u8; 16], evidence: Option<T>) -
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Validation<F> {
-    WrongLog,
-    Validated,
-    FenceNoop(F),
-}
-
-/// An explicitly empty fence list still answers a fence operation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is WrongLog <==> requested != actual,
-    out is Validated <==> requested == actual && fences is None,
-    out is FenceNoop <==> requested == actual && fences is Some,
-    out matches Validation::FenceNoop(held) ==> fences == Some(held),
-))]
-pub(super) fn validation<F>(requested: [u8; 32], actual: [u8; 32], fences: Option<F>) -> Validation<F> {
-    if requested != actual { return Validation::WrongLog; }
+/// Whether a receipt without a record validates the request: it is of the requested log and carries no fences.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> requested == actual && !fences))]
+pub(super) fn validates(requested: [u8; 32], actual: [u8; 32], fences: bool) -> bool {
+    if fences || requested != actual { return false; }
     #[cfg(verus_keep_ghost)]
     proof! { assert(requested =~= actual); }
-    match fences {
-        Some(held) => Validation::FenceNoop(held),
-        None => Validation::Validated,
-    }
+    true
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count == 0 || put))]

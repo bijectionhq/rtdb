@@ -6,7 +6,6 @@ import "rtdb.admission.v1.proto";
 
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
-import "data/fences_and_generations.proto";
 import "data/wakeups_and_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
@@ -225,9 +224,9 @@ message ScopedUnique {
 }
 
 message Mutation {
-  reserved 4, 13, 19, 20, 23, 24, 25, 27;
+  reserved 4, 13 to 17, 19, 20, 23, 24, 25, 27;
   reserved "delete", "raise_generation_floor", "escrow_tenure", "set_global", "set_tenancy", "add_owner_counter";
-  reserved "settle_owner_counter", "operator_seal_fence_range";
+  reserved "settle_owner_counter", "operator_seal_fence_range", "raise_fence", "seal_fence_range", "confirm_fences", "lineage_stamp";
   oneof op {
     TableDef define = 1;
     DropTable drop_table = 2;
@@ -241,10 +240,6 @@ message Mutation {
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 11;
     WakeupEdit wakeup = 12;
-    RaiseFence raise_fence = 14;
-    SealFenceRange seal_fence_range = 15;
-    ConfirmFences confirm_fences = 16;
-    LineageStamp lineage_stamp = 17;
     // Assert a guard at the ordered predecessor only if this arm is selected.
     // Requires typed.arm-observations. It does not choose or change the arm.
     Guard observe = 21;
@@ -372,8 +367,8 @@ message SubmitRequest {
   bool report_work = 18;
   reserved 19;
   reserved "standing";
-  // Common to both arms, judged at the ordered predecessor.
-  repeated FenceClaim fence_claims = 20;
+  reserved 20;
+  reserved "fence_claims";
   // Required.
   oneof incarnation {
     // The database and restore marker that the caller observed. A write to another incarnation is refused.
@@ -397,10 +392,8 @@ message SubmitRequest {
   rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 32;
   // Ordered generation admission evidence. Empty means absent.
   bytes generation_lease = 33;
-  // The caller's stable fence lineage name, 1 to 64 bytes of [0-9A-Za-z._-], compared as exact bytes.
-  // Required exactly when a branch carries a fence write; every fence write acts in that lineage of the
-  // authenticated actor (see SwapFenceLineageReply.namespace).
-  optional string fence_lineage = 34;
+  reserved 34;
+  reserved "fence_lineage";
   // Checked at the deciding head after retained receipt lookup. Equal epochs prove that no record changed the named domains.
   // They prove nothing about time: a row that expired since the epochs were observed changes no epoch until it is swept. Keep
   // the guard `unchanged` where the predicate can select a row that expires or is a present selection, in a database with
@@ -418,8 +411,8 @@ message SubmitRequest {
   // A retry sends the same value. Another value, or its absence where the original had one, is another request under the
   // same key. Absent, the request keeps commitments that a guess of a whole part can be tested against.
   optional bytes blinding = 37;
-  // How many conditions the request has: the entries of guards and fence_claims together. A request that lost one of them
-  // would write without it, so one that holds another number is refused. Zero, or absent, says that there is none.
+  // How many conditions the request has: the entries of guards. A request that lost one of them would write without it, so
+  // one that holds another number is refused. Zero, or absent, says that there is none.
   uint64 conditions = 40;
   // Require independently verifiable keeper votes for a recorded decision, including on retry.
   // This affects the reply only. Missing evidence leaves the attempt unsettled, even if it applied.
@@ -471,9 +464,8 @@ message Applied {
   repeated AddResult condition_adds = 10;
   // Failed fit targets in request order, committed with the denial arm.
   repeated BoundGroup fit_denials = 11;
-  // The committed value and last change of each point raise.
-  // A fence-only no-op answers from the committed head without a frame, digest or seal.
-  repeated FenceState fences = 12;
+  reserved 12;
+  reserved "fences";
   reserved 13;
   reserved "escrow";
   reserved 14;

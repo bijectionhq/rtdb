@@ -135,10 +135,6 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/served-exit` | overwritten | The last node that ended itself because its served log was lost | One per pool | Never |
 | `register/pool-domain` | stays | Storage domain of a pool | One per pool | Never |
 | `register/domain-media` | deleted | Names of a domain's media | One per domain | `rtdb move-domain-media` deletes it and binds the new one |
-| `register/fence-enrollment` | deleted | Enrollment of a database in a ledger | Database and ledger | At disposal |
-| `register/fence-lineage` | overwritten | Current fence lineage and the sealed ones before it | One per installation. The row grows by one id for each sealed predecessor. | Never |
-| `register/fence-installation` | overwritten | Admission of an installation | One per installation | Never |
-| `register/fence-rebuild` | overwritten | Progress of a rebuild | One per installation | Never |
 | `register/reservation-limits` | overwritten | Limits of reservations | One per cell | Never |
 | `register/region-import` | overwritten | Claims of an import after a regional loss | Imported database | Never |
 | `register/store-admission` | overwritten | Builds that may write | One per cell | Never |

@@ -56,12 +56,10 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         alternative: request.alternative.clone(),
         within: request.within,
         rows: request.rows.clone(),
-        fence_claims: request.fence_claims.clone(),
         incarnation: request.incarnation.clone(),
         conditions: request.conditions,
         custody_edep: request.custody_edep,
         client_admission_tag: request.client_admission_tag.clone(),
-        fence_lineage: request.fence_lineage.clone(),
         blinding: request.blinding.clone(),
         retry_identity: request.retry_identity.clone(),
         database: Default::default(),
@@ -102,18 +100,16 @@ mod tests {
             attempt(&mut retried);
             assert_eq!(submit_digest(&retried), digest);
         }
-        let writes: [fn(&mut proto::SubmitRequest); 13] = [
+        let writes: [fn(&mut proto::SubmitRequest); 11] = [
             |request| request.database_id = Bytes::from_static(&[2; 16]),
             |request| request.guards.push(Default::default()),
             |request| request.mutations.push(Default::default()),
             |request| request.alternative = Some(Default::default()),
             |request| request.within = Some(Default::default()),
             |request| request.rows.push(Default::default()),
-            |request| request.fence_claims.push(Default::default()),
             |request| request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
             |request| request.custody_edep = None,
             |request| request.client_admission_tag = Some(Default::default()),
-            |request| request.fence_lineage = Some("lane".into()),
             |request| request.blinding = Some(Bytes::from_static(&[6; 32])),
             |request| request.retry_identity = Some(Default::default()),
         ];

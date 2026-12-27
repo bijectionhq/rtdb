@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for seek windows, vector hashes, rebindable batches, the unit segment index, replaced regions and the fence census.",
+  "summary": "Pure decisions for seek windows, vector hashes, rebindable batches, the unit segment index and replaced regions.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/columnar/src/hash.rs",
     "rust/crates/tx/src/transact.rs",
     "rust/crates/catalog/src/unit_segments.rs",
-    "rust/crates/keys/src/family_head/recovery/replaced.rs",
-    "rust/crates/cell-records/src/fences/census.rs"
+    "rust/crates/keys/src/family_head/recovery/replaced.rs"
   ],
   "flags": [
     "--edition",
@@ -71,19 +70,12 @@
     "proof::replaced_step::places_ascend": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
     "proof::replaced_step::states_destruction": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
     "proof::replaced_step::carried_from_another": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::census_step::page_limit": "rust/crates/cell-records/src/fences/census/census_step.rs",
-    "proof::census_step::joins_take": "rust/crates/cell-records/src/fences/census/census_step.rs",
-    "proof::census_step::one_more": "rust/crates/cell-records/src/fences/census/census_step.rs",
-    "proof::census_step::names_epoch": "rust/crates/cell-records/src/fences/census/census_step.rs",
-    "proof::census_step::issued_at": "rust/crates/cell-records/src/fences/census/census_step.rs",
-    "proof::census_step::is_listed_member": "rust/crates/cell-records/src/fences/census/census_step.rs",
     "proof::laws::a_count_goes_on_after_its_restore": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::capped_totals_ignore_the_order": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::a_gap_states_one_number": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::stated_numbers_ascend": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::no_space_follows_itself": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::the_last_end_ignores_the_order": "verification/verus/w15_c05_steps/laws.rs",
-    "proof::laws::a_take_never_goes_back": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::a_coefficient_fills_its_bits": "verification/verus/w15_c05_steps/laws.rs"
   },
   "controls": {
@@ -1018,108 +1010,6 @@
         {
           "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
           "function": "carried_from_another",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_census_page_limit": {
-      "defect": "Lets a page be as long as it was asked.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "find": "else if limit > most { most } else { limit }\n}",
-          "replace": "else { limit }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "function": "page_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_census_joins_take": {
-      "defect": "Accepts a member twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "find": "        Some(last) => last < next,\n",
-          "replace": "        Some(last) => last <= next,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "function": "joins_take",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_census_one_more": {
-      "defect": "Leaves a member uncounted.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "find": "{ count + 1 }\n}",
-          "replace": "{ count }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "function": "one_more",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_census_names_epoch": {
-      "defect": "Takes a caller that names no epoch for one that names the frozen one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "function": "names_epoch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_census_issued_at": {
-      "defect": "Moves the time of a Drop that was ordered.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "find": "        Some(first) => first,\n",
-          "replace": "        Some(_) => now,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "function": "issued_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_census_is_listed_member": {
-      "defect": "Accepts the register of another member.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "find": "    listed == held\n",
-          "replace": "    listed != held\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/fences/census/census_step.rs",
-          "function": "is_listed_member",
           "category": "postcondition not satisfied"
         }
       ]

@@ -310,13 +310,13 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::ReadFences\n        | Verb::ObserveTransitions | Verb::LookupWakeupLane\n        | Verb::LookupWakeupLayout | Verb::ReadRecoveryCertificate => true,",
-          "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::ReadFences\n        | Verb::ObserveTransitions | Verb::LookupWakeupLane\n        | Verb::LookupWakeupLayout => true,"
+          "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus\n        | Verb::LookupWakeupLane\n        | Verb::LookupWakeupLayout | Verb::ReadRecoveryCertificate => true,",
+          "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus\n        | Verb::LookupWakeupLane\n        | Verb::LookupWakeupLayout => true,"
         },
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "        Verb::ListFenceEnrollments",
-          "replace": "        Verb::ReadRecoveryCertificate | Verb::ListFenceEnrollments"
+          "find": "        Verb::ReadIndex | Verb::FamilyRelayCapabilities",
+          "replace": "        Verb::ReadRecoveryCertificate | Verb::ReadIndex | Verb::FamilyRelayCapabilities"
         }
       ],
       "expect": [
@@ -333,12 +333,12 @@
       ]
     },
     "a_writer_read_is_a_change": {
-      "defect": "The read of the fences counts as a change.",
+      "defect": "The lookup of a wakeup lane counts as a change.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-          "find": "        Verb::SwapFenceLineage | Verb::PinFeed",
-          "replace": "        Verb::ReadFences | Verb::SwapFenceLineage | Verb::PinFeed"
+          "find": "        Verb::PinFeed | Verb::ReleaseFeedPin",
+          "replace": "        Verb::LookupWakeupLane | Verb::PinFeed | Verb::ReleaseFeedPin"
         }
       ],
       "expect": [
@@ -405,13 +405,13 @@
         }
       ]
     },
-    "a_read_of_fences_has_the_verb_of_a_swap": {
-      "defect": "A read of fences leaves as a call that changes them, without the witness that a read needs.",
+    "a_lookup_of_a_lane_has_the_verb_of_a_pin": {
+      "defect": "A lookup of a wakeup lane leaves as a call that changes a pin, without the witness that a read needs.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "WriterRead::ReadFences => Verb::ReadFences,",
-          "replace": "WriterRead::ReadFences => Verb::SwapFenceLineage,"
+          "find": "WriterRead::LookupWakeupLane => Verb::LookupWakeupLane,",
+          "replace": "WriterRead::LookupWakeupLane => Verb::PinFeed,"
         }
       ],
       "expect": [

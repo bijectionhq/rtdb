@@ -41,16 +41,11 @@ pub mod data {
             Hold { on, rows }, "hold.listed";
             EraseUnits { units, generation_units }, "erase.listed";
             EraseUnproven { missing, may_remain }, "unproven.listed";
-            LineageStamp { sealed_ids }, "lineage_stamp.listed";
-            SwapFenceLineageRequest { sealed_ids }, "swap_fence_lineage.listed";
-            FencePage { confirmed, sealed, fences }, "fence_page.listed";
         }
 
         impl SubmitRequest {
-            /// The sender states this count after adding the last guard or fence claim.
-            pub fn held_conditions(&self) -> u64 {
-                crate::message_step::conditions(self.guards.len(), self.fence_claims.len())
-            }
+            /// The sender states this count after adding the last guard.
+            pub fn held_conditions(&self) -> u64 { self.guards.len() as u64 }
         }
 
         impl HistoryWindow {

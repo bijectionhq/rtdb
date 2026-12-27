@@ -10,8 +10,6 @@ mod transact_step;
 mod segment_step;
 #[path = "../../../rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs"]
 mod replaced_step;
-#[path = "../../../rust/crates/cell-records/src/fences/census/census_step.rs"]
-mod census_step;
 
 mod laws;
 

@@ -53,9 +53,6 @@ theorem scoped_submission (held : Option Nat) (tuples : Nat) :
        | some position => 0 < position ∧ 0 < tuples) := by
   cases held <;> simp [scopeFrame, scopePosition]
 
-def lineageFrame (named primary alternative : Bool) : Prop :=
-  named = (primary || alternative)
-
 def isolated (operations guards : Nat) (alternative timed : Bool) : Prop :=
   operations = 1 ∧ guards = 0 ∧ alternative = false ∧ timed = false
 

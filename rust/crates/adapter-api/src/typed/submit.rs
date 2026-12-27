@@ -4,6 +4,7 @@ use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
+    fence::FenceIncarnation,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, ScopedTuple, ScopedUnique, Submit, Term, UniqueCondition},
 };
@@ -198,6 +199,7 @@ pub fn submit_to_wire(
         return Err(invalid("a typed submission must bind the routed database log"));
     }
 
+    if submit.fence_lineage.is_some() { return Err(invalid("the wire carries no fence")); }
     let guards = submit.guards.iter().map(guard_to_wire).collect::<Result<Vec<_>, _>>()?;
     let mut puts = BTreeMap::new();
     let mutations = mutations_to_wire(&submit.ops, &mut puts)?;
@@ -211,7 +213,6 @@ pub fn submit_to_wire(
     let within = submit.within.map_or_else(proto::HistoryWindow::open, window_to_wire);
 
     Ok(proto::SubmitRequest {
-        fence_lineage: submit.fence_lineage.as_ref().map(|name| name.as_str().to_owned()),
         blinding: submit.blinding.map(|blinding| Bytes::copy_from_slice(blinding.expose())),
         custody_edep: None,
         client_admission_tag: None,
@@ -229,10 +230,20 @@ pub fn submit_to_wire(
         rows,
         report_work: false,
         require_keeper_quorum: false,
-        fence_claims: Vec::new(),
         incarnation: Some(proto::submit_request::Incarnation::of(None)),
         expect_epochs: None,
     })
+}
+
+/// The incarnation that a write names, from its bytes on the wire.
+pub fn incarnation(encoded: &[u8]) -> Result<FenceIncarnation, Status> {
+    encoded.try_into().map(FenceIncarnation::from_bytes).map_err(|_| invalid("an incarnation has 24 bytes"))
+}
+
+/// `request` for the incarnation that the caller observed. A restore since then refuses it.
+pub fn submit_for_incarnation(mut request: proto::SubmitRequest, expected: FenceIncarnation) -> proto::SubmitRequest {
+    request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::copy_from_slice(&expected.bytes()))));
+    request
 }
 
 fn window_to_wire(window: HistoryWindow) -> proto::HistoryWindow {
@@ -342,7 +353,8 @@ pub(super) fn mutation_to_wire<'a>(
             table_op(mutation),
         Mutation::InstantSeries(_) | Mutation::Delete { .. } | Mutation::Delta(_) | Mutation::Add(_)
         | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
-        Mutation::Fence(_) | Mutation::RequireUnique(_) => premise_op(mutation),
+        Mutation::RequireUnique(condition) => Some(proto::mutation::Op::RequireUnique(unique_to_wire(condition))),
+        Mutation::Fence(_) => return Err(invalid("the wire carries no fence")),
         Mutation::Erase(_) | Mutation::Wakeup(_) | Mutation::Observe(_) => checked_op(mutation)?,
         Mutation::SetGlobal { .. } => return Err(invalid("a typed global is written only by the embedded library")),
         Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) =>
@@ -389,17 +401,6 @@ fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
             let bound = |limit| Some(crate::carried::bound_message(limit));
             Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(*from), to: bound(*to), units: units_to_wire(units) })
         }
-        _ => return None,
-    })
-}
-
-/// The operations on fences and unique tuples.
-fn premise_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
-    use proto::mutation::Op;
-
-    Some(match mutation {
-        Mutation::Fence(write) => super::fences::mutation_to_wire(write),
-        Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
         _ => return None,
     })
 }

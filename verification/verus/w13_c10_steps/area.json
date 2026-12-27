@@ -91,8 +91,6 @@
     "proof::native_step::lease_absent": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::ordered_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::data_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-    "proof::native_step::write_lineage": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-    "proof::laws::fence_lineage_covers_both_arms": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::data_writer_admission": "verification/verus/w13_c10_steps/laws.rs",
     "proof::native_step::ordered_transaction": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::awaiting_claim": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
@@ -103,7 +101,6 @@
     "proof::native_step::debit_policy": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::refusal_settled": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::receipt": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-    "proof::native_step::validation": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::definition": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::outer_debits": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::laws::validation_names_both_owners": "verification/verus/w13_c10_steps/laws.rs",
@@ -910,11 +907,6 @@
       "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"        evidence\n    } else {\n        None","replace":"        evidence\n    } else {\n        evidence"}],
       "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"receipt","category":"postcondition not satisfied"}]
     },
-    "native_fence_is_plain_validation": {
-      "defect": "A validation carrying fences is answered without the fence state.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"Some(held) => Validation::FenceNoop(held),","replace":"Some(_) => Validation::Validated,"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"validation","category":"postcondition not satisfied"}]
-    },
     "native_uncovered_singleton": {
       "defect": "One uncovered field loses its coverage declaration.",
       "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"if uncovered > 0 { return Definition::Coverage","replace":"if uncovered > 1 { return Definition::Coverage"}],
@@ -941,16 +933,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "native_ignores_alternative_fence": {
-      "defect": "A fence in the alternative can proceed without a lineage.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"match (name, primary || alternative) {","replace":"match (name, primary) {"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"write_lineage","category":"postcondition not satisfied"}]
-    },
-    "native_accepts_an_unused_lineage": {
-      "defect": "A submit names a lineage without writing any fence.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"(Some(_), false) | (None, true) => WriteLineage::Mismatch,","replace":"(Some(held), false) => WriteLineage::Fenced(held), (None, true) => WriteLineage::Mismatch,"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"write_lineage","category":"postcondition not satisfied"}]
     },
     "native_foreign_writer": {
       "defect": "A frame for another database reaches the data writer.",

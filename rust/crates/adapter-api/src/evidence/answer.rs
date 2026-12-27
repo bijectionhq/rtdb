@@ -30,7 +30,6 @@ enum Kind {
     PendingErase,
     UnprovenErase,
     PinRegister,
-    Transitions,
     PoolWatch,
 }
 
@@ -40,7 +39,6 @@ impl Kind {
             Self::PendingErase => b"pending-erase",
             Self::UnprovenErase => b"unproven-erase",
             Self::PinRegister => b"pin-register",
-            Self::Transitions => b"transitions/v1",
             Self::PoolWatch => b"pool-watch",
         }
     }
@@ -133,30 +131,6 @@ fn register(
     }
 }
 
-fn transitions(request: &proto::ObserveTransitionsRequest, reply: &proto::ObserveTransitionsReply) -> Stated {
-    Stated {
-        kind: Kind::Transitions,
-        subject: digest([request.encode_to_vec().as_slice()]),
-        content: digest([reply.observation.as_ref()]),
-    }
-}
-
-/// Binds the selection, database, writer epoch and caller's fresh nonce.
-pub fn seal_transitions(
-    reply: &mut proto::ObserveTransitionsReply, request: &proto::ObserveTransitionsRequest,
-    origin: Origin<'_>, signer: &PoolSigner,
-) -> Result<()> {
-    reply.seal = transitions(request, reply).sign(origin, signer)?;
-    Ok(())
-}
-
-pub fn verify_transitions(
-    reply: &proto::ObserveTransitionsReply, request: &proto::ObserveTransitionsRequest,
-    origin: Origin<'_>, slot: &PoolSignerSlot,
-) -> Result<()> {
-    transitions(request, reply).verify(&reply.seal, origin, slot)
-}
-
 /// The digest of the intervals a feed reader registered or a page covers.
 pub(super) fn selection(intervals: &[proto::FeedKeyInterval]) -> [u8; 32] {
     let encoded = intervals.iter().map(Message::encode_to_vec).collect::<Vec<_>>();
@@ -240,29 +214,6 @@ mod tests {
     use super::*;
 
     const ORIGIN: Origin<'static> = Origin { cell: "cell", pool: "pool" };
-
-    #[test]
-    fn transitions_are_specific_to_the_birth_selection_challenge_and_reply() {
-        let signer = PoolSigner::new(1, &[7; 32]);
-        let request = proto::ObserveTransitionsRequest {
-            database: "db".into(), database_id: Bytes::from_static(&[1; 16]), writer_epoch: Some(5),
-            selection: Bytes::from_static(b"selection"), nonce: Bytes::from_static(&[3; 32]),
-        };
-        let mut reply = proto::ObserveTransitionsReply {
-            observation: Bytes::from_static(b"observation"), ..Default::default()
-        };
-        seal_transitions(&mut reply, &request, ORIGIN, &signer).unwrap();
-        let verify = |r: &proto::ObserveTransitionsRequest| verify_transitions(&reply, r, ORIGIN, &signer.slot());
-        verify(&request).unwrap();
-        for other in [
-            proto::ObserveTransitionsRequest { database_id: Bytes::from_static(&[2; 16]), ..request.clone() },
-            proto::ObserveTransitionsRequest { nonce: Bytes::from_static(&[4; 32]), ..request.clone() },
-            proto::ObserveTransitionsRequest { selection: Bytes::from_static(b"different"), ..request.clone() },
-            proto::ObserveTransitionsRequest { writer_epoch: Some(6), ..request.clone() },
-        ] { assert!(verify(&other).is_err()); }
-        reply.observation = Bytes::from_static(b"changed");
-        assert!(verify_transitions(&reply, &request, ORIGIN, &signer.slot()).is_err());
-    }
 
     #[test]
     fn a_statement_opens_only_its_own_answer_question_scope_and_signer() {

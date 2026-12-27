@@ -127,7 +127,7 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::LogRegressed(refusal::LogRegressed { head: None }),
         Reason::BackupErased(refusal::BackupErased { erase_at: 1 }),
-        Reason::Fenced(refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(2) }),
+        Reason::Fenced(refusal::Fenced { epoch: Some(2) }),
         Reason::NotAfterPredecessor(refusal::NotAfterPredecessor {
             predecessor_micros: Some(10),
         }),
@@ -340,7 +340,7 @@ fn a_submit_session_ends_on_a_refusal_against_its_binding_or_of_a_request_that_c
             reason,
             Reason::Unavailable(_)
                 | Reason::ReplicationDiffers(_)
-                | Reason::Fenced(refusal::Fenced { fence: None, .. })
+                | Reason::Fenced(_)
                 | Reason::WriterEpochStale(_)
                 | Reason::LogRegressed(_)
                 | Reason::HistoryTruncated(_)
@@ -355,10 +355,6 @@ fn a_submit_session_ends_on_a_refusal_against_its_binding_or_of_a_request_that_c
         assert_eq!(ends(RefusalEffect::NotApplied), against_the_binding, "{reason:?}");
         assert_eq!(ends(RefusalEffect::MayHaveApplied), against_the_binding || !final_for_its_key, "{reason:?}");
     }
-    let named = Reason::Fenced(refusal::Fenced { fence: Some(Default::default()), ..Default::default() });
-    assert_eq!(status_code(&named), Code::FailedPrecondition);
-    assert!(!ends_submit_session(&Refusal::new(named.clone(), RefusalEffect::NotApplied)));
-    assert!(ends_submit_session(&Refusal::new(named, RefusalEffect::MayHaveApplied)));
 }
 
 #[test]
@@ -876,17 +872,6 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
             feed_item: None,
         }),
     );
-}
-
-#[test]
-fn only_a_fence_that_is_not_enrolled_yet_is_told_as_not_yet() {
-    let code = |denial: Denial| status_code(&Reason::Fenced(refusal::Fenced {
-        fence: Some(Default::default()), denial: denial.into(), ..Default::default()
-    }));
-    let conflict = status_code(&Reason::Conflict(Default::default()));
-    assert_eq!(code(Denial::Unenrolled), status_code(&Reason::Busy(Default::default())));
-    assert_eq!(code(Denial::Unconfirmed), conflict);
-    assert_ne!(code(Denial::Unenrolled), conflict);
 }
 
 #[test]

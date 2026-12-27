@@ -18,7 +18,7 @@ use crate::protocol::{
     proto::{
         Empty, Refusal,
         refusal::{
-            Effect, Fenced, LimitExceeded, LimitKind, Reason, Unsupported, fenced::Denial,
+            Effect, LimitExceeded, LimitKind, Reason, Unsupported,
         },
     },
 };
@@ -194,10 +194,7 @@ fn class(reason: &Reason) -> Class {
         Reason::SealUnavailable(_) => Class::SealUnavailable,
         Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::KeyMissing(_) => Class::KeyUnanswered,
         Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) => Class::KeyClosed,
-        // The fence is enrolled later in the same open.
-        Reason::Fenced(fenced) if fenced.denial == Denial::Unenrolled as i32 => Class::NotYet,
-        Reason::Fenced(Fenced { fence, .. }) => class::fenced(fence.is_some()),
-        Reason::WriterEpochStale(_) | Reason::LogRegressed(_)
+        Reason::Fenced(_) | Reason::WriterEpochStale(_) | Reason::LogRegressed(_)
         | Reason::HistoryTruncated(_) => Class::EpochOver,
         Reason::Gone(_) | Reason::Moved(_) => Class::DatabaseLeft,
         Reason::NotWriter(_) | Reason::Redirect(_) => Class::NotTheWriter,

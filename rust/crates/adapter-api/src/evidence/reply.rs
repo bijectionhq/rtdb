@@ -99,8 +99,6 @@ pub enum UnrecordedAnswer {
     MayHaveApplied,
     /// Every guard held at this position and the request had nothing to write there.
     RtdbSaysValidatedAt { position: u64, took_alternative: bool },
-    /// The fences the request raised already stood at the stated values at this position.
-    RtdbSaysFencesStoodAt { position: u64 },
 }
 
 /// The scope a caller verifies replies for.
@@ -274,13 +272,8 @@ impl<'a> ReplyVerifier<'a> {
             Wire::Validated(validated) => Ok(UnrecordedAnswer::RtdbSaysValidatedAt {
                 position: position(&validated.cut)?, took_alternative: validated.took_alternative.ok_or_else(malformed)?,
             }),
-            // An applied batch always carries its digest and its proof. A fence no-op carries its cut and fences alone.
-            Wire::Applied(applied) => {
-                let only_fences = proto::Applied { cut: applied.cut.clone(), fences: applied.fences.clone(), ..Default::default() };
-                if !step::is_fence_answer(*applied == only_fences, applied.fences.len()) { return Err(malformed()); }
-                Ok(UnrecordedAnswer::RtdbSaysFencesStoodAt { position: position(&applied.cut)? })
-            }
-            Wire::Decided(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),
+            // An applied batch always carries its digest and its proof.
+            Wire::Applied(_) | Wire::Decided(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),
         }
     }
 

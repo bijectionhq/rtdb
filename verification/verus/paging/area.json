@@ -9,9 +9,7 @@
   ],
   "caller_sources": [
     "rust/crates/typed/src/erase/binding.rs",
-    "rust/crates/cell-records/src/fences/census.rs",
     "rust/crates/identity/src/issuer_records/accounts.rs",
-    "rust/crates/adapter-server/src/data/service/fences.rs",
     "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs",
     "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
     "rust/crates/log/src/database_scope.rs",

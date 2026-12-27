@@ -296,59 +296,10 @@ impl HeadAccess {
 
     pub fn cell(&self) -> &str { self.cell.as_str() }
 
-    pub async fn swap_fence_lineage(
-        &self, namespace: rtdb_typed::fence::FenceNamespace, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
-        database: &rtdb_database::serving::HostedDatabase,
-    ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
-        let units = database.files().engine_files().object_store();
-        rtdb_cell_records::fences::FenceLineages::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
-            .swap(namespace, proposal, rtdb_cell_records::fences::FenceSwapAuthority::Installation(units.as_ref())).await
-    }
-
     /// Refuses once another region replaced this cell, or may have (`PoolLog::require_region`). A caller asks after it read
     /// what it confirms, for a caller of its own that goes on sending what it holds on that confirmation.
     pub async fn confirm_region(&self, pool: &str) -> Result<()> {
         self.logs.of(&Pool::new(pool)).await?.require_region().map(drop)
-    }
-
-    async fn enrollment_disposed(&self, records: &rtdb_cell_records::records::ControlRecords, db: Db) -> Result<bool> {
-        use rtdb_log::ended::LogEnded;
-        use rtdb_value::error::{IncorrectKind, Kind};
-
-        let Some(route) = records.read_route(&self.cell, db).await? else {
-            return Ok(self.registers.directory().shared().terminals().terminal_dropped(&self.cell, db).await?.is_some());
-        };
-        let head = match self.logs.of(&route.value.pool).await?.database(db.0).head().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(false),
-            Err(error) => return Err(keeper_refusal(error)),
-        };
-        let read = LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await;
-        let is_not_ended = read.as_ref().is_err_and(|error| error.is(&Kind::Incorrect(IncorrectKind::NotEnded)));
-        match (head_access_step::enrollment_head_verdict(read.is_ok(), is_not_ended), read) {
-            (head_access_step::EnrollmentHeadVerdict::Disposed, _) => Ok(true),
-            (head_access_step::EnrollmentHeadVerdict::NotDisposed, _) => Ok(false),
-            (head_access_step::EnrollmentHeadVerdict::PropagateError, Err(error)) => Err(error),
-            (head_access_step::EnrollmentHeadVerdict::PropagateError, Ok(_)) => Ok(true),
-        }
-    }
-
-    pub async fn fence_enrollments(
-        &self, namespace: rtdb_typed::fence::FenceNamespace, after: Option<rtdb_cell_records::fences::FenceEnrollment>, limit: usize,
-    ) -> Result<Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>> {
-        use rtdb_cell_records::fences::{FenceEnrollmentStatus, FenceEnrollments};
-
-        let records = self.registers.control_records();
-        let directory = FenceEnrollments::new(records.store().clone(), self.cell.clone());
-        let entries = directory.list(namespace, after, limit).await?;
-        let mut statuses = Vec::with_capacity(entries.len());
-        for enrollment in entries {
-            let db = Db(enrollment.database.uuid());
-            let name = records.binding(&self.cell, db).await?.and_then(|binding| binding.birth.name);
-            let disposed = self.enrollment_disposed(&records, db).await?;
-            statuses.push(FenceEnrollmentStatus { enrollment, name, disposed });
-        }
-        Ok(statuses)
     }
 
     fn classify_judged_head(head: &std::result::Result<Versioned<Head>, Refusal>) -> head_access_step::JudgedHeadOutcome {

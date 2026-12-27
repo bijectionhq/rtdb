@@ -49,7 +49,6 @@ use rtdb_value::scope::ScopeFilter;
 use rtdb_value::admission::ClientAdmissionTag;
 use rtdb_domain::admission::WriteAdmission;
 use bijection_effects::{WallClock, WallTime};
-use rtdb_database::delivery::cleared::Cleared;
 use rtdb_database::feeds::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
 use rtdb_typed::submit::SubmitWork;
@@ -68,7 +67,6 @@ use rtdb_auth::chain::ChainAdmission;
 mod authority_step;
 mod change_port;
 mod change_feed;
-pub(crate) use authority_step::LineageSwap;
 use authority_step::{Change, Guard, Held, TagWithoutGrant, attributed, describes, guard, reads_every_place, submits};
 pub(crate) use change_feed::FeedPort;
 use change_port::Lifecycle;
@@ -500,17 +498,6 @@ impl ReadCall {
         self.attachment().adapter_read_index(scope).await.map_err(|error| refusal_of(&error))
     }
 
-    pub(crate) async fn confirmed_fences(&self) -> Outcome<(
-        rtdb_value::coord::TimedCut,
-        rtdb_typed::fence::FenceIncarnation,
-        rtdb_typed::fence::FenceRegister,
-    )> {
-        self.bound_scope().await?;
-        let state = self.attachment().confirmed_fences().await.map_err(|error| refusal_of(&error))?;
-        self.bound_scope().await?;
-        Ok(state)
-    }
-
     fn admit_describe(&self) -> Outcome<()> {
         if !describes(self.writer_epoch.is_some(), held(&self.principal, self.database.name())) {
             return Err(Reason::Unauthorized(Default::default()));
@@ -538,41 +525,6 @@ impl ReadCall {
         let scope = self.reader_scope();
         rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope))?;
         self.attachment().member_start(wake, submit_principal(&self.principal)).await
-    }
-
-    pub(crate) async fn observe_transitions(
-        &self, body: proto::ObserveTransitionsRequest,
-    ) -> Outcome<(Cleared<proto::ObserveTransitionsReply>, AnswerRelease)> {
-        use rtdb_typed::replication::observation;
-        use rtdb_value::error::BusyKind;
-        let wire_error = |cause| match cause {
-            rtdb_history::archive::Refusal::TooLarge => rtdb_adapter_api::status::busy_refusal(
-                BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name(),
-            ),
-            _ => Reason::InvalidRequest(Default::default()),
-        };
-        self.bound_scope().await?;
-        let rights = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
-        let permit = self.authorize(rights)?.ok_or_else(|| Reason::Forbidden(Default::default()))?;
-        if *permit.reader_scope() != ScopeFilter::Unrestricted {
-            return Err(Reason::Forbidden(Default::default()));
-        }
-        let request: observation::Request = observation::from_wire(&body.selection).map_err(wire_error)?;
-        let reading = self.attachment().observe_transitions(&request, permit.reader_scope(), &self.cancellation)
-            .await.map_err(|error| refusal_of(&error))?;
-        let answer = reading.render(|value| -> Outcome<_> {
-            let bytes = observation::encode(&value).map_err(wire_error)?;
-            let mut reply = proto::ObserveTransitionsReply { observation: bytes.into(), seal: Default::default() };
-            pool_statement(&self.principal, |origin, signer| {
-                rtdb_adapter_api::evidence::answer::seal_transitions(&mut reply, &body, origin, signer)
-            })?;
-            if reply.seal.is_empty() { return Err(Reason::Unavailable(Default::default())); }
-            Ok(reply)
-        })?;
-        let cleared = answer.clear(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-        self.bound_scope_after_snapshot(self.monotonic.now()).await?;
-        self.authorize(rights)?.ok_or_else(|| Reason::Forbidden(Default::default()))?;
-        Ok((cleared, self.answer_release().await?))
     }
 
     /// The writer's signature over a committed prefix that reaches `covers`. A replica answers with the one its read index
@@ -1113,14 +1065,14 @@ impl WriteCall {
     async fn submit_bound(
         &self, change: Change, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
-        work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
+        work: Option<SubmitWork>,
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::unsettled_submit;
 
         // A submit over the inline envelope has no transaction and settles nothing.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
         let append = rtdb_tx::adapter::AppendMark::default();
-        let outcome = self.submit_decided(&change, writer, order, decided, work, fence_actor, append.clone()).await;
+        let outcome = self.submit_decided(&change, writer, order, decided, work, append.clone()).await;
         // A cancelled call leaves its work with the writer, which can still order it.
         let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
         match (outcome, retry_key) {
@@ -1152,7 +1104,7 @@ impl WriteCall {
     async fn submit_decided(
         &self, _change: &Change, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
-        work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>, append: rtdb_tx::adapter::AppendMark,
+        work: Option<SubmitWork>, append: rtdb_tx::adapter::AppendMark,
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
         use authority_step::SubmitFailure;
@@ -1169,15 +1121,12 @@ impl WriteCall {
             if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())) {
                 return Err(Reason::Unauthorized(Default::default()));
             }
-            // A fence lineage belongs to a stable actor, so a principal without one writes no fence.
-            let fence_actor = authority_step::submit_actor(submit.needs_actor(), fence_actor)
-                .map_err(|_| Reason::NoStableActor(proto::Empty {}))?;
             let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
             let span = self.span_for_guard(every)?;
-            Ok((visibility, write_admission, fences, submit, fence_actor, span))
+            Ok((visibility, write_admission, fences, submit, span))
         };
         // The writer has not compared the key's receipt, so these refusals settle neither the key nor its armed pins.
-        let (visibility, write_admission, fences, submit, fence_actor, span) = match admit() {
+        let (visibility, write_admission, fences, submit, span) = match admit() {
             Ok(admitted) => admitted,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
@@ -1192,7 +1141,8 @@ impl WriteCall {
             require_dedicated_turn: false,
             basis_generation,
             generation_lease: order.generation_lease,
-            fence_actor,
+            // No mutation that the wire carries belongs to a stable actor.
+            fence_actor: None,
             decided: Some(decided),
             span,
             request: Some(order.request),
@@ -1488,12 +1438,6 @@ impl WriteCall {
         Ok(change)
     }
 
-    /// Refuses a swap of a fence lineage whose next ledger is this database, unless the caller writes every label of it.
-    pub(super) fn permit_lineage_swap(&self, change: Change) -> Outcome<LineageSwap> {
-        let every_label = self.principal.decision_visibility(self.database.name()).writes_every_label();
-        authority_step::lineage_swap(change, every_label).ok_or(Reason::Forbidden(proto::Empty {}))
-    }
-
     /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
     pub(crate) async fn raise_floor(&self, requested: Version) -> WriteOutcome<proto::RaisedFloor> {
         let change = self.admit_change().await?;
@@ -1501,10 +1445,8 @@ impl WriteCall {
     }
 
     /// One submission of the call's submit session, bound to `writer`.
-    /// `fence_actor` is the authenticated stable actor that owns the principal's fence lineages, never a request field.
     pub(crate) async fn submit(
         &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
-        fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> SubmitAnswer {
         // An unauthorized caller learns its reason and that the key is unsettled, never whether a receipt exists.
         let unsettled = |reason| SubmitAnswer {
@@ -1529,7 +1471,7 @@ impl WriteCall {
             None
         };
         let work = basis.as_ref().map(|_| SubmitWork::default());
-        let outcome = self.submit_bound(change, writer, order, decided, work.clone(), fence_actor).await;
+        let outcome = self.submit_bound(change, writer, order, decided, work.clone()).await;
         let refusal = match &outcome {
             Err(refused) => Some(refused.reason()),
             Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
@@ -1889,13 +1831,10 @@ mod tests {
 
     #[test]
     fn a_submit_orders_at_the_requested_epoch_and_checks_the_current_writer() {
-        use authority_step::{MissingActor, SubmitFailure, submission_epochs, submit_actor, submit_failure};
+        use authority_step::{SubmitFailure, submission_epochs, submit_failure};
         assert_eq!(submission_epochs(Some(7), 11, false), (7, Some(11)));
         assert_eq!(submission_epochs(None, 11, true), (11, Some(11)));
         assert_eq!(submission_epochs(None, 11, false), (11, None));
-        assert_eq!(submit_actor(true, None::<u8>), Err(MissingActor));
-        assert_eq!(submit_actor(true, Some(12)), Ok(Some(12)));
-        assert_eq!(submit_actor(false, Some(12)), Ok(None));
         assert_eq!(submit_failure(true, true), SubmitFailure::RecoverErase);
         assert_eq!(submit_failure(false, true), SubmitFailure::Unsettled);
         assert_eq!(submit_failure(false, false), SubmitFailure::Refusal);
@@ -3195,51 +3134,6 @@ mod tests {
         }
 
         /// A swap seals the ledger before it, so a writer of some labels is refused by the typed reason for a missing right.
-        #[tokio::test]
-        async fn a_lineage_swap_needs_write_over_every_label_of_its_next_ledger() {
-            use rtdb_database::{attached::{AttachmentGeneration, LocalAttachment}, serving::AttachmentAccess};
-            use rtdb_value::scope::ScopeGrant;
-
-            struct Orders {
-                generation: Arc<AttachmentGeneration>,
-                placed: HostedDatabase,
-            }
-            impl LocalAttachment for Orders {
-                fn name(&self) -> &str { "orders" }
-                fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
-                fn cancel(&self) {}
-            }
-            impl ServingAttachment for Orders {
-                fn placed(&self) -> &HostedDatabase { &self.placed }
-            }
-
-            let registers = DueStore::in_memory();
-            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let (_, epoch, seat) = writer(&cell, &registers).await;
-            let orders: Arc<dyn ServingAttachment> = Arc::new(Orders {
-                generation: Arc::new(AttachmentGeneration { database: DATABASE.into(), writer_epoch: epoch }),
-                placed: HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
-                    .with_attachment_access(AttachmentAccess::Open),
-            });
-            let write = RightSet::only(Right::Write);
-            let every_read = write.with(Right::Read).with(Right::ReadProtected);
-            let team = || ScopeGrant { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
-            for (grant, admitted) in [
-                (PolicyGrant::rights(write), true),
-                (PolicyGrant::rights(every_read), true),
-                (PolicyGrant::scoped(write, team()), false),
-                (PolicyGrant::scoped(every_read, team()), false),
-            ] {
-                let principal = granted_on_orders("swapper", grant, &cell.memory).await;
-                let call = Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
-                    principal, CancellationToken::new(), None)
-                    .bind_writer(Arc::clone(&orders), WriterVerb::SwapFenceLineage).unwrap();
-                let Ok(change) = call.permit_change() else { panic!("the verb table calls a swap a change") };
-                let expected = if admitted { Ok(()) } else { Err(Reason::Forbidden(proto::Empty {})) };
-                assert_eq!(call.permit_lineage_swap(change).map(drop), expected);
-            }
-        }
-
         #[tokio::test]
         async fn a_suspend_during_a_scoped_typed_change_poll_delivers_no_page() {
             let registers = DueStore::in_memory();

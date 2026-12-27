@@ -950,11 +950,11 @@
       ]
     },
     "service_step_dispatch_group_misroutes_control": {
-      "defect": "ControlOps path code routes to LifecycleOps.",
+      "defect": "WakeupOps path code routes to LifecycleOps.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "2 => DispatchGroup::ControlOps,",
+          "find": "2 => DispatchGroup::WakeupOps,",
           "replace": "2 => DispatchGroup::LifecycleOps,"
         }
       ],

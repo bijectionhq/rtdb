@@ -6,7 +6,6 @@
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/adapter-api/src/lib.rs",
     "rust/crates/adapter-api/src/typed/append.rs",
-    "rust/crates/adapter-api/src/typed/fences.rs",
     "rust/crates/adapter-api/src/typed/retention.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-server/src/protocol/decode/cell.rs",
@@ -116,7 +115,6 @@
     "proof::reach::limit_of": "rust/crates/wire/src/told/reach.rs",
     "proof::table::adapter_extensions": "rust/crates/wire/src/told/table.rs",
     "proof::table::field_at": "rust/crates/wire/src/told/table.rs",
-    "proof::carried::issuer": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::statement": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restore": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::fork": "rust/crates/adapter-api/src/carried.rs",
@@ -132,8 +130,6 @@
     "proof::carried::sealed_changes": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::pin": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::floor": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::fence": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::fence_range": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::series_span": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::span_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::total": "rust/crates/adapter-api/src/carried.rs",
@@ -1109,23 +1105,6 @@
         }
       ]
     },
-    "an_issuer_swaps_its_numbers": {
-      "defect": "The epoch of an issuer on the wire is read from its generation.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "store_epoch: *store_epoch, generation: *generation, lineage }",
-          "replace": "store_epoch: *generation, generation: *store_epoch, lineage }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "issuer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_dropped_is_the_listed": {
       "defect": "The database that a drop takes is carried from the field of the listed one.",
       "mutate": [
@@ -1377,40 +1356,6 @@
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
           "function": "floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_fence_swaps_namespace_and_key": {
-      "defect": "The namespace of a fence is read from its key.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "FenceForm { namespace, key }",
-          "replace": "FenceForm { namespace: key, key: namespace }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "fence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_range_ends_where_it_starts": {
-      "defect": "The end of a sealed range is read from its start.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "Some(Upper::To(to)) => Some(Reach::To(to)),",
-          "replace": "Some(Upper::To(_)) => Some(Reach::To(from)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "fence_range",
           "category": "postcondition not satisfied"
         }
       ]

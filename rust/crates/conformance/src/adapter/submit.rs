@@ -126,17 +126,6 @@ impl Adapter {
         };
         Ok(
             match reply.outcome.ok_or("missing adapter submit outcome")? {
-                Outcome::Applied(applied) if applied.batch_digest.is_empty()
-                    && batch.guards.is_empty() && !batch.ops.is_empty()
-                    && batch.ops.iter().all(|op| matches!(op, Mutation::Fence(_))) => {
-                    if applied.cut.as_ref().is_none_or(|cut| cut.database_id.as_ref() != self.target.id)
-                        || applied.sealed.is_some() || applied.frame.is_some()
-                        || decided.is_some() {
-                        return Err("invalid committed fence no-op receipt".into());
-                    }
-                    for fence in &applied.fences { typed::fences::state(fence)?; }
-                    Decision::Validated
-                }
                 Outcome::Applied(applied) => {
                     let cut = applied.cut.ok_or("applied receipt lacks its cut")?;
                     let seal = applied
@@ -148,7 +137,6 @@ impl Adapter {
                     {
                         return Err("invalid applied receipt".into());
                     }
-                    for fence in &applied.fences { typed::fences::state(fence)?; }
                     let position = cut.told().map_err(|refused| refused.to_string())?.position;
                     let time = cut.time_micros.map(Timestamp);
                     // The writer signs one batch again as its commit advances. The span, chain and root never change.
@@ -308,28 +296,6 @@ fn cause(reason: Reason) -> Result<Refusal> {
         },
         Reason::KeyConflict(_) => Refusal::KeyConflict,
         Reason::KeyExpired(_) => Refusal::KeyExpired,
-        Reason::Fenced(reason) if reason.fence.is_some() => {
-            use rtdb_typed::fence::{FenceRefusal, FenceState};
-            use wire::refusal::fenced::Denial;
-            let fence = typed::fences::id(reason.fence.as_ref())?;
-            let unjudged = match Denial::try_from(reason.denial)? {
-                Denial::Unspecified => None,
-                Denial::Unconfirmed => Some(FenceRefusal::FencesUnconfirmed { fence }),
-                Denial::Unenrolled => Some(FenceRefusal::FencesUnenrolled { fence }),
-            };
-            if let Some(denied) = unjudged {
-                if reason.current.is_some() || reason.raised_at.is_some() { return Err("an unjudged fence reports its state".into()); }
-                return Ok(Refusal::Fence(denied));
-            }
-            let current = match (reason.current.as_ref(), reason.raised_at) {
-                (Some(value), Some(raised_at)) if raised_at > 0 => Some(FenceState {
-                    fence, value: typed::fences::value(Some(value))?, raised_at: Version(raised_at),
-                }),
-                (None, None) => None,
-                _ => return Err("incomplete fenced receipt".into()),
-            };
-            Refusal::Fence(FenceRefusal::Fenced { fence, current })
-        }
         Reason::IncarnationChanged(_) => Refusal::IncarnationChanged,
         Reason::UnitIdTooShort(_) => Refusal::UnitIdTooShort,
         Reason::GenerationBelowFloor(reason) => Refusal::GenerationBelowFloor {

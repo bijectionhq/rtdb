@@ -134,18 +134,6 @@ fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), St
         Some(Op::Wakeup(edit)) => {
             let _ = super::wakeup_from_wire(edit)?;
         }
-        Some(Op::RaiseFence(wire)) => {
-            super::fences::raise(wire)?;
-        }
-        Some(Op::SealFenceRange(wire)) => {
-            super::fences::seal(wire)?;
-        }
-        Some(Op::ConfirmFences(wire)) => {
-            super::fences::confirm(wire)?;
-        }
-        Some(Op::LineageStamp(wire)) => {
-            super::fences::stamp_write(wire)?;
-        }
         None => return Err(invalid_request_status("missing adapter mutation")),
     }
     Ok(())
@@ -332,7 +320,7 @@ pub fn framing(
         None => ConditionCharge::Absent,
     };
     let (guard_count, mutation_count) = append_step::record_counts(
-        request.guards.len(), charge, arm_observations(request).count(), request.fence_claims.len(),
+        request.guards.len(), charge, arm_observations(request).count(),
         request.mutations.len(), alternative.map_or(0, |alt| alt.on_false.len()),
     );
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
@@ -357,12 +345,8 @@ pub fn framing(
             .map(|table| (&table.schema, &table.name));
         require(tables.insert(named), "adapter rows name one table once")?;
     }
-    super::fences::claims(&request.fence_claims)?;
     if let Some(expected) = proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {
-        super::fences::incarnation(expected)?;
-    }
-    for claim in &request.fence_claims {
-        operation(claim)?;
+        super::incarnation(expected)?;
     }
     for predicate in &request.guards {
         guard(predicate)?;

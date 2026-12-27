@@ -231,15 +231,6 @@ impl Authorized<MemberPageTarget> {
     }
 }
 
-impl AnswerRelease {
-    /// The release checker confines this bounded mint to the authenticated fence actor's enrollment permit.
-    pub fn for_fence_enrollments(
-        observation: CapabilityRootObservation<'_>, sampled: Tick, wall: WallTime,
-    ) -> Result<Self> {
-        bounded_release(observation.fresh_until(), observation.capability().expires_at(), sampled, wall)
-    }
-}
-
 /// Where the freshness of one root observation ends: the tick it ends at, and both clocks as they stood before the
 /// observation was judged. The ticks stop while the host is suspended, so the tick alone would let a root removed
 /// during a suspend go on releasing answers.

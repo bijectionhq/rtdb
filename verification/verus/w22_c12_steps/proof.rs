@@ -10,8 +10,6 @@ mod like_step;
 mod like_runs;
 #[path = "../../../rust/crates/tx/src/decide_step.rs"]
 mod decide_step;
-#[path = "../../../rust/crates/adapter-server/src/data/service/fences_step.rs"]
-mod fences_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/body_step.rs"]
 mod body_step;
 

@@ -58,20 +58,6 @@ impl ConfiguredRead {
     }
 }
 
-/// The authenticated actor's own enrollment listing, including each enrolled database's disposal status.
-pub struct FenceEnrollmentRead {
-    capability: Option<AdmittedCapability>,
-}
-
-impl FenceEnrollmentRead {
-    pub fn into_answer_release(self, sampled: bijection_effects::Tick, wall: WallTime) -> Result<AnswerRelease> {
-        match self.capability {
-            Some(chain) => AnswerRelease::for_fence_enrollments(chain.observed_roots(wall)?, sampled, wall),
-            None => Ok(AnswerRelease::for_configured_read()),
-        }
-    }
-}
-
 /// One whole footprint admitted by a configured account's current grant.
 pub struct ConfiguredFootprint {
     _private: (),
@@ -262,24 +248,6 @@ impl AccessPolicy {
                 .saturating_add(64)
         })
     }
-}
-
-/// The one fence actor derivation: the `rtdb.fence/actor/v1` digest of a stable actor, or the typed
-/// `rtdb.auth/no-stable-actor` refusal when there is none. [`Principal::fence_actor`] passes the principal's own
-/// [`Principal::stable_actor`]; nothing else computes a fence actor.
-pub fn fence_actor_digest(actor: Option<rtdb_domain::tenant::TenantSelector>) -> Result<rtdb_value::hash::Digest> {
-    let actor = actor
-        .ok_or_else(|| Anomaly::from_code(errors::NO_STABLE_ACTOR, "Fence lineages belong to an authenticated, stable actor"))?;
-    Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))
-}
-
-/// The stable actor that `selector` names in `realm`, exactly as [`Principal::stable_actor`] derives it for a principal
-/// proving that identity there; none when the selector is malformed or belongs to another realm (a Local account of
-/// another realm, a capability key of another cell). Naming a selector proves nothing: the result only feeds reads.
-pub fn named_stable_actor(
-    realm: &rtdb_domain::names::CellName, selector: &rtdb_domain::tenant::TenantSelector,
-) -> Option<rtdb_domain::tenant::TenantSelector> {
-    rtdb_domain::tenant::TenantSelector::from_member(realm, selector.member_in(realm)?)
 }
 
 /// Refuses a client admission tag on a write whose admitting authority has no ordered position to record with it.
@@ -610,25 +578,12 @@ impl Principal {
     }
 
     /// The authenticated, stable actor of this principal in `realm`: the one derivation every actor-keyed structure
-    /// (permit provenance, fence lineages) uses. A key-only chain names `CapabilityKey { cell, first-delegated key }`;
+    /// (permit provenance, birth bindings) uses. A key-only chain names `CapabilityKey { cell, first-delegated key }`;
     /// a proved local account names its realm, name and incarnation, and an OIDC account its issuer-qualified identity.
     /// No grant, receipt-namespace input or label
     /// enters it. A named configured account, a pool-signed ticket and a chain for another cell have none.
     pub fn stable_actor(&self, realm: &rtdb_domain::names::CellName) -> Option<rtdb_domain::tenant::TenantSelector> {
         rtdb_domain::tenant::TenantSelector::from_member(realm, self.tenant_member()?)
-    }
-
-    /// The digest of [`Self::stable_actor`] that owns this principal's fence lineages in `realm`, so the actor survives
-    /// a regranted chain, a narrower grant and a rotated leaf key, and no request field can name it.
-    pub fn fence_actor(&self, realm: &rtdb_domain::names::CellName) -> Result<rtdb_value::hash::Digest> {
-        fence_actor_digest(self.stable_actor(realm))
-    }
-
-    pub fn fence_enrollment_read(
-        &self, realm: &rtdb_domain::names::CellName, actor: rtdb_value::hash::Digest,
-    ) -> Result<FenceEnrollmentRead> {
-        if self.fence_actor(realm)? != actor { return Err(authentication_required()); }
-        Ok(FenceEnrollmentRead { capability: self.capability().cloned() })
     }
 
     #[cfg(any(test, feature = "test-support"))]

@@ -5,7 +5,6 @@ package rtdb.cell.v1;
 import "cell/administration.proto";
 import "cell/heads.proto";
 import "data/evidence.proto";
-import "data/fences_and_generations.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 import "rtdb.disposal.v1.proto";

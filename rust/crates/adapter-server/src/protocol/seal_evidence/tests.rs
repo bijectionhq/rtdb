@@ -655,7 +655,7 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
     let refusal = |effect: Effect, appended_nothing| proto::Refusal {
         reason: Some(Reason::Unauthorized(Default::default())), effect: effect as i32, appended_nothing, ..Default::default()
     };
-    let fences = proto::Applied { cut: Some(cut.clone()), fences: vec![Default::default()], ..Default::default() };
+    let applied = proto::Applied { cut: Some(cut.clone()), ..Default::default() };
     let validated = proto::Validated { cut: Some(cut.clone()), took_alternative: Some(true) };
     for (outcome, expected) in [
         (Outcome::Refusal(proto::Refusal {
@@ -665,18 +665,17 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
         (Outcome::Refusal(refusal(Effect::MayHaveApplied, true)), UnrecordedAnswer::RtdbSaysNothingAppended),
         (Outcome::Refusal(refusal(Effect::MayHaveApplied, false)), UnrecordedAnswer::MayHaveApplied),
         (Outcome::Validated(validated.clone()), UnrecordedAnswer::RtdbSaysValidatedAt { position: 5, took_alternative: true }),
-        (Outcome::Applied(fences.clone()), UnrecordedAnswer::RtdbSaysFencesStoodAt { position: 5 }),
     ] {
         assert_eq!(verifier.unrecorded(&reply(outcome)).unwrap(), expected);
     }
     let elsewhere = proto::Cut { database_id: Bytes::from_static(&[8; 16]), ..cut.clone() };
-    let late = fences.clone();
+    let late = applied.clone();
     for (part, outcome) in [
         ("a recorded refusal without its proof", Outcome::Refusal(proto::Refusal { recorded_cut: Some(cut.clone()), ..refusal(Effect::NotApplied, false) })),
         ("an unstated effect", Outcome::Refusal(refusal(Effect::Unspecified, false))),
         ("a definite refusal that also claims no append", Outcome::Refusal(refusal(Effect::NotApplied, true))),
-        ("an applied batch without its proof", Outcome::Applied(proto::Applied { batch_digest: Bytes::from_static(&[1; 32]), ..fences.clone() })),
-        ("an applied reply that raised no fence", Outcome::Applied(proto::Applied { fences: Vec::new(), ..fences })),
+        ("an applied batch without its proof", Outcome::Applied(proto::Applied { batch_digest: Bytes::from_static(&[1; 32]), ..applied.clone() })),
+        ("an applied reply with its cut alone", Outcome::Applied(applied)),
         ("a validation in another database", Outcome::Validated(proto::Validated { cut: Some(elsewhere), ..validated })),
         ("a late erase", Outcome::ErasedLate(proto::ErasedLate { applied: Some(late), acknowledge_by_micros: Some(1) })),
         ("an erased answer", Outcome::AnswerErased(proto::AnswerErased { cut: Some(cut), ..Default::default() })),

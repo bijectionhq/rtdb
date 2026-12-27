@@ -16,7 +16,7 @@ use crate::protocol::decode::data::CheckedRequestCodec;
 
 use super::{cell_operator::{CellOperatorService, not_applied, told}, grant_roots::{self, GrantRootAdmin},
     maintenance, operator_reads::OperatorReads, root_admin::OperatorPeer};
-use crate::protocol::{Verb, RefusalEffect, fences, status::{WriteStatus, forbidden_status, internal_status, unsupported_status}};
+use crate::protocol::{Verb, RefusalEffect, status::{WriteStatus, forbidden_status, internal_status, unsupported_status}};
 
 #[derive(Clone)]
 pub(super) struct OperatorService {
@@ -136,20 +136,12 @@ impl OperatorService {
                 serde_json::to_vec(&reply).map(|json| proto::AdminReply { json })
                     .map_err(|e| WriteStatus::unsettled(Status::internal(e.to_string())).into_status())
             }),
-            path::REBUILD_FENCE_REGISTERS => unary!(RebuildFenceRegistersRequest, |s, r, peer|
-                s.cell.rebuild_fence_registers(peer.actor, r.into_inner()).await.map_err(WriteStatus::into_status)),
-            path::READ_FENCE_REBUILD => unary!(ReadFenceRebuildRequest, |s, r, peer|
-                s.reads().read_fence_rebuild(peer.actor, r.into_inner()).await),
-            path::DISPOSE_FENCE_REBUILD_MEMBER => unary!(DisposeFenceRebuildMemberRequest, |s, r, peer|
-                s.cell.dispose_fence_rebuild_member(peer.actor, r.into_inner()).await.map_err(WriteStatus::into_status)),
             path::SET_CELL_ACCOUNT => authorized!(SetCellAccountRequest, Write, |b| Target::Accounts { account: Some(b.account_id.clone()) },
                 |s, r, permit, peer| s.cell.set(r.into_inner()).await),
             path::GET_CELL_ACCOUNT => reads!(GetCellAccountRequest, |b| Target::Accounts { account: Some(b.account_id.clone()) },
                 |reads, r| reads.get(r.into_inner()).await),
             path::LIST_CELL_ACCOUNTS => reads!(ListCellAccountsRequest, |b| Target::Accounts { account: None },
                 |reads, r| reads.list(r.into_inner()).await),
-            path::RESOLVE_FENCE_ACTOR => reads!(ResolveFenceActorRequest, |b| Target::FenceActor,
-                |reads, r| reads.resolve_fence_actor(r.into_inner()).await),
             path::READ_CELL_RECOVERY => reads!(ReadCellRecoveryRequest, |b| Target::Recovery { source: b.source_cell.clone() },
                 |reads, r| reads.read_recovery(r.into_inner()).await),
             path::READ_SURVIVING_RECOVERY_CERTIFICATE => reads!(ReadSurvivingRecoveryCertificateRequest,
@@ -174,9 +166,6 @@ impl OperatorService {
                     .map_err(|e| WriteStatus::answered(Verb::RevokePrincipal, e))?;
                 Ok(proto::PrincipalRevoked { principal: r.into_inner().principal, revocation_id: revocation_id.into_bytes().to_vec() })
             }),
-            path::SWAP_FENCE_LINEAGE => authorized!(SwapFenceLineageRequest, Write,
-                |b| Target::FenceLineage { actor: fences::operator_actor(b)?.digest(), lineage: b.lineage.clone() },
-                |s, r, permit, peer| s.swap(r.into_inner()).await),
             path::RETIRE_POOL => authorized!(RetirePoolRequest, Write, |b| Target::RetirePool { pool: b.pool.clone() },
                 |s, r, permit, peer| s.retire(&permit, r).await),
             path::SET_RESERVATION_LIMITS => authorized!(SetReservationLimitsRequest, Write,
@@ -211,20 +200,6 @@ impl OperatorService {
             }),
             _ => Box::pin(async { Ok(unsupported_status("operator.method", "Unknown operator RPC").into_http()) }),
         }
-    }
-
-    async fn swap(&self, body: proto::SwapFenceLineageRequest) -> Result<rtdb_adapter_api::data::v1::SwapFenceLineageReply, WriteStatus> {
-        let (actor, namespace, proposal) = told(|| {
-            let (actor, namespace) = (fences::operator_actor(&body)?, fences::operator_namespace(&body)?);
-            let proposal = fences::proposal(&rtdb_adapter_api::data::v1::SwapFenceLineageRequest {
-                next: body.next.into(), sealed_ids: body.sealed_ids.into_iter().map(Into::into).collect(),
-                sealed_below: body.sealed_below.into(), lineage: body.lineage, listed: body.listed,
-            })?;
-            Ok((actor, namespace, proposal))
-        })?;
-        let swap = self.cell.plane.force_swap_fence_lineage(namespace, &proposal).await
-            .map_err(|error| WriteStatus::answered(Verb::SwapFenceLineage, error))?;
-        Ok(fences::reply(actor, namespace, swap))
     }
 
     async fn limits(&self, body: proto::SetReservationLimitsRequest) -> Result<proto::SetReservationLimitsReply, WriteStatus> {

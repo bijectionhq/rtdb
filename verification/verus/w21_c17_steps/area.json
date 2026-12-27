@@ -1,8 +1,7 @@
 {
-  "summary": "Bound seeding, fence census replies, change image reservations, temporal joins, Arrow layouts and text erase evidence.",
+  "summary": "Bound seeding, change image reservations, temporal joins, Arrow layouts and text erase evidence.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/bound_seed.rs",
-    "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs",
     "rust/crates/native-api/src/grpc/changes.rs",
     "rust/crates/query/src/temporal_join.rs",
     "rust/crates/columnar/src/layout.rs",
@@ -16,14 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::fence_rebuild_step::caller_label": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::has_cursor": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::valid_drop": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::named_rebuild": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::named_database": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::census_totals": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::member_epoch": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-    "proof::fence_rebuild_step::disposal_pending": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
     "proof::layout_step::list_nullability": "rust/crates/columnar/src/layout_step.rs",
     "proof::layout_step::flat_layout": "rust/crates/columnar/src/layout_step.rs",
     "proof::layout_step::known_layout": "rust/crates/columnar/src/layout_step.rs",
@@ -72,8 +63,6 @@
     "proof::bound_seed_step::visible_seed": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
     "proof::laws::full_pages_advance_without_finishing": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::only_applied_short_pages_finish": "verification/verus/w21_c17_steps/laws.rs",
-    "proof::laws::frozen_epoch_pairs_with_one_decision": "verification/verus/w21_c17_steps/laws.rs",
-    "proof::laws::census_epoch_round_trip": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::a_workspace_that_fits_also_funds_its_fields": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::a_larger_schema_cannot_restore_an_overflow": "verification/verus/w21_c17_steps/laws.rs",
     "proof::laws::an_exclusive_end_and_an_asof_tie": "verification/verus/w21_c17_steps/laws.rs",
@@ -84,147 +73,6 @@
     "proof::laws::a_source_only_place_stays_covered_until_it_leaves": "verification/verus/w21_c17_steps/laws.rs"
   },
   "controls": {
-    "w21_c17_fence_rebuild_caller_label": {
-      "defect": "Accepts an empty disposal label.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "find": "    bytes > 0 && bytes <= maximum\n",
-          "replace": "    bytes <= maximum\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "function": "caller_label",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c17_fence_rebuild_has_cursor": {
-      "defect": "Treats a malformed nonempty cursor as absent.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "find": "    bytes > 0\n",
-          "replace": "    bytes == 16\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "function": "has_cursor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c17_fence_rebuild_valid_drop": {
-      "defect": "Accepts a frozen epoch without the decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "find": "    (epoch != 0) == decision\n",
-          "replace": "    epoch != 0 || !decision\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "function": "valid_drop",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c17_fence_rebuild_named_rebuild": {
-      "defect": "Rejects rebuild number one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "find": "    id != 0\n",
-          "replace": "    id > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "function": "named_rebuild",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c17_fence_rebuild_named_database": {
-      "defect": "Admits the nil database.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "find": "    database != 0\n",
-          "replace": "    database == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "function": "named_database",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c17_fence_rebuild_census_totals": {
-      "defect": "Reports a member before the census freezes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "find": "    match frozen { Some(totals) => totals, None => (0, 0) }\n",
-          "replace": "    match frozen { Some(totals) => totals, None => (1, 0) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "function": "census_totals",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "census_decision_loses_its_epoch": {
-      "defect": "The operator submits the absent epoch sentinel even for a member with a reported epoch.",
-      "mutate": [{"file":"verification/verus/w21_c17_steps/laws.rs","find":"let wire = fence_rebuild_step::member_epoch(epoch);","replace":"let wire = fence_rebuild_step::member_epoch(None);"}],
-      "expect": [{"file":"verification/verus/w21_c17_steps/laws.rs","function":"census_epoch_round_trip","category":"assertion failed"}]
-    },
-    "w21_c17_fence_rebuild_member_epoch": {
-      "defect": "Invents an epoch for an unborn member.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "find": "    match epoch { Some(value) => value, None => 0 }\n",
-          "replace": "    match epoch { Some(value) => value, None => 1 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "function": "member_epoch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c17_fence_rebuild_disposal_pending": {
-      "defect": "Loses a disposal waiting for a statement of its owner.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "find": "    disposing || frozen\n",
-          "replace": "    disposing\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",
-          "function": "disposal_pending",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w21_c17_layout_list_nullability": {
       "defect": "Rejects nullable values under a nullable field.",
       "mutate": [

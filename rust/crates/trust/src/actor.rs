@@ -16,13 +16,12 @@ use layout::{Authority, Grant, Labels};
 const RECEIPT_OWNER: &[u8] = b"rtdb.auth/receipt-key-owner/v1\0";
 const RECEIPT_CANDIDATE: &[u8] = b"rtdb.authz/receipt-actor/v1\0";
 const TERMINAL_ACTOR: &[u8] = b"rtdb.authz/terminal-actor/v1\0";
-const FENCE_ACTOR: &[u8] = b"rtdb.fence/actor/v1\0";
 const CONFIGURED_GRANT: &[u8] = b"rtdb.authz/configured-grant/v1\0";
 const TERMINAL_AUTHORITY: &[u8] = b"rtdb.authz/terminal-authority/v1\0";
 const _: () = {
     use rtdb_value::framing::apart;
-    assert!(apart(RECEIPT_OWNER, RECEIPT_CANDIDATE) && apart(RECEIPT_OWNER, TERMINAL_ACTOR) && apart(RECEIPT_OWNER, FENCE_ACTOR));
-    assert!(apart(RECEIPT_CANDIDATE, TERMINAL_ACTOR) && apart(RECEIPT_CANDIDATE, FENCE_ACTOR) && apart(TERMINAL_ACTOR, FENCE_ACTOR));
+    assert!(apart(RECEIPT_OWNER, RECEIPT_CANDIDATE) && apart(RECEIPT_OWNER, TERMINAL_ACTOR));
+    assert!(apart(RECEIPT_CANDIDATE, TERMINAL_ACTOR));
     // One Control register holds the revocations of both.
     assert!(apart(TERMINAL_ACTOR, TERMINAL_AUTHORITY));
 };
@@ -31,8 +30,6 @@ const _: () = {
 pub enum Purpose {
     ReceiptOwner,
     ReceiptCandidate,
-    /// The actor half of every fence lineage namespace.
-    FenceActor,
 }
 
 /// The caller obtains the selector from authenticated proof, or opens it from
@@ -41,7 +38,6 @@ pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
     let domain = match purpose {
         Purpose::ReceiptOwner => RECEIPT_OWNER,
         Purpose::ReceiptCandidate => RECEIPT_CANDIDATE,
-        Purpose::FenceActor => FENCE_ACTOR,
     };
     layout::of_actor(domain, &actor.identity())
 }
@@ -118,7 +114,8 @@ mod tests {
             hashed(&[b"rtdb.authz/terminal-actor/v1\0", &[2], &count(2), b"c1", &opaque]));
         assert_eq!(digest(Purpose::ReceiptOwner, &oidc),
             hashed(&[b"rtdb.auth/receipt-key-owner/v1\0", &[1], &count(9), b"https://i", &count(3), b"bob"]));
-        assert_eq!(digest(Purpose::FenceActor, &key), hashed(&[b"rtdb.fence/actor/v1\0", &[2], &count(2), b"c1", &[3; 32]]));
+        assert_eq!(digest(Purpose::ReceiptOwner, &key),
+            hashed(&[b"rtdb.auth/receipt-key-owner/v1\0", &[2], &count(2), b"c1", &[3; 32]]));
 
         let rights = RightSet::only(crate::rights::Right::Read);
         let labels = LabelCoverage::Only(ScopeGrant { read: [b"a".to_vec(), b"bc".to_vec()].into(), write: Default::default() });
@@ -185,10 +182,6 @@ mod tests {
             assert_ne!(terminal, owner);
             assert_ne!(terminal, candidate);
             assert_ne!(candidate, owner);
-            let fence = digest(Purpose::FenceActor, actor);
-            assert!(![terminal, owner, candidate].contains(&fence), "a fence actor shares no digest with another purpose");
         }
-        let fences: std::collections::BTreeSet<_> = actors.iter().map(|actor| digest(Purpose::FenceActor, actor)).collect();
-        assert_eq!(fences.len(), actors.len(), "fence actors never cross realms, issuers, account incarnations or key actor kinds");
     }
 }

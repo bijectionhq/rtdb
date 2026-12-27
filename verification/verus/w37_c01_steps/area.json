@@ -17,7 +17,6 @@
     "proof::pipeline_step::admission": "rust/crates/client/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::after_leaving": "rust/crates/client/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::still_behind": "rust/crates/client/src/pipeline/pipeline_step.rs",
-    "proof::submit_refusal_w37_step::raised": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
     "proof::submit_refusal_w37_step::index": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
     "proof::submit_refusal_w37_step::is_pin_register": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
     "proof::laws::no_start_passes_the_bound": "verification/verus/w37_c01_steps/laws.rs",
@@ -41,23 +40,6 @@
         {
           "file": "rust/crates/embedded/src/registered/registered_step.rs",
           "function": "clock_work",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c01_refusal_raised": {
-      "defect": "Takes half of a fence state for a state that nobody read.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
-          "find": "(Some(_), None) | (None, Some(_)) => Raised::Torn,",
-          "replace": "(Some(_), None) | (None, Some(_)) => Raised::Unread,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
-          "function": "raised",
           "category": "postcondition not satisfied"
         }
       ]

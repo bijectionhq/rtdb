@@ -42,7 +42,6 @@
     "proof::array_step::takes_all": "rust/crates/eval/src/run/arrays/array_step.rs",
     "proof::answer_step::outcome_position": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::erased_evidence": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-    "proof::answer_step::fence_only": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::reply_step::names_frame": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::decision_opens": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::names_erasures": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
@@ -378,57 +377,6 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
           "function": "erased_evidence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "noop_attests_commit": {
-      "defect": "A fence no-op carries commit evidence without a frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "find": "!e.decision && !e.commit",
-          "replace": "!e.decision"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "function": "fence_only",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "noop_claims_admission": {
-      "defect": "A fence no-op carries a write admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "find": "!e.admission && !e.replayed",
-          "replace": "!e.replayed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "function": "fence_only",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "noop_replays_write": {
-      "defect": "A fence no-op claims to replay a write.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "find": "!e.replayed && !e.alternative",
-          "replace": "!e.alternative"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "function": "fence_only",
           "category": "postcondition not satisfied"
         }
       ]

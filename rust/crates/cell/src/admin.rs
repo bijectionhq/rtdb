@@ -311,19 +311,6 @@ mod tests {
         assert!(serde_json::from_value::<Request>(request).is_err());
     }
 
-    #[test]
-    fn the_framed_fence_register_rebuild_is_retired_to_the_operator_listener() {
-        let rebuild = uuid::Uuid::from_u128(7);
-        for retired in [
-            serde_json::json!({ "operation": "rebuild_fence_registers", "actor": vec![5u8; 32], "lineage": "installation-a", "rebuild": rebuild }),
-            serde_json::json!({ "operation": "rebuild_fence_registers", "namespace": vec![5u8; 32], "rebuild": rebuild }),
-        ] {
-            assert!(serde_json::from_value::<Request>(retired).is_err(), "the operator listener is the one rebuild surface");
-        }
-        let reply = serde_json::json!({ "outcome": "fence_registers_rebuilt", "issuer": {} });
-        assert!(serde_json::from_value::<Reply>(reply).is_err());
-    }
-
     use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange};
 
     #[test]

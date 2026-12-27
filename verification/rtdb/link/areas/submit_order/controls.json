@@ -126,13 +126,6 @@
     "theorem": "link_scope_admitted"
   },
   {
-    "name": "ignore_an_unnamed_alternative_fence",
-    "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-    "find": "if named { primary || alternative } else { !primary && !alternative }",
-    "replace": "if named { primary || alternative } else { !primary }",
-    "theorem": "link_write_lineage_spec"
-  },
-  {
     "name": "binding_waits_without_an_alternative",
     "file": "rust/crates/typed/src/judge/arm.rs",
     "find": "out == (primary && alternative && conditional && binds)",

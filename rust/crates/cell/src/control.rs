@@ -2,7 +2,6 @@
 //!
 //! Hosts [`LifecycleDesk`] over [`ControlDispatcher`] (implementing [`ActDispatcher`] over the
 //! cell peer protocol).
-//! Fence recovery enumerates the cell's head registers; acting nodes hold the authority to seal and read the logs.
 
 mod act_sends;
 mod balancer;
@@ -11,12 +10,8 @@ pub(crate) mod administration;
 mod control_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_w34_step;
-mod fence_recovery;
-pub use fence_recovery::CensusDrop;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kek_rotation;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod member_step;
 mod partner_node;
 mod pool_kek;
 mod reclamation;
@@ -847,19 +842,6 @@ impl ControlPlane {
         let request = FounderRaise { expected_revision, bound_micros };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         self.desk.raise_stale_work_bound(caller, founder, request, receipt, now, self.dialer.identity()).await
-    }
-
-    /// Performs a forced lineage switch for the cell operator, within this cell.
-    pub async fn force_swap_fence_lineage(
-        &self, namespace: rtdb_typed::fence::FenceNamespace, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
-    ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
-        let cell = self.desk.cell();
-        let records = self.desk.records();
-        if records.read_route(cell, Db(proposal.next.ledger.uuid())).await?.is_none() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The proposed fence ledger is outside this cell"));
-        }
-        rtdb_cell_records::fences::FenceLineages::new(records.store().clone(), cell.clone())
-            .swap(namespace, proposal, rtdb_cell_records::fences::FenceSwapAuthority::Operator).await
     }
 
     /// The cell's published grant root set, [`rtdb_trust::capability::RootSet::genesis`] when it has published none.

@@ -85,8 +85,6 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod serving_tests;
 
-mod fence_rebuild;
-pub mod fence_recovery_wire;
 pub mod node_dues;
 #[cfg(test)]
 mod row_deadline_tests;

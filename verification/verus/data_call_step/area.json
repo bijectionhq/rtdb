@@ -4,7 +4,6 @@
     "rust/crates/adapter-server/src/ingress.rs",
     "rust/crates/adapter-server/src/data/service.rs",
     "rust/crates/adapter-server/src/data/service/family.rs",
-    "rust/crates/adapter-server/src/data/service/fences.rs",
     "rust/crates/adapter-server/src/data/service/page_release.rs",
     "rust/crates/adapter-server/src/data/service/recovery.rs"
   ],

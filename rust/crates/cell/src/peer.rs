@@ -155,7 +155,6 @@ pub enum Request {
         proof: crate::lifecycle::placed_caller::CallerProof,
     },
     AttachPlaced(crate::lifecycle::placement::PlacedAttach),
-    FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest),
     /// The control process asks its Cell's designated recovery node to open or bear a declared regional loss.
     PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerRequest),
     /// The Cell's designated recovery node asks the node holding a barrier database's writer seat to capture, seal and
@@ -290,7 +289,6 @@ pub enum Answer {
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Refused(Anomaly),
     RoutesAppended(rtdb_cell_records::records::JournalReply),
-    FenceRecovery(crate::fence_recovery_wire::FenceRecoveryAnswer),
     PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerAnswer),
     RecoveryImageShipped(rtdb_keys::family_head::recovery::cell::DatabaseCut),
     Maintenance { progress: MaintenanceProgress },
@@ -351,7 +349,7 @@ fn asks(request: &Request, peer: &Certified) -> Asks {
         Request::RootsRotated { version } => Asks::Roots { version: *version },
         Request::Act(act) => Asks::Act { named: act.db().is_some(), forwarded: act.follows_pool_writer() },
         Request::Read(_) => Asks::Read,
-        Request::FenceRecovery(_) | Request::PartnerRecovery(_) => Asks::Recovery,
+        Request::PartnerRecovery(_) => Asks::Recovery,
         Request::PoolKek(_) => Asks::PoolKey,
         // Any data pool's node may be the designated one. The holder admits only its cell's designated pool.
         Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } => Asks::Image,
@@ -971,26 +969,6 @@ mod tests {
     }
 
     #[test]
-    fn fence_recovery_peer_requests_are_control_to_pool_only() {
-        use crate::fence_recovery_wire::FenceRecoveryRequest;
-
-        let pool = certified("pool-a");
-        let control = certified(CONTROL_POOL);
-        let database = DatabaseId::from_log_number(7);
-        let namespace = rtdb_typed::fence::FenceNamespace([5; 32]);
-        for recovery in [
-            FenceRecoveryRequest::SealAbsent { database, epoch: 1 },
-            FenceRecoveryRequest::Directory { database, namespace, through: logkeeper_contract::Lsn(10), after: None },
-            FenceRecoveryRequest::Ledger { database, namespace, through: logkeeper_contract::Lsn(10), after: None },
-        ] {
-            let request = Request::FenceRecovery(recovery);
-            assert!(admits(&pool.scope, &control, &request));
-            assert!(!admits(&pool.scope, &pool, &request));
-            assert!(!admits(&control.scope, &control, &request));
-        }
-    }
-
-    #[test]
     fn only_control_asks_a_pool_for_its_kek() {
         use crate::pool_kek::PoolKekRequest;
 
@@ -1253,7 +1231,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_wrong_authenticated_member_receives_no_fence_recovery_frame() {
+    async fn a_wrong_authenticated_member_receives_no_request_frame() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use rtdb_cell_membership::{membership::{Membership, PoolView}, dispatch::DispatchBudget};
         use rtdb_cell_records::records::{MemberRecord, MemberRole};
@@ -1268,11 +1246,9 @@ mod tests {
         #[async_trait::async_trait]
         impl Handler for RecoveryFrames {
             async fn handle(&self, request: Request, mut channel: CellChannel) {
-                assert!(matches!(request, Request::FenceRecovery(_)));
+                assert!(matches!(request, Request::RootsRotated { version: 1 }));
                 self.framed.fetch_add(1, Ordering::SeqCst);
-                write_frame(&mut channel, &Answer::FenceRecovery(
-                    crate::fence_recovery_wire::FenceRecoveryAnswer::Resumed,
-                )).await.unwrap();
+                write_frame(&mut channel, &Answer::Done).await.unwrap();
             }
 
             fn serves_adapter(&self) -> bool { true }
@@ -1311,9 +1287,7 @@ mod tests {
         let node = rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(1).to_string());
         let wrong_node = rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(2).to_string());
         let key = server.key().digest();
-        let request = Request::FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest::SealAbsent {
-            database: DatabaseId::from_log_number(7), epoch: 1,
-        });
+        let request = Request::RootsRotated { version: 1 };
         let budget = &DispatchBudget::within(&rtdb_effects::system::monotonic(), REQUEST_WITHIN);
         let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
         let candidate = |pool: &Pool, node: &rtdb_store::register::NodeId, writer_key| {
@@ -1351,7 +1325,7 @@ mod tests {
 
         assert_eq!(received.framed.load(Ordering::SeqCst), 0);
         assert!(matches!(dialer.request_writer_peer(&selected, &request, budget).await.unwrap(),
-            Answer::FenceRecovery(crate::fence_recovery_wire::FenceRecoveryAnswer::Resumed)));
+            Answer::Done));
         assert_eq!(received.framed.load(Ordering::SeqCst), 1);
 
         cancel.cancel();

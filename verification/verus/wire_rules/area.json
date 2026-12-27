@@ -8,8 +8,7 @@
     "rust/crates/wire/limit.rs",
     "rust/crates/wire/src/requirement.rs",
     "rust/crates/adapter-server/src/protocol/database.rs",
-    "rust/crates/adapter-server/src/protocol/decode/data.rs",
-    "rust/crates/adapter-server/src/protocol/fences.rs"
+    "rust/crates/adapter-server/src/protocol/decode/data.rs"
   ],
   "flags": [
     "--no-external-by-default",

@@ -14,8 +14,6 @@ mod terminal_step;
 mod fork_step;
 #[path = "../../../rust/crates/cell-records/src/standing/standing_step.rs"]
 mod standing_step;
-#[path = "../../../rust/crates/cell-records/src/fences/fences_step.rs"]
-mod fences_step;
 
 mod laws;
 

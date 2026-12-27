@@ -678,7 +678,7 @@ value KeyGeneration {
 -- The tombstone of an unborn database is the one RTDB object at a head key, so it lies in Logkeeper's bucket. It has to race the birth on the same slot, and one create-only write decides only within one object.
 -- Each of the two key homes has a primary and a recovery bucket and its own multi-Region KMS key, and a deployment that names one KMS key for both is refused.
 -- Member bucket grants bind the caller's role and pool tag to the owning account and cover the single storage domain of the cell.
--- The fence-recovery grants for the cell Control role list at the census prefix `head/` of Logkeeper's registers bucket and read objects under it.
+-- The grants for the cell Control role list at the census prefix `head/` of Logkeeper's registers bucket and read objects under it.
 -- A typed register family's grant class determines its cell, pool or domain scope.
 -- Managed AWS object resources and typed listing conditions project the same register namespace used by the mounted storage port.
 -- The managed register mount has an empty storage root, so typed register paths begin with `registers/rtdb/`.

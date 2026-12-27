@@ -141,11 +141,6 @@ pub(super) fn unrecorded_refusal(recorded: bool, reason: bool, effect: i32, noth
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (only_fences && count > 0)))]
-pub(super) fn is_fence_answer(only_fences: bool, count: usize) -> bool {
-    only_fences && names_any(count)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

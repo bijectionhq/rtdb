@@ -32,11 +32,6 @@ pub mod data_paths {
     pub const FAMILY_MEMBER_PAGE: &str = "/rtdb.data.v1.Data/FamilyMemberPage";
     pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.data.v1.Data/DescendantBindingProbe";
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
-    pub const READ_FENCES: &str = "/rtdb.data.v1.Data/ReadFences";
-    pub const OBSERVE_TRANSITIONS: &str = "/rtdb.data.v1.Data/ObserveTransitions";
-    pub const LIST_FENCE_ENROLLMENTS: &str = "/rtdb.data.v1.Data/ListFenceEnrollments";
-    pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.data.v1.Data/SwapFenceLineage";
-    pub const READ_FENCE_ACTOR: &str = "/rtdb.data.v1.Data/ReadFenceActor";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
     pub const LOOKUP_WAKEUP_LAYOUT: &str = "/rtdb.data.v1.Data/LookupWakeupLayout";
@@ -117,17 +112,12 @@ pub mod operator_paths {
     pub const SET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/SetCellAccount";
     pub const GET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/GetCellAccount";
     pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.operator.v1.Operator/ListCellAccounts";
-    pub const RESOLVE_FENCE_ACTOR: &str = "/rtdb.operator.v1.Operator/ResolveFenceActor";
-    pub const REBUILD_FENCE_REGISTERS: &str = "/rtdb.operator.v1.Operator/RebuildFenceRegisters";
-    pub const READ_FENCE_REBUILD: &str = "/rtdb.operator.v1.Operator/ReadFenceRebuild";
-    pub const DISPOSE_FENCE_REBUILD_MEMBER: &str = "/rtdb.operator.v1.Operator/DisposeFenceRebuildMember";
     pub const RETIRE_POOL: &str = "/rtdb.operator.v1.Operator/RetirePool";
     pub const READ_GRANT_ROOTS: &str = "/rtdb.operator.v1.Operator/ReadGrantRoots";
     pub const REGISTER_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RegisterGrantRoot";
     pub const REMOVE_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RemoveGrantRoot";
     pub const WIDEN_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/WidenGrantRoot";
     pub const REVOKE_PRINCIPAL: &str = "/rtdb.operator.v1.Operator/RevokePrincipal";
-    pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.operator.v1.Operator/SwapFenceLineage";
     pub const ADMIN: &str = "/rtdb.operator.v1.Operator/Admin";
     pub const MOVE: &str = "/rtdb.operator.v1.Operator/Move";
     pub const DRAIN: &str = "/rtdb.operator.v1.Operator/Drain";
@@ -241,7 +231,6 @@ where
     ///         within: Some(HistoryWindow::between(None, Some(0))),
     ///         guards: Vec::new(),
     ///         alternative: None,
-    ///         fence_claims: Vec::new(),
     ///         expect_epochs: None,
     ///         basis_generation: None,
     ///         ..original.clone()
@@ -288,17 +277,9 @@ where
     unary!(family_member_page, data_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);
     unary!(descendant_binding_probe, data_paths::DESCENDANT_BINDING_PROBE, data::DescendantBindingProbeRequest, data::DescendantBindingProbeReply);
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
-    unary!(read_fences, data_paths::READ_FENCES, data::ReadFencesRequest, data::FencePage);
     unary!(lookup_wakeup_layout, data_paths::LOOKUP_WAKEUP_LAYOUT, data::LookupWakeupLayoutRequest, data::LookupWakeupLayoutReply);
     unary!(wakeup_debt, data_paths::WAKEUP_DEBT, data::WakeupDebtRequest, data::WakeupDebtReply);
     unary!(lookup_wakeup_lane, data_paths::LOOKUP_WAKEUP_LANE, data::LookupWakeupLaneRequest, data::LookupWakeupLaneReply);
-    unary!(observe_transitions, data_paths::OBSERVE_TRANSITIONS, data::ObserveTransitionsRequest, data::ObserveTransitionsReply);
-    unary!(list_fence_enrollments, data_paths::LIST_FENCE_ENROLLMENTS, data::ListFenceEnrollmentsRequest, data::ListFenceEnrollmentsReply);
-    unary!(swap_fence_lineage, data_paths::SWAP_FENCE_LINEAGE, data::SwapFenceLineageRequest, data::SwapFenceLineageReply);
-    unary!(
-        /// The caller's own stable fence actor digest in this Cell.
-        read_fence_actor, data_paths::READ_FENCE_ACTOR, data::ReadFenceActorRequest, data::ReadFenceActorReply
-    );
     unary!(
         /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
         pending_row_dues, data_paths::PENDING_ROW_DUES, data::PendingRowDuesRequest, data::PendingRowDuesReply
@@ -454,17 +435,12 @@ where
     unary!(set_cell_account, operator_paths::SET_CELL_ACCOUNT, operator::SetCellAccountRequest, operator::SetCellAccountReply);
     unary!(get_cell_account, operator_paths::GET_CELL_ACCOUNT, operator::GetCellAccountRequest, operator::GetCellAccountReply);
     unary!(list_cell_accounts, operator_paths::LIST_CELL_ACCOUNTS, operator::ListCellAccountsRequest, operator::ListCellAccountsReply);
-    unary!(resolve_fence_actor, operator_paths::RESOLVE_FENCE_ACTOR, operator::ResolveFenceActorRequest, operator::ResolveFenceActorReply);
-    unary!(rebuild_fence_registers, operator_paths::REBUILD_FENCE_REGISTERS, operator::RebuildFenceRegistersRequest, operator::FenceRebuildReply);
-    unary!(read_fence_rebuild, operator_paths::READ_FENCE_REBUILD, operator::ReadFenceRebuildRequest, operator::FenceRebuildReply);
-    unary!(dispose_fence_rebuild_member, operator_paths::DISPOSE_FENCE_REBUILD_MEMBER, operator::DisposeFenceRebuildMemberRequest, operator::FenceRebuildDisposal);
     unary!(retire_pool, operator_paths::RETIRE_POOL, operator::RetirePoolRequest, operator::RetirePoolReply);
     unary!(read_grant_roots, operator_paths::READ_GRANT_ROOTS, operator::ReadGrantRootsRequest, operator::GrantRootSet);
     unary!(register_grant_root, operator_paths::REGISTER_GRANT_ROOT, operator::RegisterGrantRootRequest, operator::GrantRootsEdited);
     unary!(remove_grant_root, operator_paths::REMOVE_GRANT_ROOT, operator::RemoveGrantRootRequest, operator::GrantRootsEdited);
     unary!(widen_grant_root, operator_paths::WIDEN_GRANT_ROOT, operator::WidenGrantRootRequest, operator::GrantRootsEdited);
     unary!(revoke_principal, operator_paths::REVOKE_PRINCIPAL, operator::RevokePrincipalRequest, operator::PrincipalRevoked);
-    unary!(swap_fence_lineage, operator_paths::SWAP_FENCE_LINEAGE, operator::SwapFenceLineageRequest, data::SwapFenceLineageReply);
     unary!(admin, operator_paths::ADMIN, operator::AdminRequest, operator::AdminReply);
 
     /// Read or raise a named founder's bound through the authenticated Control service.
@@ -529,14 +505,13 @@ mod tests {
         client.raise_floor(data::RaiseFloorRequest::default()).await.unwrap_err();
         client.logical_census(data::LogicalCensusRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
-        client.read_fence_actor(data::ReadFenceActorRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
             data_paths::PENDING_ROW_DUES, data_paths::WAKEUP_DEBT, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
             data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
-            data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES, data_paths::READ_FENCE_ACTOR,
+            data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
         ]);
     }
 
@@ -611,17 +586,12 @@ mod tests {
         client.set_cell_account(operator::SetCellAccountRequest::default()).await.unwrap_err();
         client.get_cell_account(operator::GetCellAccountRequest::default()).await.unwrap_err();
         client.list_cell_accounts(operator::ListCellAccountsRequest::default()).await.unwrap_err();
-        client.resolve_fence_actor(operator::ResolveFenceActorRequest::default()).await.unwrap_err();
-        client.rebuild_fence_registers(operator::RebuildFenceRegistersRequest::default()).await.unwrap_err();
-        client.read_fence_rebuild(operator::ReadFenceRebuildRequest::default()).await.unwrap_err();
-        client.dispose_fence_rebuild_member(operator::DisposeFenceRebuildMemberRequest::default()).await.unwrap_err();
         client.retire_pool(operator::RetirePoolRequest::default()).await.unwrap_err();
         client.read_grant_roots(operator::ReadGrantRootsRequest::default()).await.unwrap_err();
         client.register_grant_root(operator::RegisterGrantRootRequest::default()).await.unwrap_err();
         client.remove_grant_root(operator::RemoveGrantRootRequest::default()).await.unwrap_err();
         client.widen_grant_root(operator::WidenGrantRootRequest::default()).await.unwrap_err();
         client.revoke_principal(operator::RevokePrincipalRequest::default()).await.unwrap_err();
-        client.swap_fence_lineage(operator::SwapFenceLineageRequest::default()).await.unwrap_err();
         client.admin(operator::AdminRequest::default()).await.unwrap_err();
         client.move_database(operator::MoveRequest::default()).await.unwrap_err();
         client.drain(operator::DrainRequest::default()).await.unwrap_err();
@@ -639,17 +609,12 @@ mod tests {
             operator_paths::SET_CELL_ACCOUNT,
             operator_paths::GET_CELL_ACCOUNT,
             operator_paths::LIST_CELL_ACCOUNTS,
-            operator_paths::RESOLVE_FENCE_ACTOR,
-            operator_paths::REBUILD_FENCE_REGISTERS,
-            operator_paths::READ_FENCE_REBUILD,
-            operator_paths::DISPOSE_FENCE_REBUILD_MEMBER,
             operator_paths::RETIRE_POOL,
             operator_paths::READ_GRANT_ROOTS,
             operator_paths::REGISTER_GRANT_ROOT,
             operator_paths::REMOVE_GRANT_ROOT,
             operator_paths::WIDEN_GRANT_ROOT,
             operator_paths::REVOKE_PRINCIPAL,
-            operator_paths::SWAP_FENCE_LINEAGE,
             operator_paths::ADMIN,
             operator_paths::MOVE,
             operator_paths::DRAIN,

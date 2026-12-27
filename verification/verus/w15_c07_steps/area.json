@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for change pages, embedded forks and feeds, prepared geometry, row deadlines, text input and tenure fences.",
+  "summary": "Pure decisions for change pages, embedded forks and feeds, prepared geometry, row deadlines and text input.",
   "caller_sources": [
     "rust/crates/geometry/src/predicates/prepared.rs",
     "rust/crates/cell/src/head_access/row_deadlines.rs",
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
-    "rust/crates/pg-codec/src/text.rs",
-    "rust/crates/adapter-api/src/typed/fences.rs"
+    "rust/crates/pg-codec/src/text.rs"
   ],
   "flags": [
     "--edition",
@@ -87,13 +86,6 @@
     "proof::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::oid_family": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::fences_step::exact_width": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-    "proof::fences_step::positive": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-    "proof::fences_step::none_repeated": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-    "proof::fences_step::same_bytes": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-    "proof::fences_step::confirms_end": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-    "proof::fences_step::written_end": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-    "proof::fences_step::told_value": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
     "proof::laws::a_page_end_ignores_the_order": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_restore_never_shortens_a_page": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_restore_moves_a_cursor_once": "verification/verus/w15_c07_steps/laws.rs",
@@ -105,8 +97,7 @@
     "proof::laws::capped_charges_add_up": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_boolean_word_says_one_thing": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::an_infinity_is_a_number": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::written_digits_fit_a_byte": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::only_the_last_end_is_empty": "verification/verus/w15_c07_steps/laws.rs"
+    "proof::laws::written_digits_fit_a_byte": "verification/verus/w15_c07_steps/laws.rs"
   },
   "controls": {
     "fragment_costs_no_event": {
@@ -1240,125 +1231,6 @@
         {
           "file": "rust/crates/pg-codec/src/text/text_step.rs",
           "function": "oid_family",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_fences_exact_width": {
-      "defect": "Takes an identifier that is too long.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "find": "length == width\n}",
-          "replace": "length >= width\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "function": "exact_width",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_fences_positive": {
-      "defect": "Takes a mark of zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "find": "if raw > 0 { Some(raw) } else { None }",
-          "replace": "Some(raw)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "function": "positive",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_fences_none_repeated": {
-      "defect": "Takes a set that lost an identifier.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "find": "kept == sent\n}",
-          "replace": "kept <= sent\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "function": "none_repeated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_fences_same_bytes": {
-      "defect": "Takes a longer text that differs only at its end.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "find": "if left.len() != right.len() {\n        return false;",
-          "replace": "if left.len() != right.len() {\n        return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "function": "same_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_fences_confirms_end": {
-      "defect": "Confirms any end of the last lineage.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "find": "            stated.len() == 0\n",
-          "replace": "            true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "function": "confirms_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_fences_written_end": {
-      "defect": "Writes nothing for an end that has bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "find": "    written\n}",
-          "replace": "    Vec::new()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "function": "written_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_fences_told_value": {
-      "defect": "Takes a fence at zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "find": "if mark > 0 { ToldValue::At(mark) } else { ToldValue::Refused }",
-          "replace": "ToldValue::At(mark)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
-          "function": "told_value",
           "category": "postcondition not satisfied"
         }
       ]

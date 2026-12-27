@@ -82,9 +82,9 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
     let head = head_key(&log_ref);
     let cursor = retirement_directory_key(&log_ref.owner.scope);
     let hint = zone_root("c1");
-    let enrollments = ControlFamily::FenceEnrollment.declaration();
-    let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
-    let requests = capture(&log_ref, &cursor, &hint, enrollment.as_str()).await;
+    let names = ControlFamily::NameIndex.declaration();
+    let name = names.key("c1", &["ns", "ledger", "database"]).unwrap();
+    let requests = capture(&log_ref, &cursor, &hint, name.as_str()).await;
     for request in &requests {
         request.assert_signing_region(REGION);
     }
@@ -94,7 +94,7 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
         delta_append, advance_swap, missing_bucket, unavailable_directory, evidence_create, evidence_read, evidence_list,
         evidence_delete,
     ] = <[SignedRequest; 23]>::try_from(requests).ok().unwrap();
-    let register_key = format!("registers/{}", enrollment.as_str());
+    let register_key = format!("registers/{}", name.as_str());
     register_read.assert_object("GET", BUCKET, &register_key);
     let facts = crate::iam::Facts {
         registers: format!("arn:aws:s3:::{BUCKET}"),
@@ -109,15 +109,15 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
     let control = policy["control"].as_array().unwrap();
     for (sid, key) in [
         ("ControlCellCreateRead", format!("{}/registers/rtdb/cell/c1/cell-create/*", facts.registers)),
-        ("ControlFenceRecoveryHeads", format!("{}/head/*", facts.log_registers)),
+        ("ControlHeadCensusRead", format!("{}/head/*", facts.log_registers)),
         ("ControlKeeperEvidence", format!("{}/registers/rtdb/keepers/*/evidence/*", facts.registers)),
         ("ControlKeeperEvidenceDelete", format!("{}/registers/rtdb/keepers/*/evidence/*", facts.registers)),
     ] {
         let statement = control.iter().find(|statement| statement["Sid"] == sid).unwrap();
         assert_eq!(statement["Resource"], serde_json::json!([key]));
     }
-    list_family.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/"));
-    list_namespace.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/ns/"));
+    list_family.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/name-index/"));
+    list_namespace.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/name-index/ns/"));
     head_create.assert_object("PUT", LOG, &head);
     assert_eq!(head_create.headers["if-none-match"], "*");
     assert!(!head_create.headers.contains_key("if-match"));
@@ -170,7 +170,7 @@ fn zone_root(cell: &str) -> String {
     logkeeper::locator::hint_members_key(cell, &logkeeper_contract::Zone::new("euw1-az1").unwrap(), logkeeper_proto::HintBucket::ROOT)
 }
 
-async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, enrollment: &str) -> Vec<SignedRequest> {
+async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> Vec<SignedRequest> {
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
     let authority = LocalAuthority::serving(
@@ -275,9 +275,9 @@ async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, enrollment: &str) -
         let registers = controls(&location, &effects, &aws_scope, sdk.endpoint_url()).await.unwrap();
         let media = log_objects(&log, &sdk);
         assert!(registers.namespace().as_str().contains(&format!("{REGION}:{BUCKET}")));
-        let key = ObjectKey::new(enrollment).unwrap();
+        let key = ObjectKey::new(name_key).unwrap();
         assert_eq!(registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap().0, "register");
-        let family = Register::<()>::new(RegisterStore::new(registers.clone()), ControlFamily::FenceEnrollment.declaration());
+        let family = Register::<()>::new(RegisterStore::new(registers.clone()), ControlFamily::NameIndex.declaration());
         for suffix in [&[][..], &["ns"][..]] {
             let prefix = family.prefix("c1", suffix).unwrap();
             assert!(family.list_page(&prefix, None, 1).await.unwrap().into_items().is_empty());

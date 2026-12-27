@@ -43,7 +43,6 @@ const WATERMARK: RegisterAccess = RegisterAccess {
 
 const ACCOUNT: RegisterAccess = cell_family(CELL_ACCOUNTS);
 const REVOCATION: RegisterAccess = cell_family(ControlFamily::TerminalPrincipalRevocation.declaration());
-const ENROLLMENT: RegisterAccess = cell_family(ControlFamily::FenceEnrollment.declaration());
 
 const fn cell_family(family: RegisterFamily) -> RegisterAccess {
     RegisterAccess { family, reach: Reach::Scope, selection: RegisterSelection::Descendants }
@@ -65,11 +64,7 @@ pub(super) fn control() -> Vec<Statement> {
         ("ControlPoolList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(vec![Resource::Root(Store::Registers, "registers/rtdb/pool/")]))),
         ("BindPoolDomain", &["s3:PutObject"][..], bindings(), Some(Condition::CreateOnly)),
-        ("ControlFenceLineage", &["s3:GetObject", "s3:PutObject", "s3:DeleteObject"][..],
-            vec![cell_family(ControlFamily::FenceLineage.declaration()).resource()], None),
-        ("ControlFenceInstallationRead", &["s3:GetObject"][..],
-            vec![cell_family(ControlFamily::FenceInstallation.declaration()).resource()], None),
-        ("ControlFenceRecoveryHeads", &["s3:GetObject"][..], vec![Resource::AllHeadObjects], None),
+        ("ControlHeadCensusRead", &["s3:GetObject"][..], vec![Resource::AllHeadObjects], None),
         // The disposal of a database lists its evidence and deletes each object by the tag that it listed.
         ("ControlKeeperEvidence", &["s3:GetObject"][..], vec![Resource::AllKeeperEvidence], None),
         ("ControlKeeperEvidenceDelete", &["s3:DeleteObject"][..], vec![Resource::AllKeeperEvidence], Some(Condition::TaggedDelete)),
@@ -77,10 +72,6 @@ pub(super) fn control() -> Vec<Statement> {
             Some(Condition::Prefixes(vec![Resource::AllKeeperEvidence]))),
         ("ControlHeadCensusList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Log)],
             Some(Condition::Prefixes(vec![Resource::Root(Store::Log, HeadCensus::PREFIX)]))),
-        ("ControlFenceRecoveryList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)], Some(Condition::Prefixes(vec![
-            RegisterAccess { selection: RegisterSelection::Exact, ..ENROLLMENT }.resource(),
-            ENROLLMENT.resource(),
-        ]))),
         ("ControlTerminalPrincipalRevocationList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(vec![REVOCATION.resource()]))),
     ].into_iter().map(|(sid, actions, resources, condition)| {

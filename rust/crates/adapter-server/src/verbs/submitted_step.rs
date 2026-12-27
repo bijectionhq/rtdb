@@ -14,8 +14,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Answer {
     Applied,
-    /// The fences of the write already stood, so nothing was appended.
-    FenceNoop,
     Validated,
     AnswerErased,
     ErasedLate,
@@ -31,7 +29,6 @@ pub(super) enum Answer {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Told {
     Applied,
-    Fences,
     Validated,
     AnswerErased,
     ErasedLate,
@@ -70,14 +67,13 @@ pub(super) fn refusal_parts<C, E, D>(
         (Told::RecordedRefusal, Some(at)) => Some((Refusal::Recorded(at), details)),
         (Told::Refusal, None) => Some((Refusal::Unrecorded(exchange), details)),
         (Told::RecordedRefusal, None) | (Told::Refusal, Some(_)) => None,
-        (Told::Applied | Told::Fences | Told::Validated | Told::AnswerErased | Told::ErasedLate, _) => None,
+        (Told::Applied | Told::Validated | Told::AnswerErased | Told::ErasedLate, _) => None,
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Applied == (answer is Applied),
-        out is Fences == (answer is FenceNoop),
         out is Validated == (answer is Validated),
         out is AnswerErased == (answer is AnswerErased),
         out is ErasedLate == (answer is ErasedLate),
@@ -87,7 +83,6 @@ pub(super) fn refusal_parts<C, E, D>(
 pub(super) fn told(answer: Answer) -> Told {
     match answer {
         Answer::Applied => Told::Applied,
-        Answer::FenceNoop => Told::Fences,
         Answer::Validated => Told::Validated,
         Answer::AnswerErased => Told::AnswerErased,
         Answer::ErasedLate => Told::ErasedLate,

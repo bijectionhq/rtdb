@@ -12,8 +12,6 @@ mod projection_step;
 mod judgment_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs"]
 mod receipt_step;
-#[path = "../../../rust/crates/cell/src/fence_rebuild_step.rs"]
-mod fence_rebuild_step;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs"]
 mod files_step;
 #[path = "../../../rust/crates/pg-codec/src/pg_type_step.rs"]

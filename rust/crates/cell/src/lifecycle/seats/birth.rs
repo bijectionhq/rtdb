@@ -199,8 +199,6 @@ impl Seats {
                     let registered = self.registered_fork_image(db, &image).await?;
                     let folded = self.fold_fork_birth(&registered).await?;
                     self.arm_filtered_birth_erasures(&registered, &folded).await?;
-                    rtdb_cell_records::fences::FenceEnrollments::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
-                        .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
                     let deadlines = self.birth_deadline_roots(&registered, &folded, succession).await?;
                     Ok(log.create_with_deadlines(image.root, unpublished(&log, deadlines)?).ours().await)
                 }

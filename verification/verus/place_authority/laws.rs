@@ -1,21 +1,19 @@
 use vstd::prelude::*;
 
-use crate::authority_step::{attributed, change, describes, guard, lineage_swap, reads_every_place, renews, submits, Guard, Held};
+use crate::authority_step::{attributed, describes, guard, reads_every_place, renews, submits, Guard, Held};
 use crate::lapse_step::micros_until_lapse;
 use crate::authority_step::{ReadScope, WorkRefusal, after_scope, read_scope, refusal_work};
-use crate::authority_step::{submission_epochs, submit_actor, submit_failure};
+use crate::authority_step::{submission_epochs, submit_failure};
 use crate::renewal_step::{after_asking, retry_micros, AfterAsking};
 
 verus! {
 
 /// A new writer may answer for an earlier order but can never serve under stale authority.
-pub fn submit_after_handoff<A>(earlier: u64, now: u64, basis: bool, actor: Option<A>)
+pub fn submit_after_handoff(earlier: u64, now: u64, basis: bool)
     requires earlier != now,
 {
     let (ordering, scope) = submission_epochs(Some(earlier), now, basis);
     assert(ordering == earlier && scope == Some(now) && scope != Some(ordering));
-    let principal = submit_actor(true, actor);
-    assert(principal is Ok ==> actor is Some && principal == Ok(actor));
 }
 
 pub fn no_definitive_refusal_without_lookup(late: bool) {
@@ -81,15 +79,6 @@ pub(crate) fn an_epoch_alone_describes_nothing(at_epoch: bool, held: Held)
 {
     let out = describes(at_epoch, held);
     assert(!out);
-}
-
-/// No call swaps a lineage under a verb that reads, or without Write over every label.
-pub fn a_swap_needs_a_change_and_every_label(changes: bool, every_label: bool) {
-    let swap = match change(changes) {
-        Some(change) => lineage_swap(change, every_label),
-        None => None,
-    };
-    assert(swap is Some == (changes && every_label));
 }
 
 /// Without Write, a submission that does more than erase is never decided.

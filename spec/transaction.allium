@@ -132,6 +132,8 @@
 -- Timing events contain durations and counts without SQL, keys, values or caller identity.
 -- A session write on a live seated writer may resolve optimistically against its locally published durable head without a pre-write quorum round, refreshing family erasure masks whenever the database has ancestors.
 -- An unconfirmed optimistic session write re-resolves at a linearizable read before exposing rows, returning a resolution error, or settling an empty-effect transaction without a log append.
+-- No request of the wire names a fence lineage, writes a fence or claims one, and no reply tells of one: a submit that holds one has no wire form.
+-- A caller of a hosted database keeps its fence as a row and guards that row in the batch. The fence ledger of this section serves the core alone.
 -- A fence issuer is ordered by store epoch and then by lineage generation.
 -- A submit names a fence lineage exactly when either branch carries a fence write, and every fence write in it acts in the authenticated actor's lineage of that name.
 -- A fence holds back the writes of others under every label, so every fence write needs Write over every label of its database.

@@ -1,7 +1,7 @@
 //! Composition of the production steps at their caller boundaries.
 
 use vstd::prelude::*;
-use crate::{body_step, decide_step, fences_step, like_runs, like_step, peer_cache_server_step, verbs_step};
+use crate::{body_step, decide_step, like_runs, like_step, peer_cache_server_step, verbs_step};
 
 verus! {
 
@@ -59,50 +59,6 @@ proof fn only_a_write_can_bound_the_first_read<W, R, C>(source: decide_step::Sou
 proof fn replay_is_the_only_progress_without_keys(awaits: bool)
     ensures decide_step::advances(0, awaits) <==> awaits,
 {
-}
-
-proof fn no_cursor_crosses_a_namespace(comparison: Option<bool>)
-    ensures !fences_step::visible(false, comparison),
-        fences_step::visible(true, comparison) <==> fences_step::follows(comparison),
-{
-}
-
-proof fn enrollment_cursor_round_trip(ledger: Seq<u8>, database: Seq<u8>)
-    requires ledger.len() == 16, database.len() == 16,
-    ensures
-        fences_step::cursor(ledger, database).len() == 32,
-        fences_step::cursor(ledger, database).subrange(0, 16) == ledger,
-        fences_step::cursor(ledger, database).subrange(16, 32) == database,
-{
-    let wire = fences_step::cursor(ledger, database);
-    assert(wire.subrange(0, 16) =~= ledger);
-    assert(wire.subrange(16, 32) =~= database);
-}
-
-/// M59. The RPC decodes the original pair of fixed-width identifiers.
-fn enrollment_round_trip(ledger: [u8; 16], database: [u8; 16]) {
-    let wire = fences_step::enrollment_key(&ledger, &database);
-    let read = fences_step::read_cursor(wire.as_slice());
-    proof { enrollment_cursor_round_trip(ledger@, database@); }
-    match read {
-        Some((first, last)) => {
-            assert(first =~= ledger);
-            assert(last =~= database);
-        },
-        None => assert(false),
-    }
-    assert(read == Some((ledger, database)));
-}
-
-/// M59. A decoded cursor consumes every byte and has exactly one encoding.
-fn enrollment_canonical(wire: &[u8]) {
-    match fences_step::read_cursor(wire) {
-        Some((ledger, database)) => {
-            let again = fences_step::enrollment_key(&ledger, &database);
-            assert(again@ =~= wire@);
-        },
-        None => assert(wire@.len() != 32),
-    }
 }
 
 proof fn the_empty_body_has_exactly_one_row()

@@ -1,8 +1,7 @@
-//! Composition laws for the six production decisions.
+//! Composition laws for the four production decisions.
 
 use crate::{
-    cold_erasure_step as cold, fence_recovery_step as page, fences_step as wire,
-    reactors_step as workers, relay_step as relay, row_batch_policy_step as batch,
+    cold_erasure_step as cold, reactors_step as workers, relay_step as relay, row_batch_policy_step as batch,
 };
 use vstd::prelude::*;
 
@@ -22,20 +21,6 @@ proof fn nonempty_lists_are_both_retained(held: usize, added: usize)
     ensures
         cold::union_of(held, added) is IntoHeld || cold::union_of(held, added) is IntoAdded,
         cold::union_of(held, added) is IntoAdded ==> added > held,
-{
-}
-
-proof fn a_cursor_excludes_exactly_the_prefix(cursor: u128, id: u128)
-    ensures page::includes(page::start(Some(cursor)), id) <==> cursor < id,
-{
-}
-
-proof fn lookahead_resumes_at_the_last_returned_ledger(cursor: u128, id: u128, limit: usize)
-    requires cursor < id, limit > 0,
-    ensures
-        page::action(page::start(Some(cursor)), id, limit, limit) is More,
-        page::continuation(limit, true) == Some((limit - 1) as usize),
-        page::continuation(limit, false) is None,
 {
 }
 
@@ -82,19 +67,6 @@ fn handoff_reserves_one_millisecond_and_delivery_requires_a_count(margin: u64, c
     assert((remaining == Some(0u64)) == (margin == 1_000));
     assert((allowance is Some) == (counted > 0));
     assert(allowance matches Some(us) ==> us == counted && us > 0);
-}
-
-proof fn a_wire_name_contains_only_ascii(bytes: Seq<u8>, limit: usize, i: int)
-    requires wire::accepted(bytes, limit), 0 <= i < bytes.len(),
-    ensures bytes[i] < 128,
-{
-    assert(wire::allowed(bytes[i]));
-}
-
-proof fn a_larger_limit_preserves_an_accepted_name(bytes: Seq<u8>, small: usize, large: usize)
-    requires wire::accepted(bytes, small), small <= large,
-    ensures wire::accepted(bytes, large),
-{
 }
 
 }

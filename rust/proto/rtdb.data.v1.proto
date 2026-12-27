@@ -5,7 +5,6 @@ package rtdb.data.v1;
 import public "data/changes.proto";
 import public "data/erasure_and_retention.proto";
 import public "data/evidence.proto";
-import public "data/fences_and_generations.proto";
 import public "data/wakeups_and_deadlines.proto";
 import public "data/read.proto";
 import public "data/read_results.proto";
@@ -41,9 +40,6 @@ import public "data/types.proto";
 //     EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
-//   /rtdb.data.v1.Data/ReadFenceActor   unary: the caller's own stable fence actor
-//                                       digest in this Cell, or the
-//                                       rtdb.auth/no-stable-actor refusal
 // Cell lifecycle, head inspection, the watch session and the pool feed live in
 // rtdb.cell.v1.Cell.
 //
@@ -103,12 +99,6 @@ import public "data/types.proto";
 // elsewhere. A request without a reply after the last one was not submitted.
 
 service Data {
-  rpc ReadFences(ReadFencesRequest) returns (FencePage);
-  // Private custody only. A single answer covers one captured writer head.
-  rpc ObserveTransitions(ObserveTransitionsRequest) returns (ObserveTransitionsReply);
-  rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);
-  rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
-  rpc ReadFenceActor(ReadFenceActorRequest) returns (ReadFenceActorReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc FamilyRelayCapabilities(Empty) returns (.rtdb.data.v1.Capabilities);
@@ -134,19 +124,4 @@ service Data {
   rpc RaiseFloor(RaiseFloorRequest) returns (RaiseFloorReply);
   rpc LogicalCensus(LogicalCensusRequest) returns (LogicalCensusReply);
   rpc Capabilities(Empty) returns (rtdb.data.v1.Capabilities);
-}
-
-message ObserveTransitionsRequest {
-  string database = 1;
-  bytes database_id = 2;
-  optional uint64 writer_epoch = 3;
-  // Bounded RTDB observation::Request. The signer commits to these exact bytes.
-  bytes selection = 4;
-  bytes nonce = 5;
-}
-
-message ObserveTransitionsReply {
-  // Bounded RTDB observation::Observation. Verify the seal before decoding.
-  bytes observation = 1;
-  bytes seal = 2;
 }

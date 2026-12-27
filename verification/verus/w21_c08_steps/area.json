@@ -29,7 +29,6 @@
     "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::is_fence_answer": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::scope_filter_step::missed_floor": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
     "proof::scope_filter_step::undone_floor": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
     "proof::scope_filter_step::reply_basis": "rust/crates/database/src/scope_filter/scope_filter_step.rs",

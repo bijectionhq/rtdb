@@ -13,7 +13,7 @@ use rtdb_typed::submit::{
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version}, id::TableRef, timestamp::Timestamp};
 use rtdb_wire::status::Status;
 
-use super::{bound_group, fences, invalid};
+use super::{bound_group, invalid};
 use crate::{data::v1 as proto, status::field_refused};
 
 /// Reads the outcome back. A part that the evidence cannot express is refused, so nothing in the reply escapes the commitment.
@@ -33,7 +33,7 @@ pub fn applied(database: DatabaseId, wire: &proto::Applied) -> Result<Evidence, 
         erasures: wire.erasures.iter()
             .map(|id| erasure_bytes(id).ok_or_else(|| invalid("an erasure id is 16 bytes"))).collect::<Result<_, _>>()?,
         fit_denials: wire.fit_denials.iter().map(bound_group).collect::<Result<_, _>>()?,
-        fences: wire.fences.iter().map(fences::state).collect::<Result<_, _>>()?,
+        fences: Vec::new(),
     })
 }
 

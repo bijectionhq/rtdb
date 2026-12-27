@@ -61,7 +61,7 @@ use rtdb_budget::{
 };
 use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, RelayWitness, cleared::Cleared, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}, parse_relay_witness_header, relay_witness_header};
-use crate::cell::heads::route::{BoundFenceLineage, BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
+use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
 use crate::protocol::{
     continuation, DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
@@ -209,14 +209,13 @@ impl AdmittedRoutes for DataService {
             data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
             data_paths::SUBMIT
             | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
-            | data_paths::READ_PIN_REGISTER | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
+            | data_paths::READ_PIN_REGISTER | data_paths::RAISE_FLOOR | data_paths::READ_INDEX
                 => Some(Route::Writer),
-            data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
-            | data_paths::OBSERVE_TRANSITIONS
+            data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS
             | data_paths::LOOKUP_WAKEUP_LANE | data_paths::LOOKUP_WAKEUP_LAYOUT => Some(Route::Read),
             data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
-            | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS | data_paths::READ_FENCE_ACTOR => Some(Route::Ordinary),
+            | data_paths::CAPABILITIES => Some(Route::Ordinary),
             data_paths::CHANGES => Some(Route::OwnerChanges),
             _ => None,
         }
@@ -244,7 +243,7 @@ impl AdmittedRoutes for DataService {
     /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
     fn statement_time(&self, path: &str) -> Option<Duration> {
         matches!(path, data_paths::READ | data_paths::FAMILY_MEMBER_PAGE
-            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OBSERVE_TRANSITIONS
+            | data_paths::PLACE | data_paths::PLACE_CENSUS
             | data_paths::LOOKUP_WAKEUP_LANE | data_paths::LOOKUP_WAKEUP_LAYOUT).then_some(self.0.read_time)
     }
 }
@@ -1273,26 +1272,10 @@ impl DataService {
     }
 
     /// The directory backend bound to the call's principal and writer epoch.
-    /// The authenticated stable actor that owns the admitted principal's fence lineages. A catalog-only node keeps no
-    /// fence lineages, and a principal without a stable actor owns none.
-    fn fence_actor(&self, admitted: &Admitted) -> Option<rtdb_typed::fence::FenceActor> {
-        match &self.0.routes {
-            DataRoutes::Pool(pool) => pool.heads.fence_actor(admitted.principal()).ok(),
-            DataRoutes::Catalog => None,
-        }
-    }
-
     fn heads(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<BoundHeads, Status> {
         match &self.0.routes {
             DataRoutes::Pool(pool) => Ok(pool.heads.bind(Arc::clone(admitted.principal()), writer_epoch)),
             DataRoutes::Catalog => Err(unsupported_status("data.directory", "Data directory reads are not served on this listener")),
-        }
-    }
-
-    fn fence_lineage(&self, admitted: &Admitted) -> Result<BoundFenceLineage, Status> {
-        match &self.0.routes {
-            DataRoutes::Pool(pool) => Ok(pool.heads.bind_fence_lineage(Arc::clone(admitted.principal()))),
-            DataRoutes::Catalog => Err(unsupported_status("data.directory", "Fence lineages are not served on this listener")),
         }
     }
 
@@ -1942,7 +1925,6 @@ impl DataService {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => return Ok(self.relay_submit(admitted, peer, metadata, first, requests, deadline).await),
         };
-        let fence_actor = self.fence_actor(&admitted);
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let binding = run(&admitted, call.bind_submit_writer(), relay_effect(Verb::Submit)).await?.map_err(pre)?;
         let database = Arc::clone(call.database());
@@ -1973,7 +1955,7 @@ impl DataService {
                 call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, deadline, digest));
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
-                let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided, fence_actor));
+                let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided));
                 let submitted = run_until(&admitted, service.0.monotonic.as_ref(), deadline, submitted, relay_effect(Verb::Submit));
                 tokio::pin!(submitted);
                 let progress_reply = |decided: rtdb_typed::submit::Decided| proto::SubmitReply {
@@ -2165,10 +2147,7 @@ fn route_group_code(path: &str) -> u8 {
         data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::READ_INDEX
         | data_paths::FAMILY_RELAY_CAPABILITIES | data_paths::FAMILY_SCAN | data_paths::FAMILY_MEMBER_PAGE
         | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS => 1,
-        data_paths::READ_FENCES | data_paths::LIST_FENCE_ENROLLMENTS
-        | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR
-        | data_paths::OBSERVE_TRANSITIONS
-        | data_paths::LOOKUP_WAKEUP_LAYOUT | data_paths::LOOKUP_WAKEUP_LANE => 2,
+        data_paths::LOOKUP_WAKEUP_LAYOUT | data_paths::LOOKUP_WAKEUP_LANE => 2,
         data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
         | data_paths::READ_PIN_REGISTER | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
         | data_paths::RAISE_FLOOR | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS
@@ -2180,14 +2159,6 @@ fn route_group_code(path: &str) -> u8 {
 fn data_ops_subgroup(path: &str) -> u8 {
     match path {
         data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::READ_INDEX => 1,
-        _ => 2,
-    }
-}
-
-fn control_ops_subgroup(path: &str) -> u8 {
-    match path {
-        data_paths::READ_FENCES | data_paths::LIST_FENCE_ENROLLMENTS
-        | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR => 1,
         _ => 2,
     }
 }
@@ -2211,7 +2182,7 @@ impl DataService {
         }
         match service_step::dispatch_group_of(route_group_code(request.uri().path())) {
             service_step::DispatchGroup::DataOps => self.dispatch_data_ops(request),
-            service_step::DispatchGroup::ControlOps => self.dispatch_control_ops(request),
+            service_step::DispatchGroup::WakeupOps => self.dispatch_wakeups(request),
             service_step::DispatchGroup::LifecycleOps => self.dispatch_lifecycle_ops(request),
             service_step::DispatchGroup::Unknown => Box::pin(async move { Ok(unimplemented()) }),
         }
@@ -2221,13 +2192,6 @@ impl DataService {
         match data_ops_subgroup(request.uri().path()) {
             1 => self.dispatch_read_write(request),
             _ => self.dispatch_family_place(request),
-        }
-    }
-
-    fn dispatch_control_ops(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
-        match control_ops_subgroup(request.uri().path()) {
-            1 => self.dispatch_fences(request),
-            _ => self.dispatch_wakeups(request),
         }
     }
 
@@ -2276,21 +2240,9 @@ impl DataService {
         }
     }
 
-    fn dispatch_fences(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
-        let service = self.clone();
-        match request.uri().path() {
-            data_paths::READ_FENCES => unary_route!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
-            data_paths::LIST_FENCE_ENROLLMENTS => unary_route!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
-            data_paths::SWAP_FENCE_LINEAGE => unary_route!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply, CheckedRequestCodec::default()),
-            data_paths::READ_FENCE_ACTOR => unary_route!(service, request, read_fence_actor, proto::ReadFenceActorRequest, proto::ReadFenceActorReply),
-            _ => Box::pin(async move { Ok(unimplemented()) }),
-        }
-    }
-
     fn dispatch_wakeups(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
-            data_paths::OBSERVE_TRANSITIONS => unary_route!(service, request, observe_transitions, proto::ObserveTransitionsRequest, proto::ObserveTransitionsReply),
             data_paths::LOOKUP_WAKEUP_LAYOUT => unary_route!(service, request, lookup_wakeup_layout, proto::LookupWakeupLayoutRequest, proto::LookupWakeupLayoutReply),
             data_paths::LOOKUP_WAKEUP_LANE => unary_route!(service, request, lookup_wakeup_lane, proto::LookupWakeupLaneRequest, proto::LookupWakeupLaneReply),
             _ => Box::pin(async move { Ok(unimplemented()) }),
@@ -2536,8 +2488,8 @@ mod tests {
     #[test]
     fn read_only_relays_stamp_not_applied_on_bare_peer_errors() {
         for verb in [
-            Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
-            Verb::LookupWakeupLayout, Verb::LookupWakeupLane, Verb::ObserveTransitions,
+            Verb::Place, Verb::PlaceCensus, Verb::Changes,
+            Verb::LookupWakeupLayout, Verb::LookupWakeupLane,
             Verb::EraseStatus,
             Verb::ReadRecoveryCertificate,
         ] {

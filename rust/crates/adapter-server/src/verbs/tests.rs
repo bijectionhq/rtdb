@@ -174,9 +174,6 @@ impl TestBackend {
         let epoch = self.writer_epoch.load(Ordering::Acquire);
         if writer.epoch != WriterEpoch(epoch) {
             return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
-                fence: None,
-                current: None,
-                raised_at: None,
                 epoch: Some(epoch),
             }));
         }
@@ -530,7 +527,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
 
     let refusals = [
         Reason::Unavailable(proto::Empty {}),
-        Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(9) }),
+        Reason::Fenced(proto::refusal::Fenced { epoch: Some(9) }),
         Reason::LogRegressed(proto::refusal::LogRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
         crate::protocol::gone(proto::refusal::GoneCause::Dropped),
@@ -614,7 +611,7 @@ async fn adapter_writer_binding_does_not_follow_a_later_epoch() {
         assert_eq!(
             reply.outcome,
             Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
-                proto::refusal::Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(8) }),
+                proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(8) }),
                 RefusalEffect::NotApplied,
             )))
         );
@@ -4364,51 +4361,40 @@ fn arm_observations_round_trip_on_both_wire_arms() {
 }
 
 #[test]
-fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
-    use rtdb_tx::transact::FencePremises;
-    use crate::protocol::receipt_submit;
-    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue, FenceWrite};
-    use rtdb_value::{coord::{Cut, LogCut, Version}, timestamp::Timestamp};
+fn a_submit_carries_the_incarnation_that_its_caller_observed() {
+    use rtdb_typed::fence::FenceIncarnation;
+    use rtdb_value::coord::Version;
 
     let database = DatabaseId([6; 16]);
-    let log = LogId::of(database);
-    let lineage = FenceLineage::first(DatabaseId([7; 16]));
-    let key = FenceKey { lineage, slot: 2 };
-    let id = FenceId { namespace: FenceNamespace([5; 32]), key };
-    let operation = FenceWrite::Raise { key, value: FenceValue::at(9).unwrap(), issued_under: None };
     let submit = tx::Submit {
-        fence_lineage: rtdb_typed::fence::FenceLineageName::new("installation-a"), blinding: None,
-        database_id: log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), guards: vec![],
-        ops: vec![tx::Mutation::Fence(operation)], alternative: None, within: None,
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
+        guards: vec![], ops: vec![tx::Mutation::Observe(tx::Guard::Witnessed { sealed: vec![1; 32] })], alternative: None, within: None,
     };
-    let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, None).unwrap();
-    let claim = FenceClaim { fence: id, value: std::num::NonZeroU64::MIN };
     let incarnation = FenceIncarnation { database, marker: Version(2) };
-    let wire = typed_wire::fences::submit_premises(wire, &[claim], Some(incarnation));
-    let mut lowered = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap().transaction.unwrap();
-    assert_eq!(std::mem::take(&mut lowered.fences), FencePremises { claims: vec![claim], expected_incarnation: Some(incarnation) });
-    assert_eq!(lowered.bind(log).ops, submit.ops);
+    let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, None).unwrap();
+    let wire = typed_wire::submit_for_incarnation(wire, incarnation);
+    let lowered = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap().transaction.unwrap();
+    assert_eq!(lowered.fences.expected_incarnation, Some(incarnation));
+    assert!(lowered.fences.claims.is_empty());
+}
 
-    let cut = Cut::new(database.0, 12);
-    let time = Timestamp(1_000);
-    let head = tx::Head { cut: LogCut { log, through: cut.version() }, time: Some(time) };
-    let fence = FenceState { fence: id, value: FenceValue::at(9).unwrap(), raised_at: Version(8) };
-    let receipt = tx::AdapterReceipt {
-        basis: cut, system_time: time, reservation_guard: None, admission: None, decision: None, replayed: false,
-        adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
+#[test]
+fn a_write_of_a_fence_has_no_form_on_the_wire() {
+    use rtdb_typed::fence::{FenceKey, FenceLineage, FenceLineageName, FenceValue, FenceWrite};
+
+    let database = DatabaseId([6; 16]);
+    let raise = FenceWrite::Raise {
+        key: FenceKey { lineage: FenceLineage::first(database), slot: 2 }, value: FenceValue::at(9).unwrap(), issued_under: None,
     };
-    let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };
-    assert_eq!(answer.cut.as_ref().unwrap().position.unwrap(), 12);
-    assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
-    assert!(super::data::applied(&answer, &database.0).is_err());
-    assert!(super::data::fence_noop(&answer, &database.0).is_ok());
-    for extra in [
-        proto::Applied { commit: Some(Default::default()), ..answer.clone() },
-        proto::Applied { write_admission: Some(Default::default()), ..answer.clone() },
-        proto::Applied { replayed: true, ..answer },
-    ] {
-        assert!(super::data::fence_noop(&extra, &database.0).is_err());
-    }
+    let submit = |fence_lineage, ops| tx::Submit {
+        fence_lineage, blinding: None,
+        database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
+        guards: vec![], ops, alternative: None, within: None,
+    };
+    let encoded = |submit: &tx::Submit| typed_wire::submit_to_wire(submit, database, "ledger-data", None, None);
+    assert!(encoded(&submit(None, vec![tx::Mutation::Fence(raise)])).is_err());
+    assert!(encoded(&submit(FenceLineageName::new("installation-a"), vec![])).is_err());
 }
 
 #[test]

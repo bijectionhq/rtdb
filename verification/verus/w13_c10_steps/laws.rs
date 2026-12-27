@@ -5,15 +5,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Choosing either arm preserves the original lineage, even when only the other arm writes.
-fn fence_lineage_covers_both_arms<T: Copy>(name: Option<T>, primary: bool, second: bool) {
-    let forward = native::write_lineage(name, primary, second);
-    let swapped = native::write_lineage(name, second, primary);
-    assert(forward == swapped);
-    assert(forward is Mismatch <==> ((name is Some) != (primary || second)));
-    assert(forward matches native::WriteLineage::Fenced(held) ==> name == Some(held));
-}
-
 /// Only a local, unordered submission can consume the admitted byte charge.
 fn data_writer_admission(
     bytes: Option<usize>, named: [u8; 16], writer: [u8; 16], tag: bool, lease: bool,
@@ -29,16 +20,14 @@ fn data_writer_admission(
     assert(bytes is Some && (tag || lease || epochs || quorum) ==> route is RequiresOrder);
 }
 
-/// A fence no-op carries the original fence list, and only from this database and log.
+/// A receipt validates only for this database and log, and never where it carries fences.
 fn validation_names_both_owners(
     requested: [u8; 16], basis: [u8; 16], log: [u8; 32], head: [u8; 32], fences: Option<u64>,
 ) {
     let evidence = native::receipt(requested, basis, Some((head, fences)));
     if let Some((at, carried)) = evidence {
-        let answer = native::validation(log, at, carried);
-        assert(!(answer is WrongLog) <==> requested == basis && log == head);
-        assert(answer matches native::Validation::FenceNoop(list) ==> fences == Some(list));
-        assert(answer is Validated ==> fences is None);
+        let answer = native::validates(log, at, carried.is_some());
+        assert(answer <==> requested == basis && log == head && fences is None);
     } else {
         assert(requested != basis);
     }

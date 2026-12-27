@@ -252,7 +252,7 @@
 -- A local deployment configured with a single keeper zone opens the loopback Logkeeper client with one replica and a quorum of one.
 -- Every hosted or multi-zone deployment uses three replicas in distinct keeper zones with a quorum of two.
 -- In a cloud cell, Logkeeper reads keeper hints and conditionally updates heads through its S3 object port at the bucket root.
--- The fence-recovery census lists and reads those same head objects.
+-- Control reads those same head objects.
 -- Keeper advertisements use Logkeeper keeper-hint/v11 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.
 -- Each zone's hint trie uses Logkeeper hint-bucket/v2: a split names the children its keepers created, and a walk descends only into named children.
 -- Every configured zone has keepers, which provision its root leaf create-only before their first walk.
@@ -740,7 +740,7 @@ value SegmentGenesis {
 -- Only a matching tag can advance or wrap a bound, independently of the head, seal preparations and Restore view.
 -- A lost reply can hide a reservation even when a later read sees the same bound.
 -- No reservation certifies an attempt, key destruction or permission to delete.
--- Fence recovery lists and reads only head objects, because each annex lies in its head.
+-- Control reads only head objects, because each annex lies in its head.
 
 value BatchSeal {
     segment: SegmentId

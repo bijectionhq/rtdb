@@ -59,16 +59,6 @@ pub enum ObservedLineSource {
     None,
 }
 
-/// Outcome of inspecting `LogEnded::read` in `fence_enrollments`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum EnrollmentHeadVerdict {
-    Disposed,
-    NotDisposed,
-    PropagateError,
-}
-
 /// Outcome of reading a head in `HeadAccess::judged`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -115,23 +105,6 @@ pub fn observed_line_source(has_birth: bool, head_kind: HeadLineKind) -> Observe
         HeadLineKind::Hot => ObservedLineSource::FirstFrame,
         HeadLineKind::Cold | HeadLineKind::EndWithRoot => ObservedLineSource::DecodeRoot,
         HeadLineKind::EndWithoutRoot => ObservedLineSource::None,
-    }
-}
-
-/// Classifies the `LogEnded::read` result for a routed fence enrollment.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        is_ok ==> (out is Disposed),
-        (!is_ok && is_not_ended) ==> (out is NotDisposed),
-        (!is_ok && !is_not_ended) ==> (out is PropagateError),
-))]
-pub fn enrollment_head_verdict(is_ok: bool, is_not_ended: bool) -> EnrollmentHeadVerdict {
-    if is_ok {
-        EnrollmentHeadVerdict::Disposed
-    } else if is_not_ended {
-        EnrollmentHeadVerdict::NotDisposed
-    } else {
-        EnrollmentHeadVerdict::PropagateError
     }
 }
 

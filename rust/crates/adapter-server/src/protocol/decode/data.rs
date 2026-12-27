@@ -1120,8 +1120,6 @@ mod tests {
     fn retired_operator_selectors_are_refused_before_prost() {
         use rtdb_adapter_api::operator::v1 as operator;
 
-        assert_retired_frame_is_refused::<proto::SwapFenceLineageRequest>(Bytes::from_static(&[0x20, 1]));
-        assert_retired_frame_is_refused::<proto::SwapFenceLineageRequest>(nested_fields(&[5], &[7; 32]));
         let pool = nested_fields(&[1], b"pool-a");
         assert_retired_frame_is_refused::<operator::ReadGrantRootsRequest>(pool.clone());
         assert_retired_frame_is_refused::<operator::RegisterGrantRootRequest>(pool.clone());

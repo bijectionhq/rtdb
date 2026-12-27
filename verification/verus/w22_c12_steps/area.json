@@ -5,7 +5,6 @@
     "rust/crates/cell/src/lifecycle/acts/verbs.rs",
     "rust/crates/lang/src/like.rs",
     "rust/crates/tx/src/decide.rs",
-    "rust/crates/adapter-server/src/data/service/fences.rs",
     "rust/crates/fold-persisted/src/history/staging/body.rs"
   ],
   "flags": [
@@ -53,16 +52,6 @@
     "proof::decide_step::progress": "rust/crates/tx/src/decide_step.rs",
     "proof::decide_step::next_round": "rust/crates/tx/src/decide_step.rs",
     "proof::decide_step::witness": "rust/crates/tx/src/decide_step.rs",
-    "proof::fences_step::reply_fits": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::enrollment_pair": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::read_cursor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::enrollment_key": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::after_cursor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::listed": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::same_namespace": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::current_confirmation": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::stamp_floor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-    "proof::fences_step::local_ledger": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::body_step::manifest_size": "rust/crates/fold-persisted/src/history/staging/body_step.rs",
     "proof::body_step::tree_index": "rust/crates/fold-persisted/src/history/staging/body_step.rs",
     "proof::body_step::add_empty_row": "rust/crates/fold-persisted/src/history/staging/body_step.rs",
@@ -79,10 +68,6 @@
     "proof::laws::a_missed_pattern_or_scalar_cannot_succeed": "verification/verus/w22_c12_steps/laws.rs",
     "proof::laws::only_a_write_can_bound_the_first_read": "verification/verus/w22_c12_steps/laws.rs",
     "proof::laws::replay_is_the_only_progress_without_keys": "verification/verus/w22_c12_steps/laws.rs",
-    "proof::laws::no_cursor_crosses_a_namespace": "verification/verus/w22_c12_steps/laws.rs",
-    "proof::laws::enrollment_cursor_round_trip": "verification/verus/w22_c12_steps/laws.rs",
-    "proof::laws::enrollment_round_trip": "verification/verus/w22_c12_steps/laws.rs",
-    "proof::laws::enrollment_canonical": "verification/verus/w22_c12_steps/laws.rs",
     "proof::laws::the_empty_body_has_exactly_one_row": "verification/verus/w22_c12_steps/laws.rs",
     "proof::laws::a_nonempty_page_advances": "verification/verus/w22_c12_steps/laws.rs"
   },
@@ -530,168 +515,6 @@
         {
           "file": "rust/crates/tx/src/decide_step.rs",
           "function": "witness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c12_fences_reply_fits": {
-      "defect": "Rejects an exactly full reply.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "find": "maximum >= encoded",
-          "replace": "maximum > encoded"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "function": "reply_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c12_fences_swapped": {
-      "defect": "The fixed-width cursor exchanges the ledger and database after splitting.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-        "find": "Some((ledger, database))\n}",
-        "replace": "Some((database, ledger))\n}"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-        "function": "read_cursor",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "w22_c12_fences_enrollment_pair": {
-      "defect": "Gives one ledger byte to the database.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "find": "Some(wire.split_at(16))",
-          "replace": "Some(wire.split_at(15))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "function": "enrollment_pair",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c12_fences_enrollment_key": {
-      "defect": "Repeats the ledger instead of the database.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "find": "key.extend_from_slice(database);",
-          "replace": "key.extend_from_slice(ledger);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "function": "enrollment_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c12_fences_after_cursor": {
-      "defect": "Lists entries before the cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "find": "Some(greater) => greater,",
-          "replace": "Some(greater) => !greater,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "function": "after_cursor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c12_fences_listed": {
-      "defect": "Leaks entries from another namespace.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "find": "same_namespace && after_cursor(comparison)",
-          "replace": "same_namespace || after_cursor(comparison)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "function": "listed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c12_fences_old_incarnation": {
-      "defect": "A confirmation at an earlier marker remains visible for this database.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-        "find": " && held.1 == current.1",
-        "replace": ""
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-        "function": "current_confirmation",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "w22_c12_fences_same_namespace": {
-      "defect": "Selects seals from a different namespace.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "find": "left == right",
-          "replace": "left != right"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "function": "same_namespace",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c12_fences_stamp_floor": {
-      "defect": "Invents a floor without authority.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "find": "None => 0,",
-          "replace": "None => 1,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "function": "stamp_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c12_fences_local_ledger": {
-      "defect": "Calls a foreign ledger local.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "find": "database == issuer",
-          "replace": "database != issuer"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
-          "function": "local_ledger",
           "category": "postcondition not satisfied"
         }
       ]

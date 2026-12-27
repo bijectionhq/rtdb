@@ -4,7 +4,6 @@
 //! and `rtdb-cell-records` (`standing`, `fences`).
 
 use crate::config_step;
-use crate::fences_step;
 use crate::fork_step;
 use crate::memory_step;
 use crate::residency_step;
@@ -141,43 +140,6 @@ fn seats_step_invariants_hold(retired: u64) {
     let loc_ext = seats_step::locate_head_in_pool(false);
     assert(!serv_q && !hot_q && !hyg_keep && hyg_q && !park_empty && park_ok);
     assert(!fence_zero && fence_ok && !eo_serv && !wn_ok && !loc_ext);
-}
-
-/// Fence register steps enforce 64-char namespace hex, block reads during pending
-/// installation, reject mismatched same-ledger `sealed_below`, and preserve `wrote`
-/// state across create-only ensure failures.
-fn fences_step_invariants_hold() {
-    let hex_ok = fences_step::namespace_hex_len_valid(fences_step::NAMESPACE_HEX_LEN);
-    let hex_bad = fences_step::namespace_hex_len_valid(63usize);
-    let ns_rt = fences_step::namespace_hex_roundtrip_matches(false);
-    let db_rt = fences_step::database_hex_roundtrip_matches(false);
-    let rem_active = fences_step::preceding_entry_removable(true);
-    let rem_old = fences_step::preceding_entry_removable(false);
-    let cut_done = fences_step::disposal_cutover_action(fences_step::CutoverKind::Complete);
-    let cut_scan = fences_step::disposal_cutover_action(fences_step::CutoverKind::Scanning);
-    let cut_start = fences_step::disposal_cutover_action(fences_step::CutoverKind::RestartOrNone);
-    let cyc = fences_step::disposal_cursor_cycle_detected(false);
-    let seen = fences_step::disposal_next_cursor_seen(true, true);
-    let skip = fences_step::disposal_entry_skipped(true);
-    let fin_ok = fences_step::disposal_cutover_finished(false, true);
-    let fin_more = fences_step::disposal_cutover_finished(true, true);
-    assert(hex_ok && !hex_bad && !ns_rt && !db_rt && !rem_active && rem_old);
-    assert(cut_done is Done && cut_scan is ResumeFromCursor && cut_start is StartFromBeginning);
-    assert(cyc && seen && skip && fin_ok && !fin_more);
-    let inst_pend = fences_step::install_record_admitted(fences_step::InstallRecordKind::Installing);
-    let inst_done = fences_step::install_record_admitted(fences_step::InstallRecordKind::Installed);
-    let cons_bad = fences_step::current_read_consistent(true, false);
-    let swap_op = fences_step::swap_needs_initial_install(false, true, true, true);
-    let sb_inv = fences_step::successor_sealed_below_action(true, false);
-    let sb_max = fences_step::successor_sealed_below_action(true, true);
-    let sb_ins = fences_step::successor_sealed_below_action(false, false);
-    let ens_ok = fences_step::ensure_exchange_step(fences_step::ExchangeKind::WrittenOrKept, false);
-    let ens_retry = fences_step::ensure_exchange_step(fences_step::ExchangeKind::Unsettled, false);
-    let ens_fail = fences_step::ensure_exchange_step(fences_step::ExchangeKind::RefusedOrContended, true);
-    let pre_err = fences_step::before_own_write_maps_unavailable(true);
-    assert(!inst_pend && inst_done && !cons_bad && !swap_op);
-    assert(sb_inv is Invalid && sb_max is MaxCurrentAndProposal && sb_ins is InsertPrevAndUseProposal);
-    assert(ens_ok is Done && ens_retry is RetryMarkedWrote && ens_fail == fences_step::EnsureStep::StopFail { wrote: true } && pre_err);
 }
 
 /// Host configuration guards enforce positive counts, at least one default

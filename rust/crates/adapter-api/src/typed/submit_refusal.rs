@@ -1,9 +1,9 @@
 use bytes::Bytes;
-use rtdb_typed::{fence::{FenceRefusal, FenceState}, generation_floor::GenerationFloor, submit as tx};
+use rtdb_typed::{generation_floor::GenerationFloor, submit as tx};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use rtdb_wire::status::Status;
 
-use crate::data::v1::{self as proto, Empty, refusal::{self, Reason, conflict::Standing, fenced::Denial}};
+use crate::data::v1::{self as proto, Empty, refusal::{self, Reason, conflict::Standing}};
 use crate::status::invalid_request_status;
 use crate::typed as typed_wire;
 
@@ -14,7 +14,6 @@ use submit_refusal_step::{Gap, Named, Report, Unnamed, binding_coordinates};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_refusal_w37_step;
-use submit_refusal_w37_step::Raised;
 
 pub fn submit_cut_to_wire(database: DatabaseId, head: tx::Head) -> proto::Cut {
     proto::Cut {
@@ -30,22 +29,6 @@ fn wire_site(site: tx::SubmitSite) -> proto::SubmitSite {
         tx::SubmitSite::Primary => proto::SubmitSite::Primary,
         tx::SubmitSite::Alternative => proto::SubmitSite::Alternative,
     }
-}
-
-/// The refusal of a write under a fence, with the state that the judge read, if there is one.
-fn fence_refusal(cause: FenceRefusal) -> Reason {
-    let (fence, current, denial) = match cause {
-        FenceRefusal::Fenced { fence, current } => (fence, current, Denial::Unspecified),
-        FenceRefusal::FencesUnconfirmed { fence } => (fence, None, Denial::Unconfirmed),
-        FenceRefusal::FencesUnenrolled { fence } => (fence, None, Denial::Unenrolled),
-    };
-    Reason::Fenced(refusal::Fenced {
-        epoch: None,
-        fence: Some(typed_wire::fences::id_to_wire(fence)),
-        current: current.map(|state| typed_wire::fences::value_to_wire(state.value)),
-        raised_at: current.map(|state| state.raised_at.0),
-        denial: denial.into(),
-    })
 }
 
 /// The refusal of the binding at `reference` in the operation `mutation`, by what stands at its place.
@@ -190,7 +173,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::Unauthorized => Reason::Forbidden(Empty {}),
         tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
         tx::Refusal::Wakeup(ref error) => crate::status::reason_for_anomaly(error),
-        tx::Refusal::Fence(cause) => fence_refusal(cause),
         tx::Refusal::GlobalChanged => Reason::AssertFailed(Default::default()),
         tx::Refusal::GlobalChangedAt { guard } => Reason::AssertFailed(refusal::AssertFailed { guard_index: index(guard), ..Default::default() }),
         tx::Refusal::BindingClosed { mutation, binding_ref_index, .. } => {
@@ -209,7 +191,8 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             mutation_index: index(mutation), places: places.clone(), standing: Some(Standing::Nothing(Empty {})),
         }),
         tx::Refusal::InvalidKey => unresolved(Gap::InvalidKey),
-        tx::Refusal::EvidenceUnavailable => unresolved(Gap::MissingEvidence),
+        // No request on the wire has a fence, so this is no answer to one.
+        tx::Refusal::Fence(_) | tx::Refusal::EvidenceUnavailable => unresolved(Gap::MissingEvidence),
         tx::Refusal::BoundUnread { .. } => unresolved(Gap::Bound),
         tx::Refusal::UniqueUnread(_) => unresolved(Gap::Unique),
         tx::Refusal::ScopedHoldersUnread(_) => unresolved(Gap::ScopedHolders),
@@ -235,7 +218,6 @@ pub fn recorded_refusal_class(reason: &proto::refusal::Reason) -> Option<tx::dec
         Reason::OutsideWindow(window) => window_class(window.side()),
         Reason::ClockExhausted(_) => Some(RefusalClass::ClockExhausted),
         Reason::CapacityExceeded(_) => Some(RefusalClass::Capacity),
-        Reason::Fenced(proto::refusal::Fenced { fence: Some(_), .. }) => Some(RefusalClass::Fence),
         Reason::WakeupSourcesRetired(_) => Some(RefusalClass::SourcesRetired),
         _ => None,
     }
@@ -279,25 +261,6 @@ fn site_from_wire(site: proto::SubmitSite) -> Result<tx::SubmitSite, Status> {
         proto::SubmitSite::Alternative => Ok(tx::SubmitSite::Alternative),
         proto::SubmitSite::Unspecified => Err(malformed()),
     }
-}
-
-fn fence_received(cause: &refusal::Fenced) -> Result<Option<tx::Refusal>, Status> {
-    // Without a fence it is the epoch of a writer that was fenced, which judges no request.
-    let Some(named) = &cause.fence else { return Ok(None) };
-    let fence = typed_wire::fences::id(Some(named))?;
-    match Denial::try_from(cause.denial).map_err(|_| malformed())? {
-        Denial::Unspecified => {}
-        Denial::Unconfirmed => return Ok(Some(tx::Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence }))),
-        Denial::Unenrolled => return Ok(Some(tx::Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))),
-    }
-    let current = match submit_refusal_w37_step::raised(cause.current.as_ref(), cause.raised_at) {
-        Raised::Unread => None,
-        Raised::At(value, raised_at) => {
-            Some(FenceState { fence, value: typed_wire::fences::value(Some(value))?, raised_at: Version(raised_at) })
-        }
-        Raised::Torn => return Err(malformed()),
-    };
-    Ok(Some(tx::Refusal::Fence(FenceRefusal::Fenced { fence, current })))
 }
 
 fn capacity_received(cause: &refusal::CapacityExceeded) -> Result<Option<tx::Refusal>, Status> {
@@ -414,7 +377,6 @@ fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Statu
         Reason::WakeupSourcesRetired(_) | Reason::WakeupAuthorityRevoked(_) => {
             tx::Refusal::Wakeup(Box::new(crate::status::anomaly_of_reason(reason)))
         }
-        Reason::Fenced(cause) => return fence_received(cause),
         Reason::ScopedEvidenceMoved(_) => tx::Refusal::ScopedEvidenceMoved,
         Reason::IncarnationChanged(_) => tx::Refusal::IncarnationChanged,
         Reason::UnitIdTooShort(_) => tx::Refusal::UnitIdTooShort,
@@ -429,18 +391,13 @@ mod tests {
 
     #[test]
     fn a_recorded_refusal_keeps_its_signed_class_on_the_wire() {
-        use rtdb_typed::fence::FenceRefusal;
         use rtdb_value::error::{Anomaly, ConflictKind, Kind};
         use tx::{Refusal, SubmitSite, WindowSide, decision::RefusalClass};
 
-        let fence = rtdb_typed::fence::FenceId {
-            namespace: rtdb_typed::fence::FenceNamespace([1; 32]), key: rtdb_typed::fence::FenceKey::from_bytes([2; 32]),
-        };
         let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupSourcesRetired).code(), "retired");
         for refusal in [
             Refusal::OutsideWindow(WindowSide::Early), Refusal::OutsideWindow(WindowSide::Late), Refusal::ClockExhausted,
-            Refusal::Fence(FenceRefusal::Fenced { fence, current: None }), Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence }),
-            Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }), Refusal::Wakeup(retired.into()),
+            Refusal::Wakeup(retired.into()),
         ] {
             let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
             assert_eq!(recorded_refusal_class(&reason), RefusalClass::of(&refusal));
@@ -570,11 +527,9 @@ mod tests {
 
     #[test]
     fn a_refusal_that_judges_a_request_comes_back_from_the_wire() {
-        use rtdb_typed::fence::{FenceId, FenceKey, FenceNamespace, FenceValue};
         use tx::{Refusal, SubmitSite, WindowSide};
 
         let table = rtdb_typed::model::TableName::new("app", "docs").unwrap();
-        let fence = FenceId { namespace: FenceNamespace([1; 32]), key: FenceKey::from_bytes([2; 32]) };
         let disclosure = tx::CapacityDisclosure {
             table: table.clone(), index: "spend".into(), scope: vec![rtdb_typed::model::Value::Bool(true)], full: true,
             contributors: tx::BoundContributors { mutations: [1].into(), condition_adds: [0].into() },
@@ -592,11 +547,6 @@ mod tests {
             Refusal::GenerationBelowFloor { mutation: 0, protection: [3; 32], generation: 2, floor: GenerationFloor::Exhausted },
             Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: None })),
             Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: Some(disclosure) })),
-            Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence }), Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }),
-            Refusal::Fence(FenceRefusal::Fenced { fence, current: None }),
-            Refusal::Fence(FenceRefusal::Fenced {
-                fence, current: Some(FenceState { fence, value: FenceValue::Sealed, raised_at: Version(3) }),
-            }),
         ] {
             for refusal in [refusal.clone(), refusal.at(SubmitSite::Alternative)] {
                 let (reason, site) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
@@ -612,10 +562,8 @@ mod tests {
             assert_eq!(submit_refusal_from_wire(&reason, site).unwrap(), None);
         }
         assert_eq!(submit_refusal_from_wire(&Reason::AssertFailed(Default::default()), None).unwrap(), None);
-        assert_eq!(submit_refusal_from_wire(&Reason::Fenced(refusal::Fenced { epoch: Some(3), ..Default::default() }), None).unwrap(), None);
+        assert_eq!(submit_refusal_from_wire(&Reason::Fenced(refusal::Fenced { epoch: Some(3) }), None).unwrap(), None);
         assert_eq!(submit_refusal_from_wire(&Reason::Conflict(Default::default()), None).unwrap(), None);
         assert!(submit_refusal_from_wire(&Reason::OutsideWindow(Default::default()), None).is_err());
-        let fence = Some(proto::FenceId { namespace: vec![1; 32].into(), key: vec![2; 32].into() });
-        assert!(submit_refusal_from_wire(&Reason::Fenced(refusal::Fenced { fence, denial: 9, ..Default::default() }), None).is_err());
     }
 }

@@ -125,14 +125,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
-      ],
-      "require": {
-        "client swaps reject retired operator selectors": "data_paths::SWAP_FENCE_LINEAGE => unary_route!\\(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply, CheckedRequestCodec::default\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-api/src/client.rs"
       ],
       "require": {

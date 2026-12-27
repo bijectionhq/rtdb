@@ -946,7 +946,7 @@ mod tests {
 
     use async_trait::async_trait;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
-    use rtdb_principal::{ROW_VISIBILITY, fence_actor_digest, named_stable_actor};
+    use rtdb_principal::ROW_VISIBILITY;
     use rtdb_value::scope::{ScopeFilter, ScopeGrant};
     use bijection_effects::Monotonic;
     use rtdb_trust::{
@@ -1237,7 +1237,7 @@ mod tests {
         assert_ne!(first.receipt_namespace(), reassigned.receipt_namespace(), "a reassigned name is another key space");
     }
 
-    /// N-L2 (I1, I2): the tenant member and the stable actor, which key audiences, fence lineages, permits and birth
+    /// N-L2 (I1, I2): the tenant member and the stable actor, which key audiences, permits and birth
     /// bindings, survive a password change and never pass to the next holder of the name.
     #[tokio::test]
     async fn a_reassigned_local_name_is_another_actor_and_a_password_change_is_not() {
@@ -1248,9 +1248,7 @@ mod tests {
         let rotated = verified_incarnation("alice", 1, "two", BTreeMap::new()).await;
         let reassigned = verified_incarnation("alice", 2, "one", BTreeMap::new()).await;
         assert_eq!(first.stable_actor(&cell), rotated.stable_actor(&cell));
-        assert_eq!(first.fence_actor(&cell).unwrap(), rotated.fence_actor(&cell).unwrap());
         assert_ne!(first.stable_actor(&cell), reassigned.stable_actor(&cell));
-        assert_ne!(first.fence_actor(&cell).unwrap(), reassigned.fence_actor(&cell).unwrap());
         let audience = TenantSelectors::provision(first.stable_actor(&cell).unwrap(), None).unwrap();
         assert!(audience.admits(&cell, rotated.tenant_member().unwrap()));
         assert!(!audience.admits(&cell, reassigned.tenant_member().unwrap()));
@@ -1464,28 +1462,8 @@ mod tests {
         assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, rtdb_principal::errors::DATABASE_NOT_GRANTED);
     }
 
-    #[test]
-    fn an_operator_named_actor_resolves_only_inside_its_own_realm() {
-        use rtdb_domain::tenant::TenantSelector;
-
-        let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let other = CellName::try_from("other".to_owned()).unwrap();
-        let key = TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] };
-        assert_eq!(named_stable_actor(&cell, &key), Some(key.clone()));
-        assert_eq!(named_stable_actor(&other, &key), None);
-        assert_eq!(named_stable_actor(&cell, &TenantSelector::Local { realm: other.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }), None);
-        let oidc = TenantSelector::Oidc { issuer: "https://issuer.example".into(), subject: "svc".into() };
-        assert_eq!(named_stable_actor(&cell, &oidc), Some(oidc.clone()));
-        assert_eq!(named_stable_actor(&cell, &TenantSelector::Oidc { issuer: "issuer".into(), subject: "svc".into() }), None);
-        assert_eq!(fence_actor_digest(None).unwrap_err().code, rtdb_principal::errors::NO_STABLE_ACTOR);
-        assert_eq!(rtdb_principal::errors::NO_STABLE_ACTOR,
-            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::NoStableActor).code(),
-            "the stable-actor refusal is its own kind, so its native code is what crosses a process");
-        assert_ne!(fence_actor_digest(Some(key)).unwrap(), fence_actor_digest(Some(oidc)).unwrap());
-    }
-
     #[tokio::test]
-    async fn a_service_keeps_one_fence_actor_across_its_grants_and_key_rotation() {
+    async fn a_service_keeps_one_stable_actor_across_its_grants_and_key_rotation() {
         use rtdb_trust::capability::{Delegation, PoolCeiling, RootRef};
 
         let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
@@ -1533,35 +1511,24 @@ mod tests {
         let rotated = grant(&service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [8; 32]);
         let stranger = grant(&other_service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [7; 32]);
 
-        let actor = ledger.fence_actor(&cell).unwrap();
-        let listing = data.fence_enrollment_read(&cell, actor).unwrap();
-        assert_eq!(listing.into_answer_release(TestMonotonic.now(), now).unwrap().windows().len(), 2);
-        assert!(stranger.fence_enrollment_read(&cell, actor).is_err());
-        let stale = ledger.fence_enrollment_read(&cell, actor).unwrap();
-        assert!(stale.into_answer_release(TestMonotonic.now(), WallTime::from_micros(expires_at.0)).is_err());
         let first_delegated = PublicKey::from_spki(service.slot().key().spki()).unwrap().digest();
-        assert_eq!(actor, rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor,
-            &rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: first_delegated }));
-        assert_eq!(data.fence_actor(&cell).unwrap(), actor, "the service's ledger and data grants name one fence actor");
-        assert_eq!(rotated.fence_actor(&cell).unwrap(), actor, "a rotated process key keeps the first-delegated actor");
-        assert_ne!(stranger.fence_actor(&cell).unwrap(), actor, "a different first-delegated key is a different actor");
+        let actor = rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: first_delegated };
+        assert_eq!(ledger.stable_actor(&cell), Some(actor.clone()));
+        assert_eq!(data.stable_actor(&cell), Some(actor.clone()), "the service's ledger and data grants name one actor");
+        assert_eq!(rotated.stable_actor(&cell), Some(actor.clone()), "a rotated process key keeps the first-delegated actor");
+        assert_ne!(stranger.stable_actor(&cell), Some(actor.clone()), "a different first-delegated key is a different actor");
         let other_cell = CellName::try_from("other".to_owned()).unwrap();
-        assert!(ledger.fence_actor(&other_cell).is_err(), "a chain of one cell names no fence actor in another");
-        assert_ne!(actor, ledger.receipt_namespace().into_bytes(), "the fence actor is not the receipt namespace");
-        let named = rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: first_delegated };
-        assert_eq!(fence_actor_digest(named_stable_actor(&cell, &named)).unwrap(), actor,
-            "an operator naming the service's first-delegated key resolves the actor its own calls use");
+        assert_eq!(ledger.stable_actor(&other_cell), None, "a chain of one cell names no actor in another");
 
         let alice = verified_user("alice", BTreeMap::new()).await;
-        assert_eq!(alice.fence_actor(&cell).unwrap(), rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor,
-            &rtdb_domain::tenant::TenantSelector::Local { realm: cell.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }));
-        assert_ne!(alice.fence_actor(&cell).unwrap(), alice.fence_actor(&other_cell).unwrap());
-        let own = alice.fence_enrollment_read(&cell, alice.fence_actor(&cell).unwrap()).unwrap();
-        assert!(own.into_answer_release(TestMonotonic.now(), now).unwrap().windows().is_empty());
+        assert_eq!(alice.stable_actor(&cell), Some(rtdb_domain::tenant::TenantSelector::Local {
+            realm: cell.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]),
+        }));
+        assert_ne!(alice.stable_actor(&cell), alice.stable_actor(&other_cell));
         let named = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("correct") },
             MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap()
             .configured_named(UserName::new(ROOT_USERNAME).unwrap()).unwrap();
-        assert!(named.fence_actor(&cell).is_err(), "a configured name without proof is no fence actor");
+        assert_eq!(named.stable_actor(&cell), None, "a configured name without proof is no stable actor");
     }
 
     #[tokio::test]

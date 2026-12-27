@@ -1292,8 +1292,6 @@ These cases still have no way out, unless a copy of the entry is found:
 - The keepers of the last segment have no quorum. Then only a declared loss ends the database.
 - The drop decided on `TargetOnly`, and frames that no root covers are unread. Its disposal waits.
 
-The rebuild of a lost fence register suspends an installation before it drops it, so it cannot drop such a database. Order that drop directly.
-
 The drop settles no erase. The outstanding erases stay pending until the disposal has destroyed the keys and files of the database.
 
 ### Where the legal deadline starts

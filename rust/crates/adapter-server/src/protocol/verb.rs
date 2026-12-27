@@ -28,11 +28,6 @@ macro_rules! verbs {
 }
 
 verbs! {
-    ReadFences,
-    ObserveTransitions,
-    ListFenceEnrollments,
-    SwapFenceLineage,
-    ReadFenceActor,
     Read,
     ReadIndex,
     FamilyRelayCapabilities,
@@ -64,10 +59,6 @@ verbs! {
     SetCellAccount,
     GetCellAccount,
     ListCellAccounts,
-    ResolveFenceActor,
-    RebuildFenceRegisters,
-    ReadFenceRebuild,
-    DisposeFenceRebuildMember,
     WatchSession,
     Heads,
     SealsAfter,

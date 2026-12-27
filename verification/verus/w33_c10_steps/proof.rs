@@ -8,8 +8,6 @@ mod transitions_step;
 mod phase_step;
 #[path = "../../../rust/crates/cell-records/src/records/routes/transition_w33_step.rs"]
 mod transition_w33_step;
-#[path = "../../../rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs"]
-mod fence_recovery_w33_step;
 #[path = "../../../rust/crates/log/src/keeper/tier_w33_step.rs"]
 mod tier_w33_step;
 #[path = "../../../rust/crates/log/src/refusal/word.rs"]

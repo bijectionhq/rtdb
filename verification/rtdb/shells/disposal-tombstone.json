@@ -265,14 +265,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/control/fence_recovery.rs"
-      ],
-      "require": {
-        "a census disposal checks its statement before it records the disposal": "order\\.statement\\.require_dropped\\(Db\\(database\\.uuid\\(\\)\\)\\)\\?;[\\s\\S]*?self\\.admit_fence_operator\\([\\s\\S]*?census\\.begin_disposal\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {

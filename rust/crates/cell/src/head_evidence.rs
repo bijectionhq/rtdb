@@ -8,13 +8,12 @@ use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
 use rtdb_cell_records::records::NameRecord;
 use {
-    rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}},
+    rtdb_value::error::{Anomaly, Result},
     rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
 };
 
 
 use rtdb_cell_records::floor_evidence::{FloorEvidence, restorable_floor};
-use rtdb_cell_records::fences::census::MemberEnd;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::seal_history::SealHistory;
 use rtdb_head_look::{read_head_end, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
@@ -190,17 +189,6 @@ fn how_of(end: EndRead) -> How {
 /// How the pool feed tells the end of `head`. `None` for a head without an End. An End whose memo or succession cannot be read
 /// is refused: nothing then says that another database carries the data on, and it is no drop either.
 pub fn feed_end(head: &Versioned<Head>) -> Result<Option<HeadEnd>> { head_end(head).map_err(log_error) }
-
-/// How a census member with this `head` had ended. `None` for a head without an End, and for a loss that names no successor.
-pub(crate) fn member_end(head: &Versioned<Head>) -> Result<Option<MemberEnd>> {
-    Ok(match feed_end(head)? {
-        Some(HeadEnd::Dropped) => Some(MemberEnd::Dropped),
-        Some(HeadEnd::Decided(_)) => Some(MemberEnd::TerminalSeal),
-        Some(HeadEnd::Split { .. }) => Some(MemberEnd::Split),
-        Some(HeadEnd::Lost { successor: Some(successor) }) => Some(MemberEnd::Lost { successor: DatabaseId(*successor.db.as_bytes()) }),
-        Some(HeadEnd::Lost { successor: None }) | None => None,
-    })
-}
 
 /// The record of the loss that `end` states, or what the End says where that record is gone.
 async fn head_loss(records: &ControlRecords, cell: &Cell, db: Db, end: &HeadEnd) -> Result<Option<LossRecord>> {

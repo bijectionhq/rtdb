@@ -1,6 +1,6 @@
 //! Consequences shared by the contracts of the production steps.
 
-use crate::{disposal_step, fence_recovery_step, founder_authority_step, installer_step, peer_step, retirement_step};
+use crate::{disposal_step, founder_authority_step, installer_step, peer_step, retirement_step};
 use vstd::prelude::*;
 
 verus! {
@@ -25,13 +25,6 @@ proof fn release_needs_a_different_replacement(same: bool, elsewhere: bool)
 proof fn a_label_fits_as_a_host(len: usize)
     requires peer_step::label_size(len),
     ensures peer_step::host_size(len),
-{}
-
-proof fn a_page_covers_its_drain(read: u64, drain: u64)
-    requires fence_recovery_step::covers(read, fence_recovery_step::minimum(Some(drain))),
-    ensures
-        read >= drain,
-        fence_recovery_step::covers(read, fence_recovery_step::minimum(None)),
 {}
 
 proof fn retained_retry_stays_in_window(at: i64, earliest: i64, latest: i64)

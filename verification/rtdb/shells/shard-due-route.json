@@ -52,7 +52,6 @@
         "rust/crates/cell/src/lifecycle/seats.rs",
         "rust/crates/cell/src/node_dues.rs",
         "rust/crates/cell/src/lifecycle/seats/birth.rs",
-        "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs",
         "rust/crates/cell/src/lifecycle/seats/fork.rs",
         "rust/crates/cell/src/lifecycle/seats/loss.rs",
         "rust/crates/cell/src/lifecycle/seats/movement.rs",

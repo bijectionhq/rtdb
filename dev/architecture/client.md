@@ -389,9 +389,6 @@ The callback calls neither the source nor its handle again.
 Only an unrestricted authority reads an archive.
 
 - The embedded `Session` answers under its own lock. `DirectoryJournal` keeps the image of a copy in a directory of its own.
-- `HostedArchive` sends `ObserveTransitions` ([read.md](read.md#private-transition-observations)) with a fresh challenge for each send.
-  It verifies the statement of the admitted pool before it decodes anything, and it never sends again because of a reply that it could not verify.
-  The cell holds nothing after its reply, so the installation supplies a `ReleaseAuthority`: it names the epoch of the writer that the release stands on, and holds the release until the callback has returned.
 
 ## The simulated database
 

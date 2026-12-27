@@ -46,23 +46,17 @@ A missing required opening or unresolved ledger lookup refuses the request.
 
 The [embedded adapter](../../rust/crates/typed-memory/src/durable/transitions.rs) keeps the owner guard through publication and may narrow comparison to changed addresses.
 The [hosted writer](../../rust/crates/database/src/serving/observations.rs) compares bounded pages from one admitted head and carries the ordinary read delivery guard.
-The writer and [adapter](../../rust/crates/adapter-server/src/data/adapter.rs) report resource exhaustion for an oversized capture or wire image.
+The writer reports resource exhaustion for an oversized capture.
 An invalid selection and missing evidence keep their own refusals.
-The hosted Data.ObserveTransitions call requires a writer epoch and an exact birth capability with unrestricted Read, ReadProtected and Export rights.
-The signed access must permit shape and export.
-The pool signs the complete request including a fresh 32-byte client challenge and the exact answer bytes.
+No call serves the hosted capture: only the equivalence scenario below reads it.
 The [capture](../../rust/crates/typed/src/replication/observation.rs) includes the observed timed head even for a shorter prefix.
 The receiver checks continuity, dependency retention, each turn and the exact target against this request.
 A publication source holds release authority through a synchronous callback.
 The local implementation uses the admitted owner guard.
-A hosted client additionally requires current authority from the installation after authenticating the response.
-[`rtdb-client-api::archive`](client.md#archives-and-replication) is the facade over both, for a custodian outside RTDB.
+[`rtdb-client-api::archive`](client.md#archives-and-replication) is the facade over the embedded one, for a custodian outside RTDB.
 Loss of that authority preserves the checkpoint and cannot establish a history gap.
-Verify against the admitted cell, pool and signer activation before decoding.
-This statement authenticates what the serving pool said.
-It does not prove execution against an independent copy of the log.
 
-The wire carries bounded JSON request and answer values, with at most 2 MiB each.
+A request and its answer are bounded JSON values, with at most 2 MiB each.
 A hosted request allows 64 turns, 1,024 catalog or row page reads and 256 KiB for selected images and catalog changes.
 Larger requests can require a narrower selection or an earlier target.
 The hosted reader requires Home frame openings and a place-governed table without partition placement.
@@ -291,12 +285,6 @@ No such producer exists here.
 The pin cannot relabel a read or change its cut, and a lease error remains observable.
 An interrupted candidate grants no new read or retirement authority.
 A held read retains its captured metadata and masks, subject to the existing floor, erasure, storage and delivery checks.
-
-## Tenure fences
-
-`Data.ReadFences` routes Read to the current writer and captures the committed register at a single head.
-Each page reports the head, incarnation, sealed ranges, current confirmations, stamp floor and highest retained stamp.
-Point entries in the selected namespace resume strictly after the previous page's last key.
 
 ## Binding minting addresses
 
@@ -1675,9 +1663,6 @@ This section records how release is gated, the endgame in which every release sp
   7. `Authorized<DirectoryPageTarget>::into_answer_release` consumes the permit that `AdmittedCapability::authorize_directory_page` issues for one selection at the current root observation.
      Root freshness and chain expiry bound the release.
      `DirectoryRead` distinguishes covered feed intervals in the serving pool, deadline discovery with unrestricted Read and every disclosed birth covered, a route with its destination pool and database birth covered, and a cell-wide journal read.
-  8. `rtdb_principal::FenceEnrollmentRead::into_answer_release` consumes the authenticated actor's permit for its own enrollment page.
-     A capability actor spends the current root observation under both deadlines through `AnswerRelease::for_fence_enrollments`.
-     A proved configured actor uses `AnswerRelease::for_configured_read`.
 - The complete list of consumers, the only functions that accept an answer page for a client transport:
   - pgwire: `DeliveryGrant::deliver(release, handoff, work)`, which bounds the entered handoff by the earlier of the grant's own deadline and every window of the release.
   - HTTP/2, a bounded answer: `StreamEgress::admit(grant, release, relay)`, which admits the grant to its own call's stream under the earliest of the relayed cutoff and every window of the release.
@@ -1703,7 +1688,6 @@ This section records how release is gated, the endgame in which every release sp
     It confirms the pool and obtains the current database permit or whole configured grant.
     `ForkFilterOpening` rechecks the child's pool and takes the child's birth key only for a member that the audience of the child admits, or that of its parent before the attach.
   - `WakeupDebt` and `PendingRowDues` (including restored and redacted results) consume `BoundHeads::sealed_read_release` after the read and its scope checks.
-    `ListFenceEnrollments` reports disposal observed at database heads, so it revalidates the principal and releases the listing under the same stable actor that selected the lineage.
   - `ArmedDeadlines` and `FiredDeadlines` check the admitted pool and every disclosed database birth again after selection.
     Even an empty page needs a directory release.
     `FeedPosition` and `PoolWatch` release the selected intervals after observation.
@@ -1715,7 +1699,7 @@ This section records how release is gated, the endgame in which every release sp
     `DataService::released_directory` spends the release through `released_reply` after evidence validation.
   - `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` from the joint release of the interest authorities that `BoundHeads::floors_sealer` admits after the observation.
     `FeedPort::floor_delivery` selects one admitting capability's pool signer when available and retains every admitting authority's window.
-  - The writer-port unary reads (`ReadFences`, `LookupWakeupLane`, `LookupWakeupLayout`), from `ReadCall::answer_release` after the capture.
+  - The writer-port unary reads (`LookupWakeupLane`, `LookupWakeupLayout`), from `ReadCall::answer_release` after the capture.
     `unary_writer_read` accepts only a `UnaryAnswer`, and `ReadRecoveryCertificate` returns no answer.
     A reply relayed from a peer writer carries the witness its origin took for it (`UnaryAnswer::relay_cutoff`, then `origin_witness`).
     The relaying hop judges that witness from its own anchor, spends the resulting release on the call's egress (`RelayAnswer`), and forwards the witness only on a routed call.
@@ -1749,22 +1733,19 @@ This section records how release is gated, the endgame in which every release sp
 - `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
 - `PoolEnvelope` reports pool limits, headroom and writer capacity, and `GrantRoots` publishes public verification material.
   Neither reads database state, so neither takes a release.
-- `ReadFenceActor` derives only the authenticated caller's identity.
-  It takes no release, as do lineage mutation receipts, subscription acknowledgements and plain refusals.
-  The ledger name used to route a swap stays internal.
+- Subscription acknowledgements and plain refusals take no release.
 - Flight SQL action replies carry no database answer: their grant held no protected read and bounded nothing, so they take no release and pass no answer egress.
 - The C interface's retained-delivery claim admits the statement's release and drops it: in-process delivery is not a client transport.
 - A configured account's read decision stays in `rtdb-principal`, which owns configured accounts; moving `AccessPolicy` into `rtdb-trust` would place node configuration below database serving.
-  Trust still owns every bounded mint, and the checker confines the one unbounded mint to the configured account and enrollment consumers.
+  Trust still owns every bounded mint, and the checker confines the one unbounded mint to the configured account.
 
 The cell owns a separate authority for storage reads during peer lifecycle work.
 Only `NodeHandler::handle` mints `HostLifecycleRead<T>` through its private `admitted` constructor after peer admission.
-The value owns one request and moves into one of two consumers.
+The value owns one request and moves into its one consumer.
 
 - `LifecycleActs::seal_peer_terminal` consumes a `TerminalSeal` from Control or a live member of this pool before inspecting terminal evidence.
-- `Seats::recover_fences` consumes a `FenceRecoveryRequest` from Control before opening the committed fold for a ledger or directory scan.
 
-Neither consumer mints an answer release.
+The consumer never mints an answer release.
 
 ### Remaining release gates
 
@@ -1833,7 +1814,7 @@ The release-path checker (`verification/authz`) knows `AnswerRelease` as an auth
 The checker admits `RelaySession::answer` as the sole constructor of `RelayPeer` and `AnswerRelease::relayed` as its by-value consumer.
 `DeliveryGrant::deliver`, `StreamEgress::admit`, `StreamEgress::admit_relay` and `ReleasedFrames::cleared` are release effects that spend it: each is mediated on its own when its compiled signature takes the type by value.
 The type is constructed only by its reviewed constructors, and only where `release` is already admitted, which is inside the reviewed consumers above.
-For heads it admits `authorize_directory_page` and `Principal::fence_enrollment_read` as permit constructors and their by-value `into_answer_release` consumers for release alone.
+For heads it admits `authorize_directory_page` as a permit constructor and its by-value `into_answer_release` consumer for release alone.
 The same `ReleasedFrames::cleared` boundary spends unary answers and each watch batch.
 For footprints the checker admits `authorize_footprint` and `Principal::configured_footprint` as permit constructors and reviews the two by-value `into_answer_release` consumers for the release effect alone.
 The same `ReleasedFrames::cleared` boundary spends both unary footprint and change feed floor releases.
@@ -1842,8 +1823,8 @@ The same `ReleasedFrames::cleared` boundary spends both unary footprint and chan
 The checker reviews `HostLifecycleRead` as an `internal` authority with a host-only constructor.
 The exact owned argument, including its request type, admits `read` only within the matching host consumer's call subtree.
 An async consumer must capture that argument by value in its own compiler-generated body, including when its caller reaches the body directly by polling or dropping the future.
-Closed dispatch follows terminal evidence through `get_tagged` and sealed fence recovery through `read` to both S3 and filesystem storage.
-The release export must confirm both paths and the absence of client, relayed and public paths to the constructor and consumers.
+Closed dispatch follows terminal evidence through `get_tagged` to both S3 and filesystem storage.
+The release export must confirm that path and the absence of client, relayed and public paths to the constructor and consumers.
 
 ### Cutover
 
@@ -1853,10 +1834,10 @@ The release export must confirm both paths and the absence of client, relayed an
 | 2a | Per-stream release (`ReleasedFrames`, `FeedFrame`); local and owner-scoped `Data.Changes` pages released by their interests' joint release | landed |
 | 2b | The pages of a sealed database released by a Read permit at the current root observation or the configured grant (`UnaryAnswer`); `Place` recorded as no answer | landed |
 | 2c | A `StreamEgress` per call, polled by its fenced response body; the connection egress and its socket fence removed | landed |
-| 2d | Host-only read authority for peer terminal seals and fence recovery | implemented, release export pending |
+| 2d | Host-only read authority for peer terminal seals | implemented, release export pending |
 | 3 | Relays, relayed `Data.Changes` included, mint from the authenticated peer; `restrict` removed | landed |
 | 4a | Footprint permits release unary footprint answers and feed floor advances | landed |
-| 4b | Heads directory, deadline, counter and enrollment answers released after observation, with a separate release per watch batch | landed |
+| 4b | Heads directory, deadline and counter answers released after observation, with a separate release per watch batch | landed |
 
 ## Protected rows
 

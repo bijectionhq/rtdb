@@ -301,9 +301,6 @@ impl Seats {
         };
         let read = opener.runtime(Arc::new(reader)).await?.read;
         let folded = read.applied_frontier().await?;
-        rtdb_cell_records::fences::require_move_cell(
-            log.scope().cell.as_str(), self.own.scope.cell.as_str(), &folded.fence_floors,
-        )?;
         // A regional replacement's history begins at its certified cut, which its imported birth root names.
         let inherited_version = match folded.inherited_birth_version {
             Some(inherited) => Some(inherited),

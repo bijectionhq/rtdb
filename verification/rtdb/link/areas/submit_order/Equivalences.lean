@@ -50,12 +50,6 @@ theorem scope_readback (held : Option Nat) (tuples : Nat) :
   rw [link_scope_admitted, link_held_through]
   exact Submission.scoped_submission held tuples
 
-theorem link_write_lineage_spec (named primary alternative : Bool) :
-    write_lineage_spec named primary alternative ↔ Submission.lineageFrame named primary alternative := by
-  cases named <;> cases primary <;> cases alternative <;> simp [write_lineage_spec, Submission.lineageFrame]
-
-#print axioms link_write_lineage_spec
-
 theorem link_is_alone (operations guards : Nat) (alternative timed : Bool) :
     is_alone operations guards alternative timed ↔ Submission.isolated operations guards alternative timed := by
   cases alternative <;> cases timed <;> simp [is_alone, Submission.isolated]

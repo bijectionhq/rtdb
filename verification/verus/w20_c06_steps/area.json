@@ -60,7 +60,6 @@
     "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::is_fence_answer": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::register_step::names_replaced": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::comes_after": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::forgets_any": "rust/crates/fold-persisted/src/census/register_step.rs",
@@ -251,19 +250,6 @@
       "expect": [{
         "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "function": "unrecorded_refusal",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "w20_c06_reply_is_fence_answer": {
-      "defect": "An applied batch passes as an unsigned fence no-op.",
-      "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-        "find": "only_fences && names_any(count)",
-        "replace": "names_any(count)"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-        "function": "is_fence_answer",
         "category": "postcondition not satisfied"
       }]
     },

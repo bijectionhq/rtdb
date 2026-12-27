@@ -2279,8 +2279,6 @@ class ReclamationShellTests(ShellCase):
              "lineage::continues(store, database, Uuid::from_u128(listed)).await.unwrap_or(false),", "true,"),
             ("a branch is told the statement that its original was really dropped under",
              "if listed != Some(dropped.0.as_u128()) { return None; }", ""),
-            ("a census disposal checks its statement before it records the disposal",
-             "order.statement.require_dropped(Db(database.uuid()))?;", ""),
             ("a range that nothing certifies stays while a later hold is possible",
              "hold_current: !matches!(self.later_holds, LaterHolds::Possible),", "hold_current: true,"),
             ("the statement of an order is judged only by the verified step, against RTDB's own record of the origin",

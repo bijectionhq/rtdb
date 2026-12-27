@@ -4,7 +4,6 @@
     "rust/crates/typed/src/temporal_join.rs",
     "rust/crates/format/src/diagnostic.rs",
     "rust/crates/session/src/scoped_writer.rs",
-    "rust/crates/cell-records/src/fences/rebuild.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
   ],
   "flags": [
@@ -35,7 +34,6 @@
     "proof::laws::array_slots_are_counted_before_their_children": "verification/verus/w25_c06_steps/laws.rs",
     "proof::admission_step::is_unrecorded": "rust/crates/session/src/scoped_writer/admission_step.rs",
     "proof::admission_step::admitted": "rust/crates/session/src/scoped_writer/admission_step.rs",
-    "proof::drain_step::is_own": "rust/crates/cell-records/src/fences/rebuild/drain_step.rs",
     "proof::review_step::is_passed": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
     "proof::review_step::passed_entries": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
     "proof::review_step::is_late": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
@@ -261,23 +259,6 @@
         {
           "file": "rust/crates/session/src/scoped_writer/admission_step.rs",
           "function": "admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c06_drain_is_own": {
-      "defect": "Takes a mark that is gone for the own one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/fences/rebuild/drain_step.rs",
-          "find": "{ Some(same) => same, None => false }",
-          "replace": "{ Some(same) => same, None => true }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/fences/rebuild/drain_step.rs",
-          "function": "is_own",
           "category": "postcondition not satisfied"
         }
       ]

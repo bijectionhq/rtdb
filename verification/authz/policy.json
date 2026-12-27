@@ -173,13 +173,6 @@
             "release"
           ]
         },
-        "rtdb_auth::FenceEnrollmentRead::into_answer_release": {
-          "authority": "permit",
-          "consumes": "rtdb_auth::FenceEnrollmentRead",
-          "allows": [
-            "release"
-          ]
-        },
         "rtdb_auth::ConfiguredRead::into_answer_release": {
           "authority": "permit",
           "consumes": "rtdb_auth::ConfiguredRead",
@@ -190,13 +183,6 @@
         "rtdb_cell::lifecycle::acts::LifecycleActs::seal_peer_terminal": {
           "authority": "internal",
           "consumes": "rtdb_cell::peer::node::HostLifecycleRead<rtdb_cell::lifecycle::acts::TerminalSeal>",
-          "allows": [
-            "read"
-          ]
-        },
-        "rtdb_cell::lifecycle::seats::fence_recovery::<impl rtdb_cell::lifecycle::seats::Seats>::recover_fences": {
-          "authority": "internal",
-          "consumes": "rtdb_cell::peer::node::HostLifecycleRead<rtdb_cell::fence_recovery_wire::FenceRecoveryRequest>",
           "allows": [
             "read"
           ]
@@ -284,12 +270,6 @@
       "constructors": {
         "rtdb_auth::ConfiguredFootprint": {
           "rtdb_auth::Principal::configured_footprint": [
-            "client",
-            "relayed"
-          ]
-        },
-        "rtdb_auth::FenceEnrollmentRead": {
-          "rtdb_auth::Principal::fence_enrollment_read": [
             "client",
             "relayed"
           ]

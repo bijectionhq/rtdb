@@ -11,7 +11,6 @@ mod step;
 /// reasons added without a writer guarantee leave the key open.
 pub fn judged_by_writer(reply: &Refusal) -> bool {
     let at_head = match &reply.reason {
-        Some(Reason::Fenced(fenced)) => fenced.fence.is_some(),
         Some(Reason::InvalidRequest(request)) => step::final_request(
             request.unread.is_some(),
             request.remedy.as_ref().map(|remedy| remedy.repeat),
@@ -115,7 +114,6 @@ mod tests {
         assert!(says(Reason::KeyConflict(Empty {}), Effect::NotApplied));
         assert!(!says(Reason::KeyConflict(Empty {}), Effect::MayHaveApplied));
         assert!(says(Reason::UnrecordableDecision(Empty {}), Effect::NotApplied));
-        assert!(says(Reason::Fenced(Fenced { fence: Some(Default::default()), ..Default::default() }), Effect::NotApplied));
         for open in [
             Reason::Fenced(Fenced::default()), Reason::NotWriter(Empty {}), Reason::Unavailable(Empty {}), Reason::Internal(Empty {}),
             Reason::Unauthorized(Default::default()), Reason::KeyExpired(Empty {}), Reason::RetryHistoryLost(Empty {}),

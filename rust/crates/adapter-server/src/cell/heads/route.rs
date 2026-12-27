@@ -401,59 +401,13 @@ pub struct BoundHeads {
     writer_epoch: Option<u64>,
 }
 
-/// The change that a caller may order through the heads: a swap of its own fence lineage. [`BoundHeads`] offers only reads.
-pub struct BoundFenceLineage(BoundHeads);
-
 impl BoundHeads {
     pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
-
-    /// The name under which the writer of `ledger` opens for a swap, for a caller that may write all its rows. No answer carries it.
-    pub async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
-        if let Some(capability) = self.principal.capability() {
-            return self.told(self.capable_ledger_name(capability, ledger.uuid()).await);
-        }
-        self.heads.access.binding(ledger.uuid(), self.principal.tenant_member(), |name| {
-            authorize_whole_name(&self.principal, name, Right::Write)
-        }).await.map_err(|error| refusal(&error))?
-            .map_err(super::unbound)?.name.ok_or(Reason::Forbidden(Empty {}))
-    }
-
-    /// The bound principal's stable fence actor in this node's cell, as lineage swaps and enrollment listings report it.
-    pub fn fence_actor(&self) -> Result<rtdb_typed::fence::FenceActor> {
-        self.heads.fence_actor(&self.principal)
-    }
-
-    /// The bound principal's stable actor's lineage of `lineage`. The actor half is never taken from a request.
-    pub fn fence_namespace(&self, lineage: &rtdb_typed::fence::FenceLineageName) -> Result<rtdb_typed::fence::FenceNamespace> {
-        Ok(rtdb_typed::fence::FenceNamespace::of_lineage(self.heads.fence_actor(&self.principal)?, lineage))
-    }
-
-    pub async fn fence_enrollments(
-        &self, lineage: &rtdb_typed::fence::FenceLineageName, after: Option<rtdb_cell_records::fences::FenceEnrollment>, limit: usize,
-        monotonic: &dyn bijection_effects::Monotonic, wall: &dyn bijection_effects::WallClock,
-    ) -> Result<(Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>, AnswerRelease)> {
-        let actor = self.fence_actor()?;
-        let entries = self.heads.access.fence_enrollments(self.fence_namespace(lineage)?, after, limit).await?;
-        let realm = rtdb_domain::names::CellName::try_from(self.heads.access.cell().to_owned())?;
-        let permit = Renewed::once(&self.principal, wall.now()).await?.principal().fence_enrollment_read(&realm, actor.digest())?;
-        let release = permit.into_answer_release(monotonic.now(), wall.now())?;
-        Ok((entries, release))
-    }
 
     /// The watch of this node's pool, for a feed. No feed is of one writer epoch.
     fn feed_watch(&self) -> Reply<&PoolWatch> {
         if !stands_without_epoch(self.writer_epoch) { return Err(Reason::Forbidden(Empty {})); }
         self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))
-    }
-
-    async fn capable_ledger_name(&self, capability: &AdmittedCapability, db: uuid::Uuid) -> Reply<String> {
-        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let binding = self.heads.capable_binding(watch, &self.principal, capability, db).await?;
-        let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, db);
-        if !holds(capability, db, &birth_key, Right::Write, watch.wall.now()).map_err(|error| refusal(&error))? {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
-        binding.name.ok_or(Reason::Forbidden(Empty {}))
     }
 
     /// `answer` as the caller may hear it ([`within_ceiling`]).
@@ -482,15 +436,6 @@ impl BoundHeads {
             self.heads.resolve_database(&self.principal, id).await.map_err(|error| refusal(&error))?
                 .map(|binding| (binding.database.into(), binding.pool))
         }
-    }
-}
-
-impl BoundFenceLineage {
-    pub(crate) async fn swap_fence_lineage(
-        &self, _permit: crate::data::adapter::LineageSwap, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
-        database: &rtdb_database::serving::HostedDatabase,
-    ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
-        self.0.heads.access.swap_fence_lineage(self.0.fence_namespace(lineage)?, proposal, database).await
     }
 }
 
@@ -893,18 +838,6 @@ impl NodeHeads {
     /// database it answers is authorized as a read of that database.
     pub fn bind(self: &Arc<Self>, principal: Arc<Principal>, writer_epoch: Option<u64>) -> BoundHeads {
         BoundHeads { heads: Arc::clone(self), principal, writer_epoch }
-    }
-
-    /// The fence lineages of one authenticated principal, for the one call that swaps them.
-    pub fn bind_fence_lineage(self: &Arc<Self>, principal: Arc<Principal>) -> BoundFenceLineage {
-        BoundFenceLineage(self.bind(principal, None))
-    }
-
-    /// The authenticated stable actor that owns `principal`'s fence lineages in this node's cell.
-    /// Lineage swaps, enrollment listings and fence-writing submits all take their actor from here.
-    pub fn fence_actor(&self, principal: &Principal) -> Result<rtdb_typed::fence::FenceActor> {
-        let realm = rtdb_domain::names::CellName::try_from(self.access.cell().to_owned())?;
-        principal.fence_actor(&realm).map(rtdb_typed::fence::FenceActor::new)
     }
 }
 

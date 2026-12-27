@@ -9,7 +9,6 @@ use crate::protocol::{SubmitResult, fields, proto::{self, submit_reply::Outcome}
 fn answer(result: &SubmitResult) -> Answer {
     match result {
         SubmitResult::Applied(_) => Answer::Applied,
-        SubmitResult::FenceNoop(_) => Answer::FenceNoop,
         SubmitResult::Validated(_) => Answer::Validated,
         SubmitResult::AnswerErased(_) => Answer::AnswerErased,
         SubmitResult::ErasedLate(_) => Answer::ErasedLate,
@@ -24,10 +23,6 @@ pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<prot
     let outcome = match (told(answer(&result)), result) {
         (Told::Applied, SubmitResult::Applied(applied)) => {
             data::applied(&applied, &database)?;
-            Outcome::Applied(applied)
-        }
-        (Told::Fences, SubmitResult::FenceNoop(applied)) => {
-            data::fence_noop(&applied, &database)?;
             Outcome::Applied(applied)
         }
         (Told::Validated, SubmitResult::Validated(validated)) => {

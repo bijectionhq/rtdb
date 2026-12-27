@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/region_recovery/installer.rs",
     "rust/crates/cell/src/peer.rs",
-    "rust/crates/cell/src/control/fence_recovery.rs",
     "rust/crates/cell/src/disposal.rs",
     "rust/crates/cell-records/src/records/founder_authority.rs",
     "rust/crates/unit-store/src/retirement.rs"
@@ -38,16 +37,6 @@
     "proof::peer_step::valid_label": "rust/crates/cell/src/peer/peer_step.rs",
     "proof::peer_step::host_length": "rust/crates/cell/src/peer/peer_step.rs",
     "proof::peer_step::use_request_floor": "rust/crates/cell/src/peer/peer_step.rs",
-    "proof::fence_recovery_step::drain_floor": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::page_covers": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::empty_ledger": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::stamp_action": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::same_branch": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::after_cursor": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::accept_seal": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::cursor_valid": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::annex_mark": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-    "proof::fence_recovery_step::writer_presence": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
     "proof::disposal_step::selected_end": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::increment_deferrals": "rust/crates/cell/src/disposal/disposal_step.rs",
@@ -81,7 +70,6 @@
     "proof::retirement_step::local_history": "rust/crates/unit-store/src/retirement/retirement_step.rs",
     "proof::laws::release_needs_a_different_replacement": "verification/verus/w13_c09_steps/laws.rs",
     "proof::laws::a_label_fits_as_a_host": "verification/verus/w13_c09_steps/laws.rs",
-    "proof::laws::a_page_covers_its_drain": "verification/verus/w13_c09_steps/laws.rs",
     "proof::laws::retained_retry_stays_in_window": "verification/verus/w13_c09_steps/laws.rs",
     "proof::laws::newest_revision_is_current": "verification/verus/w13_c09_steps/laws.rs",
     "proof::laws::settled_rows_cannot_survive_both_filters": "verification/verus/w13_c09_steps/laws.rs"
@@ -457,176 +445,6 @@
         {
           "file": "rust/crates/cell/src/peer/peer_step.rs",
           "function": "use_request_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_drain_floor": {
-      "defect": "Invents a drain mark for an unobserved home.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    match drained { Some(lsn) => lsn, None => 0 }\n}",
-          "replace": "    match drained { Some(lsn) => lsn, None => 1 }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "drain_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_page_covers": {
-      "defect": "Refuses a page exactly at the drain mark.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    read >= through\n}",
-          "replace": "    read > through\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "page_covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_empty_ledger": {
-      "defect": "Loses sealed IDs on a floorless continuation.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    !continued && !stamped\n}",
-          "replace": "    !stamped\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "empty_ledger",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_stamp_action": {
-      "defect": "Treats a lost stamp as an unstamped first page.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    match stamp {\n        Some(value) => StampAction::Read(value),\n        None if continued => StampAction::Lost,\n        None => StampAction::Unstamped,\n    }\n}",
-          "replace": "    match stamp {\n        Some(value) => StampAction::Read(value),\n        None => StampAction::Unstamped,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "stamp_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_same_branch": {
-      "defect": "Merges pages across a change of sealing boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    floor && issuer && sealed_below\n}",
-          "replace": "    floor && issuer\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "same_branch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_after_cursor": {
-      "defect": "Accepts the cursor itself as a new id.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    match after { None => true, Some(previous) => id > previous }\n}",
-          "replace": "    match after { None => true, Some(previous) => id >= previous }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "after_cursor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_accept_seal": {
-      "defect": "Accepts duplicate sealed ids within a page.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    advances && fresh\n}",
-          "replace": "    advances\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "accept_seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_cursor_valid": {
-      "defect": "Follows a continuation without a last sealed id.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    match last { None => false, Some(id) => next == id }\n}",
-          "replace": "    match last { None => true, Some(id) => next == id }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "cursor_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_annex_mark": {
-      "defect": "Treats an unreadable annex as evidence of absence.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    match contains {\n        None => Mark::Unreadable,\n        Some(true) => Mark::Marked,\n        Some(false) => Mark::Unmarked,\n    }\n}",
-          "replace": "    match contains {\n        None => Mark::Unmarked,\n        Some(true) => Mark::Marked,\n        Some(false) => Mark::Unmarked,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "annex_mark",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c09_fence_recovery_writer_presence": {
-      "defect": "Interprets a missing membership view as a confirmed absence.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "find": "    match live {\n        Some(true) => Presence::Live,\n        Some(false) => Presence::Absent,\n        None => Presence::Unknown,\n    }\n}",
-          "replace": "    match live {\n        Some(true) => Presence::Live,\n        Some(false) | None => Presence::Absent,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
-          "function": "writer_presence",
           "category": "postcondition not satisfied"
         }
       ]

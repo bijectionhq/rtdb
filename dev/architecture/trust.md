@@ -415,7 +415,7 @@ It records one digest for good, and each check compares its own kind of digest:
 | Operator | `OperatorActor::revocation_principal` | Every call of that operator |
 
 It never refuses a login, a read, a watch or a submission without a fence.
-No call tells an operator these digests, except that of a fence actor, which is none of them, and the reply does not say whether the digest names anybody.
+No call tells an operator these digests.
 
 How long it takes until a recorded revocation is obeyed everywhere depends on who checks it.
 The times below start when Control has the row, which is before the answer to the operator.

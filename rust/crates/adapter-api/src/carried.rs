@@ -11,7 +11,7 @@
 use vstd::prelude::*;
 
 use bytes::Bytes;
-use rtdb_typed::{fence::issued::IssuedForm, submit::Instant};
+use rtdb_typed::submit::Instant;
 use rtdb_wire::{
     disposal::v1::{drop_statement::{Coverage, EndedBranch, Family, TargetOnly}, DropStatement},
     told::{disposal::{CoverageForm, StatementForm}, reach::{reach, Reach}},
@@ -22,9 +22,9 @@ use crate::{
         fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range, seal_terminal_request::Cause, ForkFilter, ForkFilterEntry, ForkRequest, IdRange,
         RegionLoss, RestoreRequest, SealTerminalRequest},
     data::v1::{
-        changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_range, valid_time_bound::Bound,
-        BoundedAdd, ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
-        RaiseFloorRequest, ReadFootprint, Retract, SealFenceRange, SealedRange, UnitBindingRef, ValidTimeBound,
+        changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
+        BoundedAdd, ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, FieldDelta, HistoryWindow, Hold, NamedCut, PinFeedRequest,
+        RaiseFloorRequest, ReadFootprint, Retract, SealedRange, UnitBindingRef, ValidTimeBound,
         read_footprint::Dependency, scoped_unique::Holder, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
 };
@@ -150,18 +150,6 @@ pub struct FloorForm {
     pub floor: Option<u64>,
 }
 
-#[derive(Clone, Copy)]
-pub struct FenceForm<'a> {
-    pub namespace: &'a [u8],
-    pub key: &'a [u8],
-}
-
-#[derive(Clone, Copy)]
-pub struct RangeForm<'a> {
-    pub from: &'a [u8],
-    pub to: Option<Reach<&'a [u8]>>,
-}
-
 /// The samples that a series loses, from `from` on and until `to`.
 #[derive(Clone, Copy)]
 pub struct SpanForm {
@@ -250,14 +238,6 @@ pub open spec fn window_says(window: HistoryWindow) -> Ends<i64> {
     }
 }
 
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.store_epoch == wire.store_epoch, out.generation == wire.generation, out.lineage@ == wire.lineage@,
-))]
-pub fn issuer(wire: &Lineage) -> IssuedForm<'_> {
-    let Lineage { generation, lineage, store_epoch } = wire;
-    IssuedForm { store_epoch: *store_epoch, generation: *generation, lineage }
 }
 
 /// The statement over a drop. The dropped database and the one that the owner lists are never each other.
@@ -509,30 +489,6 @@ pub fn pin(wire: &PinFeedRequest) -> PinForm {
 pub fn floor(wire: &RaiseFloorRequest) -> FloorForm {
     let RaiseFloorRequest { database_id: _, database: _, writer_epoch, floor } = wire;
     FloorForm { writer_epoch: *writer_epoch, floor: *floor }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.namespace@ == wire.namespace@, out.key@ == wire.key@))]
-pub fn fence(wire: &FenceId) -> FenceForm<'_> {
-    let FenceId { namespace, key } = wire;
-    FenceForm { namespace, key }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.from@ == wire.from@,
-    out.to is None <==> wire.upper is None,
-    (out.to matches Some(Reach::Everything)) <==> (wire.upper matches Some(Upper::IdEnd(_))),
-    out.to matches Some(Reach::To(to)) ==> (wire.upper matches Some(Upper::To(told)) && to@ == told@),
-))]
-pub fn fence_range(wire: &SealFenceRange) -> RangeForm<'_> {
-    let SealFenceRange { from, issued_under: _, upper } = wire;
-    RangeForm {
-        from,
-        to: match upper {
-            Some(Upper::To(to)) => Some(Reach::To(to)),
-            Some(Upper::IdEnd(_)) => Some(Reach::Everything),
-            None => None,
-        },
-    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures

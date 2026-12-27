@@ -12,7 +12,6 @@ pub(crate) use charge::charge;
 pub mod database;
 pub mod decode;
 pub mod epochs;
-pub mod fences;
 pub mod fields;
 pub mod errors;
 pub mod interests;

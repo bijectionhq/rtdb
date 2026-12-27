@@ -26,13 +26,9 @@ theorem link_undo_allowed (c : HostedSuspension.Caller) (s : HostedSuspension.Su
 #print axioms link_lift_allowed
 #print axioms link_undo_allowed
 
-theorem link_is_own (compared : Option Bool) : is_own compared ↔ Settlement.ownsDrain compared := by
-  simp [is_own, Settlement.ownsDrain]
-
 theorem link_told_spec (ended written : Bool) : told_spec ended written ↔ Settlement.appliedReport ended written := by
   cases ended <;> cases written <;> simp [told_spec, Settlement.appliedReport]
 
-#print axioms link_is_own
 #print axioms link_told_spec
 
 theorem link_use_database_id {Key : Type} (read : Option (Option Key)) :
