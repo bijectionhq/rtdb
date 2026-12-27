@@ -594,7 +594,7 @@ impl InProcessKeeperPort {
         let answer = self.ask_drop(call.clone(), segment).await?;
         #[cfg(any(test, feature = "sim", feature = "test-fixtures"))]
         if matches!(answer, SegReply::Refused(SegRefusal::Erasing)) {
-            call.clone().blocking(|store| store.segments.simulate_checkpoint()).await?;
+            call.clone().blocking(|store| store.segments.take_checkpoint()).await?;
             return self.ask_drop(call, segment).await;
         }
         Ok(answer)

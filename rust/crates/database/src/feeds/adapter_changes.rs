@@ -1781,11 +1781,11 @@ async fn past_restore(
 /// Every table that an erase after `cap` can have taken a row or a sample of.
 fn tables_with_erases(head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, cap: u64) -> BTreeSet<TableRef> {
     let masks = head.fold().snapshot().lineage_erasures();
+    // An erase that has not named its rows can have taken one of any table.
+    let unnamed = masks.closings().next().map(|_| head.fold().snapshot().tables()).unwrap_or_default();
     // The masks name every table with an applied erase, and the catalog each one with an erase they lack yet.
     let pending = head.fold().catalog().tables()
         .filter(|table| head.fold().catalog().last_erase(table).is_some_and(|erase| erase.0 > cap));
-    // An erase that has not named its rows can have taken one of any table.
-    let unnamed = masks.closings().next().map(|_| head.fold().snapshot().tables()).unwrap_or_default();
     masks.erased_tables().chain(pending).chain(&unnamed).chain(order.meta.instant_series().erased.keys())
         .filter(|table| table.schema != rtdb_fold_core::temporal::time_map::SCHEMA).cloned().collect()
 }
