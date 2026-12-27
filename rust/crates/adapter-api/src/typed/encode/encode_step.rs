@@ -88,3 +88,11 @@ pub(super) fn staged_form(empty: bool, series: bool, rows: bool) -> StagedForm {
 pub(super) fn outer_predicate<P>(fused: bool, predicate: P) -> Option<P> {
     if fused { None } else { Some(predicate) }
 }
+
+/// An instant series has a mandatory direction. Zero is never emitted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if descending { 2i32 } else { 1i32 },
+))]
+pub(super) fn series_direction(descending: bool) -> i32 {
+    if descending { 2 } else { 1 }
+}

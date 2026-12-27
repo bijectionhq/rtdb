@@ -371,6 +371,7 @@
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::join::join_step::is_wide": "rust/crates/adapter-api/src/typed/join/join_step.rs",
         "rtdb_adapter_api::typed::join::join_step::judged": "rust/crates/adapter-api/src/typed/join/join_step.rs",
@@ -931,6 +932,12 @@
           "find": "if length == 0 { None } else { Some(pool) }",
           "replace": "Some(pool)",
           "defect": "Accept a matched route to an empty pool name."
+        },
+        "instant_series_reverses_direction": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::series_direction",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "    if descending { 2 } else { 1 }\n}",
+          "replace": "    if descending { 1 } else { 2 }\n}"
         },
         "local_restore_target": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::foreign_target",

@@ -47,13 +47,12 @@ fn order_to_wire(order: &[OrderKey]) -> Vec<proto::OrderKey> {
 }
 
 pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
-    use proto::filter::{
-        Compare as WireCompare, Contains, Filter as Wire, Filters, In, KeysetBound, Prefix,
-    };
-    let filters = |terms: &[Filter]| Filters {
-        filters: terms.iter().map(filter_to_wire).collect(),
-    };
-    let filter = match filter {
+    proto::Filter { filter: column_filter(filter).or_else(|| compound_filter(filter)) }
+}
+
+fn column_filter(filter: &Filter) -> Option<proto::filter::Filter> {
+    use proto::filter::{Compare as WireCompare, Contains, Filter as Wire, In, Prefix};
+    Some(match filter {
         Filter::Compare { column, op, value } => Wire::Compare(WireCompare {
             column: Some(column_to_wire(column)),
             op: Some(compare_to_wire(*op) as i32),
@@ -72,29 +71,43 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
             value: Some(value_to_wire(value)),
         }),
         Filter::IsNull(column) => Wire::IsNull(column_to_wire(column)),
-        Filter::Spatial { column, area } => {
-            use proto::filter::spatial::Area;
-            let area = match area {
-                SpatialArea::Within { west, south, east, north } => Area::Within(proto::Within {
-                    west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
-                }),
-                SpatialArea::CoveredByBox { west, south, east, north } => Area::CoveredByBox(proto::Within {
-                    west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
-                }),
-                SpatialArea::Near { lon, lat, radius_m } => Area::Near(proto::Near {
-                    lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0),
-                }),
-                SpatialArea::NearGeometry { wkb, radius_m } => Area::NearGeometry(proto::NearGeometry {
-                    wkb: Bytes::copy_from_slice(wkb), radius_m: radius_m.map(|radius| radius.0),
-                }),
-                SpatialArea::Intersects { wkb, relation, distance_m } => Area::Intersects(proto::Intersects {
-                    relation: Some(spatial_relation_code(*relation)),
-                    wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
-                }),
-                SpatialArea::Knn { lon, lat } => Area::Knn(proto::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
-            };
-            Wire::Spatial(proto::filter::Spatial { column: column.clone(), area: Some(area) })
-        }
+        Filter::Spatial { column, area } => Wire::Spatial(proto::filter::Spatial {
+            column: column.clone(), area: Some(filter_area(area)),
+        }),
+        Filter::Keyset { .. } | Filter::And(_) | Filter::Or(_) | Filter::Not(_)
+        | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => return None,
+    })
+}
+
+fn filter_area(area: &SpatialArea) -> proto::filter::spatial::Area {
+    use proto::filter::spatial::Area;
+    match area {
+        SpatialArea::Within { west, south, east, north } => Area::Within(proto::Within {
+            west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
+        }),
+        SpatialArea::CoveredByBox { west, south, east, north } => Area::CoveredByBox(proto::Within {
+            west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
+        }),
+        SpatialArea::Near { lon, lat, radius_m } => Area::Near(proto::Near {
+            lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0),
+        }),
+        SpatialArea::NearGeometry { wkb, radius_m } => Area::NearGeometry(proto::NearGeometry {
+            wkb: Bytes::copy_from_slice(wkb), radius_m: radius_m.map(|radius| radius.0),
+        }),
+        SpatialArea::Intersects { wkb, relation, distance_m } => Area::Intersects(proto::Intersects {
+            relation: Some(spatial_relation_code(*relation)),
+            wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
+        }),
+        SpatialArea::Knn { lon, lat } => Area::Knn(proto::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
+    }
+}
+
+fn compound_filter(filter: &Filter) -> Option<proto::filter::Filter> {
+    use proto::filter::{Filter as Wire, Filters, KeysetBound};
+    let filters = |terms: &[Filter]| Filters {
+        filters: terms.iter().map(filter_to_wire).collect(),
+    };
+    Some(match filter {
         Filter::Keyset { order, key, side } => Wire::Keyset(KeysetBound {
             order: order_to_wire(order),
             key: Some(keyset_to_wire(key)),
@@ -108,10 +121,9 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
             selectors: union.selectors().map(selector_to_wire).collect(),
             residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
         }.into()),
-    };
-    proto::Filter {
-        filter: Some(filter),
-    }
+        Filter::Compare { .. } | Filter::In { .. } | Filter::Prefix { .. }
+        | Filter::Contains { .. } | Filter::IsNull(_) | Filter::Spatial { .. } => return None,
+    })
 }
 
 fn compare_to_wire(op: Compare) -> proto::CompareOp {
@@ -363,17 +375,7 @@ fn aggregate_to_wire(group_by: &[String], measures: &[Measure]) -> proto::query:
 
 fn spatial_relation_code(relation: SpatialRelation) -> i32 {
     use proto::SpatialRelation as Wire;
-    match relation {
-        SpatialRelation::Intersects => Wire::Intersects as i32,
-        SpatialRelation::Within => Wire::Within as i32,
-        SpatialRelation::CoveredBy => Wire::CoveredBy as i32,
-        SpatialRelation::Contains => Wire::Contains as i32,
-        SpatialRelation::Covers => Wire::Covers as i32,
-        SpatialRelation::Touches => Wire::Touches as i32,
-        SpatialRelation::Crosses => Wire::Crosses as i32,
-        SpatialRelation::Overlaps => Wire::Overlaps as i32,
-        SpatialRelation::Equals => Wire::Equals as i32,
-    }
+    spatial_relations!(relation, SpatialRelation => Wire) as i32
 }
 
 fn spatial_relation_to_wire(relation: SpatialRelation, distance_m: Option<super::F64>) -> Result<i32, Status> {
@@ -464,11 +466,26 @@ pub fn query_to_wire(
     query: &Query,
     section_after: Option<&SealedSectionCursor>,
 ) -> Result<proto::Query, Status> {
-    use proto::query as q;
     check_continuation(query, section_after)?;
+    if let Some(shape) = row_shape(&query.shape)
+        .or_else(|| summary_shape(&query.shape))
+        .or_else(|| aggregate_shape(&query.shape))
+    {
+        return data_query(query, shape, section_after);
+    }
+    if let Some(shape) = ranked_shape(query)? {
+        return data_query(query, shape, section_after);
+    }
+    match join_shape(query)? {
+        Some(shape) => data_query(query, shape, section_after),
+        None => describe_query(query),
+    }
+}
+
+fn row_shape(shape: &Shape) -> Option<proto::query::Shape> {
+    use proto::query as q;
     let projected = |project: &Projection| Some(projection_to_wire(project));
-    let shape = match &query.shape {
-        Shape::Describe => return describe_query(query),
+    Some(match shape {
         Shape::Rows {
             project,
             order,
@@ -482,17 +499,6 @@ pub fn query_to_wire(
         }),
         Shape::UnitRows { project, limit, after } => q::Shape::UnitRows(q::UnitRows {
             project: projected(project),
-            limit: *limit,
-            after: after.as_ref().map(keyset_to_wire),
-        }),
-        Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } => q::Shape::InstantSeries(q::InstantSeries {
-            reduction: reduction.as_ref().map(super::series::encode),
-            direction: match direction {
-                rtdb_typed::query::SeriesDirection::Ascending => 1,
-                rtdb_typed::query::SeriesDirection::Descending => 2,
-            },
-            ids: ids.iter().cloned().map(Into::into).collect(),
-            prefix: prefix.clone().map(Into::into),
             limit: *limit,
             after: after.as_ref().map(keyset_to_wire),
         }),
@@ -512,6 +518,17 @@ pub fn query_to_wire(
             project: projected(project),
             limit: *limit,
         }),
+        Shape::Describe | Shape::InstantSeries { .. } | Shape::Count | Shape::CompleteCount
+        | Shape::LiveMin { .. } | Shape::EmptyRange { .. } | Shape::FirstExpiry { .. } | Shape::CountContributors(_)
+        | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::Total { .. }
+        | Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Fuse { .. }
+        | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } => return None,
+    })
+}
+
+fn summary_shape(shape: &Shape) -> Option<proto::query::Shape> {
+    use proto::query as q;
+    Some(match shape {
         Shape::Count => q::Shape::Count(proto::Empty {}),
         Shape::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
         Shape::LiveMin { index, column } => q::Shape::LiveMin(q::LiveMin { index: index.clone(), column: column.clone() }),
@@ -526,6 +543,13 @@ pub fn query_to_wire(
             columns: request.columns.iter().cloned().collect(),
             after: request.after.as_ref().map(super::answer::contributor_position_to_wire),
         }),
+        _ => return None,
+    })
+}
+
+fn aggregate_shape(shape: &Shape) -> Option<proto::query::Shape> {
+    use proto::query as q;
+    Some(match shape {
         Shape::Aggregate { group_by, measures } => q::Shape::Aggregate(aggregate_to_wire(group_by, measures)),
         Shape::CompleteGroups { group_by, measures } => q::Shape::CompleteGroups(aggregate_to_wire(group_by, measures)),
         Shape::Total { index, group, frame } => q::Shape::Total(q::Total {
@@ -536,28 +560,33 @@ pub fn query_to_wire(
                 q::total::Frame { live_at_micros, moving_valid_time }
             }),
         }),
-        Shape::Text {
-            index,
-            query,
-            project,
-            limit,
-            after,
-        } => q::Shape::Text(q::Text {
+        Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } => q::Shape::InstantSeries(q::InstantSeries {
+            reduction: reduction.as_ref().map(super::series::encode),
+            direction: encode_step::series_direction(match direction {
+                rtdb_typed::query::SeriesDirection::Ascending => false,
+                rtdb_typed::query::SeriesDirection::Descending => true,
+            }),
+            ids: ids.iter().cloned().map(Into::into).collect(),
+            prefix: prefix.clone().map(Into::into),
+            limit: *limit,
+            after: after.as_ref().map(keyset_to_wire),
+        }),
+        _ => return None,
+    })
+}
+
+fn ranked_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
+    use proto::query as q;
+    let projected = |project: &Projection| Some(projection_to_wire(project));
+    Ok(Some(match &query.shape {
+        Shape::Text { index, query, project, limit, after } => q::Shape::Text(q::Text {
             index: index.clone(),
             query: query.clone(),
             project: projected(project),
             limit: *limit,
             after: after.as_ref().map(ranked_cursor_to_wire),
         }),
-        Shape::Vector {
-            index,
-            vector,
-            near,
-            project,
-            limit,
-            after,
-            within,
-        } => q::Shape::Vector(q::Vector {
+        Shape::Vector { index, vector, near, project, limit, after, within } => q::Shape::Vector(q::Vector {
             index: index.clone(),
             vector: vector.iter().map(|value| value.0).collect(),
             project: projected(project),
@@ -566,13 +595,7 @@ pub fn query_to_wire(
             after: after.as_ref().map(ranked_cursor_to_wire),
             within: within.map(|within| within.0),
         }),
-        Shape::Spatial {
-            index,
-            area,
-            project,
-            limit,
-            after,
-        } => q::Shape::Spatial(q::Spatial {
+        Shape::Spatial { index, area, project, limit, after } => q::Shape::Spatial(q::Spatial {
             index: index.clone(),
             area: Some(area_to_wire(area)?),
             project: projected(project),
@@ -586,6 +609,14 @@ pub fn query_to_wire(
                 limit: *limit, after: after.as_ref().map(ranked_cursor_to_wire),
             })
         }
+        _ => return Ok(None),
+    }))
+}
+
+fn join_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
+    use proto::query as q;
+    let projected = |project: &Projection| Some(projection_to_wire(project));
+    Ok(Some(match &query.shape {
         Shape::SpatialJoin { index, area, right, relation, distance_m, project, limit, after } => q::Shape::SpatialJoin(q::SpatialJoin {
             relation: Some(spatial_relation_to_wire(*relation, *distance_m)?),
             index: index.clone(),
@@ -604,11 +635,36 @@ pub fn query_to_wire(
             per: *per,
             after: after.as_ref().map(join_cursor_to_wire),
         }),
-    };
+        _ => return Ok(None),
+    }))
+}
+
+fn data_query(
+    query: &Query, shape: proto::query::Shape, section_after: Option<&SealedSectionCursor>,
+) -> Result<proto::Query, Status> {
     Ok(proto::Query {
         predicate: encode_step::outer_predicate(matches!(query.shape, Shape::Fuse { .. }), &query.predicate).map(predicate_to_wire),
         shape: Some(shape),
         staged: staged_to_wire(&query.staged)?,
         section_after: section_after.map(SealedSectionCursor::to_wire),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instant_series_directions_are_explicit_and_distinct() {
+        assert_eq!(encode_step::series_direction(false), 1);
+        assert_eq!(encode_step::series_direction(true), 2);
+    }
+
+    #[test]
+    fn every_spatial_relation_round_trips_its_wire_tag() {
+        for tag in 0..=8 {
+            let relation = super::super::spatial_relation(Some(tag), None).unwrap();
+            assert_eq!(spatial_relation_code(relation), tag);
+        }
+    }
 }

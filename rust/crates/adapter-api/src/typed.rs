@@ -33,6 +33,22 @@ mod series;
 mod answer;
 mod join;
 pub mod read_admission;
+macro_rules! spatial_relations {
+    ($value:expr, $from:ident => $to:ident) => {
+        match $value {
+            $from::Intersects => $to::Intersects,
+            $from::Within => $to::Within,
+            $from::CoveredBy => $to::CoveredBy,
+            $from::Contains => $to::Contains,
+            $from::Covers => $to::Covers,
+            $from::Touches => $to::Touches,
+            $from::Crosses => $to::Crosses,
+            $from::Overlaps => $to::Overlaps,
+            $from::Equals => $to::Equals,
+        }
+    };
+}
+
 mod encode;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod total_frame;
@@ -756,20 +772,22 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
         Wire::IsNull(null) => Filter::IsNull(column(Some(null))?),
         Wire::Contains(contains) => Filter::Contains { column: column(contains.column.as_ref())?, value: value(contains.value.as_ref())? },
         Wire::Keyset(bound) => decode_keyset_filter(bound)?,
-        Wire::Spatial(spatial) => {
-            use proto::filter::spatial::Area;
-            let area = match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
-                Area::Within(area) => within(area)?,
-                Area::CoveredByBox(area) => covered_by_box(area)?,
-                Area::Near(area) => near(area)?,
-                Area::NearGeometry(area) => near_geometry(area)?,
-                Area::Intersects(area) => intersects(area)?,
-                Area::Knn(area) => knn(area)?,
-            };
-            Filter::Spatial { column: spatial.column.clone(), area }
-        }
+        Wire::Spatial(spatial) => decode_spatial_filter(spatial)?,
         other => decode_compound_filter(other)?,
     })
+}
+
+fn decode_spatial_filter(spatial: &proto::filter::Spatial) -> Result<Filter, Status> {
+    use proto::filter::spatial::Area;
+    let area = match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
+        Area::Within(area) => within(area)?,
+        Area::CoveredByBox(area) => covered_by_box(area)?,
+        Area::Near(area) => near(area)?,
+        Area::NearGeometry(area) => near_geometry(area)?,
+        Area::Intersects(area) => intersects(area)?,
+        Area::Knn(area) => knn(area)?,
+    };
+    Ok(Filter::Spatial { column: spatial.column.clone(), area })
 }
 
 fn indexed_membership(set: &proto::filter::PlaceSet) -> Result<IndexedMembership, Status> {
@@ -1382,17 +1400,8 @@ fn near_geometry(area: &proto::NearGeometry) -> Result<SpatialArea, Status> {
 
 fn spatial_relation(raw: Option<i32>, distance_m: Option<f64>) -> Result<SpatialRelation, Status> {
     use proto::SpatialRelation as Wire;
-    let relation = match Wire::try_from(raw.unwrap_or_default()).map_err(|_| invalid("unknown spatial relation"))? {
-        Wire::Intersects => SpatialRelation::Intersects,
-        Wire::Within => SpatialRelation::Within,
-        Wire::CoveredBy => SpatialRelation::CoveredBy,
-        Wire::Contains => SpatialRelation::Contains,
-        Wire::Covers => SpatialRelation::Covers,
-        Wire::Touches => SpatialRelation::Touches,
-        Wire::Crosses => SpatialRelation::Crosses,
-        Wire::Overlaps => SpatialRelation::Overlaps,
-        Wire::Equals => SpatialRelation::Equals,
-    };
+    let tag = Wire::try_from(raw.unwrap_or_default()).map_err(|_| invalid("unknown spatial relation"))?;
+    let relation = spatial_relations!(tag, Wire => SpatialRelation);
     relation.check_distance(distance_m.map(F64)).map_err(invalid)?;
     Ok(relation)
 }
