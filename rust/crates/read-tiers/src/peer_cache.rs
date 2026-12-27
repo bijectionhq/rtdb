@@ -18,7 +18,7 @@ mod peer_cache_step;
 use peer_cache_step as step;
 
 /// Domain separator for zone peer-cache rendezvous ranking.
-pub const PEER_CACHE_DOMAIN: &[u8] = b"rtdb.unit-store.peer-cache.v1\0";
+const PEER_CACHE_DOMAIN: &[u8] = b"rtdb.read-tiers.peer-cache.v1\0";
 
 /// The largest range one peer request may ask for.
 pub const MAX_PEER_RANGE_BYTES: usize = 8 << 20;

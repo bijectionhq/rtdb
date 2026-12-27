@@ -76,7 +76,8 @@ The leaf remains responsible for attributing provider metadata to the creating o
 S3, Azure and GCS rely on single-use operation identifiers, filesystem storage on the stage generation, and memory on its stored creator token.
 A reply for another handle cannot supply a fence, a successful transfer or even a negative observation for this one.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.
-The shared `CacheBudget` also funds process-local decoded Arrow batches, which never enter the disk or peer tiers.
+`rtdb-unit-store` owns the shared `CacheBudget`, which also funds the process-local decoded pages, and these never enter the disk or peer tiers.
+[`DecodedPage`](../../rust/crates/unit-store/src/decoded_page.rs) lists every form that the decoded cache keeps, and a reader asks for one of them by its type.
 The decoded cache takes a `ScopedKey<PoolId, ObjectKey>` and `BufferPool` supplies its own `PoolId`, which only the budget makes, so a pool cannot name a page that another pool decoded.
 A [pool observation](../../rust/crates/unit-store/src/cache.rs) attributes transfers, file routes, decoded page visits and event materialization to that view alone.
 A visited page may already be decoded.

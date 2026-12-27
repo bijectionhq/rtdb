@@ -10,8 +10,11 @@ extern crate self as rtdb_unit_store;
 
 pub mod crypt;
 pub mod cache;
+pub mod cache_budget;
 pub mod collection_kind;
 pub mod damaged;
+pub mod decoded_cache;
+pub mod decoded_page;
 pub mod recovery_point;
 pub mod plaintext_cache;
 pub mod unit_store;

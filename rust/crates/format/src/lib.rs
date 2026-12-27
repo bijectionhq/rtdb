@@ -82,6 +82,9 @@ mod page_bounds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page_ids;
 pub mod page_limit;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod page_times;
+pub mod keyed_page;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_instants;

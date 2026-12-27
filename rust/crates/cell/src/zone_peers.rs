@@ -54,17 +54,18 @@ pub fn cache_lifetime(root: &Path, entropy: &dyn logkeeper_effects::Entropy) -> 
     let bytes = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
     let id = NodeId::new(Uuid::from_bytes(bytes))?;
     let staged = root.join(format!("{CACHE_LIFETIME}.tmp"));
-    {
-        use std::io::Write;
-        let mut file = std::fs::File::create(&staged).map_err(io)?;
-        file.write_all(id.as_uuid().hyphenated().to_string().as_bytes()).map_err(io)?;
-        file.sync_all().map_err(io)?;
-    }
-    // The name points at the whole id, because the file was synced before. A crash that loses the name is a cache started
-    // anew: the next start draws another id, and this node's place in the ranks moves once. No record needs the old id.
-    #[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "a lost cache lifetime only costs its place in the ranks"))]
-    let named = std::fs::rename(&staged, &path);
-    step::published(id, named).map_err(io)
+    step::published(id, keep_lifetime(&staged, &path, id)).map_err(io)
+}
+
+/// Gives the id its name for good: the bytes are synced before the name points at them, and the name before an answer.
+fn keep_lifetime(staged: &Path, path: &Path, id: NodeId) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    let mut written = logkeeper_durable::Disk(logkeeper_durable::SyncPolicy::Full).create(&options, staged, path)?;
+    written.file().write_all(id.as_uuid().hyphenated().to_string().as_bytes())?;
+    written.sync()?.publish()?.settle().map(drop)
 }
 
 /// The zone's peer-cache addresses from the pool's current membership version.

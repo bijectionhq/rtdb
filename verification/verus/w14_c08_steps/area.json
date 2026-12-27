@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/geometry/src/geodesy.rs",
     "rust/crates/log/src/scoped_head/seal_preparations.rs",
-    "rust/crates/read-tiers/src/decoded_cache.rs",
+    "rust/crates/unit-store/src/decoded_cache.rs",
     "rust/crates/tx/src/transact/outcome.rs",
     "rust/crates/maintenance/src/merge/layout.rs",
     "rust/crates/sql-indexes/src/spatial.rs"
@@ -35,18 +35,18 @@
     "proof::seal_preparations_step::same_bytes": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
     "proof::seal_preparations_step::tagged_record": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
     "proof::seal_preparations_step::drafts_changed": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
-    "proof::decoded_cache_step::shard_slot": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::sweep_slot": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::admits": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::effective_limit": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::is_front": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::ends_after_link": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::ends_after_unlink": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::unit_emptied": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::pressure_idle": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::pressure_met": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::freed_after": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-    "proof::decoded_cache_step::purged_total": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::shard_slot": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::sweep_slot": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::admits": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::effective_limit": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::is_front": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::ends_after_link": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::ends_after_unlink": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::unit_emptied": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::pressure_idle": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::pressure_met": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::freed_after": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::decoded_cache_step::purged_total": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
     "proof::outcome_step::admission_route": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::extends_record": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::label_length": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
@@ -412,14 +412,14 @@
       "defect": "Sends every key to the first shard.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    number % shards\n}\n\n/// The shard that",
           "replace": "    let _ = (number, shards); 0\n}\n\n/// The shard that"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "shard_slot",
           "category": "postcondition not satisfied"
         }
@@ -429,14 +429,14 @@
       "defect": "Visits one shard over and over.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    (start + offset) % shards\n",
           "replace": "    let _ = offset; start % shards\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "sweep_slot",
           "category": "postcondition not satisfied"
         }
@@ -446,14 +446,14 @@
       "defect": "Refuses an entry of exactly the limit.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    limit > 0 && size <= limit\n}\n\n#[cfg_attr",
           "replace": "    limit > 0 && size < limit\n}\n\n#[cfg_attr"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -463,14 +463,14 @@
       "defect": "Lets a cache outgrow the budget of its parent.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    if requested <= parent { requested } else { parent }\n",
           "replace": "    if requested <= parent { parent } else { requested }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "effective_limit",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "Takes an empty list for one that starts with the node.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "        Some(first) => first == node,\n        None => false,",
           "replace": "        Some(first) => first == node,\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "is_front",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "Leaves a list of one node without a tail.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "        None => (Some(node), Some(node)),",
           "replace": "        None => (Some(node), tail),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "ends_after_link",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Keeps a head that has left the list.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "        Some(_) => head,\n        None => next,",
           "replace": "        Some(_) => head,\n        None => head,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "ends_after_unlink",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "Drops the keys of a unit that still has one.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "        Some(count) => count == 0,",
           "replace": "        Some(count) => count <= 1,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "unit_emptied",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "Sweeps an empty cache.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    target == 0 || resident == 0\n",
           "replace": "    target == 0 && resident == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "pressure_idle",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "Evicts on after the target was met.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    freed >= target\n",
           "replace": "    freed > target\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "pressure_met",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "Counts an entry that a reader still holds.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    if held { freed } else { freed.saturating_add(bytes) }\n",
           "replace": "    let _ = held; freed.saturating_add(bytes)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "freed_after",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "Counts only the last shard.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "find": "    total + removed\n",
           "replace": "    let _ = total; removed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
           "function": "purged_total",
           "category": "postcondition not satisfied"
         }

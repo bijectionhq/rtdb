@@ -10,10 +10,10 @@
 use rtdb_format::{iid_native::before, intervals_meet, key_bound::byte_bounds_meet, page_ids, selection_meets};
 use rtdb_value::{id::Iid, timestamp::Timestamp};
 
-use super::page_times::PageTimes;
+use rtdb_format::page_times::PageTimes;
 
 #[cfg(verus_keep_ghost)]
-use super::page_times::Held;
+use rtdb_format::page_times::Held;
 #[cfg(verus_keep_ghost)]
 use rtdb_format::{iid_block::{disjoint, selected}, iid_bounds::between, key_bound};
 #[cfg(verus_keep_ghost)]

@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageSeen}, page_routes::Routes, page_times::PageTimes, read_ahead::ReadAhead};
+use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageSeen}, page_routes::Routes, read_ahead::ReadAhead};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_step;
@@ -16,8 +16,10 @@ use rtdb_format::{
     arrow_tail::{TAIL_BYTES, TailFault, footer_place},
     batch::EventBatch,
     ipc::{PageDecoder, PageProjection, inspect_file_reserved},
+    keyed_page::KeyedPage,
     metadata::{MetadataFile, MetadataNode, OpenedPointDirectory, StoredIndex, UnrootedIndex, unrooted},
     page_directory::PageDirectory,
+    page_times::PageTimes,
     run_index::{Membership, PointDirectory, PointNode},
     zone_map::{
         CompiledZoneMapQuery, PageZoneMap, ZoneMapDecision,
@@ -26,7 +28,7 @@ use rtdb_format::{
 };
 use rtdb_format::table_keys::TableSlug;
 pub use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::{cache::{BufferPool, CacheLease}, damaged::StoredKind, unit_store::UnitStore};
+use rtdb_unit_store::{cache::{BufferPool, CacheLease}, decoded_page::{CachedEventPage, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory}, damaged::StoredKind, unit_store::UnitStore};
 
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
@@ -78,15 +80,6 @@ impl PrefetchConfig {
     }
 }
 
-/// Immutable decoded event page cached inside the buffer pool's sharded `DecodedBatchCache`.
-struct CachedEventPage {
-    batch: Arc<arrow_array::RecordBatch>,
-    events: Option<Arc<EventBatch>>,
-    iids_sorted: bool,
-    /// [`rtdb_columnar::page_holds_only_rows`] of `batch`. A page that an erase read stays here for the next query.
-    rows_only: bool,
-}
-
 /// Refuses a page that has something beside its rows, except for a read that no state of a page may stop: that of an erase,
 /// which clears it. A merge does not read here.
 pub fn refuse_uncleared(rows_only: bool, memory: &MemoryBudget) -> Result<()> {
@@ -109,44 +102,6 @@ fn event_batch_iids_sorted(events: &EventBatch) -> bool {
         }
         _ => false,
     }
-}
-
-/// Immutable decoded trie metadata + page bounds cached inside `DecodedBatchCache`.
-struct ResidentKeyedMetadata {
-    data_format: rtdb_format::DataFormat,
-    data_key: ObjectKey,
-    data_digest: Option<[u8; 32]>,
-    file: Arc<MetadataFile>,
-    point: Option<Arc<PointDirectory>>,
-    pages: Arc<[KeyedPage]>,
-    length: u64,
-    lease: rtdb_unit_store::cache::DecodedLease,
-    object_digest: [u8; 32],
-    charge_bytes: usize,
-}
-
-/// Immutable verified IID membership block cached inside `DecodedBatchCache`.
-struct ResidentMembershipBlock {
-    keys: Arc<[[u8; 16]]>,
-    range: std::ops::Range<u64>,
-    lease: rtdb_unit_store::cache::DecodedLease,
-    object_digest: [u8; 32],
-}
-
-impl ResidentMembershipBlock {
-    fn intersects(&self, keys: &[Iid]) -> bool {
-        rtdb_format::intersects_iids(&self.keys, keys)
-    }
-}
-
-/// Immutable decoded compact run-index point directory cached inside `DecodedBatchCache`.
-struct ResidentPointDirectory {
-    point: Arc<PointDirectory>,
-    lease: rtdb_unit_store::cache::DecodedLease,
-    object_digest: [u8; 32],
-    length: u64,
-    prefix_length: u32,
-    charge_bytes: usize,
 }
 
 /// The first and second eight bytes of a digest, as little-endian words.
@@ -238,15 +193,6 @@ fn membership_cache_fingerprint(object_digest: &[u8; 32], page: usize, range: &s
         ^ range.start.rotate_left(7)
         ^ range.end.rotate_right(13)
         ^ 0x0505_0505_0505_0505
-}
-
-struct ResidentPage {
-    entry: Arc<CachedEventPage>,
-    lease: rtdb_unit_store::cache::DecodedLease,
-    projection: [u8; 32],
-    object: Option<[u8; 32]>,
-    digest: Option<[u8; 32]>,
-    bound: usize,
 }
 
 fn projection_fingerprint(kind_tag: u8, columns: Option<&[String]>) -> [u8; 32] {
@@ -2414,50 +2360,26 @@ pub(crate) struct KeyedTrie {
     _shown: Option<Arc<MemoryReservation>>,
 }
 
-/// One data page's bounds; `None` where its statistics record none, so that it may hold any key or any IID.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct KeyedPage {
-    pub(crate) page: usize,
-    pub(crate) keys: Option<(Vec<u8>, Vec<u8>)>,
-    pub(crate) iids: Option<(Iid, Iid)>,
-    pub(crate) times: PageTimes,
-    /// The instant from which none of its versions is current, as the file's date branch records it. Under a cap the version
-    /// that closed one of them can be hidden, so there it says nothing.
-    pub(crate) current_until: Option<Timestamp>,
-    /// Whether one of its versions may have an `_id`. Deletes and erases have none.
-    pub(crate) names_keys: bool,
+/// Widens the bounds of a page that several leaves route to, so that they hold every leaf's rows.
+fn widen(page: &mut KeyedPage, other: &KeyedPage) {
+    page.keys = rtdb_format::key_bound::joined(
+        page.keys.take(), other.keys.as_ref().map(|(min, max)| (min.as_slice(), max.as_slice())),
+    );
+    page.iids = rtdb_format::page_ids::joined(page.iids, other.iids);
+    page.times = page.times.joined(other.times);
+    page.current_until = page_choice::joined_until(page.current_until.map(|until| until.0), other.current_until.map(|until| until.0)).map(Timestamp);
+    page.names_keys |= other.names_keys;
 }
 
-impl KeyedPage {
-    /// The bounds of a page several leaves route to, which holds every leaf's rows.
-    fn widen(&mut self, other: &KeyedPage) {
-        self.keys = rtdb_format::key_bound::joined(
-            self.keys.take(), other.keys.as_ref().map(|(min, max)| (min.as_slice(), max.as_slice())),
-        );
-        self.iids = rtdb_format::page_ids::joined(self.iids, other.iids);
-        self.times = self.times.joined(other.times);
-        self.current_until = page_choice::joined_until(self.current_until.map(|until| until.0), other.current_until.map(|until| until.0)).map(Timestamp);
-        self.names_keys |= other.names_keys;
-    }
-
-    /// What a read may choose by. `file_until` is what the page's file says of the end of its versions
-    /// (`CatalogTrie::bounding_recency`).
-    pub(crate) fn seen(&self, file_until: Option<Timestamp>) -> PageSeen<'_> {
-        PageSeen {
-            keys: self.keys.as_ref().map(|(min, max)| (min.as_slice(), max.as_slice())),
-            iids: self.iids,
-            times: self.times,
-            until: page_choice::current_until(file_until.map(|until| until.0), self.current_until.map(|until| until.0)),
-            names_keys: self.names_keys,
-        }
-    }
-
-    /// The one row that the page holds, where its bounds name one.
-    pub(crate) fn only_row(&self) -> Option<Iid> { self.iids.filter(|(first, last)| first == last).map(|(row, _)| row) }
-
-    fn memory_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + self.keys.as_ref().map_or(0, |(min, max)| min.capacity() + max.capacity())
+/// What a read may choose `page` by. `file_until` is what the page's file says of the end of its versions
+/// (`CatalogTrie::bounding_recency`).
+pub(crate) fn page_seen(page: &KeyedPage, file_until: Option<Timestamp>) -> PageSeen<'_> {
+    PageSeen {
+        keys: page.keys.as_ref().map(|(min, max)| (min.as_slice(), max.as_slice())),
+        iids: page.iids,
+        times: page.times,
+        until: page_choice::current_until(file_until.map(|until| until.0), page.current_until.map(|until| until.0)),
+        names_keys: page.names_keys,
     }
 }
 
@@ -2502,7 +2424,7 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
             valid: times.valid(),
         };
         let leaf = KeyedPage { page: *data_page_index, keys, iids, times, current_until, names_keys };
-        pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
+        pages.entry(*data_page_index).and_modify(|page| widen(page, &leaf)).or_insert(leaf);
     }
     Ok(pages.into_values().collect())
 }

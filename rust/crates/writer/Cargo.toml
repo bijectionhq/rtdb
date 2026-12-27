@@ -22,7 +22,6 @@ rtdb-index.workspace = true
 rtdb-layout.workspace = true
 rtdb-typed.workspace = true
 rtdb-blob.workspace = true
-rtdb-read-tiers.workspace = true
 rtdb-history.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

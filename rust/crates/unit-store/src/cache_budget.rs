@@ -1,14 +1,10 @@
 //! Unified memory admission budget (Monitor Object) for buffer-pool reads (Pass L §3.3).
 //!
-//! `rtdb-read-tiers` holds no keys: a buffer pool's lease (`rtdb_unit_store::cache::CacheLease`)
-//! is charged to the [`CacheBudget`] until it drops.
+//! A buffer pool's lease ([`crate::cache::CacheLease`]) is charged to the [`CacheBudget`] until it drops.
 
-use std::{
-    any::Any,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
 };
 
 use rtdb_blob::{
@@ -18,8 +14,9 @@ use rtdb_blob::{
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_effects::Monotonic;
 
-use crate::cache_step::{Brought, Erases, keeps};
-use crate::decoded_cache::{DecodedBatchCache, DecodedCacheKey, DecodedCacheStats, PoolId};
+use rtdb_read_tiers::cache_step::{Brought, Erases, keeps};
+
+use crate::{decoded_cache::{DecodedBatchCache, DecodedCacheKey, DecodedCacheStats, PoolId}, decoded_page::{Decoded, DecodedPage}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod budget_step;
@@ -29,7 +26,7 @@ mod budget_step;
 pub struct CacheBudget {
     monotonic: Arc<dyn Monotonic>,
     memory: Arc<MemoryBudget>,
-    decoded_batches: DecodedBatchCache<dyn Any + Send + Sync>,
+    decoded_batches: DecodedBatchCache<DecodedPage>,
     fills: parking_lot::RwLock<Erases>,
     pools: AtomicU64,
     /// Reads any pool on this budget sent to its store, upstream's `memory-cache-misses`.
@@ -127,7 +124,7 @@ impl CacheBudget {
         self.section_decodes.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub fn decoded_cache(&self) -> &DecodedBatchCache<dyn Any + Send + Sync> {
+    pub fn decoded_cache(&self) -> &DecodedBatchCache<DecodedPage> {
         &self.decoded_batches
     }
 
@@ -136,7 +133,7 @@ impl CacheBudget {
     }
 
     /// Looks up a typed immutable decoded page in the sharded hot-batch cache in O(1).
-    pub fn get_decoded<T: Send + Sync + 'static>(
+    pub fn get_decoded<T: Decoded>(
         &self,
         unit: ScopedKey<PoolId, ObjectKey>,
         page: usize,
@@ -148,7 +145,7 @@ impl CacheBudget {
 
     /// As [`Self::get_decoded`], with the reservation that funds the entry.
     /// A reader that does not charge the whole value to its own budget holds this for as long as it holds the value.
-    pub fn get_decoded_held<T: Send + Sync + 'static>(
+    pub fn get_decoded_held<T: Decoded>(
         &self,
         unit: ScopedKey<PoolId, ObjectKey>,
         page: usize,
@@ -160,12 +157,12 @@ impl CacheBudget {
         }
         let key = DecodedCacheKey::new(unit, page, projection_fingerprint);
         let (value, reservation) = self.decoded_batches
-            .get_if(&key, |value| value.downcast_ref::<T>().is_some_and(accepts))?;
-        Some((value.downcast::<T>().ok()?, reservation))
+            .get_if(&key, |value| T::of(value).is_some_and(|value| accepts(value)))?;
+        Some((Arc::clone(T::of(&value)?), reservation))
     }
 
     /// Inserts a typed immutable decoded page into the sharded hot-batch cache under [`MemoryBudget`].
-    pub fn insert_decoded<T: Send + Sync + 'static>(
+    pub fn insert_decoded<T: Decoded>(
         &self,
         unit: ScopedKey<PoolId, ObjectKey>,
         page: usize,
@@ -180,7 +177,7 @@ impl CacheBudget {
     }
 
     /// As [`Self::insert_decoded`], answering with the entry's reservation, or `None` where it was not cached.
-    pub fn insert_decoded_held<T: Send + Sync + 'static>(
+    pub fn insert_decoded_held<T: Decoded>(
         &self,
         unit: ScopedKey<PoolId, ObjectKey>,
         page: usize,
@@ -189,8 +186,7 @@ impl CacheBudget {
         size_bytes: usize,
     ) -> Option<Arc<MemoryReservation>> {
         let key = DecodedCacheKey::new(unit, page, projection_fingerprint);
-        let erased: Arc<dyn Any + Send + Sync> = value;
-        self.decoded_batches.insert_held(key, erased, size_bytes)
+        self.decoded_batches.insert_held(key, value.into_page(), size_bytes)
     }
 
     pub fn fill_generation(&self) -> u64 { self.fills.read().count() }

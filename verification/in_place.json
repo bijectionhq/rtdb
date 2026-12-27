@@ -40521,11 +40521,6 @@
         "rtdb_fold_persisted::persisted::page_routes::Routes::for_reader": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
         "rtdb_fold_persisted::persisted::page_routes::every_page": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
         "rtdb_fold_persisted::persisted::page_routes::leads_to_every_row": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
-        "rtdb_fold_persisted::persisted::page_times::PageTimes::joined": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-        "rtdb_fold_persisted::persisted::page_times::PageTimes::may_meet": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-        "rtdb_fold_persisted::persisted::page_times::PageTimes::may_reach": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-        "rtdb_fold_persisted::persisted::page_times::PageTimes::may_show_at": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-        "rtdb_fold_persisted::persisted::page_times::PageTimes::span": "rust/crates/fold-persisted/src/persisted/page_times.rs",
         "rtdb_fold_persisted::persisted::point_evidence::Complete::excludes": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::Complete::lacks": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::Gathered::add": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
@@ -48884,6 +48879,11 @@
         "rtdb_format::page_limit::page_limit_step::entry_bytes": "rust/crates/format/src/page_limit/page_limit_step.rs",
         "rtdb_format::page_limit::page_limit_step::item_span": "rust/crates/format/src/page_limit/page_limit_step.rs",
         "rtdb_format::page_limit::page_limit_step::through": "rust/crates/format/src/page_limit/page_limit_step.rs",
+        "rtdb_format::page_times::PageTimes::joined": "rust/crates/format/src/page_times.rs",
+        "rtdb_format::page_times::PageTimes::may_meet": "rust/crates/format/src/page_times.rs",
+        "rtdb_format::page_times::PageTimes::may_reach": "rust/crates/format/src/page_times.rs",
+        "rtdb_format::page_times::PageTimes::may_show_at": "rust/crates/format/src/page_times.rs",
+        "rtdb_format::page_times::PageTimes::span": "rust/crates/format/src/page_times.rs",
         "rtdb_format::page_walk::a_visit_loses_no_leaf": "rust/crates/format/src/page_walk.rs",
         "rtdb_format::page_walk::below": "rust/crates/format/src/page_walk.rs",
         "rtdb_format::page_walk::leaves_out": "rust/crates/format/src/page_walk.rs",
@@ -92800,26 +92800,12 @@
     },
     "rust/crates/read-tiers": {
       "required": {
-        "rtdb_read_tiers::cache::budget_step::decoded_share": "rust/crates/read-tiers/src/cache/budget_step.rs",
-        "rtdb_read_tiers::cache::budget_step::tries_again": "rust/crates/read-tiers/src/cache/budget_step.rs",
         "rtdb_read_tiers::cache_step::Erases::another": "rust/crates/read-tiers/src/cache_step.rs",
         "rtdb_read_tiers::cache_step::Erases::count": "rust/crates/read-tiers/src/cache_step.rs",
         "rtdb_read_tiers::cache_step::Erases::none": "rust/crates/read-tiers/src/cache_step.rs",
         "rtdb_read_tiers::cache_step::keeps": "rust/crates/read-tiers/src/cache_step.rs",
         "rtdb_read_tiers::cache_step::outlives": "rust/crates/read-tiers/src/cache_step.rs",
         "rtdb_read_tiers::cache_step::serves": "rust/crates/read-tiers/src/cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::admits": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::effective_limit": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::ends_after_link": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::ends_after_unlink": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::freed_after": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::is_front": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::pressure_idle": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::pressure_met": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::purged_total": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::shard_slot": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::sweep_slot": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-        "rtdb_read_tiers::decoded_cache::decoded_cache_step::unit_emptied": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
         "rtdb_read_tiers::disk_cache::disk_cache_w29_step::block_span": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
         "rtdb_read_tiers::disk_cache::disk_cache_w29_step::drops_failed_region": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
         "rtdb_read_tiers::disk_cache::disk_cache_w29_step::holds_header": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
@@ -92986,90 +92972,6 @@
           "file": "rust/crates/read-tiers/src/disk_cache_step.rs",
           "find": "pub fn valid_tombstone_key_len(key_len: usize) -> bool {\n    key_len > 0 && key_len <= MAX_KEY_BYTES\n}",
           "replace": "pub fn valid_tombstone_key_len(key_len: usize) -> bool {\n    key_len <= MAX_KEY_BYTES\n}"
-        },
-        "w14_c08_decoded_cache_admits": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::admits",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    limit > 0 && size <= limit\n}\n\n#[cfg_attr",
-          "replace": "    limit > 0 && size < limit\n}\n\n#[cfg_attr"
-        },
-        "w14_c08_decoded_cache_effective_limit": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::effective_limit",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    if requested <= parent { requested } else { parent }\n",
-          "replace": "    if requested <= parent { parent } else { requested }\n"
-        },
-        "w14_c08_decoded_cache_ends_after_link": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::ends_after_link",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "        None => (Some(node), Some(node)),",
-          "replace": "        None => (Some(node), tail),"
-        },
-        "w14_c08_decoded_cache_ends_after_unlink": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::ends_after_unlink",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "        Some(_) => head,\n        None => next,",
-          "replace": "        Some(_) => head,\n        None => head,"
-        },
-        "w14_c08_decoded_cache_freed_after": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::freed_after",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    if held { freed } else { freed.saturating_add(bytes) }\n",
-          "replace": "    let _ = held; freed.saturating_add(bytes)\n"
-        },
-        "w14_c08_decoded_cache_is_front": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::is_front",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "        Some(first) => first == node,\n        None => false,",
-          "replace": "        Some(first) => first == node,\n        None => true,"
-        },
-        "w14_c08_decoded_cache_pressure_idle": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::pressure_idle",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    target == 0 || resident == 0\n",
-          "replace": "    target == 0 && resident == 0\n"
-        },
-        "w14_c08_decoded_cache_pressure_met": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::pressure_met",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    freed >= target\n",
-          "replace": "    freed > target\n"
-        },
-        "w14_c08_decoded_cache_purged_total": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::purged_total",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    total + removed\n",
-          "replace": "    let _ = total; removed\n"
-        },
-        "w14_c08_decoded_cache_shard_slot": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::shard_slot",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    number % shards\n}\n\n/// The shard that",
-          "replace": "    let _ = (number, shards); 0\n}\n\n/// The shard that"
-        },
-        "w14_c08_decoded_cache_sweep_slot": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::sweep_slot",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    (start + offset) % shards\n",
-          "replace": "    let _ = offset; start % shards\n"
-        },
-        "w14_c08_decoded_cache_unit_emptied": {
-          "function": "rtdb_read_tiers::decoded_cache::decoded_cache_step::unit_emptied",
-          "file": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
-          "find": "        Some(count) => count == 0,",
-          "replace": "        Some(count) => count <= 1,"
-        },
-        "w18_c08_budget_decoded_share": {
-          "function": "rtdb_read_tiers::cache::budget_step::decoded_share",
-          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
-          "find": "    limit / 2\n",
-          "replace": "    limit\n"
-        },
-        "w18_c08_budget_tries_again": {
-          "function": "rtdb_read_tiers::cache::budget_step::tries_again",
-          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
-          "find": "    freed > 0\n",
-          "replace": "    freed > 1\n"
         },
         "w20_c14_read_tiers_cache_effects": {
           "function": "rtdb_read_tiers::read_tiers::read_tiers_step::cache_effects",
@@ -124881,6 +124783,8 @@
         "rtdb_unit_store::cache::cache_step::scan_micros_floor": "rust/crates/unit-store/src/cache/cache_step.rs",
         "rtdb_unit_store::cache::cache_step::scan_rate_sample": "rust/crates/unit-store/src/cache/cache_step.rs",
         "rtdb_unit_store::cache::cache_step::subslice_bounds": "rust/crates/unit-store/src/cache/cache_step.rs",
+        "rtdb_unit_store::cache_budget::budget_step::decoded_share": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
+        "rtdb_unit_store::cache_budget::budget_step::tries_again": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
         "rtdb_unit_store::collection_kind::collection_kind_step::after": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::collection_kind::collection_kind_step::boundary": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::collection_kind::collection_kind_step::database_start": "rust/crates/unit-store/src/collection_kind_step.rs",
@@ -124910,6 +124814,18 @@
         "rtdb_unit_store::crypt::tokens::tokens_step::wrapped_fits": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
         "rtdb_unit_store::damaged::damaged_step::names_object": "rust/crates/unit-store/src/damaged_step.rs",
         "rtdb_unit_store::damaged::damaged_step::remembering": "rust/crates/unit-store/src/damaged_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::admits": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::effective_limit": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::ends_after_link": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::ends_after_unlink": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::freed_after": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::is_front": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::pressure_idle": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::pressure_met": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::purged_total": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::shard_slot": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::sweep_slot": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+        "rtdb_unit_store::decoded_cache::decoded_cache_step::unit_emptied": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
         "rtdb_unit_store::digest_step::digest_is": "rust/crates/unit-store/src/digest_step.rs",
         "rtdb_unit_store::ephemeral::ephemeral_step::lists_leases": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
         "rtdb_unit_store::ephemeral::ephemeral_step::reads_register": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
@@ -125466,6 +125382,78 @@
           "find": "    (start + locator, end + locator)",
           "replace": "    (start, end + locator)"
         },
+        "w14_c08_decoded_cache_admits": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::admits",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    limit > 0 && size <= limit\n}\n\n#[cfg_attr",
+          "replace": "    limit > 0 && size < limit\n}\n\n#[cfg_attr"
+        },
+        "w14_c08_decoded_cache_effective_limit": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::effective_limit",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    if requested <= parent { requested } else { parent }\n",
+          "replace": "    if requested <= parent { parent } else { requested }\n"
+        },
+        "w14_c08_decoded_cache_ends_after_link": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::ends_after_link",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "        None => (Some(node), Some(node)),",
+          "replace": "        None => (Some(node), tail),"
+        },
+        "w14_c08_decoded_cache_ends_after_unlink": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::ends_after_unlink",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "        Some(_) => head,\n        None => next,",
+          "replace": "        Some(_) => head,\n        None => head,"
+        },
+        "w14_c08_decoded_cache_freed_after": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::freed_after",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    if held { freed } else { freed.saturating_add(bytes) }\n",
+          "replace": "    let _ = held; freed.saturating_add(bytes)\n"
+        },
+        "w14_c08_decoded_cache_is_front": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::is_front",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "        Some(first) => first == node,\n        None => false,",
+          "replace": "        Some(first) => first == node,\n        None => true,"
+        },
+        "w14_c08_decoded_cache_pressure_idle": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::pressure_idle",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    target == 0 || resident == 0\n",
+          "replace": "    target == 0 && resident == 0\n"
+        },
+        "w14_c08_decoded_cache_pressure_met": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::pressure_met",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    freed >= target\n",
+          "replace": "    freed > target\n"
+        },
+        "w14_c08_decoded_cache_purged_total": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::purged_total",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    total + removed\n",
+          "replace": "    let _ = total; removed\n"
+        },
+        "w14_c08_decoded_cache_shard_slot": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::shard_slot",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    number % shards\n}\n\n/// The shard that",
+          "replace": "    let _ = (number, shards); 0\n}\n\n/// The shard that"
+        },
+        "w14_c08_decoded_cache_sweep_slot": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::sweep_slot",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "    (start + offset) % shards\n",
+          "replace": "    let _ = offset; start % shards\n"
+        },
+        "w14_c08_decoded_cache_unit_emptied": {
+          "function": "rtdb_unit_store::decoded_cache::decoded_cache_step::unit_emptied",
+          "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+          "find": "        Some(count) => count == 0,",
+          "replace": "        Some(count) => count <= 1,"
+        },
         "w15_c08_plaintext_cache_charged": {
           "function": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::charged",
           "file": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
@@ -125722,6 +125710,18 @@
           "find": "Some(36 + block)",
           "replace": "Some(block)",
           "defect": "Leaves the salt and the length out of the room for a payload."
+        },
+        "w18_c08_budget_decoded_share": {
+          "function": "rtdb_unit_store::cache_budget::budget_step::decoded_share",
+          "file": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
+          "find": "    limit / 2\n",
+          "replace": "    limit\n"
+        },
+        "w18_c08_budget_tries_again": {
+          "function": "rtdb_unit_store::cache_budget::budget_step::tries_again",
+          "file": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
+          "find": "    freed > 0\n",
+          "replace": "    freed > 1\n"
         },
         "w20_c10_passthrough_advance_seed": {
           "function": "rtdb_unit_store::passthrough::passthrough_step::advance_seed",

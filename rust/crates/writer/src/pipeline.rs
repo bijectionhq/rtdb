@@ -116,7 +116,7 @@ pub struct WriterOptions {
     /// database's fair share of it, which a node with many databases makes far smaller than the ledgers may be.
     pub ledger_memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
-    pub buffer_budget: Arc<rtdb_read_tiers::cache::CacheBudget>,
+    pub buffer_budget: Arc<rtdb_unit_store::cache_budget::CacheBudget>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
     /// The bytes of memory that new erases may fill with the ledgers of this database's lineage chain, counted at

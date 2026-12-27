@@ -243,7 +243,7 @@ The host assembles certificate identity with the keeper transport.
 `rtdb-blob-http` owns what the answer of an HTTP object store means to that contract: the bounds of a request, the text of a refusal and the error of a status.
 The native providers share it over `rtdb-outbound`, and each reads for itself whether a refusal names a missing object.
 `rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
-`rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
+`rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers` and the peer client port) with no keys, no plaintext, and no TLS server.
 The peer cache ranks validated cache lifetimes using the shared `rtdb-domain::names::NodeId` and the existing compact UUID encoding.
 The peer fetch port takes that cache identity; the host resolves the current process and checks its authenticated channel.
 `rtdb-store` owns the generic conditional register primitive.
@@ -263,7 +263,7 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-s3` implements it over KMS.
 `rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, the key generations that a pool signs dues and seals session state under, and protected-read token key custody.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
-`rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, upload tagging (`UploadTag` / `claims`) and due-armed fork-staged unit publication, unit names, page overlays, object retirement and the erasable log record payload codec.
+`rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, the buffer-pool admission Monitor `CacheBudget` with its cache of decoded pages, upload tagging (`UploadTag` / `claims`) and due-armed fork-staged unit publication, unit names, page overlays, object retirement and the erasable log record payload codec.
 `rtdb-delivery` owns plaintext release checks, deadlines and the transport handoff.
 `rtdb-lineage` owns fork-family manifests, birth records and descendant hold fencing.
 `rtdb-reclaim-ledger` owns durable collection records, staged payload custody, held answers and sealed adapter evidence.
@@ -278,7 +278,7 @@ Filesystem and cloud providers are [Provider leaves](#11-provider-leaves), named
 - `rtdb-blob-http -> rtdb-blob` and `rtdb-blob-http -> rtdb-outbound` for the errors of the port and the response that they are read from.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
-- `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
+- `rtdb-keys`, `rtdb-read-tiers`, `rtdb-store-fs`, `rtdb-cell`, `rtdb-embedded` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
 - `rtdb-typed-memory` takes the checkpoint checksum and the `Stamp` type from `rtdb_derivation::frame`, and leaves the framing of its decisions to its own log.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
   It is the decision core of reclamation: key custody, the fork family and the ledger act on its verdicts, so it sits below all three and names none of them.

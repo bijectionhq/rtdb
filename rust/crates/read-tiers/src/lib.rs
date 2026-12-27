@@ -1,4 +1,4 @@
-//! Sealed-byte read tiers with an admission budget, a dedicated disk writer,
+//! Sealed-byte read tiers with a dedicated disk writer,
 //! peer client port and concrete `ReadTiers` (Pass L §3.3).
 //!
 //! Dependency direction: `rtdb-unit-store -> rtdb-read-tiers -> rtdb-blob`.
@@ -9,21 +9,17 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-pub mod cache;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod cache_step;
-pub mod decoded_cache;
 pub mod disk_cache;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disk_cache_step;
 pub mod peer_cache;
 pub mod read_tiers;
 
-pub use cache::CacheBudget;
-pub use decoded_cache::{DECODED_CACHE_SHARDS, DecodedBatchCache, DecodedCacheKey, DecodedCacheStats, PoolId};
 pub use disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic, Geometry, Staged};
 pub use peer_cache::{
-    MAX_PEER_RANGE_BYTES, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch, PeerTransport,
+    MAX_PEER_RANGE_BYTES, PeerBytes, PeerCacheConfig, PeerFetch, PeerTransport,
     ZonePeers,
 };
 pub use read_tiers::ReadTiers;

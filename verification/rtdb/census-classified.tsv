@@ -28080,65 +28080,65 @@ rust/crates/query/src/trace/cursor_metrics.rs	pull	shell	starts one pull on the 
 rust/crates/query/src/trace/cursor_metrics.rs	record_attributes	shell	first_name and count_name of the verified cursor_metrics_step decide; the first time is told if there is one
 rust/crates/query/src/trace/cursor_metrics.rs	record_duration	shell	first_pull and counted of the verified cursor_metrics_step decide; the total is a saturating sum
 rust/crates/query/src/trace/cursor_metrics.rs	start	shell	one reading of the clock
-rust/crates/read-tiers/src/cache.rs	clear_decoded_cache	shell	counts the erase and clears the cache under one lock
-rust/crates/read-tiers/src/cache.rs	decoded_cache_stats	shell	one call of the cache
-rust/crates/read-tiers/src/cache.rs	get_decoded	shell	takes the value of get_decoded_held; open callees: get_decoded_held (this file)
-rust/crates/read-tiers/src/cache.rs	get_decoded_held	shell	looks a page up and gives it its type
-rust/crates/read-tiers/src/cache.rs	insert_decoded	shell	takes whether insert_decoded_held cached the page
-rust/crates/read-tiers/src/cache.rs	insert_decoded_held	shell	one insert into the cache, which decides
-rust/crates/read-tiers/src/cache.rs	invalidate_decoded_unit	shell	counts the erase and purges the unit under one lock
-rust/crates/read-tiers/src/cache.rs	limit_error	shell	gathers the fields of one error
-rust/crates/read-tiers/src/cache.rs	missed	shell	one atomic add
-rust/crates/read-tiers/src/cache.rs	misses	shell	one atomic load
-rust/crates/read-tiers/src/cache.rs	new	shell	makes the budget of a limit
-rust/crates/read-tiers/src/cache.rs	next_pool_id	shell	one atomic add
-rust/crates/read-tiers/src/cache.rs	page_decodes	shell	one atomic load
-rust/crates/read-tiers/src/cache.rs	publish_if_current	shell	cache_step::keeps decides under the lock of the erases
-rust/crates/read-tiers/src/cache.rs	record_batch_requested	shell	one atomic add
-rust/crates/read-tiers/src/cache.rs	record_batch_requests	shell	one atomic load
-rust/crates/read-tiers/src/cache.rs	record_page_decode	shell	one atomic add
-rust/crates/read-tiers/src/cache.rs	record_section_decode	shell	one atomic add
-rust/crates/read-tiers/src/cache.rs	reserve_in	shell	reserves, and once more where budget_step::tries_again says so
-rust/crates/read-tiers/src/cache.rs	retained_bytes	shell	one call of the budget
-rust/crates/read-tiers/src/cache.rs	section_decodes	shell	one atomic load
-rust/crates/read-tiers/src/cache.rs	with_clock	shell	budget_step::decoded_share gives the limit of the decoded pages
-rust/crates/read-tiers/src/cache.rs	with_decoded_cache_limit	shell	makes an empty budget
-rust/crates/read-tiers/src/decoded_cache.rs	account_added	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	account_removed	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	clear	shell	sums and stops by decoded_cache_step, one shard lock at a time
-rust/crates/read-tiers/src/decoded_cache.rs	default	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	entry_count	shell	one atomic load
-rust/crates/read-tiers/src/decoded_cache.rs	evict_for_pressure	shell	sums and stops by decoded_cache_step, one shard lock at a time
-rust/crates/read-tiers/src/decoded_cache.rs	evict_from	shell	indexes the shard that decoded_cache_step computes
-rust/crates/read-tiers/src/decoded_cache.rs	finish_insert	shell	the memory budget alone grants the reservation; this asks it again after each eviction
-rust/crates/read-tiers/src/decoded_cache.rs	get	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	get_if	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	insert	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	insert_held	shell	sums and stops by decoded_cache_step, one shard lock at a time
-rust/crates/read-tiers/src/decoded_cache.rs	insert_local	shell	the memory budget alone grants the reservation; this asks it again after each eviction
-rust/crates/read-tiers/src/decoded_cache.rs	invalidate_unit	shell	sums and stops by decoded_cache_step, one shard lock at a time
-rust/crates/read-tiers/src/decoded_cache.rs	link_front	shell	writes the list ends and index that decoded_cache_step returns
-rust/crates/read-tiers/src/decoded_cache.rs	move_to_front	shell	writes the list ends and index that decoded_cache_step returns
-rust/crates/read-tiers/src/decoded_cache.rs	new	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	node	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	pop_lru	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	push_front	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	release	shell	sums and stops by decoded_cache_step, one shard lock at a time
-rust/crates/read-tiers/src/decoded_cache.rs	remove_index	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	remove_key	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	remove_unit	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	remove_unit_key_ref	shell	writes the list ends and index that decoded_cache_step returns
-rust/crates/read-tiers/src/decoded_cache.rs	reserve_across	shell	the memory budget alone grants the reservation; this asks it again after each eviction
-rust/crates/read-tiers/src/decoded_cache.rs	reserve_evicting	shell	the memory budget alone grants the reservation; this asks it again after each eviction
-rust/crates/read-tiers/src/decoded_cache.rs	resident_bytes	shell	one atomic load
-rust/crates/read-tiers/src/decoded_cache.rs	shard	shell	indexes the shard that decoded_cache_step computes
-rust/crates/read-tiers/src/decoded_cache.rs	shard_index	shell	indexes the shard that decoded_cache_step computes
-rust/crates/read-tiers/src/decoded_cache.rs	slot	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	stats	shell	one lock, map or counter operation
-rust/crates/read-tiers/src/decoded_cache.rs	sweep_for	shell	the memory budget alone grants the reservation; this asks it again after each eviction
-rust/crates/read-tiers/src/decoded_cache.rs	sweep_pressure	shell	sums and stops by decoded_cache_step, one shard lock at a time
-rust/crates/read-tiers/src/decoded_cache.rs	sweep_start	shell	indexes the shard that decoded_cache_step computes
-rust/crates/read-tiers/src/decoded_cache.rs	unlink	shell	writes the list ends and index that decoded_cache_step returns
+rust/crates/unit-store/src/cache_budget.rs	clear_decoded_cache	shell	counts the erase and clears the cache under one lock
+rust/crates/unit-store/src/cache_budget.rs	decoded_cache_stats	shell	one call of the cache
+rust/crates/unit-store/src/cache_budget.rs	get_decoded	shell	takes the value of get_decoded_held; open callees: get_decoded_held (this file)
+rust/crates/unit-store/src/cache_budget.rs	get_decoded_held	shell	looks a page up and gives it its type
+rust/crates/unit-store/src/cache_budget.rs	insert_decoded	shell	takes whether insert_decoded_held cached the page
+rust/crates/unit-store/src/cache_budget.rs	insert_decoded_held	shell	one insert into the cache, which decides
+rust/crates/unit-store/src/cache_budget.rs	invalidate_decoded_unit	shell	counts the erase and purges the unit under one lock
+rust/crates/unit-store/src/cache_budget.rs	limit_error	shell	gathers the fields of one error
+rust/crates/unit-store/src/cache_budget.rs	missed	shell	one atomic add
+rust/crates/unit-store/src/cache_budget.rs	misses	shell	one atomic load
+rust/crates/unit-store/src/cache_budget.rs	new	shell	makes the budget of a limit
+rust/crates/unit-store/src/cache_budget.rs	next_pool_id	shell	one atomic add
+rust/crates/unit-store/src/cache_budget.rs	page_decodes	shell	one atomic load
+rust/crates/unit-store/src/cache_budget.rs	publish_if_current	shell	cache_step::keeps decides under the lock of the erases
+rust/crates/unit-store/src/cache_budget.rs	record_batch_requested	shell	one atomic add
+rust/crates/unit-store/src/cache_budget.rs	record_batch_requests	shell	one atomic load
+rust/crates/unit-store/src/cache_budget.rs	record_page_decode	shell	one atomic add
+rust/crates/unit-store/src/cache_budget.rs	record_section_decode	shell	one atomic add
+rust/crates/unit-store/src/cache_budget.rs	reserve_in	shell	reserves, and once more where budget_step::tries_again says so
+rust/crates/unit-store/src/cache_budget.rs	retained_bytes	shell	one call of the budget
+rust/crates/unit-store/src/cache_budget.rs	section_decodes	shell	one atomic load
+rust/crates/unit-store/src/cache_budget.rs	with_clock	shell	budget_step::decoded_share gives the limit of the decoded pages
+rust/crates/unit-store/src/cache_budget.rs	with_decoded_cache_limit	shell	makes an empty budget
+rust/crates/unit-store/src/decoded_cache.rs	account_added	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	account_removed	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	clear	shell	sums and stops by decoded_cache_step, one shard lock at a time
+rust/crates/unit-store/src/decoded_cache.rs	default	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	entry_count	shell	one atomic load
+rust/crates/unit-store/src/decoded_cache.rs	evict_for_pressure	shell	sums and stops by decoded_cache_step, one shard lock at a time
+rust/crates/unit-store/src/decoded_cache.rs	evict_from	shell	indexes the shard that decoded_cache_step computes
+rust/crates/unit-store/src/decoded_cache.rs	finish_insert	shell	the memory budget alone grants the reservation; this asks it again after each eviction
+rust/crates/unit-store/src/decoded_cache.rs	get	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	get_if	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	insert	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	insert_held	shell	sums and stops by decoded_cache_step, one shard lock at a time
+rust/crates/unit-store/src/decoded_cache.rs	insert_local	shell	the memory budget alone grants the reservation; this asks it again after each eviction
+rust/crates/unit-store/src/decoded_cache.rs	invalidate_unit	shell	sums and stops by decoded_cache_step, one shard lock at a time
+rust/crates/unit-store/src/decoded_cache.rs	link_front	shell	writes the list ends and index that decoded_cache_step returns
+rust/crates/unit-store/src/decoded_cache.rs	move_to_front	shell	writes the list ends and index that decoded_cache_step returns
+rust/crates/unit-store/src/decoded_cache.rs	new	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	node	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	pop_lru	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	push_front	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	release	shell	sums and stops by decoded_cache_step, one shard lock at a time
+rust/crates/unit-store/src/decoded_cache.rs	remove_index	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	remove_key	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	remove_unit	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	remove_unit_key_ref	shell	writes the list ends and index that decoded_cache_step returns
+rust/crates/unit-store/src/decoded_cache.rs	reserve_across	shell	the memory budget alone grants the reservation; this asks it again after each eviction
+rust/crates/unit-store/src/decoded_cache.rs	reserve_evicting	shell	the memory budget alone grants the reservation; this asks it again after each eviction
+rust/crates/unit-store/src/decoded_cache.rs	resident_bytes	shell	one atomic load
+rust/crates/unit-store/src/decoded_cache.rs	shard	shell	indexes the shard that decoded_cache_step computes
+rust/crates/unit-store/src/decoded_cache.rs	shard_index	shell	indexes the shard that decoded_cache_step computes
+rust/crates/unit-store/src/decoded_cache.rs	slot	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	stats	shell	one lock, map or counter operation
+rust/crates/unit-store/src/decoded_cache.rs	sweep_for	shell	the memory budget alone grants the reservation; this asks it again after each eviction
+rust/crates/unit-store/src/decoded_cache.rs	sweep_pressure	shell	sums and stops by decoded_cache_step, one shard lock at a time
+rust/crates/unit-store/src/decoded_cache.rs	sweep_start	shell	indexes the shard that decoded_cache_step computes
+rust/crates/unit-store/src/decoded_cache.rs	unlink	shell	writes the list ends and index that decoded_cache_step returns
 rust/crates/read-tiers/src/disk_cache.rs	alloc_region	shell	takes the next region id
 rust/crates/read-tiers/src/disk_cache.rs	alloc_seq	shell	thin disk-cache wrapper delegating pure geometry, framing, eviction, and recovery decisions to disk_cache_step/cache_step
 rust/crates/read-tiers/src/disk_cache.rs	append	shell	writes a record at the end of its region

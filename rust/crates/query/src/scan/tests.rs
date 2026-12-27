@@ -2875,7 +2875,7 @@ async fn scanned_values(snapshot: Snapshot, table: TableRef, storage: &Arc<Buffe
 
 #[tokio::test]
 async fn scans_succeed_on_pools_sharing_a_cache_smaller_than_their_files() {
-    let budget = rtdb_read_tiers::cache::CacheBudget::new(64, rtdb_effects::system::monotonic());
+    let budget = rtdb_unit_store::cache_budget::CacheBudget::new(64, rtdb_effects::system::monotonic());
     let mut fixtures = Vec::new();
     for _ in 0..2 {
         let (state, table, _, store, _) = persisted_page_fixture().await;

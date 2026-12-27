@@ -14,7 +14,7 @@ pub mod trie { pub use crate::reach_step; }
 #[path = "../../../rust/crates/format/src/page_instants.rs"]
 mod page_instants;
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/page_times.rs"]
+#[path = "../../../rust/crates/format/src/page_times.rs"]
 mod page_times;
 
 mod laws;

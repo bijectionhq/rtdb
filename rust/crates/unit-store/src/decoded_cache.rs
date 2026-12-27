@@ -25,7 +25,7 @@ mod decoded_cache_step;
 /// Number of lock-striped LRU shards in [`DecodedBatchCache`].
 pub const DECODED_CACHE_SHARDS: usize = 16;
 
-/// One buffer pool of a [`crate::CacheBudget`], which alone makes these.
+/// One buffer pool of a [`crate::cache_budget::CacheBudget`], which alone makes these.
 ///
 /// The budget's decoded cache is shared by every pool on a node, and it holds what a pool had to open a keyring for. A hit
 /// opens nothing, so an entry is known only under the pool that filled it.
@@ -40,7 +40,7 @@ pub struct PoolId(pub(crate) u64);
 ///
 /// ```compile_fail,E0308
 /// use rtdb_blob::ObjectKey;
-/// use rtdb_read_tiers::DecodedCacheKey;
+/// use rtdb_unit_store::decoded_cache::DecodedCacheKey;
 /// DecodedCacheKey::new(ObjectKey::new("~objects/a/1").unwrap(), 0, 0);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -95,16 +95,16 @@ pub struct DecodedCacheStats {
     pub entry_count: usize,
 }
 
-struct Node<V: ?Sized> {
+struct Node<V> {
     key: DecodedCacheKey,
-    value: Arc<V>,
+    value: V,
     size_bytes: usize,
     reservation: Arc<MemoryReservation>,
     prev: Option<usize>,
     next: Option<usize>,
 }
 
-struct Shard<V: ?Sized> {
+struct Shard<V> {
     nodes: Vec<Option<Node<V>>>,
     free: Vec<usize>,
     head: Option<usize>,
@@ -114,7 +114,7 @@ struct Shard<V: ?Sized> {
     unit_keys: HashMap<ObjectKey, HashSet<DecodedCacheKey>>,
 }
 
-impl<V: ?Sized> Default for Shard<V> {
+impl<V> Default for Shard<V> {
     fn default() -> Self {
         Self {
             nodes: Vec::new(),
@@ -127,7 +127,7 @@ impl<V: ?Sized> Default for Shard<V> {
     }
 }
 
-impl<V: ?Sized> Shard<V> {
+impl<V: Clone> Shard<V> {
     #[allow(clippy::indexing_slicing, reason = "Every number comes from the free list, `entries`, `head`, `tail` or a link, and `clear` empties them with the slots.")]
     fn slot(&mut self, idx: usize) -> &mut Option<Node<V>> {
         &mut self.nodes[idx]
@@ -176,17 +176,17 @@ impl<V: ?Sized> Shard<V> {
         self.link_front(idx);
     }
 
-    fn get(&mut self, key: &DecodedCacheKey) -> Option<(Arc<V>, Arc<MemoryReservation>)> {
+    fn get(&mut self, key: &DecodedCacheKey) -> Option<(V, Arc<MemoryReservation>)> {
         let idx = *self.entries.get(key)?;
         self.move_to_front(idx);
         let node = self.node(idx);
-        Some((Arc::clone(&node.value), Arc::clone(&node.reservation)))
+        Some((node.value.clone(), Arc::clone(&node.reservation)))
     }
 
     fn push_front(
         &mut self,
         key: DecodedCacheKey,
-        value: Arc<V>,
+        value: V,
         size_bytes: usize,
         reservation: Arc<MemoryReservation>,
     ) {
@@ -277,13 +277,13 @@ impl<V: ?Sized> Shard<V> {
 }
 
 #[repr(align(128))]
-struct PaddedShard<V: ?Sized> {
+struct PaddedShard<V> {
     inner: Mutex<Shard<V>>,
     hits: AtomicU64,
     misses: AtomicU64,
 }
 
-impl<V: ?Sized> Default for PaddedShard<V> {
+impl<V> Default for PaddedShard<V> {
     fn default() -> Self {
         Self {
             inner: Mutex::new(Shard::default()),
@@ -295,9 +295,9 @@ impl<V: ?Sized> Default for PaddedShard<V> {
 
 /// Passive 16-shard lock-striped O(1) bounded-LRU decoded page cache.
 ///
-/// Stores immutable `Arc<V>` entries strictly funded by `MemoryBudget` reservations and
+/// Stores immutable entries, cheap to clone, strictly funded by `MemoryBudget` reservations and
 /// supports immediate per-unit cryptographic erasure invalidation via [`Self::invalidate_unit`].
-pub struct DecodedBatchCache<V: ?Sized + Send + Sync + 'static> {
+pub struct DecodedBatchCache<V: Clone + Send + Sync + 'static> {
     shards: [PaddedShard<V>; DECODED_CACHE_SHARDS],
     memory: Arc<MemoryBudget>,
     max_bytes: usize,
@@ -308,7 +308,7 @@ pub struct DecodedBatchCache<V: ?Sized + Send + Sync + 'static> {
     entry_count: AtomicUsize,
 }
 
-impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
+impl<V: Clone + Send + Sync + 'static> DecodedBatchCache<V> {
     /// Creates a sharded bounded-LRU cache whose entries are strictly charged to a child scope
     /// of `parent_memory` capped at `max_bytes`.
     pub fn new(max_bytes: usize, parent_memory: Arc<MemoryBudget>) -> Self {
@@ -359,8 +359,8 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         }
     }
 
-    /// O(1) lookup: promotes the entry to MRU in its shard and returns an `Arc::clone` on hit.
-    pub fn get(&self, key: &DecodedCacheKey) -> Option<Arc<V>> {
+    /// O(1) lookup: promotes the entry to MRU in its shard and returns a clone of it on hit.
+    pub fn get(&self, key: &DecodedCacheKey) -> Option<V> {
         self.get_if(key, |_| true).map(|(value, _)| value)
     }
 
@@ -369,7 +369,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         &self.shards[decoded_cache_step::shard_slot(idx, DECODED_CACHE_SHARDS)]
     }
 
-    pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<(Arc<V>, Arc<MemoryReservation>)> {
+    pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<(V, Arc<MemoryReservation>)> {
         let shard_idx = key.shard_index();
         if self.max_bytes == 0 {
             self.shard(shard_idx).misses.fetch_add(1, Ordering::Relaxed);
@@ -377,7 +377,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         }
         let shard = self.shard(shard_idx);
         let candidate = shard.inner.lock().get(key);
-        let hit = candidate.filter(|(value, _)| accepts(value.as_ref()));
+        let hit = candidate.filter(|(value, _)| accepts(value));
         if hit.is_some() {
             shard.hits.fetch_add(1, Ordering::Relaxed);
         } else {
@@ -390,12 +390,12 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     ///
     /// Evicts LRU entries as needed to stay within `max_bytes` and parent `MemoryBudget`.
     /// Returns `true` if cached, or `false` if the entry cannot fit within the available budget.
-    pub fn insert(&self, key: DecodedCacheKey, value: Arc<V>, size_bytes: usize) -> bool {
+    pub fn insert(&self, key: DecodedCacheKey, value: V, size_bytes: usize) -> bool {
         self.insert_held(key, value, size_bytes).is_some()
     }
 
     /// As [`Self::insert`], answering with the entry's reservation for a caller that also reads the value it cached.
-    pub fn insert_held(&self, key: DecodedCacheKey, value: Arc<V>, size_bytes: usize) -> Option<Arc<MemoryReservation>> {
+    pub fn insert_held(&self, key: DecodedCacheKey, value: V, size_bytes: usize) -> Option<Arc<MemoryReservation>> {
         if !decoded_cache_step::admits(self.max_bytes, size_bytes) {
             return None;
         }
@@ -412,8 +412,8 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     /// Fast path: replacement, eviction from the target shard and insertion under one shard lock. Without room there, the
     /// entry comes back.
     fn insert_local(
-        &self, shard_idx: usize, key: DecodedCacheKey, value: Arc<V>, size_bytes: usize,
-    ) -> Result<Arc<MemoryReservation>, (DecodedCacheKey, Arc<V>)> {
+        &self, shard_idx: usize, key: DecodedCacheKey, value: V, size_bytes: usize,
+    ) -> Result<Arc<MemoryReservation>, (DecodedCacheKey, V)> {
         let mut shard = self.shard(shard_idx).inner.lock();
         if let Some(old) = shard.remove_key(&key) {
             self.account_removed(old.size_bytes, 1);
@@ -487,7 +487,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         &self,
         shard_idx: usize,
         key: DecodedCacheKey,
-        value: Arc<V>,
+        value: V,
         size_bytes: usize,
         reservation: Arc<MemoryReservation>,
     ) -> Arc<MemoryReservation> {
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn a_unit_cached_by_one_pool_is_absent_from_every_other_and_an_erase_purges_it_from_all() {
         let budget = MemoryBudget::new(64 << 10);
-        let cache: DecodedBatchCache<u64> = DecodedBatchCache::new(32 << 10, Arc::clone(&budget));
+        let cache: DecodedBatchCache<Arc<u64>> = DecodedBatchCache::new(32 << 10, Arc::clone(&budget));
         let shared = unit("unit/a");
         let of = |pool| DecodedCacheKey::new(ScopedKey::new(PoolId(pool), shared.clone()), 0, 1);
 
@@ -616,7 +616,7 @@ mod tests {
     #[test]
     fn hot_decoded_cache_hits_return_same_arc_with_zero_repeat_decodes() {
         let budget = MemoryBudget::new(64 << 10);
-        let cache: DecodedBatchCache<Vec<u8>> = DecodedBatchCache::new(32 << 10, Arc::clone(&budget));
+        let cache: DecodedBatchCache<Arc<Vec<u8>>> = DecodedBatchCache::new(32 << 10, Arc::clone(&budget));
 
         let k_full = page_of(unit("unit/a"), 0, 1);
         let k_proj = page_of(unit("unit/a"), 0, 2);
@@ -647,7 +647,7 @@ mod tests {
     fn lru_eviction_enforces_strict_byte_cap_and_preserves_hot_entries() {
         let budget = MemoryBudget::new(4096);
         // Cap at exactly 300 bytes -> at most 3 entries of 100 bytes each.
-        let cache: DecodedBatchCache<u64> = DecodedBatchCache::new(300, Arc::clone(&budget));
+        let cache: DecodedBatchCache<Arc<u64>> = DecodedBatchCache::new(300, Arc::clone(&budget));
 
         let u = unit("unit/hot");
         // Find 4 keys that land in the same shard so LRU ordering within a shard is exact.
@@ -690,7 +690,7 @@ mod tests {
     #[test]
     fn cross_shard_eviction_and_pressure_shedding_respect_memory_budget() {
         let budget = MemoryBudget::new(1000);
-        let cache: DecodedBatchCache<usize> = DecodedBatchCache::new(1000, Arc::clone(&budget));
+        let cache: DecodedBatchCache<Arc<usize>> = DecodedBatchCache::new(1000, Arc::clone(&budget));
 
         for page in 0..32usize {
             let key = page_of(unit("unit/spread"), page, 7);
@@ -719,7 +719,7 @@ mod tests {
     #[test]
     fn invalidate_unit_immediately_purges_all_pages_and_projections_and_releases_memory() {
         let budget = MemoryBudget::new(1 << 20);
-        let cache: DecodedBatchCache<Vec<u8>> = DecodedBatchCache::new(512 << 10, Arc::clone(&budget));
+        let cache: DecodedBatchCache<Arc<Vec<u8>>> = DecodedBatchCache::new(512 << 10, Arc::clone(&budget));
 
         let erased_unit = unit("unit/erased-tenant");
         let surviving_unit = unit("unit/surviving-tenant");
@@ -773,7 +773,7 @@ mod tests {
     #[test]
     fn sharded_concurrent_reads_writes_evictions_and_invalidations_remain_consistent() {
         let budget = MemoryBudget::new(16 * 1024);
-        let cache = Arc::new(DecodedBatchCache::<usize>::new(8 * 1024, Arc::clone(&budget)));
+        let cache = Arc::new(DecodedBatchCache::<Arc<usize>>::new(8 * 1024, Arc::clone(&budget)));
         let threads = 8usize;
         let barrier = Arc::new(Barrier::new(threads));
 
@@ -823,7 +823,7 @@ mod tests {
     #[test]
     fn sharded_hit_and_miss_counters_aggregate_exact_totals_across_threads() {
         let budget = MemoryBudget::new(1 << 20);
-        let cache = Arc::new(DecodedBatchCache::<usize>::new(1 << 20, Arc::clone(&budget)));
+        let cache = Arc::new(DecodedBatchCache::<Arc<usize>>::new(1 << 20, Arc::clone(&budget)));
         let u = unit("unit/sharded-counters");
         let num_pages = 32usize;
         for p in 0..num_pages {

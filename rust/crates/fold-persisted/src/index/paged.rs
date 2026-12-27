@@ -15,7 +15,7 @@ use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_index::section::{Section, SignedEntry, front::{Front, RangeFront, Reading}, part::{RestartKey, SectionDirectory, SectionEnds, SectionOutline, SectionPart, restart_key}};
-use rtdb_unit_store::cache::{BufferPool, CacheLease, DecodedLease};
+use rtdb_unit_store::{cache::{BufferPool, CacheLease, DecodedLease}, decoded_page::ResidentOutline};
 use rtdb_value::{error::{Anomaly, Result as Answer}, index_key::{KeyRange, KeyRanges}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -47,15 +47,6 @@ impl From<Anomaly> for Stop {
 }
 
 type Result<T> = std::result::Result<T, Stop>;
-
-/// The outline of a run in the decoded cache.
-struct ResidentOutline {
-    outline: SectionOutline,
-    lease: DecodedLease,
-    digest: [u8; 32],
-    /// The stored bytes that reads by pages took since the run was last read whole.
-    taken: AtomicU64,
-}
 
 /// One stored run.
 #[derive(Clone, Copy)]

@@ -71,7 +71,7 @@ pub mod key_bound;
 #[path = "../../../rust/crates/format/src/page_bounds.rs"]
 pub mod page_bounds;
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/page_times.rs"]
+#[path = "../../../rust/crates/format/src/page_times.rs"]
 mod page_times;
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/page_choice.rs"]

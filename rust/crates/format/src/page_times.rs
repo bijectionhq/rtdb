@@ -15,12 +15,12 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct PageTimes {
-    pub(crate) min_system_from: Option<Timestamp>,
-    pub(crate) max_system_from: Option<Timestamp>,
+pub struct PageTimes {
+    pub min_system_from: Option<Timestamp>,
+    pub max_system_from: Option<Timestamp>,
     /// `[least _valid_from, greatest _valid_to)`, widened outward. An erase is stored over all of valid time. On a page that
     /// holds one IID they are that IID's summary on the page.
-    pub(crate) valid: Option<(Timestamp, Timestamp)>,
+    pub valid: Option<(Timestamp, Timestamp)>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -41,7 +41,7 @@ impl Held {
 }
 
 impl PageTimes {
-    pub(crate) open spec fn encloses(self, held: Held) -> bool {
+    pub open spec fn encloses(self, held: Held) -> bool {
         &&& match self.min_system_from { Some(oldest) => oldest.0 <= held.system_from, None => true }
         &&& match self.max_system_from { Some(newest) => held.system_from <= newest.0, None => true }
         &&& match self.valid { Some((least, most)) => least.0 <= held.valid_from && held.valid_to <= most.0, None => true }
@@ -56,7 +56,7 @@ impl PageTimes {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|held: Held| self.encloses(held) || other.encloses(held) ==> #[trigger] out.encloses(held),
     ))]
-    pub(crate) fn joined(self, other: Self) -> Self {
+    pub fn joined(self, other: Self) -> Self {
         let min_system_from = match (self.min_system_from, other.min_system_from) {
             (Some(left), Some(right)) => Some(if right.0 < left.0 { right } else { left }),
             _ => None,
@@ -79,7 +79,7 @@ impl PageTimes {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         !out ==> to <= from || forall|held: Held| #[trigger] self.encloses(held) ==> !held.meets(from, to),
     ))]
-    pub(crate) fn may_meet(self, from: i64, to: i64) -> bool {
+    pub fn may_meet(self, from: i64, to: i64) -> bool {
         from < to && match self.valid {
             Some((lower, upper)) => lower.0 < to && from < upper.0,
             None => true,
@@ -90,7 +90,7 @@ impl PageTimes {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         !out ==> forall|held: Held| #[trigger] self.encloses(held) ==> held.system_from < than.0,
     ))]
-    pub(crate) fn may_reach(self, than: Timestamp) -> bool {
+    pub fn may_reach(self, than: Timestamp) -> bool {
         match self.max_system_from {
             Some(newest) => than.0 <= newest.0,
             None => true,
@@ -102,7 +102,7 @@ impl PageTimes {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         !out ==> forall|held: Held| #[trigger] self.encloses(held) ==> cut.0 < held.system_from,
     ))]
-    pub(crate) fn may_show_at(self, cut: Timestamp) -> bool {
+    pub fn may_show_at(self, cut: Timestamp) -> bool {
         match self.min_system_from {
             Some(oldest) => oldest.0 <= cut.0,
             None => true,
@@ -113,7 +113,7 @@ impl PageTimes {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match self.valid { Some((least, most)) => (least.0, most.0), None => (i64::MIN, i64::MAX) },
     ))]
-    pub(crate) fn span(self) -> (i64, i64) {
+    pub fn span(self) -> (i64, i64) {
         match self.valid {
             Some((lower, upper)) => (lower.0, upper.0),
             None => (i64::MIN, i64::MAX),

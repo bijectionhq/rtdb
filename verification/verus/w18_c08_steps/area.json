@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/answer.rs",
     "rust/crates/cell/src/lifecycle/acts/suspension.rs",
-    "rust/crates/read-tiers/src/cache.rs",
+    "rust/crates/unit-store/src/cache_budget.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/cell/src/lifecycle/acts/wake.rs",
     "rust/crates/fold-persisted/src/catalog/pages/read.rs"
@@ -23,8 +23,8 @@
     "proof::suspension_step::is_seated_at": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
     "proof::suspension_step::is_forgotten": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
     "proof::suspension_step::receipt_tells": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
-    "proof::budget_step::decoded_share": "rust/crates/read-tiers/src/cache/budget_step.rs",
-    "proof::budget_step::tries_again": "rust/crates/read-tiers/src/cache/budget_step.rs",
+    "proof::budget_step::decoded_share": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
+    "proof::budget_step::tries_again": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
     "proof::change_step::seed_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
     "proof::change_step::is_ledger": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
     "proof::change_step::ends_row": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
@@ -171,14 +171,14 @@
       "defect": "Gives the whole budget to decoded pages.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
+          "file": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
           "find": "    limit / 2\n",
           "replace": "    limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
+          "file": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
           "function": "decoded_share",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +188,14 @@
       "defect": "Refuses a read although a byte was freed.",
       "mutate": [
         {
-          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
+          "file": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
           "find": "    freed > 0\n",
           "replace": "    freed > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/read-tiers/src/cache/budget_step.rs",
+          "file": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
           "function": "tries_again",
           "category": "postcondition not satisfied"
         }

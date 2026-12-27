@@ -1,9 +1,9 @@
 use super::*;
 use crate::snapshot::read_caps::{Change, ReadCaps};
-use crate::persisted::{first_ids::FirstIds, last_below::{LastBelow, Parts}, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
+use crate::persisted::{first_ids::FirstIds, last_below::{LastBelow, Parts}, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{PrefetchConfig, memory_left, next_prefetched, number, page_seen}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
-use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids};
+use rtdb_format::{keyed_page::KeyedPage, metadata::iid_path::{path_contains, path_range}, page_ids};
 use rtdb_value::coord::Version;
 use super::file_choice::{reaches, wanted_may_need};
 use super::reader_step;
@@ -873,7 +873,7 @@ impl<'a> Reader<'a> {
                     let looks = Looks { keys: seek.payload(), ..self.looks(Rows::Each(&target)) };
                     for (trie, opened) in keyed.iter().enumerate() {
                         for page in opened.pages.iter() {
-                            if !looks.opens(&page.seen(None)) { continue; }
+                            if !looks.opens(&page_seen(page, None)) { continue; }
                             if !opened.admits_points(page.page, &[target_iid], &self.memory).await? {
                                 continue;
                             }
@@ -955,7 +955,7 @@ impl<'a> Reader<'a> {
             for (trie, opened) in keyed.iter().enumerate() {
                 let until = numbered(&tries, trie, miss)?.bounding_recency();
                 for page in opened.pages.iter() {
-                    if !looks.opens(&page.seen(until)) { continue; }
+                    if !looks.opens(&page_seen(page, until)) { continue; }
                     if let Some(compiled) = numbered(&compiled_nomination, trie, miss)?.as_ref() {
                         let decision = opened.evaluate_compiled_zone_map_query(page.page, compiled);
                         if let Some(s) = stats.as_deref_mut() {
@@ -1478,14 +1478,14 @@ impl<'a> Reader<'a> {
             let looks = self.looks(Rows::Each(&row));
             let candidates: Vec<(usize, KeyedPage)> = keyed.iter().enumerate()
                 .flat_map(|(trie, keyed)| keyed.pages.iter()
-                    .filter(|page| looks.opens(&page.seen(None)))
+                    .filter(|page| looks.opens(&page_seen(page, None)))
                     .map(move |page| (trie, page.clone())))
                 .collect();
             let mut collected = history.take_events();
             let mut read = BTreeSet::new();
             // Every version meeting the window: the pages whose valid bounds meet it.
             let inside = Looks { valid: Some((from, to)), ..looks };
-            for (trie, page) in candidates.iter().filter(|(_, page)| inside.opens(&page.seen(None))) {
+            for (trie, page) in candidates.iter().filter(|(_, page)| inside.opens(&page_seen(page, None))) {
                 read.insert((*trie, page.page));
                 self.read_iid_page(table, tries, keyed, *trie, page.page, iid, decoded, allowance.as_deref_mut(), open, &admitted, &mut collected).await?;
             }
@@ -1500,7 +1500,7 @@ impl<'a> Reader<'a> {
                     let than = numbered(&headers, edge.position, miss)?.system_from;
                     let newer = Looks { since: Some(than), ..looks };
                     let nearest = candidates.iter()
-                        .filter(|(trie, page)| !read.contains(&(*trie, page.page)) && newer.opens(&page.seen(None)))
+                        .filter(|(trie, page)| !read.contains(&(*trie, page.page)) && newer.opens(&page_seen(page, None)))
                         .filter(|(_, page)| {
                             let (lower, upper) = page.times.span();
                             edge.may_improve(lower, upper, found)
@@ -1576,7 +1576,7 @@ impl<'a> Reader<'a> {
         let looks = Looks { valid: Some((start, from)), since: Some(shown.system_from), ..self.looks(Rows::Each(&row)) };
         for trie in 0..tries.len() {
             let pages: Vec<usize> = super::numbered(keyed, trie, miss)?.pages.iter()
-                .filter(|page| looks.opens(&page.seen(None)))
+                .filter(|page| looks.opens(&page_seen(page, None)))
                 .map(|page| page.page)
                 .collect();
             for page in pages {
@@ -2090,7 +2090,7 @@ pub(super) fn matching_pages<'a>(pages: &'a [KeyedPage], looks: Looks<'a>) -> im
         if let Some(next) = pages.get(index + 2) {
             rtdb_format::probe::prefetch_read_l1(next);
         }
-        looks.opens(&page.seen(None)).then_some(page)
+        looks.opens(&page_seen(page, None)).then_some(page)
     })
 }
 
@@ -2223,7 +2223,7 @@ fn collect_prefix_pages(
     let mut pages = Vec::new();
     for (index, trie) in keyed.iter().enumerate() {
         for page in trie.pages.iter() {
-            if !looks.opens(&page.seen(None)) { continue; }
+            if !looks.opens(&page_seen(page, None)) { continue; }
             pages.push((page.iids.map_or(Iid::MIN, |(first, _)| first), index, page.page, page.only_row()));
         }
     }
@@ -2331,7 +2331,7 @@ mod batch_tests {
         let pages: Vec<_> = [Some((0, 3)), Some((3, 5)), None, Some((8, 9)), Some((1, 2)), Some((1, 7))]
             .into_iter().enumerate().map(|(page, bounds)| KeyedPage {
                 page, keys: None, iids: bounds.map(|(a, b)| (iid(a), iid(b))),
-                times: crate::persisted::page_times::PageTimes { min_system_from: None, max_system_from: None, valid: None },
+                times: rtdb_format::page_times::PageTimes { min_system_from: None, max_system_from: None, valid: None },
                 current_until: None, names_keys: true,
             }).collect();
         for mask in 0..1024 {

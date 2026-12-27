@@ -3481,6 +3481,7 @@ dependencies = [
  "hyper-util",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-durable",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
@@ -4868,6 +4869,7 @@ dependencies = [
  "bytes",
  "crc32fast",
  "fs2",
+ "logkeeper-durable",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
@@ -5281,6 +5283,7 @@ dependencies = [
 name = "rtdb-unit-store"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "async-trait",
  "base64 0.22.1",
  "bijection-effects",
@@ -5401,7 +5404,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-observe",
- "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",

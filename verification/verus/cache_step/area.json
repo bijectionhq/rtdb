@@ -10,7 +10,7 @@
   "caller_sources": [
     "rust/crates/unit-store/src/plaintext_cache.rs",
     "rust/crates/unit-store/src/cache.rs",
-    "rust/crates/read-tiers/src/cache.rs",
+    "rust/crates/unit-store/src/cache_budget.rs",
     "rust/crates/read-tiers/src/disk_cache.rs"
   ],
   "required_functions": {

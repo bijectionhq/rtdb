@@ -25,7 +25,7 @@ use rtdb_lineage::lineage_secrets;
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_observe::IncidentSink;
-use rtdb_read_tiers::cache::CacheBudget;
+use rtdb_unit_store::cache_budget::CacheBudget;
 use rtdb_tx::replay::Committed;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use crate::retention::RetentionSnapshot;

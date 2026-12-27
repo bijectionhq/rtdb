@@ -28,6 +28,7 @@ use rtdb_format::derived::IndexDeclaration;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, ScanDirection, Section, SectionKey, Sign, SignedEntry, front::{RangeFront, Reading}}};
 use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::decoded_page::ResidentSection;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -313,14 +314,6 @@ fn cold_runs(snapshot: &Snapshot, key: &SectionKey, covered: bool) -> u64 {
         .filter(|summary| section_step::cold_manifest_counts(summary.reaches(key.generation), summary.covers(key), covered))
         .map(|summary| u64::from(summary.run_count))
         .fold(0, |acc, count| section_step::saturating_add_u64(acc, count)))
-}
-
-/// Immutable decoded persisted index section cached inside [`BufferPool`]'s sharded `DecodedBatchCache`.
-struct ResidentSection {
-    section: Section,
-    lease: rtdb_unit_store::cache::DecodedLease,
-    fingerprint: [u8; 32],
-    object_digest: [u8; 32],
 }
 
 fn section_cache_fingerprint(

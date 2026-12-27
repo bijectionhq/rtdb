@@ -1,4 +1,5 @@
-use crate::persisted::{page_choice::{Looks, PageSeen, Rows}, page_times::PageTimes};
+use crate::persisted::page_choice::{Looks, PageSeen, Rows};
+use rtdb_format::page_times::PageTimes;
 use super::*;
 
 #[test]
