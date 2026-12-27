@@ -5927,7 +5927,7 @@ class ControlPlaneShellTests(ShellCase):
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
              "if !has_floor { return Err(invalid()); }", ""),
             ("adoption bounds carried floor evidence by the moved cut",
-             "if at > through || annex.floor_lsn.is_some_and", "if annex.floor_lsn.is_some_and"),
+             "at.0, through.0, annex.floor_lsn.map", "at.0, at.0, annex.floor_lsn.map"),
             ("cold move rechecks the raised floor seal before the destination CAS",
              "from_log, old, Some(&history), Version(floor.position),", "from_log, old, Some(&history), Version(1),"),
             ("cold move rechecks the raised floor seal before the destination CAS",

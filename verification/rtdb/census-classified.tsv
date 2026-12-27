@@ -23978,6 +23978,7 @@ rust/crates/log/src/scoped_head.rs	base_of	shell	thin structural dispatch over l
 rust/crates/log/src/scoped_head.rs	begin_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	bind_log	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	birth	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	birth_write	shell	Decodes the current header and encodes a replacement only on the publication rule's Write outcome.
 rust/crates/log/src/scoped_head.rs	bound_log	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	bound_node_logs	shell	Lends the two logs of this node to the client and the node that they were bound to.
 rust/crates/log/src/scoped_head.rs	cancel_fenced_empty_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23985,9 +23986,13 @@ rust/crates/log/src/scoped_head.rs	cancel_unstarted	shell	thin async I/O shell d
 rust/crates/log/src/scoped_head.rs	carried_annex	shell	annex_step::sealed decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	certified_page	shell	scoped_head_w30_step::page_rows and cut_walk::fenced_page decide; reads the page or its last record
 rust/crates/log/src/scoped_head.rs	check_birth_annex	shell	compares the annex with one that carries only birth fields, and opens its control
+rust/crates/log/src/scoped_head.rs	check_control_edit	shell	Maps selects and control_refusal to the corresponding Logkeeper refusal, retaining the observed head.
 rust/crates/log/src/scoped_head.rs	check_installed	shell	keeps_owner and is_installed decide
 rust/crates/log/src/scoped_head.rs	check_seal_predecessor	shell	head_step::seal_over decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	commit_exact_control	shell	Binds the observed public record to the requested control edit and prepares the checked annex with its original evidence.
 rust/crates/log/src/scoped_head.rs	consumes	shell	Compares the supplied Move digest to the selected control digest.
+rust/crates/log/src/scoped_head.rs	control_basis	shell	Extracts the typed basis of the stored control and decodes the identity of a Move.
+rust/crates/log/src/scoped_head.rs	control_conflict	shell	Converts the control_refusal verdict to the corresponding refusal with the move identity or observed head.
 rust/crates/log/src/scoped_head.rs	cursor_key	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	cut	shell	refusal::judge_code decides; thin async I/O shell over log ports
 rust/crates/log/src/scoped_head.rs	cut_from_frames	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -24014,6 +24019,10 @@ rust/crates/log/src/scoped_head.rs	eq	shell	thin predicate/accessor over log sta
 rust/crates/log/src/scoped_head.rs	evidence	shell	selects the visible object and splits its birth evidence
 rust/crates/log/src/scoped_head.rs	evidence_too_large	shell	thin log engine shell
 rust/crates/log/src/scoped_head.rs	excluded_genesis	shell	Boxes the call of excluded for the register port.
+rust/crates/log/src/scoped_head.rs	expose_restore	shell	Reads the marked object and protects the selected restore before publishing the checked epoch and retiring preparations.
+rust/crates/log/src/scoped_head.rs	exposure_base	shell	Opens the marked bytes and the checked restore base for this log.
+rust/crates/log/src/scoped_head.rs	exposure_bytes	shell	Re-encodes the prior birth and optional rewind chain at the selected epoch.
+rust/crates/log/src/scoped_head.rs	exposure_epoch	shell	Projects the two parked cuts and any authenticated rewind into serving_epoch after checking the recorded cut.
 rust/crates/log/src/scoped_head.rs	feed_key	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	fence_attempt	shell	Stamps identical bytes, and under a Resume control only after require_prepared_resume took the wake.
 rust/crates/log/src/scoped_head.rs	fence_head	shell	Writes the same head again through write_head and maps its error.
@@ -24057,7 +24066,9 @@ rust/crates/log/src/scoped_head.rs	park_from_fence	shell	Delegates the unchanged
 rust/crates/log/src/scoped_head.rs	pending_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	private_seal	shell	restore::staging_epoch and seal_room decide; check_installed judges a proposed head
 rust/crates/log/src/scoped_head.rs	public_record	shell	annex_step::observes, head_step::told_predecessor decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	publish_birth	shell	Retries a lost head comparison with a freshly read birth_write proposal.
 rust/crates/log/src/scoped_head.rs	publish_last_restore	shell	Repeats write_last_restore over a fresh head until it lands or the attempts are used up.
+rust/crates/log/src/scoped_head.rs	publishable_birth	shell	Uses is_publishable to guard the encoder for created and forked births.
 rust/crates/log/src/scoped_head.rs	put_cursor	shell	compares and swaps a cursor that decodes as its kind; Logkeeper creates it
 rust/crates/log/src/scoped_head.rs	put_directory	shell	compares and swaps a directory position that decodes
 rust/crates/log/src/scoped_head.rs	put_for_seal	shell	thin adapter delegating to log contract or runtime primitives
@@ -24075,6 +24086,7 @@ rust/crates/log/src/scoped_head.rs	record_of	shell	thin structural dispatch over
 rust/crates/log/src/scoped_head.rs	recovered_cut	shell	cut_walk::Down walks; scoped_head_w30_step::lies_in_segment and standing_pending decide
 rust/crates/log/src/scoped_head.rs	register_input	shell	Wraps the restore turn in RegisterInput and invokes its encoder.
 rust/crates/log/src/scoped_head.rs	require_database	shell	Uses same_log to check a registered observation against the requested database.
+rust/crates/log/src/scoped_head.rs	require_exposure	shell	Checks both headers under the configured policy and delegates ownership and retry matching to restore.
 rust/crates/log/src/scoped_head.rs	require_served	shell	Supplies the bound cluster and owner scope to serves_scope and reports a mismatch as malformed.
 rust/crates/log/src/scoped_head.rs	require_source	shell	Supplies observed register identity and head key to source_matches after checking the database.
 rust/crates/log/src/scoped_head.rs	require_unfenced_write	shell	projects the annex into write_fence and opens its exact Move for the typed refusal under seal-evidence
@@ -24106,9 +24118,15 @@ rust/crates/log/src/scoped_head.rs	turn	shell	thin structural dispatch over log 
 rust/crates/log/src/scoped_head.rs	unborn_receipt	shell	Loads and decodes the receipt under the child head key and checks its log reference.
 rust/crates/log/src/scoped_head.rs	undone_restore	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	unreadable	shell	refusal::judge_code decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	verify_move_boundary	shell	Authenticates the exact home cut, propagates policy errors and calls floor_boundary_bounds.
+rust/crates/log/src/scoped_head.rs	verify_move_evidence	shell	Opens the public record under move_head_precheck and supplies the selected annex to the boundary and lineage checks.
+rust/crates/log/src/scoped_head.rs	verify_move_floor	shell	Dispatches check_floor_presence and forwards the required signed boundary.
+rust/crates/log/src/scoped_head.rs	verify_move_lineage	shell	Decodes carried birth and restore evidence and compares the signed version and positions to the inherited cut.
+rust/crates/log/src/scoped_head.rs	verify_move_origin	shell	Reads the branch or loss parent of the authenticated fork and checks the named origin for an empty floor.
 rust/crates/log/src/scoped_head.rs	with_seal_read	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	withdraw_genesis	shell	Boxes the installation withdrawal for Logkeeper's register port.
 rust/crates/log/src/scoped_head.rs	withdraw_unmarked_restores	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	write_control	shell	Performs the exact register comparison and resolves an ambiguous outcome by settle_annex_outcome on public readback.
 rust/crates/log/src/scoped_head.rs	write_last_restore	shell	Writes one restore over the head that it read; head_step::restored_past decides whether it is still due.
 rust/crates/log/src/scoped_head.rs	written_policy	shell	head_step::combine_policy_fits, head_step::readable decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	written_under	shell	head_step::readable decides; thin structural adapter

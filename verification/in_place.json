@@ -75341,7 +75341,9 @@
         "rtdb_log::seat::seat_w32_step::terminal_settlement": "rust/crates/log/src/seat/seat_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::source_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::judges_move": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-        "rtdb_log::scoped_head::birth_gate::birth_step::initial_slot": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs"
+        "rtdb_log::scoped_head::birth_gate::birth_step::initial_slot": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w32_step::rewind_cut": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w32_step::origin_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs"
       },
       "controls": {
         "a_move_allows_an_unfenced_write": {
@@ -78661,6 +78663,18 @@
           "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
           "find": "same_key && birth\n}",
           "replace": "birth\n}"
+        },
+        "expose_a_foreign_rewind": {
+          "function": "rtdb_log::scoped_head::scoped_head_w32_step::rewind_cut",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "same_log && same_cut\n}",
+          "replace": "same_cut\n}"
+        },
+        "accept_wrong_loss_parent": {
+          "function": "rtdb_log::scoped_head::scoped_head_w32_step::origin_matches",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "(Some(Parent::Loss(a)), Some(Parent::Loss(b))) => a == b,",
+          "replace": "(Some(Parent::Loss(a)), Some(Parent::Loss(b))) => a != b,"
         }
       }
     },

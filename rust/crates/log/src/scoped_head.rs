@@ -679,7 +679,7 @@ impl HeadObservation {
         let source = &log_ref(source);
         let invalid = || crate::log_error(Refusal::InvalidBasis);
         let corrupted = || crate::log_error(Refusal::Corrupted);
-        if self.head.owner != source.owner || !matches!(self.head.value, Head::Sealed { .. }) {
+        if !crate::head_step::move_head_precheck(self.head.owner == source.owner, matches!(self.head.value, Head::Sealed { .. })) {
             return Err(invalid());
         }
         let (register, record) = self.public_record().map_err(crate::log_error)?;
@@ -688,26 +688,49 @@ impl HeadObservation {
         }
         let through = self.head.value.recorded();
         let annex = HeadAnnex::decode(&self.head.annex).ok_or_else(corrupted)?;
-        match floor_frame {
-            None if annex.floor.position == 0 => {}
-            Some(boundary) if annex.floor.position > 0 => {
-                let at = boundary.position();
-                let cut = Cut::new(log_address::database_id(source.log).into_bytes(), annex.floor.position);
-                if cut != boundary.cut() {
-                    return Err(invalid());
-                }
-                let frame = boundary.frame();
-                frame.require_home_cut(cut, at, self.facts()).map_err(|error| {
-                    if crate::refusal::read_elsewhere(&error) { error } else { invalid() }
-                })?;
-                if at > through || annex.floor_lsn.is_some_and(|bound| bound > at)
-                    || !frame.witness.genesis.log_ref.same_log(source)
-                {
-                    return Err(invalid());
-                }
+        self.verify_move_floor(source, &annex, through, floor_frame)?;
+        self.verify_move_lineage(source, register, &annex, through, inherited_version, origin)
+    }
+
+    fn verify_move_floor(
+        &self, source: &LogRef, annex: &HeadAnnex, through: Lsn, floor_frame: Option<&SignedHomeBoundary>,
+    ) -> rtdb_value::error::Result<()> {
+        let invalid = || crate::log_error(Refusal::InvalidBasis);
+        match (crate::head_step::check_floor_presence(annex.floor.position, floor_frame.is_some()), floor_frame) {
+            (crate::head_step::FloorPresence::NoFloor, None) => Ok(()),
+            (crate::head_step::FloorPresence::HasFloor, Some(boundary)) => {
+                self.verify_move_boundary(source, annex, through, boundary)
             }
-            _ => return Err(invalid()),
+            _ => Err(invalid()),
         }
+    }
+
+    fn verify_move_boundary(
+        &self, source: &LogRef, annex: &HeadAnnex, through: Lsn, boundary: &SignedHomeBoundary,
+    ) -> rtdb_value::error::Result<()> {
+        let invalid = || crate::log_error(Refusal::InvalidBasis);
+        let at = boundary.position();
+        let cut = Cut::new(log_address::database_id(source.log).into_bytes(), annex.floor.position);
+        if cut != boundary.cut() {
+            return Err(invalid());
+        }
+        let frame = boundary.frame();
+        frame.require_home_cut(cut, at, self.facts()).map_err(|error| {
+            if crate::refusal::read_elsewhere(&error) { error } else { invalid() }
+        })?;
+        if !crate::head_step::floor_boundary_bounds(
+            at.0, through.0, annex.floor_lsn.map(|bound| bound.0), frame.witness.genesis.log_ref.same_log(source),
+        ) {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn verify_move_lineage(
+        &self, source: &LogRef, register: &ObservedRegister, annex: &HeadAnnex, through: Lsn,
+        inherited_version: Option<Version>, origin: Option<BirthOrigin>,
+    ) -> rtdb_value::error::Result<()> {
+        let invalid = || crate::log_error(Refusal::InvalidBasis);
         let evidence = register.evidence().map_err(crate::log_error)?;
         let birth = decode_birth(source, evidence.birth, self.replication).map_err(crate::log_error)?;
         let forked = birth.as_ref().map(|birth| birth.forked(self.facts())).transpose()?.flatten();
@@ -723,18 +746,27 @@ impl HeadObservation {
             return Err(invalid());
         }
         if annex.floor.position == 0 {
-            let has_floor = match origin {
-                Some(BirthOrigin::Fork(parent)) => forked.is_some_and(|fork| {
-                    fork.branch().is_some_and(|point| point.cut.basis.database.0 == parent.into_bytes())
-                }),
-                Some(BirthOrigin::DeclaredLoss(parent)) => forked.is_some_and(|fork| matches!(
-                    fork.origin(),
-                    rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } if lost.0 == parent.into_bytes()
-                )),
-                None => birth.as_ref().is_none_or(SealedBirth::is_created),
-            };
-            if !has_floor { return Err(invalid()); }
+            Self::verify_move_origin(origin, forked, birth.as_ref())?;
         }
+        Ok(())
+    }
+
+    fn verify_move_origin(
+        origin: Option<BirthOrigin>, forked: Option<rtdb_history::lineage::ForkedBirth>, birth: Option<&SealedBirth>,
+    ) -> rtdb_value::error::Result<()> {
+        let invalid = || crate::log_error(Refusal::InvalidBasis);
+        use rtdb_history::lineage::ForkOrigin;
+        use scoped_head_w32_step::Parent;
+        let expected = origin.map(|origin| match origin {
+            BirthOrigin::Fork(parent) => Parent::Branch(parent.as_u128()),
+            BirthOrigin::DeclaredLoss(parent) => Parent::Loss(parent.as_u128()),
+        });
+        let proven = forked.map(|fork| match fork.origin() {
+            ForkOrigin::Branch { from } => Parent::Branch(u128::from_be_bytes(from.cut.basis.database.0)),
+            ForkOrigin::SucceedsLoss { lost, .. } => Parent::Loss(u128::from_be_bytes(lost.0)),
+        });
+        let has_floor = scoped_head_w32_step::origin_matches(expected, proven, birth.is_none_or(SealedBirth::is_created));
+        if !has_floor { return Err(invalid()); }
         Ok(())
     }
 
@@ -1086,29 +1118,9 @@ impl ScopedHeadRegisters {
         let (register, mut record) = observed.public_record()?;
         if record.log_ref != *db { return Err(Refusal::InvalidBasis.into()); }
         let mut annex = HeadAnnex::decode(&record.annex).ok_or(Refusal::Corrupted)?;
-        let actual = match &annex.control {
-            None | Some(Control::Standing(_)) => ControlBasis::Unfenced,
-            Some(control @ Control::Move(_)) => {
-                let (id, _) = control.as_move().ok_or(Refusal::Corrupted)?;
-                ControlBasis::Moving(id.as_u128())
-            }
-            Some(Control::Resume(_)) => ControlBasis::Resuming,
-            Some(Control::Terminal { .. }) => return Err(Refusal::InvalidBasis.into()),
-        };
+        let actual = Self::control_basis(&annex)?;
         let kind = next.as_ref().map_or(ControlKind::Standing, Control::kind);
-        if !annex_step::selects(
-            actual, expected, matches!(&record.head, Head::Sealed { .. }), matches!(&record.head, Head::Ended { .. }),
-        ) {
-            return Err(match scoped_head_w32_step::control_refusal(
-                move_of(actual), matches!(actual, ControlBasis::Resuming), move_of(expected).is_some(),
-                matches!(kind, ControlKind::Move),
-            ) {
-                ControlRefusal::Moving(id) => move_refusal(Uuid::from_u128(id)),
-                ControlRefusal::HeadMoved => Refusal::HeadMoved { current: Box::new(observed.head.clone()) },
-                ControlRefusal::Resuming => resume_refusal(),
-                ControlRefusal::Basis => Refusal::InvalidBasis,
-            }.into());
-        }
+        Self::check_control_edit(&record, observed, actual, expected, kind)?;
         if annex.row_deadline_append.is_some() {
             return Err(Refusal::Busy.into());
         }
@@ -1125,6 +1137,50 @@ impl ScopedHeadRegisters {
         let birth = register.evidence()?;
         let bytes = encode_with_birth(observed.writer_epoch.0, observed.cut, &record.bytes(), birth, observed.last_seal)
             .map_err(read_error)?;
+        self.write_control(db, register, record, bytes).await
+    }
+
+    fn control_basis(annex: &HeadAnnex) -> WriteResult<ControlBasis> {
+        let actual = match &annex.control {
+            None | Some(Control::Standing(_)) => ControlBasis::Unfenced,
+            Some(control @ Control::Move(_)) => {
+                let (id, _) = control.as_move().ok_or(Refusal::Corrupted)?;
+                ControlBasis::Moving(id.as_u128())
+            }
+            Some(Control::Resume(_)) => ControlBasis::Resuming,
+            Some(Control::Terminal { .. }) => return Err(Refusal::InvalidBasis.into()),
+        };
+        Ok(actual)
+    }
+
+    fn check_control_edit(
+        record: &HeadRecord, observed: &HeadObservation, actual: ControlBasis, expected: ControlBasis, kind: ControlKind,
+    ) -> WriteResult<()> {
+        if !annex_step::selects(
+            actual, expected, matches!(&record.head, Head::Sealed { .. }), matches!(&record.head, Head::Ended { .. }),
+        ) {
+            return Err(Self::control_conflict(observed, actual, expected, kind).into());
+        }
+        Ok(())
+    }
+
+    fn control_conflict(
+        observed: &HeadObservation, actual: ControlBasis, expected: ControlBasis, kind: ControlKind,
+    ) -> Refusal {
+        match scoped_head_w32_step::control_refusal(
+            move_of(actual), matches!(actual, ControlBasis::Resuming), move_of(expected).is_some(),
+            matches!(kind, ControlKind::Move),
+        ) {
+            ControlRefusal::Moving(id) => move_refusal(Uuid::from_u128(id)),
+            ControlRefusal::HeadMoved => Refusal::HeadMoved { current: Box::new(observed.head.clone()) },
+            ControlRefusal::Resuming => resume_refusal(),
+            ControlRefusal::Basis => Refusal::InvalidBasis,
+        }
+    }
+
+    async fn write_control(
+        &self, db: &LogRef, register: &ObservedRegister, record: HeadRecord, bytes: Bytes,
+    ) -> WriteResult<Versioned<Head>> {
         match self.commit_head(Replaced::unsealed(&register.object), bytes, &KeepersOnRecord::nothing()).await {
             Ok(_) => Ok(record.into()),
             Err(RegisterError::Lost) => {
@@ -1218,29 +1274,12 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn publish_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
-        if !scoped_head_w32_step::is_publishable(birth.is_created(), birth.is_forked()) {
-            return Err(Refusal::Corrupted);
-        }
-        let evidence = birth.encode().map_err(|_| Refusal::Corrupted)?;
+        let evidence = Self::publishable_birth(birth)?;
         let db = &birth.witness.genesis.log_ref;
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let object = self.head_object(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            let bytes = object.bytes();
-            if restore::marked(bytes) { return Err(Refusal::Busy); }
-            let (prior, ..) = split_birth(bytes).ok_or(Refusal::Corrupted)?;
-            let stored = decode(bytes);
-            let opening = stored.as_ref().map(|(head, ..)| (
-                matches!(&head.head, Head::Open { .. }), head.log_ref == *db, head.feed_key == birth.witness.genesis.feed_key,
-            ));
-            match head_step::publication(prior.birth, &evidence, opening) {
-                head_step::Birth::Stands => return Ok(()),
-                head_step::Birth::Refused => return Err(Refusal::Corrupted),
-                head_step::Birth::Busy => return Err(Refusal::Busy),
-                head_step::Birth::Write => {}
-            }
-            let (_, epoch, cut, raw, last_seal) = stored.ok_or(Refusal::Corrupted)?;
-            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: &evidence, ..prior }, last_seal).map_err(read_error)?;
+            let Some(next) = Self::birth_write(object.bytes(), birth, &evidence)? else { return Ok(()) };
             match self.write_head(&object, next).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
@@ -1248,6 +1287,32 @@ impl ScopedHeadRegisters {
             }
         }
         Err(Refusal::Busy)
+    }
+
+    fn publishable_birth(birth: &SealedBirth) -> ReadResult<Vec<u8>> {
+        if !scoped_head_w32_step::is_publishable(birth.is_created(), birth.is_forked()) {
+            return Err(Refusal::Corrupted);
+        }
+        birth.encode().map_err(|_| Refusal::Corrupted)
+    }
+
+    fn birth_write(bytes: &[u8], birth: &SealedBirth, evidence: &[u8]) -> ReadResult<Option<Bytes>> {
+        let db = &birth.witness.genesis.log_ref;
+        if restore::marked(bytes) { return Err(Refusal::Busy); }
+        let (prior, ..) = split_birth(bytes).ok_or(Refusal::Corrupted)?;
+        let stored = decode(bytes);
+        let opening = stored.as_ref().map(|(head, ..)| (
+            matches!(&head.head, Head::Open { .. }), head.log_ref == *db, head.feed_key == birth.witness.genesis.feed_key,
+        ));
+        match head_step::publication(prior.birth, evidence, opening) {
+            head_step::Birth::Stands => return Ok(None),
+            head_step::Birth::Refused => return Err(Refusal::Corrupted),
+            head_step::Birth::Busy => return Err(Refusal::Busy),
+            head_step::Birth::Write => {}
+        }
+        let (_, epoch, cut, raw, last_seal) = stored.ok_or(Refusal::Corrupted)?;
+        let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: evidence, ..prior }, last_seal).map_err(read_error)?;
+        Ok(Some(next))
     }
 
     pub async fn read(&self, db: &DbRef, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
@@ -1486,18 +1551,40 @@ impl ScopedHeadRegisters {
         rewind: Option<&LastRestoreEvidence>,
     ) -> rtdb_value::error::Result<()> {
         let corrupt = || crate::log_error(Refusal::Corrupted);
-        let busy = || crate::log_error(Refusal::Busy);
         let db = &turn.db;
         let key = head_key(db);
         let object = self.head_object(&key).await.map_err(read_error).map_err(crate::log_error)?
             .ok_or_else(crate::no_head)?;
         let bytes = object.bytes();
-        if !restore::marked(bytes) { return Err(busy()); }
+        let (pending, base, predecessor_epoch) = Self::exposure_base(bytes, db)?;
+        let (working, writer, cut, raw, last_seal) = decode(pending.working).ok_or_else(corrupt)?;
+        self.require_exposure(&pending, &base, &working, turn, retry, expected)?;
+        let epoch = Self::exposure_epoch(&base, &working, predecessor_epoch, writer, last_seal, cut, evidence, rewind, db)?;
+        let published = self.exposure_bytes(&pending, db, epoch, cut, raw, last_seal, rewind)?;
+        self.protect_restore(db, &pending, base.version, &working).await.map_err(read_error).map_err(crate::log_error)?;
+        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;
+        // Exposure closes private readback. The next public seal
+        // may already have prepared over this version, so keep it.
+        self.retire_seal_preparations(db, last_seal).await;
+        Ok(())
+    }
+
+    fn exposure_base<'a>(bytes: &'a [u8], db: &LogRef) -> rtdb_value::error::Result<(PendingRestore<'a>, HeadRecord, u64)> {
+        let corrupt = || crate::log_error(Refusal::Corrupted);
+        if !restore::marked(bytes) { return Err(crate::log_error(Refusal::Busy)); }
         let pending = restore::decode(bytes).ok_or_else(corrupt)?;
         let (base, predecessor_epoch) = pending.base(db).ok_or_else(corrupt)?;
-        let (working, writer, cut, raw, last_seal) = decode(pending.working).ok_or_else(corrupt)?;
-        for head in [&base, &working] { written_under(head, Some(self.replication)).map_err(crate::log_error)?; }
-        if !restore::owns(Some(&pending), Some(&turn.input), working.log_ref == *db)
+        Ok((pending, base, predecessor_epoch))
+    }
+
+    fn require_exposure(
+        &self, pending: &PendingRestore<'_>, base: &HeadRecord, working: &HeadRecord,
+        turn: &RestoreTurn, retry: [u8; 32], expected: &Versioned<Head>,
+    ) -> rtdb_value::error::Result<()> {
+        let busy = || crate::log_error(Refusal::Busy);
+        let db = &turn.db;
+        for head in [base, working] { written_under(head, Some(self.replication)).map_err(crate::log_error)?; }
+        if !restore::owns(Some(pending), Some(&turn.input), working.log_ref == *db)
             || !restore::selected_image(
                 pending.retry, retry, working.version.0, expected.version.0,
                 working.log_ref.owner == expected.owner, working.head == expected.value, working.annex == expected.annex,
@@ -1505,13 +1592,23 @@ impl ScopedHeadRegisters {
         {
             return Err(busy());
         }
+        Ok(())
+    }
+
+    fn exposure_epoch(
+        base: &HeadRecord, working: &HeadRecord, predecessor_epoch: u64, writer: u64, last_seal: HeadVersion,
+        cut: RecordedCut, evidence: RecordedCut, rewind: Option<&LastRestoreEvidence>, db: &LogRef,
+    ) -> rtdb_value::error::Result<u64> {
+        let busy = || crate::log_error(Refusal::Busy);
+        let corrupt = || crate::log_error(Refusal::Corrupted);
         let (Head::Sealed { cut: before, .. }, Head::Sealed { cut: after, .. }) = (&base.head, &working.head) else { return Err(busy()); };
         let masks = (masked_through(&base.annex).map_err(crate::log_error)?, masked_through(&working.annex).map_err(crate::log_error)?);
         if cut != evidence { return Err(corrupt()); }
         let batch = if let Some(marker) = rewind {
-            if marker.sealed.genesis.log_ref != *db
-                || cut != RecordedCut::parked(marker.cap_time_micros(), marker.frame.opening.header.digest())
-            {
+            if !scoped_head_w32_step::rewind_cut(
+                marker.sealed.genesis.log_ref == *db,
+                cut == RecordedCut::parked(marker.cap_time_micros(), marker.frame.opening.header.digest()),
+            ) {
                 return Err(corrupt());
             }
             let seal = marker.sealed.seal.as_ref().ok_or_else(corrupt)?;
@@ -1523,6 +1620,14 @@ impl ScopedHeadRegisters {
             parked(base.version, before, masks.0), parked(working.version, after, masks.1), predecessor_epoch, writer,
             last_seal.0, batch,
         ).ok_or_else(corrupt)?;
+        Ok(epoch)
+    }
+
+    fn exposure_bytes(
+        &self, pending: &PendingRestore<'_>, db: &LogRef, epoch: u64, cut: RecordedCut, raw: &[u8], last_seal: HeadVersion,
+        rewind: Option<&LastRestoreEvidence>,
+    ) -> rtdb_value::error::Result<Bytes> {
+        let corrupt = || crate::log_error(Refusal::Corrupted);
         let prior = split_birth(pending.working).ok_or_else(corrupt)?.0;
         let chain;
         let birth = if let Some(marker) = rewind {
@@ -1534,12 +1639,7 @@ impl ScopedHeadRegisters {
         };
         let published = encode_with_birth(epoch, cut, raw, birth, last_seal)
             .map_err(read_error).map_err(crate::log_error)?;
-        self.protect_restore(db, &pending, base.version, &working).await.map_err(read_error).map_err(crate::log_error)?;
-        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;
-        // Exposure closes private readback. The next public seal
-        // may already have prepared over this version, so keep it.
-        self.retire_seal_preparations(db, last_seal).await;
-        Ok(())
+        Ok(published)
     }
 
     /// Publishes an awake restore's evidence into the head register's monotone restore chain.

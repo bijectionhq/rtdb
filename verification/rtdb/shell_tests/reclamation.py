@@ -1185,9 +1185,9 @@ class ReclamationShellTests(ShellCase):
             ("the scoped birth proof is installed independently of the archive",
              "if restore::marked(bytes) { return Err(Refusal::Busy); }", ""),
             ("the scoped birth proof is installed independently of the archive",
-             "BirthEvidence { birth: &evidence, ..prior }", "prior"),
+             "BirthEvidence { birth: evidence, ..prior }", "prior"),
             ("the scoped birth proof is installed independently of the archive",
-             "head_step::publication(prior.birth, &evidence, opening)", "head_step::publication(&[], &evidence, opening)"),
+             "head_step::publication(prior.birth, evidence, opening)", "head_step::publication(&[], evidence, opening)"),
             ("the scoped birth proof is installed independently of the archive",
              "head.feed_key == birth.witness.genesis.feed_key", "true"),
         ):

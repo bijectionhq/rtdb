@@ -127,3 +127,30 @@ pub(super) fn source_matches(observed: bool, scoped: bool, owner: bool, key: boo
 pub(super) fn judges_move(moving: bool, held: u64, expected: u64) -> bool {
     moving && held == expected
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_log && same_cut),
+))]
+pub(super) fn rewind_cut(same_log: bool, same_cut: bool) -> bool {
+    same_log && same_cut
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Parent {
+    Branch(u128),
+    Loss(u128),
+}
+
+/// A birth without a parent must be an original birth or have no stored proof.
+/// A branch and a loss of the same parent are distinct origins.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (if expected is None { original } else { expected == proven }),
+))]
+pub(super) fn origin_matches(expected: Option<Parent>, proven: Option<Parent>, original: bool) -> bool {
+    match (expected, proven) {
+        (None, _) => original,
+        (Some(Parent::Branch(a)), Some(Parent::Branch(b))) => a == b,
+        (Some(Parent::Loss(a)), Some(Parent::Loss(b))) => a == b,
+        _ => false,
+    }
+}

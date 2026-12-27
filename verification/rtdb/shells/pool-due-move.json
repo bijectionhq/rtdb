@@ -13,7 +13,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "a parked move independently authenticates an Anchor at its floor": "let cut = Cut::new\\(log_address::database_id\\(source\\.log\\)\\.into_bytes\\(\\), annex\\.floor\\.position\\);\\s*if cut != boundary\\.cut\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let frame = boundary\\.frame\\(\\);\\s*frame\\.require_home_cut\\(cut, at, self\\.facts\\(\\)\\)[\\s\\S]*?if at > through \\|\\| annex\\.floor_lsn\\.is_some_and\\(\\|bound\\| bound > at\\)\\s*\\|\\| !frame\\.witness\\.genesis\\.log_ref\\.same_log\\(source\\)"
+        "a parked move independently authenticates an Anchor at its floor": "(?s)let\\s+at\\s+=\\s+boundary\\.position\\(\\);\\s+let\\s+cut\\s+=\\s+Cut::new\\(log_address::database_id\\(source\\.log\\)\\.into_bytes\\(\\),\\s+annex\\.floor\\.position\\);\\s+if\\s+cut\\s+!=\\s+boundary\\.cut\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+let\\s+frame\\s+=\\s+boundary\\.frame\\(\\);\\s+frame\\.require_home_cut\\(cut,\\s+at,\\s+self\\.facts\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{\\s+if\\s+crate::refusal::read_elsewhere\\(\\&error\\)\\s+\\{\\s+error\\s+\\}\\s+else\\s+\\{\\s+invalid\\(\\)\\s+\\}\\s+\\}\\)\\?;\\s+if\\s+!crate::head_step::floor_boundary_bounds\\(\\s+at\\.0,\\s+through\\.0,\\s+annex\\.floor_lsn\\.map\\(\\|bound\\|\\s+bound\\.0\\),\\s+frame\\.witness\\.genesis\\.log_ref\\.same_log\\(source\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+Ok\\(\\(\\)\\)"
       }
     },
     {
