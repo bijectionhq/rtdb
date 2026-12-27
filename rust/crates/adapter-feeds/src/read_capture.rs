@@ -555,7 +555,7 @@ impl StatelessAnalyticalReader {
     pub fn erase_mask_digest(&self) -> [u8; 32] { self.erase_mask_digest }
 
     /// Narrows this reader's `ScopeFilter` to `requested`, failing closed with
-    /// `ForbiddenKind::OutOfScope` if any requested label is not covered by the admitted scope.
+    /// `rtdb_value::error::public::OUT_OF_SCOPE` if any requested label is not covered by the admitted scope.
     pub fn with_narrowed_reader_scope(mut self, requested: &BTreeSet<Vec<u8>>) -> Result<Self> {
         self.reader_scope = self.reader_scope.narrow_to_read_labels(requested)?;
         Ok(self)
@@ -598,6 +598,7 @@ impl StatelessAnalyticalReader {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
 
     #[test]
@@ -722,8 +723,8 @@ mod tests {
         let widened = BTreeSet::from([vec![7], vec![8]]);
         let widen_err = reader.with_narrowed_reader_scope(&widened).err().expect("a widened scope is refused");
         assert_eq!(
-            widen_err.code.kind,
-            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::OutOfScope),
+            widen_err.code.detail,
+            Some(public::OUT_OF_SCOPE),
         );
         Ok(())
     }

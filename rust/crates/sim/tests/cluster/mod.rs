@@ -7,6 +7,7 @@
 //! the faults healed. Then the step checks linearizability, history, balances
 //! and erasure. A copy of the cluster between two steps costs microseconds.
 
+use rtdb_value::error::public;
 use std::{
     collections::{BTreeMap, BTreeSet},
     mem::ManuallyDrop,
@@ -546,10 +547,7 @@ async fn execute_keyed_ops(
         }
         if let Some(err) = stage_err {
             let _ = session.state_mut().rollback_tx();
-            let needs_reattach = matches!(
-                err.kind,
-                Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable)
-            ) || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
+            let needs_reattach = (matches!(err.kind, Kind::Route(_)) || err.has_detail(public::LOG_UNAVAILABLE)) || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
             last_err = Some(err);
             if attempt + 1 == max_attempts {
                 break;
@@ -563,10 +561,7 @@ async fn execute_keyed_ops(
         match session.state_mut().commit_tx(None).await {
             Ok(rtdb_session::session::CommitResult::Executed(result)) => {
                 if let Some(err) = result.error() {
-                    if matches!(
-                        err.kind,
-                        Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable)
-                    ) && let Ok(att) = Box::pin(handle.attach("simdb")).await
+                    if (matches!(err.kind, Kind::Route(_)) || err.has_detail(public::LOG_UNAVAILABLE)) && let Ok(att) = Box::pin(handle.attach("simdb")).await
                     {
                         held_attachment = Some(att);
                     }
@@ -583,10 +578,7 @@ async fn execute_keyed_ops(
             Ok(other) => panic!("expected synchronous executed commit, got {other:?}"),
             Err(err) if is_spent_key(&err) => return (Err(err), attempt + 1),
             Err(err) => {
-                if (matches!(
-                    err.kind,
-                    Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable)
-                ) || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED)
+                if ((matches!(err.kind, Kind::Route(_)) || err.has_detail(public::LOG_UNAVAILABLE)) || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED)
                     && let Ok(att) = Box::pin(handle.attach("simdb")).await
                 {
                     held_attachment = Some(att);

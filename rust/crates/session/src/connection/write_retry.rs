@@ -3,6 +3,7 @@
 mod write_retry_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_retry_w41_step;
+use rtdb_value::error::public;
 use write_retry_step as step;
 use write_retry_w41_step::{AfterReceipt, Probe, after_receipt, probe};
 
@@ -96,15 +97,15 @@ async fn taken_key(
 
 /// Whether the error tells that a family legal hold stands or is being placed.
 fn tells_a_hold(error: &Anomaly) -> bool {
-    step::reveals_hold(matches!(error.kind, Kind::Conflict(ConflictKind::HoldGated)),
-        matches!(error.kind, Kind::Busy(BusyKind::ErasureFenced)))
+    step::reveals_hold(error.has_detail(public::HOLD_GATED),
+        error.has_detail(public::ERASURE_FENCED))
 }
 
 /// What the commit acts on in the error of a send that decided nothing.
 fn cause(error: &Anomaly) -> Cause {
-    let held = step::erase_held(matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind)),
-        matches!(error.kind, Kind::Busy(BusyKind::EraseStagingHeld)));
-    step::send_cause(matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)), held,
+    let held = step::erase_held(error.has_detail(public::ERASURE_BEHIND),
+        error.has_detail(public::ERASE_STAGING_HELD));
+    step::send_cause(error.has_detail(public::KEY_CONFLICT), held,
         Cause::KeyTaken, Cause::EraseHeld, Cause::Other)
 }
 
@@ -295,7 +296,7 @@ pub(super) async fn failed_unsent(
 /// Sends `request` under its single key until the writer decides it, resubmitting after in-doubt sends and retryable
 /// non-deciding replies within `submitting`'s budget (Pass N §3.1 N-6).
 /// The caller controls backoff for physical erasure and retries the receipt if staging holds it.
-/// Returns `None` when the writer reports `Kind::Conflict(ConflictKind::KeyConflict)`.
+/// Returns `None` when the writer reports `rtdb_value::error::public::KEY_CONFLICT`.
 /// A reply that may have applied without saying how to settle it, such as a fault, ends the call in doubt.
 async fn submit(
     writer: &dyn Writer, submitting: &mut Submitting, key: &RetryIdentity, request: OrderedTransaction, clocks: SubmitClocks<'_>,
@@ -400,10 +401,7 @@ mod tests {
         SubmitClocks { wall: wall.as_ref(), monotonic: monotonic.as_ref() }
     }
 
-    const KEY_CONFLICT: Code = Code::new(
-        "rtdb.tx/key-conflict",
-        Kind::Conflict(ConflictKind::KeyConflict),
-    );
+    const KEY_CONFLICT: Code = public::KEY_CONFLICT.named("rtdb.tx/key-conflict");
 
     /// A writer that decides each fresh key with the next of `decisions`, answers a decided key from its receipt, and
     /// leaves outcomes unknown while `down`.
@@ -561,7 +559,7 @@ mod tests {
     async fn only_the_selected_history_miss_allows_resolution_after_a_failed_lookup() {
         for failure in [
             overloaded(),
-            Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::LogUnavailable).code(), "no quorum"),
+            Anomaly::from_code(public::LOG_UNAVAILABLE.code(), "no quorum"),
             Anomaly::from_code(Code::new("rtdb/transaction-pending", Kind::Busy(BusyKind::Busy)), "in flight"),
             Anomaly::from_code(Code::new("rtdb/missing-route", Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound)), "route"),
             Anomaly::from_code(rtdb_tx_contract::errors::UNKNOWN_TRANSACTION, "incomplete").with_prior_use_unknown(),
@@ -610,7 +608,7 @@ mod tests {
     impl ResolveAttempt for MeetsItsRow<'_> {
         async fn resolve(&mut self) -> Result<ClaimedWrite> {
             if let Some(earlier) = self.applies.take() { self.writer.transact(earlier, &CancellationToken::new()).await?; }
-            Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Duplicate).code(), "The row exists"))
+            Err(Anomaly::from_code(public::DUPLICATE.code(), "The row exists"))
         }
     }
 
@@ -633,7 +631,7 @@ mod tests {
             let mut fresh = MeetsItsRow { writer: &writer, applies: lands.then_some(first) };
             let error = complete_write(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, FirstAttempt::None, &mut fresh,
                 clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap().into_anomaly();
-            assert_eq!(error.kind, Kind::Conflict(ConflictKind::Duplicate));
+            assert_eq!(error.code.detail, Some(public::DUPLICATE));
             assert_eq!(error.effect(), if lands { OutcomeEffect::MayHaveApplied } else { OutcomeEffect::NotApplied });
         }
     }
@@ -657,9 +655,9 @@ mod tests {
     #[tokio::test]
     async fn erasure_refusals_reach_the_sql_caller_without_resubmitting_the_write() {
         for kind in [
-            Kind::Conflict(ConflictKind::UnitErasedSinceDecision),
-            Kind::Busy(BusyKind::ErasureBehind),
-            Kind::Busy(BusyKind::EraseStagingHeld),
+            public::UNIT_ERASED_SINCE_DECISION,
+            public::ERASURE_BEHIND,
+            public::ERASE_STAGING_HELD,
         ] {
             let writer = FakeWriter::default();
             {
@@ -668,7 +666,7 @@ mod tests {
                 receipts.decisions.push_back(Outcome::Then);
             }
             let refused = run(&writer, &mut Resolutions::default()).await.err().expect("the caller receives the refusal");
-            assert_eq!(refused.kind, kind);
+            assert_eq!(refused.code.detail, Some(kind));
             assert_eq!(writer.0.lock().unwrap().applied, 0);
         }
     }
@@ -837,10 +835,10 @@ mod tests {
         {
             let mut receipts = writer.0.lock().unwrap();
             receipts.hold_next = true;
-            receipts.scripted = [Anomaly::from_code(Kind::Busy(BusyKind::ErasureBehind).code(), "erasure behind")].into();
+            receipts.scripted = [Anomaly::from_code(public::ERASURE_BEHIND.code(), "erasure behind")].into();
         }
         let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
-        assert_eq!(ended.kind, Kind::Busy(BusyKind::ErasureBehind));
+        assert_eq!(ended.code.detail, Some(public::ERASURE_BEHIND));
         assert!(ended.prior_use_unknown());
         assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
         assert_eq!(ended.retry(), Retry::ResolveFirst);
@@ -968,7 +966,7 @@ mod tests {
     #[tokio::test]
     async fn a_refusal_before_any_lost_send_keeps_its_not_applied_effect() {
         let writer = FakeWriter::default();
-        writer.0.lock().unwrap().scripted = [Anomaly::from_code(Kind::Busy(BusyKind::ErasureBehind).code(), "erasure behind")].into();
+        writer.0.lock().unwrap().scripted = [Anomaly::from_code(public::ERASURE_BEHIND.code(), "erasure behind")].into();
         let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
         assert!(!ended.prior_use_unknown());
         assert_eq!(ended.effect(), OutcomeEffect::NotApplied);
@@ -995,8 +993,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_client_never_reads_that_a_retention_hold_refused_its_write() {
-        let hold = || Anomaly::from_code(Kind::Conflict(ConflictKind::HoldGated).code(), "A family legal-hold fence blocks the commit");
-        let fence = || Anomaly::from_code(Kind::Busy(BusyKind::ErasureFenced).code(), "A family legal-hold fence blocks the operation")
+        let hold = || Anomaly::from_code(public::HOLD_GATED.code(), "A family legal-hold fence blocks the commit");
+        let fence = || Anomaly::from_code(public::ERASURE_FENCED.code(), "A family legal-hold fence blocks the operation")
             .with_context("cause", "legal-hold".into());
         for (reply, held, code) in [
             (hold(), false, crate::txn::COMMIT_REFUSED),

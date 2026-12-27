@@ -391,6 +391,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use rtdb_typed_model::{
         model::{ValidTime, Value},
@@ -942,7 +943,6 @@ mod tests {
 
     #[test]
     fn a_ranked_cursor_distinguishes_staleness_from_a_different_database_or_ranking() {
-        use rtdb_value::error::IncorrectKind;
 
         let (first, second) = owners();
         let page = page(&[&first, &second], None, 1);
@@ -950,9 +950,9 @@ mod tests {
         let project = Projection::All;
         let check = |cut, generation, ranking| RankedWindow::<()>::new(
             RankOrder::Fused, cut, generation, ranking, Some(&cursor), &project, 1, page.footprint.clone(),
-        ).err().unwrap().kind;
-        let stale = Kind::Conflict(ConflictKind::RankedContinuationStale);
-        let invalid = Kind::Incorrect(IncorrectKind::InvalidPredicate);
+        ).err().unwrap().code.public_code();
+        let stale = Kind::Conflict(ConflictKind::RankedContinuationStale).code();
+        let invalid = public::INVALID_PREDICATE.code();
         assert_eq!(check(Cut::new([1; 16], 6), GENERATION, RANKING), stale);
         assert_eq!(check(cursor.cut, [8; 32], RANKING), stale);
         assert_eq!(check(Cut::new([2; 16], 5), GENERATION, RANKING), invalid);

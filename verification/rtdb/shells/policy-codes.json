@@ -13,7 +13,7 @@
         "rust/crates/trust/src/errors.rs"
       ],
       "require": {
-        "configuration drift is a definite forbidden leaf": "pub const CONFIGURATION_DRIFT: Code = Code::new\\(\\s*\\\"rtdb\\.authz/configuration-drift\\\",\\s*Kind::Forbidden\\(rtdb_value::error::ForbiddenKind::ConfigurationDrift\\),"
+        "configuration drift is a definite forbidden leaf": "pub const CONFIGURATION_DRIFT: Code = public::CONFIGURATION_DRIFT\\.named\\(\"rtdb\\.authz/configuration-drift\"\\);"
       }
     },
     {
@@ -21,24 +21,25 @@
         "rust/crates/trust/src/principal/errors.rs"
       ],
       "require": {
-        "the stable-actor refusal is its own forbidden leaf": "\\\"rtdb\\.auth/no-stable-actor\\\",\\s*Kind::Forbidden\\(ForbiddenKind::NoStableActor\\),"
+        "the stable-actor refusal is its own forbidden leaf": "pub const NO_STABLE_ACTOR: Code = public::NO_STABLE_ACTOR\\.named\\(\"rtdb\\.auth/no-stable-actor\"\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/value/src/error.rs"
+        "rust/crates/value/src/error/public.rs"
       ],
       "require": {
-        "each refusal leaf's code name is its native code": "Self::Forbidden\\(ForbiddenKind::NoStableActor\\) => \\\"rtdb\\.auth/no-stable-actor\\\",\\s*Self::Forbidden\\(ForbiddenKind::ConfigurationDrift\\) => \\\"rtdb\\.authz/configuration-drift\\\","
+        "each refusal leaf's code name is its native code": "NO_STABLE_ACTOR => \\(\"rtdb\\.auth/no-stable-actor\", Family::Forbidden\\),\\s*CONFIGURATION_DRIFT => \\(\"rtdb\\.authz/configuration-drift\", Family::Forbidden\\),"
       }
     },
     {
       "paths": [
+        "rust/crates/value/src/error/public.rs",
         "rust/crates/wire/src/error_codec/table.rs"
       ],
       "require": {
-        "the encoder carries each refusal leaf as its own error kind": "ForbiddenKind::NoStableActor => 188,\\s*ForbiddenKind::ConfigurationDrift => 189,",
-        "the decoder restores each refusal leaf from its error kind": "188 => Row::Plain\\(Kind::Forbidden\\(ForbiddenKind::NoStableActor\\)\\),\\s*189 => Row::Plain\\(Kind::Forbidden\\(ForbiddenKind::ConfigurationDrift\\)\\),"
+        "the encoder carries each refusal leaf as its own error kind": "NO_STABLE_ACTOR: Detail = Detail\\(188\\);\\s*pub const CONFIGURATION_DRIFT: Detail = Detail\\(189\\);",
+        "the decoder restores each refusal leaf from its error kind": "153 \\| 188 \\| 189 \\| 198 => Row::Plain\\(Kind::Forbidden\\(ForbiddenKind::PermissionDenied\\)\\),"
       }
     },
     {
@@ -46,7 +47,7 @@
         "rust/crates/adapter-api/src/status/anomaly.rs"
       ],
       "require": {
-        "each refusal leaf maps to its own Data refusal arm": "Kind::Forbidden\\(ForbiddenKind::NoStableActor\\) => Reason::NoStableActor\\(Empty \\{\\}\\),\\s*Kind::Forbidden\\(ForbiddenKind::ConfigurationDrift\\) => Reason::ConfigurationDrift\\(Empty \\{\\}\\),"
+        "each refusal leaf maps to its own Data refusal arm": "Some\\(public::NO_STABLE_ACTOR\\) => Reason::NoStableActor\\(Empty \\{\\}\\),\\s*Some\\(public::CONFIGURATION_DRIFT\\) => Reason::ConfigurationDrift\\(Empty \\{\\}\\),"
       }
     },
     {

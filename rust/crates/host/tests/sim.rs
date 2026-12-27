@@ -15,6 +15,7 @@ mod seed;
 #[path = "support/shrink.rs"]
 mod shrink;
 
+use rtdb_value::error::public;
 use rtdb_guidance as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -788,7 +789,7 @@ async fn execute_keyed_ops_with_attempts(
         }
         if let Some(err) = stage_err {
             let _ = session.state_mut().rollback_tx();
-            let needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
+            let needs_reattach = (matches!(err.kind, Kind::Route(_)) || err.has_detail(public::LOG_UNAVAILABLE))
                 || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
             last_err = Some(err);
             if attempt + 1 == max_attempts { break; }
@@ -804,7 +805,7 @@ async fn execute_keyed_ops_with_attempts(
         match session.state_mut().commit_tx(None).await {
             Ok(rtdb_session::session::CommitResult::Executed(result)) => {
                 if let Some(err) = result.error() {
-                    if matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable)) {
+                    if matches!(err.kind, Kind::Route(_)) || err.has_detail(public::LOG_UNAVAILABLE) {
                         if let Ok(att) = Box::pin(handle.attach("simdb")).await {
                             held_attachment = Some(att);
                         }
@@ -824,7 +825,7 @@ async fn execute_keyed_ops_with_attempts(
             }
             Ok(other) => panic!("expected synchronous executed commit, got {other:?}"),
             Err(err) => {
-                if matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
+                if (matches!(err.kind, Kind::Route(_)) || err.has_detail(public::LOG_UNAVAILABLE))
                     || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED
                 {
                     if let Ok(att) = Box::pin(handle.attach("simdb")).await {
@@ -898,7 +899,7 @@ async fn linearizable_read_docs(
                 while let Some(batch) = match cursor.next_batch().await {
                     Ok(batch) => batch,
                     Err(err) => {
-                        needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
+                        needs_reattach = (matches!(err.kind, Kind::Route(_)) || err.has_detail(public::LOG_UNAVAILABLE))
                             || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
                         last_err = Some(format!("next_batch: {err:?}"));
                         read_ok = false;
@@ -950,7 +951,7 @@ async fn linearizable_read_docs(
                         rows: BTreeMap::new(),
                     };
                 }
-                let needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
+                let needs_reattach = (matches!(err.kind, Kind::Route(_)) || err.has_detail(public::LOG_UNAVAILABLE))
                     || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
                 last_err = Some(format!("query_sql: {err:?}"));
                 if needs_reattach {

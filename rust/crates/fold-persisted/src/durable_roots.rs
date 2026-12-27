@@ -26,6 +26,7 @@
 //! it was born under in place of a source checkpoint, which the replacement Cell never holds, and the replacement's own
 //! catalog at the certified cut, which its aligned stream continues ([`ImportedRoot`]).
 
+use rtdb_value::error::public;
 use rtdb_lineage::lineage::{BornOn, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
@@ -2683,7 +2684,7 @@ pub(crate) mod tests {
         ]);
         assert_eq!(newest_object(store.as_ref(), db).await.unwrap().unwrap().root, images[1].root, "the newest publisher's root at the newest position");
         assert!(object_at(store.as_ref(), db, Lsn(10), RootNamed::Object([9; 32])).await.unwrap_err()
-            .is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+            .has_detail(public::MISSING_OBJECT));
     }
 
     #[tokio::test]
@@ -2798,7 +2799,7 @@ pub(crate) mod tests {
             let mut wrong = checkpoint.clone();
             wrong.opaque_root_digest = [4; 32];
             assert!(registered.open_checkpoint_basis(store.as_ref(), &wrong).await.unwrap_err()
-                .is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+                .has_detail(public::MISSING_OBJECT));
             let fork = ForkRoot {
                 parent, at: physical.0, frontier: version, root: [3; 32], cut: ForkCut::Head,
                 depth: 1, window, birth_time: Timestamp(120), terms: terms(), filtered: None, shared: None,

@@ -1,5 +1,6 @@
 //! One passive writer journals the membership, every member and host
 //! metadata under a conditional Logkeeper register turn.
+use rtdb_value::error::public;
 use std::{collections::BTreeMap, io, sync::Arc};
 #[cfg(test)]
 use std::fs;
@@ -765,9 +766,9 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     pub fn erase_status(
         &self, db: &MemoryDatabase, erase: &[u8; 16],
     ) -> Result<ErasureState, rtdb_value::error::Anomaly> {
-        use rtdb_value::error::{Anomaly, Kind, UnavailableKind};
+        use rtdb_value::error::Anomaly;
         let _answer = self.answer_guard().map_err(|_| {
-            Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
+            Anomaly::from_code(public::LOG_UNAVAILABLE.code(),
                 "Reopen the family directory after an uncertain turn")
         })?;
         let (id, key) = db.family_opening();
@@ -775,7 +776,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         let entry = self.roster.live_member(&id, &opening)
             .map(|member| (member.key == key, member.cut == db.cut()));
         if !family_step::published_issuer(db.publication.matches(Some(&self.generation)), entry) {
-            return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
+            return Err(Anomaly::from_code(public::LOG_UNAVAILABLE.code(),
                 "Erasure inquiry does not name the published member"));
         }
         db.durable_erase_status(erase)

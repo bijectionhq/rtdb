@@ -934,9 +934,9 @@ class HistoryShellTests(ShellCase):
              'overdraft::repay(balance, bytes, turn, *keeps_turn)',
              ('0', 'overdraft::repay(balance, 0, turn, *keeps_turn)')),
             ("the throttle's refusal is Busy erasure-behind (K11)",
-             'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));',
+             'pub const ERASURE_BEHIND: Code = public::ERASURE_BEHIND.named("rtdb/erasure-behind");',
              ('pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Fault(FaultKind::Internal));',
-              'pub const ERASURE_BEHIND: Code = Code::new("rtdb/renamed", Kind::Busy(BusyKind::ErasureBehind));',
+              'pub const ERASURE_BEHIND: Code = public::ERASURE_BEHIND.named("rtdb/renamed");',
               'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::Busy));')),
             ('a request that erases is never throttled, whether or not it also writes (K11)',
              'if request.uses_erasure() { Self::Never } else { Self::Always }',
@@ -2968,7 +2968,7 @@ class HistoryShellTests(ShellCase):
             "                Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
             "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,\n"
             "                Ok(Some(_)) => Evidence::Other,\n"
-            "                Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Evidence::Disagrees,\n"
+            "                Err(error) if error.has_detail(public::PLAIN_COMMITMENT) => Evidence::Disagrees,\n"
             "                Err(error) => Evidence::Unknown(error),\n"
             "            }\n"
             "        } else {\n"

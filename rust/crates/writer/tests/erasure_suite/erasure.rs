@@ -1,5 +1,6 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
+use rtdb_value::error::public;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
@@ -1237,7 +1238,7 @@ async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the
 #[tokio::test]
 async fn the_audit_finds_erased_data_after_its_routing_metadata_is_punctured() {
     use rtdb_keys::keyrings::{LeafPuncture, ObjectErasure};
-    use rtdb_value::error::{FaultKind, Kind};
+    use rtdb_value::error::Kind;
 
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -1254,7 +1255,7 @@ async fn the_audit_finds_erased_data_after_its_routing_metadata_is_punctured() {
 
     let error = ErasePlan::over(&cell.erasure())
         .erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap_err();
-    assert!(error.is(&Kind::Fault(FaultKind::KeyLost)));
+    assert!(error.has_detail(public::KEY_LOST));
     assert!(ErasureAudit::over(&cell.erasure())
         .content_holds(&table(), &slug, &descriptor, &subjects).await.unwrap());
 }

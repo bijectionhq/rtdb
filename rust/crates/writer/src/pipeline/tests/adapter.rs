@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_domain::scope::DecisionScope;
@@ -211,7 +212,7 @@ async fn one_principal_fences_under_independent_named_lineages() {
     let before_refusal = writer.state().head;
     let refused = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), a_issuer_under_b, DecisionScope::unrestricted())
         .await.unwrap_err();
-    assert_eq!(refused.kind, Kind::Conflict(ConflictKind::FenceLineageSuperseded));
+    assert_eq!(refused.code.detail, Some(public::FENCE_LINEAGE_SUPERSEDED));
     assert_eq!(writer.state().head, before_refusal);
 
     assert_eq!(*port.reads.lock().unwrap(), [namespace_a, namespace_b, namespace_b]);
@@ -3420,7 +3421,7 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
             }),
     ).await;
     let refusal = refusal.unwrap_err();
-    assert!(refusal.is(&Kind::Conflict(ConflictKind::GenerationEnded)));
+    assert!(refusal.has_detail(public::GENERATION_ENDED));
     assert_eq!(refusal.effect(), OutcomeEffect::MayHaveApplied);
     assert!(!refused_mark.is_decided() && applied_mark.is_decided());
     assert!(rejected.await.is_err());
@@ -8298,7 +8299,7 @@ async fn a_fork_resolves_a_family_erase_before_a_rewrite_that_leaves_out_its_own
     assert_eq!(resolution_of(&fork, CHILD, DATABASE, position).await, None, "the job is planned before the resolution");
 
     let refused = fork.flush_writer().publish_derived(rewrite).await.unwrap_err();
-    assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)), "{refused:?}");
+    assert!(refused.has_detail(public::LEDGER_OVERTAKEN), "{refused:?}");
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the refusal follows the resolution");
     let named = rtdb_erase_ledger::erase_ledger::places(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
     assert_eq!(named.len(), 1, "the resolution names the row that the rewrite leaves out");
@@ -9917,7 +9918,7 @@ async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
         "the issuer is never gated by its own instance (H.19 G2, HG5)");
     let put = submission(&cell, &grandchild, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
     let write = grandchild.writes().adapter_submit(grandchild_epoch, PRINCIPAL, put, rtdb_domain::scope::DecisionScope::unrestricted()).await;
-    assert_eq!(write.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced), "a strict descendant of the issuer is gated");
+    assert_eq!(write.unwrap_err().code.detail, Some(public::ERASURE_FENCED), "a strict descendant of the issuer is gated");
     fence.close(cell.store.as_ref()).await.unwrap();
 }
 

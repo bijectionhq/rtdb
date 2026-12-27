@@ -5,11 +5,12 @@ mod operations_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operations_w29_step;
 
+use rtdb_value::error::public;
 use std::convert::Infallible;
 
 use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
-use rtdb_value::error::{AfterApply, ConflictKind, Kind};
+use rtdb_value::error::AfterApply;
 
 use super::*;
 use super::admission::ReceiptClaim;
@@ -619,7 +620,7 @@ impl LifecycleDesk {
                     Ok(_) => return Err(Anomaly::from_code(
                         rtdb_cell_registers::errors::ACT_ANSWER, "The prepared fork was not adopted",
                     )),
-                    Err(why) if why.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected)) => Told::Refused(why),
+                    Err(why) if why.has_detail(public::FORK_DISCARD_SELECTED) => Told::Refused(why),
                     Err(why) => Told::NotCarried { at, why },
                 }
             }

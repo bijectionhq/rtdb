@@ -13,13 +13,14 @@
 #[path = "renewal_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod renewal_step;
+use rtdb_value::error::public;
 use renewal_step as step;
 
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_effects::{Monotonic, Tick};
 use rtdb_unit_store::publication::lease::UploadLease;
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
 use super::{JobBuilder, JobReply, JobRequest, JobWriter};
@@ -116,7 +117,7 @@ async fn wait_to_ask(clock: &dyn Monotonic, next: Tick, until: Tick) -> Result<T
 }
 
 fn stops(error: &Anomaly) -> bool {
-    step::stops(error.code == crate::errors::JOB_LATE, error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)))
+    step::stops(error.code == crate::errors::JOB_LATE, error.has_detail(public::LEDGER_OVERTAKEN))
 }
 
 fn late() -> Anomaly {
@@ -244,7 +245,7 @@ mod tests {
         writer.erased.store(true, Ordering::SeqCst);
         let mut renewals = Renewals::of(&writer, Arc::clone(&writer.monotonic));
         let stopped = build_held(&Takes(Duration::from_secs(3600)), &request(), &mut renewals, &CancellationToken::new()).await.unwrap_err();
-        assert!(stopped.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)));
+        assert!(stopped.has_detail(public::LEDGER_OVERTAKEN));
         assert!(writer.now() < 600);
     }
 

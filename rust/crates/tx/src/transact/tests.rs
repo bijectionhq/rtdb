@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, receipt_id, receipts_columns};
 
@@ -47,7 +48,7 @@ fn only_a_certain_selected_history_miss_is_an_empty_receipt() {
     assert_eq!(optional_receipt(Ok(answer.clone())), Ok(Some(answer)));
     let missing = unknown_receipt();
     assert_eq!(optional_receipt::<Receipt>(Err(missing.clone())), Ok(None));
-    let elsewhere = Anomaly::from_code(missing.kind.code(), "Another record is absent");
+    let elsewhere = Anomaly::from_code(missing.code.public_code(), "Another record is absent");
     for refusal in [missing.with_prior_use_unknown(), elsewhere, super::receipts::conflicting_key()] {
         assert_eq!(optional_receipt::<Receipt>(Err(refusal.clone())), Err(refusal));
     }
@@ -1980,11 +1981,11 @@ fn a_restricted_condition_is_cleared_only_at_rows_put_with_a_writable_label() {
 #[test]
 fn a_disabled_reservation_authority_refuses_with_a_definite_typed_kind() {
     use rtdb_typed_model::reservation::Refusal;
-    use rtdb_value::error::{Kind, OutcomeEffect, Retry, UnsupportedKind};
+    use rtdb_value::error::{Kind, OutcomeEffect, Retry};
 
     let refused = reservation_refused(Refusal::Disabled);
     assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_DISABLED);
-    assert_eq!(refused.kind, Kind::Unsupported(UnsupportedKind::ReservationDisabled));
+    assert_eq!(refused.code.detail, Some(public::RESERVATION_DISABLED));
     assert_eq!(refused.effect(), OutcomeEffect::NotApplied);
     assert_eq!(refused.kind.retry(), Retry::Never);
 }

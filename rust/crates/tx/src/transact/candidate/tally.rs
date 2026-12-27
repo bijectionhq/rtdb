@@ -303,6 +303,7 @@ fn add_segment(found: &mut Contribution, rule: &GroupedCount, history: &Before, 
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use rtdb_value::{time::Interval, ordered::StructFields};
 
     use super::*;
@@ -358,15 +359,15 @@ mod tests {
 
     #[test]
     fn ordered_capacity_requires_clearance_of_the_declared_domain() {
-        use {rtdb_value::error::{ForbiddenKind, Kind}, rtdb_domain::scope::ScopeFilter};
+        use {rtdb_value::rtdb_domain::scope::ScopeFilter};
         let low = ScopeFilter::scoped(ScopeGrant {
             read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into(),
         }).for_decision();
-        let forbidden = Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter);
+        let forbidden = public::CONSTRAINT_ABOVE_WRITER;
         assert!(require_constraint_clearance(&low, false, None).is_ok());
         assert!(require_constraint_clearance(&low, true, Some(b"low")).is_ok());
-        assert_eq!(require_constraint_clearance(&low, true, None).unwrap_err().kind, forbidden);
-        assert_eq!(require_constraint_clearance(&low, true, Some(b"high")).unwrap_err().kind, forbidden);
+        assert_eq!(require_constraint_clearance(&low, true, None).unwrap_err().code.detail, Some(forbidden));
+        assert_eq!(require_constraint_clearance(&low, true, Some(b"high")).unwrap_err().code.detail, Some(forbidden));
         assert!(require_constraint_clearance(&DecisionScope::unrestricted(), true, None).is_ok());
     }
 

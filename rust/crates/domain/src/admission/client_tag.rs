@@ -1,4 +1,5 @@
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::error::public;
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -10,9 +11,9 @@ impl ClientAdmissionTag {
     pub fn from_versioned(version: u32, payload: &[u8]) -> Result<Self> {
         match Self::checked(version, payload) {
             Ok(tag) => Ok(tag),
-            Err(Refusal::Version) => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid).code(),
+            Err(Refusal::Version) => Err(Anomaly::from_code(public::CLIENT_ADMISSION_TAG_INVALID.code(),
                 "The client admission tag version is unsupported")),
-            Err(Refusal::Size) => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge).code(),
+            Err(Refusal::Size) => Err(Anomaly::from_code(public::CLIENT_ADMISSION_TAG_TOO_LARGE.code(),
                 "The client admission tag exceeds 1024 bytes")),
         }
     }
@@ -40,11 +41,11 @@ mod tests {
         assert_eq!(ClientAdmissionTag::from_versioned(1, &payload).unwrap().payload(), payload.as_slice());
         for version in [0, 2, u32::MAX] {
             let error = ClientAdmissionTag::from_versioned(version, &payload).unwrap_err();
-            assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid));
+            assert_eq!(error.code.detail, Some(public::CLIENT_ADMISSION_TAG_INVALID));
             let both = ClientAdmissionTag::from_versioned(version, &[0; 1025]).unwrap_err();
-            assert_eq!(both.kind, Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid));
+            assert_eq!(both.code.detail, Some(public::CLIENT_ADMISSION_TAG_INVALID));
         }
         let error = ClientAdmissionTag::from_versioned(1, &[0; 1025]).unwrap_err();
-        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge));
+        assert_eq!(error.code.detail, Some(public::CLIENT_ADMISSION_TAG_TOO_LARGE));
     }
 }

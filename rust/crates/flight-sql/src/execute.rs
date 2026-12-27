@@ -1178,6 +1178,7 @@ fn options(native: &Session) -> StatementOptions {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use super::step::slice_count;
     use crate::ticket::Binding;
@@ -1187,9 +1188,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_lost_file_starts_the_read_again_and_any_other_failure_is_told_at_once() {
-        use rtdb_value::error::{Code, IncorrectKind, Kind, NotFoundKind};
+        use rtdb_value::error::{Code, IncorrectKind, Kind};
 
-        let missing = || Anomaly::from_code(Code::new("test/missing", Kind::NotFound(NotFoundKind::MissingObject)), "gone");
+        let missing = || Anomaly::from_code(public::MISSING_OBJECT.named("test/missing"), "gone");
         let attempts = std::sync::atomic::AtomicU32::new(0);
         let attempt = || attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let answer = before_an_answer(None, || async { if attempt() == 0 { Err(missing().into()) } else { Ok("whole") } }).await.unwrap();

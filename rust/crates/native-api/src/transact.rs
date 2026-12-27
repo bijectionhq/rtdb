@@ -551,6 +551,7 @@ pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use arrow_array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray};
     use rtdb_tx_contract::valid_time::{Written, written};
     use rtdb_value::time::Interval;
@@ -625,10 +626,10 @@ mod tests {
     #[test]
     fn a_native_write_or_schema_cannot_name_the_erasure_attachment_column() {
         use arrow_schema::{DataType, Field, Schema};
-        use rtdb_value::error::{IncorrectKind, Kind};
+        use rtdb_value::error::Kind;
 
         let reserved = rtdb_value::key_id::require_application_column(rtdb_value::key_id::UNITS).unwrap_err();
-        assert_eq!(reserved.kind, Kind::Incorrect(IncorrectKind::ReservedColumn));
+        assert_eq!(reserved.code.detail, Some(public::RESERVED_COLUMN));
         let expected = rtdb_wire::grpc::anomaly(reserved);
         let refused = row([(rtdb_value::key_id::UNITS, Arc::new(Int64Array::from(vec![1])) as ArrayRef)]).unwrap_err();
         assert_eq!((refused.code(), refused.message(), refused.details()), (expected.code(), expected.message(), expected.details()));

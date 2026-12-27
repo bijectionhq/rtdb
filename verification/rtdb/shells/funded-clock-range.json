@@ -189,7 +189,7 @@
         "rust/crates/fold-persisted/src/errors.rs"
       ],
       "require": {
-        "UNKNOWN_BASIS is declared rtdb/unknown-basis with kind Kind::Incorrect(IncorrectKind::UnknownBasis)": "pub\\s+const\\s+UNKNOWN_BASIS:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/unknown\\-basis\",\\s*Kind::Incorrect\\(IncorrectKind::UnknownBasis\\),?\\s*\\);"
+        "UNKNOWN_BASIS is declared rtdb/unknown-basis with public detail public::UNKNOWN_BASIS": "pub\\s+const\\s+UNKNOWN_BASIS:\\s*Code\\s*=\\s*public::UNKNOWN_BASIS\\.named\\(\\s*\"rtdb/unknown\\-basis\",?\\s*\\);"
       }
     },
     {

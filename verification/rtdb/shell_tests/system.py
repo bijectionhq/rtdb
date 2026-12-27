@@ -1046,7 +1046,7 @@ class SystemShellTests(ShellCase):
             ("reject oversized tags before retaining bytes", "if payload.len() > Self::MAX_BYTES {", "if false {"),
             ("preserve all accepted payload bytes", "bytes.extend_from_slice(payload);", "bytes.extend_from_slice(&[]);"),
             ("admit the supplied tag or report its exact refusal", "match Self::checked(version, payload)", "match Self::checked(1, payload)"),
-            ("admit the supplied tag or report its exact refusal", "IncorrectKind::ClientAdmissionTagTooLarge).code()", "IncorrectKind::ClientAdmissionTagInvalid).code()"),
+            ("admit the supplied tag or report its exact refusal", "public::CLIENT_ADMISSION_TAG_TOO_LARGE.code()", "public::CLIENT_ADMISSION_TAG_INVALID.code()"),
             ("debug output exposes only the length", "&self.payload().len()", "&self.payload()"),
             ("encode the accepted bytes verbatim", "payload: tag.payload().to_vec()", "payload: Vec::new()"),
             ("authority and tag have separate output fields", "PermitProvenance provenance = 1;", "ClientAdmissionTag provenance = 1;"),

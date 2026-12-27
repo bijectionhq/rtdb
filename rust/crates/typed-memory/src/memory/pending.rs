@@ -1,5 +1,6 @@
 //! Passive enumeration of pending deadline slots at one captured database head.
 //! The caller owns clock witnessing and journaling any firing before the read.
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, ops::Bound};
 
 use bincode::Options;
@@ -57,7 +58,7 @@ impl TokenPayload for Watermark {
     const PURPOSE: &'static str = "rtdb.typed-memory/pending-watermark/v1";
     const MAX_BYTES: usize = 2 * MAX_ROW_DEADLINE_KEY_BYTES + 4 * MAX_NAME_BYTES + 256;
     fn invalid() -> Anomaly {
-        Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), "Invalid pending deadline watermark")
+        Anomaly::from_code(public::INVALID_PREDICATE.code(), "Invalid pending deadline watermark")
     }
 }
 

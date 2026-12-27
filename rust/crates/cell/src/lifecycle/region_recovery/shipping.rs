@@ -14,6 +14,7 @@
 //! The cadence law keeps coverage live: a pass starts every `period` and is abandoned after `period`, so the newest
 //! published cut is never older than two periods, and each certified bucket must outlive that by its own width.
 
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, future::Future, num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -25,7 +26,7 @@ use rtdb_dr_recovery::family_head::{
 };
 use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellCertificate, CellManifest, DatabaseCut};
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use logkeeper_contract::root_digest;
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_writer::{CertifyPark, ParkImage};
@@ -415,7 +416,7 @@ fn certified<T>(answers: Vec<Result<T>>) -> Result<Vec<T>> {
 
 fn unanswered() -> Anomaly {
     Anomaly::from_code(
-        Kind::Busy(BusyKind::UncertifiedCoverage).code(), "No confirmed recovery image came in the time of this pass",
+        public::UNCERTIFIED_COVERAGE.code(), "No confirmed recovery image came in the time of this pass",
     )
 }
 

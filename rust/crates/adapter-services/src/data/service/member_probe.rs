@@ -1,5 +1,6 @@
 //! What a writer asks of another member of its fork family, and how that member answers it.
 
+use rtdb_value::error::public;
 use rtdb_domain::tenant::{TenantMember, TenantSelector};
 use std::{sync::Arc, time::Duration};
 
@@ -8,7 +9,7 @@ use rtdb_adapter_api::evidence::member_read;
 use rtdb_database::{serving::{MemberRead, ServingCatalog}};
 use rtdb_grpc::{admission::Admitted, origin::RequestOrigin};
 use rtdb_trust::trust_roots::AdmittedCapability;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind, UnavailableKind}}, rtdb_domain::scope::ProtectedRowUnreadable};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, UnavailableKind}}, rtdb_domain::scope::ProtectedRowUnreadable};
 
 use rtdb_auth::{Right, chain::ChainAdmission};
 use rtdb_domain::relay::relay_witness::RelayWitness;
@@ -104,9 +105,9 @@ pub(super) struct ProbeAnswer {
     pub(super) witness: RelayWitness,
 }
 
-fn failure(kind: &Kind) -> Failure {
-    match kind {
-        Kind::NotFound(NotFoundKind::CutRetired) => Failure::CutRetired,
+fn failure(error: &Anomaly) -> Failure {
+    if error.has_detail(public::CUT_RETIRED) { return Failure::CutRetired; }
+    match &error.kind {
         Kind::NotFound(_) => Failure::NotFound,
         Kind::Forbidden(_) => Failure::Forbidden,
         // No later try on this node reads the member.
@@ -119,7 +120,7 @@ fn failure(kind: &Kind) -> Failure {
 
 fn member_error(error: Anomaly) -> Status {
     use crate::protocol::status::reason_for_anomaly;
-    let reason = match step::told(failure(&error.kind)) {
+    let reason = match step::told(failure(&error)) {
         Told::BasisRetired => Reason::BasisRetired(proto::refusal::BasisRetired {
             cause: proto::refusal::RetiredCause::Floor.into(),
             floor: error.retired_floor(),

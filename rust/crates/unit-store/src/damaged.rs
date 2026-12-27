@@ -1,5 +1,6 @@
 //! What the readers of a storage domain found damaged.
 
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, sync::Arc};
 
 use parking_lot::Mutex;
@@ -59,7 +60,7 @@ impl DamagedObjects {
     /// `error` of a read of `object`. Where it says that the stored bytes are damaged, it names the object, and the first
     /// such read of the object raises an incident. Any other error is unchanged.
     pub fn found(&self, object: &ObjectKey, kind: StoredKind, error: Anomaly) -> Anomaly {
-        let damaged = error.is(&Kind::Fault(FaultKind::CorruptObject));
+        let damaged = error.has_detail(public::CORRUPT_OBJECT);
         if damaged && self.first(object, kind == StoredKind::RecoveryCopy) { self.tell(object, kind, &error); }
         if damaged_step::names_object(damaged, error.context.contains_key("key")) {
             error.with_context("key", object.to_string().into())
@@ -95,17 +96,17 @@ mod tests {
     use rtdb_observe::recording::IncidentRecorder;
 
     fn key(name: &str) -> ObjectKey { ObjectKey::new(format!("~objects/{name}")).unwrap() }
-    fn failed(kind: FaultKind) -> Anomaly { Anomaly::from_code(Code::new("test/read", Kind::Fault(kind)), "read") }
+    fn failed(code: Code) -> Anomaly { Anomaly::from_code(code, "read") }
 
     #[test]
     fn a_damaged_object_is_told_once_and_named_in_every_error() {
         let recorder = Arc::new(IncidentRecorder::default());
         let damaged = DamagedObjects::telling(recorder.clone());
         for _ in 0..3 {
-            let error = damaged.found(&key("a"), StoredKind::Metadata, failed(FaultKind::CorruptObject));
+            let error = damaged.found(&key("a"), StoredKind::Metadata, failed(public::CORRUPT_OBJECT.named("test/read")));
             assert_eq!(error.context["key"], "~objects/a");
         }
-        damaged.found(&key("b"), StoredKind::DataFile, failed(FaultKind::CorruptObject));
+        damaged.found(&key("b"), StoredKind::DataFile, failed(public::CORRUPT_OBJECT.named("test/read")));
         let told = recorder.take();
         assert_eq!(told.len(), 2);
         assert_eq!(told[0].detail, "The metadata file ~objects/a is damaged: test/read");
@@ -117,7 +118,7 @@ mod tests {
         let recorder = Arc::new(IncidentRecorder::default());
         let damaged = DamagedObjects::telling(recorder.clone());
         for kind in [StoredKind::DataFile, StoredKind::RecoveryCopy, StoredKind::Object, StoredKind::RecoveryCopy] {
-            damaged.found(&key("a"), kind, failed(FaultKind::CorruptObject));
+            damaged.found(&key("a"), kind, failed(public::CORRUPT_OBJECT.named("test/read")));
         }
         let told: Vec<_> = recorder.take().into_iter().map(|incident| incident.detail).collect();
         assert_eq!(told, ["The data file ~objects/a is damaged: test/read", "The recovery copy of ~objects/a is damaged: test/read"]);
@@ -127,8 +128,8 @@ mod tests {
     fn an_erased_or_failed_read_is_no_damage() {
         let recorder = Arc::new(IncidentRecorder::default());
         let damaged = DamagedObjects::telling(recorder.clone());
-        for kind in [FaultKind::KeyLost, FaultKind::Internal] {
-            assert_eq!(damaged.found(&key("a"), StoredKind::DataFile, failed(kind)), failed(kind));
+        for kind in [public::KEY_LOST.named("test/read"), Code::new("test/read", Kind::Fault(FaultKind::Internal))] {
+            assert_eq!(damaged.found(&key("a"), StoredKind::DataFile, failed(kind.clone())), failed(kind));
         }
         assert_eq!(recorder.count(OBJECT_DAMAGED_TOTAL), 0);
     }
@@ -138,7 +139,7 @@ mod tests {
         let recorder = Arc::new(IncidentRecorder::default());
         let damaged = DamagedObjects::telling(recorder.clone());
         for object in 0..=REMEMBERED {
-            damaged.found(&key(&object.to_string()), StoredKind::DataFile, failed(FaultKind::CorruptObject));
+            damaged.found(&key(&object.to_string()), StoredKind::DataFile, failed(public::CORRUPT_OBJECT.named("test/read")));
         }
         assert_eq!(recorder.count(OBJECT_DAMAGED_TOTAL), REMEMBERED + 1);
     }

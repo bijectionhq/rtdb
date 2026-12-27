@@ -1,4 +1,5 @@
-use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
+use rtdb_value::error::public;
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
 
 pub const BIRTH_RECORD: Code = Code::new("rtdb/birth-record", Kind::Fault(FaultKind::Internal));
 pub const BIRTH_RECORD_FORMAT: Code = Code::new("rtdb/birth-record-format", Kind::Unsupported(UnsupportedKind::Unsupported));
@@ -15,4 +16,4 @@ pub const LINEAGE_UNRESOLVED: Code = Code::new("rtdb/lineage-unresolved", Kind::
 pub const UNCONFIRMED_HOLDS_FULL: Code = Code::new("rtdb/unconfirmed-holds-full", Kind::Fault(FaultKind::Internal));
 pub const UNCONFIRMED_HOLDS_MISSING: Code = Code::new("rtdb/unconfirmed-holds-missing", Kind::Fault(FaultKind::Internal));
 pub const LOST_REGION_UNKNOWN: Code = Code::new("rtdb/lost-region-unknown", Kind::Incorrect(IncorrectKind::Invalid));
-pub const HOLD_GATED: Code = Code::new("rtdb/hold-gated", Kind::Conflict(ConflictKind::HoldGated));
+pub const HOLD_GATED: Code = public::HOLD_GATED.named("rtdb/hold-gated");

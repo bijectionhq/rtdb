@@ -1,0 +1,279 @@
+//! Public refusal codes that refine a family without changing its retry advice or effect.
+//! The number is the existing ErrorKind tag.
+//! Only a declared code can be materialized from a peer.
+//! A producer can supply its own diagnostic name without changing the public identity.
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A payload-free protocol code. Its fields are private so there is no unchecked constructor.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+pub struct Detail(u8);
+
+pub const PROTOCOL_VIOLATION: Detail = Detail(2);
+pub const TRANSACTION_CHARACTERISTICS_FIXED: Detail = Detail(3);
+pub const INPUT_OUT_OF_ORDER: Detail = Detail(5);
+pub const INVALID_ENTITY_ID: Detail = Detail(7);
+pub const UNINDEXED_TX: Detail = Detail(8);
+pub const INVALID_ARG_TEXT: Detail = Detail(9);
+pub const INVALID_ARG_BINARY: Detail = Detail(10);
+pub const UNKNOWN_BASIS: Detail = Detail(11);
+pub const TABLE: Detail = Detail(16);
+pub const MISSING_OBJECT: Detail = Detail(17);
+pub const ASSERT_FAILED: Detail = Detail(24);
+pub const PREPARED_QUERY_OUT_OF_DATE: Detail = Detail(25);
+pub const KEY_CONFLICT: Detail = Detail(27);
+pub const SUSPENDED: Detail = Detail(28);
+pub const HEAD_MOVED: Detail = Detail(29);
+pub const BASIS_AHEAD: Detail = Detail(34);
+pub const ERASURE_PENDING: Detail = Detail(35);
+pub const READ_RESTARTS_EXHAUSTED: Detail = Detail(40);
+pub const CORRUPT_OBJECT: Detail = Detail(45);
+pub const INVALID_PREDICATE: Detail = Detail(51);
+pub const PIN_CONFLICT: Detail = Detail(52);
+pub const OUT_OF_WINDOW: Detail = Detail(53);
+pub const CUT_RETIRED: Detail = Detail(55);
+pub const CUT_UNSEALABLE: Detail = Detail(56);
+pub const INCOMPLETE_HISTORY: Detail = Detail(57);
+pub const OUT_OF_SCOPE: Detail = Detail(58);
+pub const IMMUTABLE_LINEAGE: Detail = Detail(59);
+pub const WRITER_EPOCH_STALE: Detail = Detail(61);
+pub const QUARANTINED: Detail = Detail(62);
+pub const NAME_TAKEN: Detail = Detail(63);
+pub const FORK_RESERVATION_MISSING: Detail = Detail(64);
+pub const FORK_ATTACH_SELECTED: Detail = Detail(65);
+pub const FORK_DISCARD_SELECTED: Detail = Detail(66);
+pub const KEY_LOST: Detail = Detail(68);
+pub const REGRESSED: Detail = Detail(69);
+pub const OUTCOME_UNKNOWN: Detail = Detail(72);
+pub const NOT_DISPOSED: Detail = Detail(74);
+pub const NOT_ENDED: Detail = Detail(75);
+pub const NO_HEAD: Detail = Detail(76);
+pub const LEDGER_OVERTAKEN: Detail = Detail(78);
+pub const CLOCK_REFUSED: Detail = Detail(79);
+pub const SUCCESSOR_MOVED: Detail = Detail(80);
+pub const LOSS_REFUTED: Detail = Detail(81);
+pub const STANDING_STATE: Detail = Detail(82);
+pub const FLUSH_PRESSURE: Detail = Detail(83);
+pub const LOG_FULL: Detail = Detail(84);
+pub const NEED_READS: Detail = Detail(85);
+pub const UNCERTIFIED_COVERAGE: Detail = Detail(86);
+pub const PARK_UNSETTLED: Detail = Detail(87);
+pub const LOG_UNAVAILABLE: Detail = Detail(88);
+pub const SEGMENT_EXPIRED: Detail = Detail(89);
+pub const PLAIN_COMMITMENT: Detail = Detail(90);
+pub const NON_ERASE_RECORD: Detail = Detail(91);
+pub const DISPOSED_MARK_LOST: Detail = Detail(92);
+pub const ERASURE_INCIDENT: Detail = Detail(93);
+pub const EXPIRED: Detail = Detail(96);
+pub const SHARD_LATE: Detail = Detail(98);
+pub const NOT_OWNER: Detail = Detail(100);
+pub const GLOBAL_CHANGED: Detail = Detail(102);
+pub const ROW_ABSENT: Detail = Detail(120);
+pub const POOL_NOT_EMPTY: Detail = Detail(121);
+pub const POOL_CLOSED: Detail = Detail(122);
+pub const GRANT_ROOT_ROTATION_STALE: Detail = Detail(123);
+pub const GRANT_ROOT_ROTATION_NOT_AUTHORIZED: Detail = Detail(124);
+pub const PROTECTED_ROW_UNREADABLE: Detail = Detail(125);
+pub const INVALID_READ_WITNESS: Detail = Detail(126);
+pub const ERASED_AGGREGATE_FIELD: Detail = Detail(127);
+pub const CAPACITY_EXCEEDED: Detail = Detail(129);
+pub const CONSTRAINT_ABOVE_WRITER: Detail = Detail(130);
+pub const GENERATION_ENDED: Detail = Detail(132);
+pub const STAGING_EXHAUSTED: Detail = Detail(134);
+pub const DUPLICATE: Detail = Detail(136);
+pub const UNIT_ERASED_SINCE_DECISION: Detail = Detail(137);
+pub const ERASURE_BEHIND: Detail = Detail(138);
+pub const ERASE_STAGING_HELD: Detail = Detail(139);
+pub const GENERATION_BELOW_FLOOR: Detail = Detail(142);
+pub const UNIT_ID_TOO_SHORT: Detail = Detail(144);
+pub const FENCE_VALUE_CHANGED: Detail = Detail(145);
+pub const FENCES_UNCONFIRMED: Detail = Detail(146);
+pub const FENCES_UNENROLLED: Detail = Detail(147);
+pub const FENCE_LINEAGE_SUPERSEDED: Detail = Detail(149);
+pub const FENCE_REGISTERS_UNAVAILABLE: Detail = Detail(150);
+pub const FENCE_REGISTER_BEHIND: Detail = Detail(151);
+pub const FENCE_REGISTER_REBUILT: Detail = Detail(152);
+pub const FENCE_ENROLLED_CELL_MOVE: Detail = Detail(153);
+pub const SPAN_BUSY: Detail = Detail(154);
+pub const RESERVATION_DISABLED: Detail = Detail(156);
+pub const ERASURE_FENCED: Detail = Detail(157);
+pub const HOLD_GATED: Detail = Detail(166);
+pub const MEMBER_IPV4: Detail = Detail(167);
+pub const FUSION_IMAGE_CONFLICT: Detail = Detail(168);
+pub const RESERVED_COLUMN: Detail = Detail(173);
+pub const PUBLICATION_WRONG_DATABASE: Detail = Detail(174);
+pub const CLIENT_ADMISSION_TAG_INVALID: Detail = Detail(179);
+pub const CLIENT_ADMISSION_TAG_TOO_LARGE: Detail = Detail(180);
+pub const RETRY_BIRTH_REBOUND: Detail = Detail(181);
+pub const STALE_WORK_BOUND_LOWERED: Detail = Detail(183);
+pub const FOUNDER_UNDECLARED: Detail = Detail(184);
+pub const FOUNDER_AUTHORITY_INTEGRITY: Detail = Detail(185);
+pub const NOT_A_FOUNDER: Detail = Detail(186);
+pub const NO_STABLE_ACTOR: Detail = Detail(188);
+pub const CONFIGURATION_DRIFT: Detail = Detail(189);
+pub const FENCE_CENSUS_UNSETTLED: Detail = Detail(190);
+pub const FENCE_REBUILD_UNKNOWN: Detail = Detail(191);
+pub const FENCE_REBUILD_CONFLICT: Detail = Detail(192);
+pub const FORK_ID_SPENT: Detail = Detail(196);
+pub const RESTORE_GIVEN_UP: Detail = Detail(197);
+pub const ID_TAKEN: Detail = Detail(198);
+pub const BIRTH_ENDED_UNBORN: Detail = Detail(199);
+pub const NO_BIRTH_POOL: Detail = Detail(202);
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+impl Detail {
+    pub const fn number(self) -> u8 { self.0 }
+    pub const fn name(self) -> &'static str { self.declaration().0 }
+
+    const fn declaration(self) -> (&'static str, Family) {
+        match declaration(self.0) {
+            Some(entry) => entry,
+            None => unreachable!(),
+        }
+    }
+
+    pub const fn code(self) -> super::Code { self.named(self.name()) }
+
+    pub const fn named(self, name: &'static str) -> super::Code {
+        use super::{BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
+        let kind = match self.declaration().1 {
+            Family::Incorrect => Kind::Incorrect(IncorrectKind::Invalid),
+            Family::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
+            Family::NotFound => Kind::NotFound(NotFoundKind::NotFound),
+            Family::Forbidden => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+            Family::Conflict => Kind::Conflict(ConflictKind::Conflict),
+            Family::Busy => Kind::Busy(BusyKind::Busy),
+            Family::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
+            Family::Fault => Kind::Fault(FaultKind::Internal),
+        };
+        super::Code { name, kind, detail: Some(self) }
+    }
+}
+
+/// Reject numbers outside the public vocabulary, including tags for payload-bearing kinds.
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+pub fn detail(number: u8) -> Option<Detail> { declaration(number).map(|_| Detail(number)) }
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+enum Family { Incorrect, Unsupported, NotFound, Forbidden, Conflict, Busy, Unavailable, Fault }
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+const fn declaration(number: u8) -> Option<(&'static str, Family)> {
+    Some(match Detail(number) {
+        PROTOCOL_VIOLATION => ("rtdb.error/incorrect-protocol-violation", Family::Incorrect),
+        TRANSACTION_CHARACTERISTICS_FIXED => ("rtdb.error/incorrect-transaction-characteristics-fixed", Family::Incorrect),
+        INPUT_OUT_OF_ORDER => ("rtdb.error/incorrect-input-out-of-order", Family::Incorrect),
+        INVALID_ENTITY_ID => ("rtdb.error/incorrect-invalid-entity-id", Family::Incorrect),
+        UNINDEXED_TX => ("rtdb.error/incorrect-unindexed-tx", Family::Incorrect),
+        INVALID_ARG_TEXT => ("rtdb.error/incorrect-invalid-arg-text", Family::Incorrect),
+        INVALID_ARG_BINARY => ("rtdb.error/incorrect-invalid-arg-binary", Family::Incorrect),
+        UNKNOWN_BASIS => ("rtdb.error/incorrect-unknown-basis", Family::Incorrect),
+        TABLE => ("rtdb.error/not-found-table", Family::NotFound),
+        MISSING_OBJECT => ("rtdb.error/not-found-missing-object", Family::NotFound),
+        ASSERT_FAILED => ("rtdb.error/conflict-assert-failed", Family::Conflict),
+        PREPARED_QUERY_OUT_OF_DATE => ("rtdb.error/conflict-prepared-query-out-of-date", Family::Conflict),
+        KEY_CONFLICT => ("rtdb.error/conflict-key-conflict", Family::Conflict),
+        SUSPENDED => ("rtdb.error/conflict-suspended", Family::Conflict),
+        HEAD_MOVED => ("rtdb.error/conflict-head-moved", Family::Conflict),
+        BASIS_AHEAD => ("rtdb.error/busy-basis-ahead", Family::Busy),
+        ERASURE_PENDING => ("rtdb.error/busy-erasure-pending", Family::Busy),
+        READ_RESTARTS_EXHAUSTED => ("rtdb.error/unavailable-read-restarts-exhausted", Family::Unavailable),
+        CORRUPT_OBJECT => ("rtdb.error/fault-corrupt-object", Family::Fault),
+        INVALID_PREDICATE => ("rtdb.error/incorrect-invalid-predicate", Family::Incorrect),
+        PIN_CONFLICT => ("rtdb.error/incorrect-pin-conflict", Family::Incorrect),
+        OUT_OF_WINDOW => ("rtdb.error/incorrect-out-of-window", Family::Incorrect),
+        CUT_RETIRED => ("rtdb.error/not-found-cut-retired", Family::NotFound),
+        CUT_UNSEALABLE => ("rtdb.error/not-found-cut-unsealable", Family::NotFound),
+        INCOMPLETE_HISTORY => ("rtdb.error/not-found-incomplete-history", Family::NotFound),
+        OUT_OF_SCOPE => ("rtdb.error/forbidden-out-of-scope", Family::Forbidden),
+        IMMUTABLE_LINEAGE => ("rtdb.error/forbidden-immutable-lineage", Family::Forbidden),
+        WRITER_EPOCH_STALE => ("rtdb.error/conflict-writer-epoch-stale", Family::Conflict),
+        QUARANTINED => ("rtdb.error/conflict-quarantined", Family::Conflict),
+        NAME_TAKEN => ("rtdb.error/conflict-name-taken", Family::Conflict),
+        FORK_RESERVATION_MISSING => ("rtdb.error/conflict-fork-reservation-missing", Family::Conflict),
+        FORK_ATTACH_SELECTED => ("rtdb.error/conflict-fork-attach-selected", Family::Conflict),
+        FORK_DISCARD_SELECTED => ("rtdb.error/conflict-fork-discard-selected", Family::Conflict),
+        KEY_LOST => ("rtdb.error/fault-key-lost", Family::Fault),
+        REGRESSED => ("rtdb.error/fault-regressed", Family::Fault),
+        OUTCOME_UNKNOWN => ("rtdb.error/unavailable-outcome-unknown", Family::Unavailable),
+        NOT_DISPOSED => ("rtdb.error/incorrect-not-disposed", Family::Incorrect),
+        NOT_ENDED => ("rtdb.error/incorrect-not-ended", Family::Incorrect),
+        NO_HEAD => ("rtdb.error/not-found-no-head", Family::NotFound),
+        LEDGER_OVERTAKEN => ("rtdb.error/conflict-ledger-overtaken", Family::Conflict),
+        CLOCK_REFUSED => ("rtdb.error/conflict-clock-refused", Family::Conflict),
+        SUCCESSOR_MOVED => ("rtdb.error/conflict-successor-moved", Family::Conflict),
+        LOSS_REFUTED => ("rtdb.error/conflict-loss-refuted", Family::Conflict),
+        STANDING_STATE => ("rtdb.error/conflict-standing-state", Family::Conflict),
+        FLUSH_PRESSURE => ("rtdb.error/busy-flush-pressure", Family::Busy),
+        LOG_FULL => ("rtdb.error/busy-log-full", Family::Busy),
+        NEED_READS => ("rtdb.error/busy-need-reads", Family::Busy),
+        UNCERTIFIED_COVERAGE => ("rtdb.error/busy-uncertified-coverage", Family::Busy),
+        PARK_UNSETTLED => ("rtdb.error/busy-park-unsettled", Family::Busy),
+        LOG_UNAVAILABLE => ("rtdb.error/unavailable-log-unavailable", Family::Unavailable),
+        SEGMENT_EXPIRED => ("rtdb.error/unavailable-segment-expired", Family::Unavailable),
+        PLAIN_COMMITMENT => ("rtdb.error/fault-plain-commitment", Family::Fault),
+        NON_ERASE_RECORD => ("rtdb.error/fault-non-erase-record", Family::Fault),
+        DISPOSED_MARK_LOST => ("rtdb.error/fault-disposed-mark-lost", Family::Fault),
+        ERASURE_INCIDENT => ("rtdb.error/fault-erasure-incident", Family::Fault),
+        EXPIRED => ("rtdb.error/conflict-expired", Family::Conflict),
+        SHARD_LATE => ("rtdb.error/conflict-shard-late", Family::Conflict),
+        NOT_OWNER => ("rtdb.error/forbidden-not-owner", Family::Forbidden),
+        GLOBAL_CHANGED => ("rtdb/global-changed", Family::Conflict),
+        ROW_ABSENT => ("rtdb.error/conflict-row-absent", Family::Conflict),
+        POOL_NOT_EMPTY => ("rtdb.error/conflict-pool-not-empty", Family::Conflict),
+        POOL_CLOSED => ("rtdb.error/conflict-pool-closed", Family::Conflict),
+        GRANT_ROOT_ROTATION_STALE => ("rtdb.error/conflict-grant-root-rotation-stale", Family::Conflict),
+        GRANT_ROOT_ROTATION_NOT_AUTHORIZED => ("rtdb.error/forbidden-grant-root-rotation-not-authorized", Family::Forbidden),
+        PROTECTED_ROW_UNREADABLE => ("rtdb.error/forbidden-protected-row-unreadable", Family::Forbidden),
+        INVALID_READ_WITNESS => ("rtdb.error/incorrect-invalid-read-witness", Family::Incorrect),
+        ERASED_AGGREGATE_FIELD => ("rtdb.error/incorrect-erased-aggregate-field", Family::Incorrect),
+        CAPACITY_EXCEEDED => ("rtdb.error/conflict-capacity-exceeded", Family::Conflict),
+        CONSTRAINT_ABOVE_WRITER => ("rtdb.error/forbidden-constraint-above-writer", Family::Forbidden),
+        GENERATION_ENDED => ("rtdb.error/conflict-generation-ended", Family::Conflict),
+        STAGING_EXHAUSTED => ("rtdb.error/busy-staging-exhausted", Family::Busy),
+        DUPLICATE => ("rtdb.error/conflict-duplicate", Family::Conflict),
+        UNIT_ERASED_SINCE_DECISION => ("rtdb.error/conflict-unit-erased-since-decision", Family::Conflict),
+        ERASURE_BEHIND => ("rtdb.error/busy-erasure-behind", Family::Busy),
+        ERASE_STAGING_HELD => ("rtdb.error/busy-erase-staging-held", Family::Busy),
+        GENERATION_BELOW_FLOOR => ("rtdb.error/conflict-generation-below-floor", Family::Conflict),
+        UNIT_ID_TOO_SHORT => ("rtdb.error/incorrect-unit-id-too-short", Family::Incorrect),
+        FENCE_VALUE_CHANGED => ("rtdb/fenced", Family::Conflict),
+        FENCES_UNCONFIRMED => ("rtdb/fences-unconfirmed", Family::Conflict),
+        FENCES_UNENROLLED => ("rtdb/fences-unenrolled", Family::Busy),
+        FENCE_LINEAGE_SUPERSEDED => ("rtdb/fence-lineage-superseded", Family::Conflict),
+        FENCE_REGISTERS_UNAVAILABLE => ("rtdb/fence-registers-unavailable", Family::Busy),
+        FENCE_REGISTER_BEHIND => ("rtdb/fence-register-behind", Family::Busy),
+        FENCE_REGISTER_REBUILT => ("rtdb/fence-register-rebuilt", Family::Busy),
+        FENCE_ENROLLED_CELL_MOVE => ("rtdb/fence-enrolled-cell-move", Family::Forbidden),
+        SPAN_BUSY => ("rtdb.shard/span-busy", Family::Busy),
+        RESERVATION_DISABLED => ("rtdb.error/reservation-disabled", Family::Unsupported),
+        ERASURE_FENCED => ("rtdb.error/busy-erasure-fenced", Family::Busy),
+        HOLD_GATED => ("rtdb/hold-gated", Family::Conflict),
+        MEMBER_IPV4 => ("rtdb.net/member-ipv4", Family::Incorrect),
+        FUSION_IMAGE_CONFLICT => ("rtdb.error/conflict-fusion-image", Family::Conflict),
+        RESERVED_COLUMN => ("rtdb.error/reserved-column", Family::Incorrect),
+        PUBLICATION_WRONG_DATABASE => ("rtdb.error/incorrect-publication-wrong-database", Family::Incorrect),
+        CLIENT_ADMISSION_TAG_INVALID => ("rtdb.error/incorrect-client-admission-tag-invalid", Family::Incorrect),
+        CLIENT_ADMISSION_TAG_TOO_LARGE => ("rtdb.error/incorrect-client-admission-tag-too-large", Family::Incorrect),
+        RETRY_BIRTH_REBOUND => ("rtdb.error/conflict-retry-birth-rebound", Family::Conflict),
+        STALE_WORK_BOUND_LOWERED => ("rtdb.error/incorrect-stale-work-bound-lowered", Family::Incorrect),
+        FOUNDER_UNDECLARED => ("rtdb.error/not-found-founder-undeclared", Family::NotFound),
+        FOUNDER_AUTHORITY_INTEGRITY => ("rtdb.error/incorrect-founder-authority-integrity", Family::Incorrect),
+        NOT_A_FOUNDER => ("rtdb.error/incorrect-not-a-founder", Family::Incorrect),
+        NO_STABLE_ACTOR => ("rtdb.auth/no-stable-actor", Family::Forbidden),
+        CONFIGURATION_DRIFT => ("rtdb.authz/configuration-drift", Family::Forbidden),
+        FENCE_CENSUS_UNSETTLED => ("rtdb/fence-census-unsettled", Family::Busy),
+        FENCE_REBUILD_UNKNOWN => ("rtdb/fence-rebuild-unknown", Family::NotFound),
+        FENCE_REBUILD_CONFLICT => ("rtdb/fence-rebuild-conflict", Family::Conflict),
+        FORK_ID_SPENT => ("rtdb.error/conflict-fork-id-spent", Family::Conflict),
+        RESTORE_GIVEN_UP => ("rtdb.error/conflict-restore-given-up", Family::Conflict),
+        ID_TAKEN => ("rtdb.error/forbidden-id-taken", Family::Forbidden),
+        BIRTH_ENDED_UNBORN => ("rtdb.error/conflict-birth-ended-unborn", Family::Conflict),
+        NO_BIRTH_POOL => ("rtdb.error/busy-no-birth-pool", Family::Busy),
+        _ => return None,
+    })
+}

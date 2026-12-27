@@ -2,6 +2,7 @@
 //! A session's settings and transaction state machine, driven through a session a placed node opened (Pass N §3.1,
 //! cross-pass X10: a session is reached only through real assembly, never over a mock service).
 
+use rtdb_value::error::public;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use rtdb_session::node_runtime::NodeServices;
 use rtdb_tx_contract::values::TxOp;
 use rtdb_session::session::TxnState;
 use rtdb_session::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
-use rtdb_value::{error::{IncorrectKind, Kind, OutcomeEffect, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
+use rtdb_value::{error::{Kind, OutcomeEffect, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -453,7 +454,7 @@ async fn a_refused_begin_leaves_the_session_idle_and_characteristics_are_fixed_a
     state.read_basis().await.unwrap();
     let fixed = state.set_transaction(read_write()).unwrap_err();
     assert_eq!(fixed.code, CHARACTERISTICS_FIXED);
-    assert_eq!(fixed.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
+    assert_eq!(fixed.code.detail, Some(public::TRANSACTION_CHARACTERISTICS_FIXED));
     state.set_transaction(TransactionSettings::default()).unwrap();
     state.rollback_tx().unwrap();
     drop(session);
@@ -614,7 +615,7 @@ async fn a_retry_key_is_held_by_the_writing_transaction_and_fixed_from_its_first
     assert_eq!(*tx.key().unwrap(), order_key(b"order-1", Timestamp::MAX));
     let refused = state.set_transaction(read_only()).unwrap_err();
     assert_eq!(refused.code, KEYED_READ_ONLY);
-    assert_eq!(refused.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
+    assert_eq!(refused.code.detail, Some(public::TRANSACTION_CHARACTERISTICS_FIXED));
     assert!(state.is_read_write());
     state.set_transaction(read_write()).unwrap();
     let TxnState::Writing(tx) = state.txn() else { panic!("a keyed transaction writes") };
@@ -622,7 +623,7 @@ async fn a_retry_key_is_held_by_the_writing_transaction_and_fixed_from_its_first
     state.execute_operation(insert()).await.unwrap();
     let late = state.set_transaction(keyed(b"order-2")).unwrap_err();
     assert_eq!(late.code, LATE_KEY);
-    assert_eq!(late.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
+    assert_eq!(late.code.detail, Some(public::TRANSACTION_CHARACTERISTICS_FIXED));
     let TxnState::Writing(tx) = state.txn() else { panic!("a refused change leaves the transaction writing") };
     assert_eq!(*tx.key().unwrap(), order_key(b"order-1", Timestamp::MAX));
     state.rollback_tx().unwrap();

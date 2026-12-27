@@ -4,6 +4,7 @@
 //! renews their leases while the database builds them, and defines the table once they are whole. Every step is judged by the
 //! database, so a run that stops anywhere leaves nothing to repair, and the next run goes on from what stands. Two runs of one
 //! schema share their preparations, because the owner of a lease is the digest of the definition that it prepares.
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, time::Duration};
 
 use async_trait::async_trait;
@@ -12,7 +13,7 @@ use rtdb_typed_model::{
     model::{TableDef, TableName}, query::Answer, read::{Described, DescribedStage, Read, StageFailure},
     submit::{Mutation, Refusal, Submit}, view::ViewDef,
 };
-use {rtdb_value::{coord::LogId, error::{Anomaly, Kind, NotFoundKind, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
+use {rtdb_value::{coord::LogId, error::{Anomaly, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
 
 use crate::{Database, Decision, ReadRequest, Settlement, SubmitError};
 
@@ -359,7 +360,7 @@ async fn describe<D: Database + ?Sized>(database: &D, table: &TableName) -> Resu
     let request = ReadRequest { asks: vec![rtdb_typed_model::query::Query::from(Read::Describe { table: table.clone() }).into()], ..Default::default() };
     let page = match database.read(&request).await {
         Ok(page) => page,
-        Err(anomaly) if anomaly.kind == Kind::NotFound(NotFoundKind::Table) => return Ok(None),
+        Err(anomaly) if anomaly.has_detail(public::TABLE) => return Ok(None),
         Err(anomaly) => return Err(anomaly),
     };
     match page.answers.into_iter().next().map(|answered| answered.answer) {

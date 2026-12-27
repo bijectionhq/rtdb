@@ -1,7 +1,8 @@
 //! The anomaly that a refusal of the server is to its caller: the inverse of [`super::reason_for_anomaly`].
 
+use rtdb_value::error::public;
 use rtdb_value::{error::{
-    Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind,
+    Anomaly, Code, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind,
     Remedy, ReservationStockExhaustion, RouteRefusal, UnavailableKind, UnsupportedKind,
 }, timestamp::Timestamp};
 use rtdb_wire::error_codec::table::{self, RemedyForm};
@@ -16,7 +17,7 @@ mod received_w42_step;
 /// Reads a refusal with its effect. One without an effect may have applied, because nothing says that it did not.
 pub fn refused(refusal: &Refusal) -> Anomaly {
     let anomaly = refusal.reason.as_ref().map_or_else(
-        || told(Kind::Unsupported(UnsupportedKind::BehindSchema), "The server refused for a reason that this build does not know"),
+        || told(Kind::Unsupported(UnsupportedKind::BehindSchema).code(), "The server refused for a reason that this build does not know"),
         anomaly_of_reason,
     );
     if received_step::may_have_applied(refusal.effect() == refusal::Effect::NotApplied) {
@@ -26,7 +27,7 @@ pub fn refused(refusal: &Refusal) -> Anomaly {
     }
 }
 
-fn told(kind: Kind, message: &str) -> Anomaly { Anomaly::from_code(kind.code(), message) }
+fn told(code: Code, message: &str) -> Anomaly { Anomaly::from_code(code, message) }
 
 /// Reads the reason of a refusal, without its effect.
 pub fn anomaly_of_reason(reason: &Reason) -> Anomaly {
@@ -59,10 +60,10 @@ fn pressed(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
         Reason::Overloaded(overloaded) => match table::overload_of(overloaded.dimension) {
             Some(dimension) => Anomaly::overloaded(dimension, "The server is overloaded"),
-            None => told(Kind::Busy(BusyKind::Busy), "The server is overloaded"),
+            None => told(Kind::Busy(BusyKind::Busy).code(), "The server is overloaded"),
         },
         Reason::Busy(busy) => {
-            let anomaly = told(Kind::Busy(busy_kind(&busy.code)), "The server is busy");
+            let anomaly = told(busy_code(&busy.code), "The server is busy");
             if received_step::states_code(busy.code.len()) { anomaly.with_busy_code(busy.code.clone()) } else { anomaly }
         }
         _ => return None,
@@ -70,13 +71,16 @@ fn pressed(reason: &Reason) -> Option<Anomaly> {
 }
 
 /// A `Busy` reason carries the code of its anomaly. A reader of the feed waits for a cut and retries the rest.
-fn busy_kind(code: &str) -> BusyKind {
+fn busy_code(code: &str) -> Code {
     let named = [
-        BusyKind::ResourceExhausted, BusyKind::BasisAhead, BusyKind::ErasurePending, BusyKind::FlushPressure, BusyKind::LogFull,
-        BusyKind::NeedReads, BusyKind::UncertifiedCoverage, BusyKind::ParkUnsettled,
+        public::BASIS_AHEAD, public::ERASURE_PENDING, public::FLUSH_PRESSURE, public::LOG_FULL,
+        public::NEED_READS, public::UNCERTIFIED_COVERAGE, public::PARK_UNSETTLED,
     ];
-    let listed = named.into_iter().find(|kind| Kind::Busy(*kind).name() == code);
-    received_step::chosen(code == rtdb_value::errors::BASIS_AHEAD.name, BusyKind::BasisAhead, listed, BusyKind::Busy)
+    let listed = named.into_iter().find(|detail| detail.name() == code);
+    let detail = received_step::chosen(code == rtdb_value::errors::BASIS_AHEAD.name, Some(public::BASIS_AHEAD), listed.map(Some), None);
+    if let Some(detail) = detail { return detail.code(); }
+    let memory = Kind::Busy(BusyKind::ResourceExhausted);
+    if memory.name() == code { memory.code() } else { Kind::Busy(BusyKind::Busy).code() }
 }
 
 /// A refusal that states more than its leaf.
@@ -113,7 +117,7 @@ fn request_told(reason: &Reason, request: &refusal::InvalidRequest) -> Option<An
     match received_step::request(request.unread.is_some(), request.remedy.is_some()) {
         received_step::Request::Unread => {
             let field = request.unread.as_ref()?;
-            Some(told(Kind::Unsupported(UnsupportedKind::BehindSchema), "The server does not read a field of the request")
+            Some(told(Kind::Unsupported(UnsupportedKind::BehindSchema).code(), "The server does not read a field of the request")
                 .with_context("field", format!("{}.{}", field.message, field.number).into()))
         }
         received_step::Request::Remedy => {
@@ -164,7 +168,7 @@ fn remedy_received(told: &refusal::Remedy) -> Option<Remedy> {
 }
 
 /// The leaf of a reason. One that no call of this contract answers is a conflict that names no cause.
-fn leaf(reason: &Reason) -> Kind {
+fn leaf(reason: &Reason) -> Code {
     let known = busy_leaf(reason)
         .or_else(|| unavailable_leaf(reason))
         .or_else(|| missing_leaf(reason))
@@ -177,152 +181,152 @@ fn leaf(reason: &Reason) -> Kind {
         .or_else(|| writer_leaf(reason))
         .or_else(|| row_leaf(reason))
         .or_else(|| interruption_or_fault(reason));
-    received_w42_step::resolve(known, Kind::Conflict(ConflictKind::Conflict))
+    received_w42_step::resolve(known, Kind::Conflict(ConflictKind::Conflict).code())
 }
 
-fn busy_leaf(reason: &Reason) -> Option<Kind> {
+fn busy_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::StagingExhausted(_) => Kind::Busy(BusyKind::StagingExhausted),
-        Reason::ErasureBehind(_) => Kind::Busy(BusyKind::ErasureBehind),
-        Reason::EraseStagingHeld(_) => Kind::Busy(BusyKind::EraseStagingHeld),
-        Reason::ErasureFenced(_) => Kind::Busy(BusyKind::ErasureFenced),
-        Reason::SpanBusy(_) => Kind::Busy(BusyKind::SpanBusy),
-        Reason::NoBirthPool(_) => Kind::Busy(BusyKind::NoBirthPool),
+        Reason::StagingExhausted(_) => public::STAGING_EXHAUSTED.code(),
+        Reason::ErasureBehind(_) => public::ERASURE_BEHIND.code(),
+        Reason::EraseStagingHeld(_) => public::ERASE_STAGING_HELD.code(),
+        Reason::ErasureFenced(_) => public::ERASURE_FENCED.code(),
+        Reason::SpanBusy(_) => public::SPAN_BUSY.code(),
+        Reason::NoBirthPool(_) => public::NO_BIRTH_POOL.code(),
         // The same feed can be opened again at the same cursor.
-        Reason::ReadOvertaken(_) => Kind::Busy(BusyKind::Busy),
+        Reason::ReadOvertaken(_) => Kind::Busy(BusyKind::Busy).code(),
         _ => return None,
     })
 }
 
-fn unavailable_leaf(reason: &Reason) -> Option<Kind> {
+fn unavailable_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::Unavailable(_) | Reason::SealUnavailable(_) | Reason::Withheld(_) => Kind::Unavailable(UnavailableKind::Unavailable),
-        Reason::KeyMissing(_) => Kind::Unavailable(UnavailableKind::KeyMissing),
-        Reason::ReplicationDiffers(_) => Kind::Unavailable(UnavailableKind::ReplicationDiffers),
-        Reason::VectorUncalibrated(_) => Kind::Unavailable(UnavailableKind::VectorUncalibrated),
+        Reason::Unavailable(_) | Reason::SealUnavailable(_) | Reason::Withheld(_) => Kind::Unavailable(UnavailableKind::Unavailable).code(),
+        Reason::KeyMissing(_) => Kind::Unavailable(UnavailableKind::KeyMissing).code(),
+        Reason::ReplicationDiffers(_) => Kind::Unavailable(UnavailableKind::ReplicationDiffers).code(),
+        Reason::VectorUncalibrated(_) => Kind::Unavailable(UnavailableKind::VectorUncalibrated).code(),
         _ => return None,
     })
 }
 
-fn missing_leaf(reason: &Reason) -> Option<Kind> {
+fn missing_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::IncompleteHistory(_) | Reason::HistoryTruncated(_) => Kind::NotFound(NotFoundKind::IncompleteHistory),
-        Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::FeedPinLapsed(_) => Kind::NotFound(NotFoundKind::NotRetained),
-        Reason::CutRetired(_) => Kind::NotFound(NotFoundKind::CutRetired),
-        Reason::CutUnsealable(_) => Kind::NotFound(NotFoundKind::CutUnsealable),
-        Reason::KeyExpired(_) => Kind::NotFound(NotFoundKind::KeyExpired),
-        Reason::UnknownTable(_) => Kind::NotFound(NotFoundKind::Table),
+        Reason::IncompleteHistory(_) | Reason::HistoryTruncated(_) => public::INCOMPLETE_HISTORY.code(),
+        Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::FeedPinLapsed(_) => Kind::NotFound(NotFoundKind::NotRetained).code(),
+        Reason::CutRetired(_) => public::CUT_RETIRED.code(),
+        Reason::CutUnsealable(_) => public::CUT_UNSEALABLE.code(),
+        Reason::KeyExpired(_) => Kind::NotFound(NotFoundKind::KeyExpired).code(),
+        Reason::UnknownTable(_) => public::TABLE.code(),
         _ => return None,
     })
 }
 
-fn forbidden_leaf(reason: &Reason) -> Option<Kind> {
+fn forbidden_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::Unauthorized(_) => Kind::Forbidden(ForbiddenKind::PermissionDenied),
-        Reason::Forbidden(_) => Kind::Forbidden(ForbiddenKind::OutOfScope),
-        Reason::NoStableActor(_) => Kind::Forbidden(ForbiddenKind::NoStableActor),
-        Reason::ProtectedRowUnreadable(_) => Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable),
-        Reason::ConstraintAboveWriter(_) => Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter),
-        Reason::ConfigurationDrift(_) => Kind::Forbidden(ForbiddenKind::ConfigurationDrift),
-        Reason::ImmutableLineage(_) => Kind::Forbidden(ForbiddenKind::ImmutableLineage),
+        Reason::Unauthorized(_) => Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+        Reason::Forbidden(_) => public::OUT_OF_SCOPE.code(),
+        Reason::NoStableActor(_) => public::NO_STABLE_ACTOR.code(),
+        Reason::ProtectedRowUnreadable(_) => public::PROTECTED_ROW_UNREADABLE.code(),
+        Reason::ConstraintAboveWriter(_) => public::CONSTRAINT_ABOVE_WRITER.code(),
+        Reason::ConfigurationDrift(_) => public::CONFIGURATION_DRIFT.code(),
+        Reason::ImmutableLineage(_) => public::IMMUTABLE_LINEAGE.code(),
         _ => return None,
     })
 }
 
-fn request_leaf(reason: &Reason) -> Option<Kind> {
+fn request_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::Unsupported(_) | Reason::Unindexed(_) => Kind::Unsupported(UnsupportedKind::Unsupported),
-        Reason::ReservationDisabled(_) => Kind::Unsupported(UnsupportedKind::ReservationDisabled),
-        Reason::InvalidRequest(_) | Reason::InvalidMutation(_) | Reason::IncompatibleDefinition(_) => Kind::Incorrect(IncorrectKind::Invalid),
-        Reason::InvalidPredicate(_) => Kind::Incorrect(IncorrectKind::InvalidPredicate),
-        Reason::InvalidReadWitness(_) => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
-        Reason::PinConflict(_) => Kind::Incorrect(IncorrectKind::PinConflict),
-        Reason::OutOfWindow(_) => Kind::Incorrect(IncorrectKind::OutOfWindow),
+        Reason::Unsupported(_) | Reason::Unindexed(_) => Kind::Unsupported(UnsupportedKind::Unsupported).code(),
+        Reason::ReservationDisabled(_) => public::RESERVATION_DISABLED.code(),
+        Reason::InvalidRequest(_) | Reason::InvalidMutation(_) | Reason::IncompatibleDefinition(_) => Kind::Incorrect(IncorrectKind::Invalid).code(),
+        Reason::InvalidPredicate(_) => public::INVALID_PREDICATE.code(),
+        Reason::InvalidReadWitness(_) => public::INVALID_READ_WITNESS.code(),
+        Reason::PinConflict(_) => public::PIN_CONFLICT.code(),
+        Reason::OutOfWindow(_) => public::OUT_OF_WINDOW.code(),
         _ => return None,
     })
 }
 
-fn limit_leaf(reason: &Reason) -> Option<Kind> {
+fn limit_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::RowPageUnbounded(_) => Kind::Incorrect(IncorrectKind::RowPageUnbounded),
-        Reason::UnitIdTooShort(_) => Kind::Incorrect(IncorrectKind::UnitIdTooShort),
-        Reason::ErasedAggregateField(_) => Kind::Incorrect(IncorrectKind::ErasedAggregateField),
+        Reason::RowPageUnbounded(_) => Kind::Incorrect(IncorrectKind::RowPageUnbounded).code(),
+        Reason::UnitIdTooShort(_) => public::UNIT_ID_TOO_SHORT.code(),
+        Reason::ErasedAggregateField(_) => public::ERASED_AGGREGATE_FIELD.code(),
         Reason::LimitExceeded(limit) => Kind::Incorrect(IncorrectKind::LimitExceeded(
             received_w42_step::resolve(table::refused_limit_of(limit.kind), LimitKind::RequestSize),
-        )),
-        Reason::VectorWork(_) => Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RequestSize)),
+        )).code(),
+        Reason::VectorWork(_) => Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RequestSize)).code(),
         _ => return None,
     })
 }
 
-fn capacity_leaf(reason: &Reason) -> Option<Kind> {
+fn capacity_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::CapacityExceeded(_) => Kind::Conflict(ConflictKind::CapacityExceeded),
+        Reason::CapacityExceeded(_) => public::CAPACITY_EXCEEDED.code(),
         Reason::ReservationStockExhausted(cause) => received_w42_step::resolve(
             table::stock_of(cause.stock).map(|stock| Kind::Conflict(
                 ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock }),
-            )), Kind::Conflict(ConflictKind::CapacityExceeded),
+            ).code()), public::CAPACITY_EXCEEDED.code(),
         ),
         _ => return None,
     })
 }
 
-fn identity_leaf(reason: &Reason) -> Option<Kind> {
+fn identity_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::Duplicate(_) => Kind::Conflict(ConflictKind::Duplicate),
-        Reason::NameTaken(_) => Kind::Conflict(ConflictKind::NameTaken),
-        Reason::KeyConflict(_) => Kind::Conflict(ConflictKind::KeyConflict),
-        Reason::RetryUnverifiable(cause) => Kind::Conflict(ConflictKind::RetryUnverifiable { position: cause.position }),
-        Reason::RetryBirthRebound(_) => Kind::Conflict(ConflictKind::RetryBirthRebound),
-        Reason::RetryHistoryLost(_) => Kind::Conflict(ConflictKind::RetryHistoryLost),
-        Reason::RetryAnotherPlace(_) => Kind::Conflict(ConflictKind::RetryAnotherPlace),
+        Reason::Duplicate(_) => public::DUPLICATE.code(),
+        Reason::NameTaken(_) => public::NAME_TAKEN.code(),
+        Reason::KeyConflict(_) => public::KEY_CONFLICT.code(),
+        Reason::RetryUnverifiable(cause) => Kind::Conflict(ConflictKind::RetryUnverifiable { position: cause.position }).code(),
+        Reason::RetryBirthRebound(_) => public::RETRY_BIRTH_REBOUND.code(),
+        Reason::RetryHistoryLost(_) => Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
+        Reason::RetryAnotherPlace(_) => Kind::Conflict(ConflictKind::RetryAnotherPlace).code(),
         _ => return None,
     })
 }
 
-fn head_leaf(reason: &Reason) -> Option<Kind> {
+fn head_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::AssertFailed(_) => Kind::Conflict(ConflictKind::AssertFailed),
-        Reason::Suspended(_) => Kind::Conflict(ConflictKind::Suspended),
-        Reason::HeadMoved(_) => Kind::Conflict(ConflictKind::HeadMoved),
-        Reason::Undone(_) => Kind::Conflict(ConflictKind::CutUndone),
-        Reason::Fenced(_) => Kind::Conflict(ConflictKind::Fenced),
-        Reason::Conflict(_) => Kind::Conflict(ConflictKind::Conflict),
+        Reason::AssertFailed(_) => public::ASSERT_FAILED.code(),
+        Reason::Suspended(_) => public::SUSPENDED.code(),
+        Reason::HeadMoved(_) => public::HEAD_MOVED.code(),
+        Reason::Undone(_) => Kind::Conflict(ConflictKind::CutUndone).code(),
+        Reason::Fenced(_) => Kind::Conflict(ConflictKind::Fenced).code(),
+        Reason::Conflict(_) => Kind::Conflict(ConflictKind::Conflict).code(),
         _ => return None,
     })
 }
 
-fn writer_leaf(reason: &Reason) -> Option<Kind> {
+fn writer_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::WriterEpochStale(_) => Kind::Conflict(ConflictKind::WriterEpochStale),
-        Reason::WriterQuarantined(_) => Kind::Conflict(ConflictKind::Quarantined),
-        Reason::IncarnationChanged(_) => Kind::Conflict(ConflictKind::IncarnationChanged),
-        Reason::RankedContinuationStale(_) => Kind::Conflict(ConflictKind::RankedContinuationStale),
-        Reason::FusionImageConflict(_) => Kind::Conflict(ConflictKind::FusionImageConflict),
+        Reason::WriterEpochStale(_) => public::WRITER_EPOCH_STALE.code(),
+        Reason::WriterQuarantined(_) => public::QUARANTINED.code(),
+        Reason::IncarnationChanged(_) => Kind::Conflict(ConflictKind::IncarnationChanged).code(),
+        Reason::RankedContinuationStale(_) => Kind::Conflict(ConflictKind::RankedContinuationStale).code(),
+        Reason::FusionImageConflict(_) => public::FUSION_IMAGE_CONFLICT.code(),
         _ => return None,
     })
 }
 
-fn row_leaf(reason: &Reason) -> Option<Kind> {
+fn row_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::Erased(cause) => Kind::Conflict(ConflictKind::Erased { unit: cause.unit.to_vec() }),
-        Reason::UnitErasedSinceDecision(_) => Kind::Conflict(ConflictKind::UnitErasedSinceDecision),
-        Reason::EraseRetired(_) => Kind::Conflict(ConflictKind::EraseRetired),
-        Reason::Expired(_) => Kind::Conflict(ConflictKind::Expired),
-        Reason::RowAbsent(_) => Kind::Conflict(ConflictKind::RowAbsent),
-        Reason::GenerationEnded(_) => Kind::Conflict(ConflictKind::GenerationEnded),
-        Reason::GenerationBelowFloor(_) => Kind::Conflict(ConflictKind::GenerationBelowFloor),
+        Reason::Erased(cause) => Kind::Conflict(ConflictKind::Erased { unit: cause.unit.to_vec() }).code(),
+        Reason::UnitErasedSinceDecision(_) => public::UNIT_ERASED_SINCE_DECISION.code(),
+        Reason::EraseRetired(_) => Kind::Conflict(ConflictKind::EraseRetired).code(),
+        Reason::Expired(_) => public::EXPIRED.code(),
+        Reason::RowAbsent(_) => public::ROW_ABSENT.code(),
+        Reason::GenerationEnded(_) => public::GENERATION_ENDED.code(),
+        Reason::GenerationBelowFloor(_) => public::GENERATION_BELOW_FLOOR.code(),
         _ => return None,
     })
 }
 
-fn interruption_or_fault(reason: &Reason) -> Option<Kind> {
+fn interruption_or_fault(reason: &Reason) -> Option<Code> {
     Some(match reason {
-        Reason::Withdrawn(_) => Kind::Interrupted(InterruptedKind::Withdrawn),
-        Reason::Cancelled(_) => Kind::Interrupted(InterruptedKind::Cancelled),
-        Reason::Internal(_) => Kind::Fault(FaultKind::Internal),
-        Reason::LogRegressed(_) => Kind::Fault(FaultKind::Regressed),
-        Reason::UnrecordableDecision(_) => Kind::Fault(FaultKind::UnrecordableDecision),
+        Reason::Withdrawn(_) => Kind::Interrupted(InterruptedKind::Withdrawn).code(),
+        Reason::Cancelled(_) => Kind::Interrupted(InterruptedKind::Cancelled).code(),
+        Reason::Internal(_) => Kind::Fault(FaultKind::Internal).code(),
+        Reason::LogRegressed(_) => public::REGRESSED.code(),
+        Reason::UnrecordableDecision(_) => Kind::Fault(FaultKind::UnrecordableDecision).code(),
         _ => return None,
     })
 }
@@ -337,21 +341,21 @@ mod tests {
     #[test]
     fn a_refusal_keeps_the_leaf_of_the_anomaly_that_it_was_made_from() {
         for kind in [
-            Kind::Busy(BusyKind::Busy), Kind::Busy(BusyKind::BasisAhead), Kind::Busy(BusyKind::ResourceExhausted),
-            Kind::Busy(BusyKind::StagingExhausted), Kind::Busy(BusyKind::ErasureFenced), Kind::Busy(BusyKind::Overloaded(Overload::Pins)),
-            Kind::Conflict(ConflictKind::KeyConflict), Kind::Conflict(ConflictKind::RetryHistoryLost),
-            Kind::Conflict(ConflictKind::RetryUnverifiable { position: 7 }), Kind::Conflict(ConflictKind::Erased { unit: vec![3; 16] }),
-            Kind::Conflict(ConflictKind::EraseRetired), Kind::Conflict(ConflictKind::WriterEpochStale),
-            Kind::NotFound(NotFoundKind::KeyExpired), Kind::NotFound(NotFoundKind::Table), Kind::NotFound(NotFoundKind::NotRetained),
-            Kind::NotFound(NotFoundKind::IncompleteHistory), Kind::Incorrect(IncorrectKind::PinConflict),
-            Kind::Incorrect(IncorrectKind::OutOfWindow), Kind::Incorrect(IncorrectKind::InvalidPredicate),
-            Kind::Unavailable(UnavailableKind::KeyMissing), Kind::Forbidden(ForbiddenKind::OutOfScope),
-            Kind::Fault(FaultKind::UnrecordableDecision), Kind::Route(RouteRefusal::NoWriter), Kind::Route(RouteRefusal::Gone),
+            Kind::Busy(BusyKind::Busy).code(), public::BASIS_AHEAD.code(), Kind::Busy(BusyKind::ResourceExhausted).code(),
+            public::STAGING_EXHAUSTED.code(), public::ERASURE_FENCED.code(), Kind::Busy(BusyKind::Overloaded(Overload::Pins)).code(),
+            public::KEY_CONFLICT.code(), Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
+            Kind::Conflict(ConflictKind::RetryUnverifiable { position: 7 }).code(), Kind::Conflict(ConflictKind::Erased { unit: vec![3; 16] }).code(),
+            Kind::Conflict(ConflictKind::EraseRetired).code(), public::WRITER_EPOCH_STALE.code(),
+            Kind::NotFound(NotFoundKind::KeyExpired).code(), public::TABLE.code(), Kind::NotFound(NotFoundKind::NotRetained).code(),
+            public::INCOMPLETE_HISTORY.code(), public::PIN_CONFLICT.code(),
+            public::OUT_OF_WINDOW.code(), public::INVALID_PREDICATE.code(),
+            Kind::Unavailable(UnavailableKind::KeyMissing).code(), public::OUT_OF_SCOPE.code(),
+            Kind::Fault(FaultKind::UnrecordableDecision).code(), Kind::Route(RouteRefusal::NoWriter).code(), Kind::Route(RouteRefusal::Gone).code(),
         ] {
-            let reason = reason_for_anomaly(&Anomaly::from_code(kind.code(), "told"));
-            assert_eq!(anomaly_of_reason(&reason).kind, kind);
+            let reason = reason_for_anomaly(&Anomaly::from_code(kind.clone(), "told"));
+            assert_eq!(anomaly_of_reason(&reason).code, kind);
         }
-        let early = Anomaly::from_code(Kind::Incorrect(IncorrectKind::OutOfWindow).code(), "early")
+        let early = Anomaly::from_code(public::OUT_OF_WINDOW.code(), "early")
             .with_remedy(Remedy::PinEndTooEarly { earliest: Timestamp(9) });
         assert_eq!(anomaly_of_reason(&reason_for_anomaly(&early)).remedy(), early.remedy());
         let moved = Anomaly::moved("pool-b".to_owned(), 4);

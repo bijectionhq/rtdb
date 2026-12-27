@@ -4,12 +4,12 @@
 //! only by one CAS on the whole record. It is keyed by the family lineage, whatever member issues (H.17), and is never
 //! deleted while the lineage exists, so its `gating_gen` is monotonic for the family's life (H.19.0).
 
+use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
 use super::{*, unconfirmed_holds::UnconfirmedHolds};
 use rtdb_format::log_record::scope::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
 use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_value::coord::{Lsn, Version};
-use rtdb_value::error::{BusyKind, Kind};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drain_step;
@@ -845,7 +845,7 @@ impl ForkFence {
 
 pub fn fenced() -> Anomaly {
     Anomaly::from_code(
-        Kind::Busy(BusyKind::ErasureFenced).code(),
+        public::ERASURE_FENCED.code(),
         "A family retention-hold fence blocks the operation",
     )
 }
@@ -859,7 +859,7 @@ fn issuer_ended() -> Anomaly {
 /// once its instances are removed.
 pub fn fence_draining() -> Anomaly {
     Anomaly::from_code(
-        Kind::Busy(BusyKind::ErasureFenced).code(),
+        public::ERASURE_FENCED.code(),
         "hold-draining: the database's retention-hold or publication instance still stands; its End waits for it",
     )
 }
@@ -867,7 +867,7 @@ pub fn fence_draining() -> Anomaly {
 /// A restore at an issuer waited a turn for `HOLD(lineage)` (§2.10-H.19 G10): retryable.
 pub fn restore_fence_busy() -> Anomaly {
     Anomaly::from_code(
-        Kind::Busy(BusyKind::ErasureFenced).code(),
+        public::ERASURE_FENCED.code(),
         "A restore at a retention-hold issuer waits for the family's hold to be decided",
     )
 }
@@ -875,7 +875,7 @@ pub fn restore_fence_busy() -> Anomaly {
 /// Another hold instance of the family stands: an internal retry in the erase's turn (H.2.2, H.18).
 pub fn hold_busy() -> Anomaly {
     Anomaly::from_code(
-        Kind::Busy(BusyKind::ErasureFenced).code(),
+        public::ERASURE_FENCED.code(),
         "Another retention hold of the family is capturing",
     )
 }
@@ -1014,7 +1014,7 @@ pub(crate) async fn retire_slot(
 ) -> Result<()> {
     let slot = SlotRecord::read(store, family).await?;
     let leases = Passthrough::register_entry(Register::Lineage, &format!("{}/fence-leases", family.simple()))?;
-    let occupied = || Anomaly::from_code(Kind::Busy(BusyKind::ErasureFenced).code(),
+    let occupied = || Anomaly::from_code(public::ERASURE_FENCED.code(),
         "The family fence cannot retire while an instance, waiter or lease remains");
     let blocked = fork_fence_step::slot_retire_blocked(
         slot.is_some(),
@@ -1071,7 +1071,7 @@ mod tests {
         let tag = write_fence_record(&store, &key, None, SLOT_FORMAT, &slot).await.unwrap().unwrap();
         let refuse = async || {
             let destroy = async { panic!("a family with outstanding hold work cannot be destroyed") };
-            assert!(retire_slot(&store, family, destroy).await.unwrap_err().is(&Kind::Busy(BusyKind::ErasureFenced)));
+            assert!(retire_slot(&store, family, destroy).await.unwrap_err().has_detail(public::ERASURE_FENCED));
         };
         refuse().await;
 
@@ -1099,7 +1099,7 @@ mod tests {
         let late = FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Opening { sent_through: Lsn(0) } };
         late.write(&store, family, stream, None).await.unwrap().unwrap();
         let live = async { panic!("a stream whose id is not spent still holds the family") };
-        assert!(retire_slot(&store, family, live).await.unwrap_err().is(&Kind::Busy(BusyKind::ErasureFenced)));
+        assert!(retire_slot(&store, family, live).await.unwrap_err().has_detail(public::ERASURE_FENCED));
 
         assert!(spend(&store, stream).await.unwrap());
         let mut destroyed = false;

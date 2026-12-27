@@ -1,5 +1,6 @@
 //! Drop, terminal seals, quarantine and declared loss.
 
+use rtdb_value::error::public;
 use std::convert::Infallible;
 use std::time::Duration;
 use rtdb_effects::plan::drive;
@@ -583,7 +584,7 @@ impl LifecycleActs {
                 Ok(told) => Ok::<_, Infallible>(told),
                 Err(why) => {
                     let unsealed = terminal_step::loss_failure_is_unsealed(
-                        why.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)),
+                        why.has_detail(public::LOSS_REFUTED),
                         why.code == rtdb_cell_registers::errors::LOSS_DURABLE,
                         why.code == rtdb_log::errors::HEAD_MOVED,
                     );

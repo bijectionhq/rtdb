@@ -197,7 +197,7 @@ mod tests {
             .with_context("from-type", vector_type_data(&form).unwrap());
 
         let bytes = serde_json::to_vec(&error).unwrap();
-        assert_eq!(serde_json::from_slice::<Anomaly>(&bytes).unwrap(), Anomaly { code: error.kind.code(), ..error.clone() });
+        assert_eq!(serde_json::from_slice::<Anomaly>(&bytes).unwrap(), Anomaly { code: error.code.public_code(), ..error.clone() });
         let plain = serde_json::to_value(JsonAnomaly::from(&error)).unwrap();
         assert_eq!(plain["data"]["from-type"], "#xt/type #{:utf8 :i64}");
         assert_eq!(plain["code"], code);

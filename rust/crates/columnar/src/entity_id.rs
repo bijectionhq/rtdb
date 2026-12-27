@@ -158,6 +158,7 @@ pub(crate) fn invalid() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use std::sync::Arc;
 
     use arrow_array::{ArrayRef, UnionArray, builder::{BinaryBuilder, FixedSizeBinaryBuilder, Int64Builder, StringBuilder}};
@@ -272,18 +273,17 @@ mod tests {
     #[test]
     fn execution_owned_id_reads_distinguish_invalid_values_from_arrow_read_errors() {
         use arrow_array::BooleanArray;
-        use rtdb_value::error::{IncorrectKind, Kind};
 
         let field = Field::new("_id", DataType::Boolean, true);
         let values = BooleanArray::from(vec![Some(true), None]);
         let invalid = crate::read_execution_owned_entity_id(&field, &values, 0).unwrap_err();
-        assert!(invalid.is(&Kind::Incorrect(IncorrectKind::InvalidEntityId)));
+        assert!(invalid.has_detail(public::INVALID_ENTITY_ID));
         assert_eq!(invalid.code.name, "rtdb.value/invalid-id");
         assert_eq!(crate::read_execution_owned_entity_id(&field, &values, 1).unwrap(), None);
 
         let out_of_bounds = crate::read_execution_owned_entity_id(&field, &values, 2).unwrap_err();
         assert_eq!(out_of_bounds.code.name, "rtdb/row-index");
-        assert!(!out_of_bounds.is(&Kind::Incorrect(IncorrectKind::InvalidEntityId)));
+        assert!(!out_of_bounds.has_detail(public::INVALID_ENTITY_ID));
     }
 
     #[test]

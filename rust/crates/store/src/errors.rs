@@ -1,5 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
+use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, ForbiddenKind, UnsupportedKind, UnavailableKind};
 
 pub const CODEC: Code = Code::new("rtdb.directory/codec", Kind::Fault(FaultKind::Internal));
@@ -11,6 +12,6 @@ pub const FORMAT_UNSUPPORTED: Code =
     Code::new("rtdb.directory/format-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEY: Code = Code::new("rtdb.directory/key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const OUTCOME_UNKNOWN: Code =
-    Code::new(crate::register::OUTCOME_UNKNOWN, Kind::Unavailable(UnavailableKind::OutcomeUnknown));
+    public::OUTCOME_UNKNOWN.named(crate::register::OUTCOME_UNKNOWN);
 pub const S3: Code = Code::new("rtdb.directory/s3", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const STORE: Code = Code::new("rtdb.directory/store", Kind::Unavailable(UnavailableKind::Unavailable));

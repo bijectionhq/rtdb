@@ -2,6 +2,7 @@
 //! for [`LifecycleDesk`] and renders [`LifecycleOutcome`] / [`LifecycleReadAnswer`] into proto
 //! replies (Pass C §3.5, I09-48).
 
+use rtdb_value::error::public;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,7 +33,7 @@ use rtdb_log::terminal_register::TerminalSource;
 use rtdb_trust::{capability::Coverage, trust_roots::AdmittedCapability};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::{TerminalCut, Version};
-use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, NotFoundKind, OutcomeEffect, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result};
 
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use super::{Done, ForkedChild, Ordered, Publication, Request, custody_seal, hosted_step, reads::{LifecycleReads, reaches_born}};
@@ -132,7 +133,7 @@ fn seal_refusal(db: Db, asked: TerminalCut, refused: &OrderRefused) -> Refused {
         }), refused);
     }
     let inherited = refused.context.get(rtdb_database::serving::INHERITED_THROUGH).and_then(|through| through.as_u64());
-    let is_unsealable = refused.is(&Kind::NotFound(NotFoundKind::CutUnsealable));
+    let is_unsealable = refused.has_detail(public::CUT_UNSEALABLE);
     if hosted_step::seal_refusal_is_inherited(inherited.is_some(), is_unsealable) && let Some(through) = inherited {
         let cut = proto::Cut { database_id: wire(db), position: Some(asked.position), time_micros: asked.time_micros };
         Refused::of(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut), inherited_through: Some(through) }), refused)
@@ -411,7 +412,7 @@ impl LifecycleApi {
     async fn refused_birth(
         &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db, refused: &OrderRefused,
     ) -> Refused {
-        let holder = if hosted_step::refused_birth_needs_reach(refused.is(&Kind::Forbidden(ForbiddenKind::IdTaken))) {
+        let holder = if hosted_step::refused_birth_needs_reach(refused.has_detail(public::ID_TAKEN)) {
             Some(self.reads.require_reach(capability, actor, database).await)
         } else {
             None
@@ -478,7 +479,7 @@ impl LifecycleApi {
         let read = LifecycleReadRequest { pool: self.pool.clone(), read: LifecycleRead::ForkBirth { child, log_cut: None } };
         match self.desk.read(caller, read).await {
             Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }) => Ok(Some((Some(end), birth, unread))),
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::ForkIdSpent)) => Ok(Some((None, None, false))),
+            Err(error) if error.has_detail(public::FORK_ID_SPENT) => Ok(Some((None, None, false))),
             Ok(_) => Ok(None),
             Err(error) => Err(error),
         }
@@ -746,7 +747,7 @@ impl LifecycleApi {
                 self.replay_fork_end(capability, replay, end, birth, unread).await
             }
             Ok(_) => Err(Refused::open(unavailable())),
-            Err(error) if error.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => {
+            Err(error) if error.has_detail(public::ID_TAKEN) => {
                 Err(self.refused_birth(capability, creator, replay.child, &OrderRefused::from(error)).await)
             }
             Err(error) => Err(replay_refusal(&error)),
@@ -846,7 +847,7 @@ impl LifecycleApi {
         self.recorded_source(capability, child, parent, cut, &req.feed_key).await.map_err(before)?;
         match self.desk.admit(caller, &key, now, cell_req).await {
             Ok(outcome) => self.render_discard(&outcome, &req.feed_key, order).await.map_err(|e| Refused::open(refusal(&e)))?,
-            Err(refused) if refused.is(&Kind::Conflict(ConflictKind::ForkIdSpent)) => {
+            Err(refused) if refused.has_detail(public::FORK_ID_SPENT) => {
                 let told = self.discard_of_ended(caller, capability, child, &named).await
                     .map_err(|error| Refused::of(refusal(&error), &refused))?;
                 Err(Refused::of(told, &refused))

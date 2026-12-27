@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use rtdb_effects::manual::SharedWall;
@@ -246,7 +247,7 @@ async fn a_pass_that_misses_a_database_keeps_its_cut_and_cannot_drop_it() {
     serving.advance_floor(CELL, &bucket(2), Version(11)).await.unwrap();
     let (certificate, view) = serving.latest(CELL).await.unwrap().unwrap();
     let coverage = verify_latest_cell_cut(&certificate, CELL, &view).unwrap();
-    assert!(coverage.cut().database(damaged).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert!(coverage.cut().database(damaged).unwrap_err().has_detail(public::CUT_RETIRED));
     assert_eq!(coverage.cut().database(Uuid::from_u128(1)).unwrap().covered_position, 14);
 }
 

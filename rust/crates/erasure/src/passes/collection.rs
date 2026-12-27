@@ -18,6 +18,7 @@
 //!   it from the lineage.
 //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
+use rtdb_value::error::public;
 use crate::storage::{DisposalStep, ErasureStorage};
 
 use rtdb_store::ObjectRead;
@@ -51,7 +52,7 @@ use rtdb_keys::keyrings::{KeptRing, KeyringRegions, Unnamed};
 use rtdb_reclaim::counted_roots::Counted;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims, RingKept};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
-use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
@@ -389,10 +390,10 @@ impl ByReachability {
 
     fn finish_disposed_err(storage: &ErasureStorage, db: Uuid, error: Anomaly) -> Result<DisposalStep> {
         let kind = disposal_plan::judge_disposed_error(
-            error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)),
+            error.has_detail(public::UNCERTIFIED_COVERAGE),
             error.code == rtdb_gc::errors::DISPOSAL_AWAIT,
-            matches!(error.kind, Kind::Incorrect(IncorrectKind::NotDisposed)),
-            matches!(error.kind, Kind::Fault(FaultKind::DisposedMarkLost)),
+            error.has_detail(public::NOT_DISPOSED),
+            error.has_detail(public::DISPOSED_MARK_LOST),
         );
         match kind {
             disposal_plan::DisposedErrorKind::Defer => Ok(DisposalStep::Deferred),
@@ -425,7 +426,7 @@ impl ByReachability {
             // The hold keeps the data of this database. An erase that its log owes the living relatives does not wait for it.
             return match collector.settle_issuer(&log, ended, &order).await {
                 Ok(_) => Ok(DisposalStep::Remaining { until }),
-                Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => Ok(DisposalStep::Deferred),
+                Err(error) if error.has_detail(public::UNCERTIFIED_COVERAGE) => Ok(DisposalStep::Deferred),
                 Err(error) => Err(error),
             };
         }
@@ -743,7 +744,7 @@ fn names_all(db: Uuid, walked: &Walked<super::erasure::Replaced, Anomaly>) -> bo
 
 /// Whether `error` says that an object is stored and does not decode. Reading it again answers the same until its bytes are
 /// restored, so a pass sets the object aside and does its other work.
-fn is_damaged(error: &Anomaly) -> bool { error.is(&Kind::Fault(FaultKind::CorruptObject)) }
+fn is_damaged(error: &Anomaly) -> bool { error.has_detail(public::CORRUPT_OBJECT) }
 
 /// What an operator is told of a disposal of `database` that failed on damaged bytes: the object, or only the code where the
 /// error names none. Nothing but restored bytes lets such a disposal go on, so it is never taken as finished, and its due

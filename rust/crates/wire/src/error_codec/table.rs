@@ -1,8 +1,9 @@
 //! What each number of a refusal on the wire means, in both directions: the kind of an error, its effect, its limit, the
 //! overloaded dimension, the stock, the cause of a move and the remedy.
 //!
-//! `rtdb.error.v1.Error` and `rtdb.data.v1.Refusal` are written and read by this table alone. A number that is missing
-//! or that this build does not know is never read as a case. `verification/verus/error_table` mounts this file.
+//! The public code registry refines plain rows while this table determines their behavioral kind.
+//! Unknown numbers have no row.
+//! `verification/verus/error_table` mounts this file.
 
 #![allow(unexpected_cfgs)]
 // The prover reads a match, and no combinator of Option.
@@ -12,6 +13,7 @@
 use vstd::prelude::*;
 
 use rtdb_value::error::{
+    public,
     BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, OutcomeEffect,
     Overload, PublicationMoveCause, Remedy, Repeat, ReservationStock, ReservationStockExhaustion, RouteRefusal, UnavailableKind,
     UnsupportedKind,
@@ -384,149 +386,50 @@ pub fn kind_number(kind: &Kind) -> i32 {
     match kind {
         Kind::Incorrect(leaf) => match leaf {
             IncorrectKind::Invalid => 1,
-            IncorrectKind::ProtocolViolation => 2,
-            IncorrectKind::TransactionCharacteristicsFixed => 3,
             IncorrectKind::NumericValueOutOfRange => 4,
-            IncorrectKind::InputOutOfOrder => 5,
-            IncorrectKind::InvalidEntityId => 7,
-            IncorrectKind::UnindexedTx => 8,
-            IncorrectKind::InvalidArgText => 9,
-            IncorrectKind::InvalidArgBinary => 10,
-            IncorrectKind::UnknownBasis => 11,
             IncorrectKind::LimitExceeded(_) => 12,
-            IncorrectKind::UnitIdTooShort => 144,
-            IncorrectKind::InvalidPredicate => 51,
             IncorrectKind::RowPageUnbounded => 204,
-            IncorrectKind::InvalidReadWitness => 126,
-            IncorrectKind::ErasedAggregateField => 127,
-            IncorrectKind::PinConflict => 52,
-            IncorrectKind::OutOfWindow => 53,
-            IncorrectKind::StaleWorkBoundLowered => 183,
-            IncorrectKind::FounderAuthorityIntegrity => 185,
-            IncorrectKind::NotAFounder => 186,
-            IncorrectKind::ReservedColumn => 173,
-            IncorrectKind::PublicationWrongDatabase => 174,
-            IncorrectKind::MemberIpv4 => 167,
-            IncorrectKind::NotDisposed => 74,
-            IncorrectKind::NotEnded => 75,
-            IncorrectKind::ClientAdmissionTagInvalid => 179,
-            IncorrectKind::ClientAdmissionTagTooLarge => 180,
         },
         Kind::NotFound(leaf) => match leaf {
-            NotFoundKind::FounderUndeclared => 184,
-            NotFoundKind::FenceRebuildUnknown => 191,
             NotFoundKind::NotFound => 14,
             NotFoundKind::Database => 15,
-            NotFoundKind::Table => 16,
-            NotFoundKind::MissingObject => 17,
             NotFoundKind::KeyExpired => 54,
-            NotFoundKind::CutRetired => 55,
             NotFoundKind::NotRetained => 194,
-            NotFoundKind::CutUnsealable => 56,
-            NotFoundKind::IncompleteHistory => 57,
-            NotFoundKind::NoHead => 76,
         },
         Kind::Unsupported(leaf) => match leaf {
             UnsupportedKind::Unsupported => 13,
-            UnsupportedKind::ReservationDisabled => 156,
             UnsupportedKind::BehindSchema => 95,
         },
         Kind::Forbidden(leaf) => match leaf {
             ForbiddenKind::PermissionDenied => 18,
             ForbiddenKind::AuthenticationFailed => 19,
             ForbiddenKind::NoMatchingRule => 20,
-            ForbiddenKind::OutOfScope => 58,
-            ForbiddenKind::IdTaken => 198,
-            ForbiddenKind::ImmutableLineage => 59,
-            ForbiddenKind::NotOwner => 100,
-            ForbiddenKind::GrantRootRotationNotAuthorized => 124,
-            ForbiddenKind::ProtectedRowUnreadable => 125,
-            ForbiddenKind::ConstraintAboveWriter => 130,
-            ForbiddenKind::FenceEnrolledCellMove => 153,
-            ForbiddenKind::NoStableActor => 188,
-            ForbiddenKind::ConfigurationDrift => 189,
         },
         Kind::Conflict(leaf) => match leaf {
             ConflictKind::Conflict => 21,
             ConflictKind::OptimisticConflict => 22,
             ConflictKind::SerializationFailure => 23,
-            ConflictKind::AssertFailed => 24,
-            ConflictKind::PreparedQueryOutOfDate => 25,
             ConflictKind::RankedContinuationStale => 155,
-            ConflictKind::FusionImageConflict => 168,
             ConflictKind::ReadExpired => 26,
-            ConflictKind::KeyConflict => 27,
-            ConflictKind::Suspended => 28,
-            ConflictKind::HeadMoved => 29,
             ConflictKind::CutUndone => 30,
             ConflictKind::Fenced => 60,
-            ConflictKind::WriterEpochStale => 61,
-            ConflictKind::Quarantined => 62,
-            ConflictKind::NameTaken => 63,
-            ConflictKind::ForkReservationMissing => 64,
-            ConflictKind::ForkAttachSelected => 65,
-            ConflictKind::ForkDiscardSelected => 66,
-            ConflictKind::ForkIdSpent => 196,
-            ConflictKind::BirthEndedUnborn => 199,
             ConflictKind::BirthPoolUncovered => 201,
-            ConflictKind::RestoreGivenUp => 197,
-            ConflictKind::LedgerOvertaken => 78,
-            ConflictKind::ClockRefused => 79,
-            ConflictKind::SuccessorMoved => 80,
-            ConflictKind::LossRefuted => 81,
-            ConflictKind::StandingState => 82,
             ConflictKind::Erased { .. } => 94,
-            ConflictKind::UnitErasedSinceDecision => 137,
             ConflictKind::EraseRetired => 143,
-            ConflictKind::Expired => 96,
-            ConflictKind::RowAbsent => 120,
-            ConflictKind::GenerationEnded => 132,
-            ConflictKind::GenerationBelowFloor => 142,
-            ConflictKind::FenceValueChanged => 145,
-            ConflictKind::FencesUnconfirmed => 146,
             ConflictKind::IncarnationChanged => 148,
-            ConflictKind::FenceLineageSuperseded => 149,
-            ConflictKind::Duplicate => 136,
-            ConflictKind::CapacityExceeded => 129,
             ConflictKind::ReservationStockExhausted(_) => 140,
             ConflictKind::PublicationMoved { .. } => 133,
             ConflictKind::PublicationAbandoned { .. } => 175,
             ConflictKind::StagedErased { .. } => 176,
             ConflictKind::StagedRestored { .. } => 177,
             ConflictKind::RetryUnverifiable { .. } => 178,
-            ConflictKind::RetryBirthRebound => 181,
             ConflictKind::RetryHistoryLost => 193,
             ConflictKind::RetryAnotherPlace => 195,
-            ConflictKind::PoolNotEmpty => 121,
-            ConflictKind::PoolClosed => 122,
-            ConflictKind::GrantRootRotationStale => 123,
-            ConflictKind::ShardLate => 98,
-            ConflictKind::HoldGated => 166,
-            ConflictKind::FenceRebuildConflict => 192,
-            ConflictKind::GlobalChanged => 102,
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::Busy => 31,
             BusyKind::Overloaded(_) => 32,
             BusyKind::ResourceExhausted => 33,
-            BusyKind::BasisAhead => 34,
-            BusyKind::ErasurePending => 35,
-            BusyKind::FencesUnenrolled => 147,
-            BusyKind::FenceRegistersUnavailable => 150,
-            BusyKind::FenceRegisterBehind => 151,
-            BusyKind::FenceRegisterRebuilt => 152,
-            BusyKind::SpanBusy => 154,
-            BusyKind::NoBirthPool => 202,
-            BusyKind::FenceCensusUnsettled => 190,
-            BusyKind::StagingExhausted => 134,
-            BusyKind::ErasureBehind => 138,
-            BusyKind::EraseStagingHeld => 139,
-            BusyKind::ErasureFenced => 157,
-            BusyKind::FlushPressure => 83,
-            BusyKind::LogFull => 84,
-            BusyKind::NeedReads => 85,
-            BusyKind::UncertifiedCoverage => 86,
-            BusyKind::ParkUnsettled => 87,
         },
         Kind::Unavailable(leaf) => match leaf {
             UnavailableKind::Unavailable => 36,
@@ -534,11 +437,7 @@ pub fn kind_number(kind: &Kind) -> i32 {
             UnavailableKind::Stopping => 37,
             UnavailableKind::PeerIo => 38,
             UnavailableKind::TerminalUnsealed => 39,
-            UnavailableKind::ReadRestartsExhausted => 40,
             UnavailableKind::KeyMissing => 71,
-            UnavailableKind::OutcomeUnknown => 72,
-            UnavailableKind::LogUnavailable => 88,
-            UnavailableKind::SegmentExpired => 89,
             UnavailableKind::ReplicationDiffers => 203,
         },
         Kind::Interrupted(leaf) => match leaf {
@@ -550,13 +449,6 @@ pub fn kind_number(kind: &Kind) -> i32 {
         },
         Kind::Fault(leaf) => match leaf {
             FaultKind::Internal => 44,
-            FaultKind::CorruptObject => 45,
-            FaultKind::KeyLost => 68,
-            FaultKind::Regressed => 69,
-            FaultKind::PlainCommitment => 90,
-            FaultKind::NonEraseRecord => 91,
-            FaultKind::DisposedMarkLost => 92,
-            FaultKind::ErasureIncident => 93,
             FaultKind::UnrecordableDecision => 200,
         },
         Kind::Route(leaf) => match leaf {
@@ -575,170 +467,68 @@ pub fn kind_number(kind: &Kind) -> i32 {
 pub fn row_of(number: i32) -> Row {
     match number {
         1 => Row::Plain(Kind::Incorrect(IncorrectKind::Invalid)),
-        2 => Row::Plain(Kind::Incorrect(IncorrectKind::ProtocolViolation)),
-        3 => Row::Plain(Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed)),
+        2 | 3 | 5 | 7 | 8 | 9 | 10 | 11 | 51 | 52 | 53 | 74 | 75 | 126 | 127 | 144 | 167 | 173 | 174 | 179 | 180 | 183 | 185 | 186 => Row::Plain(Kind::Incorrect(IncorrectKind::Invalid)),
         4 => Row::Plain(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)),
-        5 => Row::Plain(Kind::Incorrect(IncorrectKind::InputOutOfOrder)),
         // No node writes 6 any more. The grammar rejected a text, which is an invalid request.
         6 => Row::Plain(Kind::Incorrect(IncorrectKind::Invalid)),
-        7 => Row::Plain(Kind::Incorrect(IncorrectKind::InvalidEntityId)),
-        8 => Row::Plain(Kind::Incorrect(IncorrectKind::UnindexedTx)),
-        9 => Row::Plain(Kind::Incorrect(IncorrectKind::InvalidArgText)),
-        10 => Row::Plain(Kind::Incorrect(IncorrectKind::InvalidArgBinary)),
-        11 => Row::Plain(Kind::Incorrect(IncorrectKind::UnknownBasis)),
         12 => Row::Limit,
         13 => Row::Plain(Kind::Unsupported(UnsupportedKind::Unsupported)),
         14 => Row::Plain(Kind::NotFound(NotFoundKind::NotFound)),
         15 => Row::Plain(Kind::NotFound(NotFoundKind::Database)),
-        16 => Row::Plain(Kind::NotFound(NotFoundKind::Table)),
-        17 => Row::Plain(Kind::NotFound(NotFoundKind::MissingObject)),
+        16 | 17 | 55 | 56 | 57 | 76 | 184 | 191 => Row::Plain(Kind::NotFound(NotFoundKind::NotFound)),
         18 => Row::Plain(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
         19 => Row::Plain(Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),
         20 => Row::Plain(Kind::Forbidden(ForbiddenKind::NoMatchingRule)),
         21 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
         22 => Row::Plain(Kind::Conflict(ConflictKind::OptimisticConflict)),
         23 => Row::Plain(Kind::Conflict(ConflictKind::SerializationFailure)),
-        24 => Row::Plain(Kind::Conflict(ConflictKind::AssertFailed)),
-        25 => Row::Plain(Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)),
+        24 | 25 | 27 | 28 | 29 | 61 | 62 | 63 | 64 | 65 | 66 | 78 | 79 | 80 | 81 | 82 | 96 | 98 | 102 | 120 | 121 | 122 | 123 | 129 | 132 | 136 | 137 | 142 | 145 | 146 | 149 | 166 | 168 | 181 | 192 | 196 | 197 | 199 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
         26 => Row::Plain(Kind::Conflict(ConflictKind::ReadExpired)),
-        27 => Row::Plain(Kind::Conflict(ConflictKind::KeyConflict)),
-        28 => Row::Plain(Kind::Conflict(ConflictKind::Suspended)),
-        29 => Row::Plain(Kind::Conflict(ConflictKind::HeadMoved)),
         30 => Row::Plain(Kind::Conflict(ConflictKind::CutUndone)),
         31 => Row::Plain(Kind::Busy(BusyKind::Busy)),
         32 => Row::Overload,
         33 => Row::Plain(Kind::Busy(BusyKind::ResourceExhausted)),
-        34 => Row::Plain(Kind::Busy(BusyKind::BasisAhead)),
-        35 => Row::Plain(Kind::Busy(BusyKind::ErasurePending)),
+        34 | 35 | 83 | 84 | 85 | 86 | 87 | 134 | 138 | 139 | 147 | 150 | 151 | 152 | 154 | 157 | 190 | 202 => Row::Plain(Kind::Busy(BusyKind::Busy)),
         36 => Row::Plain(Kind::Unavailable(UnavailableKind::Unavailable)),
         37 => Row::Plain(Kind::Unavailable(UnavailableKind::Stopping)),
         38 => Row::Plain(Kind::Unavailable(UnavailableKind::PeerIo)),
         39 => Row::Plain(Kind::Unavailable(UnavailableKind::TerminalUnsealed)),
-        40 => Row::Plain(Kind::Unavailable(UnavailableKind::ReadRestartsExhausted)),
+        40 | 72 | 88 | 89 => Row::Plain(Kind::Unavailable(UnavailableKind::Unavailable)),
         41 => Row::Plain(Kind::Interrupted(InterruptedKind::Cancelled)),
         42 => Row::Plain(Kind::Interrupted(InterruptedKind::DeadlineExceeded)),
         43 => Row::Plain(Kind::Interrupted(InterruptedKind::CompletionUnknown)),
         44 => Row::Plain(Kind::Fault(FaultKind::Internal)),
-        45 => Row::Plain(Kind::Fault(FaultKind::CorruptObject)),
+        45 | 68 | 69 | 90 | 91 | 92 | 93 => Row::Plain(Kind::Fault(FaultKind::Internal)),
         46 => Row::Plain(Kind::Route(RouteRefusal::Gone)),
         47 => Row::NotHere,
         48 => Row::Plain(Kind::Route(RouteRefusal::WriterClosing)),
         49 => Row::Plain(Kind::Route(RouteRefusal::NoWriter)),
-        51 => Row::Plain(Kind::Incorrect(IncorrectKind::InvalidPredicate)),
-        52 => Row::Plain(Kind::Incorrect(IncorrectKind::PinConflict)),
-        53 => Row::Plain(Kind::Incorrect(IncorrectKind::OutOfWindow)),
         54 => Row::Plain(Kind::NotFound(NotFoundKind::KeyExpired)),
-        55 => Row::Plain(Kind::NotFound(NotFoundKind::CutRetired)),
-        56 => Row::Plain(Kind::NotFound(NotFoundKind::CutUnsealable)),
-        57 => Row::Plain(Kind::NotFound(NotFoundKind::IncompleteHistory)),
-        58 => Row::Plain(Kind::Forbidden(ForbiddenKind::OutOfScope)),
-        59 => Row::Plain(Kind::Forbidden(ForbiddenKind::ImmutableLineage)),
+        58 | 59 | 100 | 124 | 125 | 130 | 153 | 188 | 189 | 198 => Row::Plain(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
         60 => Row::Plain(Kind::Conflict(ConflictKind::Fenced)),
-        61 => Row::Plain(Kind::Conflict(ConflictKind::WriterEpochStale)),
-        62 => Row::Plain(Kind::Conflict(ConflictKind::Quarantined)),
-        63 => Row::Plain(Kind::Conflict(ConflictKind::NameTaken)),
-        64 => Row::Plain(Kind::Conflict(ConflictKind::ForkReservationMissing)),
-        65 => Row::Plain(Kind::Conflict(ConflictKind::ForkAttachSelected)),
-        66 => Row::Plain(Kind::Conflict(ConflictKind::ForkDiscardSelected)),
-        68 => Row::Plain(Kind::Fault(FaultKind::KeyLost)),
-        69 => Row::Plain(Kind::Fault(FaultKind::Regressed)),
         70 => Row::Plain(Kind::Interrupted(InterruptedKind::Equivocated)),
         71 => Row::Plain(Kind::Unavailable(UnavailableKind::KeyMissing)),
-        72 => Row::Plain(Kind::Unavailable(UnavailableKind::OutcomeUnknown)),
         73 => Row::Moved,
-        74 => Row::Plain(Kind::Incorrect(IncorrectKind::NotDisposed)),
-        75 => Row::Plain(Kind::Incorrect(IncorrectKind::NotEnded)),
-        76 => Row::Plain(Kind::NotFound(NotFoundKind::NoHead)),
-        78 => Row::Plain(Kind::Conflict(ConflictKind::LedgerOvertaken)),
-        79 => Row::Plain(Kind::Conflict(ConflictKind::ClockRefused)),
-        80 => Row::Plain(Kind::Conflict(ConflictKind::SuccessorMoved)),
-        81 => Row::Plain(Kind::Conflict(ConflictKind::LossRefuted)),
-        82 => Row::Plain(Kind::Conflict(ConflictKind::StandingState)),
-        83 => Row::Plain(Kind::Busy(BusyKind::FlushPressure)),
-        84 => Row::Plain(Kind::Busy(BusyKind::LogFull)),
-        85 => Row::Plain(Kind::Busy(BusyKind::NeedReads)),
-        86 => Row::Plain(Kind::Busy(BusyKind::UncertifiedCoverage)),
-        87 => Row::Plain(Kind::Busy(BusyKind::ParkUnsettled)),
-        88 => Row::Plain(Kind::Unavailable(UnavailableKind::LogUnavailable)),
-        89 => Row::Plain(Kind::Unavailable(UnavailableKind::SegmentExpired)),
-        90 => Row::Plain(Kind::Fault(FaultKind::PlainCommitment)),
-        91 => Row::Plain(Kind::Fault(FaultKind::NonEraseRecord)),
-        92 => Row::Plain(Kind::Fault(FaultKind::DisposedMarkLost)),
-        93 => Row::Plain(Kind::Fault(FaultKind::ErasureIncident)),
         94 => Row::Unit,
         95 => Row::Plain(Kind::Unsupported(UnsupportedKind::BehindSchema)),
-        96 => Row::Plain(Kind::Conflict(ConflictKind::Expired)),
-        98 => Row::Plain(Kind::Conflict(ConflictKind::ShardLate)),
-        100 => Row::Plain(Kind::Forbidden(ForbiddenKind::NotOwner)),
-        102 => Row::Plain(Kind::Conflict(ConflictKind::GlobalChanged)),
-        120 => Row::Plain(Kind::Conflict(ConflictKind::RowAbsent)),
-        121 => Row::Plain(Kind::Conflict(ConflictKind::PoolNotEmpty)),
-        122 => Row::Plain(Kind::Conflict(ConflictKind::PoolClosed)),
-        123 => Row::Plain(Kind::Conflict(ConflictKind::GrantRootRotationStale)),
-        124 => Row::Plain(Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized)),
-        125 => Row::Plain(Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)),
-        126 => Row::Plain(Kind::Incorrect(IncorrectKind::InvalidReadWitness)),
-        127 => Row::Plain(Kind::Incorrect(IncorrectKind::ErasedAggregateField)),
         128 => Row::Plain(Kind::Unavailable(UnavailableKind::VectorUncalibrated)),
-        129 => Row::Plain(Kind::Conflict(ConflictKind::CapacityExceeded)),
-        130 => Row::Plain(Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter)),
         131 => Row::Plain(Kind::Route(RouteRefusal::NotSeat)),
-        132 => Row::Plain(Kind::Conflict(ConflictKind::GenerationEnded)),
         133 => Row::MoveCause,
-        134 => Row::Plain(Kind::Busy(BusyKind::StagingExhausted)),
         135 => Row::Plain(Kind::Interrupted(InterruptedKind::Withdrawn)),
-        136 => Row::Plain(Kind::Conflict(ConflictKind::Duplicate)),
-        137 => Row::Plain(Kind::Conflict(ConflictKind::UnitErasedSinceDecision)),
-        138 => Row::Plain(Kind::Busy(BusyKind::ErasureBehind)),
-        139 => Row::Plain(Kind::Busy(BusyKind::EraseStagingHeld)),
         140 => Row::Stock,
-        142 => Row::Plain(Kind::Conflict(ConflictKind::GenerationBelowFloor)),
         143 => Row::Plain(Kind::Conflict(ConflictKind::EraseRetired)),
-        144 => Row::Plain(Kind::Incorrect(IncorrectKind::UnitIdTooShort)),
-        145 => Row::Plain(Kind::Conflict(ConflictKind::FenceValueChanged)),
-        146 => Row::Plain(Kind::Conflict(ConflictKind::FencesUnconfirmed)),
-        147 => Row::Plain(Kind::Busy(BusyKind::FencesUnenrolled)),
         148 => Row::Plain(Kind::Conflict(ConflictKind::IncarnationChanged)),
-        149 => Row::Plain(Kind::Conflict(ConflictKind::FenceLineageSuperseded)),
-        150 => Row::Plain(Kind::Busy(BusyKind::FenceRegistersUnavailable)),
-        151 => Row::Plain(Kind::Busy(BusyKind::FenceRegisterBehind)),
-        152 => Row::Plain(Kind::Busy(BusyKind::FenceRegisterRebuilt)),
-        153 => Row::Plain(Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove)),
-        154 => Row::Plain(Kind::Busy(BusyKind::SpanBusy)),
         155 => Row::Plain(Kind::Conflict(ConflictKind::RankedContinuationStale)),
-        156 => Row::Plain(Kind::Unsupported(UnsupportedKind::ReservationDisabled)),
-        157 => Row::Plain(Kind::Busy(BusyKind::ErasureFenced)),
-        166 => Row::Plain(Kind::Conflict(ConflictKind::HoldGated)),
-        167 => Row::Plain(Kind::Incorrect(IncorrectKind::MemberIpv4)),
-        168 => Row::Plain(Kind::Conflict(ConflictKind::FusionImageConflict)),
-        173 => Row::Plain(Kind::Incorrect(IncorrectKind::ReservedColumn)),
-        174 => Row::Plain(Kind::Incorrect(IncorrectKind::PublicationWrongDatabase)),
+        156 => Row::Plain(Kind::Unsupported(UnsupportedKind::Unsupported)),
         175 => Row::Abandoned,
         176 => Row::StagedErased,
         177 => Row::StagedRestored,
         178 => Row::Receipt,
-        179 => Row::Plain(Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid)),
-        180 => Row::Plain(Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge)),
-        181 => Row::Plain(Kind::Conflict(ConflictKind::RetryBirthRebound)),
-        183 => Row::Plain(Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered)),
-        184 => Row::Plain(Kind::NotFound(NotFoundKind::FounderUndeclared)),
-        185 => Row::Plain(Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity)),
-        186 => Row::Plain(Kind::Incorrect(IncorrectKind::NotAFounder)),
-        188 => Row::Plain(Kind::Forbidden(ForbiddenKind::NoStableActor)),
-        189 => Row::Plain(Kind::Forbidden(ForbiddenKind::ConfigurationDrift)),
-        190 => Row::Plain(Kind::Busy(BusyKind::FenceCensusUnsettled)),
-        191 => Row::Plain(Kind::NotFound(NotFoundKind::FenceRebuildUnknown)),
-        192 => Row::Plain(Kind::Conflict(ConflictKind::FenceRebuildConflict)),
         193 => Row::Plain(Kind::Conflict(ConflictKind::RetryHistoryLost)),
         194 => Row::Plain(Kind::NotFound(NotFoundKind::NotRetained)),
         195 => Row::Plain(Kind::Conflict(ConflictKind::RetryAnotherPlace)),
-        196 => Row::Plain(Kind::Conflict(ConflictKind::ForkIdSpent)),
-        197 => Row::Plain(Kind::Conflict(ConflictKind::RestoreGivenUp)),
-        198 => Row::Plain(Kind::Forbidden(ForbiddenKind::IdTaken)),
-        199 => Row::Plain(Kind::Conflict(ConflictKind::BirthEndedUnborn)),
         200 => Row::Plain(Kind::Fault(FaultKind::UnrecordableDecision)),
         201 => Row::Plain(Kind::Conflict(ConflictKind::BirthPoolUncovered)),
-        202 => Row::Plain(Kind::Busy(BusyKind::NoBirthPool)),
         203 => Row::Plain(Kind::Unavailable(UnavailableKind::ReplicationDiffers)),
         204 => Row::Plain(Kind::Incorrect(IncorrectKind::RowPageUnbounded)),
         _ => Row::Unknown,
@@ -967,33 +757,21 @@ pub fn remedy_told(told: RemedyForm) -> Option<Remedy> {
 verus! {
 
 /// Canonical gRPC status code number (1..=16) for each RTDB `Kind`.
-pub open spec fn grpc_code_spec(kind: Kind) -> i32 {
+pub open spec fn grpc_code_spec(kind: Kind, detail: Option<public::Detail>) -> i32 {
     match kind {
         Kind::Incorrect(_) => 3,
         Kind::Unsupported(_) => 12,
         Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => 5,
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => 16,
         Kind::Forbidden(_) => 7,
-        Kind::Conflict(
-            ConflictKind::Duplicate
-            | ConflictKind::CapacityExceeded
-            | ConflictKind::GenerationEnded
-            | ConflictKind::GenerationBelowFloor
-            | ConflictKind::RetryBirthRebound
-            | ConflictKind::RetryHistoryLost
-            | ConflictKind::RetryAnotherPlace,
-        ) => 9,
+        Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => 9,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => 8,
+        Kind::Conflict(ConflictKind::Conflict) if matches!(detail, Some(public::DUPLICATE | public::CAPACITY_EXCEEDED
+            | public::GENERATION_ENDED | public::GENERATION_BELOW_FLOOR | public::RETRY_BIRTH_REBOUND)) => 9,
         Kind::Conflict(_) => 10,
-        Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => 9,
-        Kind::Busy(
-            BusyKind::FencesUnenrolled
-            | BusyKind::FenceRegistersUnavailable
-            | BusyKind::FenceRegisterBehind
-            | BusyKind::FenceRegisterRebuilt
-            | BusyKind::FenceCensusUnsettled
-            | BusyKind::NoBirthPool,
-        ) => 14,
+        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::ERASE_STAGING_HELD | public::ERASURE_FENCED)) => 9,
+        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::FENCES_UNENROLLED | public::FENCE_REGISTERS_UNAVAILABLE
+            | public::FENCE_REGISTER_BEHIND | public::FENCE_REGISTER_REBUILT | public::FENCE_CENSUS_UNSETTLED | public::NO_BIRTH_POOL)) => 14,
         Kind::Busy(_) => 8,
         Kind::Unavailable(_)
         | Kind::Route(
@@ -1010,48 +788,24 @@ pub open spec fn grpc_code_spec(kind: Kind) -> i32 {
 
 /// Canonical gRPC status code number (matching `tonic::Code::from_i32`) for `kind`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == grpc_code_spec(*kind),
+    out == grpc_code_spec(*kind, detail),
     1 <= out <= 16,
 ))]
-pub fn grpc_code_number(kind: &Kind) -> i32 {
+pub fn grpc_code_number(kind: &Kind, detail: Option<public::Detail>) -> i32 {
     match kind {
         Kind::Incorrect(_) => 3,
         Kind::Unsupported(_) => 12,
         Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => 5,
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => 16,
-        Kind::Forbidden(
-            ForbiddenKind::PermissionDenied
-            | ForbiddenKind::OutOfScope
-            | ForbiddenKind::IdTaken
-            | ForbiddenKind::ImmutableLineage
-            | ForbiddenKind::NotOwner
-            | ForbiddenKind::GrantRootRotationNotAuthorized
-            | ForbiddenKind::ProtectedRowUnreadable
-            | ForbiddenKind::ConstraintAboveWriter
-            | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::NoStableActor
-            | ForbiddenKind::ConfigurationDrift,
-        ) => 7,
-        Kind::Conflict(
-            ConflictKind::Duplicate
-            | ConflictKind::CapacityExceeded
-            | ConflictKind::GenerationEnded
-            | ConflictKind::GenerationBelowFloor
-            | ConflictKind::RetryBirthRebound
-            | ConflictKind::RetryHistoryLost
-            | ConflictKind::RetryAnotherPlace,
-        ) => 9,
+        Kind::Forbidden(ForbiddenKind::PermissionDenied) => 7,
+        Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => 9,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => 8,
+        Kind::Conflict(ConflictKind::Conflict) if matches!(detail, Some(public::DUPLICATE | public::CAPACITY_EXCEEDED
+            | public::GENERATION_ENDED | public::GENERATION_BELOW_FLOOR | public::RETRY_BIRTH_REBOUND)) => 9,
         Kind::Conflict(_) => 10,
-        Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => 9,
-        Kind::Busy(
-            BusyKind::FencesUnenrolled
-            | BusyKind::FenceRegistersUnavailable
-            | BusyKind::FenceRegisterBehind
-            | BusyKind::FenceRegisterRebuilt
-            | BusyKind::FenceCensusUnsettled
-            | BusyKind::NoBirthPool,
-        ) => 14,
+        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::ERASE_STAGING_HELD | public::ERASURE_FENCED)) => 9,
+        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::FENCES_UNENROLLED | public::FENCE_REGISTERS_UNAVAILABLE
+            | public::FENCE_REGISTER_BEHIND | public::FENCE_REGISTER_REBUILT | public::FENCE_CENSUS_UNSETTLED | public::NO_BIRTH_POOL)) => 14,
         Kind::Busy(_) => 8,
         Kind::Unavailable(_)
         | Kind::Route(

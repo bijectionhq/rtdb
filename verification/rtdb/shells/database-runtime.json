@@ -48,7 +48,7 @@
         "rust/crates/database/src/replica.rs"
       ],
       "require": {
-        "a follower read rejects a superseded installation generation": "let opening = applied\\.opening\\.ok_or_else\\(replica_unloaded\\)\\?;\\s*if opening\\.admits_placed_family\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::GenerationEnded\\)\\.code\\(\\),"
+        "a follower read rejects a superseded installation generation": "let opening = applied\\.opening\\.ok_or_else\\(replica_unloaded\\)\\?;\\s*if opening\\.admits_placed_family\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(public::GENERATION_ENDED\\.code\\(\\),"
       }
     },
     {

@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind, UnsupportedKind};
 
 pub const COLLECTION_KEY: Code = Code::new("rtdb/collection-key", Kind::Fault(FaultKind::Internal));
@@ -7,7 +8,7 @@ pub const RETIREMENT_RECORD: Code = Code::new("rtdb/retirement-record", Kind::Fa
 pub const ROOT_REGISTRY: Code = Code::new("rtdb/root-registry", Kind::Fault(FaultKind::Internal));
 pub const ROOT_REGISTRY_FORMAT: Code = Code::new("rtdb/root-registry-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// An edit would leave a `RootRegister` without a covered root at or beyond its newest one.
-pub const ROOT_REGRESSED: Code = Code::new("rtdb/root-regressed", Kind::Fault(FaultKind::Regressed));
+pub const ROOT_REGRESSED: Code = public::REGRESSED.named("rtdb/root-regressed");
 /// The root a writer opened from was released before its register edit. The next recovery skips it.
 pub const ROOT_RELEASED: Code = Code::new("rtdb/root-released", Kind::Busy(BusyKind::Busy));
 /// The index of archived log has a form of another build. The index is whole.

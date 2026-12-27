@@ -15,6 +15,7 @@ mod carriage_step;
 pub use diagnostics::Diagnostics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
+pub mod public;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
 pub use key::Key;
@@ -142,24 +143,8 @@ impl Kind {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Incorrect(IncorrectKind::Invalid) => "rtdb.error/incorrect-invalid",
-            Self::Incorrect(IncorrectKind::ProtocolViolation) => "rtdb.error/incorrect-protocol-violation",
-            Self::Incorrect(IncorrectKind::TransactionCharacteristicsFixed) => "rtdb.error/incorrect-transaction-characteristics-fixed",
             Self::Incorrect(IncorrectKind::NumericValueOutOfRange) => "rtdb.error/incorrect-numeric-value-out-of-range",
-            Self::Incorrect(IncorrectKind::InputOutOfOrder) => "rtdb.error/incorrect-input-out-of-order",
-            Self::Incorrect(IncorrectKind::InvalidEntityId) => "rtdb.error/incorrect-invalid-entity-id",
-            Self::Incorrect(IncorrectKind::UnindexedTx) => "rtdb.error/incorrect-unindexed-tx",
-            Self::Incorrect(IncorrectKind::InvalidArgText) => "rtdb.error/incorrect-invalid-arg-text",
-            Self::Incorrect(IncorrectKind::InvalidArgBinary) => "rtdb.error/incorrect-invalid-arg-binary",
-            Self::Incorrect(IncorrectKind::UnknownBasis) => "rtdb.error/incorrect-unknown-basis",
-            Self::Incorrect(IncorrectKind::UnitIdTooShort) => "rtdb.error/incorrect-unit-id-too-short",
-            Self::Incorrect(IncorrectKind::InvalidPredicate) => "rtdb.error/incorrect-invalid-predicate",
             Self::Incorrect(IncorrectKind::RowPageUnbounded) => ROW_PAGE_UNBOUNDED,
-            Self::Incorrect(IncorrectKind::InvalidReadWitness) => "rtdb.error/incorrect-invalid-read-witness",
-            Self::Incorrect(IncorrectKind::ErasedAggregateField) => "rtdb.error/incorrect-erased-aggregate-field",
-            Self::Incorrect(IncorrectKind::PinConflict) => "rtdb.error/incorrect-pin-conflict",
-            Self::Incorrect(IncorrectKind::OutOfWindow) => "rtdb.error/incorrect-out-of-window",
-            Self::Incorrect(IncorrectKind::NotDisposed) => "rtdb.error/incorrect-not-disposed",
-            Self::Incorrect(IncorrectKind::NotEnded) => "rtdb.error/incorrect-not-ended",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)) => "rtdb.error/incorrect-limit-exceeded-memory-budget",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)) => "rtdb.error/incorrect-limit-exceeded-configuration",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)) => "rtdb.error/incorrect-limit-exceeded-program",
@@ -177,129 +162,42 @@ impl Kind {
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinSystem)) => "rtdb.error/incorrect-limit-exceeded-pin-system",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinAccount)) => "rtdb.error/incorrect-limit-exceeded-pin-account",
             Self::Unsupported(UnsupportedKind::Unsupported) => "rtdb.error/unsupported",
-            Self::Unsupported(UnsupportedKind::ReservationDisabled) => "rtdb.error/reservation-disabled",
             Self::Unsupported(UnsupportedKind::BehindSchema) => "rtdb.error/unsupported-behind-schema",
             Self::NotFound(NotFoundKind::NotFound) => "rtdb.error/not-found",
-            Self::NotFound(NotFoundKind::FounderUndeclared) => "rtdb.error/not-found-founder-undeclared",
-            Self::NotFound(NotFoundKind::FenceRebuildUnknown) => "rtdb/fence-rebuild-unknown",
             Self::NotFound(NotFoundKind::Database) => "rtdb.error/not-found-database",
-            Self::NotFound(NotFoundKind::Table) => "rtdb.error/not-found-table",
-            Self::NotFound(NotFoundKind::MissingObject) => "rtdb.error/not-found-missing-object",
             Self::NotFound(NotFoundKind::KeyExpired) => "rtdb.error/not-found-key-expired",
-            Self::NotFound(NotFoundKind::CutRetired) => "rtdb.error/not-found-cut-retired",
             Self::NotFound(NotFoundKind::NotRetained) => "rtdb.error/not-found-not-retained",
-            Self::NotFound(NotFoundKind::CutUnsealable) => "rtdb.error/not-found-cut-unsealable",
-            Self::NotFound(NotFoundKind::IncompleteHistory) => "rtdb.error/not-found-incomplete-history",
-            Self::NotFound(NotFoundKind::NoHead) => "rtdb.error/not-found-no-head",
             Self::Forbidden(ForbiddenKind::PermissionDenied) => "rtdb.error/forbidden-permission-denied",
             Self::Forbidden(ForbiddenKind::AuthenticationFailed) => "rtdb.error/forbidden-authentication-failed",
             Self::Forbidden(ForbiddenKind::NoMatchingRule) => "rtdb.error/forbidden-no-matching-rule",
-            Self::Forbidden(ForbiddenKind::OutOfScope) => "rtdb.error/forbidden-out-of-scope",
-            Self::Forbidden(ForbiddenKind::IdTaken) => "rtdb.error/forbidden-id-taken",
-            Self::Forbidden(ForbiddenKind::ImmutableLineage) => "rtdb.error/forbidden-immutable-lineage",
-            Self::Forbidden(ForbiddenKind::NotOwner) => "rtdb.error/forbidden-not-owner",
-            Self::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => "rtdb.error/forbidden-grant-root-rotation-not-authorized",
-            Self::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => "rtdb.error/forbidden-protected-row-unreadable",
-            Self::Forbidden(ForbiddenKind::ConstraintAboveWriter) => "rtdb.error/forbidden-constraint-above-writer",
             Self::Conflict(ConflictKind::Conflict) => "rtdb.error/conflict",
             Self::Conflict(ConflictKind::OptimisticConflict) => "rtdb.error/conflict-optimistic-conflict",
             Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",
-            Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
-            Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
-            Self::Incorrect(IncorrectKind::ReservedColumn) => "rtdb.error/reserved-column",
-            Self::Incorrect(IncorrectKind::PublicationWrongDatabase) => "rtdb.error/incorrect-publication-wrong-database",
-            Self::Incorrect(IncorrectKind::StaleWorkBoundLowered) => "rtdb.error/incorrect-stale-work-bound-lowered",
-            Self::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => "rtdb.error/incorrect-founder-authority-integrity",
-            Self::Incorrect(IncorrectKind::NotAFounder) => "rtdb.error/incorrect-not-a-founder",
-            Self::Incorrect(IncorrectKind::ClientAdmissionTagInvalid) => "rtdb.error/incorrect-client-admission-tag-invalid",
-            Self::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge) => "rtdb.error/incorrect-client-admission-tag-too-large",
-            Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
-            Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
             Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",
-            Self::Conflict(ConflictKind::KeyConflict) => "rtdb.error/conflict-key-conflict",
-            Self::Conflict(ConflictKind::Suspended) => "rtdb.error/conflict-suspended",
-            Self::Conflict(ConflictKind::HeadMoved) => "rtdb.error/conflict-head-moved",
             Self::Conflict(ConflictKind::CutUndone) => "rtdb.error/conflict-cut-undone",
             Self::Conflict(ConflictKind::Fenced) => "rtdb.error/conflict-fenced",
-            Self::Conflict(ConflictKind::FenceValueChanged) => "rtdb/fenced",
-            Self::Conflict(ConflictKind::FencesUnconfirmed) => "rtdb/fences-unconfirmed",
-            Self::Busy(BusyKind::FencesUnenrolled) => "rtdb/fences-unenrolled",
             Self::Conflict(ConflictKind::IncarnationChanged) => "rtdb/incarnation-changed",
-            Self::Conflict(ConflictKind::FenceLineageSuperseded) => "rtdb/fence-lineage-superseded",
-            Self::Busy(BusyKind::FenceRegistersUnavailable) => "rtdb/fence-registers-unavailable",
-            Self::Busy(BusyKind::FenceRegisterBehind) => "rtdb/fence-register-behind",
-            Self::Busy(BusyKind::FenceRegisterRebuilt) => "rtdb/fence-register-rebuilt",
-            Self::Busy(BusyKind::FenceCensusUnsettled) => "rtdb/fence-census-unsettled",
-            Self::Busy(BusyKind::SpanBusy) => "rtdb.shard/span-busy",
-            Self::Busy(BusyKind::NoBirthPool) => "rtdb.error/busy-no-birth-pool",
-            Self::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => "rtdb/fence-enrolled-cell-move",
-            Self::Forbidden(ForbiddenKind::NoStableActor) => "rtdb.auth/no-stable-actor",
-            Self::Forbidden(ForbiddenKind::ConfigurationDrift) => "rtdb.authz/configuration-drift",
-            Self::Conflict(ConflictKind::WriterEpochStale) => "rtdb.error/conflict-writer-epoch-stale",
-            Self::Conflict(ConflictKind::Quarantined) => "rtdb.error/conflict-quarantined",
-            Self::Conflict(ConflictKind::NameTaken) => "rtdb.error/conflict-name-taken",
-            Self::Conflict(ConflictKind::ForkReservationMissing) => "rtdb.error/conflict-fork-reservation-missing",
-            Self::Conflict(ConflictKind::ForkAttachSelected) => "rtdb.error/conflict-fork-attach-selected",
-            Self::Conflict(ConflictKind::ForkDiscardSelected) => "rtdb.error/conflict-fork-discard-selected",
-            Self::Conflict(ConflictKind::ForkIdSpent) => "rtdb.error/conflict-fork-id-spent",
-            Self::Conflict(ConflictKind::BirthEndedUnborn) => "rtdb.error/conflict-birth-ended-unborn",
             Self::Conflict(ConflictKind::BirthPoolUncovered) => "rtdb.error/conflict-birth-pool-uncovered",
-            Self::Conflict(ConflictKind::RestoreGivenUp) => "rtdb.error/conflict-restore-given-up",
-            Self::Conflict(ConflictKind::LedgerOvertaken) => "rtdb.error/conflict-ledger-overtaken",
-            Self::Conflict(ConflictKind::ClockRefused) => "rtdb.error/conflict-clock-refused",
-            Self::Conflict(ConflictKind::SuccessorMoved) => "rtdb.error/conflict-successor-moved",
-            Self::Conflict(ConflictKind::LossRefuted) => "rtdb.error/conflict-loss-refuted",
-            Self::Conflict(ConflictKind::StandingState) => "rtdb.error/conflict-standing-state",
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
-            Self::Conflict(ConflictKind::GenerationBelowFloor) => "rtdb.error/conflict-generation-below-floor",
-            Self::Conflict(ConflictKind::UnitErasedSinceDecision) => "rtdb.error/conflict-unit-erased-since-decision",
             Self::Conflict(ConflictKind::EraseRetired) => "rtdb.error/conflict-erase-retired",
-            Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
-            Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
-            Self::Conflict(ConflictKind::GenerationEnded) => "rtdb.error/conflict-generation-ended",
-            Self::Conflict(ConflictKind::Duplicate) => "rtdb.error/conflict-duplicate",
-            Self::Conflict(ConflictKind::CapacityExceeded) => "rtdb.error/conflict-capacity-exceeded",
             Self::Conflict(ConflictKind::ReservationStockExhausted(_)) => "rtdb.error/conflict-reservation-stock-exhausted",
             Self::Conflict(ConflictKind::PublicationMoved { .. }) => "rtdb.error/conflict-publication-moved",
             Self::Conflict(ConflictKind::PublicationAbandoned { .. }) => "rtdb.error/conflict-publication-abandoned",
             Self::Conflict(ConflictKind::StagedErased { .. }) => "rtdb.error/conflict-staged-erased",
             Self::Conflict(ConflictKind::StagedRestored { .. }) => "rtdb.error/conflict-staged-restored",
             Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => "rtdb/retry-unverifiable",
-            Self::Conflict(ConflictKind::RetryBirthRebound) => "rtdb.error/conflict-retry-birth-rebound",
             Self::Conflict(ConflictKind::RetryHistoryLost) => "rtdb.error/conflict-retry-history-lost",
             Self::Conflict(ConflictKind::RetryAnotherPlace) => "rtdb.error/conflict-retry-another-place",
-            Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
-            Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
-            Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",
-            Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
-            Self::Conflict(ConflictKind::HoldGated) => "rtdb/hold-gated",
-            Self::Conflict(ConflictKind::FenceRebuildConflict) => "rtdb/fence-rebuild-conflict",
-            Self::Conflict(ConflictKind::GlobalChanged) => "rtdb/global-changed",
             Self::Busy(BusyKind::Busy) => "rtdb.error/busy",
             Self::Busy(BusyKind::ResourceExhausted) => "rtdb.error/busy-resource-exhausted",
-            Self::Busy(BusyKind::StagingExhausted) => "rtdb.error/busy-staging-exhausted",
-            Self::Busy(BusyKind::BasisAhead) => "rtdb.error/busy-basis-ahead",
-            Self::Busy(BusyKind::ErasurePending) => "rtdb.error/busy-erasure-pending",
-            Self::Busy(BusyKind::ErasureBehind) => "rtdb.error/busy-erasure-behind",
-            Self::Busy(BusyKind::EraseStagingHeld) => "rtdb.error/busy-erase-staging-held",
-            Self::Busy(BusyKind::ErasureFenced) => "rtdb.error/busy-erasure-fenced",
-            Self::Busy(BusyKind::FlushPressure) => "rtdb.error/busy-flush-pressure",
-            Self::Busy(BusyKind::LogFull) => "rtdb.error/busy-log-full",
-            Self::Busy(BusyKind::NeedReads) => "rtdb.error/busy-need-reads",
-            Self::Busy(BusyKind::UncertifiedCoverage) => "rtdb.error/busy-uncertified-coverage",
-            Self::Busy(BusyKind::ParkUnsettled) => "rtdb.error/busy-park-unsettled",
             Self::Busy(BusyKind::Overloaded(dimension)) => dimension.code(),
             Self::Unavailable(UnavailableKind::Unavailable) => "rtdb.error/unavailable",
             Self::Unavailable(UnavailableKind::VectorUncalibrated) => "rtdb.error/unavailable-vector-uncalibrated",
             Self::Unavailable(UnavailableKind::Stopping) => "rtdb.error/unavailable-stopping",
             Self::Unavailable(UnavailableKind::PeerIo) => "rtdb.error/unavailable-peer-io",
             Self::Unavailable(UnavailableKind::TerminalUnsealed) => "rtdb.error/unavailable-terminal-unsealed",
-            Self::Unavailable(UnavailableKind::ReadRestartsExhausted) => "rtdb.error/unavailable-read-restarts-exhausted",
             Self::Unavailable(UnavailableKind::KeyMissing) => "rtdb.error/unavailable-key-missing",
-            Self::Unavailable(UnavailableKind::OutcomeUnknown) => "rtdb.error/unavailable-outcome-unknown",
-            Self::Unavailable(UnavailableKind::LogUnavailable) => "rtdb.error/unavailable-log-unavailable",
-            Self::Unavailable(UnavailableKind::SegmentExpired) => "rtdb.error/unavailable-segment-expired",
             Self::Unavailable(UnavailableKind::ReplicationDiffers) => "rtdb.error/unavailable-replication-differs",
             Self::Interrupted(InterruptedKind::Cancelled) => "rtdb.error/interrupted-cancelled",
             Self::Interrupted(InterruptedKind::Withdrawn) => "rtdb.error/interrupted-withdrawn",
@@ -307,13 +205,6 @@ impl Kind {
             Self::Interrupted(InterruptedKind::CompletionUnknown) => "rtdb.error/interrupted-completion-unknown",
             Self::Interrupted(InterruptedKind::Equivocated) => "rtdb.error/interrupted-equivocated",
             Self::Fault(FaultKind::Internal) => "rtdb.error/fault-internal",
-            Self::Fault(FaultKind::CorruptObject) => "rtdb.error/fault-corrupt-object",
-            Self::Fault(FaultKind::KeyLost) => "rtdb.error/fault-key-lost",
-            Self::Fault(FaultKind::Regressed) => "rtdb.error/fault-regressed",
-            Self::Fault(FaultKind::PlainCommitment) => "rtdb.error/fault-plain-commitment",
-            Self::Fault(FaultKind::NonEraseRecord) => "rtdb.error/fault-non-erase-record",
-            Self::Fault(FaultKind::DisposedMarkLost) => "rtdb.error/fault-disposed-mark-lost",
-            Self::Fault(FaultKind::ErasureIncident) => "rtdb.error/fault-erasure-incident",
             Self::Fault(FaultKind::UnrecordableDecision) => "rtdb.error/fault-unrecordable-decision",
             Self::Route(route) => route.code(),
         }
@@ -322,7 +213,16 @@ impl Kind {
 
 impl Code {
     pub const fn new(name: &'static str, kind: Kind) -> Self {
-        Self { name, kind }
+        Self { name, kind, detail: None }
+    }
+
+    /// Stable protocol identity, independent of the local producer.
+    pub fn public_name(&self) -> &'static str {
+        match self.detail { Some(detail) => detail.name(), None => self.kind.name() }
+    }
+
+    pub fn public_code(&self) -> Self {
+        match self.detail { Some(detail) => detail.code(), None => self.kind.code() }
     }
 }
 
@@ -359,13 +259,14 @@ pub struct RejectedGrantRoot<'a> {
     pub pool: Option<&'a str>,
 }
 
-/// An anomaly: its kind is the client contract, its code and message are diagnostic.
+/// The kind determines the fate of a send. The public detail identifies the refusal within that kind.
+/// The producer name and message are diagnostic.
 /// The kind supplies the default effect and retry action. A keyed refusal can also attest that prior use is unknown.
 /// `code` is the declared code it was raised from, whose kind is `kind` (a route or overload code carries the route's
-/// payload or the dimension in it). A decoded anomaly holds its kind's own code ([`Kind::code`]).
+/// payload or the dimension in it). A decoded anomaly holds the canonical [`Code::public_code`].
 /// The declared Busy code can travel as a diagnostic without becoming a local `Code`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(into = "Carried", from = "Carried")]
+#[serde(into = "Carried", try_from = "Carried")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Anomaly {
     pub kind: Kind,
@@ -411,10 +312,11 @@ impl Anomaly {
 
 }
 
-/// The serde carriage of an anomaly. `code` carries the producer's Busy diagnostic or the kind's own name.
+/// The serde carriage of an anomaly. `code` carries the producer's Busy diagnostic or the public name.
 #[derive(Serialize, Deserialize)]
 struct Carried {
     kind: Kind,
+    detail: Option<u8>,
     #[serde(default)]
     code: String,
     message: Option<String>,
@@ -426,16 +328,27 @@ struct Carried {
 
 impl From<Anomaly> for Carried {
     fn from(anomaly: Anomaly) -> Self {
-        Self { code: anomaly.name_told(anomaly.kind.name()).to_owned(),
+        Self { code: anomaly.name_told(anomaly.code.public_name()).to_owned(),
+            detail: anomaly.code.detail.map(public::Detail::number),
             kind: anomaly.kind, message: anomaly.message, context: anomaly.context,
             diagnostics: anomaly.diagnostics }
     }
 }
 
-impl From<Carried> for Anomaly {
-    fn from(carried: Carried) -> Self {
-        Self { code: carried.kind.code(), kind: carried.kind, message: carried.message, context: carried.context,
-            diagnostics: carried.diagnostics }.with_busy_code(carried.code)
+impl TryFrom<Carried> for Anomaly {
+    type Error = &'static str;
+
+    fn try_from(carried: Carried) -> std::result::Result<Self, Self::Error> {
+        let code = match carried.detail {
+            None => carried.kind.code(),
+            Some(number) => {
+                let code = public::detail(number).ok_or("Unknown refusal detail")?.code();
+                if code.kind != carried.kind { return Err("Refusal detail disagrees with its kind"); }
+                code
+            }
+        };
+        Ok(Self { code, kind: carried.kind, message: carried.message, context: carried.context,
+            diagnostics: carried.diagnostics }.with_busy_code(carried.code))
     }
 }
 
@@ -505,6 +418,9 @@ impl Anomaly {
 }
 
 impl Anomaly {
+    /// The public cause, independent of the name used by its producer.
+    pub fn has_detail(&self, detail: public::Detail) -> bool { self.code.detail == Some(detail) }
+
     pub fn publication_moved(cause: PublicationMoveCause, message: impl Wording) -> Self {
         Self::from_code(Kind::Conflict(ConflictKind::PublicationMoved { cause }).code(), message)
     }
@@ -540,7 +456,7 @@ impl Anomaly {
 
     /// The fit or full result of an ordered constraint, without occupancy or domain details.
     pub fn capacity_exceeded() -> Self {
-        Self::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")
+        Self::from_code(public::CAPACITY_EXCEEDED.code(), "Capacity exceeded")
     }
 
     pub fn invalid_entity_id(message: impl Wording) -> Self {
@@ -580,7 +496,7 @@ impl Anomaly {
     }
 
     pub fn rejected_grant_root(&self) -> Option<RejectedGrantRoot<'_>> {
-        if !self.kind.judges_grant_root() { return None; }
+        if self.code.detail.is_some() || !self.kind.judges_grant_root() { return None; }
         Some(RejectedGrantRoot {
             id: self.context.get("root-id")?.as_str()?,
             version: self.context.get("root-version")?.as_u64()?,
@@ -640,7 +556,8 @@ impl Anomaly {
         self
     }
 
-    pub fn is(&self, kind: &Kind) -> bool { same_kind(&self.kind, kind) }
+    /// Match an unqualified refusal exactly. A detail is distinct even when its policy is identical.
+    pub fn is(&self, kind: &Kind) -> bool { self.code.detail.is_none() && same_kind(&self.kind, kind) }
 
     /// Whether a memory budget had no room ([`Kind::is_memory_exhausted`]).
     pub fn is_memory_exhausted(&self) -> bool { self.kind.is_memory_exhausted() }
@@ -785,7 +702,7 @@ mod tests {
     const TEST_FAULT: Code = Code::new("test/error", Kind::Fault(FaultKind::Internal));
     const TEST_EXHAUSTED: Code = Code::new("test/exhausted", Kind::Busy(BusyKind::ResourceExhausted));
     const TEST_ROW_LIMIT: Code = Code::new("test/row-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)));
-    const TEST_CORRUPT: Code = Code::new("test/corrupt", Kind::Fault(FaultKind::CorruptObject));
+    const TEST_CORRUPT: Code = public::CORRUPT_OBJECT.named("test/corrupt");
 
     /// (Unrun.) The first place sent the write and then lost its right to it, and the last one refuses it for another reason.
     #[test]
@@ -969,44 +886,45 @@ mod tests {
     #[test]
     fn decision_leaves_keep_their_family_category_and_take_no_automatic_retry() {
         let leaves = [
-            Kind::Incorrect(IncorrectKind::InvalidPredicate),
-            Kind::Incorrect(IncorrectKind::RowPageUnbounded),
-            Kind::Incorrect(IncorrectKind::PinConflict),
-            Kind::Incorrect(IncorrectKind::OutOfWindow),
-            Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered),
-            Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)),
-            Kind::NotFound(NotFoundKind::KeyExpired),
-            Kind::NotFound(NotFoundKind::CutRetired),
-            Kind::NotFound(NotFoundKind::NotRetained),
-            Kind::NotFound(NotFoundKind::CutUnsealable),
-            Kind::NotFound(NotFoundKind::IncompleteHistory),
-            Kind::Forbidden(ForbiddenKind::OutOfScope),
-            Kind::Forbidden(ForbiddenKind::IdTaken),
-            Kind::Forbidden(ForbiddenKind::ImmutableLineage),
-            Kind::Forbidden(ForbiddenKind::NotOwner),
-            Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter),
-            Kind::Conflict(ConflictKind::WriterEpochStale),
-            Kind::Conflict(ConflictKind::Quarantined),
-            Kind::Conflict(ConflictKind::NameTaken),
-            Kind::Conflict(ConflictKind::ForkReservationMissing),
-            Kind::Conflict(ConflictKind::ForkAttachSelected),
-            Kind::Conflict(ConflictKind::ForkDiscardSelected),
-            Kind::Conflict(ConflictKind::ForkIdSpent),
-            Kind::Conflict(ConflictKind::BirthEndedUnborn),
-            Kind::Conflict(ConflictKind::RestoreGivenUp),
-            Kind::Unsupported(UnsupportedKind::BehindSchema),
-            Kind::Fault(FaultKind::UnrecordableDecision),
+            public::INVALID_PREDICATE.code(),
+            Kind::Incorrect(IncorrectKind::RowPageUnbounded).code(),
+            public::PIN_CONFLICT.code(),
+            public::OUT_OF_WINDOW.code(),
+            public::STALE_WORK_BOUND_LOWERED.code(),
+            Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)).code(),
+            Kind::NotFound(NotFoundKind::KeyExpired).code(),
+            public::CUT_RETIRED.code(),
+            Kind::NotFound(NotFoundKind::NotRetained).code(),
+            public::CUT_UNSEALABLE.code(),
+            public::INCOMPLETE_HISTORY.code(),
+            public::OUT_OF_SCOPE.code(),
+            public::ID_TAKEN.code(),
+            public::IMMUTABLE_LINEAGE.code(),
+            public::NOT_OWNER.code(),
+            public::CONSTRAINT_ABOVE_WRITER.code(),
+            public::WRITER_EPOCH_STALE.code(),
+            public::QUARANTINED.code(),
+            public::NAME_TAKEN.code(),
+            public::FORK_RESERVATION_MISSING.code(),
+            public::FORK_ATTACH_SELECTED.code(),
+            public::FORK_DISCARD_SELECTED.code(),
+            public::FORK_ID_SPENT.code(),
+            public::BIRTH_ENDED_UNBORN.code(),
+            public::RESTORE_GIVEN_UP.code(),
+            Kind::Unsupported(UnsupportedKind::BehindSchema).code(),
+            Kind::Fault(FaultKind::UnrecordableDecision).code(),
         ];
-        for leaf in leaves {
+        for code in leaves {
+            let leaf = &code.kind;
             assert_eq!(leaf.retry(), Retry::Never, "{leaf:?}");
             assert_eq!(leaf.effect(), OutcomeEffect::NotApplied, "{leaf:?}");
-            assert_ne!(leaf, family_default(leaf.category()), "{leaf:?} is a leaf, not its family's default");
-            let json = serde_json::to_value(&leaf).unwrap();
-            assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), leaf);
+            assert_ne!(code, family_default(leaf.category()).code());
+            let json = serde_json::to_value(Anomaly::from_code(code.clone(), "refused")).unwrap();
+            assert_eq!(serde_json::from_value::<Anomaly>(json).unwrap().code, code);
         }
         assert_eq!(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)).limit(), Some(LimitKind::RowDeadlines));
-        for leaf in [FaultKind::KeyLost, FaultKind::Regressed] {
-            let fault = Kind::Fault(leaf);
+        for detail in [public::KEY_LOST, public::REGRESSED] {
+            let fault = detail.code().kind;
             assert_eq!((fault.category(), fault.retry(), fault.effect()), (AnomalyCategory::Fault, Retry::Never, OutcomeEffect::MayHaveApplied));
         }
         let uncovered = Kind::Conflict(ConflictKind::BirthPoolUncovered);
@@ -1014,41 +932,42 @@ mod tests {
         for lasting in [UnavailableKind::KeyMissing, UnavailableKind::ReplicationDiffers].map(Kind::Unavailable) {
             assert_eq!((lasting.retry(), lasting.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied), "{lasting:?}");
         }
-        for (leaf, was) in [
-            (Kind::Unavailable(UnavailableKind::OutcomeUnknown), Kind::Unavailable(UnavailableKind::Unavailable)),
-            (Kind::Incorrect(IncorrectKind::NotDisposed), Kind::Incorrect(IncorrectKind::Invalid)),
-            (Kind::Incorrect(IncorrectKind::NotEnded), Kind::Incorrect(IncorrectKind::Invalid)),
-            (Kind::NotFound(NotFoundKind::NoHead), Kind::NotFound(NotFoundKind::NotFound)),
-            (Kind::Conflict(ConflictKind::LedgerOvertaken), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::ClockRefused), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::SuccessorMoved), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::LossRefuted), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::StandingState), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::Expired), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::RowAbsent), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::CapacityExceeded), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::ShardLate), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Forbidden(ForbiddenKind::NotOwner), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
-            (Kind::Forbidden(ForbiddenKind::NoStableActor), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
-            (Kind::Forbidden(ForbiddenKind::ConfigurationDrift), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
-            (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::UncertifiedCoverage), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::ParkUnsettled), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::NoBirthPool), Kind::Busy(BusyKind::Busy)),
-            (Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Unavailable(UnavailableKind::Unavailable)),
-            (Kind::Unavailable(UnavailableKind::SegmentExpired), Kind::Unavailable(UnavailableKind::Unavailable)),
-            (Kind::Fault(FaultKind::PlainCommitment), Kind::Fault(FaultKind::Internal)),
-            (Kind::Fault(FaultKind::NonEraseRecord), Kind::Fault(FaultKind::Internal)),
-            (Kind::Fault(FaultKind::DisposedMarkLost), Kind::Fault(FaultKind::Internal)),
-            (Kind::Fault(FaultKind::ErasureIncident), Kind::Fault(FaultKind::Internal)),
+        for (code, was) in [
+            (public::OUTCOME_UNKNOWN.code(), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (public::NOT_DISPOSED.code(), Kind::Incorrect(IncorrectKind::Invalid)),
+            (public::NOT_ENDED.code(), Kind::Incorrect(IncorrectKind::Invalid)),
+            (public::NO_HEAD.code(), Kind::NotFound(NotFoundKind::NotFound)),
+            (public::LEDGER_OVERTAKEN.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::CLOCK_REFUSED.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::SUCCESSOR_MOVED.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::LOSS_REFUTED.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::STANDING_STATE.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }).code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::EXPIRED.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::ROW_ABSENT.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::CAPACITY_EXCEEDED.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::SHARD_LATE.code(), Kind::Conflict(ConflictKind::Conflict)),
+            (public::NOT_OWNER.code(), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+            (public::NO_STABLE_ACTOR.code(), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+            (public::CONFIGURATION_DRIFT.code(), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+            (public::FLUSH_PRESSURE.code(), Kind::Busy(BusyKind::Busy)),
+            (public::LOG_FULL.code(), Kind::Busy(BusyKind::Busy)),
+            (public::NEED_READS.code(), Kind::Busy(BusyKind::Busy)),
+            (public::UNCERTIFIED_COVERAGE.code(), Kind::Busy(BusyKind::Busy)),
+            (public::PARK_UNSETTLED.code(), Kind::Busy(BusyKind::Busy)),
+            (public::NO_BIRTH_POOL.code(), Kind::Busy(BusyKind::Busy)),
+            (public::LOG_UNAVAILABLE.code(), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (public::SEGMENT_EXPIRED.code(), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (public::PLAIN_COMMITMENT.code(), Kind::Fault(FaultKind::Internal)),
+            (public::NON_ERASE_RECORD.code(), Kind::Fault(FaultKind::Internal)),
+            (public::DISPOSED_MARK_LOST.code(), Kind::Fault(FaultKind::Internal)),
+            (public::ERASURE_INCIDENT.code(), Kind::Fault(FaultKind::Internal)),
         ] {
+            let leaf = &code.kind;
             assert_eq!((leaf.category(), leaf.retry(), leaf.effect()), (was.category(), was.retry(), was.effect()), "{leaf:?}");
-            assert_ne!(leaf, was, "{leaf:?} is a leaf, not its family's default");
-            let json = serde_json::to_value(&leaf).unwrap();
-            assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), leaf);
+            assert_ne!(code, was.code());
+            let json = serde_json::to_value(Anomaly::from_code(code.clone(), "refused")).unwrap();
+            assert_eq!(serde_json::from_value::<Anomaly>(json).unwrap().code, code);
         }
         let fenced = Kind::Conflict(ConflictKind::Fenced);
         assert_eq!((fenced.retry(), fenced.effect()), (Retry::Now, OutcomeEffect::NotApplied), "the current writer takes a fenced request");
@@ -1058,6 +977,22 @@ mod tests {
             "an equivocation incident never retries and never claims its batch absent");
         let json = serde_json::to_value(&equivocated).unwrap();
         assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), equivocated);
+    }
+
+    #[test]
+    fn public_details_round_trip_without_accepting_a_foreign_policy() {
+        for tag in 0..=u8::MAX {
+            let Some(detail) = public::detail(tag) else { continue };
+            assert_eq!(detail.number(), tag);
+            let raised = Anomaly::from_code(detail.named("test/producer"), "refused");
+            let mut json = serde_json::to_value(&raised).unwrap();
+            let decoded = serde_json::from_value::<Anomaly>(json.clone()).unwrap();
+            assert_eq!(decoded.code, detail.code());
+            assert_eq!(decoded.kind, raised.kind);
+            assert_eq!(decoded.unapplied_class(), raised.unapplied_class());
+            json["kind"] = serde_json::to_value(Kind::Interrupted(InterruptedKind::Cancelled)).unwrap();
+            assert!(serde_json::from_value::<Anomaly>(json).is_err());
+        }
     }
 
     #[test]

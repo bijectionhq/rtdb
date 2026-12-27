@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -1338,7 +1339,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
         founder: ledger, expected_revision: revision.checked_add(1).unwrap(), bound_micros: 39, retry_key,
     };
     let refusal = operator.request_admin(&address, lowered).await.unwrap_err();
-    assert_eq!(refusal.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::StaleWorkBoundLowered));
+    assert_eq!(refusal.code.detail, Some(public::STALE_WORK_BOUND_LOWERED));
 
     let request = serde_json::from_str(r#"{"operation":"create","name":"other","pool":"pool-a","statement":"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"}"#).unwrap();
     let Reply::Created { db, .. } = operator.request_admin(&address, request).await.unwrap()

@@ -51,7 +51,7 @@ impl std::error::Error for Status {}
 
 /// The status of `error`, with the code and the text that gRPC sends for it.
 pub fn anomaly(error: Anomaly) -> Status {
-    let code = Code::from_i32(error_codec::table::grpc_code_number(&error.kind));
+    let code = Code::from_i32(error_codec::table::grpc_code_number(&error.kind, error.code.detail));
     let message = error_codec::encode_anomaly(&error).message;
     Status { code, message, details: Bytes::new(), error: Some(Box::new(error)) }
 }

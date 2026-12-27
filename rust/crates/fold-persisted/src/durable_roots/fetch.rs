@@ -223,6 +223,7 @@ fn refusal(error: Anomaly) -> Refusal {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use rtdb_log::ProvenRoot;
     use rtdb_log::physical::{DurablePoint, HeadVersion, Lsn, root_digest};
 
@@ -291,7 +292,7 @@ mod tests {
         let other = SealedCut::empty(root_digest(b"other"));
         let head = Versioned { value: Head::Sealed { cut: other, proof: DurablePoint::Empty }, ..head };
         assert!(roots.image_of_head(&db, &head).await.unwrap_err()
-            .is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+            .has_detail(public::MISSING_OBJECT));
     }
 
     #[tokio::test]

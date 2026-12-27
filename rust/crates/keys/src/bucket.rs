@@ -539,6 +539,7 @@ impl RetirementBackend for BucketKeyService {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use keyhome::L_KEY;
     use rtdb_value::{coord::SpaceId, error::UnavailableKind};
 
@@ -697,7 +698,7 @@ mod tests {
         for (bucket, left) in [(&media.primary, GenerationState::Destroying), (&media.replica, GenerationState::Destroyed)] {
             bucket.fail_next_replace(ReplaceFault::ReplyLost);
             let unknown = media.service.destroy_key(GENERATION).await.unwrap_err();
-            assert!(unknown.code == Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(), "{unknown:?}");
+            assert!(unknown.code == public::OUTCOME_UNKNOWN.code(), "{unknown:?}");
             assert_eq!(media.service.state(GENERATION).await.unwrap(), left);
         }
         media.service.destroy_key(GENERATION).await.unwrap();

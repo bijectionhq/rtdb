@@ -12,6 +12,7 @@ mod suspension_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verb_step;
 
+use rtdb_value::error::public;
 use hosted::{Acts, LifecycleApi};
 pub use reads::BoundLifecycleReads;
 pub use verb_step::Verb;
@@ -28,7 +29,7 @@ use rtdb_cell_registers::records::Pool;
 use logkeeper_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::trust_roots::AdmittedCapability;
-use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, Result};
 
 use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
@@ -540,9 +541,9 @@ fn binding_refusal(reason: &Reason) -> Option<Anomaly> {
 /// What is wrong with the founder that the request names.
 fn founder_refusal(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
-        Reason::FounderUndeclared(_) => Anomaly::from_code(Kind::NotFound(NotFoundKind::FounderUndeclared).code(), "The founder has no committed declaration entry"),
-        Reason::FounderAuthorityIntegrity(_) => Anomaly::from_code(Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity).code(), "The founder entry could not be authenticated"),
-        Reason::NotAFounder(_) => Anomaly::from_code(Kind::Incorrect(IncorrectKind::NotAFounder).code(), "The targeted database inherits its family founder"),
+        Reason::FounderUndeclared(_) => Anomaly::from_code(public::FOUNDER_UNDECLARED.code(), "The founder has no committed declaration entry"),
+        Reason::FounderAuthorityIntegrity(_) => Anomaly::from_code(public::FOUNDER_AUTHORITY_INTEGRITY.code(), "The founder entry could not be authenticated"),
+        Reason::NotAFounder(_) => Anomaly::from_code(public::NOT_A_FOUNDER.code(), "The targeted database inherits its family founder"),
         _ => return None,
     })
 }
@@ -564,7 +565,7 @@ fn grant_refusal(reason: &Reason) -> Option<Anomaly> {
 /// What the request asks for that no pool grants.
 fn request_refusal(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
-        Reason::GenerationBelowFloor(_) => Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::GenerationBelowFloor).code(), "Generation closed"),
+        Reason::GenerationBelowFloor(_) => Anomaly::from_code(public::GENERATION_BELOW_FLOOR.code(), "Generation closed"),
         Reason::LimitExceeded(limit) => limit_refusal(limit.kind),
         Reason::InvalidRequest(_) => Anomaly::from_code(crate::protocol::errors::INVALID_REQUEST, "The pool refused an invalid request"),
         _ => return None,
@@ -581,14 +582,14 @@ fn limit_refusal(kind: i32) -> Anomaly {
 
 /// What holds the pool up for now.
 fn busy_refusal(reason: &Reason) -> Option<Anomaly> {
-    let busy = |kind| Anomaly::from_code(Kind::Busy(kind).code(), "The pool is busy");
+    let busy = |kind| Anomaly::from_code(kind, "The pool is busy");
     Some(match reason {
-        Reason::Busy(refusal) => busy(BusyKind::Busy).with_busy_code(refusal.code.clone()),
-        Reason::SpanBusy(_) => busy(BusyKind::SpanBusy),
-        Reason::StagingExhausted(_) => busy(BusyKind::StagingExhausted),
-        Reason::ErasureBehind(_) => busy(BusyKind::ErasureBehind),
-        Reason::EraseStagingHeld(_) => busy(BusyKind::EraseStagingHeld),
-        Reason::ErasureFenced(_) => busy(BusyKind::ErasureFenced),
+        Reason::Busy(refusal) => busy(Kind::Busy(BusyKind::Busy).code()).with_busy_code(refusal.code.clone()),
+        Reason::SpanBusy(_) => busy(public::SPAN_BUSY.code()),
+        Reason::StagingExhausted(_) => busy(public::STAGING_EXHAUSTED.code()),
+        Reason::ErasureBehind(_) => busy(public::ERASURE_BEHIND.code()),
+        Reason::EraseStagingHeld(_) => busy(public::ERASE_STAGING_HELD.code()),
+        Reason::ErasureFenced(_) => busy(public::ERASURE_FENCED.code()),
         _ => return None,
     })
 }

@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -1309,7 +1310,7 @@ async fn a_hosted_create_with_no_committed_founder_cannot_birth_a_database() {
             name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
             custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim,
         }).await.unwrap_err();
-        assert!(error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::FounderUndeclared)));
+        assert!(error.has_detail(public::FOUNDER_UNDECLARED));
         assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
     }
     assert!(trace.events.lock().is_empty());
@@ -1596,7 +1597,7 @@ async fn an_operators_restore_is_refused_after_a_commit_it_did_not_see() {
 #[tokio::test]
 async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
     use rtdb_cell_registers::records::RestoreBasis;
-    use rtdb_value::error::{ConflictKind, Kind};
+    use rtdb_value::error::Kind;
 
     let db = Db(Uuid::from_u128(33));
     let fence = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 4, time_micros: Some(700), frame_digest: Some([7; 32]) };
@@ -1617,14 +1618,14 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
 
     let resumed = suspended(3, b"looked").after_restore(3).unwrap().unwrap();
     for (standing, kind) in [
-        (Standing::default(), ConflictKind::WriterEpochStale),
-        (resumed, ConflictKind::WriterEpochStale),
-        (suspended(5, b"looked"), ConflictKind::Suspended),
-        (suspended(3, b"later"), ConflictKind::Suspended),
+        (Standing::default(), public::WRITER_EPOCH_STALE),
+        (resumed, public::WRITER_EPOCH_STALE),
+        (suspended(5, b"looked"), public::SUSPENDED),
+        (suspended(3, b"later"), public::SUSPENDED),
     ] {
         let (trace, acts) = started(standing.clone()).await;
         let late = acts.restore(db, order(6)).await.unwrap_err();
-        assert!(late.is(&Kind::Conflict(kind)), "{late:?}");
+        assert!(late.has_detail(kind), "{late:?}");
         assert!(trace.events.lock().is_empty(), "a refused order undoes and reports nothing");
         assert_eq!(*trace.standing.lock(), (4, 10, standing), "a refusal leaves the suspension as it was");
     }

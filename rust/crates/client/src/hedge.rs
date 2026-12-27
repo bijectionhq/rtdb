@@ -3,12 +3,13 @@
 //! Such a read has one answer wherever it is served and changes nothing, so asking twice is safe. The second copy goes out on
 //! another connection once the first has taken longer than the recent p95. A bucket of tokens that only finished reads fill
 //! bounds the copies to a twentieth of the reads and a small burst, so they cannot make an overload worse.
+use rtdb_value::error::public;
 use std::{future::Future, pin::{Pin, pin}, time::Duration};
 
 use logkeeper_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
 use rtdb_client_api::{Decision, SubmitError};
-use rtdb_value::error::{Anomaly, BusyKind, Kind, RouteRefusal};
+use rtdb_value::error::{Anomaly, Kind, RouteRefusal};
 
 use crate::{hedge_step::{self, Answer}, sketch::Sketch};
 pub(crate) use crate::hedge_step::Copied;
@@ -201,8 +202,8 @@ where
 
 /// Whether one copy failed for a cause that the other need not share. A judgement of the request is never hidden by a copy.
 fn left_to_the_other<T>(answer: &Result<T, Anomaly>) -> bool {
-    answer.as_ref().is_err_and(|anomaly| matches!(
-        anomaly.kind, Kind::Unavailable(_) | Kind::Busy(BusyKind::BasisAhead) | Kind::Route(RouteRefusal::NotHere { .. })
+    answer.as_ref().is_err_and(|anomaly| anomaly.has_detail(public::BASIS_AHEAD) || matches!(
+        anomaly.kind, Kind::Unavailable(_) | Kind::Route(RouteRefusal::NotHere { .. })
     ))
 }
 
@@ -210,7 +211,7 @@ fn left_to_the_other<T>(answer: &Result<T, Anomaly>) -> bool {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use rtdb_value::error::{ForbiddenKind, UnavailableKind};
+    use rtdb_value::error::UnavailableKind;
 
     use super::*;
     use crate::test_clock::TestClock;
@@ -224,7 +225,7 @@ mod tests {
     }
 
     fn unavailable() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "lost") }
-    fn forbidden() -> Anomaly { Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), "no") }
+    fn forbidden() -> Anomaly { Anomaly::from_code(public::OUT_OF_SCOPE.code(), "no") }
 
     /// Each copy answers after its time in milliseconds.
     async fn raced(hedges: &Hedges, first: (u64, Result<u8, Anomaly>), second: (u64, Result<u8, Anomaly>)) -> (Result<u8, Anomaly>, usize) {

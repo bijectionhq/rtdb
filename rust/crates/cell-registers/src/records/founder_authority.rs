@@ -4,12 +4,13 @@
 #[allow(clippy::indexing_slicing, reason = "The loop invariant bounds each trust anchor index.")]
 mod founder_authority_step;
 
+use rtdb_value::error::public;
 use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
 use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_recovery_proof::replaced::{CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
-use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}};
+use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind}};
 use rtdb_domain::{names::CellName};
 use rustls_pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
@@ -548,7 +549,7 @@ impl ControlRecords {
     async fn require_founder_target(&self, cell: &Cell, db: Db) -> Result<()> {
         if self.named(cell, db).await?.is_some_and(|birth| birth.value.inherits_founder()) {
             return Err(Anomaly::from_code(
-                Kind::Incorrect(IncorrectKind::NotAFounder).code(),
+                public::NOT_A_FOUNDER.code(),
                 "The targeted database inherits its family founder",
             ));
         }
@@ -665,11 +666,11 @@ fn inherited_edit(certified: StaleWorkBound, held: &FounderAuthority) -> Result<
 }
 
 fn founder_undeclared() -> Anomaly {
-    Anomaly::from_code(Kind::NotFound(NotFoundKind::FounderUndeclared).code(), "The founder has no committed declaration entry")
+    Anomaly::from_code(public::FOUNDER_UNDECLARED.code(), "The founder has no committed declaration entry")
 }
 
 fn integrity(message: &'static str) -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity).code(), message)
+    Anomaly::from_code(public::FOUNDER_AUTHORITY_INTEGRITY.code(), message)
 }
 
 fn register_error(error: Anomaly) -> Anomaly {
@@ -763,7 +764,7 @@ mod tests {
             assert_eq!(old_control.trust().anchors(), &roots);
             assert_eq!(new_control.trust().anchors(), &roots);
             assert!(records.create_founder_authority(&cell, second, &pool, StaleWorkBound::Undeclared, &old_control).await.unwrap_err()
-                .is(&Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity)));
+                .has_detail(public::FOUNDER_AUTHORITY_INTEGRITY));
             records.create_founder_authority(&cell, second, &pool, StaleWorkBound::Undeclared, &new_control).await.unwrap();
             assert_eq!(records.read_founder(&cell, second).await.unwrap().value.authority.trust_revision, rotated);
             assert_eq!(records.founder_authority(&cell, first).await.unwrap().founder(), *first.0.as_bytes());
@@ -795,7 +796,7 @@ mod tests {
             substituted_key.control_signature = other_signer
                 .sign(&signing_bytes(&substituted_key.canonical_body, substituted_key.trust_revision)).unwrap();
             let error = substituted_key.verify(&cell, founder, &trust).unwrap_err();
-            assert!(error.is(&Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity)));
+            assert!(error.has_detail(public::FOUNDER_AUTHORITY_INTEGRITY));
             assert_eq!(error.retry(), Retry::Never);
             assert_eq!(error.effect(), OutcomeEffect::NotApplied);
         });
@@ -817,8 +818,8 @@ mod tests {
             let first = records.raise_stale_work_bound(&cell, founder, first_raise, &first_key, 101, 1000, &old).await.unwrap();
 
             let error = records.create_founder_authority(&cell, other, &pool, StaleWorkBound::Undeclared, &new).await.unwrap_err();
-            assert!(error.is(&Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity)));
-            assert!(records.founder_authority(&cell, other).await.unwrap_err().is(&Kind::NotFound(NotFoundKind::FounderUndeclared)));
+            assert!(error.has_detail(public::FOUNDER_AUTHORITY_INTEGRITY));
+            assert!(records.founder_authority(&cell, other).await.unwrap_err().has_detail(public::FOUNDER_UNDECLARED));
 
             // A statement that a region is destroyed is read for good, so the rotation leaves it readable too.
             let statement = async |control: &NodeIdentity| records.sign_destroyed_region(&cell, DestroyedRegion {
@@ -845,7 +846,7 @@ mod tests {
             let second_key = ReceiptKey { issued_at_millis: 101, key: "new".into(), ..first_key.clone() };
             let second_raise = FounderRaise { expected_revision: first.entry_revision(), bound_micros: 20 };
             let stale = records.raise_stale_work_bound(&cell, founder, second_raise, &second_key, 102, 1000, &old).await.unwrap_err();
-            assert!(stale.is(&Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity)));
+            assert!(stale.has_detail(public::FOUNDER_AUTHORITY_INTEGRITY));
             let second = records.raise_stale_work_bound(&cell, founder, second_raise, &second_key, 102, 1000, &new).await.unwrap();
             assert_eq!(second.entry_revision().get(), 3);
             let stored = records.read_founder(&cell, founder).await.unwrap().value;
@@ -893,10 +894,10 @@ mod tests {
             register.create(&late_key, &signed).await.unwrap().applied().unwrap();
 
             // The entry stands, so the refusal says that the act may have applied.
-            let unsettled = Kind::Unavailable(rtdb_value::error::UnavailableKind::OutcomeUnknown);
-            assert!(records.create_founder_authority(&cell, late, &pool, undeclared, &old).await.unwrap_err().is(&unsettled));
+            let unsettled = public::OUTCOME_UNKNOWN;
+            assert!(records.create_founder_authority(&cell, late, &pool, undeclared, &old).await.unwrap_err().has_detail(unsettled));
             records.create_founder_authority(&cell, late, &pool, undeclared, &new).await.unwrap();
-            assert!(records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1000, &old).await.unwrap_err().is(&unsettled));
+            assert!(records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1000, &old).await.unwrap_err().has_detail(unsettled));
             assert_eq!(records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1000, &new).await.unwrap(), raised);
             for db in [founder, late] {
                 let stored = records.read_founder(&cell, db).await.unwrap().value;
@@ -990,7 +991,7 @@ mod tests {
             let first = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
             let raise = |key, request| records.raise_stale_work_bound(&cell, founder, request, key, 102, 1_000, &identity);
             let lost = raise(&retry, first).await.unwrap_err();
-            assert_eq!(lost.kind, rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::OutcomeUnknown));
+            assert_eq!(lost.code.detail, Some(public::OUTCOME_UNKNOWN));
             assert_eq!(lost.effect(), OutcomeEffect::MayHaveApplied);
             let original = records.founder_authority(&cell, founder).await.unwrap();
             assert_eq!(original.stale_work_bound(), StaleWorkBound::Declared(10));

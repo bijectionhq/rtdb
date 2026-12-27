@@ -1,5 +1,6 @@
 #![cfg(feature = "arrow")]
 
+use rtdb_value::error::public;
 use rtdb_value::calendar_value::CalendarValue;
 use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
 use rtdb_value::value::Value;
@@ -45,7 +46,7 @@ fn calendar_objects_and_admitted_dates_report_the_same_invalid_identifier_type()
         let object = CalendarDate::new(date, unit);
         for value in [Value::Date(object), object.object_value().unwrap(), object.expression_value().unwrap()] {
             let error = value.entity_id().unwrap_err();
-            assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidEntityId)));
+            assert!(error.has_detail(public::INVALID_ENTITY_ID));
             assert_eq!(error.code.name, "rtdb.value/invalid-id");
             assert_eq!(error.message.as_deref(), Some("Invalid ID type: date"));
             assert_eq!(error.context["type"], "date");

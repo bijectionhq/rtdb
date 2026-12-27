@@ -1,5 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
+use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind, Overload, UnavailableKind};
 
 pub const MALFORMED_CLIENT_CREDENTIALS: Code = Code::new(
@@ -78,11 +79,5 @@ pub const UNKNOWN: Code = Code::new(
     "rtdb.pgwire/unknown",
     Kind::Fault(FaultKind::Internal),
 );
-pub const INVALID_ARG_TEXT: Code = Code::new(
-    "rtdb.pgwire/invalid-arg-text",
-    Kind::Incorrect(IncorrectKind::InvalidArgText),
-);
-pub const INVALID_ARG_BINARY: Code = Code::new(
-    "rtdb.pgwire/invalid-arg-binary",
-    Kind::Incorrect(IncorrectKind::InvalidArgBinary),
-);
+pub const INVALID_ARG_TEXT: Code = public::INVALID_ARG_TEXT.named("rtdb.pgwire/invalid-arg-text");
+pub const INVALID_ARG_BINARY: Code = public::INVALID_ARG_BINARY.named("rtdb.pgwire/invalid-arg-binary");

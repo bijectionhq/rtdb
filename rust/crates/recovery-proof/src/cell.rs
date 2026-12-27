@@ -1,5 +1,6 @@
 //! The certified cut of a whole Cell, the loss that spends it and the birth of each replacement.
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 
 use async_trait::async_trait;
@@ -7,7 +8,7 @@ use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
     coord::Version,
     counter::follows,
-    error::{Anomaly, BusyKind, ConflictKind, Kind, NotFoundKind, Result},
+    error::{Anomaly, ConflictKind, Kind, Result},
     object::path::below,
     timestamp::Timestamp,
 };
@@ -74,7 +75,7 @@ impl DatabaseCut {
             return Err(fault("The Cell certificate covers a future cut"));
         }
         if !step::cut_retained(self.covered_version, live.restorable_floor.0) {
-            return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "A certified Cell cut is retired"));
+            return Err(Anomaly::from_code(public::CUT_RETIRED.code(), "A certified Cell cut is retired"));
         }
         Ok(())
     }
@@ -235,7 +236,7 @@ impl CellBarrier {
         let census: BTreeSet<Uuid> = self.databases.iter().map(|at| at.database).chain(self.unread.iter().copied()).collect();
         if step::pass_empty(held.len(), census.len()) {
             return Err(Anomaly::from_code(
-                Kind::Busy(BusyKind::UncertifiedCoverage).code(), "The recovery pass certified no database of its Cell",
+                public::UNCERTIFIED_COVERAGE.code(), "The recovery pass certified no database of its Cell",
             ));
         }
         let mut behind = BTreeMap::new();

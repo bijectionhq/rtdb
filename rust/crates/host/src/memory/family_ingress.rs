@@ -1,4 +1,5 @@
 //! Disposable two-pool cell with a client-authenticated HTTP/2 ingress.
+use rtdb_value::error::public;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_store::register::{Cell, Db};
@@ -205,7 +206,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
         if child == child_id && pool.as_str() == "pool-b"));
     let child_entry = rtdb_cell_registers::records::ControlRecords::new(media.registers.clone())
         .founder_authority(&Cell::new(MEMORY_CELL), child_id).await.unwrap_err();
-    assert!(child_entry.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NotAFounder)));
+    assert!(child_entry.has_detail(public::NOT_A_FOUNDER));
 
     let writer = assignment_chain(
         &signer, holder, Coverage::Cell, RightSet::DATABASE_ALL,

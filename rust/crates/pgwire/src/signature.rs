@@ -3,15 +3,13 @@
 //! Enforces PostgreSQL result-type stability at execute time in `rtdb-pgwire`,
 //! allowing `rtdb-session` to return logical `Schema`s without knowing `PgType`.
 
+use rtdb_value::error::public;
 use arrow_schema::Schema;
 use rtdb_value::pg_type::PgType;
-use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Code, Result};
 use serde::{Deserialize, Serialize};
 
-pub const PREPARED_QUERY_OUT_OF_DATE: Code = Code::new(
-    "rtdb.pgwire/prepared-query-out-of-date",
-    Kind::Conflict(ConflictKind::PreparedQueryOutOfDate),
-);
+pub const PREPARED_QUERY_OUT_OF_DATE: Code = public::PREPARED_QUERY_OUT_OF_DATE.named("rtdb.pgwire/prepared-query-out-of-date");
 
 /// Declared parameter OIDs and resolved PostgreSQL result column types of a prepared statement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,12 +97,12 @@ mod tests {
             Field::new("name", DataType::Utf8, true),
         ]);
         let err = signature.admits(&changed).unwrap_err();
-        assert_eq!(err.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate));
-        assert_eq!(crate::sqlstate::sqlstate(&err.kind).as_str(), "0A000");
+        assert_eq!(err.code.detail, Some(public::PREPARED_QUERY_OUT_OF_DATE));
+        assert_eq!(crate::sqlstate::sqlstate(&err.code).as_str(), "0A000");
 
         let narrower = Schema::new(vec![Field::new("id", DataType::Int64, false)]);
         let err = signature.admits(&narrower).unwrap_err();
-        assert_eq!(err.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate));
+        assert_eq!(err.code.detail, Some(public::PREPARED_QUERY_OUT_OF_DATE));
     }
 
     #[test]
@@ -124,6 +122,6 @@ mod tests {
         let boolean = schema(DataType::Boolean);
         let err = PgSignature::admits_logical(&[PgType::Null], &boolean).unwrap_err();
         assert_eq!(err.code, PREPARED_QUERY_OUT_OF_DATE);
-        assert_eq!(crate::sqlstate::sqlstate(&err.kind).as_str(), "0A000");
+        assert_eq!(crate::sqlstate::sqlstate(&err.code).as_str(), "0A000");
     }
 }

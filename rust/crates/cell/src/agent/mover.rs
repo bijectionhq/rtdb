@@ -1,9 +1,10 @@
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync::Arc, time::Duration};
 
 use futures::{StreamExt, channel::mpsc, stream::FuturesUnordered};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, Kind, MayStand, Result}}, logkeeper_effects::{Monotonic, WallClock}};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, MayStand, Result}}, logkeeper_effects::{Monotonic, WallClock}};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_due::due_runner::limits::within_limits;
@@ -592,7 +593,7 @@ impl Mover {
     }
 
     fn left_behind(&self, db_id: DatabaseId, error: &Anomaly) {
-        let quarantined = error.is(&Kind::Conflict(ConflictKind::Quarantined));
+        let quarantined = error.has_detail(public::QUARANTINED);
         match step::left_why(quarantined, self.residency.seats().held(Db(db_id.uuid())).is_some()) {
             0 => tracing::error!(%db_id, "A drain found this database quarantined; no node serves it until its quarantine is cleared"),
             1 => tracing::error!(%db_id, code = %error.code.name,

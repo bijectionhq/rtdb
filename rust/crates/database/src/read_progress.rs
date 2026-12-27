@@ -8,10 +8,7 @@ use rtdb_fold_persisted::HeadState;
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
-use rtdb_value::error::{
-    Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind,
-    Kind, NotFoundKind, Result, RouteRefusal, UnavailableKind, UnsupportedKind,
-};
+use rtdb_value::error::{public, Anomaly, ConflictKind, Kind, NotFoundKind, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_typed_engine::read::{PageLoss, PageTold, page_told};
 use tokio::sync::watch;
@@ -124,7 +121,7 @@ impl ReadCutProgress {
                 rtdb_effects::yield_now().await;
             }
             let result = try_cut().await;
-            let basis_ahead = result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::BasisAhead)));
+            let basis_ahead = result.as_ref().is_err_and(|error| error.has_detail(public::BASIS_AHEAD));
             if read_progress_step::cut_admit_should_wait(basis_ahead, can_advance, clock.now() < deadline) {
                 self.changed(clock, deadline).await?;
                 continue;
@@ -183,93 +180,16 @@ pub use rtdb_fold_core::errors::ERASED_SINCE_BASIS;
 /// An error that came over gRPC has the code of its kind and keeps the name of this one beside it, so the name decides.
 pub fn erased_since_basis(error: &Anomaly) -> bool { error.busy_code() == Some(ERASED_SINCE_BASIS.name) }
 
-fn conflict_loss_tag(kind: &ConflictKind) -> read_progress_step::PageLossKindTag {
-    use read_progress_step::PageLossKindTag;
-    match kind {
-        // An entry retires only after its erase, so a page that needs one is older than an erase.
-        ConflictKind::EraseRetired => PageLossKindTag::EraseRetired,
-        ConflictKind::CutUndone | ConflictKind::IncarnationChanged => PageLossKindTag::Restored,
-        ConflictKind::RankedContinuationStale => PageLossKindTag::RankedStale,
-        ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure
-            | ConflictKind::AssertFailed | ConflictKind::PreparedQueryOutOfDate | ConflictKind::FusionImageConflict
-            | ConflictKind::ReadExpired | ConflictKind::KeyConflict | ConflictKind::PublicationMoved { .. }
-            | ConflictKind::PublicationAbandoned { .. } | ConflictKind::StagedErased { .. }
-            | ConflictKind::StagedRestored { .. } | ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryBirthRebound
-            | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace | ConflictKind::Suspended
-            | ConflictKind::HeadMoved | ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::Quarantined
-            | ConflictKind::NameTaken | ConflictKind::ForkReservationMissing | ConflictKind::ForkAttachSelected
-            | ConflictKind::ForkDiscardSelected | ConflictKind::ForkIdSpent | ConflictKind::BirthEndedUnborn
-            | ConflictKind::BirthPoolUncovered | ConflictKind::RestoreGivenUp | ConflictKind::LedgerOvertaken
-            | ConflictKind::ClockRefused | ConflictKind::SuccessorMoved | ConflictKind::LossRefuted
-            | ConflictKind::StandingState | ConflictKind::Erased { .. } | ConflictKind::GenerationBelowFloor
-            | ConflictKind::UnitErasedSinceDecision | ConflictKind::Expired | ConflictKind::RowAbsent
-            | ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::ReservationStockExhausted(_)
-            | ConflictKind::GenerationEnded | ConflictKind::PoolNotEmpty | ConflictKind::PoolClosed
-            | ConflictKind::GrantRootRotationStale | ConflictKind::ShardLate | ConflictKind::FenceValueChanged
-            | ConflictKind::FencesUnconfirmed | ConflictKind::FenceLineageSuperseded | ConflictKind::GlobalChanged
-            | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => PageLossKindTag::Other,
-    }
-}
-
-fn non_conflict_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
-    use read_progress_step::PageLossKindTag;
-    match kind {
-        Kind::NotFound(NotFoundKind::CutRetired | NotFoundKind::NotRetained)
-        | Kind::Incorrect(IncorrectKind::InvalidReadWitness) => PageLossKindTag::RetiredOrWitness,
-        Kind::Incorrect(IncorrectKind::Invalid | IncorrectKind::ProtocolViolation
-            | IncorrectKind::TransactionCharacteristicsFixed | IncorrectKind::NumericValueOutOfRange
-            | IncorrectKind::InputOutOfOrder | IncorrectKind::InvalidEntityId | IncorrectKind::UnindexedTx
-            | IncorrectKind::InvalidArgText | IncorrectKind::InvalidArgBinary | IncorrectKind::UnknownBasis
-            | IncorrectKind::LimitExceeded(_) | IncorrectKind::InvalidPredicate | IncorrectKind::RowPageUnbounded
-            | IncorrectKind::ErasedAggregateField
-            | IncorrectKind::PinConflict | IncorrectKind::OutOfWindow | IncorrectKind::NotDisposed | IncorrectKind::NotEnded
-            | IncorrectKind::UnitIdTooShort | IncorrectKind::MemberIpv4
-            | IncorrectKind::ReservedColumn | IncorrectKind::PublicationWrongDatabase | IncorrectKind::StaleWorkBoundLowered
-            | IncorrectKind::FounderAuthorityIntegrity | IncorrectKind::NotAFounder
-            | IncorrectKind::ClientAdmissionTagInvalid | IncorrectKind::ClientAdmissionTagTooLarge) => PageLossKindTag::Other,
-        Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::FounderUndeclared | NotFoundKind::FenceRebuildUnknown
-            | NotFoundKind::Database | NotFoundKind::Table | NotFoundKind::MissingObject | NotFoundKind::KeyExpired
-            | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory | NotFoundKind::NoHead) => PageLossKindTag::Other,
-        Kind::Unsupported(UnsupportedKind::Unsupported | UnsupportedKind::BehindSchema | UnsupportedKind::ReservationDisabled)
-        | Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule
-            | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::ImmutableLineage | ForbiddenKind::NotOwner
-            | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
-            | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => PageLossKindTag::Other,
-        _ => transient_or_fault_loss_tag(kind),
-    }
-}
-
-fn transient_or_fault_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
-    use read_progress_step::PageLossKindTag;
-    match kind {
-        Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::StagingExhausted
-            | BusyKind::BasisAhead | BusyKind::ErasurePending | BusyKind::ErasureBehind | BusyKind::EraseStagingHeld
-            | BusyKind::ErasureFenced | BusyKind::FlushPressure | BusyKind::LogFull | BusyKind::NeedReads
-            | BusyKind::UncertifiedCoverage | BusyKind::ParkUnsettled | BusyKind::FencesUnenrolled
-            | BusyKind::FenceRegistersUnavailable | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt
-            | BusyKind::FenceCensusUnsettled | BusyKind::SpanBusy | BusyKind::NoBirthPool)
-        | Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::Stopping | UnavailableKind::PeerIo
-            | UnavailableKind::TerminalUnsealed | UnavailableKind::ReadRestartsExhausted
-            | UnavailableKind::VectorUncalibrated | UnavailableKind::KeyMissing | UnavailableKind::OutcomeUnknown
-            | UnavailableKind::LogUnavailable | UnavailableKind::SegmentExpired | UnavailableKind::ReplicationDiffers)
-        | Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded
-            | InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated)
-        | Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed
-            | FaultKind::PlainCommitment | FaultKind::NonEraseRecord | FaultKind::DisposedMarkLost
-            | FaultKind::ErasureIncident | FaultKind::UnrecordableDecision)
-        | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. }
-            | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat)
-        | Kind::Conflict(_) | Kind::Incorrect(_) | Kind::NotFound(_) | Kind::Unsupported(_) | Kind::Forbidden(_) => PageLossKindTag::Other,
-    }
-}
-
-/// What `error` says of the state behind a page that a reader wants to continue, if it says something of it. Every kind is
-/// listed, so a new one is judged where it is added.
+/// Only these causes invalidate a continuation. A new basis also takes fresh erase masks.
 fn page_loss(error: &Anomaly) -> Option<PageLoss> {
-    let tag = match &error.kind {
-        Kind::Conflict(conflict) => conflict_loss_tag(conflict),
-        other => non_conflict_loss_tag(other),
+    use read_progress_step::PageLossKindTag;
+    let tag = match (&error.kind, error.code.detail) {
+        (Kind::Conflict(ConflictKind::EraseRetired), _) => PageLossKindTag::EraseRetired,
+        (Kind::Conflict(ConflictKind::CutUndone | ConflictKind::IncarnationChanged), _) => PageLossKindTag::Restored,
+        (Kind::Conflict(ConflictKind::RankedContinuationStale), _) => PageLossKindTag::RankedStale,
+        (Kind::NotFound(NotFoundKind::NotRetained), _) | (_, Some(public::CUT_RETIRED | public::INVALID_READ_WITNESS)) =>
+            PageLossKindTag::RetiredOrWitness,
+        _ => PageLossKindTag::Other,
     };
     read_progress_step::page_loss_from_tag(erased_since_basis(error), tag).map(|loss| match loss {
         read_progress_step::PageLossTag::Erased => PageLoss::Erased,

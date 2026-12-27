@@ -7,6 +7,7 @@
 //! shape, `(key, the actor's receipt namespace, anchor)`, so the slot a binding names is the slot the original write
 //! decided in, whichever protocol sent it.
 
+use rtdb_value::error::public;
 use std::future::Future;
 
 use rtdb_trust::principal::Principal;
@@ -118,11 +119,11 @@ fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
 fn refusal(key: Key) -> Anomaly {
     match key {
         Key::Released => Anomaly::from_code(
-            Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
+            public::RETRY_BIRTH_REBOUND.code(),
             "The name has been rebound, and the original database has ended without a receipt for this key; nothing was applied under it",
         ),
         Key::Open => Anomaly::from_code(
-            Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
+            public::RETRY_BIRTH_REBOUND.code(),
             "The name has been rebound, and the original database has no receipt for this key yet; this does not show the write did not apply. Ask again with the same key, and do not write under a new one",
         ).with_prior_use_unknown(),
         Key::HistoryLost => Anomaly::from_code(
@@ -152,10 +153,10 @@ mod tests {
     #[test]
     fn only_a_miss_at_an_ended_original_releases_the_key() {
         let absent = settle(Ok(OriginalReceipt::Missed(History::Whole))).err().unwrap();
-        assert_eq!(absent.kind, Kind::Conflict(ConflictKind::RetryBirthRebound));
+        assert_eq!(absent.code.detail, Some(public::RETRY_BIRTH_REBOUND));
         assert!(!absent.prior_use_unknown());
         let open = settle(Ok(OriginalReceipt::Missed(History::SoFar))).err().unwrap();
-        assert_eq!(open.kind, Kind::Conflict(ConflictKind::RetryBirthRebound));
+        assert_eq!(open.code.detail, Some(public::RETRY_BIRTH_REBOUND));
         assert!(open.prior_use_unknown());
         let lost = settle(Ok(OriginalReceipt::Missed(History::Survived))).err().unwrap();
         assert_eq!(lost.kind, Kind::Conflict(ConflictKind::RetryHistoryLost));

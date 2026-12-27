@@ -7,6 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::error::public;
 use rtdb_effects::plan::Outcome;
 use rtdb_value::{ending::WriteState, error::{ConflictKind, Kind, OutcomeEffect, PublicationMoveCause}};
 #[cfg(verus_keep_ghost)]
@@ -17,17 +18,16 @@ verus! {
 
 /// The lookup read a release that stands for this publication: its stock was let go undecided, by a lapse too, or the key is another
 /// manifest's. An unreadable release is told as open by its own kind.
-pub open spec fn reads_a_release(kind: Kind) -> bool {
-    kind matches Kind::Conflict(conflict) && (conflict is KeyConflict || conflict is PublicationAbandoned
+pub open spec fn reads_a_release(kind: Kind, detail: Option<public::Detail>) -> bool {
+    kind matches Kind::Conflict(conflict) && ((conflict is Conflict && detail == Some(public::KEY_CONFLICT)) || conflict is PublicationAbandoned
         || conflict is StagedErased || conflict is StagedRestored || conflict is RetryUnverifiable
         || (conflict matches ConflictKind::PublicationMoved { cause } && cause is Lease))
 }
 
 /// The writer or its database moved on under the order.
-pub open spec fn moved_on(kind: Kind) -> bool {
+pub open spec fn moved_on(kind: Kind, detail: Option<public::Detail>) -> bool {
     ||| kind is Route
-    ||| kind matches Kind::Conflict(conflict) && (conflict is Fenced || conflict is WriterEpochStale
-            || conflict is Suspended || conflict is CutUndone)
+    ||| kind matches Kind::Conflict(conflict) && (conflict is Fenced || (conflict is Conflict && (detail == Some(public::WRITER_EPOCH_STALE) || detail == Some(public::SUSPENDED))) || conflict is CutUndone)
 }
 
 }
@@ -36,13 +36,13 @@ pub open spec fn moved_on(kind: Kind) -> bool {
 /// not: a receipt of the same key may be gone by then.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is NotSent || out is MaybeHeld,
-    out is NotSent <==> reads_a_release(*kind),
+    out is NotSent <==> reads_a_release(*kind, detail),
 ))]
-pub fn after_release_lookup(kind: &Kind) -> WriteState {
+pub fn after_release_lookup(kind: &Kind, detail: Option<public::Detail>) -> WriteState {
     match kind {
+        Kind::Conflict(ConflictKind::Conflict) if matches!(detail, Some(public::KEY_CONFLICT)) => WriteState::NotSent,
         Kind::Conflict(
-            ConflictKind::KeyConflict
-            | ConflictKind::PublicationAbandoned { .. }
+            ConflictKind::PublicationAbandoned { .. }
             | ConflictKind::StagedErased { .. }
             | ConflictKind::StagedRestored { .. }
             | ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }
@@ -56,15 +56,13 @@ pub fn after_release_lookup(kind: &Kind) -> WriteState {
 /// the order checks again after the staged parts were opened. Such a refusal judged the order and not the publication.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is NotSent || out is MaybeHeld,
-    out is MaybeHeld <==> rechecked || moved_on(*kind),
+    out is MaybeHeld <==> rechecked || moved_on(*kind, detail),
 ))]
-pub fn after_order(kind: &Kind, rechecked: bool) -> WriteState {
+pub fn after_order(kind: &Kind, detail: Option<public::Detail>, rechecked: bool) -> WriteState {
     if rechecked { return WriteState::MaybeHeld; }
     match kind {
-        Kind::Route(_)
-        | Kind::Conflict(
-            ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::Suspended | ConflictKind::CutUndone,
-        ) => WriteState::MaybeHeld,
+        Kind::Conflict(ConflictKind::Conflict) if matches!(detail, Some(public::WRITER_EPOCH_STALE | public::SUSPENDED)) => WriteState::MaybeHeld,
+        Kind::Route(_) | Kind::Conflict(ConflictKind::Fenced | ConflictKind::CutUndone) => WriteState::MaybeHeld,
         _ => WriteState::NotSent,
     }
 }
@@ -88,20 +86,20 @@ mod tests {
 
     #[test]
     fn only_a_release_that_stands_excludes_an_earlier_send() {
-        assert_eq!(after_release_lookup(&Kind::Conflict(ConflictKind::KeyConflict)), WriteState::NotSent);
+        assert_eq!(after_release_lookup(&public::KEY_CONFLICT.code().kind, Some(public::KEY_CONFLICT)), WriteState::NotSent);
         let moved = |cause| Kind::Conflict(ConflictKind::PublicationMoved { cause });
-        assert_eq!(after_release_lookup(&moved(PublicationMoveCause::Lease)), WriteState::NotSent);
-        assert_eq!(after_release_lookup(&moved(PublicationMoveCause::Root)), WriteState::MaybeHeld);
+        assert_eq!(after_release_lookup(&moved(PublicationMoveCause::Lease), None), WriteState::NotSent);
+        assert_eq!(after_release_lookup(&moved(PublicationMoveCause::Root), None), WriteState::MaybeHeld);
         for open in [Kind::NotFound(NotFoundKind::KeyExpired), Kind::Unavailable(UnavailableKind::Unavailable), Kind::Conflict(ConflictKind::Fenced)] {
-            assert_eq!(after_release_lookup(&open), WriteState::MaybeHeld, "{open:?}");
+            assert_eq!(after_release_lookup(&open, None), WriteState::MaybeHeld, "{open:?}");
         }
     }
 
     #[test]
     fn a_failure_that_may_have_applied_is_never_told_as_not_done() {
-        for open in [Kind::Interrupted(InterruptedKind::CompletionUnknown), Kind::Unavailable(UnavailableKind::LogUnavailable)] {
+        for open in [Kind::Interrupted(InterruptedKind::CompletionUnknown), public::LOG_UNAVAILABLE.code().kind] {
             assert!(matches!(failed::<(), _>(open.effect(), "why"), Outcome::Unknown("why")), "{open:?}");
         }
-        assert!(matches!(failed::<(), _>(Kind::Conflict(ConflictKind::KeyConflict).effect(), "why"), Outcome::NotDone("why")));
+        assert!(matches!(failed::<(), _>(public::KEY_CONFLICT.code().kind.effect(), "why"), Outcome::NotDone("why")));
     }
 }

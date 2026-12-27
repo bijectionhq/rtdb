@@ -43,7 +43,7 @@ impl Appendable {
 /// disagree, so it is a fault of this build and an incident. Nothing was written, and the decision had found no receipt of the
 /// key. An error that is no fault keeps its meaning, such as a limit or a read that is still to come.
 pub(super) fn unrecordable(before: &HeadState, cause: Anomaly) -> Anomaly {
-    let internal = cause.kind == Kind::Fault(FaultKind::Internal);
+    let internal = cause.is(&Kind::Fault(FaultKind::Internal));
     let code = cause.code.name;
     if let Some(original) = step::preserved_cause(internal, cause) { return original; }
     let basis = before.cut().basis;

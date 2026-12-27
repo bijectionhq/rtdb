@@ -1,5 +1,6 @@
 //! Creation, fork preparation, attachment and discard.
 
+use rtdb_value::error::public;
 use std::convert::Infallible;
 use std::time::Duration;
 use rtdb_effects::plan::{drive, lent};
@@ -7,7 +8,7 @@ use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
 use rtdb_value::coord::Lsn;
-use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_attachment::tenant_access::TenantAccess;
 use rtdb_attachment::access::AttachmentAccess;
 use super::*;
@@ -387,8 +388,8 @@ impl LifecycleActs {
         match self.bind_born(db, name).await {
             Ok(()) => {}
             Err(refused) if birth_step::finish_birth_conflict_returns_false(
-                refused.is(&Kind::Conflict(ConflictKind::NameTaken)),
-                refused.is(&Kind::Conflict(ConflictKind::PoolClosed)),
+                refused.has_detail(public::NAME_TAKEN),
+                refused.has_detail(public::POOL_CLOSED),
             ) => return Ok(false),
             Err(error) => return Err(error),
         }
@@ -402,7 +403,7 @@ impl LifecycleActs {
     pub(super) async fn births_open(&self) -> Result<bool> {
         match self.records.require_open_route_pool(&self.cell, &self.pool).await {
             Ok(()) => Ok(true),
-            Err(refused) if refused.is(&Kind::Conflict(ConflictKind::PoolClosed)) => Ok(false),
+            Err(refused) if refused.has_detail(public::POOL_CLOSED) => Ok(false),
             Err(error) => Err(error),
         }
     }
@@ -606,7 +607,7 @@ impl LifecycleActs {
                 crate::lifecycle::nothing_stands();
                 fork_id_spent(child)
             }
-            Err(taken) if taken.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => taken,
+            Err(taken) if taken.has_detail(public::ID_TAKEN) => taken,
             Ok(false) => refused,
             Err(error) => {
                 tracing::warn!(%child, %parent, code = %error.code.name, "Could not settle whether a refused fork spent its id; the next retry settles it");

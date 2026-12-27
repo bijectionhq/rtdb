@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_store::register::Db;
 use crate::{Narrowing, SeatGrant, WriterAdmission};
 use rtdb_log::ScopeRef;
@@ -163,7 +164,7 @@ async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_inc
     let incidents = cell.incidents.count(crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL);
     faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
     let planted = writer.write_view().erasures_only_between(fence, u64::MAX).await.unwrap_err();
-    assert!(planted.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::NonEraseRecord)), "{planted:?}");
+    assert!(planted.has_detail(public::NON_ERASE_RECORD), "{planted:?}");
     assert!(planted.context.get("position").and_then(|at| at.as_u64()).is_some_and(|at| at > fence), "it names the record");
     assert!(cell.incidents.count(crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL) > incidents, "and raises its incident");
     let head = writer.head().cut().basis.position();

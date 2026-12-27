@@ -44,7 +44,7 @@ use rtdb_schema_vocab::SystemColumn;
 
 /// Whether `error` says the decision read beyond its prefetched read set.
 pub(crate) fn needs_reads(error: &Anomaly) -> bool {
-    error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::NeedReads))
+    error.code.is(&crate::errors::NEED_READS)
 }
 
 pub(crate) fn need_reads() -> Anomaly {

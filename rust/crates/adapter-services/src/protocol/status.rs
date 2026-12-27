@@ -6,6 +6,7 @@
 //! an encoded `Refusal` in its binary details.
 
 
+use rtdb_value::error::public;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed_engine::read::{ReadReport};
@@ -41,14 +42,14 @@ pub(crate) use write::WriteStatus;
 pub(super) use status_step::{RefusalSite, exchange_append};
 
 pub(super) fn routed_refusal(site: RefusalSite, error: &Anomaly) -> Reason {
-    use rtdb_value::error::{FaultKind, IncorrectKind};
+    use rtdb_value::error::FaultKind;
     use status_step::{RefusalRoute, RequestFailure, refusal_route};
 
     let failure = match error.kind {
         Kind::NotFound(missing) => RequestFailure::Missing(missing),
-        Kind::Fault(FaultKind::Internal) => RequestFailure::Internal,
+        Kind::Fault(FaultKind::Internal) if error.code.detail.is_none() => RequestFailure::Internal,
         Kind::Forbidden(_) => RequestFailure::Forbidden,
-        Kind::Incorrect(IncorrectKind::InvalidPredicate) => RequestFailure::InvalidPredicate,
+        Kind::Incorrect(_) if error.has_detail(public::INVALID_PREDICATE) => RequestFailure::InvalidPredicate,
         Kind::Incorrect(_) => RequestFailure::Incorrect,
         Kind::Unsupported(_) | Kind::Conflict(_) | Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_)
         | Kind::Fault(_) | Kind::Route(_) => RequestFailure::Other,
@@ -62,7 +63,7 @@ pub(super) fn routed_refusal(site: RefusalSite, error: &Anomaly) -> Reason {
             Some(cured @ Reason::InvalidRequest(_)) => cured,
             _ => Reason::InvalidRequest(Default::default()),
         },
-        RefusalRoute::NamedOrAbsent(missing) => named().unwrap_or_else(|| rtdb_adapter_api::status::absent_reason(missing)),
+        RefusalRoute::NamedOrAbsent(missing) => named().unwrap_or_else(|| rtdb_adapter_api::status::absent_reason(missing, error.code.detail)),
         RefusalRoute::NamedOrForbidden => named().unwrap_or(Reason::Forbidden(Empty {})),
         RefusalRoute::NamedOrInvalid => named().unwrap_or_else(|| Reason::InvalidRequest(Default::default())),
         RefusalRoute::NamedOrUnavailable => named().unwrap_or_else(super::lifecycle::unavailable),
@@ -395,7 +396,7 @@ fn reason_for_group(group: status_step::GrpcReasonGroup) -> Reason {
         status_step::GrpcReasonGroup::Forbidden => Reason::Forbidden(Empty {}),
         status_step::GrpcReasonGroup::InvalidRequest => Reason::InvalidRequest(Default::default()),
         status_step::GrpcReasonGroup::Unsupported => Reason::Unsupported(Unsupported { feature: "adapter.command".into() }),
-        status_step::GrpcReasonGroup::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),
+        status_step::GrpcReasonGroup::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, None, Kind::Busy(BusyKind::ResourceExhausted).name()),
         status_step::GrpcReasonGroup::Unavailable => Reason::Unavailable(Empty {}),
         status_step::GrpcReasonGroup::Cancelled => Reason::Cancelled(Empty {}),
         status_step::GrpcReasonGroup::Internal => Reason::Internal(Empty {}),
@@ -404,7 +405,7 @@ fn reason_for_group(group: status_step::GrpcReasonGroup) -> Reason {
 
 fn reason_for_code(code: Code) -> Reason {
     match code {
-        Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),
+        Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, None, Kind::Busy(BusyKind::ResourceExhausted).name()),
         other => reason_for_group(status_step::grpc_code_reason_group(other as i32)),
     }
 }

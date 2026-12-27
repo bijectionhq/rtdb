@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter_api::data::v1::{
@@ -377,16 +378,16 @@ fn unwitnessed_answers_cannot_hide_a_recipe_in_a_fusion_component() {
 
 #[test]
 fn flight_status_distinguishes_a_missing_selection_from_a_missing_object() {
-    use rtdb_value::error::{Anomaly, IncorrectKind, Kind, NotFoundKind};
-    let status = |kind: Kind| {
-        let detail = Anomaly::from_code(kind.code(), "missing");
+    use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
+    let status = |kind: rtdb_value::error::Code| {
+        let detail = Anomaly::from_code(kind, "missing");
         ReadStatus::decode(&rtdb_wire::error_codec::encode_error_bytes(&detail))
     };
     let message = IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::MessageSize);
-    assert_eq!(status(Kind::Incorrect(message)), Ok(ReadStatus::MessageSize));
-    assert_eq!(status(Kind::Incorrect(IncorrectKind::UnknownBasis)), Ok(ReadStatus::SelectionUnavailable));
-    assert_eq!(status(Kind::NotFound(NotFoundKind::CutRetired)), Ok(ReadStatus::SelectionUnavailable));
-    assert!(matches!(status(Kind::NotFound(NotFoundKind::MissingObject)), Ok(ReadStatus::Other { .. })));
+    assert_eq!(status(Kind::Incorrect(message).code()), Ok(ReadStatus::MessageSize));
+    assert_eq!(status(public::UNKNOWN_BASIS.code()), Ok(ReadStatus::SelectionUnavailable));
+    assert_eq!(status(public::CUT_RETIRED.code()), Ok(ReadStatus::SelectionUnavailable));
+    assert!(matches!(status(public::MISSING_OBJECT.code()), Ok(ReadStatus::Other { .. })));
 }
 
 #[test]

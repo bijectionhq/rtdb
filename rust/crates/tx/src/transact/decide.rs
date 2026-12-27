@@ -1,9 +1,10 @@
 //! One decision: the checks, guards and operations of a request, judged at a [`View`].
 
+use rtdb_value::error::public;
 use author::{Author, ClearedArm};
 use super::candidate::{Candidate, Decided};
 
-use {rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}}, rtdb_domain::scope::{DecisionSupport, DecisionScope}};
+use {rtdb_value::{coord::TimedCut as Cut}, rtdb_domain::scope::{DecisionSupport, DecisionScope}};
 use crate::{claim_step, record_effect::Effect};
 use super::state::{Input, Rows, View};
 use super::*;
@@ -174,7 +175,7 @@ fn record_judgment(result: Result<(Outcome, Decided)>) -> Result<(Outcome, Decid
     Ok(match result {
         Ok(decision) => decision,
         Err(error) if judge_step::is_undecided(
-            db_writer::needs_reads(&error), error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)),
+            db_writer::needs_reads(&error), error.has_detail(public::PROTECTED_ROW_UNREADABLE),
             error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
         ) => return Err(error),
         Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),

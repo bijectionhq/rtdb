@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, num::NonZeroU64, sync::atomic::{AtomicUsize, Ordering}};
 
 use parking_lot::Mutex;
@@ -396,14 +397,14 @@ async fn a_used_replacement_id_leaves_the_source_free_for_another_one() {
     let history = Arc::new(History::default());
     history.used.lock().insert(first);
     let installer = installer(history.clone());
-    let taken = Kind::Forbidden(rtdb_value::error::ForbiddenKind::IdTaken);
+    let taken = public::ID_TAKEN;
     let refused = installer.install(&import_intent(fence(&certificate, 12), first), &cut).await.unwrap_err();
-    assert!(refused.is(&taken) && !refused.prior_use_unknown());
+    assert!(refused.has_detail(taken) && !refused.prior_use_unknown());
     assert!(installer.imports.claims.read(&installer.imports.claim_key(first).unwrap()).await.unwrap().is_none(), "nothing was written");
 
     *history.born_late.lock() = Some(second);
     for _ in 0..2 {
-        assert!(installer.install(&import_intent(fence(&certificate, 12), second), &cut).await.unwrap_err().is(&taken));
+        assert!(installer.install(&import_intent(fence(&certificate, 12), second), &cut).await.unwrap_err().has_detail(taken));
         assert!(history.reserved.lock().is_empty(), "the route is given up");
     }
     let claim = installer.imports.claims.read(&installer.imports.claim_key(second).unwrap()).await.unwrap().unwrap().value;

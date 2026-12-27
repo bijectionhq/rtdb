@@ -13,7 +13,7 @@ use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{
     submit::{ColumnarSubmitBatch, EraseUnits, Mutation, Refusal, Submit},
 };
-use rtdb_value::{coord::LogId, error::{BusyKind, Kind, UnavailableKind}, timestamp::Timestamp};
+use rtdb_value::{coord::LogId, error::{public, BusyKind, Kind}, timestamp::Timestamp};
 use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};
 use super::{Durable, malformed, ready};
 
@@ -120,7 +120,7 @@ fn failure(error: SubmitError) -> Fault {
         SubmitError::Unknown(error) => Fault::unknown(errors::COMMIT_UNKNOWN, error.to_string()),
         SubmitError::NotApplied(error) if error.kind == Kind::Busy(BusyKind::ResourceExhausted) =>
             Fault::refused(errors::DATABASE_FULL, "The database has no room for the write under its allocation limit"),
-        SubmitError::NotApplied(error) if error.kind == Kind::Unavailable(UnavailableKind::LogUnavailable) =>
+        SubmitError::NotApplied(error) if error.has_detail(public::LOG_UNAVAILABLE) =>
             Fault::failed(errors::STORAGE, error.to_string()),
         SubmitError::NotApplied(error) | SubmitError::Forgotten(error) => error.into(),
     }

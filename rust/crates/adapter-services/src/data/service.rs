@@ -8,6 +8,7 @@
 //! the unary executors or a streaming protocol driver. Bound replies are re-checked against the call's
 //! attachment before it leaves.
 
+use rtdb_value::error::public;
 use crate::protocol::charge;
 use rtdb_adapter_server::{streaming_route, unary_route};
 
@@ -1149,7 +1150,7 @@ impl DataService {
             Some(ingress) => {
                 let mut target = ingress.writer(name, admitted.principal(), admitted.origin(), needs.opens).await;
                 let again = target.as_ref().err().and_then(|error| reopens(
-                    needs, error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), writer_epoch.is_some(),
+                    needs, error.has_detail(public::SUSPENDED), writer_epoch.is_some(),
                 ));
                 if let Some(purpose) = again {
                     target = ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await;
@@ -1401,7 +1402,7 @@ impl DataService {
     }
 
     fn version_refusal(cut: proto::Cut, refusal: Anomaly) -> Status {
-        if refusal.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired)) {
+        if refusal.has_detail(public::CUT_RETIRED) {
             status_from_refusal(
                 settled_refusal(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
                 refusal.message.unwrap_or_else(|| "The history of versions no longer reaches back to this cut".into()),

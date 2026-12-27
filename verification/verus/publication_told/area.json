@@ -41,8 +41,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
-          "find": "        Kind::Route(_)\n        | Kind::Conflict(\n            ConflictKind::Fenced",
-          "replace": "        Kind::Conflict(\n            ConflictKind::Fenced"
+          "find": "        Kind::Route(_) | Kind::Conflict(ConflictKind::Fenced",
+          "replace": "        Kind::Conflict(ConflictKind::Fenced"
         }
       ],
       "expect": [
@@ -92,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
-          "find": "    kind matches Kind::Conflict(conflict) && (conflict is KeyConflict",
-          "replace": "    ||| kind is Unavailable\n    ||| kind matches Kind::Conflict(conflict) && (conflict is KeyConflict"
+          "find": "    kind matches Kind::Conflict(conflict) && ((conflict is Conflict && detail == Some(public::KEY_CONFLICT))",
+          "replace": "    ||| kind is Unavailable\n    ||| kind matches Kind::Conflict(conflict) && ((conflict is Conflict && detail == Some(public::KEY_CONFLICT))"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
@@ -114,13 +114,13 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
-          "find": "(conflict is Fenced || conflict is WriterEpochStale\n            ||",
-          "replace": "(conflict is WriterEpochStale\n            ||"
+          "find": "(conflict is Fenced || (conflict is Conflict &&",
+          "replace": "((conflict is Conflict &&"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
-          "find": "ConflictKind::Fenced | ConflictKind::WriterEpochStale |",
-          "replace": "ConflictKind::WriterEpochStale |"
+          "find": "ConflictKind::Fenced | ConflictKind::CutUndone",
+          "replace": "ConflictKind::CutUndone"
         }
       ],
       "expect": [

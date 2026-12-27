@@ -7,8 +7,8 @@
 //! `dev/architecture/storage-outcomes.md` states the contract.
 
 use super::{
-    Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, Remedy,
-    RouteRefusal, UnavailableKind, UnsupportedKind,
+    Anomaly, BusyKind, ConflictKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, Remedy,
+    RouteRefusal, UnavailableKind,
 };
 use crate::outcome::Fate;
 
@@ -89,7 +89,7 @@ impl Anomaly {
     /// beside an outcome that is unknown, and settles nothing.
     pub fn unapplied_class(&self) -> OutcomeClass {
         let fact = self.remedy().map(|fact| OutcomeClass::Refused(fact.storage_refusal()));
-        storage_step::stated_or(fact, self.kind.unapplied_class())
+        storage_step::stated_or(fact, self.code.unapplied_class())
     }
 }
 
@@ -119,11 +119,15 @@ impl Kind {
     /// Why the storage decided against the request, if it did. Every kind is listed, so a new one is judged here.
     fn refusal(&self) -> Option<StorageRefusal> {
         match self {
-            Self::Incorrect(kind) => Some(kind.refusal()), Self::Unsupported(kind) => Some(kind.refusal()),
-            Self::NotFound(kind) => kind.refusal(),
-            Self::Forbidden(kind) => kind.refusal(),
+            Self::Incorrect(IncorrectKind::LimitExceeded(_) | IncorrectKind::RowPageUnbounded)
+            | Self::Busy(BusyKind::Overloaded(_) | BusyKind::ResourceExhausted) => Some(StorageRefusal::QuotaExceeded),
+            Self::Incorrect(IncorrectKind::Invalid | IncorrectKind::NumericValueOutOfRange) | Self::Unsupported(_) => Some(StorageRefusal::InvalidRequest),
+            Self::NotFound(NotFoundKind::KeyExpired) => Some(StorageRefusal::KeyExhausted),
+            Self::NotFound(NotFoundKind::NotRetained) => Some(StorageRefusal::HistoryTrimmed),
+            Self::NotFound(NotFoundKind::Database | NotFoundKind::NotFound) => Some(StorageRefusal::NotFound),
+            Self::Forbidden(_) => Some(StorageRefusal::ScopeDenied),
             Self::Conflict(kind) => kind.refusal(),
-            Self::Busy(kind) => kind.refusal(),
+            Self::Busy(BusyKind::Busy) => None,
             Self::Interrupted(kind) => kind.refusal(),
             Self::Route(route) => route.refusal(), Self::Unavailable(_) | Self::Fault(_) => None,
         }
@@ -135,60 +139,29 @@ impl Kind {
             Self::NotFound(_) | Self::Conflict(_) | Self::Busy(_) | Self::Route(_) => Failure::Transient,
             Self::Unavailable(kind) => kind.failure(),
             Self::Incorrect(_) | Self::Unsupported(_) | Self::Forbidden(_) | Self::Interrupted(_)
-            | Self::Fault(
-                FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed
-                | FaultKind::PlainCommitment | FaultKind::NonEraseRecord | FaultKind::DisposedMarkLost
-                | FaultKind::ErasureIncident | FaultKind::UnrecordableDecision,
-            ) => Failure::Permanent,
+            | Self::Fault(_) => Failure::Permanent,
         }
     }
 }
 
-impl IncorrectKind {
-    fn refusal(&self) -> StorageRefusal {
-        match self {
-            Self::LimitExceeded(_) | Self::RowPageUnbounded => StorageRefusal::QuotaExceeded,
-            Self::PinConflict | Self::NotDisposed | Self::NotEnded | Self::StaleWorkBoundLowered => StorageRefusal::GuardConflict,
-            Self::Invalid | Self::ProtocolViolation | Self::TransactionCharacteristicsFixed | Self::NumericValueOutOfRange
-            | Self::InputOutOfOrder | Self::InvalidEntityId | Self::UnindexedTx | Self::InvalidArgText | Self::InvalidArgBinary
-            | Self::UnknownBasis | Self::InvalidPredicate | Self::InvalidReadWitness | Self::ErasedAggregateField
-            | Self::OutOfWindow | Self::UnitIdTooShort | Self::MemberIpv4 | Self::ReservedColumn
-            | Self::PublicationWrongDatabase | Self::FounderAuthorityIntegrity | Self::NotAFounder
-            | Self::ClientAdmissionTagInvalid | Self::ClientAdmissionTagTooLarge => StorageRefusal::InvalidRequest,
-        }
-    }
-}
-
-impl UnsupportedKind {
-    fn refusal(&self) -> StorageRefusal {
-        match self {
-            Self::Unsupported | Self::BehindSchema | Self::ReservationDisabled => StorageRefusal::InvalidRequest,
-        }
-    }
-}
-
-impl NotFoundKind {
-    fn refusal(&self) -> Option<StorageRefusal> {
-        match self {
-            Self::KeyExpired => Some(StorageRefusal::KeyExhausted),
-            Self::CutRetired | Self::NotRetained => Some(StorageRefusal::HistoryTrimmed),
-            Self::NotFound | Self::FounderUndeclared | Self::FenceRebuildUnknown | Self::Database | Self::Table
-            | Self::CutUnsealable | Self::NoHead => Some(StorageRefusal::NotFound),
-            // This node could not read what the answer needs. It does not say that it is lost.
-            Self::IncompleteHistory | Self::MissingObject => None,
-        }
-    }
-}
-
-impl ForbiddenKind {
-    fn refusal(&self) -> Option<StorageRefusal> {
-        match self {
-            // The deployment has to change, and not the request.
-            Self::ConfigurationDrift => None,
-            Self::PermissionDenied | Self::AuthenticationFailed | Self::NoMatchingRule | Self::OutOfScope | Self::IdTaken
-            | Self::ImmutableLineage | Self::NotOwner | Self::GrantRootRotationNotAuthorized | Self::ProtectedRowUnreadable
-            | Self::ConstraintAboveWriter | Self::FenceEnrolledCellMove
-            | Self::NoStableActor => Some(StorageRefusal::ScopeDenied),
+impl super::Code {
+    /// Public causes that refine the mechanical reason without changing the fate of a send.
+    pub fn unapplied_class(&self) -> OutcomeClass {
+        use super::public;
+        use OutcomeClass::{Failed, Refused};
+        use StorageRefusal::*;
+        match self.detail {
+            Some(public::PIN_CONFLICT | public::NOT_DISPOSED | public::NOT_ENDED | public::STALE_WORK_BOUND_LOWERED) => Refused(GuardConflict),
+            Some(public::CUT_RETIRED) => Refused(HistoryTrimmed),
+            Some(public::INCOMPLETE_HISTORY | public::MISSING_OBJECT) => Failed(Failure::Transient),
+            Some(public::CONFIGURATION_DRIFT) => Failed(Failure::Permanent),
+            Some(public::KEY_CONFLICT | public::RETRY_BIRTH_REBOUND | public::RESTORE_GIVEN_UP) => Refused(KeyExhausted),
+            Some(public::CAPACITY_EXCEEDED | public::STAGING_EXHAUSTED | public::FLUSH_PRESSURE | public::LOG_FULL) => Refused(QuotaExceeded),
+            Some(public::FORK_RESERVATION_MISSING) => Refused(NotFound),
+            Some(public::SUSPENDED | public::QUARANTINED | public::STANDING_STATE | public::GENERATION_ENDED
+                | public::POOL_CLOSED | public::FORK_DISCARD_SELECTED | public::FORK_ID_SPENT | public::BIRTH_ENDED_UNBORN) => Refused(Closed),
+            Some(public::BASIS_AHEAD) => Refused(BasisAhead),
+            _ => self.kind.unapplied_class(),
         }
     }
 }
@@ -196,39 +169,15 @@ impl ForbiddenKind {
 impl ConflictKind {
     fn refusal(&self) -> Option<StorageRefusal> {
         Some(match self {
-            Self::KeyConflict | Self::RetryUnverifiable { .. } | Self::RetryBirthRebound | Self::RetryHistoryLost
-            | Self::RetryAnotherPlace | Self::RestoreGivenUp => StorageRefusal::KeyExhausted,
+            Self::RetryUnverifiable { .. } | Self::RetryHistoryLost | Self::RetryAnotherPlace => StorageRefusal::KeyExhausted,
             Self::CutUndone | Self::EraseRetired => StorageRefusal::HistoryTrimmed,
-            Self::CapacityExceeded | Self::ReservationStockExhausted(_) => StorageRefusal::QuotaExceeded,
-            Self::ForkReservationMissing => StorageRefusal::NotFound,
+            Self::ReservationStockExhausted(_) => StorageRefusal::QuotaExceeded,
             Self::BirthPoolUncovered => StorageRefusal::ScopeDenied,
-            Self::Suspended | Self::Quarantined | Self::StandingState | Self::GenerationEnded | Self::PoolClosed
-            | Self::ForkDiscardSelected | Self::ForkIdSpent | Self::BirthEndedUnborn => StorageRefusal::Closed,
             Self::ReadExpired => return None,
-            Self::Conflict | Self::OptimisticConflict | Self::SerializationFailure | Self::AssertFailed | Self::PreparedQueryOutOfDate
-            | Self::RankedContinuationStale | Self::FusionImageConflict | Self::PublicationMoved { .. } | Self::PublicationAbandoned { .. }
-            | Self::StagedErased { .. } | Self::StagedRestored { .. } | Self::HeadMoved | Self::Fenced | Self::WriterEpochStale | Self::NameTaken
-            | Self::ForkAttachSelected | Self::LedgerOvertaken | Self::ClockRefused | Self::SuccessorMoved | Self::LossRefuted
-            | Self::Erased { .. } | Self::GenerationBelowFloor | Self::UnitErasedSinceDecision | Self::Expired | Self::RowAbsent | Self::Duplicate
-            | Self::PoolNotEmpty | Self::GrantRootRotationStale | Self::ShardLate | Self::FenceValueChanged | Self::FencesUnconfirmed
-            | Self::IncarnationChanged | Self::FenceLineageSuperseded | Self::GlobalChanged
-            | Self::HoldGated | Self::FenceRebuildConflict => StorageRefusal::GuardConflict,
+            Self::Conflict | Self::OptimisticConflict | Self::SerializationFailure | Self::RankedContinuationStale
+            | Self::PublicationMoved { .. } | Self::PublicationAbandoned { .. } | Self::StagedErased { .. }
+            | Self::StagedRestored { .. } | Self::Fenced | Self::Erased { .. } | Self::IncarnationChanged => StorageRefusal::GuardConflict,
         })
-    }
-}
-
-impl BusyKind {
-    fn refusal(&self) -> Option<StorageRefusal> {
-        match self {
-            Self::BasisAhead => Some(StorageRefusal::BasisAhead),
-            Self::Overloaded(_) | Self::ResourceExhausted | Self::StagingExhausted | Self::FlushPressure | Self::LogFull => {
-                Some(StorageRefusal::QuotaExceeded)
-            }
-            Self::Busy | Self::ErasurePending | Self::ErasureBehind | Self::EraseStagingHeld | Self::ErasureFenced | Self::NeedReads
-            | Self::UncertifiedCoverage | Self::ParkUnsettled | Self::FencesUnenrolled | Self::FenceRegistersUnavailable
-            | Self::FenceRegisterBehind | Self::FenceRegisterRebuilt | Self::FenceCensusUnsettled | Self::SpanBusy
-            | Self::NoBirthPool => None,
-        }
     }
 }
 
@@ -255,8 +204,8 @@ impl UnavailableKind {
     fn failure(&self) -> Failure {
         match self {
             Self::KeyMissing | Self::ReplicationDiffers => Failure::Permanent,
-            Self::Unavailable | Self::Stopping | Self::PeerIo | Self::TerminalUnsealed | Self::ReadRestartsExhausted
-            | Self::VectorUncalibrated | Self::OutcomeUnknown | Self::LogUnavailable | Self::SegmentExpired => Failure::Transient,
+            Self::Unavailable | Self::Stopping | Self::PeerIo | Self::TerminalUnsealed
+            | Self::VectorUncalibrated => Failure::Transient,
         }
     }
 }
@@ -264,24 +213,24 @@ impl UnavailableKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{LimitKind, OutcomeEffect, Overload};
+    use crate::error::{public, FaultKind, ForbiddenKind, LimitKind, OutcomeEffect, Overload};
 
     fn error(kind: Kind) -> Anomaly { Anomaly::from_code(kind.code(), "refused") }
 
     #[test]
     fn an_outcome_is_unknown_exactly_where_the_effect_is_open() {
         for kind in [
-            Kind::Conflict(ConflictKind::AssertFailed), Kind::Conflict(ConflictKind::RetryAnotherPlace),
-            Kind::Conflict(ConflictKind::RetryUnverifiable { position: 1 }), Kind::NotFound(NotFoundKind::KeyExpired),
-            Kind::Busy(BusyKind::BasisAhead), Kind::Unavailable(UnavailableKind::LogUnavailable),
-            Kind::Unavailable(UnavailableKind::VectorUncalibrated), Kind::Interrupted(InterruptedKind::Cancelled),
-            Kind::Interrupted(InterruptedKind::CompletionUnknown), Kind::Fault(FaultKind::Internal),
-            Kind::Fault(FaultKind::UnrecordableDecision), Kind::Route(RouteRefusal::NoWriter),
+            public::ASSERT_FAILED.code(), Kind::Conflict(ConflictKind::RetryAnotherPlace).code(),
+            Kind::Conflict(ConflictKind::RetryUnverifiable { position: 1 }).code(), Kind::NotFound(NotFoundKind::KeyExpired).code(),
+            public::BASIS_AHEAD.code(), public::LOG_UNAVAILABLE.code(),
+            Kind::Unavailable(UnavailableKind::VectorUncalibrated).code(), Kind::Interrupted(InterruptedKind::Cancelled).code(),
+            Kind::Interrupted(InterruptedKind::CompletionUnknown).code(), Kind::Fault(FaultKind::Internal).code(),
+            Kind::Fault(FaultKind::UnrecordableDecision).code(), Kind::Route(RouteRefusal::NoWriter).code(),
         ] {
-            let open = kind.effect() == OutcomeEffect::MayHaveApplied;
-            assert_eq!(kind.outcome_class() == OutcomeClass::Unknown, open, "{kind:?}");
-            assert_eq!(error(kind.clone()).outcome_class(), kind.outcome_class());
-            assert_eq!(error(kind).with_prior_use_unknown().outcome_class(), OutcomeClass::Unknown);
+            let open = kind.kind.effect() == OutcomeEffect::MayHaveApplied;
+            assert_eq!(Anomaly::from_code(kind.clone(), "refused").outcome_class() == OutcomeClass::Unknown, open, "{kind:?}");
+            assert_eq!(Anomaly::from_code(kind.clone(), "refused").outcome_class(), OutcomeClass::ended(kind.kind.fate_under(false), kind.unapplied_class()));
+            assert_eq!(Anomaly::from_code(kind, "refused").with_prior_use_unknown().outcome_class(), OutcomeClass::Unknown);
         }
     }
 
@@ -296,21 +245,21 @@ mod tests {
     #[test]
     fn each_reason_and_each_failure_has_a_kind() {
         for (kind, class) in [
-            (Kind::Conflict(ConflictKind::AssertFailed), OutcomeClass::Refused(StorageRefusal::GuardConflict)),
-            (Kind::Forbidden(ForbiddenKind::PermissionDenied), OutcomeClass::Refused(StorageRefusal::ScopeDenied)),
-            (Kind::Conflict(ConflictKind::KeyConflict), OutcomeClass::Refused(StorageRefusal::KeyExhausted)),
-            (Kind::NotFound(NotFoundKind::CutRetired), OutcomeClass::Refused(StorageRefusal::HistoryTrimmed)),
-            (Kind::Busy(BusyKind::BasisAhead), OutcomeClass::Refused(StorageRefusal::BasisAhead)),
-            (Kind::Busy(BusyKind::Overloaded(Overload::Pins)), OutcomeClass::Refused(StorageRefusal::QuotaExceeded)),
-            (Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)), OutcomeClass::Refused(StorageRefusal::QuotaExceeded)),
-            (Kind::Incorrect(IncorrectKind::Invalid), OutcomeClass::Refused(StorageRefusal::InvalidRequest)),
-            (Kind::NotFound(NotFoundKind::Table), OutcomeClass::Refused(StorageRefusal::NotFound)),
-            (Kind::Conflict(ConflictKind::Suspended), OutcomeClass::Refused(StorageRefusal::Closed)),
-            (Kind::Interrupted(InterruptedKind::DeadlineExceeded), OutcomeClass::Refused(StorageRefusal::Cancelled)),
-            (Kind::Route(RouteRefusal::NoWriter), OutcomeClass::Failed(Failure::Transient)),
-            (Kind::Fault(FaultKind::UnrecordableDecision), OutcomeClass::Failed(Failure::Permanent)),
+            (public::ASSERT_FAILED.code(), OutcomeClass::Refused(StorageRefusal::GuardConflict)),
+            (Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), OutcomeClass::Refused(StorageRefusal::ScopeDenied)),
+            (public::KEY_CONFLICT.code(), OutcomeClass::Refused(StorageRefusal::KeyExhausted)),
+            (public::CUT_RETIRED.code(), OutcomeClass::Refused(StorageRefusal::HistoryTrimmed)),
+            (public::BASIS_AHEAD.code(), OutcomeClass::Refused(StorageRefusal::BasisAhead)),
+            (Kind::Busy(BusyKind::Overloaded(Overload::Pins)).code(), OutcomeClass::Refused(StorageRefusal::QuotaExceeded)),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)).code(), OutcomeClass::Refused(StorageRefusal::QuotaExceeded)),
+            (Kind::Incorrect(IncorrectKind::Invalid).code(), OutcomeClass::Refused(StorageRefusal::InvalidRequest)),
+            (public::TABLE.code(), OutcomeClass::Refused(StorageRefusal::NotFound)),
+            (public::SUSPENDED.code(), OutcomeClass::Refused(StorageRefusal::Closed)),
+            (Kind::Interrupted(InterruptedKind::DeadlineExceeded).code(), OutcomeClass::Refused(StorageRefusal::Cancelled)),
+            (Kind::Route(RouteRefusal::NoWriter).code(), OutcomeClass::Failed(Failure::Transient)),
+            (Kind::Fault(FaultKind::UnrecordableDecision).code(), OutcomeClass::Failed(Failure::Permanent)),
         ] {
-            assert_eq!(kind.outcome_class(), class, "{kind:?}");
+            assert_eq!(Anomaly::from_code(kind.clone(), "refused").outcome_class(), class, "{kind:?}");
         }
     }
 

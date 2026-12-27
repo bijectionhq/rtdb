@@ -1,13 +1,14 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
 
+use rtdb_value::error::public;
 use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{Checkpoint, Head, Refusal, Versioned};
 use rtdb_log::{DeadlineVerdict, KeeperTime, LastHead, PoolLog, WitnessedDeadline, log_error};
 use rtdb_log::{ended::{HeadEnd, LogEnded}, log_address, refusal::is_retired_unborn};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
-use {logkeeper_effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
+use {logkeeper_effects::WallClock, rtdb_value::{error::Result, timestamp::Timestamp}};
 use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, DropBasis, DropRecord, EndedAt, DropCoverage, DropStatement};
 use rtdb_cell_registers::registers_step::{HeadProof, RegistersNext, registers_next};
 use rtdb_erasure::{DisposalStep, DropOrder, RuledDrop};
@@ -768,7 +769,7 @@ impl RegisterDisposer<'_> {
                 });
                 Ok((HeadProof::Ended { told: end.is_some() }, selected_predecessor, end))
             }
-            Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => {
+            Err(error) if error.has_detail(public::NOT_ENDED) => {
                 let end = matches!(head.value, Head::Ended { .. });
                 let forgotten = self.forgotten(cell, db, end).await?;
                 Ok((HeadProof::Unended { end, forgotten }, selected_predecessor, None))

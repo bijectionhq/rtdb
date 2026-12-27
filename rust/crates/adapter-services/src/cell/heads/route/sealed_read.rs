@@ -3,8 +3,8 @@
 //! for the length of its terminal retention hold (round-30 J8b). A Capture snapshot epoch taken before a split
 //! finishes here; new epochs open on the children.
 
+use rtdb_value::error::public;
 use rtdb_adapter_feeds::feeds::AdapterRows;
-use rtdb_value::error::{Kind, NotFoundKind};
 use rtdb_domain::scope::ScopeFilter;
 
 use crate::protocol::pages::{birth_cut_evidence, cut_evidence, frame_sealed_exactly, typed_read_page};
@@ -39,7 +39,7 @@ impl BoundHeads {
             let read = AdapterRows::read_typed_columnar_bounded(
                 sealed.head(), &sealed.files(), &queries, Some(at), &scope, false, request.max_page_bytes, request.work.clone(),
             ).await.map_err(|error| {
-                if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
+                if error.has_detail(public::CUT_RETIRED) {
                     Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
                 } else {
                     refusal(&error)

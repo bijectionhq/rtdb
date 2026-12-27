@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::{collections::VecDeque, sync::Mutex};
 
 use crate::RaisedFloor;
@@ -123,7 +124,7 @@ impl Database for Model {
         let stored = self.0.lock().unwrap();
         assert_eq!(request.asks[0].query, Query::from(Read::Describe { table: table() }));
         let Some(def) = stored.def.clone() else {
-            return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::Table).code(), "no table"));
+            return Err(Anomaly::from_code(public::TABLE.code(), "no table"));
         };
         let described = Described {
             def: def.clone(), uncovered_fields: Default::default(), added: Default::default(),

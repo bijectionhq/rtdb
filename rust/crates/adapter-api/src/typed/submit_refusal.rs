@@ -401,6 +401,7 @@ fn caller_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use typed_wire::append::binding_refs;
 
@@ -500,7 +501,7 @@ mod tests {
             );
         }
         let old = rtdb_value::error::Anomaly::from_code(
-            rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness).code(), "old",
+            public::INVALID_READ_WITNESS.code(), "old",
         );
         for (error, answer_floor) in [(old.clone(), None), (old.with_answer_floor(40), Some(40))] {
             assert_eq!(crate::status::reason_for_anomaly(&error), proto::refusal::Reason::InvalidReadWitness(

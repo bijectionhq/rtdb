@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -2362,7 +2363,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
     let refused = rtdb_fold_persisted::persisted::prefetch(&head, &scratch.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await
         .err().expect("a read of a collected file never answers");
-    assert!(refused.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)), "it refuses as a missing object: {refused:?}");
+    assert!(refused.has_detail(public::MISSING_OBJECT), "it refuses as a missing object: {refused:?}");
 }
 
 #[tokio::test]
@@ -5242,7 +5243,7 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
     let store = cell.store.as_ref();
     ForkFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
     let mut early = cell.writer(CHILD, 1).await;
-    assert_eq!(early.writes().transact(&put(3, 3, "too early")).await.unwrap_err().code, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code());
+    assert_eq!(early.writes().transact(&put(3, 3, "too early")).await.unwrap_err().code, public::ERASURE_FENCED.code());
     drop(early);
 
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();

@@ -3,6 +3,7 @@
 //! channel, to ship the database (`peer::Request::ShipRecoveryImage`, which a node admits only from the designated
 //! pool). The holder captures, seals and publishes under its own writer tenure; this node only coordinates.
 
+use rtdb_value::error::public;
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -12,7 +13,7 @@ use rtdb_cell_registers::{records::ControlRecords, timing::wall_millis};
 use logkeeper_effects::WallClock;
 use rtdb_recovery_proof::cell::DatabaseCut;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{Answer, Dialer, Request};
 use crate::lifecycle::region_recovery::{
@@ -83,7 +84,7 @@ fn shipped(answer: Answer) -> Result<DatabaseCut> {
 fn refresh_result(answer: Result<Answer>) -> Refresh<Anomaly> {
     match answer {
         Ok(Answer::Refused(error)) => {
-            let moved = error.is(&Kind::Conflict(ConflictKind::HeadMoved));
+            let moved = error.has_detail(public::HEAD_MOVED);
             image_holders_step::peer_refusal(error, moved)
         }
         Ok(reply) => image_holders_step::acknowledgement(matches!(reply, Answer::Done)),
@@ -110,7 +111,7 @@ impl ImageHolders for PeerImageHolders {
         let candidates = self.park_candidates(db, budget).await?;
         let request = Request::RefreshParkRecovery { db, expected_version };
         let mut refusal = Anomaly::from_code(
-            Kind::Busy(BusyKind::UncertifiedCoverage).code(),
+            public::UNCERTIFIED_COVERAGE.code(),
             format!("No live member can refresh the park recovery image for {db}"),
         );
         for candidate in candidates {

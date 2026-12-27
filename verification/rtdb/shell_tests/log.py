@@ -811,9 +811,9 @@ class LogShellTests(ShellCase):
             ("let repairable = error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]);",
              ("let repairable = false;", "let repairable = error.code == rtdb_blob::error::KEY_HOME_DAMAGED;")),
             ("Self::classify(repairable, evidence)", ("evidence", "Self::classify(false, evidence)")),
-            ("FaultKind::KeyLost | FaultKind::PlainCommitment) => Self::Lost,", ("FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed) => Self::Lost,",)),
+            ("public::KEY_LOST | public::PLAIN_COMMITMENT) => Self::Lost,", ("public::KEY_LOST | public::PLAIN_COMMITMENT | public::REGRESSED) => Self::Lost,",)),
             ("_ => Self::NotKnown,", ("_ => Self::Lost,", "_ => Self::Absent,", "Kind::Fault(_) => Self::Lost,\n            _ => Self::NotKnown,")),
-            ("Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,", ("Kind::NotFound(_) => Self::Absent,",)),
+            ("Some(public::MISSING_OBJECT) => Self::Absent,", ("Kind::NotFound(_) => Self::Absent,",)),
         ):
             self.check_rejected_replacements(
                 "error-as-answer", "a failed read says nothing of the thing unless the error is listed", original, mutants)

@@ -1,6 +1,7 @@
 //! What a failed read says of the thing that was read. A caller that settles something for good asks here, and nowhere else.
 
-use rtdb_value::error::{Anomaly, FaultKind, Kind, NotFoundKind};
+use rtdb_value::error::public;
+use rtdb_value::error::Anomaly;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision;
@@ -11,9 +12,9 @@ impl FailedRead {
         // Both have the kind of a damaged object, and neither says that the thing is damaged. An operator can repair a key home, and
         // a listing that broke off can be asked for again.
         let repairable = error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]);
-        let evidence = match error.kind {
-            Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,
-            Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment) => Self::Lost,
+        let evidence = match error.code.detail {
+            Some(public::MISSING_OBJECT) => Self::Absent,
+            Some(public::CORRUPT_OBJECT | public::KEY_LOST | public::PLAIN_COMMITMENT) => Self::Lost,
             // `Internal` too: an I/O task that stopped has that kind, and so has a refusal that keepers which are down can cause.
             // So has every fault of an erase ledger, and that can be an object which a newer build reads. `Regressed` compares only
             // with what this process saw before, and another store or a later read can answer it.

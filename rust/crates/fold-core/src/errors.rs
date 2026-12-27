@@ -1,5 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
+use rtdb_value::error::public;
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind};
 
 pub const CEILING_SIZE: Code =
@@ -10,7 +11,7 @@ pub const ERASED_ASSERTION: Code = Code::new("rtdb.temporal/erased-assertion", K
 /// Retryable: a re-opened read holds every erase acknowledged so far.
 pub use rtdb_value::error::ERASED_SINCE_BASIS;
 /// An erase became visible too late to certify its in-flight bound: it stands, and its acknowledgement is refused.
-pub const ERASE_ACKNOWLEDGED_LATE: Code = Code::new("rtdb/erase-acknowledged-late", Kind::Fault(FaultKind::ErasureIncident));
+pub const ERASE_ACKNOWLEDGED_LATE: Code = public::ERASURE_INCIDENT.named("rtdb/erase-acknowledged-late");
 pub const HISTORY_ROW_SIZE: Code =
     Code::new("rtdb.temporal/history-row-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const INVALID_ERASURE_BOUNDS: Code =

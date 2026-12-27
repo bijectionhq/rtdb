@@ -1,5 +1,6 @@
 //! Database-local retained-cut holds and collection.
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
@@ -10,7 +11,7 @@ use rtdb_history::history_pin::{
 };
 use rtdb_history::restored_claims::pin_stays;
 use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload};
-use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload}, hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
+use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, Overload}, hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 
 use rtdb_typed_model::{
     changes::{feed_window, ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, HeldFeed, PinnedChanges, WhyEnded},
@@ -726,7 +727,7 @@ impl MemoryDatabase {
         let version = cursor.version().0;
         let cut_time = self.retained(version)?.time;
         if self.is_told_no_more(cursor) {
-            return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The commit of the cursor is told no more"));
+            return Err(Anomaly::from_code(public::CUT_RETIRED.code(), "The commit of the cursor is told no more"));
         }
         if !retention_step::cursor_pin_ordinal_valid(cursor.ordinal().map(std::num::NonZeroU64::get), self.history[&version].feed.len()) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -747,7 +748,7 @@ impl MemoryDatabase {
         self.require_pinned_database(pin)?;
         self.retention.holds.get(&pin.name).copied()
             .filter(|held| held.at == Some(pin.opened_at) && held.holds(self.retention.lapse_bound()))
-            .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The cursor pin has lapsed"))
+            .ok_or_else(|| Anomaly::from_code(public::CUT_RETIRED.code(), "The cursor pin has lapsed"))
     }
 
     /// Releases the live pin if the consumer closes the feed before expiry.
@@ -795,13 +796,13 @@ impl MemoryDatabase {
             None => {
                 let state = self.retained(after).map_err(|error| {
                     if after > self.head {
-                        Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The hold cursor is past the applied head")
+                        Anomaly::from_code(public::CUT_RETIRED.code(), "The hold cursor is past the applied head")
                     } else {
                         error
                     }
                 })?;
                 let time = state.time.ok_or_else(|| Anomaly::from_code(
-                    Kind::NotFound(NotFoundKind::CutRetired).code(), "A feed hold needs a recorded batch time",
+                    public::CUT_RETIRED.code(), "A feed hold needs a recorded batch time",
                 ))?;
                 Ok(FeedPlacement::Record { time, expires: request.until })
             }

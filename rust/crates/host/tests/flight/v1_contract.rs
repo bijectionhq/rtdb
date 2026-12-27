@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_trust::rights::{Right, RightSet};
 use tonic::transport::Channel;
 
@@ -2287,7 +2288,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     }).await.unwrap();
     let Some(v1::receipt::Outcome::Refused(error)) = put.outcome else { panic!("expected an ordered capacity refusal"); };
     let anomaly = rtdb_wire::error_codec::decode_anomaly(&error);
-    assert_eq!(anomaly.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
+    assert_eq!(anomaly.code.detail, Some(public::CAPACITY_EXCEEDED));
     assert_eq!(anomaly.message.as_deref(), Some("Capacity exceeded"));
     assert!(!format!("{anomaly:?}").contains("event_capacity"));
 
@@ -2570,7 +2571,8 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
         conditions: 1,
         ..Default::default()
     };
-    error(writer.transact(guard_only.clone()).await.unwrap_err(), Kind::Conflict(ConflictKind::KeyConflict));
+    let detail = error(writer.transact(guard_only.clone()).await.unwrap_err(), Kind::Conflict(ConflictKind::Conflict));
+    assert!(rtdb_wire::error_codec::decode_anomaly(&detail).has_detail(public::KEY_CONFLICT));
     let guard_key = v1_retry_key(3);
     let guard_only = v1::TransactRequest { retry_key: guard_key.clone(), ..guard_only };
     let validation = writer.transact(guard_only.clone()).await.unwrap();

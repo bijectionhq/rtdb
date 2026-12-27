@@ -85,10 +85,10 @@ impl DatabaseSession {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use std::{collections::VecDeque, future::ready};
 
     use logkeeper_effects::EntropyFailed;
-    use rtdb_value::error::{BusyKind, Kind};
 
     use super::*;
 
@@ -133,7 +133,7 @@ mod tests {
         for (error, timer, expected) in [
             (Anomaly::moved("home", 4), true, 4),
             (Anomaly::moved("home", 5), false, 1),
-            (Anomaly::from_code(Kind::Busy(BusyKind::BasisAhead).code(), "ahead"), true, 1),
+            (Anomaly::from_code(public::BASIS_AHEAD.code(), "ahead"), true, 1),
         ] {
             let sends = Mutex::new(0);
             let answer = session.read(&NoDraw, |_| timer.then(|| ready(())), || {

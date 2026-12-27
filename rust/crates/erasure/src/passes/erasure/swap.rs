@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, ops::ControlFlow, num::NonZeroU64, sync::Arc};
 
@@ -8,7 +9,7 @@ use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::{LandedSwaps, UploadTag, claims::ClaimName, ending::{self, WriterKind}}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedUpper, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedUpper, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_effects::plan::{drive, lent};
 use logkeeper_effects::Tick;
 use rtdb_log::{KeeperTime, Witnessed, WitnessedDeadline};
@@ -317,7 +318,7 @@ impl SwapFloor {
 }
 
 fn can_rebuild(moved: &Anomaly, rebuilds: usize) -> bool {
-    swap_step::retry_moved(moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)), moved.prior_use_unknown(), rebuilds, MOVED_REBUILDS)
+    swap_step::retry_moved(moved.has_detail(public::SUCCESSOR_MOVED), moved.prior_use_unknown(), rebuilds, MOVED_REBUILDS)
 }
 
 /// All discardable names have been closed against new uploads. Retirement
@@ -1485,7 +1486,7 @@ fn exhausted_swap_returns_the_object_that_witnessed_the_maximum() {
         let mut closed = ClosedSwap { key: "a".into(), closed_through: 15 };
         closed.observe(floor, || "b".into());
         let error = SwapFloor::default().advance(closed, used).unwrap_err();
-        assert_eq!(error.kind, Kind::Conflict(ConflictKind::GenerationBelowFloor));
+        assert_eq!(error.code.detail, Some(public::GENERATION_BELOW_FLOOR));
         assert_eq!(error.context["key"], "b");
         assert_eq!(error.context["closed_through"], floor);
     }

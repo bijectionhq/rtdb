@@ -4879,6 +4879,7 @@ mod columnar_read_tests {
 
 #[cfg(test)]
 mod covering_scan_tests {
+    use rtdb_value::error::public;
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_catalog::{CatalogEvent, PublishRecord, proto::publication, publish::Publication, sealed_under};
@@ -7941,7 +7942,7 @@ mod covering_scan_tests {
             let bound = read.bind_answers(&tokens, tokens.admit_answers().await.unwrap(), &head).await;
             if record {
                 let refused = bound.unwrap_err();
-                assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)));
+                assert!(refused.has_detail(public::INVALID_READ_WITNESS));
                 assert_eq!(refused.answer_floor(), Some(floor));
             } else {
                 bound.unwrap();

@@ -1,5 +1,6 @@
 #![recursion_limit = "256"]
 
+use rtdb_value::error::public;
 use rtdb_cell::seat::Seat;
 use rtdb_database::serving::HostedDatabase;
 mod fixtures;
@@ -403,7 +404,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
         let mut protected = transaction.clone();
         protected.requires = vec![guard];
         let error = driver.write().transact_scoped(protected.into(), scope.clone(), &cancel).await.unwrap_err();
-        assert_eq!(error.kind, Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable));
+        assert_eq!(error.code.detail, Some(public::PROTECTED_ROW_UNREADABLE));
     }
     transaction.requires = vec![version(4, Version::Absent), version(3, Version::Present)];
     transaction.guards = vec![version(3, Version::Present)];
@@ -735,7 +736,7 @@ async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
         let request = OrderedTransaction::from(request);
         let restricted = request.clone().with_visibility(ScopeFilter::PublicOnly.for_decision());
         let error = driver.write().transact(restricted, &cancel).await.unwrap_err();
-        assert_eq!(error.kind, Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable));
+        assert_eq!(error.code.detail, Some(public::PROTECTED_ROW_UNREADABLE));
         let admitted = request.with_visibility(DecisionScope::unrestricted());
         let answer = driver.write().transact(admitted, &cancel).await.unwrap();
         assert_eq!(answer.outcome, Outcome::Otherwise { failed: vec![0] });
@@ -1601,7 +1602,7 @@ async fn scanned_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>>
 }
 
 /// The titles that a read which began on `first` ends with, and what each attempt before the last one failed with.
-async fn restarted_titles(first: HeldRead, writer: &Attachment, cell: &HostedCell) -> (Vec<Value>, Vec<Kind>) {
+async fn restarted_titles(first: HeldRead, writer: &Attachment, cell: &HostedCell) -> (Vec<Value>, Vec<rtdb_value::error::Code>) {
     use rtdb_session::restart::{Snapshot, on_newest_root};
     let failures = std::sync::Mutex::new(Vec::new());
     let failed = &failures;
@@ -1611,7 +1612,7 @@ async fn restarted_titles(first: HeldRead, writer: &Attachment, cell: &HostedCel
             None => writer.query().admit(latest(), Timestamp(10), &CancellationToken::new()).await.unwrap(),
         };
         let titles = scanned_titles(view, cell).await;
-        if let Err(error) = &titles { failed.lock().unwrap().push(error.kind.clone()); }
+        if let Err(error) = &titles { failed.lock().unwrap().push(error.code.public_code()); }
         (None, titles)
     }).await.unwrap();
     (read, failures.into_inner().unwrap())
@@ -1699,7 +1700,7 @@ async fn a_read_that_an_erase_overtakes_before_its_first_page_restarts_once_and_
     erase_and_puncture(&cell, &writer, 1).await;
 
     let (read, failures) = restarted_titles(overtaken, &writer, &cell).await;
-    assert_eq!((read, failures), (vec![Value::Utf8("kept".into())], vec![Kind::Fault(rtdb_value::error::FaultKind::KeyLost)]));
+    assert_eq!((read, failures), (vec![Value::Utf8("kept".into())], vec![public::KEY_LOST.code()]));
 }
 
 #[tokio::test]
@@ -1719,7 +1720,7 @@ async fn a_transaction_whose_snapshot_an_erase_destroyed_loses_every_attempt_and
     for kept in statements {
         let told = on_newest_root(Some(kept), |_| Snapshot::Kept, |kept| async move {
             let read = scanned_titles(kept.expect("a kept snapshot is read once"), cell_ref).await;
-            assert_eq!(read.as_ref().unwrap_err().kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
+            assert_eq!(read.as_ref().unwrap_err().code.detail, Some(public::KEY_LOST));
             (None, read)
         }).await.unwrap_err();
         assert_eq!(told.code.name, "rtdb.session/serialization-failure");
@@ -1770,10 +1771,10 @@ async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::Result
 }
 
 /// What the caller of `cursor` is told when the rest of its answer cannot be read.
-async fn told_after_delivery(cursor: &mut rtdb_session::ResultCursor, writer: &Attachment) -> (Kind, Anomaly) {
+async fn told_after_delivery(cursor: &mut rtdb_session::ResultCursor, writer: &Attachment) -> (rtdb_value::error::Code, Anomaly) {
     use rtdb_session::restart::{loss_judged_by, still_reads};
     let lost = cursor.encode_next_batch(|_| ()).await.unwrap_err();
-    let kind = lost.kind.clone();
+    let kind = lost.code.public_code();
     let handle = writer.placed().handle();
     (kind, loss_judged_by(lost, &cursor.statement_read(), |lost| async move { still_reads(handle, &lost).await }).await)
 }
@@ -1783,7 +1784,7 @@ async fn a_read_that_an_erase_overtakes_after_part_of_its_answer_tells_the_calle
     let (cell, writer, _seat, mut cursor, _) = half_delivered().await;
     erase_and_puncture(&cell, &writer, 2).await;
     let (lost, told) = told_after_delivery(&mut cursor, &writer).await;
-    assert_eq!(lost, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
+    assert_eq!(lost, public::KEY_LOST.code());
     assert_eq!(told.code.name, "rtdb.session/root-collected");
 }
 
@@ -1807,8 +1808,8 @@ async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_a
         cell.overwrite_unit_leaf_bytes(&unit, bytes.into()).await;
     }
     let (lost, told) = told_after_delivery(&mut cursor, &writer).await;
-    assert_eq!(lost, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
-    assert_eq!(told.kind, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
+    assert_eq!(lost, public::CORRUPT_OBJECT.code());
+    assert_eq!(told.code.detail, Some(public::CORRUPT_OBJECT));
     // A node that lost the database cannot say whether the damage is one for every read.
     let unknown = rtdb_session::restart::loss_judged_by(told, &cursor.statement_read(), |_| async {
         Err(Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, "Another node holds the database"))

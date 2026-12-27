@@ -1,4 +1,5 @@
 //! What became of a submission.
+use rtdb_value::error::public;
 use rtdb_typed_model::{
     fence::FenceState,
     submit::{
@@ -164,7 +165,7 @@ fn undecided(refusal: &Refusal) -> Option<SubmitError> {
         ))),
         Refusal::InvalidKey => not_applied(Kind::Incorrect(IncorrectKind::Invalid), "The retry key is invalid"),
         Refusal::StoredContradiction { .. } => not_applied(Kind::Fault(FaultKind::Internal), "The stored rows of a table contradict each other"),
-        Refusal::HistoryRegressed { .. } => not_applied(Kind::Fault(FaultKind::Regressed), "The history of the database went back"),
+        Refusal::HistoryRegressed { .. } => Some(SubmitError::NotApplied(Anomaly::from_code(public::REGRESSED.code(), "The history of the database went back"))),
         Refusal::BindingProbeRetired => not_applied(Kind::Conflict(ConflictKind::EraseRetired), "An erase entry has retired"),
         cause => passing(cause),
     }
@@ -241,6 +242,6 @@ fn unanswered(error: SubmitError) -> Result<Settlement, Anomaly> {
 }
 
 fn still_open() -> Anomaly {
-    Anomaly::from_code(Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(), "The answer does not settle the retry key")
+    Anomaly::from_code(public::OUTCOME_UNKNOWN.code(), "The answer does not settle the retry key")
         .with_prior_use_unknown()
 }

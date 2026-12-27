@@ -12,10 +12,11 @@
 //! The walk answers the samples of a half-open range. A frame that starts before the range can reach into it, so the
 //! caller selects from the longest frame's length before the range.
 
+use rtdb_value::error::public;
 use rtdb_budget::admission::Admission;
 use crate::series_axis::{self, Misplaced};
 use crate::workspace::{entry_bytes, exhausted};
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Kind, Result};
 use std::collections::BTreeMap;
 use std::mem::size_of;
 
@@ -27,7 +28,7 @@ mod series_frames_step;
 use series_frames_step as step;
 
 fn incorrect(detail: &str) -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), detail)
+    Anomaly::from_code(public::INVALID_PREDICATE.code(), detail)
 }
 
 /// One stored frame.

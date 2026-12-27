@@ -1,5 +1,6 @@
 //! Create-only archive of the settled R53 receipt, indexed on the issuer's erase ledger.
 
+use rtdb_value::error::public;
 use crate::erase_ledger::Entry;
 
 use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
@@ -33,7 +34,7 @@ type Receipt = receipt_step::Receipt<ArchivedPurge>;
 type Late = std::collections::BTreeMap<DatabaseId, Timestamp>;
 type Standing = receipt_step::Standing<ArchivedPurge, Late>;
 
-const PURGE_ARCHIVE: Code = Code::new("rtdb.erasure/purge-archive", Kind::Fault(FaultKind::CorruptObject));
+const PURGE_ARCHIVE: Code = public::CORRUPT_OBJECT.named("rtdb.erasure/purge-archive");
 
 /// The immutable facts authenticated by a pool signer when the archived receipt is served.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

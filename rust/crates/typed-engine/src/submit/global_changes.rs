@@ -1,9 +1,10 @@
 //! An exclusive Home-order cursor and the bounded projection from a folded named-global register.
 
+use rtdb_value::error::public;
 use rtdb_typed_model::fence::FenceIncarnation;
 use std::collections::BTreeSet;
 
-use {rtdb_value::{coord::Version, error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, Kind, NotFoundKind, Result}}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}}, rtdb_domain::scope::ScopeFilter};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -67,12 +68,12 @@ fn require_selection(keys: &BTreeSet<Vec<u8>>) -> Result<()> {
 
 fn refused(refusal: Refusal, after: Version, floor: Version) -> Anomaly {
     let (kind, message) = match refusal {
-        Refusal::Reopened => (Kind::Conflict(ConflictKind::IncarnationChanged),
+        Refusal::Reopened => (Kind::Conflict(ConflictKind::IncarnationChanged).code(),
             "The named-global subscription must reopen after restore"),
-        Refusal::Retired => (Kind::NotFound(NotFoundKind::CutRetired), "The named-global cursor is below the retained floor"),
-        Refusal::Ahead => (Kind::Busy(BusyKind::BasisAhead), "The named-global cursor is ahead of the applied head"),
+        Refusal::Retired => (public::CUT_RETIRED.code(), "The named-global cursor is below the retained floor"),
+        Refusal::Ahead => (public::BASIS_AHEAD.code(), "The named-global cursor is ahead of the applied head"),
     };
-    let refused = Anomaly::from_code(kind.code(), message);
+    let refused = Anomaly::from_code(kind, message);
     if !page_step::tells_positions(refusal) { return refused; }
     refused.with_context("position", after.0.into()).with_context("floor", floor.0.into())
 }

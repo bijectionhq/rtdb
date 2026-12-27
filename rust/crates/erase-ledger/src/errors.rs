@@ -1,5 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
+use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind};
 
 pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
@@ -26,4 +27,4 @@ pub const MASKING_MARK_CONTENDED: Code = Code::new("rtdb.directory/masking-mark-
 pub const MASKING_MARK_MISSING: Code = Code::new("rtdb.erasure/masking-mark-missing", Kind::Fault(FaultKind::Internal));
 /// A writer refuses a job's output once a ledger of its chain holds an entry newer than the job was planned against.
 pub const PUBLISH_LEDGER_OVERTAKEN: Code =
-    Code::new("rtdb/publish-ledger-overtaken", Kind::Conflict(ConflictKind::LedgerOvertaken));
+    public::LEDGER_OVERTAKEN.named("rtdb/publish-ledger-overtaken");

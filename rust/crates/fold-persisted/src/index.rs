@@ -19,6 +19,7 @@ pub mod section_status;
 mod section_step;
 pub mod sql;
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_blob::error::Error as StorageError;
@@ -378,7 +379,7 @@ impl OpenedRun {
 
 /// The refusal of a read of `object`. Nothing decoded from a unit outlives its key.
 fn failed_read(storage: &BufferPool, object: &PublishedObject, error: Anomaly) -> Anomaly {
-    if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) { storage.budget().invalidate_decoded_unit(&object.key); }
+    if error.has_detail(public::KEY_LOST) { storage.budget().invalidate_decoded_unit(&object.key); }
     error
 }
 

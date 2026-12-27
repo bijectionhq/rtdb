@@ -1,5 +1,6 @@
 //! Adapts the shared conditional bucket to companion generation custody.
 
+use rtdb_value::error::public;
 use async_trait::async_trait;
 use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
 use bytes::Bytes;
@@ -7,7 +8,7 @@ use logkeeper_net::S3Objects;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Versioning};
 use rtdb_keys::bucket::{BucketPosture, KeyBucket};
 use rtdb_s3::acts;
-use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 #[path = "companion_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -80,7 +81,7 @@ fn object_error(error: RegisterError) -> Anomaly {
             "The key bucket is contended",
         ),
         RegisterError::Ambiguous => Anomaly::from_code(
-            Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(),
+            public::OUTCOME_UNKNOWN.code(),
             "The key bucket write has an unknown outcome",
         ),
         RegisterError::Denied { operation, object } => rtdb_log::log_error(

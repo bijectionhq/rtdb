@@ -3463,10 +3463,10 @@ class ProtocolsShellTests(ShellCase):
             ("pgwire emits the Busy code independently of the detail format",
              "fields.push((ANOMALY_CODE_FIELD, code));", ("let _ = code;",)),
             ("only an absent database is refused Gone",
-             "        NotFoundKind::Database | NotFoundKind::NoHead => true,",
-             ("        NotFoundKind::Database | NotFoundKind::NoHead | NotFoundKind::MissingObject => true,",)),
+             "    matches!((missing, detail), (NotFoundKind::Database, _) | (NotFoundKind::NotFound, Some(public::NO_HEAD)))",
+             ("        matches!(missing, NotFoundKind::Database | NotFoundKind::NotFound)",)),
             ("only an absent database is refused Gone",
-             "        RequestFallback::NotFound(missing) => absent_reason(missing),",
+             "        RequestFallback::NotFound(missing) => absent_reason(missing, error.code.detail),",
              ("        RequestFallback::NotFound(_) => Reason::Gone(Gone::default()),",)),
             ("only the reader of the head register says that a database has no head",
              "        Refusal::NotFound => crate::log_error(error),", ("        Refusal::NotFound => no_head(),",)),
@@ -3474,7 +3474,7 @@ class ProtocolsShellTests(ShellCase):
              "SegmentLogError::NotFound => crate::errors::REFUSED_NOT_FOUND,",
              ("SegmentLogError::NotFound => crate::errors::UNKNOWN_DATABASE,\n        SegmentLogError::RootAbsent => crate::errors::REFUSED_NOT_FOUND,",)),
             ("a missing object or gap is not read as a position below the feed floor",
-             "rtdb_value::error::Kind::NotFound(NotFoundKind::NotRetained | NotFoundKind::CutRetired)",
+             "matches!(error.code.detail, Some(public::CUT_RETIRED | public::UNKNOWN_BASIS))",
              ("rtdb_value::error::Kind::NotFound(_)",)),
         ):
             self.check_rejected_replacements("typed-busy", law, original, mutants)

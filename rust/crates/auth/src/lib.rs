@@ -846,6 +846,7 @@ fn password_failed(user: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use std::sync::Mutex;
 
     use async_trait::async_trait;
@@ -991,9 +992,9 @@ mod tests {
             PermitOrigin::Development { actor: recorded, .. } if *recorded == actor.actor_key(&realm).unwrap()), "a named account records a development origin");
 
         *recorded.0.lock().unwrap() = [9; 32];
-        let drift = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift);
-        assert_eq!(alice.authorize_scoped("orders", Right::Read).unwrap_err().kind, drift, "a drifted node decides no configured read");
-        assert_eq!(alice.authorize_scoped("orders", Right::Write).unwrap_err().kind, drift, "a drifted node decides no configured write");
+        let drift = public::CONFIGURATION_DRIFT;
+        assert_eq!(alice.authorize_scoped("orders", Right::Read).unwrap_err().code.detail, Some(drift), "a drifted node decides no configured read");
+        assert_eq!(alice.authorize_scoped("orders", Right::Write).unwrap_err().code.detail, Some(drift), "a drifted node decides no configured write");
         assert!(alice.revalidate(Timestamp(0)).await.is_err());
         assert!(alice.configured_provenance("orders").is_err());
 

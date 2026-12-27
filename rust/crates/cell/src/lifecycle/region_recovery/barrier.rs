@@ -6,6 +6,7 @@
 //! database with no route has no writer authority, and a head or a parked image can fail to answer. A birth record without a
 //! database, whose head slot is proved empty, stays out.
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
@@ -15,7 +16,7 @@ use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellRecoveryView, 
 use rtdb_dr_recovery::family_head::recovery::{cell::KeeperClock, witness::{ParkBinding, RecoveryWitness}};
 use rtdb_log::{database_scope::DatabaseLog, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::{
     pass_step::{Held, Park, park_first, park_refreshed},
@@ -344,7 +345,7 @@ fn uncertifiable(db: Db, why: Uncertifiable) -> Anomaly {
         Uncertifiable::Parked => "has no current certificate for its parked checkpoint",
     };
     Anomaly::from_code(
-        Kind::Busy(BusyKind::UncertifiedCoverage).code(),
+        public::UNCERTIFIED_COVERAGE.code(),
         format!("Database {} {reason}, so this recovery pass does not certify it", db.0),
     )
 }
@@ -362,7 +363,7 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(0xc01d));
         for why in [Uncertifiable::Unrouted, Uncertifiable::Parked] {
             let refused = uncertifiable(db, why);
-            assert!(refused.is(&Kind::Busy(BusyKind::UncertifiedCoverage)));
+            assert!(refused.has_detail(public::UNCERTIFIED_COVERAGE));
             assert!(refused.to_string().contains(&db.0.to_string()), "the refusal names the database");
         }
     }

@@ -20,6 +20,7 @@ mod reclamation;
 mod repeat_ask;
 mod revocation_carry;
 mod store_admission;
+use rtdb_value::error::public;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,7 +34,7 @@ use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_trust::capability::PoolCeiling;
 use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_domain::stale_work::StaleWorkBound;
-use {rtdb_value::error::{AfterApply, Anomaly, Kind, MayStand, NotFoundKind, Result, Retry, behind_what_stands}, rtdb_domain::retry_identity::BoundedIdentity};
+use {rtdb_value::error::{AfterApply, Anomaly, Kind, MayStand, Result, Retry, behind_what_stands}, rtdb_domain::retry_identity::BoundedIdentity};
 use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -272,7 +273,7 @@ impl ControlDispatcher {
         let records = self.registers.control_records();
         match records.open_founder_birth(&cell, db, pool).await {
             Ok(_) => Ok(()),
-            Err(error) if error.is(&Kind::NotFound(NotFoundKind::FounderUndeclared)) => self.found(pool, db, initial_bound).await,
+            Err(error) if error.has_detail(public::FOUNDER_UNDECLARED) => self.found(pool, db, initial_bound).await,
             Err(error) => Err(error),
         }
     }

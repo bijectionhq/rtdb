@@ -375,7 +375,7 @@
         "rust/crates/writer/src/errors.rs"
       ],
       "require": {
-        "a restore that was given up has a final answer of its own": "\"rtdb/restore-given-up\", Kind::Conflict\\(ConflictKind::RestoreGivenUp\\)"
+        "a restore that was given up has a final answer of its own": "public::RESTORE_GIVEN_UP\\.named\\(\"rtdb/restore-given-up\"\\)"
       }
     },
     {

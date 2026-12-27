@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, num::NonZeroU64, sync::atomic::{AtomicI64, Ordering}};
 
 use parking_lot::Mutex;
@@ -429,8 +430,8 @@ async fn a_replacement_re_establishes_its_family_founder_bound_from_the_certifie
     let fixture = fixture().await;
     let cell = Cell::new("partner");
     let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
-    let undeclared = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::FounderUndeclared);
-    assert!(fixture.records.founder_authority(&cell, Db(FOUNDER)).await.unwrap_err().is(&undeclared));
+    let undeclared = public::FOUNDER_UNDECLARED;
+    assert!(fixture.records.founder_authority(&cell, Db(FOUNDER)).await.unwrap_err().has_detail(undeclared));
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     let founder = fixture.records.founder_authority(&cell, Db(FOUNDER)).await.unwrap();
     assert_eq!(founder.stale_work_bound(), StaleWorkBound::Declared(30), "the certified bound, never a caller's");

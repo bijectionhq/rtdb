@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
 use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, applied_position, end_below_floor, read_adapter_changes_from_floor, read_adapter_owner_changes,
@@ -299,7 +300,7 @@ async fn opened_at(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<OpenedEnd
 
 /// The refusal of a sealed cut that did not open.
 pub(super) fn cut_refusal(error: &Anomaly, cut: &proto::Cut) -> Reason {
-    if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutUnsealable)) {
+    if error.has_detail(public::CUT_UNSEALABLE) {
         return Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()), inherited_through: None });
     }
     refusal(error)

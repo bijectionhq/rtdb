@@ -1,23 +1,24 @@
 //! The error codes the adapter server raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind};
+use rtdb_value::error::public;
+use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind};
 
 pub const ADMIN_UNAVAILABLE: Code = Code::new("rtdb.multi/admin-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CREATED_DATABASE_ID: Code = Code::new("rtdb.multi/created-database-id", Kind::Fault(FaultKind::Internal));
 pub const CREATE_SCOPE: Code = Code::new("rtdb.multi/create-scope", Kind::Fault(FaultKind::Internal));
 pub const CUSTODY_SEAL: Code = Code::new("rtdb.multi/custody-seal", Kind::Fault(FaultKind::Internal));
 pub const DATABASE_ID: Code = Code::new("rtdb.multi/database-id", Kind::Incorrect(IncorrectKind::Invalid));
-pub const DATABASE_FORBIDDEN: Code = Code::new("rtdb.multi/database-forbidden", Kind::Forbidden(ForbiddenKind::OutOfScope));
+pub const DATABASE_FORBIDDEN: Code = public::OUT_OF_SCOPE.named("rtdb.multi/database-forbidden");
 pub const DATABASE_GONE: Code = Code::new("rtdb.multi/database-gone", Kind::NotFound(NotFoundKind::Database));
 pub const INVALID_REQUEST: Code = Code::new("rtdb.multi/invalid-request", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LIMIT_EXCEEDED: Code = Code::new("rtdb.multi/limit-exceeded", Kind::Incorrect(IncorrectKind::Invalid));
-pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::NameTaken));
+pub const NAME_TAKEN: Code = public::NAME_TAKEN.named("rtdb/name-taken");
 /// The pool refused the request on the authority this node presented.
 pub const UNAUTHORIZED: Code = Code::new("rtdb.multi/unauthorized", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// The pool refused a feature it does not support; the `feature` context names it.
 pub const POOL_UNSUPPORTED: Code = Code::new("rtdb.multi/pool-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_RECEIPT: Code = Code::new("rtdb.multi/restore-receipt", Kind::Fault(FaultKind::Internal));
-pub const RETRY_KEY_REUSED: Code = Code::new("rtdb.multi/retry-key-reused", Kind::Conflict(ConflictKind::KeyConflict));
+pub const RETRY_KEY_REUSED: Code = public::KEY_CONFLICT.named("rtdb.multi/retry-key-reused");
 pub const ROOT_ADMIN: Code = Code::new("rtdb.cell-api/root-admin", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SUBSCRIPTION_CURSOR: Code = Code::new("rtdb.adapter/subscription-cursor", Kind::Incorrect(IncorrectKind::Invalid));
 /// The cursor of a feed fits neither the feed nor the cut that the request names. The caller starts again without it.

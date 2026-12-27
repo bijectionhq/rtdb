@@ -3,35 +3,33 @@
 #[path = "errors_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod errors_step;
+use rtdb_value::error::public;
 use errors_step as step;
 
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnsupportedKind};
 
-pub const ORDERED_SUMMARY: Code = Code::new(
-    "rtdb.adapter/ordered-summary",
-    Kind::Fault(FaultKind::CorruptObject),
-);
-pub const INVALID_PREDICATE: Code = Code::new("rtdb.adapter/invalid-predicate", Kind::Incorrect(IncorrectKind::InvalidPredicate));
+pub const ORDERED_SUMMARY: Code = public::CORRUPT_OBJECT.named("rtdb.adapter/ordered-summary");
+pub const INVALID_PREDICATE: Code = public::INVALID_PREDICATE.named("rtdb.adapter/invalid-predicate");
 pub const SCALAR_OVERFLOW: Code = Code::new("rtdb.typed/scalar-overflow", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const SCALAR_INEXACT: Code = Code::new("rtdb.typed/scalar-inexact", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCALAR_BY_ZERO: Code = Code::new("rtdb.typed/division-by-zero", Kind::Incorrect(IncorrectKind::Invalid));
-pub const UNKNOWN_TABLE: Code = Code::new("rtdb/unknown-table", Kind::NotFound(rtdb_value::error::NotFoundKind::Table));
+pub const UNKNOWN_TABLE: Code = public::TABLE.named("rtdb/unknown-table");
 /// A geometry that a row holds is not a valid one, so no read can compare it. The read's own operands are not at fault.
 /// The row can still be carried, replaced and erased.
-pub const STORED_GEOMETRY: Code = Code::new("rtdb.typed/stored-geometry", Kind::Fault(FaultKind::CorruptObject));
+pub const STORED_GEOMETRY: Code = public::CORRUPT_OBJECT.named("rtdb.typed/stored-geometry");
 /// A snapshot or a decided submission of an embedded engine that another version wrote. Nothing of it is opened.
 pub const EMBEDDED_FORMAT: Code = Code::new("rtdb.typed/embedded-format", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const FENCED: Code = Code::new("rtdb/fenced", Kind::Conflict(ConflictKind::FenceValueChanged));
-pub const FENCES_UNCONFIRMED: Code = Code::new("rtdb/fences-unconfirmed", Kind::Conflict(ConflictKind::FencesUnconfirmed));
-pub const FENCES_UNENROLLED: Code = Code::new("rtdb/fences-unenrolled", Kind::Busy(BusyKind::FencesUnenrolled));
+pub const FENCED: Code = public::FENCE_VALUE_CHANGED.named("rtdb/fenced");
+pub const FENCES_UNCONFIRMED: Code = public::FENCES_UNCONFIRMED.named("rtdb/fences-unconfirmed");
+pub const FENCES_UNENROLLED: Code = public::FENCES_UNENROLLED.named("rtdb/fences-unenrolled");
 pub const INCARNATION_CHANGED: Code = Code::new("rtdb/incarnation-changed", Kind::Conflict(ConflictKind::IncarnationChanged));
-pub const FENCE_LINEAGE_SUPERSEDED: Code = Code::new("rtdb/fence-lineage-superseded", Kind::Conflict(ConflictKind::FenceLineageSuperseded));
-pub const FENCE_REGISTER_BEHIND: Code = Code::new("rtdb/fence-register-behind", Kind::Busy(BusyKind::FenceRegisterBehind));
-pub const FENCE_REGISTER_REBUILT: Code = Code::new("rtdb/fence-register-rebuilt", Kind::Busy(BusyKind::FenceRegisterRebuilt));
-pub const FENCE_REGISTERS_UNAVAILABLE: Code = Code::new("rtdb/fence-registers-unavailable", Kind::Busy(BusyKind::FenceRegistersUnavailable));
-pub const FENCE_CENSUS_UNSETTLED: Code = Code::new("rtdb/fence-census-unsettled", Kind::Busy(BusyKind::FenceCensusUnsettled));
-pub const FENCE_REBUILD_UNKNOWN: Code = Code::new("rtdb/fence-rebuild-unknown", Kind::NotFound(rtdb_value::error::NotFoundKind::FenceRebuildUnknown));
-pub const FENCE_REBUILD_CONFLICT: Code = Code::new("rtdb/fence-rebuild-conflict", Kind::Conflict(ConflictKind::FenceRebuildConflict));
+pub const FENCE_LINEAGE_SUPERSEDED: Code = public::FENCE_LINEAGE_SUPERSEDED.named("rtdb/fence-lineage-superseded");
+pub const FENCE_REGISTER_BEHIND: Code = public::FENCE_REGISTER_BEHIND.named("rtdb/fence-register-behind");
+pub const FENCE_REGISTER_REBUILT: Code = public::FENCE_REGISTER_REBUILT.named("rtdb/fence-register-rebuilt");
+pub const FENCE_REGISTERS_UNAVAILABLE: Code = public::FENCE_REGISTERS_UNAVAILABLE.named("rtdb/fence-registers-unavailable");
+pub const FENCE_CENSUS_UNSETTLED: Code = public::FENCE_CENSUS_UNSETTLED.named("rtdb/fence-census-unsettled");
+pub const FENCE_REBUILD_UNKNOWN: Code = public::FENCE_REBUILD_UNKNOWN.named("rtdb/fence-rebuild-unknown");
+pub const FENCE_REBUILD_CONFLICT: Code = public::FENCE_REBUILD_CONFLICT.named("rtdb/fence-rebuild-conflict");
 
 pub const READ_PAGE_BYTES: Code = Code::new(
     "rtdb.typed/read-page-bytes",

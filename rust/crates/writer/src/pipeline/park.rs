@@ -2,13 +2,14 @@
 //! recovered end, store the root object and read it back, then seal the head on it. Nothing touches the log between the
 //! fence and the seal.
 
+use rtdb_value::error::public;
 use rtdb_dues::Disposition;
 use rtdb_attachment::due::DueSet;
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef};
 use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Checkpoint, Head, HeadVersion, KeyDigest, Lsn, NO_ROOT, Refusal, TenureEvidence, TenureSigner, Versioned, WriteError};
-use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     AppendAuthority, WriterCore,
@@ -126,11 +127,11 @@ impl WriterCore {
 
 impl SeatLifecycle<'_> {
     /// What a park makes of `error`. A round that finds records above the log's commit names no head, which any read
-    /// answers [`UnavailableKind::LogUnavailable`]; to a park, before its fence, that is the tail moving, and it refuses
+    /// answers [`rtdb_value::error::public::LOG_UNAVAILABLE`]; to a park, before its fence, that is the tail moving, and it refuses
     /// as such.
     async fn tail_moving_or(&self, error: Anomaly) -> Anomaly {
         let uncommitted = matches!(self.database.db_log.fresh_head().await, Ok(rtdb_log::segment_log::FreshHead::Uncommitted));
-        let unavailable = error.is(&Kind::Unavailable(UnavailableKind::LogUnavailable));
+        let unavailable = error.has_detail(public::LOG_UNAVAILABLE);
         if park_step::finds_moving_tail(uncommitted, unavailable) { tail_moving() } else { error }
     }
 
@@ -234,7 +235,7 @@ impl SeatLifecycle<'_> {
                 }).await
             }.await;
             certified.map_err(|error| {
-                Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::UncertifiedCoverage).code(),
+                Anomaly::from_code(public::UNCERTIFIED_COVERAGE.code(),
                     "The final park image could not be certified")
                     .with_context("recovery_error", error.to_string().into())
             })?;

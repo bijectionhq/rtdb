@@ -55,7 +55,7 @@
         "rust/crates/value/src/error.rs"
       ],
       "require": {
-        "the capacity refusal carries only the fit or full bit": "pub fn capacity_exceeded\\(\\) -> Self \\{\\s*Self::from_code\\(Kind::Conflict\\(ConflictKind::CapacityExceeded\\)\\.code\\(\\), \"Capacity exceeded\"\\)\\s*\\}"
+        "the capacity refusal carries only the fit or full bit": "pub fn capacity_exceeded\\(\\) -> Self \\{\\s*Self::from_code\\(public::CAPACITY_EXCEEDED\\.code\\(\\), \"Capacity exceeded\"\\)\\s*\\}"
       }
     },
     {

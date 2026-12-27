@@ -1,5 +1,6 @@
 //! The typed RTDB error carried in gRPC status metadata.
 
+use rtdb_value::error::public;
 use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status, metadata::MetadataValue};
@@ -11,8 +12,8 @@ pub mod pool;
 /// Database name requested by a Flight SQL session.
 pub const DATABASE_HEADER: &str = "x-rtdb-database";
 
-pub fn grpc_code(kind: &Kind) -> Code {
-    Code::from_i32(error_codec::table::grpc_code_number(kind))
+pub fn grpc_code(kind: &Kind, detail: Option<public::Detail>) -> Code {
+    Code::from_i32(error_codec::table::grpc_code_number(kind, detail))
 }
 
 /// The anomaly of a status that carries no RTDB error: its kind is all that its code says.
@@ -21,7 +22,8 @@ pub fn foreign_anomaly(status: &Status) -> Anomaly {
 }
 
 pub fn as_status(kind: &Kind, detail: Error) -> Status {
-    let status = Status::new(grpc_code(kind), &detail.message);
+    let cause = u8::try_from(detail.kind).ok().and_then(public::detail);
+    let status = Status::new(grpc_code(kind, cause), &detail.message);
     with_error_detail(status, detail)
 }
 
@@ -116,31 +118,31 @@ mod tests {
     #[test]
     fn grpc_retains_every_non_overload_busy_kind_and_its_producer_code() {
         for (leaf, producer_code) in [
-            (BusyKind::Busy, "rtdb.shard/merge-folding"),
-            (BusyKind::Busy, "rtdb.shard/floor-untaken"),
-            (BusyKind::ResourceExhausted, "rtdb/memory-budget-exceeded"),
-            (BusyKind::StagingExhausted, "rtdb/staging-exhausted"),
-            (BusyKind::BasisAhead, "rtdb/basis-ahead"),
-            (BusyKind::ErasurePending, "rtdb/erasure-pending"),
-            (BusyKind::ErasureBehind, "rtdb/erasure-behind"),
-            (BusyKind::EraseStagingHeld, "rtdb.erasure/erase-staging-held"),
-            (BusyKind::FlushPressure, "rtdb/flush-pressure"),
-            (BusyKind::LogFull, "rtdb/log-full"),
-            (BusyKind::NeedReads, "rtdb/need-reads"),
-            (BusyKind::UncertifiedCoverage, "rtdb/uncertified-coverage"),
-            (BusyKind::ParkUnsettled, "rtdb/park-unsettled"),
-            (BusyKind::FencesUnenrolled, "rtdb/fences-unenrolled"),
-            (BusyKind::FenceRegistersUnavailable, "rtdb/fence-registers-unavailable"),
-            (BusyKind::FenceRegisterBehind, "rtdb/fence-register-behind"),
-            (BusyKind::FenceRegisterRebuilt, "rtdb/fence-register-rebuilt"),
-            (BusyKind::FenceCensusUnsettled, "rtdb/fence-census-unsettled"),
-            (BusyKind::SpanBusy, "rtdb/span-busy"),
-            (BusyKind::NoBirthPool, "rtdb.multi/no-birth-pool"),
+            (Kind::Busy(BusyKind::Busy).code(), "rtdb.shard/merge-folding"),
+            (Kind::Busy(BusyKind::Busy).code(), "rtdb.shard/floor-untaken"),
+            (Kind::Busy(BusyKind::ResourceExhausted).code(), "rtdb/memory-budget-exceeded"),
+            (public::STAGING_EXHAUSTED.code(), "rtdb/staging-exhausted"),
+            (public::BASIS_AHEAD.code(), "rtdb/basis-ahead"),
+            (public::ERASURE_PENDING.code(), "rtdb/erasure-pending"),
+            (public::ERASURE_BEHIND.code(), "rtdb/erasure-behind"),
+            (public::ERASE_STAGING_HELD.code(), "rtdb.erasure/erase-staging-held"),
+            (public::FLUSH_PRESSURE.code(), "rtdb/flush-pressure"),
+            (public::LOG_FULL.code(), "rtdb/log-full"),
+            (public::NEED_READS.code(), "rtdb/need-reads"),
+            (public::UNCERTIFIED_COVERAGE.code(), "rtdb/uncertified-coverage"),
+            (public::PARK_UNSETTLED.code(), "rtdb/park-unsettled"),
+            (public::FENCES_UNENROLLED.code(), "rtdb/fences-unenrolled"),
+            (public::FENCE_REGISTERS_UNAVAILABLE.code(), "rtdb/fence-registers-unavailable"),
+            (public::FENCE_REGISTER_BEHIND.code(), "rtdb/fence-register-behind"),
+            (public::FENCE_REGISTER_REBUILT.code(), "rtdb/fence-register-rebuilt"),
+            (public::FENCE_CENSUS_UNSETTLED.code(), "rtdb/fence-census-unsettled"),
+            (public::SPAN_BUSY.code(), "rtdb/span-busy"),
+            (public::NO_BIRTH_POOL.code(), "rtdb.multi/no-birth-pool"),
         ] {
-            let kind = Kind::Busy(leaf);
-            let status = anomaly(Anomaly::from_code(ErrorCode::new(producer_code, kind.clone()), "busy"));
+            let kind = leaf;
+            let status = anomaly(Anomaly::from_code(ErrorCode { name: producer_code, ..kind.clone() }, "busy"));
             let decoded = decode_status_anomaly(&status).unwrap();
-            assert_eq!(decoded.kind, kind, "{producer_code}");
+            assert_eq!(decoded.code, kind, "{producer_code}");
             assert_eq!(decoded.busy_code(), Some(producer_code));
             assert_eq!(detail(decoded).busy_code.as_deref(), Some(producer_code));
         }

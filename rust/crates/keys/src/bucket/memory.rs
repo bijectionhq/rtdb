@@ -4,6 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_step;
 
+use rtdb_value::error::public;
 use crate::service::Qualification;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -101,7 +102,7 @@ impl KeyBucket for MemoryBucket {
         #[cfg(test)]
         if fault == Some(ReplaceFault::ReplyLost) {
             return Err(Anomaly::from_code(
-                Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(),
+                public::OUTCOME_UNKNOWN.code(),
                 "The key bucket write has an unknown outcome",
             ));
         }

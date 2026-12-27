@@ -389,13 +389,13 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "busy is FlushPressure",
-          "replace": "busy is StagingExhausted"
+          "find": "detail == Some(public::FLUSH_PRESSURE)",
+          "replace": "detail == Some(public::STAGING_EXHAUSTED)"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-          "find": "Kind::Busy(BusyKind::FlushPressure)",
-          "replace": "Kind::Busy(BusyKind::StagingExhausted)"
+          "find": "matches!(detail, Some(public::FLUSH_PRESSURE))",
+          "replace": "matches!(detail, Some(public::STAGING_EXHAUSTED))"
         }
       ],
       "expect": [

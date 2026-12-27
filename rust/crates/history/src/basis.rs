@@ -1,10 +1,11 @@
 //! Passive admission of a basis over one observed history prefix.
 
+use rtdb_value::error::public;
 use std::future::Future;
 
 use rtdb_value::{
     coord::{Cut, Version},
-    error::{Anomaly, BusyKind, CUT_RETIRED, Code, HISTORY_WINDOW, IncorrectKind, Kind, NotFoundKind, Result},
+    error::{Anomaly, CUT_RETIRED, Code, HISTORY_WINDOW, IncorrectKind, Kind, Result},
     timestamp::Timestamp,
 };
 
@@ -216,13 +217,13 @@ impl History {
 
 /// A selected version is below the oldest one a reader may still open.
 pub fn cut_retired(version: Version, floor: Version) -> Anomaly {
-    Anomaly::from_code(Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired)), "The read cut is below the floor in force")
+    Anomaly::from_code(public::CUT_RETIRED.named(CUT_RETIRED), "The read cut is below the floor in force")
         .with_context("position", version.0.into()).with_context("floor", floor.0.into())
 }
 
 /// A selected version is beyond the observation or has no applied entry there.
 pub fn basis_ahead() -> Anomaly {
-    Anomaly::from_code(Kind::Busy(BusyKind::BasisAhead).code(), "The database does not hold this cut")
+    Anomaly::from_code(public::BASIS_AHEAD.code(), "The database does not hold this cut")
 }
 
 impl<C> OpenedBasis<C> {
@@ -257,7 +258,7 @@ mod tests {
             assert_eq!(open(version).unwrap_err().kind, Kind::Conflict(ConflictKind::CutUndone));
         }
         assert_eq!(open(9).unwrap_err().code.name, CUT_RETIRED);
-        assert_eq!(open(22).unwrap_err().kind, Kind::Busy(BusyKind::BasisAhead));
+        assert_eq!(open(22).unwrap_err().code.detail, Some(public::BASIS_AHEAD));
     }
 
     #[test]

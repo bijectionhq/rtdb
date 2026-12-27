@@ -3,7 +3,7 @@
 //! - The session's transaction value is [`crate::session::TxnState`]; its characteristics codes are here.
 //! - [`TxnCharacteristics`] carries a [`ClientKey`] on the read-write arm alone;
 //!   changing characteristics after the first statement or switching a keyed transaction to
-//!   `READ ONLY` is refused with `IncorrectKind::TransactionCharacteristicsFixed` (`25001`).
+//!   `READ ONLY` is refused with `rtdb_value::error::public::TRANSACTION_CHARACTERISTICS_FIXED` (`25001`).
 //! - The session's settings are [`crate::settings::SessionSettings`]; they never carry a capability chain or retry key.
 //! - [`Submitting`] is a call-local passive transient owned by the commit call that resubmits
 //!   under one stable [`SubmissionKey`] within `min(statement_deadline, not_after)` and ends in
@@ -12,11 +12,12 @@
 //! - [`Standing::InDoubt`] is absorbing within the call: only a recorded decision under the key answers it, so every
 //!   undecided end after a send of unknown fate reports `MAY_HAVE_APPLIED` ([`Submitting::settle`]).
 
+use rtdb_value::error::public;
 use std::future::Future;
 use std::time::Duration;
 
 use logkeeper_effects::{Monotonic, Tick, WallClock};
-use {rtdb_value::{error::{Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result, WriteEnd}, outcome::{Outcome, Standing}, timestamp::Timestamp}, rtdb_domain::retry_identity::{BoundedIdentity, RetryIdentity}};
+use {rtdb_value::{error::{Anomaly, Code, ConflictKind, InterruptedKind, Kind, Result, WriteEnd}, outcome::{Outcome, Standing}, timestamp::Timestamp}, rtdb_domain::retry_identity::{BoundedIdentity, RetryIdentity}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -43,18 +44,9 @@ pub use access_step::Lone;
 pub use characteristics::TxnCharacteristics;
 pub use submission_key::SubmissionKey;
 
-pub const LATE_KEY: Code = Code::new(
-    "rtdb.session/late-key",
-    Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed),
-);
-pub const KEYED_READ_ONLY: Code = Code::new(
-    "rtdb.session/keyed-read-only",
-    Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed),
-);
-pub const CHARACTERISTICS_FIXED: Code = Code::new(
-    "rtdb.session/characteristics-fixed",
-    Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed),
-);
+pub const LATE_KEY: Code = public::TRANSACTION_CHARACTERISTICS_FIXED.named("rtdb.session/late-key");
+pub const KEYED_READ_ONLY: Code = public::TRANSACTION_CHARACTERISTICS_FIXED.named("rtdb.session/keyed-read-only");
+pub const CHARACTERISTICS_FIXED: Code = public::TRANSACTION_CHARACTERISTICS_FIXED.named("rtdb.session/characteristics-fixed");
 pub const COMMIT_CANCELLED: Code = Code::new(
     "rtdb.session/commit-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
@@ -744,13 +736,13 @@ mod tests {
     #[test]
     fn an_undecided_end_keeps_its_reason_and_reports_the_outcome_unknown_only_after_a_lost_send() {
         let key = SubmissionKey::Session(client_key(&[4; 16], Timestamp(10_000_000)));
-        let refusal = || Anomaly::from_code(Code::new("rtdb.test/erasure-behind", Kind::Busy(BusyKind::ErasureBehind)), "behind");
+        let refusal = || Anomaly::from_code(public::ERASURE_BEHIND.named("rtdb.test/erasure-behind"), "behind");
         let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
         let clean = machine.settle(refusal());
         assert_eq!((clean.effect(), clean.prior_use_unknown()), (OutcomeEffect::NotApplied, false));
         assert!(matches!(machine.on_in_doubt(Timestamp(0), &link_lost()), RetryAction::Wait(_)));
         let unknown = machine.settle(refusal());
-        assert_eq!(unknown.kind, Kind::Busy(BusyKind::ErasureBehind));
+        assert_eq!(unknown.code.detail, Some(public::ERASURE_BEHIND));
         assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
         assert_eq!(unknown.retry(), rtdb_value::error::Retry::ResolveFirst);
     }

@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -76,7 +77,7 @@ fn branch_over(builder: &mut rtdb_format::metadata::MetadataBuilder, mut nodes: 
 
 #[test]
 fn stored_metadata_that_does_not_lead_to_each_page_once_is_a_corrupt_object() {
-    use rtdb_value::error::{FaultKind, Kind};
+    use rtdb_value::error::Kind;
 
     let leaf = |data_page_index| MetadataNode::Leaf { data_page_index, columns: LeafColumns::new(columns()) };
     let read = |nodes: Vec<MetadataNode>| {
@@ -93,7 +94,7 @@ fn stored_metadata_that_does_not_lead_to_each_page_once_is_a_corrupt_object() {
         (vec![leaf(0), leaf(2), over([Some(0), Some(1), None, None])], "page", 2),
     ] {
         let refused = read(nodes).unwrap_err();
-        assert_eq!(refused.kind, Kind::Fault(FaultKind::CorruptObject));
+        assert_eq!(refused.code.detail, Some(public::CORRUPT_OBJECT));
         assert_eq!(refused.context.get(place), Some(&at.into()));
     }
 }

@@ -4,6 +4,7 @@
 //! speculative predecessor. Emits [`Planned`] / [`GroupDecision`] for the Log stage
 //! (`submission.rs`) without owning WAL framing, claims, or quorum durability.
 
+use rtdb_value::error::public;
 use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -59,7 +60,7 @@ fn require_within_arm_fence(
 fn lags_an_erase(error: &Anomaly) -> bool {
     decision_step::lags_an_erase_error(
         error.code == rtdb_fold_core::errors::ERASED_SINCE_BASIS,
-        error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)),
+        error.has_detail(public::KEY_LOST),
     )
 }
 

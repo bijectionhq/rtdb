@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use super::*;
 use rtdb_typed_model::{
     changes::{FeedEnd, HeldFeed}, filter::ValidSelect, generation_floor::GenerationLease, interest::ChangeProjection,
@@ -2637,7 +2638,7 @@ fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
 #[test]
 fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor() {
     use rtdb_typed_model::filter::{Column, Keyset, OrderKey};
-    use rtdb_value::{error::{IncorrectKind, Kind}, place::row_key};
+    use rtdb_value::{error::Kind, place::row_key};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -2672,7 +2673,7 @@ fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor(
 
     let retired = Keyset(vec![Value::Id(vec![3]), Value::Id(vec![3])]);
     let refused = read(rows(true, Some(retired))).err().unwrap();
-    assert_eq!(refused.reason.kind, Kind::Incorrect(IncorrectKind::InvalidPredicate));
+    assert_eq!(refused.reason.code.detail, Some(public::INVALID_PREDICATE));
 }
 
 #[test]
@@ -7073,10 +7074,10 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32],
         requested_at: None,
     })]);
-    let missing = Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
-    assert!(read(&db).unwrap_err().is(&missing));
+    let missing = public::INCOMPLETE_HISTORY;
+    assert!(read(&db).unwrap_err().has_detail(missing));
     db.purge(Timestamp(5)).unwrap();
-    assert!(read(&db).unwrap_err().is(&missing));
+    assert!(read(&db).unwrap_err().has_detail(missing));
     let full = Selection { projection: ChangeProjection::Full, ..selection };
     let Changes::Page { groups, .. } = db.changes(ChangeCursor::Commit(Version(2)), Some(3),
         ChangeLimits::default(), &full, &ScopeFilter::Unrestricted).unwrap() else { panic!() };
@@ -7669,7 +7670,6 @@ fn reclaim_prunes_only_answers_strictly_below_the_floor() {
 #[test]
 fn memory_reclaim_stops_at_live_hold_until_release() {
     use rtdb_history::history_pin::FeedPinRequest;
-    use rtdb_value::error::NotFoundKind;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -7695,7 +7695,7 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
     let latest = db.cut();
     assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap().floor, latest);
     let retired = complete(db.read(&[text()], Some(held.basis.position()), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(22), None)).err().unwrap();
-    assert_eq!(retired.reason.kind, Kind::NotFound(NotFoundKind::CutRetired));
+    assert_eq!(retired.reason.code.detail, Some(public::CUT_RETIRED));
 }
 
 #[test]
@@ -7860,15 +7860,14 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
 
 #[test]
 fn embedded_fork_and_restore_refuse_an_unregistered_cut() {
-    use rtdb_value::error::BusyKind;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let head = db.cut();
     let missing = head.basis.position() + 1;
     let refused = db.fork([2; 16], missing, [8; 32], ForkShare::Branch(None));
-    assert!(matches!(refused, Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead))));
-    assert!(db.restore(missing, Timestamp(2)).unwrap_err().is(&Kind::Busy(BusyKind::BasisAhead)));
+    assert!(matches!(refused, Err(error) if error.has_detail(public::BASIS_AHEAD)));
+    assert!(db.restore(missing, Timestamp(2)).unwrap_err().has_detail(public::BASIS_AHEAD));
     assert_eq!(db.cut(), head);
 }
 
@@ -8659,7 +8658,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     assert_eq!(through.basis.version(), Version(3));
     assert_eq!(registry_pin.cut.basis.version(), Version(4));
     assert_ne!(registry_frontier.digest, registry_pin.digest);
-    assert!(sealed(4, Some(registry_frontier.digest)).unwrap_err().is(&Kind::Incorrect(IncorrectKind::InvalidReadWitness)));
+    assert!(sealed(4, Some(registry_frontier.digest)).unwrap_err().has_detail(public::INVALID_READ_WITNESS));
     let IndexedSealedChanges::Page { changes: Changes::Page { through, groups, .. }, registry_frontier } =
         sealed(4, Some(registry_pin.digest)).unwrap() else { panic!("the replacement window opens at the registry pin") };
     assert_eq!(through, db.cut());

@@ -6,7 +6,10 @@ extern crate self as rtdb_value;
 pub mod outcome;
 #[path = "../../../rust/crates/value/src/error/kind.rs"]
 pub mod kind;
+#[path = "../../../rust/crates/value/src/error/public.rs"]
+pub mod public;
 pub mod error {
+    pub use crate::public;
     pub use crate::kind::*;
 }
 

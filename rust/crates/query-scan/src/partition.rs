@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use futures::{future::{Either, join_all, select}, lock::Mutex};
 use tokio_util::sync::CancellationToken;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, ops::ControlFlow, sync::Arc};
@@ -917,7 +918,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
     pub async fn load(&mut self, index: usize, wire: Option<CacheLease>) -> Result<()> {
         match self.load_page(index, wire).await {
-            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
+            Err(error) if error.has_detail(public::KEY_LOST) => {
                 let page = self.pages.page(index);
                 let missing = missing_page_of(page).ok_or_else(|| error.clone())?;
                 rtdb_fold_persisted::read::explain_missing_page_remasked(
@@ -925,7 +926,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 ).await
                     .map_err(|refused| match error.context.get(rtdb_fold_persisted::errors::LOST_FILE) {
                         // A ledger that could not be read says nothing against the file.
-                        Some(file) if refused.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => refused.with_context(rtdb_fold_persisted::errors::LOST_FILE, file.clone()),
+                        Some(file) if refused.has_detail(public::KEY_LOST) => refused.with_context(rtdb_fold_persisted::errors::LOST_FILE, file.clone()),
                         _ => refused,
                     })?;
                 let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
@@ -2364,7 +2365,7 @@ mod pruning_tests {
             LineageErasures::default(), scoped_vis(&[b"place-a"]), bounds, vec![], false, true,
         ).await;
         let refused = rows.unwrap_err();
-        assert_eq!(refused.kind, rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
+        assert_eq!(refused.code.detail, Some(public::CORRUPT_OBJECT));
         assert_eq!(refused.context.get("key"), Some(&format!("test/{key}").into()));
     }
 
@@ -2606,7 +2607,7 @@ mod pruning_tests {
         assert_eq!(dec_decodes, 1);
         assert_eq!(
             dec_res.unwrap_err().code,
-            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ProtectedRowUnreadable).code(),
+            public::PROTECTED_ROW_UNREADABLE.code(),
         );
     }
 

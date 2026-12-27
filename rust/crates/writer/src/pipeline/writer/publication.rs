@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, convert::Infallible, sync::{Arc, Mutex, PoisonError}};
 
 use bytes::Bytes;
@@ -451,7 +452,7 @@ impl WriterCore {
         match refusal {
             Refusal::Failed(error) | Refusal::Open(error) => error,
             Refusal::Foreign => {
-                let kind = Kind::Conflict(ConflictKind::KeyConflict);
+                let kind = public::KEY_CONFLICT;
                 Anomaly::from_code(kind.code(), "The Abandon key names a different manifest")
             }
             Refusal::Unsettled(error) => error.with_prior_use_unknown(),
@@ -545,7 +546,7 @@ impl WriterCore {
             match (key_answer(released), prior) {
                 (KeyAnswer::Open, _) | (_, None) => {}
                 (KeyAnswer::Foreign, Some(_)) => {
-                    let kind = Kind::Conflict(ConflictKind::KeyConflict);
+                    let kind = public::KEY_CONFLICT;
                     return Err(Anomaly::from_code(kind.code(), "The released publication key names a different manifest"));
                 }
                 (KeyAnswer::Gone, Some(prior)) => return Err(release_refusal(prior)),
@@ -751,7 +752,7 @@ impl WriterCore {
         }
         let head_log = rtdb_value::coord::LogId::of(self.applied_head()?.cut().basis.database);
         if !publication_flow_step::publication_database_matches(id.database == admission.writer.db_log, id.database == head_log) {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PublicationWrongDatabase).code(),
+            return Err(Anomaly::from_code(public::PUBLICATION_WRONG_DATABASE.code(),
                 "The publication belongs to another database"));
         }
         Ok(current)
@@ -850,7 +851,7 @@ fn heard<T>(result: Result<T>) -> Outcome<T, Anomaly, Anomaly> {
 }
 
 fn release_lookup_failure(error: Anomaly) -> Anomaly {
-    let write = after_release_lookup(&error.kind);
+    let write = after_release_lookup(&error.kind, error.code.detail);
     error.with_write(write)
 }
 
@@ -858,6 +859,6 @@ fn release_lookup_failure(error: Anomaly) -> Anomaly {
 fn publish_order_failure(error: Anomaly) -> Anomaly {
     let rechecked = [crate::errors::WORKLOAD_GRANT, rtdb_tx_contract::errors::RESERVATION_EXPIRED, rtdb_tx_contract::errors::RESERVATION_INVALID]
         .contains(&error.code);
-    let write = after_order(&error.kind, rechecked);
+    let write = after_order(&error.kind, error.code.detail, rechecked);
     error.with_write(write)
 }

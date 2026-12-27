@@ -6,6 +6,7 @@
 //! place, its admitted deadline and the kept-total sections counting it, with the payload-free group of each grouped one. The
 //! row's cells are read inside the lookup to find its place, deadline and groups and never leave it.
 
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, ErasedIids, Slot};
@@ -13,7 +14,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice, removal};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::{FaultKind, Kind, Result}, id::{EntityId, Iid, TableRef}, logical::TimeUnit, ordered::StructFields, time::Interval, timestamp::Timestamp,
+    error::Result, id::{EntityId, Iid, TableRef}, logical::TimeUnit, ordered::StructFields, time::Interval, timestamp::Timestamp,
     value::Value,
 };
 use rtdb_domain::cell::Cell;
@@ -351,7 +352,7 @@ fn invalid_row() -> rtdb_value::error::Anomaly {
 /// history followed its successor.
 async fn readable(open: &HeadState, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>) -> Result<Option<ReadSet>> {
     match read_with_limit(open, storage, keys, open.cut(), LOOKUP_BYTES).await {
-        Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => Ok(None),
+        Err(error) if error.has_detail(public::KEY_LOST) => Ok(None),
         read => read.map(Some),
     }
 }

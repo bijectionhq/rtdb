@@ -380,7 +380,7 @@ const REFUSAL_CODES: &[(i32, rtdb_value::error::Code)] = &[
 fn refusal_code(error: &Anomaly, received: Option<i32>) -> Option<i32> {
     let fallback = outcome_step::fallback_code(
         error.erased_unit().is_some(), error.code.name == rtdb_value::error::ERASED_UNIT,
-        error.is_caller_error(), error.code.name == error.kind.name(),
+        error.is_caller_error(), error.code.name == error.code.public_name(),
         proto::RecordedRefusalCode::ErasedUnit as i32, proto::RecordedRefusalCode::Kind as i32,
     );
     refusal_label::select(
@@ -400,6 +400,7 @@ fn decode_refusal(code: i32, details: &[u8]) -> Result<Anomaly> {
     let wire_code = proto::RecordedRefusalCode::try_from(code).map_err(|_| invalid_record())?;
     let mut error: Anomaly = serde_json::from_slice(details).map_err(|_| invalid_record())?;
     if let Some(declared) = refusal_label::lookup(REFUSAL_CODES, code) {
+        if error.code.detail != declared.detail { return Err(invalid_record()); }
         error.code = declared.clone();
     } else if wire_code == proto::RecordedRefusalCode::ErasedUnit {
         error.code = rtdb_value::error::Code::new(rtdb_value::error::ERASED_UNIT, error.kind.clone());
@@ -899,7 +900,7 @@ mod tests {
         // This declaration and the kind's own code coincide. The writer
         // emits the declaration, so the generic label would be an alias.
         let error = Anomaly::from_code(rtdb_typed_model::errors::FENCES_UNCONFIRMED, "confirm enrollment");
-        assert_eq!(error.code, error.kind.code());
+        assert_eq!(error.code, error.code.public_code());
         let (tag, details) = encode_refusal(&error).unwrap();
         assert_eq!(tag, Wire::FencesUnconfirmed as i32);
         assert!(decode_refusal(Wire::Kind as i32, &details).is_err());
@@ -908,8 +909,12 @@ mod tests {
         assert!(decode_refusal(i32::MAX, &details).is_err());
         assert_eq!(decode_refusal(tag, &details).unwrap(), error);
 
+        let same_family = Anomaly::from_code(rtdb_typed_model::errors::FENCED, "different refusal");
+        assert_eq!(same_family.kind, error.kind);
+        assert!(decode_refusal(tag, &serde_json::to_vec(&same_family).unwrap()).is_err());
+
         let mut mismatched = error;
-        mismatched.kind = crate::errors::ALREADY_PRESENT.kind;
+        mismatched.kind = rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal);
         assert!(encode_refusal(&mismatched).is_err());
         assert!(decode_refusal(tag, &serde_json::to_vec(&mismatched).unwrap()).is_err());
 

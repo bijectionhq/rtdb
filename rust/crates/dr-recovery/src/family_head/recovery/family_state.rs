@@ -11,6 +11,7 @@
 //! A closure's effect is one family erase by unit ([`FamilyEraseEffect`]): what every other member of the family owes a
 //! resolution of its own history, and what a regional replacement applies before it serves.
 
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
@@ -18,7 +19,7 @@ use bytes::Bytes;
 use logkeeper_proto::{Bucket, Condition, RegisterError};
 use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_value::{
-    error::{Anomaly, Kind, NotFoundKind, Result},
+    error::{Anomaly, Result},
     ordered_hex::hex_bytes,
     timestamp::Timestamp,
 };
@@ -405,7 +406,7 @@ impl RegionalMedium {
     pub async fn read(&self, key: &str) -> Result<Option<Vec<u8>>> {
         match self.bucket.get(key).await.map_err(|error| unavailable(&self.region, key, &error))? {
             Some((bytes, _)) if bytes.is_empty() => Err(Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::MissingObject).code(), "A regional recovery object was retired",
+                public::MISSING_OBJECT.code(), "A regional recovery object was retired",
             )),
             Some((bytes, _)) => Ok(Some(bytes.to_vec())),
             None => Ok(None),
@@ -415,7 +416,7 @@ impl RegionalMedium {
     /// The exact bytes at `key`; an absent object is definitively missing.
     pub async fn require(&self, key: &str) -> Result<Vec<u8>> {
         self.read(key).await?.ok_or_else(|| Anomaly::from_code(
-            Kind::NotFound(NotFoundKind::MissingObject).code(), "A required regional recovery object is missing",
+            public::MISSING_OBJECT.code(), "A required regional recovery object is missing",
         ))
     }
 }

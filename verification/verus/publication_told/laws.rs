@@ -7,18 +7,18 @@ verus! {
 
 /// A lookup that read no release leaves the key open: an absent or expired record, a store or a log that did not answer, and
 /// a writer that is elsewhere.
-fn a_lookup_without_a_release_leaves_the_key_open(kind: &Kind)
+fn a_lookup_without_a_release_leaves_the_key_open(kind: &Kind, detail: Option<crate::public::Detail>)
 {
-    let effect = after_release_lookup(kind).effect();
+    let effect = after_release_lookup(kind, detail).effect();
     assert(*kind is NotFound || *kind is Unavailable || *kind is Fault || *kind is Interrupted || *kind is Route
         ==> effect is MayHaveApplied);
 }
 
 /// A refusal of a writer that a successor replaced leaves the key open: the successor may have the decision.
-fn a_replaced_writer_leaves_the_key_open(kind: &Kind, rechecked: bool)
+fn a_replaced_writer_leaves_the_key_open(kind: &Kind, detail: Option<crate::public::Detail>, rechecked: bool)
 {
-    let effect = after_order(kind, rechecked).effect();
-    assert(*kind matches Kind::Conflict(conflict) && (conflict is Fenced || conflict is WriterEpochStale) ==> effect is MayHaveApplied);
+    let effect = after_order(kind, detail, rechecked).effect();
+    assert(*kind matches Kind::Conflict(conflict) && (conflict is Fenced || (conflict is Conflict && detail == Some(crate::public::WRITER_EPOCH_STALE))) ==> effect is MayHaveApplied);
     assert(rechecked ==> effect is MayHaveApplied);
 }
 

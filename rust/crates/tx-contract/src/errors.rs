@@ -1,6 +1,7 @@
 //! The error codes that a caller of a transaction meets, each bound to its kind where it is declared.
 
-use rtdb_value::error::{Anomaly, Code, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
+use rtdb_value::error::public;
+use rtdb_value::error::{Anomaly, Code, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind};
 
 pub const ARGUMENT_SCHEMA: Code = Code::new("rtdb.tx/argument-schema", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DEFINITION_AFTER_ROWS: Code =
@@ -14,7 +15,7 @@ pub const OVERFLOW: Code = Code::new("rtdb.tx/overflow", Kind::Fault(FaultKind::
 /// no effect and is ordered after that turn ends or lapses, at the instant its context names. Retryable.
 pub const RESERVATION_DEFERRED: Code = Code::new("rtdb.tx/reservation-deferred", Kind::Busy(BusyKind::Busy));
 /// A reserved attempt whose turn lapsed before its decision (SHARD-v2 R40, K1 point 5): it ends with no effect.
-pub const RESERVATION_EXPIRED: Code = Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Expired));
+pub const RESERVATION_EXPIRED: Code = public::EXPIRED.named("rtdb.tx/reservation-expired");
 /// A ticket the ordering owner holds no live turn for, or another principal's (SHARD-v2 R40).
 pub const RESERVATION_INVALID: Code = Code::new("rtdb.tx/reservation-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// A reservation ticket, turn or deciding conflict from an incarnation an in-place restore ended (SHARD-v2 R60 §3, "Reservation
@@ -28,7 +29,7 @@ pub const RESERVATION_SUCCEEDED: Code = Code::new("rtdb/reservation-succeeded", 
 /// A reservation whose footprint is empty or cannot be held (SHARD-v2 R40).
 pub const RESERVATION_FOOTPRINT: Code = Code::new("rtdb.tx/reservation-footprint", Kind::Incorrect(IncorrectKind::Invalid));
 /// A reservation asked of an owner that takes none (SHARD-v2 R40).
-pub const RESERVATION_DISABLED: Code = Code::new("rtdb.tx/reservation-disabled", Kind::Unsupported(UnsupportedKind::ReservationDisabled));
+pub const RESERVATION_DISABLED: Code = public::RESERVATION_DISABLED.named("rtdb.tx/reservation-disabled");
 /// The stored rows that a decision needs contradict each other. Nothing is written, and the same request finds the same rows.
 pub const STORED_CONTRADICTION: Code =
     Code::new("rtdb.tx/stored-contradiction", Kind::Fault(FaultKind::UnrecordableDecision));

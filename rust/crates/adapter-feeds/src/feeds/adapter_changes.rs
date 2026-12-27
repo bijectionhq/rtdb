@@ -15,6 +15,7 @@
 //! ends. An end says why to a reader of every row alone ([`feed_end`]), and names the newest restore whose record lies at or below
 //! its position, as `Lineage::restore_coverage` decides.
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
@@ -2448,9 +2449,8 @@ async fn batch_time_at(
 /// says nothing of the retained floor.
 fn is_unretained_position(error: &Anomaly) -> bool {
     use rtdb_value::error::NotFoundKind;
-    matches!(error.kind,
-        rtdb_value::error::Kind::NotFound(NotFoundKind::NotRetained | NotFoundKind::CutRetired)
-            | rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnknownBasis)
+    matches!(error.code.detail, Some(public::CUT_RETIRED | public::UNKNOWN_BASIS)) || matches!(error.kind,
+        rtdb_value::error::Kind::NotFound(NotFoundKind::NotRetained)
             | rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadExpired)
     )
 }

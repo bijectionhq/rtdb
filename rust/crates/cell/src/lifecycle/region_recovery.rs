@@ -1,5 +1,6 @@
 //! Passive lifecycle for a surviving Cell to fence and import a declared regional loss.
 
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
@@ -16,7 +17,7 @@ use rtdb_dr_recovery::family_head::recovery::{
 };
 use rtdb_lineage::birth_records::RegionDestruction;
 use rtdb_value::{
-    error::{Anomaly, ConflictKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, Result},
+    error::{Anomaly, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
 use rtdb_domain::{
@@ -515,7 +516,7 @@ impl ScopedReader<'_> {
 mod whole_way;
 
 fn out_of_scope(message: &'static str) -> Anomaly {
-    Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), message)
+    Anomaly::from_code(public::OUT_OF_SCOPE.code(), message)
 }
 
 fn recovery_unavailable(message: &'static str) -> Anomaly {
@@ -609,7 +610,7 @@ mod tests {
         for locator in
             ["recovery/cell/1", "recovery/cell/10/image", "recovery/cell/1/../image", "keys/recovery/cell/1/image"]
         {
-            assert!(reader.get(locator).await.unwrap_err().is(&Kind::Forbidden(ForbiddenKind::OutOfScope)));
+            assert!(reader.get(locator).await.unwrap_err().has_detail(public::OUT_OF_SCOPE));
         }
         assert_eq!(backend.reads.load(Ordering::SeqCst), 0);
         let expired = Kind::NotFound(NotFoundKind::KeyExpired);

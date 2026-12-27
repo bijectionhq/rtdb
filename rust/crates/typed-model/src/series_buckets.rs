@@ -24,6 +24,7 @@
 //!
 //! Every state is charged to the caller's [`Admission`] before it is allocated.
 
+use rtdb_value::error::public;
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
 use rtdb_budget::admission::Admission;
 use crate::series_axis::{Cut, NoCut};
@@ -88,7 +89,7 @@ impl SeriesMeasure {
 }
 
 fn incorrect(detail: &str) -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), detail)
+    Anomaly::from_code(public::INVALID_PREDICATE.code(), detail)
 }
 
 fn too_many() -> Anomaly {

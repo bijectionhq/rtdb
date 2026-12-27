@@ -190,7 +190,7 @@
         "rust/crates/catalog/src/errors.rs"
       ],
       "require": {
-        "the throttle's refusal is Busy erasure-behind (K11)": "pub\\ const\\ ERASURE_BEHIND:\\ Code\\ =\\ Code::new\\(\"rtdb/erasure\\-behind\",\\ Kind::Busy\\(BusyKind::ErasureBehind\\)\\);"
+        "the throttle's refusal is Busy erasure-behind (K11)": "pub\\ const\\ ERASURE_BEHIND:\\ Code\\ =\\ public::ERASURE_BEHIND\\.named\\(\"rtdb/erasure\\-behind\"\\);"
       }
     },
     {

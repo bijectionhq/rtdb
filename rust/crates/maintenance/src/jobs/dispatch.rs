@@ -7,6 +7,7 @@
 #[path = "dispatch_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod dispatch_step;
+use rtdb_value::error::public;
 use dispatch_step::{Attempt, Failure, RecordFailure};
 
 use std::{collections::BTreeSet, sync::Arc};
@@ -15,7 +16,7 @@ use futures::{StreamExt, stream::FuturesUnordered};
 
 use rtdb_catalog::Decision;
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_value::error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
 use rtdb_domain::names::NodeId;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -199,7 +200,7 @@ impl JobDispatcher {
     }
 
     fn publication_error(&self, request: &JobRequest, attempt: Attempt, error: Anomaly) -> Result<Option<Decision>> {
-        let overtaken = error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken));
+        let overtaken = error.has_detail(public::LEDGER_OVERTAKEN);
         match dispatch_step::remote_failure(attempt, overtaken, error.code == crate::errors::JOB_LATE) {
             Failure::Superseded => {}
             Failure::ReportBuild => self.report_build_failure(request, &error),
@@ -254,7 +255,7 @@ impl DomainJobs {
     ) -> Result<Option<Decision>> {
         let (request, reply) = self.build_for(writer, &request, &token).await;
         let reply = match reply {
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(None),
+            Err(error) if error.has_detail(public::LEDGER_OVERTAKEN) => return Ok(None),
             reply => reply.inspect_err(|error| self.note_refusal(&request, error))?,
         };
         if token.is_cancelled() { return Ok(None); }
@@ -265,7 +266,7 @@ impl DomainJobs {
             JobReply::NotOffered => return Ok(None),
         };
         match published {
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
+            Err(error) if error.has_detail(public::LEDGER_OVERTAKEN) => Ok(None),
             decided => decided.inspect_err(|error| self.note_refusal(&request, error)).map(Some),
         }
     }

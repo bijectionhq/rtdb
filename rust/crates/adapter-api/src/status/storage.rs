@@ -104,6 +104,7 @@ pub(super) fn class_told(class: OutcomeClass) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use crate::{data::v1::RefusalEffect, status::reason_for_anomaly};
     use rtdb_value::error::{
@@ -114,23 +115,23 @@ mod tests {
     #[test]
     fn a_refusal_has_the_class_of_the_error_that_it_was_made_of() {
         for kind in [
-            Kind::Incorrect(IncorrectKind::Invalid), Kind::Incorrect(IncorrectKind::NotDisposed),
-            Kind::Incorrect(IncorrectKind::PinConflict), Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)),
-            Kind::Unsupported(UnsupportedKind::Unsupported), Kind::NotFound(NotFoundKind::NotFound),
-            Kind::NotFound(NotFoundKind::Database), Kind::NotFound(NotFoundKind::KeyExpired),
-            Kind::NotFound(NotFoundKind::CutRetired), Kind::NotFound(NotFoundKind::MissingObject),
-            Kind::Forbidden(ForbiddenKind::PermissionDenied), Kind::Forbidden(ForbiddenKind::ConfigurationDrift),
-            Kind::Conflict(ConflictKind::Conflict), Kind::Conflict(ConflictKind::SerializationFailure),
-            Kind::Conflict(ConflictKind::ReadExpired), Kind::Conflict(ConflictKind::StandingState),
-            Kind::Conflict(ConflictKind::Suspended), Kind::Conflict(ConflictKind::CapacityExceeded),
-            Kind::Conflict(ConflictKind::KeyConflict), Kind::Conflict(ConflictKind::CutUndone),
-            Kind::Busy(BusyKind::Busy), Kind::Busy(BusyKind::BasisAhead), Kind::Busy(BusyKind::ResourceExhausted),
-            Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Overloaded(Overload::IoLane)),
-            Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Unavailable(UnavailableKind::ReplicationDiffers),
-            Kind::Interrupted(InterruptedKind::DeadlineExceeded), Kind::Fault(FaultKind::Internal),
-            Kind::Fault(FaultKind::UnrecordableDecision), Kind::Route(RouteRefusal::Gone), Kind::Route(RouteRefusal::NoWriter),
+            Kind::Incorrect(IncorrectKind::Invalid).code(), public::NOT_DISPOSED.code(),
+            public::PIN_CONFLICT.code(), Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)).code(),
+            Kind::Unsupported(UnsupportedKind::Unsupported).code(), Kind::NotFound(NotFoundKind::NotFound).code(),
+            Kind::NotFound(NotFoundKind::Database).code(), Kind::NotFound(NotFoundKind::KeyExpired).code(),
+            public::CUT_RETIRED.code(), public::MISSING_OBJECT.code(),
+            Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), public::CONFIGURATION_DRIFT.code(),
+            Kind::Conflict(ConflictKind::Conflict).code(), Kind::Conflict(ConflictKind::SerializationFailure).code(),
+            Kind::Conflict(ConflictKind::ReadExpired).code(), public::STANDING_STATE.code(),
+            public::SUSPENDED.code(), public::CAPACITY_EXCEEDED.code(),
+            public::KEY_CONFLICT.code(), Kind::Conflict(ConflictKind::CutUndone).code(),
+            Kind::Busy(BusyKind::Busy).code(), public::BASIS_AHEAD.code(), Kind::Busy(BusyKind::ResourceExhausted).code(),
+            public::LOG_FULL.code(), Kind::Busy(BusyKind::Overloaded(Overload::IoLane)).code(),
+            public::LOG_UNAVAILABLE.code(), Kind::Unavailable(UnavailableKind::ReplicationDiffers).code(),
+            Kind::Interrupted(InterruptedKind::DeadlineExceeded).code(), Kind::Fault(FaultKind::Internal).code(),
+            Kind::Fault(FaultKind::UnrecordableDecision).code(), Kind::Route(RouteRefusal::Gone).code(), Kind::Route(RouteRefusal::NoWriter).code(),
         ] {
-            let error = Anomaly::from_code(kind.code(), "refused");
+            let error = Anomaly::from_code(kind.clone(), "refused");
             assert_eq!(unapplied_class(&reason_for_anomaly(&error)), error.unapplied_class(), "{kind:?}");
         }
         let ahead = Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "refused")

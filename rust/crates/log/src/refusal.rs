@@ -509,6 +509,7 @@ pub fn write_anomaly(error: WriteError) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use bytes::Bytes;
     use logkeeper_contract::{BatchSeal, Lsn, Signature, UnknownCause};
 
@@ -680,14 +681,14 @@ mod tests {
     #[test]
     fn a_refusal_of_a_segment_never_says_that_the_database_does_not_exist() {
         use rtdb_value::error::{Kind, NotFoundKind};
-        let absent = [Kind::NotFound(NotFoundKind::Database), Kind::NotFound(NotFoundKind::NoHead)];
+        let absent = [Kind::NotFound(NotFoundKind::Database).code(), public::NO_HEAD.code()];
         for refusal in [Refusal::NotFound, Refusal::Punctured, Refusal::Trimmed { base: logkeeper_contract::Lsn(4) }] {
             let segment = crate::segment_log::segment_log_error(crate::segment_log::log_error(refusal.clone()));
             for error in [log_error(refusal.clone()), log_anomaly(refusal), segment] {
-                assert!(!error.is_gone() && !absent.contains(&error.kind), "{error:?}");
+                assert!(!error.is_gone() && !absent.contains(&error.code.public_code()), "{error:?}");
             }
         }
-        assert_eq!(no_head().kind, Kind::NotFound(NotFoundKind::NoHead));
+        assert_eq!(no_head().code.detail, Some(public::NO_HEAD));
     }
 
     #[test]

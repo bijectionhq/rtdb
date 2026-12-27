@@ -6,6 +6,7 @@
 //! ([`verify_fenced_database_cut`]). The cut of one database is given out only while its own bucket is live, and says nothing
 //! about another one.
 
+use rtdb_value::error::public;
 use std::collections::BTreeMap;
 
 use rtdb_value::{
@@ -97,7 +98,7 @@ impl<'a> VerifiedCellCut<'a> {
 
 fn uncovered() -> Anomaly {
     Anomaly::from_code(
-        Kind::NotFound(NotFoundKind::IncompleteHistory).code(), "The certified Cell cut holds no image of the requested database",
+        public::INCOMPLETE_HISTORY.code(), "The certified Cell cut holds no image of the requested database",
     )
 }
 

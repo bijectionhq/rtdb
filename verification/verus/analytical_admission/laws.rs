@@ -11,7 +11,7 @@ verus! {
 /// The same producer name means the same erasure on a Busy refusal and a proxied Busy status.
 fn busy_transports_agree(code: String, erased: &[u8]) {
     let kind = Kind::Busy(BusyKind::Busy);
-    let proxied = status(&kind, Some(code.as_str().as_bytes()), erased);
+    let proxied = status(&kind, None, Some(code.as_str().as_bytes()), erased);
     let direct = diagnose(Cause::Busy(code), erased);
     let shrink = direct.page_size_exceeded();
     assert(proxied is Erased <==> direct is ErasedSinceBasis);
@@ -23,8 +23,8 @@ fn busy_transports_agree(code: String, erased: &[u8]) {
 fn storage_work_is_not_a_byte_ceiling(name: &[u8], limit: Option<u64>) {
     let work = Kind::Incorrect(IncorrectKind::RowPageUnbounded);
     let size = Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize));
-    let work_status = status(&work, Some(name), name);
-    let size_status = status(&size, Some(name), name);
+    let work_status = status(&work, None, Some(name), name);
+    let size_status = status(&size, None, Some(name), name);
     let work_refusal = diagnose(Cause::RowPageUnbounded, name);
     let size_refusal = diagnose(Cause::OrdinaryLimit(MESSAGE_SIZE, limit), name);
     let retry_work = work_refusal.page_size_exceeded();

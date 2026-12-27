@@ -10,7 +10,10 @@ pub mod timestamp;
 pub mod kind;
 #[path = "../../../rust/crates/value/src/error/cure.rs"]
 pub mod cure;
+#[path = "../../../rust/crates/value/src/error/public.rs"]
+pub mod public;
 pub mod error {
+    pub use crate::public;
     pub use crate::cure::{Remedy, Repeat};
     pub use crate::kind::*;
     pub use crate::outcome::OutcomeEffect;

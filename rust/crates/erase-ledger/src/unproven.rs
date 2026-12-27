@@ -4,6 +4,7 @@
 //! stays. The receipt is given up at its own register before ([`crate::purge_archive::PurgeArchive::give_up`]), so an erase
 //! has a receipt or this record and never both.
 
+use rtdb_value::error::public;
 use std::collections::BTreeSet;
 
 
@@ -15,11 +16,11 @@ const FAMILY: RegisterFamily = RegisterFamily::new(
 
 use rtdb_store::register::{RegisterStore, unsettled};
 use rtdb_typed_model::purge::MissingLine;
-use rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Code, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-const UNPROVEN_ERASE: Code = Code::new("rtdb.erasure/unproven-erase", Kind::Fault(FaultKind::CorruptObject));
+const UNPROVEN_ERASE: Code = public::CORRUPT_OBJECT.named("rtdb.erasure/unproven-erase");
 
 /// What is kept of an erase that was carried out and can not be proved.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -149,6 +149,7 @@ mod tests {
 
 #[cfg(test)]
 mod flight_tests {
+    use rtdb_value::error::public;
     use rtdb_value::error::Kind;
     use tonic::Code;
 
@@ -173,13 +174,13 @@ mod flight_tests {
 
     #[test]
     fn a_flight_error_is_the_typed_rtdb_error_with_its_kind_status_and_no_xtdb_projection() {
-        let conflict = Anomaly::from_code(rtdb_value::error::Code::new("rtdb.native-api/conflict", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::AssertFailed)), "conflict")
+        let conflict = Anomaly::from_code(public::ASSERT_FAILED.named("rtdb.native-api/conflict"), "conflict")
             .with_context("key", 42.into());
         let rendered = anomaly(conflict.clone());
         assert_eq!(rendered.code(), Code::Aborted);
         assert!(rendered.metadata().get_bin("xtdb-anomaly-bin").is_none());
         let decoded = decode_status_anomaly(&rendered).unwrap();
-        assert_eq!((decoded.code, decoded.message), (conflict.kind.code(), conflict.message));
+        assert_eq!((decoded.code, decoded.message), (conflict.code.public_code(), conflict.message));
         assert_eq!(decoded.kind, conflict.kind);
         let forbidden = anomaly(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.native-api/auth", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)), "denied"));
         assert_eq!(forbidden.code(), Code::PermissionDenied);

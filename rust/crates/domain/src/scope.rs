@@ -1,8 +1,9 @@
+use rtdb_value::error::public;
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::error::{Anomaly, ForbiddenKind, Kind};
+use rtdb_value::error::Anomaly;
 #[cfg(feature = "arrow")]
 use rtdb_value::value::Value;
 
@@ -88,7 +89,7 @@ pub struct ProtectedRowUnreadable;
 impl From<ProtectedRowUnreadable> for Anomaly {
     fn from(_: ProtectedRowUnreadable) -> Self {
         Self::from_code(
-            Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable).code(),
+            public::PROTECTED_ROW_UNREADABLE.code(),
             "A transaction decision encountered a protected row outside the caller's visibility",
         )
     }
@@ -127,7 +128,7 @@ impl ScopeFilter {
     }
 
     /// Narrows this read scope to `requested`, refusing fail-closed with
-    /// `ForbiddenKind::OutOfScope` if `requested` is empty, contains an empty label,
+    /// `rtdb_value::error::public::OUT_OF_SCOPE` if `requested` is empty, contains an empty label,
     /// or names any label not covered by `self`. Never widens authority.
     pub fn narrow_to_read_labels(&self, requested: &ScopeSet) -> rtdb_value::error::Result<Self> {
         // The labels are in order, so an empty one is the first.
@@ -141,7 +142,7 @@ impl ScopeFilter {
             Narrowing::Outside => "The requested read filter exceeds the caller's admitted reader scope",
             Narrowing::Public => "Public-only caller cannot narrow into governed member labels",
         };
-        Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), refused))
+        Err(Anomaly::from_code(public::OUT_OF_SCOPE.code(), refused))
     }
 
     pub fn for_decision(self) -> DecisionScope {
@@ -448,7 +449,7 @@ mod tests {
             ScopeFilter::Unrestricted.narrow_to_read_labels(&BTreeSet::new()).unwrap_err(),
             ScopeFilter::Unrestricted.narrow_to_read_labels(&BTreeSet::from([Vec::new()])).unwrap_err(),
         ] {
-            assert_eq!(err.code.kind, Kind::Forbidden(ForbiddenKind::OutOfScope));
+            assert_eq!(err.code.detail, Some(public::OUT_OF_SCOPE));
         }
     }
 }

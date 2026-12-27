@@ -120,7 +120,7 @@ impl ReadStatus {
         fields::check::<Error>(bytes).map_err(|_| ReadError::Protocol("unread RTDB error detail"))?;
         let error = decode_error_bytes(bytes).map_err(|_| ReadError::Protocol("invalid RTDB error detail"))?;
         let busy_code = error.busy_code();
-        match refusal_step::status(&error.kind, busy_code.map(str::as_bytes), ERASED_SINCE_BASIS.as_bytes()) {
+        match refusal_step::status(&error.kind, error.code.detail, busy_code.map(str::as_bytes), ERASED_SINCE_BASIS.as_bytes()) {
             refusal_step::Status::Unavailable => Ok(Self::SelectionUnavailable),
             refusal_step::Status::RowPageUnbounded => Ok(Self::RowPageUnbounded),
             refusal_step::Status::MessageSize => Ok(Self::MessageSize),

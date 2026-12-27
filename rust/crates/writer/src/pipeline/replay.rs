@@ -5,6 +5,7 @@
 //! (`machineM_checkpoint`), and that is why a replay refusal (`rtdb/multi-replay`) is permanent here. Lean's
 //! `RTDB.System.Multi.Schedule.replay` is the same refusing fold over writer entries.
 
+use rtdb_value::error::public;
 use std::sync::Arc;
 
 use logkeeper_contract::{Head, Lsn, Versioned};
@@ -13,7 +14,7 @@ use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
 use evidence_step::{Delivery, Judged, Witness};
 use kept::{Keeps, Stopped, kept};
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result}};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, InterruptedKind, Kind, Result}};
 
 use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, Occupant}};
 
@@ -27,7 +28,7 @@ mod replay_w34_step;
 /// Whether `error` says that the log holds another history than the applied one.
 fn contradicts(error: &Anomaly) -> bool {
     replay_w34_step::tells_other_history(
-        matches!(error.kind, Kind::Fault(FaultKind::Regressed)), matches!(error.kind, Kind::Interrupted(InterruptedKind::Equivocated)),
+        error.has_detail(public::REGRESSED), matches!(error.kind, Kind::Interrupted(InterruptedKind::Equivocated)),
     )
 }
 

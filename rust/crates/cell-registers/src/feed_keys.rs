@@ -1,8 +1,9 @@
 //! Reads the immutable feed key from the cell's birth record.
 
+use rtdb_value::error::public;
 use logkeeper_contract::BoxFuture;
 use logkeeper_proto::RegisterError;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, UnavailableKind};
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
@@ -17,7 +18,7 @@ impl BirthFeedKeys {
 fn register_error(error: Anomaly) -> RegisterError {
     match step::refusal(
         rtdb_log::register_denial(&error, logkeeper_contract::ObjectOperation::Get),
-        error.is(&Kind::Unavailable(UnavailableKind::OutcomeUnknown)),
+        error.has_detail(public::OUTCOME_UNKNOWN),
         error.category() == AnomalyCategory::Busy,
     ) {
         Refusal::Denied(denied) => denied,
@@ -63,7 +64,7 @@ mod tests {
     fn a_denied_birth_record_read_is_a_typed_storage_denial_not_a_retried_failure() {
         let denied: Anomaly = rtdb_blob::Error::PermissionDenied { key: "registers/rtdb/cell/c/db".into(), message: "HTTP 403".into() }.into();
         assert_eq!(register_error(denied), RegisterError::denied(ObjectOperation::Get, "registers/rtdb/cell/c/db"));
-        let unknown = Anomaly::from_code(rtdb_value::error::Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(), "lost reply");
+        let unknown = Anomaly::from_code(public::OUTCOME_UNKNOWN.code(), "lost reply");
         assert_eq!(register_error(unknown), RegisterError::Ambiguous);
     }
 }

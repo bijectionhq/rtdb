@@ -18,6 +18,7 @@
 //! its basis: the sample before it is never carried across it. A linear reading with an end that is infinite or has no
 //! number is null too.
 
+use rtdb_value::error::public;
 use crate::model::{F64, Value};
 use crate::series_axis;
 use crate::series_buckets::Number;
@@ -32,7 +33,7 @@ mod series_resample_step;
 use series_resample_step as step;
 
 fn incorrect(detail: &str) -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), detail)
+    Anomaly::from_code(public::INVALID_PREDICATE.code(), detail)
 }
 
 fn too_many() -> Anomaly {

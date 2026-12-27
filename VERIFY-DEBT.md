@@ -923,6 +923,14 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - tidy(storage): reconcile persisted names after wire cutovers (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-cell-registers` at qualification and verify fresh deployment round trips for each reset wire family.
 
+- refactor(value): separate behavioral kinds from public refusal codes (unverified)
+  Run `cargo test --locked -p rtdb-value error`, `cargo test --locked -p rtdb-wire error_codec`, `cargo test --locked -p rtdb-wire grpc`, `cargo test --locked -p rtdb-pgwire sqlstate`, `cargo test --locked -p rtdb-adapter-api status` and `cargo test --locked -p rtdb-adapter-services protocol::status`.
+  Run `cargo test --locked -p rtdb-tx refusal`, `cargo test --locked -p rtdb-client flight_status`, `cargo test --locked -p rtdb-cell refused_open`, `cargo test --locked -p rtdb-writer publication_told`, `cargo test --locked -p rtdb-writer recovery`, `cargo test --locked -p rtdb-database read_progress` and `cargo test --locked -p rtdb-session restart`.
+  Run `for area in anomaly_kind error_codes error_table receipt_visibility analytical_admission publication_told recovery_lasting refusal_reading row_failure; do python3 -B verification/rtdb/run_area.py "$area" || exit 1; done` with controls and `python3 -B verification/rtdb/shell_gate.py`.
+  Use `python3 verification/verify_queue.py --since <parent-of-this-change> --emit-commands` for the other affected crates, in-place verification, shell mutation controls and proof consumers.
+  Confirm the public tags round-trip through protobuf, positional serde and recorded refusals, including rejections of conflicting details in the same family.
+  Recheck `python3 tools/crate-graph/error_codes.py --check` after the concurrent band and ownership changes.
+
 - fix(pg-codec): share typed float and array wire semantics (unverified)
   Run `cargo test --locked -p rtdb-pg-codec --test bind_arguments`, `cargo test --locked -p rtdb-pg-codec --test wire_values`, `cargo test --locked -p rtdb-pg-codec array`, `cargo test --locked -p rtdb-value numeric` and `cargo test --locked -p rtdb-host --test wire float`.
   Reconcile the proof inventory for typed dispatch, array headers, columns, Bind and output framing and requalify the affected Verus areas.

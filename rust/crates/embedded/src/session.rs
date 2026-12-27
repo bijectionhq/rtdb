@@ -1,4 +1,5 @@
 //! One database of this process behind the interface of a hosted one.
+use rtdb_value::error::public;
 use std::{io, iter, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -15,7 +16,7 @@ use rtdb_typed_model::{
 };
 use rtdb_typed_engine::{query::join_read::{read_join, JoinPage, JoinPages}, read::AnswerWitness, workspace::Account};
 use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions, local_receipt::CutWitness};
-use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind}, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
+use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 use tokio::sync::watch;
 
 use crate::{EmbeddedConfig, Lifetime, OpenError, Standalone, database, inline::run_inline, upkeep::Upkeep};
@@ -367,7 +368,7 @@ fn uncertified() -> Anomaly {
 
 /// A fork can still be read at its first cut after the record of its birth was given up.
 fn unrecorded() -> Anomaly {
-    Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The record at the cut is no longer kept")
+    Anomaly::from_code(public::CUT_RETIRED.code(), "The record at the cut is no longer kept")
 }
 
 fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The database has not reached the version") }
@@ -377,7 +378,7 @@ fn unsettled(error: io::Error) -> Anomaly { storage(error).with_prior_use_unknow
 
 pub(crate) fn undelivered(error: database::SubmitError) -> SubmitError {
     let fault = fault_of(&error);
-    let told = Anomaly::from_code(kind_of(fault).code(), error.to_string());
+    let told = Anomaly::from_code(code_of(fault), error.to_string());
     if session_step::may_be_decided(fault) { SubmitError::Unknown(told) } else { SubmitError::NotApplied(told) }
 }
 
@@ -391,12 +392,12 @@ fn fault_of(error: &database::SubmitError) -> Fault {
     }
 }
 
-fn kind_of(fault: Fault) -> Kind {
+fn code_of(fault: Fault) -> rtdb_value::error::Code {
     match fault {
-        Fault::Reserved => Kind::Incorrect(IncorrectKind::Invalid),
-        Fault::TooLarge => Kind::Busy(BusyKind::ResourceExhausted),
-        Fault::Refused => Kind::Unavailable(UnavailableKind::LogUnavailable),
-        Fault::Unsettled => Kind::Unavailable(UnavailableKind::OutcomeUnknown),
+        Fault::Reserved => Kind::Incorrect(IncorrectKind::Invalid).code(),
+        Fault::TooLarge => Kind::Busy(BusyKind::ResourceExhausted).code(),
+        Fault::Refused => public::LOG_UNAVAILABLE.code(),
+        Fault::Unsettled => public::OUTCOME_UNKNOWN.code(),
     }
 }
 

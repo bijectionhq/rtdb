@@ -1,9 +1,10 @@
 //! The signed certificate of one database image and the inventory of objects that it names.
 
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, num::NonZeroU64};
 
 use rtdb_value::{
-    coord::{Lsn, TimedCut}, counter::follows, error::{Anomaly, Kind, NotFoundKind, Result}, object::path::below, timestamp::Timestamp,
+    coord::{Lsn, TimedCut}, counter::follows, error::{Anomaly, Kind, Result}, object::path::below, timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -195,7 +196,7 @@ impl From<Anomaly> for CertificateReadRefusal {
         if recovery_step::refusal_is_integrity(
             matches!(error.kind, Kind::Fault(_)),
             matches!(error.kind, Kind::Incorrect(_)),
-            matches!(error.kind, Kind::NotFound(NotFoundKind::MissingObject)),
+            error.has_detail(public::MISSING_OBJECT),
         ) {
             Self::Integrity(error)
         } else {

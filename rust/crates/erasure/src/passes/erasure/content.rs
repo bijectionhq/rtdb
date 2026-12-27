@@ -1,5 +1,6 @@
 //! Exact content reads for one physical file view of one catalog table.
 
+use rtdb_value::error::public;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -8,7 +9,7 @@ use rtdb_catalog::{CatalogTrie, ForkCap};
 use rtdb_fold_persisted::persisted::{ErasedPages, HeldVersions, emptied_versions_of, erased_pages_of, held_versions_of};
 use rtdb_format::table_keys::TableSlug;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{FaultKind, Kind, Result}, id::TableRef};
+use rtdb_value::{error::Result, id::TableRef};
 use tokio_util::sync::CancellationToken;
 
 pub(super) struct FileContent<'a> {
@@ -53,7 +54,7 @@ impl<'a> FileContent<'a> {
             Ok(pages) => return Ok(pages),
             Err(error) => error,
         };
-        super::audit::require_lost_route(error.is(&Kind::Fault(FaultKind::KeyLost)), error)?;
+        super::audit::require_lost_route(error.has_detail(public::KEY_LOST), error)?;
         self.pages(subjects, false).await
     }
 

@@ -38,7 +38,7 @@ pub fn tell(incidents: &dyn IncidentSink, damaged: &[DamagedReceipt]) {
 /// What makes the receipt readable and when it can go.
 fn remedy(code: &Code) -> (&'static str, &'static str) {
     let unsupported = rtdb_store::errors::FORMAT_UNSUPPORTED;
-    let format = step::unknown_format(code.name, unsupported.name, code.kind == unsupported.kind);
+    let format = step::unknown_format(code.name, unsupported.name, code.kind == unsupported.kind && code.detail == unsupported.detail);
     step::advice(
         format,
         ("A build that knows its format reads it.", "Put back an earlier version of the object at this key to make it readable."),

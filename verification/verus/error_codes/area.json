@@ -43,7 +43,7 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/code.rs",
-          "find": "self.name == other.name && same_kind(&self.kind, &other.kind)",
+          "find": "self.name == other.name && same_detail(self.detail, other.detail) && same_kind(&self.kind, &other.kind)",
           "replace": "self.name == other.name"
         }
       ],
@@ -77,7 +77,7 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/code.rs",
-          "find": "self.name == other.name && same_kind(&self.kind, &other.kind)",
+          "find": "self.name == other.name && same_detail(self.detail, other.detail) && same_kind(&self.kind, &other.kind)",
           "replace": "same_kind(&self.kind, &other.kind)"
         }
       ],
@@ -94,8 +94,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/code.rs",
-          "find": "Code { name: self.name(), kind }",
-          "replace": "Code { name: self.name(), kind: Kind::Fault(crate::error::FaultKind::Internal) }"
+          "find": "Code { name: self.name(), kind, detail: None }",
+          "replace": "Code { name: self.name(), kind: Kind::Fault(crate::error::FaultKind::Internal), detail: None }"
         }
       ],
       "expect": [

@@ -1,12 +1,13 @@
 //! Authorizes lifecycle orders and settles their retry receipts.
 
+use rtdb_value::error::public;
 use rtdb_cell_registers::standing::ReceiptKey;
 use super::*;
 use crate::lifecycle::receipt_step::{ForkReplay, attach_abandoned, attach_recovery, fork_replay_step, preparation_matches};
 use rtdb_store::register::NodeId;
 use rtdb_cell_registers::records::check_receipt_admission;
 use rtdb_value::coord::Version;
-use rtdb_value::error::{AfterApply, ConflictKind, ForbiddenKind, Kind, OutcomeEffect};
+use rtdb_value::error::{AfterApply, OutcomeEffect};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_step;
@@ -243,7 +244,7 @@ impl LifecycleDesk {
             Ok(LifecycleOutcome::Suspended { identity, cut, .. }) => Ok((identity.writer_epoch, cut.cut_version)),
             Ok(_) => Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "The pool did not answer the suspension")),
             // The refusal carries the fence only once the suspension is decided. Before that nothing is frozen.
-            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) => {
+            Err(error) if error.has_detail(public::SUSPENDED) => {
                 let told = error.held_scope().zip(error.suspension_fence());
                 told.map(|(scope, (version, _))| (scope.writer_epoch, Version(version))).ok_or(error)
             }
@@ -822,7 +823,7 @@ impl LifecycleDesk {
             let claimed = self.dispatch(pool_ref, act, budget).await;
             match (own, claimed) {
                 // A later key of the same caller bore the database before this first claim. The reservation says whose it is.
-                (Some(own), Err(taken)) if taken.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => self.dispatch(pool_ref, own, budget).await,
+                (Some(own), Err(taken)) if taken.has_detail(public::ID_TAKEN) => self.dispatch(pool_ref, own, budget).await,
                 (_, claimed) => claimed,
             }
         }).await {
@@ -847,11 +848,11 @@ impl LifecycleDesk {
         if refused.is_without_effect() {
             return if self.never_born(pool, kept, budget).await { refused } else { refused.open() };
         }
-        let given_up = refused.is(&Kind::Conflict(ConflictKind::RestoreGivenUp));
+        let given_up = refused.has_detail(public::RESTORE_GIVEN_UP);
         if step::refusal_stands(refused.effect() == OutcomeEffect::NotApplied, given_up) { return refused; }
         match self.dispatcher.read(pool, LifecycleRead::ReplayRestore { db, retry_digest }, budget).await {
             // Another node's answer keeps the kind of its error and not the name.
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::RestoreGivenUp)) => OrderRefused::given_up(refused.into()),
+            Err(error) if error.has_detail(public::RESTORE_GIVEN_UP) => OrderRefused::given_up(refused.into()),
             _ => refused,
         }
     }
@@ -872,7 +873,7 @@ impl LifecycleDesk {
     /// Whether `refused` answers an attach of `child` that no attempt ever published or will: its expiry or a discard took the
     /// fork, and that stays. A disposition that cannot be read leaves it open.
     async fn gave_up_attach(&self, pool: &Pool, child: Db, refused: &Anomaly) -> bool {
-        let selected = refused.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected));
+        let selected = refused.has_detail(public::FORK_DISCARD_SELECTED);
         let disposition = if selected {
             self.records.fork_disposition(pool, child).await.map(|found| found.map(|state| state.value.never_attached()))
         } else {

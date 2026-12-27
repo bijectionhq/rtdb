@@ -62,12 +62,12 @@ impl PoolNeed {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
-    use rtdb_value::error::{ConflictKind, Kind};
 
     #[test]
     fn a_pool_need_crosses_between_control_processes_and_loses_only_its_database() {
-        let refusal = Anomaly::from_code(Kind::Conflict(ConflictKind::PoolNotEmpty).code(), "refused");
+        let refusal = Anomaly::from_code(public::POOL_NOT_EMPTY.code(), "refused");
         assert_eq!(PoolNeed::of(&refusal), None);
         assert_eq!(PoolNeed::without_database(refusal.clone()), refusal);
         for work in [PoolWork::Route, PoolWork::Attach, PoolWork::Timer, PoolWork::Segments] {

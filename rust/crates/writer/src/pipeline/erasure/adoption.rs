@@ -205,12 +205,13 @@ async fn source_path(
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use rtdb_tx_contract::transaction_api::settlement::Outcome;
     use rtdb_typed_model::erase::binding::{BindingIntent, BoundUnit};
     use rtdb_reclaim_ledger::collection::DisposalEnd;
-    use rtdb_value::{coord::Cut, error::{ForbiddenKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp};
+    use rtdb_value::{coord::Cut, error::{Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp};
     use uuid::Uuid;
 
     use super::*;
@@ -278,7 +279,7 @@ mod tests {
     async fn adopt_refuses_a_missing_descendant_probe_reader_without_recording_evidence() {
         let mut round = ProbeRound::new(None);
         let refused = round.after_refusal(&unread(vec![binding(1)])).await.err().expect("ADOPT must refuse");
-        assert!(refused.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)));
+        assert!(refused.has_detail(public::PROTECTED_ROW_UNREADABLE));
         assert!(round.evidence().probes.is_empty());
     }
 

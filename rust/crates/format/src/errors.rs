@@ -1,5 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
+use rtdb_value::error::public;
 use rtdb_schema_vocab::errors::INVALID_EVENT_DATA;
 use rtdb_value::error::{Anomaly, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
 
@@ -10,7 +11,7 @@ use rtdb_value::error::{Anomaly, Code, FaultKind, IncorrectKind, Kind, Unsupport
 pub struct Damage(Code);
 
 impl Damage {
-    pub const fn of(name: &'static str) -> Self { Self(Code::new(name, Kind::Fault(FaultKind::CorruptObject))) }
+    pub const fn of(name: &'static str) -> Self { Self(public::CORRUPT_OBJECT.named(name)) }
 
     pub fn code(self) -> Code { self.0 }
 
@@ -230,8 +231,8 @@ mod tests {
 
     #[test]
     fn a_failed_read_is_damage_only_where_the_bytes_end() {
-        let damage = Kind::Fault(FaultKind::CorruptObject);
-        assert_eq!(CORRUPT_RUN_INDEX.unread(Error::from(ErrorKind::UnexpectedEof)).kind, damage);
+        let damage = public::CORRUPT_OBJECT;
+        assert_eq!(CORRUPT_RUN_INDEX.unread(Error::from(ErrorKind::UnexpectedEof)).code.detail, Some(damage));
         assert_eq!(CORRUPT_RUN_INDEX.unread(Error::from(ErrorKind::PermissionDenied)).code, READ_FAILED);
         let store = Anomaly::from_code(INVALID_BUILD_ID, "the store's own refusal");
         assert_eq!(CORRUPT_RUN_INDEX.unread(Error::other(store)).code, INVALID_BUILD_ID);
@@ -239,17 +240,17 @@ mod tests {
 
     #[test]
     fn stored_bytes_that_do_not_decode_are_damage() {
-        let damage = Kind::Fault(FaultKind::CorruptObject);
+        let damage = public::CORRUPT_OBJECT;
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        assert_eq!(PageDirectory::decode("AAAA", |bytes| memory.reserve(bytes)).err().unwrap().kind, damage);
-        assert_eq!(PageZoneMap::decode_all(&mut &[0xff; PAGE_ZONE_MAP_LEN][..], 1).unwrap_err().kind, damage);
-        assert_eq!(rtdb_value::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().kind, damage);
-        assert_eq!(crate::bloom::BloomFilter::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
-        assert_eq!(crate::trie::Bloom::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
-        assert_eq!(crate::segment_bitmap::UnitSegmentBitmap::decode_from(&mut &[1][..]).unwrap_err().kind, damage);
-        assert_eq!(crate::float_xor::decode(&[], 1).unwrap_err().kind, damage);
-        assert_eq!(crate::timeseries::VersionedRetractions::decode_exact(&[1]).unwrap_err().kind, damage);
-        assert_eq!(crate::timeseries::TimeSeriesExtents::read(b"RTDBTS04").err().unwrap().kind, damage);
+        assert_eq!(PageDirectory::decode("AAAA", |bytes| memory.reserve(bytes)).err().unwrap().code.detail, Some(damage));
+        assert_eq!(PageZoneMap::decode_all(&mut &[0xff; PAGE_ZONE_MAP_LEN][..], 1).unwrap_err().code.detail, Some(damage));
+        assert_eq!(rtdb_value::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().code.detail, Some(damage));
+        assert_eq!(crate::bloom::BloomFilter::from_bytes(&[1, 2, 3]).unwrap_err().code.detail, Some(damage));
+        assert_eq!(crate::trie::Bloom::from_bytes(&[1, 2, 3]).unwrap_err().code.detail, Some(damage));
+        assert_eq!(crate::segment_bitmap::UnitSegmentBitmap::decode_from(&mut &[1][..]).unwrap_err().code.detail, Some(damage));
+        assert_eq!(crate::float_xor::decode(&[], 1).unwrap_err().code.detail, Some(damage));
+        assert_eq!(crate::timeseries::VersionedRetractions::decode_exact(&[1]).unwrap_err().code.detail, Some(damage));
+        assert_eq!(crate::timeseries::TimeSeriesExtents::read(b"RTDBTS04").err().unwrap().code.detail, Some(damage));
     }
 
     #[test]

@@ -77,7 +77,7 @@ fn damage_does_not_pass(kind: &Kind)
 /// A log that another replication policy wrote is told to an operator from the first attempt on, whatever was held before.
 fn another_policy_is_told_at_once(held: Option<Failing>, epoch: u64, at: u64)
 {
-    let waits = passes(&Kind::Unavailable(UnavailableKind::ReplicationDiffers), false);
+    let waits = passes(&Kind::Unavailable(UnavailableKind::ReplicationDiffers), None, false);
     let ended = after(held, Attempt::Unfinished { epoch, passes: waits }, at);
     assert(is_due(failing_since(held, epoch, at), waits, at));
     if ended.tell { assert(is_known(Some(at), at)); }
@@ -129,11 +129,11 @@ fn a_refusal_stays_with_its_work(act: SpaceAct, left: Left)
 
 /// Once an operator was told that a log gives no space back, no write hears that a full log is only busy, and a refusal is
 /// never explained by the one and the other.
-fn a_full_log_that_stays_full_says_so(refused: &Kind)
+fn a_full_log_that_stays_full_says_so(refused: &Kind, detail: Option<crate::public::Detail>)
 {
-    let explained = hears_of_space(true, refused);
+    let explained = hears_of_space(true, refused, detail);
     let stopped = hears_why(true, refused);
-    assert((*refused matches Kind::Busy(busy) && busy is FlushPressure) ==> explained);
+    assert((*refused matches Kind::Busy(busy) && busy is Busy && detail == Some(crate::public::FLUSH_PRESSURE)) ==> explained);
     assert(!(explained && stopped));
 }
 

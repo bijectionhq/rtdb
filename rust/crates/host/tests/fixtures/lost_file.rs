@@ -1,5 +1,6 @@
 //! A search index whose next read finds its file gone, or takes long.
 
+use rtdb_value::error::public;
 use std::{sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering}}, time::Duration};
 
 use async_trait::async_trait;
@@ -7,9 +8,9 @@ use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_plan::AccessClaim;
 use rtdb_query::SideIndexes;
 use rtdb_plan::index_read::{IndexAnswer, IndexReader, PartitionReadContext};
-use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, Code, Result};
 
-const MISSING_OBJECT: Code = Code::new("rtdb.storage/missing-object", Kind::NotFound(NotFoundKind::MissingObject));
+const MISSING_OBJECT: Code = public::MISSING_OBJECT.named("rtdb.storage/missing-object");
 
 /// The search reader, failing the next read once armed as though the file it reads had been collected.
 pub struct LosesAFile {

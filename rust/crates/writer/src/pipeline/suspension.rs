@@ -5,6 +5,7 @@
 #[path = "suspension_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod suspension_step;
+use rtdb_value::error::public;
 use suspension_step as step;
 
 use logkeeper_contract::Lsn;
@@ -171,7 +172,7 @@ impl WriteView<'_> {
         let (after, end) = (stream.version(from)?.0, stream.version(through)?.0);
         let scan = match self.erasures_only_between(after, end).await {
             Ok(Some(read)) => Scan::Through(read),
-            Err(error) if error.is(&Kind::Fault(FaultKind::NonEraseRecord)) => {
+            Err(error) if error.has_detail(public::NON_ERASE_RECORD) => {
                 Scan::Breach(error.context.get("position").and_then(|at| at.as_u64()))
             }
             Ok(None) | Err(_) => Scan::Unavailable,
@@ -193,7 +194,7 @@ impl WriteView<'_> {
     }
 
     /// The head, at most `through`, through which every record this writer's log holds in `(after, through]` commits
-    /// nothing but erasure; `None` where the log no longer holds one of them. Refuses [`FaultKind::NonEraseRecord`] at
+    /// nothing but erasure; `None` where the log no longer holds one of them. Refuses [`rtdb_value::error::public::NON_ERASE_RECORD`] at
     /// the first record that commits more, and raises its incident.
     pub(super) async fn erasures_only_between(&self, after: u64, through: u64) -> Result<Option<u64>> {
         let state = self.database.require_prefix()?;

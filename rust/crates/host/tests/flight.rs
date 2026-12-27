@@ -1553,7 +1553,7 @@ fn assert_sql_diagnostic(error: &Status, span: std::ops::Range<usize>, token: &s
     assert_eq!(error.message(), message);
     let detail = rtdb_wire::grpc::decode_status_anomaly(error).unwrap();
     assert_eq!(detail.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-    assert_eq!(detail.code, detail.kind.code(), "no code name crosses the wire");
+    assert_eq!(detail.code, detail.code.public_code(), "no code name crosses the wire");
     assert_eq!(detail.message.as_deref(), Some(error.message()));
     assert!(detail.context.is_empty());
 }
@@ -1619,7 +1619,7 @@ async fn flight_reports_reached_window_binding_and_exposes_only_public_window_fi
         assert_eq!(error.message(), "Window function rank");
         let detail = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
         assert_eq!(detail.kind, rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported));
-        assert_eq!(detail.code, detail.kind.code());
+        assert_eq!(detail.code, detail.code.public_code());
         assert_eq!(detail.message.as_deref(), Some("Window function rank"));
     }
 

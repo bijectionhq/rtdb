@@ -2,9 +2,10 @@
 //!
 //! `rtdb-read-token` seals and opens them.
 
+use rtdb_value::error::public;
 use sha2::{Digest, Sha256};
 
-use rtdb_value::{codec::{image, read_image}, error::{Anomaly, IncorrectKind, Kind, Result}};
+use rtdb_value::{codec::{image, read_image}, error::{Anomaly, Result}};
 
 #[path = "read_token_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -42,7 +43,7 @@ impl TokenPayload for DerivedReadToken {
     const MAX_BYTES: usize = read_token_step::witness_limit();
 
     fn invalid() -> Anomaly {
-        let kind = Kind::Incorrect(IncorrectKind::InvalidReadWitness);
+        let kind = public::INVALID_READ_WITNESS;
         Anomaly::from_code(kind.code(), "The derived read witness is invalid or its cut is no longer retained")
     }
 }
@@ -103,7 +104,7 @@ impl TokenPayload for SectionCursorToken {
     const MAX_BYTES: usize = read_token_step::cursor_limit();
 
     fn invalid() -> Anomaly {
-        let kind = Kind::Incorrect(IncorrectKind::InvalidPredicate);
+        let kind = public::INVALID_PREDICATE;
         Anomaly::from_code(kind.code(), "The section cursor does not match the retained read")
     }
 }

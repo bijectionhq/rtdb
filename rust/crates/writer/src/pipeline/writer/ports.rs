@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{sync::Arc, time::Duration};
 
@@ -1337,7 +1338,7 @@ impl WriterHandle {
         let root = request.root;
         let Some(request) = super::super::flush::prepare_job(&request, reply_job)? else { return Ok(None) };
         let res = self.publish_maintenance(request, &root).await;
-        let overtaken = res.as_ref().is_err_and(|e| e.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)));
+        let overtaken = res.as_ref().is_err_and(|e| e.has_detail(public::LEDGER_OVERTAKEN));
         match ports_step::accept_job_disposition(res.is_ok(), overtaken) {
             ports_step::AcceptJobDisposition::Decided => res.map(Some),
             ports_step::AcceptJobDisposition::Overtaken => Ok(None),

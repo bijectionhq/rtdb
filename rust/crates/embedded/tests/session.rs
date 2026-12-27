@@ -1,4 +1,5 @@
 //! The embedded database behind the interface that a hosted one has.
+use rtdb_value::error::public;
 use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 
 use arrow_array::{Array, StringArray, TimestampMicrosecondArray};
@@ -15,7 +16,7 @@ use rtdb_typed_model::{
     read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM}, submit::{EraseUnits, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
-use {rtdb_value::{coord::{DatabaseId, Version}, error::{BusyKind, Kind}, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
+use {rtdb_value::{coord::{DatabaseId, Version}, error::Kind, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
 
 mod common;
 use common::*;
@@ -121,7 +122,7 @@ fn a_read_is_at_the_cut_that_it_names() {
     let head = commit(&session, 2, vec![put(1, "a")]);
     assert_eq!((count(&session, ReadAt::Head), count(&session, ReadAt::AtLeast(head)), count(&session, ReadAt::Exact(empty))), (1, 1, 0));
     let ahead = wait(session.read(&notes(ReadAt::AtLeast(Version(head.0 + 9))))).unwrap_err();
-    assert_eq!(ahead.kind, Kind::Busy(BusyKind::BasisAhead));
+    assert_eq!(ahead.code.detail, Some(public::BASIS_AHEAD));
 }
 
 #[test]
@@ -275,7 +276,7 @@ fn a_join_is_held_to_what_a_read_is_held_to() {
     let (_parent, session) = open();
     let head = commit(&session, 1, vec![define(), put(1, "a")]);
     let ahead = wait(session.query_join(&pairs(ReadAt::AtLeast(Version(head.0 + 9))))).unwrap_err();
-    assert_eq!(ahead.kind, Kind::Busy(BusyKind::BasisAhead));
+    assert_eq!(ahead.code.detail, Some(public::BASIS_AHEAD));
     let verified = wait(session.query_join(&JoinRequest { verify: Verify::Certified, ..pairs(ReadAt::Head) })).unwrap_err();
     assert!(matches!(verified.kind, Kind::Unsupported(_)));
     let expect_versions = VersionExpectation::new(Some(u64::MAX), None, vec![]);

@@ -8,11 +8,12 @@
 //! replica to dispose for it, and the control replica disposes only for the node holding the invitation's claim, from a
 //! shard that node ranks first for ([`crate::disposal::RegisterDisposer::fire_register_disposal`]).
 
+use rtdb_value::error::public;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use logkeeper_effects::WallClock;
-use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_cell_due::due_queue::DueMarker;
 use rtdb_cell_membership::membership::{ControlQuery, ControlRank, Membership};
@@ -56,7 +57,7 @@ impl RegisterDisposal for ControlRegisterDisposal {
         for member in ordered.iter().take(rtdb_cell_membership::rank::K) {
             match self.dialer.request_control_member(&records, member, &request).await {
                 Ok(Answer::Done) => return Ok(Disposal::Disposed),
-                Ok(Answer::Refused(refusal)) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => return Ok(Disposal::NotOwner),
+                Ok(Answer::Refused(refusal)) if refusal.has_detail(public::NOT_OWNER) => return Ok(Disposal::NotOwner),
                 Ok(Answer::Refused(refusal)) => return Err(refusal),
                 Ok(other) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::UNEXPECTED_ANSWER,
                     format!("Unexpected answer to register disposal: {other:?}"))),

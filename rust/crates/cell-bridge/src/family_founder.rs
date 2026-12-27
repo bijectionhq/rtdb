@@ -17,6 +17,7 @@ pub async fn member_founder_authority(
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
@@ -26,7 +27,7 @@ mod tests {
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_store::register::Pool;
     use rtdb_domain::stale_work::StaleWorkBound;
-    use rtdb_value::error::{IncorrectKind, Kind, NotFoundKind, OutcomeEffect, Retry};
+    use rtdb_value::error::{OutcomeEffect, Retry};
     use uuid::Uuid;
 
     use super::*;
@@ -62,15 +63,15 @@ mod tests {
 
             let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
             let request = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
-            let not_a_founder = Kind::Incorrect(IncorrectKind::NotAFounder);
-            assert!(records.founder_authority(&cell, successor).await.unwrap_err().is(&not_a_founder));
+            let not_a_founder = public::NOT_A_FOUNDER;
+            assert!(records.founder_authority(&cell, successor).await.unwrap_err().has_detail(not_a_founder));
             let rejected = records.raise_stale_work_bound(&cell, successor, request, &retry, 102, 1_000, &identity)
                 .await.unwrap_err();
-            assert!(rejected.is(&not_a_founder));
+            assert!(rejected.has_detail(not_a_founder));
             assert_eq!(rejected.retry(), Retry::Never);
             assert_eq!(rejected.effect(), OutcomeEffect::NotApplied);
             assert!(records.create_founder_authority(&cell, successor, &pool, initial, &identity).await
-                .unwrap_err().is(&not_a_founder));
+                .unwrap_err().has_detail(not_a_founder));
 
             let read = |member| member_founder_authority(&records, &cell, &domain, member);
             let inherited = read(child).await.unwrap();
@@ -107,7 +108,7 @@ mod tests {
             birth.succeeds = Some(Db(Uuid::from_u128(1)));
             records.create_named(&cell, replacement, &birth).await.unwrap();
             assert!(member_founder_authority(&records, &cell, &domain, replacement).await.unwrap_err()
-                .is(&Kind::NotFound(NotFoundKind::FounderUndeclared)));
+                .has_detail(public::FOUNDER_UNDECLARED));
 
             let certified = StaleWorkBound::Declared(5);
             let inherited = records.inherit_founder_authority(&cell, founder, &pool, certified, &identity).await.unwrap();
@@ -128,9 +129,9 @@ mod tests {
             assert_eq!(higher.stale_work_bound(), StaleWorkBound::Declared(20));
             assert_eq!(member_founder_authority(&records, &cell, &domain, replacement).await.unwrap(), higher);
 
-            let not_a_founder = Kind::Incorrect(IncorrectKind::NotAFounder);
+            let not_a_founder = public::NOT_A_FOUNDER;
             assert!(records.inherit_founder_authority(&cell, replacement, &pool, certified, &identity).await
-                .unwrap_err().is(&not_a_founder));
+                .unwrap_err().has_detail(not_a_founder));
         });
     }
 }

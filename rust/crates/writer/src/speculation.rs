@@ -6,6 +6,7 @@
 //! its receipt is released.
 //! If the writer discards the suffix, it reports withdrawal for decisions definitely absent from the log and an unknown outcome for appends that may have landed.
 
+use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
@@ -1005,7 +1006,7 @@ pub(crate) fn pending_error() -> Anomaly {
 /// about the key's write, which may stand.
 pub(crate) fn unread_status(error: Anomaly) -> Anomaly {
     let looked_up = error.code == rtdb_tx_contract::errors::UNKNOWN_TRANSACTION
-        || matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict));
+        || error.has_detail(public::KEY_CONFLICT);
     if looked_up || error.effect() == OutcomeEffect::MayHaveApplied { error } else { error.with_prior_use_unknown() }
 }
 

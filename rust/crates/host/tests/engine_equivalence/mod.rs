@@ -1,5 +1,6 @@
 //! Run identical typed operations through the embedded store and a seated writer on memory media.
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use rtdb_log::physical::{Next, SealEnvelope, Sealed};
@@ -17,7 +18,7 @@ use rtdb_typed_model::{
     submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term}, summary_witness::SummaryWitness,
 };
 use rtdb_unit_store::unit_store::UnitStore;
-use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp, error::{ForbiddenKind, Kind, Result}}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
+use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp, error::Result}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, WriterHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -257,7 +258,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         let (actual, decided_at) = match submitted {
             Ok((receipt, _)) => (receipt.adapter.unwrap(), receipt.system_time),
             // The wire gives this error and the refusal one reason.
-            Err(error) if error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)) =>
+            Err(error) if error.has_detail(public::PROTECTED_ROW_UNREADABLE) =>
                 (Evidence::Unrecorded(Refusal::ProtectedRowUnreadable), Timestamp(time)),
             Err(error) => panic!("submit {} {error:?}", self.serial),
         };

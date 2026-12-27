@@ -3,6 +3,7 @@
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
+use rtdb_value::error::public;
 use rtdb_domain::scope::DecisionScope;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
@@ -1915,7 +1916,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let error = second.agent().residency().seal_handoff(
         rtdb_value::coord::DatabaseId::from(db.0), expected, handed.last_writer,
     ).await.err().unwrap();
-    assert!(error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::HeadMoved)));
+    assert!(error.has_detail(public::HEAD_MOVED));
     assert!(matches!(log.seal_hot_at(expected).await,
         Err(WriteError::Definite(Refusal::HeadMoved { current })) if *current == revised
     ));
@@ -5113,7 +5114,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Mutation, PutRow, Submit, Term},
     };
-    use rtdb_value::{coord::{DatabaseId, LogId}, error::{ConflictKind, Kind}};
+    use rtdb_value::{coord::{DatabaseId, LogId}, error::Kind};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -5163,7 +5164,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
         let Err(refusal) = node.agent().mover().adapter_writer(db_id, origin, wake).await else {
             panic!("serving ingress must refuse a seat held for erasure");
         };
-        assert!(refusal.is(&Kind::Conflict(ConflictKind::Suspended)));
+        assert!(refusal.has_detail(public::SUSPENDED));
     }
     node.erase_through_ingress(db, unit(1)).await.expect("the first erase-only submit records");
     drop(hold);

@@ -57,7 +57,7 @@
     },
     "proxy_loses_selection_to_busy_name": {
       "defect": "The proxy reinterprets an unavailable selection as an erasure.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"NotFoundKind::IncompleteHistory) => Status::Unavailable,","replace":"NotFoundKind::IncompleteHistory) => if erased_since_basis(code, erased) { Status::Erased } else { Status::Unavailable },"}],
+      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"public::INCOMPLETE_HISTORY)) => Status::Unavailable,","replace":"public::INCOMPLETE_HISTORY)) => if erased_since_basis(code, erased) { Status::Erased } else { Status::Unavailable },"}],
       "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
     },
     "retry_exhausted_storage_as_a_shorter_page": {
@@ -342,8 +342,8 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "find": "NotFoundKind::CutRetired | NotFoundKind::CutUnsealable",
-          "replace": "NotFoundKind::MissingObject | NotFoundKind::CutRetired | NotFoundKind::CutUnsealable"
+          "find": "public::CUT_UNSEALABLE | public::INCOMPLETE_HISTORY",
+          "replace": "public::MISSING_OBJECT | public::CUT_UNSEALABLE | public::INCOMPLETE_HISTORY"
         }
       ],
       "expect": [

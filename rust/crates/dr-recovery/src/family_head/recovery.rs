@@ -1,5 +1,6 @@
 //! Evidence and passive admission for the bucketed family-recovery cut.
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
@@ -7,7 +8,7 @@ use logkeeper_contract::OnlineBounds;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
-    coord::{DatabaseId, Lsn, TimedCut, Version}, counter::follows, error::{Anomaly, Kind, NotFoundKind, Result},
+    coord::{DatabaseId, Lsn, TimedCut, Version}, counter::follows, error::{Anomaly, Result},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -821,7 +822,7 @@ async fn check_recovery_image<B: RecoveryImageBuilder>(
         for effect in &state.retired_effects {
             if !image.certified_basis_covers_retirement(*effect)? {
                 return Err(Anomaly::from_code(
-                    Kind::NotFound(NotFoundKind::CutRetired).code(),
+                    public::CUT_RETIRED.code(),
                     "A retired family effect is absent from the certified recovery basis",
                 ));
             }

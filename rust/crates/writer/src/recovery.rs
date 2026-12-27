@@ -1,5 +1,6 @@
 //! Open a placed root over a verified chain of fenced segments.
 
+use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{
     BatchSeal, Checkpoint, Head, HeadVersion, Lsn, Member, Predecessor, Refusal, SegmentId, SegmentRef, Versioned, Writer, root_digest,
@@ -10,7 +11,7 @@ use rtdb_log::{
 };
 use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent};
 use rtdb_frame_evidence::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
-use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_effects::plan::{drive, lent};
 use std::convert::Infallible;
 use uuid::Uuid;
@@ -424,7 +425,7 @@ fn missing_walk_root() -> Anomaly {
 async fn read_walk_root(log: &DatabaseLog, store: &UnitStore, cp: &Checkpoint, listed: Option<u64>, end: Lsn) -> Result<ColdImage> {
     match object_at(store, log.database(), cp.through, RootNamed::Cut(&checkpoint_cut(cp))).await {
         Ok(image) => Ok(image),
-        Err(error) if recovery_step::parked_root_missing(listed, end.0, error.is(&Kind::NotFound(NotFoundKind::MissingObject))) => {
+        Err(error) if recovery_step::parked_root_missing(listed, end.0, error.has_detail(public::MISSING_OBJECT)) => {
             Err(missing_walk_root())
         }
         Err(error) => Err(error),

@@ -664,8 +664,8 @@
         "adapter_pressure_dimension": {
           "function": "rtdb_adapter_api::status::refusal_step::pressure",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "BusyKind::FenceCensusUnsettled => Pressure::Busy(code),",
-          "replace": "BusyKind::FenceCensusUnsettled => Pressure::Overloaded(Overload::Connections),",
+          "find": "_ => Pressure::Busy(code),",
+          "replace": "_ => Pressure::Overloaded(Overload::Connections),",
           "defect": "Mislabel an ordinary busy refusal as admission pressure on connections."
         },
         "adapter_reply_charge_size": {
@@ -758,8 +758,8 @@
         "conflict_loses_suspension": {
           "function": "rtdb_adapter_api::status::refusal_step::conflict_leaf",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "pub(super) fn conflict_leaf(kind: &ConflictKind) -> Option<ConflictLeaf<'_>> {\n    match kind {\n        ConflictKind::Suspended =>\n            Some(ConflictLeaf::Writer(WriterConflict::Suspended))",
-          "replace": "pub(super) fn conflict_leaf(kind: &ConflictKind) -> Option<ConflictLeaf<'_>> {\n    match kind {\n        ConflictKind::Suspended =>\n            None"
+          "find": "pub(super) fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>) -> Option<ConflictLeaf<'_>> {\n    match (kind, detail) {\n        (ConflictKind::Conflict, Some(public::SUSPENDED)) => Some(ConflictLeaf::Writer(WriterConflict::Suspended))",
+          "replace": "pub(super) fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>) -> Option<ConflictLeaf<'_>> {\n    match (kind, detail) {\n        (ConflictKind::Conflict, Some(public::SUSPENDED)) => None"
         },
         "contents_ignored": {
           "function": "rtdb_adapter_api::evidence::cut::judge::answers",

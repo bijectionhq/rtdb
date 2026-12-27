@@ -5,6 +5,7 @@
 //! catalog name its sessions open under. Another node taking the database over ends the attachment; the caller
 //! attaches again.
 
+use rtdb_value::error::public;
 use std::sync::Arc;
 
 use rtdb_cell::agent::Agent;
@@ -20,8 +21,7 @@ use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
 use rtdb_value::coord::DatabaseId;
 #[cfg(feature = "servers")]
-use rtdb_value::error::ConflictKind;
-use rtdb_value::error::{Anomaly, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::mpsc;
 
 use crate::ServerHandle;
@@ -256,7 +256,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
         incarnation: rtdb_auth::AccountIncarnation::ROOT,
     };
     let created = node.lifecycle.create_database(request, &operator).await;
-    if handle_step::finds_other(created.as_ref().err().map(|error| error.is(&Kind::Conflict(ConflictKind::NameTaken)))) {
+    if handle_step::finds_other(created.as_ref().err().map(|error| error.has_detail(public::NAME_TAKEN))) {
         return bound(&node.registers, node.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name, or its dropped database is not disposed yet"));
     }

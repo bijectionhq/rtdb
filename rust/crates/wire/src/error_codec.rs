@@ -1,11 +1,11 @@
 //! Single construction and decode point for `rtdb.error.v1.Error` (Pass N §3.2 & DEVIATIONS Amendment 9).
 //!
-//! What each number and each value means stands in [`table`]. This file only carries the fields between it and the
-//! generated messages.
+//! [`table`] decodes the behavioral kind and [`public`] preserves the exact public code of a plain row.
 
 /// Binary metadata on a gRPC status carrying an RTDB anomaly.
 pub const ERROR_HEADER: &str = "rtdb-error-bin";
 
+use rtdb_value::error::public;
 use std::time::Duration;
 
 use prost::Message;
@@ -99,7 +99,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
     let message = native.message.as_deref().unwrap_or_else(|| native.diagnostic_code());
     let root = native.rejected_grant_root();
     Error {
-        kind: form.number,
+        kind: native.code.detail.map_or(form.number, |detail| i32::from(detail.number())),
         message: message.to_owned(),
         diagnostics: Some(ErrorDiagnostics {
             retry_after: native.retry_after().map(proto_duration),
@@ -134,7 +134,11 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
     let kind = table::decoded_kind(kind_form(wire));
     // A definite kind can carry indeterminate prior use for a keyed refusal, and an error that does not say its effect
     // never says that nothing was applied.
-    let mut anomaly = Anomaly::from_code(kind.code(), wire.message.clone());
+    let code = match u8::try_from(wire.kind).ok().and_then(public::detail) {
+        Some(detail) => detail.code(),
+        None => kind.code(),
+    };
+    let mut anomaly = Anomaly::from_code(code, wire.message.clone());
     if table::marks_prior_use_unknown(anomaly.effect(), wire.diagnostics.as_ref().map(|diagnostics| diagnostics.effect)) {
         anomaly = anomaly.with_prior_use_unknown();
     }
@@ -156,7 +160,8 @@ fn attach_diagnostics(mut anomaly: Anomaly, kind: &Kind, wire: &Error) -> Anomal
     {
         anomaly = anomaly.with_expected_calibration_bound(bound);
     }
-    if let Some((id, version, current_version, pool)) = table::rejected_root(
+    if anomaly.code.detail.is_none()
+        && let Some((id, version, current_version, pool)) = table::rejected_root(
         kind, wire.root_id.as_deref(), wire.root_version, wire.current_root_version, wire.root_pool.as_deref(),
     ) {
         anomaly = anomaly.with_rejected_grant_root(rtdb_value::error::RejectedGrantRoot {
@@ -216,7 +221,7 @@ mod tests {
     fn a_bare_number_reads_as_a_kind_that_leaves_under_it() {
         // 11, 6 and 15 have no kind of their own, and 9 says of a foreign server only that it failed.
         for number in [1, 2, 3, 4, 5, 7, 8, 10, 12, 13, 14, 16] {
-            assert_eq!(table::grpc_code_number(&foreign_kind(number)), number);
+            assert_eq!(table::grpc_code_number(&foreign_kind(number), None), number);
         }
         for (number, read_as) in [(11, 3), (6, 10), (15, 13), (9, 13), (0, 13), (17, 13)] {
             assert_eq!(foreign_kind(number), foreign_kind(read_as));
@@ -256,6 +261,14 @@ mod tests {
             kind => format!("{kind:?}"),
         };
         for number in 0..=1_000 {
+            if let Some(detail) = u8::try_from(number).ok().and_then(public::detail) {
+                let wire = ErrorKind::try_from(number).unwrap();
+                let code = detail.code();
+                assert_eq!(table::row_of(number), table::Row::Plain(code.kind.clone()));
+                assert_eq!(encode_anomaly(&Anomaly::from_code(code.clone(), "detail")).kind, wire as i32);
+                assert_eq!(decode_anomaly(&Error { kind: number, ..Default::default() }).code, code);
+                continue;
+            }
             assert_eq!(named(table::row_of(number)), schema(ErrorKind::try_from(number).unwrap_or(ErrorKind::Unspecified)), "{number}");
         }
         for number in -1..=100 {
@@ -283,12 +296,12 @@ mod tests {
     /// A write whose error does not say its effect may have been made, so its key is resolved and not used again.
     #[test]
     fn an_error_that_does_not_say_its_effect_is_never_told_as_not_applied() {
-        let kind = Kind::Conflict(ConflictKind::AssertFailed);
-        let wire = encode_anomaly(&Anomaly::from_code(kind.code(), "refused"));
+        let kind = public::ASSERT_FAILED.code();
+        let wire = encode_anomaly(&Anomaly::from_code(kind.clone(), "refused"));
         assert_eq!(decode_anomaly(&wire).effect(), NativeEffect::NotApplied);
         for effect in [WireEffect::Unspecified as i32, WireEffect::MayHaveApplied as i32, 3, -1] {
             let unsaid = Error { diagnostics: Some(ErrorDiagnostics { effect, ..Default::default() }), ..wire.clone() };
-            assert_eq!(decode_anomaly(&unsaid).kind, kind);
+            assert_eq!(decode_anomaly(&unsaid).code, kind);
             assert_eq!(decode_anomaly(&unsaid).effect(), NativeEffect::MayHaveApplied);
         }
         assert_eq!(decode_anomaly(&Error { diagnostics: None, ..wire }).effect(), NativeEffect::MayHaveApplied);
@@ -509,7 +522,7 @@ mod tests {
             let bytes = encode_error_bytes(&expected);
             let actual = decode_error_bytes(&bytes).unwrap();
             assert_eq!(actual.kind, expected.kind);
-            assert_eq!(actual.code, expected.kind.code(), "a decoded anomaly holds its kind's own code");
+            assert_eq!(actual.code, expected.code.public_code(), "a decoded anomaly holds its kind's own code");
             assert_eq!(actual.effect(), expected.effect());
             assert_eq!(actual.retry_after(), expected.retry_after());
             assert_eq!(actual.limit(), expected.limit());
@@ -532,8 +545,8 @@ mod tests {
     #[test]
     fn stable_actor_and_configuration_drift_refusals_carry_their_native_codes() {
         for (code, wire_kind) in [
-            (Code::new("rtdb.auth/no-stable-actor", Kind::Forbidden(ForbiddenKind::NoStableActor)), ErrorKind::ForbiddenNoStableActor),
-            (Code::new("rtdb.authz/configuration-drift", Kind::Forbidden(ForbiddenKind::ConfigurationDrift)),
+            (public::NO_STABLE_ACTOR.named("rtdb.auth/no-stable-actor"), ErrorKind::ForbiddenNoStableActor),
+            (public::CONFIGURATION_DRIFT.named("rtdb.authz/configuration-drift"),
                 ErrorKind::ForbiddenConfigurationDrift),
         ] {
             let wire = encode_anomaly(&Anomaly::from_code(code.clone(), "refused"));
@@ -549,10 +562,10 @@ mod tests {
 
     #[test]
     fn a_generation_floor_conflict_keeps_its_error_kind() {
-        let kind = Kind::Conflict(ConflictKind::GenerationBelowFloor);
-        let wire = encode_anomaly(&Anomaly::from_code(kind.code(), "The wrapping generation is below its floor"));
+        let kind = public::GENERATION_BELOW_FLOOR.code();
+        let wire = encode_anomaly(&Anomaly::from_code(kind.clone(), "The wrapping generation is below its floor"));
         assert_eq!(wire.kind, ErrorKind::ConflictGenerationBelowFloor as i32);
-        assert_eq!(decode_anomaly(&wire).kind, kind);
+        assert_eq!(decode_anomaly(&wire).code, kind);
     }
 
     #[test]
@@ -571,125 +584,147 @@ mod tests {
     #[test]
     fn every_decision_leaf_round_trips_on_its_own_error_kind() {
         let leaves = [
-            (Kind::Incorrect(IncorrectKind::UnitIdTooShort), ErrorKind::IncorrectUnitIdTooShort),
-            (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
-            (Kind::Incorrect(IncorrectKind::RowPageUnbounded), ErrorKind::IncorrectRowPageUnbounded),
-            (Kind::Incorrect(IncorrectKind::InvalidReadWitness), ErrorKind::IncorrectInvalidReadWitness),
-            (Kind::Incorrect(IncorrectKind::ErasedAggregateField), ErrorKind::IncorrectErasedAggregateField),
-            (Kind::Incorrect(IncorrectKind::PinConflict), ErrorKind::IncorrectPinConflict),
-            (Kind::Incorrect(IncorrectKind::OutOfWindow), ErrorKind::IncorrectOutOfWindow),
-            (Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered), ErrorKind::IncorrectStaleWorkBoundLowered),
-            (Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity), ErrorKind::IncorrectFounderAuthorityIntegrity),
-            (Kind::Incorrect(IncorrectKind::NotAFounder), ErrorKind::IncorrectNotAFounder),
-            (Kind::NotFound(NotFoundKind::FounderUndeclared), ErrorKind::NotFoundFounderUndeclared),
-            (Kind::NotFound(NotFoundKind::FenceRebuildUnknown), ErrorKind::NotFoundFenceRebuildUnknown),
-            (Kind::NotFound(NotFoundKind::KeyExpired), ErrorKind::NotFoundKeyExpired),
-            (Kind::NotFound(NotFoundKind::CutRetired), ErrorKind::NotFoundCutRetired),
-            (Kind::NotFound(NotFoundKind::NotRetained), ErrorKind::NotFoundNotRetained),
-            (Kind::NotFound(NotFoundKind::CutUnsealable), ErrorKind::NotFoundCutUnsealable),
-            (Kind::NotFound(NotFoundKind::IncompleteHistory), ErrorKind::NotFoundIncompleteHistory),
-            (Kind::Forbidden(ForbiddenKind::OutOfScope), ErrorKind::ForbiddenOutOfScope),
-            (Kind::Conflict(ConflictKind::FenceValueChanged), ErrorKind::ConflictFenceValueChanged),
-            (Kind::Conflict(ConflictKind::FencesUnconfirmed), ErrorKind::ConflictFencesUnconfirmed),
-            (Kind::Busy(BusyKind::FencesUnenrolled), ErrorKind::BusyFencesUnenrolled),
-            (Kind::Conflict(ConflictKind::IncarnationChanged), ErrorKind::ConflictIncarnationChanged),
-            (Kind::Conflict(ConflictKind::FenceLineageSuperseded), ErrorKind::ConflictFenceLineageSuperseded),
-            (Kind::Busy(BusyKind::FenceRegistersUnavailable), ErrorKind::BusyFenceRegistersUnavailable),
-            (Kind::Busy(BusyKind::FenceRegisterBehind), ErrorKind::BusyFenceRegisterBehind),
-            (Kind::Busy(BusyKind::FenceRegisterRebuilt), ErrorKind::BusyFenceRegisterRebuilt),
-            (Kind::Busy(BusyKind::SpanBusy), ErrorKind::BusySpan),
-            (Kind::Busy(BusyKind::NoBirthPool), ErrorKind::BusyNoBirthPool),
-            (Kind::Busy(BusyKind::FenceCensusUnsettled), ErrorKind::BusyFenceCensusUnsettled),
-            (Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove), ErrorKind::ForbiddenFenceEnrolledCellMove),
-            (Kind::Forbidden(ForbiddenKind::ImmutableLineage), ErrorKind::ForbiddenImmutableLineage),
-            (Kind::Conflict(ConflictKind::Fenced), ErrorKind::ConflictFenced),
-            (Kind::Conflict(ConflictKind::WriterEpochStale), ErrorKind::ConflictWriterEpochStale),
-            (Kind::Conflict(ConflictKind::Quarantined), ErrorKind::ConflictQuarantined),
-            (Kind::Conflict(ConflictKind::NameTaken), ErrorKind::ConflictNameTaken),
-            (Kind::Conflict(ConflictKind::ForkReservationMissing), ErrorKind::ConflictForkReservationMissing),
-            (Kind::Conflict(ConflictKind::ForkAttachSelected), ErrorKind::ConflictForkAttachSelected),
-            (Kind::Conflict(ConflictKind::ForkDiscardSelected), ErrorKind::ConflictForkDiscardSelected),
-            (Kind::Conflict(ConflictKind::ForkIdSpent), ErrorKind::ConflictForkIdSpent),
-            (Kind::Conflict(ConflictKind::BirthEndedUnborn), ErrorKind::ConflictBirthEndedUnborn),
-            (Kind::Conflict(ConflictKind::BirthPoolUncovered), ErrorKind::ConflictBirthPoolUncovered),
-            (Kind::Conflict(ConflictKind::RestoreGivenUp), ErrorKind::ConflictRestoreGivenUp),
-            (Kind::Fault(FaultKind::KeyLost), ErrorKind::FaultKeyLost),
-            (Kind::Fault(FaultKind::Regressed), ErrorKind::FaultRegressed),
-            (Kind::Interrupted(InterruptedKind::Equivocated), ErrorKind::InterruptedEquivocated),
-            (Kind::Interrupted(InterruptedKind::Withdrawn), ErrorKind::InterruptedWithdrawn),
-            (Kind::Unavailable(UnavailableKind::KeyMissing), ErrorKind::UnavailableKeyMissing),
-            (Kind::Unavailable(UnavailableKind::OutcomeUnknown), ErrorKind::UnavailableOutcomeUnknown),
-            (Kind::Incorrect(IncorrectKind::NotDisposed), ErrorKind::IncorrectNotDisposed),
-            (Kind::Incorrect(IncorrectKind::NotEnded), ErrorKind::IncorrectNotEnded),
-            (Kind::NotFound(NotFoundKind::NoHead), ErrorKind::NotFoundNoHead),
-            (Kind::Conflict(ConflictKind::LedgerOvertaken), ErrorKind::ConflictLedgerOvertaken),
-            (Kind::Conflict(ConflictKind::ClockRefused), ErrorKind::ConflictClockRefused),
-            (Kind::Conflict(ConflictKind::SuccessorMoved), ErrorKind::ConflictSuccessorMoved),
-            (Kind::Conflict(ConflictKind::LossRefuted), ErrorKind::ConflictLossRefuted),
-            (Kind::Conflict(ConflictKind::StandingState), ErrorKind::ConflictStandingState),
-            (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
-            (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
-            (Kind::Incorrect(IncorrectKind::ReservedColumn), ErrorKind::IncorrectReservedColumn),
-            (Kind::Incorrect(IncorrectKind::MemberIpv4), ErrorKind::IncorrectMemberIpv4),
-            (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),
-            (Kind::Conflict(ConflictKind::FusionImageConflict), ErrorKind::ConflictFusionImage),
-            (Kind::Conflict(ConflictKind::Duplicate), ErrorKind::ConflictDuplicate),
-            (Kind::Conflict(ConflictKind::CapacityExceeded), ErrorKind::ConflictCapacityExceeded),
-            (Kind::Incorrect(IncorrectKind::PublicationWrongDatabase), ErrorKind::IncorrectPublicationWrongDatabase),
-            (Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid), ErrorKind::IncorrectClientAdmissionTagInvalid),
-            (Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge), ErrorKind::IncorrectClientAdmissionTagTooLarge),
-            (Kind::Conflict(ConflictKind::RetryBirthRebound), ErrorKind::ConflictRetryBirthRebound),
-            (Kind::Conflict(ConflictKind::RetryHistoryLost), ErrorKind::ConflictRetryHistoryLost),
-            (Kind::Conflict(ConflictKind::RetryAnotherPlace), ErrorKind::ConflictRetryAnotherPlace),
-            (Kind::Forbidden(ForbiddenKind::NoStableActor), ErrorKind::ForbiddenNoStableActor),
-            (Kind::Forbidden(ForbiddenKind::ConfigurationDrift), ErrorKind::ForbiddenConfigurationDrift),
-            (Kind::Busy(BusyKind::StagingExhausted), ErrorKind::BusyStagingExhausted),
-            (Kind::Conflict(ConflictKind::UnitErasedSinceDecision), ErrorKind::ConflictUnitErasedSinceDecision),
-            (Kind::Conflict(ConflictKind::EraseRetired), ErrorKind::ConflictEraseRetired),
-            (Kind::Busy(BusyKind::ErasureBehind), ErrorKind::BusyErasureBehind),
-            (Kind::Busy(BusyKind::EraseStagingHeld), ErrorKind::BusyEraseStagingHeld),
-            (Kind::Conflict(ConflictKind::PoolNotEmpty), ErrorKind::ConflictPoolNotEmpty),
-            (Kind::Conflict(ConflictKind::PoolClosed), ErrorKind::ConflictPoolClosed),
-            (Kind::Conflict(ConflictKind::GrantRootRotationStale), ErrorKind::ConflictGrantRootRotationStale),
-            (Kind::Busy(BusyKind::FlushPressure), ErrorKind::BusyFlushPressure),
-            (Kind::Busy(BusyKind::LogFull), ErrorKind::BusyLogFull),
-            (Kind::Busy(BusyKind::NeedReads), ErrorKind::BusyNeedReads),
-            (Kind::Busy(BusyKind::UncertifiedCoverage), ErrorKind::BusyUncertifiedCoverage),
-            (Kind::Busy(BusyKind::ParkUnsettled), ErrorKind::BusyParkUnsettled),
-            (Kind::Unavailable(UnavailableKind::LogUnavailable), ErrorKind::UnavailableLogUnavailable),
-            (Kind::Unavailable(UnavailableKind::SegmentExpired), ErrorKind::UnavailableSegmentExpired),
-            (Kind::Unavailable(UnavailableKind::ReplicationDiffers), ErrorKind::UnavailableReplicationDiffers),
-            (Kind::Fault(FaultKind::PlainCommitment), ErrorKind::FaultPlainCommitment),
-            (Kind::Fault(FaultKind::NonEraseRecord), ErrorKind::FaultNonEraseRecord),
-            (Kind::Fault(FaultKind::DisposedMarkLost), ErrorKind::FaultDisposedMarkLost),
-            (Kind::Fault(FaultKind::ErasureIncident), ErrorKind::FaultErasureIncident),
-            (Kind::Fault(FaultKind::UnrecordableDecision), ErrorKind::FaultUnrecordableDecision),
-            (Kind::Conflict(ConflictKind::ShardLate), ErrorKind::ConflictShardLate),
-            (Kind::Conflict(ConflictKind::HoldGated), ErrorKind::ConflictHoldGated),
-            (Kind::Conflict(ConflictKind::FenceRebuildConflict), ErrorKind::ConflictFenceRebuildConflict),
-            (Kind::Conflict(ConflictKind::GlobalChanged), ErrorKind::ConflictGlobalChanged),
-            (Kind::Forbidden(ForbiddenKind::NotOwner), ErrorKind::ForbiddenNotOwner),
-            (Kind::Forbidden(ForbiddenKind::IdTaken), ErrorKind::ForbiddenIdTaken),
-            (Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized), ErrorKind::ForbiddenGrantRootRotationNotAuthorized),
-            (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), ErrorKind::ForbiddenProtectedRowUnreadable),
-            (Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter), ErrorKind::ForbiddenConstraintAboveWriter),
-            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
-            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::SeriesBytes)), ErrorKind::IncorrectLimitExceeded),
-            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinRead)), ErrorKind::IncorrectLimitExceeded),
-            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinDurable)), ErrorKind::IncorrectLimitExceeded),
-            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinSystem)), ErrorKind::IncorrectLimitExceeded),
-            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinAccount)), ErrorKind::IncorrectLimitExceeded),
-            (Kind::Unsupported(UnsupportedKind::Unsupported), ErrorKind::Unsupported),
-            (Kind::Unsupported(UnsupportedKind::ReservationDisabled), ErrorKind::UnsupportedReservationDisabled),
-            (Kind::Unsupported(UnsupportedKind::BehindSchema), ErrorKind::UnsupportedBehindSchema),
+            (public::PROTOCOL_VIOLATION.code(), ErrorKind::IncorrectProtocolViolation),
+            (public::TRANSACTION_CHARACTERISTICS_FIXED.code(), ErrorKind::IncorrectTransactionCharacteristicsFixed),
+            (public::INPUT_OUT_OF_ORDER.code(), ErrorKind::IncorrectInputOutOfOrder),
+            (public::INVALID_ENTITY_ID.code(), ErrorKind::IncorrectInvalidEntityId),
+            (public::UNINDEXED_TX.code(), ErrorKind::IncorrectUnindexedTx),
+            (public::INVALID_ARG_TEXT.code(), ErrorKind::IncorrectInvalidArgText),
+            (public::INVALID_ARG_BINARY.code(), ErrorKind::IncorrectInvalidArgBinary),
+            (public::UNKNOWN_BASIS.code(), ErrorKind::IncorrectUnknownBasis),
+            (public::TABLE.code(), ErrorKind::NotFoundTable),
+            (public::MISSING_OBJECT.code(), ErrorKind::NotFoundMissingObject),
+            (public::ASSERT_FAILED.code(), ErrorKind::ConflictAssertFailed),
+            (public::PREPARED_QUERY_OUT_OF_DATE.code(), ErrorKind::ConflictPreparedQueryOutOfDate),
+            (public::KEY_CONFLICT.code(), ErrorKind::ConflictKeyConflict),
+            (public::SUSPENDED.code(), ErrorKind::ConflictSuspended),
+            (public::HEAD_MOVED.code(), ErrorKind::ConflictHeadMoved),
+            (public::BASIS_AHEAD.code(), ErrorKind::BusyBasisAhead),
+            (public::ERASURE_PENDING.code(), ErrorKind::BusyErasurePending),
+            (public::READ_RESTARTS_EXHAUSTED.code(), ErrorKind::UnavailableReadRestartsExhausted),
+            (public::CORRUPT_OBJECT.code(), ErrorKind::FaultCorruptObject),
+            (public::GENERATION_ENDED.code(), ErrorKind::ConflictGenerationEnded),
+            (public::GENERATION_BELOW_FLOOR.code(), ErrorKind::ConflictGenerationBelowFloor),
+            (public::ERASURE_FENCED.code(), ErrorKind::BusyErasureFenced),
+            (public::UNIT_ID_TOO_SHORT.code(), ErrorKind::IncorrectUnitIdTooShort),
+            (public::INVALID_PREDICATE.code(), ErrorKind::IncorrectInvalidPredicate),
+            (Kind::Incorrect(IncorrectKind::RowPageUnbounded).code(), ErrorKind::IncorrectRowPageUnbounded),
+            (public::INVALID_READ_WITNESS.code(), ErrorKind::IncorrectInvalidReadWitness),
+            (public::ERASED_AGGREGATE_FIELD.code(), ErrorKind::IncorrectErasedAggregateField),
+            (public::PIN_CONFLICT.code(), ErrorKind::IncorrectPinConflict),
+            (public::OUT_OF_WINDOW.code(), ErrorKind::IncorrectOutOfWindow),
+            (public::STALE_WORK_BOUND_LOWERED.code(), ErrorKind::IncorrectStaleWorkBoundLowered),
+            (public::FOUNDER_AUTHORITY_INTEGRITY.code(), ErrorKind::IncorrectFounderAuthorityIntegrity),
+            (public::NOT_A_FOUNDER.code(), ErrorKind::IncorrectNotAFounder),
+            (public::FOUNDER_UNDECLARED.code(), ErrorKind::NotFoundFounderUndeclared),
+            (public::FENCE_REBUILD_UNKNOWN.code(), ErrorKind::NotFoundFenceRebuildUnknown),
+            (Kind::NotFound(NotFoundKind::KeyExpired).code(), ErrorKind::NotFoundKeyExpired),
+            (public::CUT_RETIRED.code(), ErrorKind::NotFoundCutRetired),
+            (Kind::NotFound(NotFoundKind::NotRetained).code(), ErrorKind::NotFoundNotRetained),
+            (public::CUT_UNSEALABLE.code(), ErrorKind::NotFoundCutUnsealable),
+            (public::INCOMPLETE_HISTORY.code(), ErrorKind::NotFoundIncompleteHistory),
+            (public::OUT_OF_SCOPE.code(), ErrorKind::ForbiddenOutOfScope),
+            (public::FENCE_VALUE_CHANGED.code(), ErrorKind::ConflictFenceValueChanged),
+            (public::FENCES_UNCONFIRMED.code(), ErrorKind::ConflictFencesUnconfirmed),
+            (public::FENCES_UNENROLLED.code(), ErrorKind::BusyFencesUnenrolled),
+            (Kind::Conflict(ConflictKind::IncarnationChanged).code(), ErrorKind::ConflictIncarnationChanged),
+            (public::FENCE_LINEAGE_SUPERSEDED.code(), ErrorKind::ConflictFenceLineageSuperseded),
+            (public::FENCE_REGISTERS_UNAVAILABLE.code(), ErrorKind::BusyFenceRegistersUnavailable),
+            (public::FENCE_REGISTER_BEHIND.code(), ErrorKind::BusyFenceRegisterBehind),
+            (public::FENCE_REGISTER_REBUILT.code(), ErrorKind::BusyFenceRegisterRebuilt),
+            (public::SPAN_BUSY.code(), ErrorKind::BusySpan),
+            (public::NO_BIRTH_POOL.code(), ErrorKind::BusyNoBirthPool),
+            (public::FENCE_CENSUS_UNSETTLED.code(), ErrorKind::BusyFenceCensusUnsettled),
+            (public::FENCE_ENROLLED_CELL_MOVE.code(), ErrorKind::ForbiddenFenceEnrolledCellMove),
+            (public::IMMUTABLE_LINEAGE.code(), ErrorKind::ForbiddenImmutableLineage),
+            (Kind::Conflict(ConflictKind::Fenced).code(), ErrorKind::ConflictFenced),
+            (public::WRITER_EPOCH_STALE.code(), ErrorKind::ConflictWriterEpochStale),
+            (public::QUARANTINED.code(), ErrorKind::ConflictQuarantined),
+            (public::NAME_TAKEN.code(), ErrorKind::ConflictNameTaken),
+            (public::FORK_RESERVATION_MISSING.code(), ErrorKind::ConflictForkReservationMissing),
+            (public::FORK_ATTACH_SELECTED.code(), ErrorKind::ConflictForkAttachSelected),
+            (public::FORK_DISCARD_SELECTED.code(), ErrorKind::ConflictForkDiscardSelected),
+            (public::FORK_ID_SPENT.code(), ErrorKind::ConflictForkIdSpent),
+            (public::BIRTH_ENDED_UNBORN.code(), ErrorKind::ConflictBirthEndedUnborn),
+            (Kind::Conflict(ConflictKind::BirthPoolUncovered).code(), ErrorKind::ConflictBirthPoolUncovered),
+            (public::RESTORE_GIVEN_UP.code(), ErrorKind::ConflictRestoreGivenUp),
+            (public::KEY_LOST.code(), ErrorKind::FaultKeyLost),
+            (public::REGRESSED.code(), ErrorKind::FaultRegressed),
+            (Kind::Interrupted(InterruptedKind::Equivocated).code(), ErrorKind::InterruptedEquivocated),
+            (Kind::Interrupted(InterruptedKind::Withdrawn).code(), ErrorKind::InterruptedWithdrawn),
+            (Kind::Unavailable(UnavailableKind::KeyMissing).code(), ErrorKind::UnavailableKeyMissing),
+            (public::OUTCOME_UNKNOWN.code(), ErrorKind::UnavailableOutcomeUnknown),
+            (public::NOT_DISPOSED.code(), ErrorKind::IncorrectNotDisposed),
+            (public::NOT_ENDED.code(), ErrorKind::IncorrectNotEnded),
+            (public::NO_HEAD.code(), ErrorKind::NotFoundNoHead),
+            (public::LEDGER_OVERTAKEN.code(), ErrorKind::ConflictLedgerOvertaken),
+            (public::CLOCK_REFUSED.code(), ErrorKind::ConflictClockRefused),
+            (public::SUCCESSOR_MOVED.code(), ErrorKind::ConflictSuccessorMoved),
+            (public::LOSS_REFUTED.code(), ErrorKind::ConflictLossRefuted),
+            (public::STANDING_STATE.code(), ErrorKind::ConflictStandingState),
+            (public::EXPIRED.code(), ErrorKind::ConflictExpired),
+            (public::ROW_ABSENT.code(), ErrorKind::ConflictRowAbsent),
+            (public::RESERVED_COLUMN.code(), ErrorKind::IncorrectReservedColumn),
+            (public::MEMBER_IPV4.code(), ErrorKind::IncorrectMemberIpv4),
+            (Kind::Conflict(ConflictKind::RankedContinuationStale).code(), ErrorKind::ConflictRankedContinuationStale),
+            (public::FUSION_IMAGE_CONFLICT.code(), ErrorKind::ConflictFusionImage),
+            (public::DUPLICATE.code(), ErrorKind::ConflictDuplicate),
+            (public::CAPACITY_EXCEEDED.code(), ErrorKind::ConflictCapacityExceeded),
+            (public::PUBLICATION_WRONG_DATABASE.code(), ErrorKind::IncorrectPublicationWrongDatabase),
+            (public::CLIENT_ADMISSION_TAG_INVALID.code(), ErrorKind::IncorrectClientAdmissionTagInvalid),
+            (public::CLIENT_ADMISSION_TAG_TOO_LARGE.code(), ErrorKind::IncorrectClientAdmissionTagTooLarge),
+            (public::RETRY_BIRTH_REBOUND.code(), ErrorKind::ConflictRetryBirthRebound),
+            (Kind::Conflict(ConflictKind::RetryHistoryLost).code(), ErrorKind::ConflictRetryHistoryLost),
+            (Kind::Conflict(ConflictKind::RetryAnotherPlace).code(), ErrorKind::ConflictRetryAnotherPlace),
+            (public::NO_STABLE_ACTOR.code(), ErrorKind::ForbiddenNoStableActor),
+            (public::CONFIGURATION_DRIFT.code(), ErrorKind::ForbiddenConfigurationDrift),
+            (public::STAGING_EXHAUSTED.code(), ErrorKind::BusyStagingExhausted),
+            (public::UNIT_ERASED_SINCE_DECISION.code(), ErrorKind::ConflictUnitErasedSinceDecision),
+            (Kind::Conflict(ConflictKind::EraseRetired).code(), ErrorKind::ConflictEraseRetired),
+            (public::ERASURE_BEHIND.code(), ErrorKind::BusyErasureBehind),
+            (public::ERASE_STAGING_HELD.code(), ErrorKind::BusyEraseStagingHeld),
+            (public::POOL_NOT_EMPTY.code(), ErrorKind::ConflictPoolNotEmpty),
+            (public::POOL_CLOSED.code(), ErrorKind::ConflictPoolClosed),
+            (public::GRANT_ROOT_ROTATION_STALE.code(), ErrorKind::ConflictGrantRootRotationStale),
+            (public::FLUSH_PRESSURE.code(), ErrorKind::BusyFlushPressure),
+            (public::LOG_FULL.code(), ErrorKind::BusyLogFull),
+            (public::NEED_READS.code(), ErrorKind::BusyNeedReads),
+            (public::UNCERTIFIED_COVERAGE.code(), ErrorKind::BusyUncertifiedCoverage),
+            (public::PARK_UNSETTLED.code(), ErrorKind::BusyParkUnsettled),
+            (public::LOG_UNAVAILABLE.code(), ErrorKind::UnavailableLogUnavailable),
+            (public::SEGMENT_EXPIRED.code(), ErrorKind::UnavailableSegmentExpired),
+            (Kind::Unavailable(UnavailableKind::ReplicationDiffers).code(), ErrorKind::UnavailableReplicationDiffers),
+            (public::PLAIN_COMMITMENT.code(), ErrorKind::FaultPlainCommitment),
+            (public::NON_ERASE_RECORD.code(), ErrorKind::FaultNonEraseRecord),
+            (public::DISPOSED_MARK_LOST.code(), ErrorKind::FaultDisposedMarkLost),
+            (public::ERASURE_INCIDENT.code(), ErrorKind::FaultErasureIncident),
+            (Kind::Fault(FaultKind::UnrecordableDecision).code(), ErrorKind::FaultUnrecordableDecision),
+            (public::SHARD_LATE.code(), ErrorKind::ConflictShardLate),
+            (public::HOLD_GATED.code(), ErrorKind::ConflictHoldGated),
+            (public::FENCE_REBUILD_CONFLICT.code(), ErrorKind::ConflictFenceRebuildConflict),
+            (public::GLOBAL_CHANGED.code(), ErrorKind::ConflictGlobalChanged),
+            (public::NOT_OWNER.code(), ErrorKind::ForbiddenNotOwner),
+            (public::ID_TAKEN.code(), ErrorKind::ForbiddenIdTaken),
+            (public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED.code(), ErrorKind::ForbiddenGrantRootRotationNotAuthorized),
+            (public::PROTECTED_ROW_UNREADABLE.code(), ErrorKind::ForbiddenProtectedRowUnreadable),
+            (public::CONSTRAINT_ABOVE_WRITER.code(), ErrorKind::ForbiddenConstraintAboveWriter),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)).code(), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::SeriesBytes)).code(), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinRead)).code(), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinDurable)).code(), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinSystem)).code(), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinAccount)).code(), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Unsupported(UnsupportedKind::Unsupported).code(), ErrorKind::Unsupported),
+            (public::RESERVATION_DISABLED.code(), ErrorKind::UnsupportedReservationDisabled),
+            (Kind::Unsupported(UnsupportedKind::BehindSchema).code(), ErrorKind::UnsupportedBehindSchema),
         ];
         let mut seen = std::collections::BTreeSet::new();
         for (kind, wire) in leaves {
-            assert_eq!(table::kind_number(&kind), wire as i32, "{kind:?}");
+            assert_eq!(encode_anomaly(&Anomaly::from_code(kind.clone(), "leaf")).kind, wire as i32, "{kind:?}");
             assert!(seen.insert(wire as i32) || wire == ErrorKind::IncorrectLimitExceeded, "{wire:?} names one leaf");
-            let decoded = decode_error_bytes(&encode_error_bytes(&Anomaly::from_code(Code::new("rtdb.test/leaf", kind.clone()), "leaf"))).unwrap();
-            assert_eq!(decoded.kind, kind);
-            assert_eq!(decoded.limit(), kind.limit());
+            let decoded = decode_error_bytes(&encode_error_bytes(&Anomaly::from_code(Code { name: "rtdb.test/leaf", ..kind.clone() }, "leaf"))).unwrap();
+            assert_eq!(decoded.code, kind);
+            assert_eq!(decoded.limit(), kind.kind.limit());
         }
     }
 

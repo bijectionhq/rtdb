@@ -1,6 +1,7 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind, NotFoundKind};
+use rtdb_value::error::public;
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind};
 
 pub const UNKNOWN_DB: Code = Code::new(
     "rtdb.cell/unknown-db",
@@ -82,10 +83,7 @@ pub const SETTINGS_SIZE: Code = Code::new(
     "rtdb.plan/settings-size",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
 );
-pub const TABLE_NOT_FOUND: Code = Code::new(
-    "rtdb.plan/table-not-found",
-    Kind::NotFound(NotFoundKind::Table),
-);
+pub const TABLE_NOT_FOUND: Code = public::TABLE.named("rtdb.plan/table-not-found");
 pub const UNBOUND_COLUMN: Code = Code::new(
     "rtdb.plan/unbound-column",
     Kind::Fault(FaultKind::Internal),

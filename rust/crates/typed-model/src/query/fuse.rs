@@ -262,6 +262,7 @@ impl Query {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use crate::model::Value;
     use crate::query::{RankedCursor, RankedPosition, ReadFootprint};
@@ -363,7 +364,7 @@ mod tests {
             Answer::Ranked(RankedPage { rows: Vec::<((Row, ()), F64)>::new(), resume: None, footprint: (&predicate).into(), meta: None }),
             Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&predicate).into(), meta: None }),
         ]).unwrap_err();
-        assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
+        assert!(error.has_detail(public::INVALID_PREDICATE));
     }
 
     #[test]
@@ -397,15 +398,15 @@ mod tests {
             rows: vec![((row, origin), F64(1.0))], resume: None, footprint: (&predicate).into(), meta: None,
         });
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
-        let error = Kind::Conflict(ConflictKind::FusionImageConflict);
+        let error = public::FUSION_IMAGE_CONFLICT;
         assert!(query.fuse_rank(cut, None, unranked, [answer(image(1), 0), answer(image(2), 0)])
-            .unwrap_err().is(&error));
+            .unwrap_err().has_detail(error));
         let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
         components.reverse();
         assert!(query.fuse_rank(cut, None, unranked, [answer(image(2), 0), answer(image(1), 0)])
-            .unwrap_err().is(&error));
+            .unwrap_err().has_detail(error));
         assert!(query.fuse_rank(cut, None, unranked, [answer(image(1), 0), answer(image(1), 1)])
-            .unwrap_err().is(&error));
+            .unwrap_err().has_detail(error));
         let Answer::Fused { page, .. } = query.fuse_rank(cut, None, unranked, [
             answer(image(1), 0), answer(image(1), 0),
         ]).unwrap() else { unreachable!() };
@@ -573,9 +574,9 @@ mod tests {
         };
         let mut second = first.clone();
         second.columns.insert("notes".into(), Value::Utf8("different".into()));
-        let conflict = Kind::Conflict(ConflictKind::FusionImageConflict);
-        assert!(merge(second, staged).unwrap_err().is(&conflict));
-        assert!(merge(first.clone(), AdapterOrigin::Committed { database: None, position: 4 }).unwrap_err().is(&conflict));
+        let conflict = public::FUSION_IMAGE_CONFLICT;
+        assert!(merge(second, staged).unwrap_err().has_detail(conflict));
+        assert!(merge(first.clone(), AdapterOrigin::Committed { database: None, position: 4 }).unwrap_err().has_detail(conflict));
         let Answer::Fused { page, .. } = merge(first.clone(), staged).unwrap() else { unreachable!() };
         assert!(page.rows.is_empty());
     }
@@ -606,11 +607,11 @@ mod tests {
         let Shape::Fuse { components, .. } = &mut changed_pick.shape else { unreachable!() };
         components[1].project = Projection::Columns(Default::default());
         let error = changed_pick.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap_err();
-        assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
+        assert!(error.has_detail(public::INVALID_PREDICATE));
 
         let changed = || [window(&second, &["same", "other"]), window(&first, &["same"])];
         let error = query.fuse_rank(cut, Some([1; 32]), unranked, changed()).unwrap_err();
-        assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
+        assert!(error.has_detail(public::INVALID_PREDICATE));
         let error = query.fuse_rank(cut, Some([2; 32]), unranked, inputs()).unwrap_err();
         assert!(error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)));
     }

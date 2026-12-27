@@ -1,6 +1,7 @@
 //! One exclusive owner lends the engines for the duration of a transition.
 //! The directory checks admission before issuing a turn. A failed descendant
 //! resolution remains in the same erase ledger that masks it on every read.
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, MutexGuard}};
 
 use {rtdb_history::{basis::RestoreLink, disposal::{Custody, LocalRefusal, Statement}, lineage::{fork_filter_digest, fork_filter_salt}}, rtdb_frame_evidence::fence_evidence::{ForkClaim, ForkDisposition, ForkSource}};
@@ -739,7 +740,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         match target {
             RestoreTarget::Invalid => Err(invalid("Restore selection changed")),
             RestoreTarget::Retired => Err(Anomaly::from_code(
-                rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(), "Retired restore cut",
+                public::CUT_RETIRED.code(), "Retired restore cut",
             )),
             RestoreTarget::Exhausted => Err(invalid("Restore position exhausted")),
             RestoreTarget::Unchanged => Ok(None),

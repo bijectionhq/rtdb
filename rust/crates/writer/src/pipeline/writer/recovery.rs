@@ -17,6 +17,7 @@ mod recovery_step;
 mod recovery_w36_step;
 pub(in crate::pipeline) use cursor::Serving;
 
+use rtdb_value::error::public;
 use logkeeper_contract::{BatchSeal, Refusal, Unknown, UnknownCause, WriteError};
 use rtdb_log::{ends::SettledEnd, seat::RecoveryError, segment_log::SeatedLog};
 
@@ -202,7 +203,7 @@ impl RecoveryWatch {
 /// What the caller of a write hears that was `refused`, where `stopped` keeps the writer of this database from recovering or
 /// `stuck` keeps its log from giving space back. What the refusal leaves unknown stays unknown.
 pub(in crate::pipeline) fn told_why(refused: Anomaly, stopped: Option<Anomaly>, stuck: Option<Anomaly>) -> Anomaly {
-    let hears = step::hears(lasting::hears_why(stopped.is_some(), &refused.kind), lasting::hears_of_space(stuck.is_some(), &refused.kind));
+    let hears = step::hears(lasting::hears_why(stopped.is_some(), &refused.kind), lasting::hears_of_space(stuck.is_some(), &refused.kind, refused.code.detail));
     let (cannot, cause) = match hears {
         Hears::Recovery => ("recover", stopped),
         Hears::Space => ("free space in its log, which is full", stuck),
@@ -228,7 +229,7 @@ fn moved(refused: &Anomaly) -> bool {
     ])
 }
 
-fn may_pass(refused: &Anomaly) -> bool { lasting::passes(&refused.kind, moved(refused)) }
+fn may_pass(refused: &Anomaly) -> bool { lasting::passes(&refused.kind, refused.code.detail, moved(refused)) }
 
 /// What an operator does about a refusal of the writer. `waiting` stands for one that may pass by itself.
 fn advice(refused: &Anomaly, waiting: &'static str) -> &'static str {
@@ -376,11 +377,11 @@ impl AttemptFailureKind {
 }
 
 impl RefusalKind {
-    fn of(kind: &Kind) -> Self {
-        match kind {
-            Kind::Conflict(ConflictKind::Quarantined) => Self::Quarantined,
-            Kind::Busy(BusyKind::FlushPressure) => Self::FlushPressure,
-            Kind::Busy(BusyKind::LogFull) => Self::LogFull,
+    fn of(detail: Option<public::Detail>) -> Self {
+        match detail {
+            Some(public::QUARANTINED) => Self::Quarantined,
+            Some(public::FLUSH_PRESSURE) => Self::FlushPressure,
+            Some(public::LOG_FULL) => Self::LogFull,
             _ => Self::Other,
         }
     }
@@ -441,7 +442,7 @@ impl Writes<'_> {
             self.withdraw_writer();
         }
         let anomaly = error.into_anomaly();
-        let disposition = failure_kind.disposition(RefusalKind::of(&anomaly.kind), self.reset_context());
+        let disposition = failure_kind.disposition(RefusalKind::of(anomaly.code.detail), self.reset_context());
         if disposition.kind == RecoveryDispositionKind::WithdrawQuarantined {
             self.withdraw_writer();
             return anomaly;
@@ -954,8 +955,8 @@ mod tests {
             let ctx = LocalResetContext {
                 has_prefix: true, has_seat: true, fence_seen: true, unknown_seen: false, serving_at_prefix: true, has_quota: true,
             };
-            let kind = super::super::super::segment_log_error(refusal.clone()).kind;
-            let disposition = held.disposition(RefusalKind::of(&kind), ctx);
+            let kind = super::super::super::segment_log_error(refusal.clone()).code.detail;
+            let disposition = held.disposition(RefusalKind::of(kind), ctx);
             assert_eq!(disposition.write, WriteState::MaybeHeld, "{refusal:?} after a committed group is answered as unknown");
             assert_eq!(disposition.kind, RecoveryDispositionKind::Recover(RecoveryCause::Other), "{refusal:?} never resets locally");
             assert!(unsent.is_definite(), "{refusal:?} with nothing held stays definite");
@@ -1005,10 +1006,10 @@ mod tests {
             AttemptFailureKind::Reserving,
         ];
         let kinds = [
-            Kind::Conflict(ConflictKind::Quarantined),
-            Kind::Busy(BusyKind::FlushPressure),
-            Kind::Busy(BusyKind::LogFull),
-            Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable),
+            Some(public::QUARANTINED),
+            Some(public::FLUSH_PRESSURE),
+            Some(public::LOG_FULL),
+            None,
         ];
 
         for failure in failures {
@@ -1022,10 +1023,10 @@ mod tests {
                         serving_at_prefix: (bits & 16) != 0,
                         has_quota: (bits & 32) != 0,
                     };
-                    let d = failure.disposition(RefusalKind::of(anomaly_kind), ctx);
+                    let d = failure.disposition(RefusalKind::of(*anomaly_kind), ctx);
 
                     // Quarantined + definite always withdraws without wrapping or pressure.
-                    if failure.is_definite() && anomaly_kind == &Kind::Conflict(ConflictKind::Quarantined) {
+                    if failure.is_definite() && anomaly_kind == &Some(public::QUARANTINED) {
                         assert_eq!(d.kind, RecoveryDispositionKind::WithdrawQuarantined);
                         assert!(!d.note_flush_pressure);
                         assert_eq!(d.write, WriteState::NotSent);
@@ -1033,8 +1034,8 @@ mod tests {
                     }
 
                     // Flush pressure notification.
-                    let expected_pressure = anomaly_kind == &Kind::Busy(BusyKind::FlushPressure)
-                        || (ctx.has_quota && anomaly_kind == &Kind::Busy(BusyKind::LogFull));
+                    let expected_pressure = anomaly_kind == &Some(public::FLUSH_PRESSURE)
+                        || (ctx.has_quota && anomaly_kind == &Some(public::LOG_FULL));
                     assert_eq!(d.note_flush_pressure, expected_pressure);
 
                     // Local reset eligibility.

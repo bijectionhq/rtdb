@@ -7,6 +7,7 @@
 //! its cut, writer epoch, regional generations, bucket start, end and expiry, witness time and certificate digest.
 //! A [`wire::CoveredCut`] advertisement carries none of the bucket or witness fields and stands in for none of them.
 
+use rtdb_value::error::public;
 use std::{collections::BTreeMap, num::NonZeroU64};
 
 use bytes::Bytes;
@@ -212,7 +213,7 @@ fn recoverable<'a>(cut: &VerifiedCellCut<'a>, database: Uuid) -> Result<&'a Data
     let entry = cut.database(database)?;
     if entry.open_erase.is_some() {
         return Err(Anomaly::from_code(
-            Kind::NotFound(NotFoundKind::IncompleteHistory).code(), "An open erase of whole rows keeps the image of the database from being imported",
+            public::INCOMPLETE_HISTORY.code(), "An open erase of whole rows keeps the image of the database from being imported",
         ));
     }
     Ok(entry)
@@ -736,7 +737,7 @@ pub(crate) mod tests {
         let (covered, open) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let advert = covered_cut(&cut, covered).unwrap();
         assert!(verify_covered_cut(&advert, &cut, covered).is_ok());
-        assert!(matches!(covered_cut(&cut, open), Err(error) if error.kind == Kind::NotFound(NotFoundKind::IncompleteHistory)));
+        assert!(matches!(covered_cut(&cut, open), Err(error) if error.has_detail(public::INCOMPLETE_HISTORY)));
         let claimed = wire::CoveredCut { covered_position: 12, covered_version: 12, ..advert };
         assert!(verify_covered_cut(&claimed, &cut, open).is_err(), "nobody can claim the coverage of a cut that no import accepts");
     }
@@ -800,18 +801,18 @@ pub(crate) mod tests {
         let first = Uuid::from_u128(1);
         let refused = |view: &CellRecoveryView, kind| {
             let cut = verify_cell_cut(&decoded, "source", view).unwrap();
-            assert!(cut.database(database).unwrap_err().is(&Kind::NotFound(kind)));
+            assert_eq!(cut.database(database).unwrap_err().code.public_code(), kind);
             assert_eq!(cut.database(first).unwrap().covered_version, 11, "one database takes no cut from another");
         };
         view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(13);
-        refused(&view, NotFoundKind::CutRetired);
+        refused(&view, public::CUT_RETIRED.code());
         view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(12);
         view.now = Timestamp(40);
         assert!(verify_cell_cut(&decoded, "source", &view).is_err());
         view.now = Timestamp(39);
         assert!(verify_cell_cut(&decoded, "source", &view).is_ok());
         view.live_buckets.pop();
-        refused(&view, NotFoundKind::KeyExpired);
+        refused(&view, Kind::NotFound(NotFoundKind::KeyExpired).code());
     }
 
     #[test]
@@ -829,7 +830,7 @@ pub(crate) mod tests {
         let cut = verify_latest_cell_cut(&decoded, "source", &view).unwrap();
         let census = |database| covered_cut(&cut, database).map(|advert| advert.census_micros);
         assert_eq!((census(Uuid::from_u128(1)).unwrap(), census(behind).unwrap()), (19, 18));
-        assert!(census(unknown).unwrap_err().is(&Kind::NotFound(NotFoundKind::IncompleteHistory)));
+        assert!(census(unknown).unwrap_err().has_detail(public::INCOMPLETE_HISTORY));
         assert!(decoded.manifest.names(unknown), "a database without a cut is still named");
 
         let mut twice = wire;

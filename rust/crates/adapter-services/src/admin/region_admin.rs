@@ -4,6 +4,7 @@
 //! The rest of `rtdb.admin.v1` is served to accounts on the listener of a pool. This call ends the writers of a whole cell, so
 //! it needs the certificate of an operator and a permit like every call of [`super::operator`].
 
+use rtdb_value::error::public;
 use rtdb_adapter_api::{
     admin_v1::{self as proto, failover_region_reply::Outcome, failover_region_request::Order},
     evidence::{failover::{encode_certified_cut, encode_failover}, recovery_certificate::{CellCoverageRead, verify_latest_cell_cut}},
@@ -11,7 +12,7 @@ use rtdb_adapter_api::{
 };
 use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, FailoverRequest, TakeOver};
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget};
-use rtdb_value::error::{Anomaly, Kind, MayStand, NotFoundKind};
+use rtdb_value::error::{Anomaly, MayStand};
 use tonic::{Request, Response, Status, body::Body, server::NamedService};
 
 use super::{cell_operator::{CellOperatorService, not_applied, order_step::names_cell, told}, operator::{digest, operator}};
@@ -86,7 +87,7 @@ impl RegionAdminService {
 /// What the lost cell can be taken over from now.
 async fn certified_cut(port: &dyn CellCoverageRead, lost_cell: &str) -> Result<proto::CertifiedCut, Anomaly> {
     let (certificate, view) = port.latest(lost_cell).await?.ok_or_else(|| Anomaly::from_code(
-        Kind::NotFound(NotFoundKind::IncompleteHistory).code(), "The lost cell has no certified recovery cut",
+        public::INCOMPLETE_HISTORY.code(), "The lost cell has no certified recovery cut",
     ))?;
     Ok(encode_certified_cut(&verify_latest_cell_cut(&certificate, lost_cell, &view)?))
 }

@@ -10,6 +10,7 @@
 #[path = "source_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod source_step;
+use rtdb_value::error::public;
 use source_step as step;
 
 use std::{num::NonZeroU64, sync::Arc};
@@ -99,7 +100,7 @@ impl WriterImageSource {
                 StaleWorkBound::Undeclared => FounderBound::Undeclared,
                 StaleWorkBound::Declared(micros) => FounderBound::Declared(micros),
             }),
-            Err(error) if error.is(&Kind::NotFound(NotFoundKind::FounderUndeclared)) => Ok(FounderBound::Unregistered),
+            Err(error) if error.has_detail(public::FOUNDER_UNDECLARED) => Ok(FounderBound::Unregistered),
             Err(error) => Err(error),
         }
     }

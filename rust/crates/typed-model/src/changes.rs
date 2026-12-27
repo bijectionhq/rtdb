@@ -1,10 +1,11 @@
 //! Typed row events and the projection shared by hosted and embedded feeds.
 
+use rtdb_value::error::public;
 use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Bound, sync::Arc};
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
-use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_index::derive::{Edit, Timeline};
 use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
 
@@ -598,7 +599,7 @@ type ProjectedImages<'a, Image> = BTreeMap<(&'a ChangeProjection, *const Row), I
 
 fn incomplete_history_error() -> Anomaly {
     Anomaly::from_code(
-        Kind::NotFound(NotFoundKind::IncompleteHistory).code(),
+        public::INCOMPLETE_HISTORY.code(),
         "A projected change lacks required image evidence",
     )
 }

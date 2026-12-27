@@ -61,6 +61,7 @@ mod writer_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_w32_step;
 
+use rtdb_value::error::public;
 use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
 use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
 use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake};
@@ -115,7 +116,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
-    rtdb_domain::scope::{DecisionScope, ScopeGrant}, rtdb_value::{error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::{Version, Cut as Basis}},
+    rtdb_domain::scope::{DecisionScope, ScopeGrant}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::{Version, Cut as Basis}},
     rtdb_budget::memory::MemoryReservation,
     rtdb_domain::claim::evidence::ClaimVerifier,
 };
@@ -1671,7 +1672,7 @@ impl WriterHandle {
 
         let (request, reply) = jobs.build_for(self, request, cancellation).await;
         let reply = match reply {
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(()),
+            Err(error) if error.has_detail(public::LEDGER_OVERTAKEN) => return Ok(()),
             reply => reply?,
         };
         if !matches!(reply, JobReply::Built(_)) { return Ok(()); }

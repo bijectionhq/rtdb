@@ -1,5 +1,6 @@
 //! The codes a principal raises, each bound to its kind at declaration.
 
+use rtdb_value::error::public;
 use rtdb_value::error::{Code, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind};
 
 pub const CAPABILITY_TARGET: Code = Code::new(
@@ -14,10 +15,7 @@ pub const NO_MATCHING_RULE: Code = Code::new(
     "rtdb.auth/no-matching-rule",
     Kind::Forbidden(ForbiddenKind::NoMatchingRule),
 );
-pub const NO_STABLE_ACTOR: Code = Code::new(
-    "rtdb.auth/no-stable-actor",
-    Kind::Forbidden(ForbiddenKind::NoStableActor),
-);
+pub const NO_STABLE_ACTOR: Code = public::NO_STABLE_ACTOR.named("rtdb.auth/no-stable-actor");
 pub const OIDC_SUBJECT: Code = Code::new(
     "rtdb.auth/oidc-subject",
     Kind::Incorrect(IncorrectKind::Invalid),

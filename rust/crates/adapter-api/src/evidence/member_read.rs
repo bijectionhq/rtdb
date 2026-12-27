@@ -4,11 +4,12 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_read_step;
 
+use rtdb_value::error::public;
 use rtdb_crypto::cbor::Reader;
 use prost::Message;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}};
+use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::CellName, tenant::ActorKey};
 use sha2::{Digest, Sha256};
 
@@ -86,7 +87,7 @@ fn account(delegation: &MemberReadDelegation, realm: &CellName) -> Result<Option
 
 fn invalid() -> Anomaly {
     Anomaly::from_code(
-        Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable).code(),
+        public::PROTECTED_ROW_UNREADABLE.code(),
         "The member read delegation is invalid",
     )
 }

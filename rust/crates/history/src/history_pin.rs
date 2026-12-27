@@ -2,6 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::error::public;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -58,8 +59,8 @@ pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
 /// `[close, acquire]` races from growing unboundedly.
 pub const MAX_CLOSED_PINS: usize = 4096;
 
-const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::PinConflict));
-const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
+const CONFLICT: Code = public::PIN_CONFLICT.named(PIN_CONFLICT);
+const OUT_OF_WINDOW: Code = public::OUT_OF_WINDOW.named(PIN_OUT_OF_WINDOW);
 pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// The register class a pin is counted in (R45). The holder declares it on the request and the register records it with

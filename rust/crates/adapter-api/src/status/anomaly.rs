@@ -1,5 +1,6 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
+use rtdb_value::error::public;
 use rtdb_domain::pool::need::{PoolNeed, PoolWork};
 use rtdb_history::history_pin::{earliest_until, latest_until};
 use rtdb_value::error::{
@@ -36,8 +37,8 @@ impl proto::refusal::InvalidPredicateDetail {
     }
 }
 
-pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
-    match refusal_step::pressure(kind, code) {
+pub fn busy_refusal(kind: BusyKind, detail: Option<public::Detail>, code: &str) -> Reason {
+    match refusal_step::pressure(kind, detail, code) {
         Pressure::Overloaded(dimension) => Reason::Overloaded(Overloaded { dimension: table::overload_number(dimension) }),
         Pressure::SpanBusy => Reason::SpanBusy(Empty {}),
         Pressure::NoBirthPool => Reason::NoBirthPool(Empty {}),
@@ -45,7 +46,7 @@ pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
         Pressure::ErasureBehind => Reason::ErasureBehind(Empty {}),
         Pressure::EraseStagingHeld => Reason::EraseStagingHeld(Empty {}),
         Pressure::ErasureFenced => Reason::ErasureFenced(Empty {}),
-        Pressure::Busy(code) => Reason::Busy(Busy { code: code.to_owned(), class: class_told(Kind::Busy(kind).unapplied_class()) }),
+        Pressure::Busy(code) => Reason::Busy(Busy { code: code.to_owned(), class: class_told(match detail { Some(cause) => cause.code().unapplied_class(), None => Kind::Busy(kind).unapplied_class() }) }),
     }
 }
 
@@ -59,27 +60,14 @@ pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
 /// The anomaly's context only fills the refusal's payload (scope, cut, epoch, name); it never chooses the refusal.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Kind::Busy(kind) = error.kind {
-        return Some(busy_refusal(kind, error.diagnostic_code()));
+        return Some(busy_refusal(kind, error.code.detail, error.diagnostic_code()));
     }
     non_busy_anomaly_refusal(error)
 }
 
-/// Whether a missing thing is the database itself. Every leaf is listed, so a new one is classified where it is added.
-/// Only these leaves may be answered `Gone`: a caller that reads `Gone` retires what it keeps of the database.
-const fn absent_database(missing: NotFoundKind) -> bool {
-    match missing {
-        NotFoundKind::Database | NotFoundKind::NoHead => true,
-        NotFoundKind::NotFound
-        | NotFoundKind::FounderUndeclared
-        | NotFoundKind::FenceRebuildUnknown
-        | NotFoundKind::Table
-        | NotFoundKind::MissingObject
-        | NotFoundKind::KeyExpired
-        | NotFoundKind::CutRetired
-        | NotFoundKind::NotRetained
-        | NotFoundKind::CutUnsealable
-        | NotFoundKind::IncompleteHistory => false,
-    }
+/// Only a database's own absence permits a reader to retire its state.
+fn absent_database(missing: NotFoundKind, detail: Option<public::Detail>) -> bool {
+    matches!((missing, detail), (NotFoundKind::Database, _) | (NotFoundKind::NotFound, Some(public::NO_HEAD)))
 }
 
 /// A conflict of the whole request with what stands, where RTDB tells it.
@@ -104,7 +92,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
 
 fn conflict_refusal(error: &Anomaly, kind: &ConflictKind) -> Option<Reason> {
     use refusal_step::ConflictLeaf;
-    Some(match refusal_step::conflict_leaf(kind)? {
+    Some(match refusal_step::conflict_leaf(kind, error.code.detail)? {
         ConflictLeaf::Writer(leaf) => return writer_conflict(error, leaf),
         ConflictLeaf::Birth(leaf) => birth_conflict(leaf),
         ConflictLeaf::Row(leaf) => row_conflict(leaf),
@@ -195,34 +183,34 @@ fn administration_conflict(error: &Anomaly, leaf: refusal_step::AdministrationCo
 }
 
 fn incorrect_refusal(error: &Anomaly) -> Reason {
-    match error.kind {
-        Kind::Incorrect(IncorrectKind::MemberIpv4) => Reason::MemberIpv4(Empty {}),
-        Kind::Incorrect(IncorrectKind::PublicationWrongDatabase) => Reason::PublicationWrongDatabase(Empty {}),
-        Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => Reason::FounderAuthorityIntegrity(Empty {}),
-        Kind::Incorrect(IncorrectKind::NotAFounder) => Reason::NotAFounder(Empty {}),
-        Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid) => Reason::ClientAdmissionTagInvalid(Empty {}),
-        Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge) => Reason::ClientAdmissionTagTooLarge(Empty {}),
+    match error.code.detail {
+        Some(public::MEMBER_IPV4) => Reason::MemberIpv4(Empty {}),
+        Some(public::PUBLICATION_WRONG_DATABASE) => Reason::PublicationWrongDatabase(Empty {}),
+        Some(public::FOUNDER_AUTHORITY_INTEGRITY) => Reason::FounderAuthorityIntegrity(Empty {}),
+        Some(public::NOT_A_FOUNDER) => Reason::NotAFounder(Empty {}),
+        Some(public::CLIENT_ADMISSION_TAG_INVALID) => Reason::ClientAdmissionTagInvalid(Empty {}),
+        Some(public::CLIENT_ADMISSION_TAG_TOO_LARGE) => Reason::ClientAdmissionTagTooLarge(Empty {}),
         _ => query_refusal(error),
     }
 }
 
 fn query_refusal(error: &Anomaly) -> Reason {
-    match error.kind {
-        Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
-        Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
-        Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Reason::RowPageUnbounded(Empty {}),
-        Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
+    match error.code.detail {
+        Some(public::UNIT_ID_TOO_SHORT) => Reason::UnitIdTooShort(Empty {}),
+        Some(public::INVALID_PREDICATE) => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
+        _ if matches!(error.kind, Kind::Incorrect(IncorrectKind::RowPageUnbounded)) => Reason::RowPageUnbounded(Empty {}),
+        Some(public::INVALID_READ_WITNESS) => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
             guard_index: None, answer_floor: error.answer_floor(),
         }),
-        Kind::Incorrect(IncorrectKind::ErasedAggregateField) => Reason::ErasedAggregateField(Empty {}),
-        Kind::Incorrect(IncorrectKind::PinConflict) => Reason::PinConflict(Empty {}),
+        Some(public::ERASED_AGGREGATE_FIELD) => Reason::ErasedAggregateField(Empty {}),
+        Some(public::PIN_CONFLICT) => Reason::PinConflict(Empty {}),
         _ => bound_refusal(error),
     }
 }
 
 fn bound_refusal(error: &Anomaly) -> Reason {
     match error.kind {
-        Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
+        _ if error.has_detail(public::OUT_OF_WINDOW) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: latest_until(error).map(|latest| latest.0),
             earliest_until_micros: earliest_until(error).map(|earliest| earliest.0),
         }),
@@ -232,24 +220,25 @@ fn bound_refusal(error: &Anomaly) -> Reason {
 }
 
 fn forbidden_refusal(error: &Anomaly) -> Option<Reason> {
-    Some(match error.kind {
-        Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),
-        Kind::Forbidden(ForbiddenKind::NoStableActor) => Reason::NoStableActor(Empty {}),
-        Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => Reason::ConfigurationDrift(Empty {}),
-        Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
-        Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => Reason::ProtectedRowUnreadable(Empty {}),
-        Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter) => Reason::ConstraintAboveWriter(Empty {}),
+    Some(match error.code.detail {
+        Some(public::FENCE_ENROLLED_CELL_MOVE) => Reason::FenceEnrolledCellMove(Empty {}),
+        Some(public::NO_STABLE_ACTOR) => Reason::NoStableActor(Empty {}),
+        Some(public::CONFIGURATION_DRIFT) => Reason::ConfigurationDrift(Empty {}),
+        Some(public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED) => Reason::GrantRootRotationNotAuthorized(Empty {}),
+        Some(public::PROTECTED_ROW_UNREADABLE) => Reason::ProtectedRowUnreadable(Empty {}),
+        Some(public::CONSTRAINT_ABOVE_WRITER) => Reason::ConstraintAboveWriter(Empty {}),
         _ => return authority_refusal(error),
     })
 }
 
 fn authority_refusal(error: &Anomaly) -> Option<Reason> {
     Some(match error.kind {
-        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => unauthorized(error),
+        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed)
+            if matches!(error.code.detail, None | Some(public::NOT_OWNER)) => unauthorized(error),
         // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
         // lifecycle service judges.
-        Kind::Forbidden(ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken) => Reason::Forbidden(Empty {}),
-        Kind::Forbidden(ForbiddenKind::ImmutableLineage) => Reason::ImmutableLineage(Empty {}),
+        _ if matches!(error.code.detail, Some(public::OUT_OF_SCOPE | public::ID_TAKEN)) => Reason::Forbidden(Empty {}),
+        _ if error.has_detail(public::IMMUTABLE_LINEAGE) => Reason::ImmutableLineage(Empty {}),
         _ => return None,
     })
 }
@@ -261,12 +250,12 @@ fn unknown_table(error: &Anomaly) -> Reason {
 
 fn missing_refusal(error: &Anomaly) -> Option<Reason> {
     Some(match error.kind {
-        Kind::NotFound(NotFoundKind::FounderUndeclared) => Reason::FounderUndeclared(Empty {}),
-        Kind::NotFound(NotFoundKind::Table) => unknown_table(error),
+        _ if error.has_detail(public::FOUNDER_UNDECLARED) => Reason::FounderUndeclared(Empty {}),
+        _ if error.has_detail(public::TABLE) => unknown_table(error),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
-        Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
+        _ if error.has_detail(public::INCOMPLETE_HISTORY) => Reason::IncompleteHistory(Empty {}),
         Kind::NotFound(NotFoundKind::NotRetained) => Reason::BasisRetired(Default::default()),
-        Kind::NotFound(missing) if absent_database(missing) => Reason::Gone(Gone::default()),
+        Kind::NotFound(missing) if absent_database(missing, error.code.detail) => Reason::Gone(Gone::default()),
         _ => return None,
     })
 }
@@ -301,7 +290,7 @@ fn signs(error: &Anomaly) -> Signs {
         gone: error.is_gone(),
         not_seat: error.is(&Kind::Route(RouteRefusal::NotSeat)),
         no_writer: error.is(&Kind::Route(RouteRefusal::NoWriter)),
-        reservation_disabled: error.is(&Kind::Unsupported(rtdb_value::error::UnsupportedKind::ReservationDisabled)),
+        reservation_disabled: error.has_detail(public::RESERVATION_DISABLED),
         unsupported: error.category() == AnomalyCategory::Unsupported,
     }
 }
@@ -428,12 +417,12 @@ fn cut_undone(error: &Anomaly) -> Option<Reason> {
 }
 
 /// The refusal of a missing thing that names no more than its leaf.
-pub fn absent_reason(missing: NotFoundKind) -> Reason {
-    match missing {
-        missing if absent_database(missing) => Reason::Gone(Gone::default()),
-        NotFoundKind::CutRetired | NotFoundKind::NotRetained => Reason::BasisRetired(Default::default()),
-        NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory => Reason::IncompleteHistory(Empty {}),
-        NotFoundKind::MissingObject => Reason::Unavailable(Empty {}),
+pub fn absent_reason(missing: NotFoundKind, detail: Option<public::Detail>) -> Reason {
+    match (missing, detail) {
+        _ if absent_database(missing, detail) => Reason::Gone(Gone::default()),
+        (NotFoundKind::NotRetained, _) | (_, Some(public::CUT_RETIRED)) => Reason::BasisRetired(Default::default()),
+        (_, Some(public::CUT_UNSEALABLE | public::INCOMPLETE_HISTORY)) => Reason::IncompleteHistory(Empty {}),
+        (_, Some(public::MISSING_OBJECT)) => Reason::Unavailable(Empty {}),
         _ => Reason::InvalidRequest(proto::refusal::InvalidRequest {
             class: class_told(Kind::NotFound(missing).unapplied_class()), ..Default::default()
         }),
@@ -445,7 +434,7 @@ pub fn absent_reason(missing: NotFoundKind) -> Reason {
 /// was wrong is told with the one that stands.
 fn conflict_reason(error: &Anomaly) -> Reason {
     let passes = matches!(error.kind.retry(), rtdb_value::error::Retry::Later);
-    let head_moved = matches!(error.kind, Kind::Conflict(ConflictKind::HeadMoved));
+    let head_moved = error.has_detail(public::HEAD_MOVED);
     let structural = error.code == rtdb_domain::errors::TABLE_VERSIONS_MOVED;
     if anomaly_step::may_repeat(passes, head_moved, structural, error.remedy().is_some()) {
         return Reason::Busy(Busy { code: error.diagnostic_code().to_owned(), class: class_told(error.unapplied_class()) });
@@ -463,7 +452,7 @@ fn invalid_request(error: &Anomaly) -> Reason {
 /// Map an [`Anomaly`] to its typed refusal reason without losing structured anomaly fields.
 pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
     let fallback = match refusal_step::fallback(&error.kind) {
-        Fallback::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),
+        Fallback::Busy(kind) => return busy_refusal(kind, error.code.detail, error.diagnostic_code()),
         Fallback::Request(request) => request_fallback(error, request),
         Fallback::Gone => Reason::Gone(Gone::default()),
         Fallback::Unavailable => Reason::Unavailable(Empty {}),
@@ -479,7 +468,7 @@ fn request_fallback(error: &Anomaly, request: refusal_step::RequestFallback) -> 
         RequestFallback::Conflict => conflict_reason(error),
         RequestFallback::Incorrect => Reason::InvalidRequest(Default::default()),
         RequestFallback::Forbidden => Reason::Forbidden(Empty {}),
-        RequestFallback::NotFound(missing) => absent_reason(missing),
+        RequestFallback::NotFound(missing) => absent_reason(missing, error.code.detail),
         RequestFallback::Unsupported => Reason::Unsupported(Unsupported { feature: error.code.name.to_owned() }),
     }
 }
@@ -508,7 +497,7 @@ mod tests {
     fn a_pool_that_is_still_needed_says_for_which_work() {
         use proto::refusal::{PoolNotEmpty, pool_not_empty::Kind as Work};
 
-        let refusal = Anomaly::from_code(Kind::Conflict(ConflictKind::PoolNotEmpty).code(), "refused");
+        let refusal = Anomaly::from_code(public::POOL_NOT_EMPTY.code(), "refused");
         let told = |error: &Anomaly| match reason_for_anomaly(error) {
             Reason::PoolNotEmpty(told) => told,
             other => panic!("{other:?}"),
@@ -545,16 +534,16 @@ mod tests {
         let decoded = rtdb_wire::error_codec::decode_anomaly(&rtdb_wire::error_codec::encode_anomaly(&error));
         assert_eq!(decoded.code, error.code);
         assert!(matches!(reason_for_anomaly(&decoded), Reason::RowPageUnbounded(_)));
-        let name_only = Code::new(row.name, Kind::Incorrect(IncorrectKind::InvalidPredicate));
+        let name_only = public::INVALID_PREDICATE.named(row.name);
         assert!(matches!(reason_for_anomaly(&Anomaly::from_code(name_only, row.name)), Reason::InvalidPredicate(_)));
     }
 
     #[test]
     fn data_replies_preserve_absence_floor_and_native_budget() {
-        let reason = |kind: Kind| reason_for_anomaly(&Anomaly::from_code(kind.code(), "refused"));
-        assert!(matches!(reason(Kind::Unavailable(UnavailableKind::KeyMissing)), Reason::KeyMissing(_)));
-        assert!(matches!(reason(Kind::Unavailable(UnavailableKind::SegmentExpired)), Reason::Unavailable(_)));
-        assert!(matches!(reason(Kind::Conflict(ConflictKind::GenerationBelowFloor)),
+        let reason = |code: Code| reason_for_anomaly(&Anomaly::from_code(code, "refused"));
+        assert!(matches!(reason(Kind::Unavailable(UnavailableKind::KeyMissing).code()), Reason::KeyMissing(_)));
+        assert!(matches!(reason(public::SEGMENT_EXPIRED.code()), Reason::Unavailable(_)));
+        assert!(matches!(reason(public::GENERATION_BELOW_FLOOR.code()),
             Reason::GenerationBelowFloor(floor) if floor == Default::default()));
         // Unrun.
         use proto::refusal::StorageRefusal::{GuardConflict, Unspecified};
@@ -563,9 +552,9 @@ mod tests {
             (ConflictKind::SerializationFailure, GuardConflict),
         ] {
             let code = Kind::Conflict(later.clone()).name().to_owned();
-            assert_eq!(reason(Kind::Conflict(later)), Reason::Busy(Busy { code, class: class.into() }));
+            assert_eq!(reason(Kind::Conflict(later).code()), Reason::Busy(Busy { code, class: class.into() }));
         }
-        assert!(matches!(reason(Kind::Conflict(ConflictKind::Conflict)), Reason::InvalidRequest(_)));
+        assert!(matches!(reason(Kind::Conflict(ConflictKind::Conflict).code()), Reason::InvalidRequest(_)));
         for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
             AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
             AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines, AnomalyLimit::SeriesBytes,
@@ -573,7 +562,7 @@ mod tests {
             let number = table::refused_limit_number(class);
             assert_eq!(table::refused_limit_of(number), Some(class));
             assert_eq!(format!("{:?}", LimitKind::try_from(number).unwrap()), format!("{class:?}"), "the table and the schema give one name");
-            match reason(Kind::Incorrect(IncorrectKind::LimitExceeded(class))) {
+            match reason(Kind::Incorrect(IncorrectKind::LimitExceeded(class)).code()) {
                 Reason::LimitExceeded(bound) => assert_eq!(table::refused_limit_of(bound.kind), Some(class)),
                 Reason::CapacityExceeded(capacity) => assert!(capacity.pin_class != 0 || !capacity.pin_account.is_empty()),
                 other => panic!("Lost {class:?} in {other:?}"),
@@ -583,32 +572,32 @@ mod tests {
 
     #[test]
     fn only_a_database_that_is_absent_is_refused_gone() {
-        let reason = |kind: NotFoundKind| reason_for_anomaly(&Anomaly::from_code(Kind::NotFound(kind).code(), "refused"));
-        for kind in [NotFoundKind::Database, NotFoundKind::NoHead] {
-            assert!(matches!(reason(kind), Reason::Gone(_)), "{kind:?}");
+        let reason = |kind: Code| reason_for_anomaly(&Anomaly::from_code(kind, "refused"));
+        for kind in [Kind::NotFound(NotFoundKind::Database).code(), public::NO_HEAD.code()] {
+            assert!(matches!(reason(kind.clone()), Reason::Gone(_)), "{kind:?}");
         }
-        for kind in [NotFoundKind::NotFound, NotFoundKind::FounderUndeclared, NotFoundKind::FenceRebuildUnknown, NotFoundKind::Table,
-            NotFoundKind::MissingObject, NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::NotRetained,
-            NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {
-            assert!(!matches!(reason(kind), Reason::Gone(_)), "{kind:?}");
+        for kind in [Kind::NotFound(NotFoundKind::NotFound).code(), public::FOUNDER_UNDECLARED.code(), public::FENCE_REBUILD_UNKNOWN.code(), public::TABLE.code(),
+            public::MISSING_OBJECT.code(), Kind::NotFound(NotFoundKind::KeyExpired).code(), public::CUT_RETIRED.code(), Kind::NotFound(NotFoundKind::NotRetained).code(),
+            public::CUT_UNSEALABLE.code(), public::INCOMPLETE_HISTORY.code()] {
+            assert!(!matches!(reason(kind.clone()), Reason::Gone(_)), "{kind:?}");
         }
-        assert!(matches!(reason(NotFoundKind::MissingObject), Reason::Unavailable(_)), "a missing object may only be out of reach");
-        assert!(matches!(reason(NotFoundKind::NotRetained), Reason::BasisRetired(_)));
+        assert!(matches!(reason(public::MISSING_OBJECT.code()), Reason::Unavailable(_)), "a missing object may only be out of reach");
+        assert!(matches!(reason(Kind::NotFound(NotFoundKind::NotRetained).code()), Reason::BasisRetired(_)));
     }
 
     const CAPABILITY_REFUSED: Code = Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-    const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::IdTaken));
+    const CLAIMED_ID_TAKEN: Code = public::ID_TAKEN.named("rtdb.multi/claimed-id-taken");
     const ERASE_FAMILY: Code = Code::new("rtdb/erase-family", Kind::Unsupported(UnsupportedKind::Unsupported));
-    const FRAME_UNAVAILABLE: Code = Code::new("rtdb.adapter/frame-unavailable", Kind::NotFound(NotFoundKind::IncompleteHistory));
-    const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
+    const FRAME_UNAVAILABLE: Code = public::INCOMPLETE_HISTORY.named("rtdb.adapter/frame-unavailable");
+    const IDEMPOTENCY_KEY: Code = public::KEY_CONFLICT.named("rtdb/idempotency-key");
     const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
     const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal::NoWriter));
-    const PIN_CONFLICT: Code = Code::new("rtdb/pin-conflict", Kind::Incorrect(IncorrectKind::PinConflict));
-    const PIN_OUT_OF_WINDOW: Code = Code::new("rtdb/pin-out-of-window", Kind::Incorrect(IncorrectKind::OutOfWindow));
+    const PIN_CONFLICT: Code = public::PIN_CONFLICT.named("rtdb/pin-conflict");
+    const PIN_OUT_OF_WINDOW: Code = public::OUT_OF_WINDOW.named("rtdb/pin-out-of-window");
     const PIPELINE_FULL: Code = Code::new("rtdb/pipeline-full", Kind::Busy(rtdb_value::error::BusyKind::Busy));
     const ROW_DEADLINE_EDIT: Code = Code::new("rtdb.adapter/row-deadline-edit", Kind::Incorrect(IncorrectKind::Invalid));
     const ROW_DEADLINE_LIMIT: Code = Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)));
-    const WRITER_QUARANTINED: Code = Code::new("rtdb/writer-quarantined", Kind::Conflict(ConflictKind::Quarantined));
+    const WRITER_QUARANTINED: Code = public::QUARANTINED.named("rtdb/writer-quarantined");
 
     #[test]
     fn quarantine_has_its_own_definite_refusal() {
@@ -689,7 +678,7 @@ mod tests {
             head_version: 2,
             held: None,
         })));
-        let raced = Anomaly::from_code(Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::HeadMoved)), "another seal won");
+        let raced = Anomaly::from_code(public::HEAD_MOVED.named("rtdb/head-moved"), "another seal won");
         assert_eq!(anomaly_refusal(&raced), None);
         assert!(matches!(reason_for_anomaly(&raced), Reason::Busy(busy) if busy.code == "rtdb/head-moved"));
         let outdated = raced.with_remedy(Remedy::LastCommitOutdated);
@@ -932,44 +921,44 @@ mod tests {
     fn each_decision_leaf_names_its_refusal_whatever_the_code_text() {
         let database = [4; 16];
         let cases = [
-            (Kind::Conflict(ConflictKind::Fenced), Reason::Fenced(Fenced { epoch: Some(3) })),
-            (Kind::Conflict(ConflictKind::NameTaken), Reason::NameTaken(NameTaken { name: "orders".into() })),
-            (Kind::Conflict(ConflictKind::ForkReservationMissing), Reason::ForkReservationMissing(Empty {})),
-            (Kind::Conflict(ConflictKind::ForkAttachSelected), Reason::ForkAttachSelected(Empty {})),
-            (Kind::Conflict(ConflictKind::ForkDiscardSelected), Reason::ForkDiscardSelected(Empty {})),
-            (Kind::Conflict(ConflictKind::ForkIdSpent), Reason::ForkIdSpent(Empty {})),
-            (Kind::Conflict(ConflictKind::BirthEndedUnborn), Reason::BirthEndedUnborn(Empty {})),
-            (Kind::Conflict(ConflictKind::BirthPoolUncovered), Reason::BirthPoolUncovered(Empty {})),
-            (Kind::Busy(rtdb_value::error::BusyKind::NoBirthPool), Reason::NoBirthPool(Empty {})),
-            (Kind::Unavailable(UnavailableKind::ReplicationDiffers), Reason::ReplicationDiffers(Empty {})),
-            (Kind::Fault(FaultKind::UnrecordableDecision), Reason::UnrecordableDecision(Empty {})),
-            (Kind::Conflict(ConflictKind::RestoreGivenUp), Reason::RestoreGivenUp(Empty {})),
-            (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),
-            (Kind::Conflict(ConflictKind::Expired), Reason::Expired(Expired { mutation_index: None })),
-            (Kind::Conflict(ConflictKind::RowAbsent), Reason::RowAbsent(RowAbsent { mutation_index: None })),
-            (Kind::Interrupted(InterruptedKind::Withdrawn), Reason::Withdrawn(Empty {})),
-            (Kind::Conflict(ConflictKind::CapacityExceeded), Reason::CapacityExceeded(CapacityExceeded::default())),
-            (Kind::Conflict(ConflictKind::PoolNotEmpty), Reason::PoolNotEmpty(Default::default())),
-            (Kind::Conflict(ConflictKind::PoolClosed), Reason::PoolClosed(Empty {})),
-            (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(UnknownTable { table: None })),
-            (Kind::Conflict(ConflictKind::AssertFailed), Reason::AssertFailed(Default::default())),
-            (Kind::Unsupported(UnsupportedKind::ReservationDisabled), Reason::ReservationDisabled(Empty {})),
-            (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail { code: "rtdb.test/any-text".into(), detail: String::new() })),
-            (Kind::Incorrect(IncorrectKind::MemberIpv4), Reason::MemberIpv4(Empty {})),
-            (Kind::Incorrect(IncorrectKind::UnitIdTooShort), Reason::UnitIdTooShort(Empty {})),
-            (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Default::default())),
-            (Kind::Incorrect(IncorrectKind::RowPageUnbounded), Reason::RowPageUnbounded(Empty {})),
-            (Kind::Incorrect(IncorrectKind::ErasedAggregateField), Reason::ErasedAggregateField(Empty {})),
-            (Kind::Forbidden(ForbiddenKind::ImmutableLineage), Reason::ImmutableLineage(Empty {})),
-            (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), Reason::ProtectedRowUnreadable(Empty {})),
-            (Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter), Reason::ConstraintAboveWriter(Empty {})),
+            (Kind::Conflict(ConflictKind::Fenced).code(), Reason::Fenced(Fenced { epoch: Some(3) })),
+            (public::NAME_TAKEN.code(), Reason::NameTaken(NameTaken { name: "orders".into() })),
+            (public::FORK_RESERVATION_MISSING.code(), Reason::ForkReservationMissing(Empty {})),
+            (public::FORK_ATTACH_SELECTED.code(), Reason::ForkAttachSelected(Empty {})),
+            (public::FORK_DISCARD_SELECTED.code(), Reason::ForkDiscardSelected(Empty {})),
+            (public::FORK_ID_SPENT.code(), Reason::ForkIdSpent(Empty {})),
+            (public::BIRTH_ENDED_UNBORN.code(), Reason::BirthEndedUnborn(Empty {})),
+            (Kind::Conflict(ConflictKind::BirthPoolUncovered).code(), Reason::BirthPoolUncovered(Empty {})),
+            (public::NO_BIRTH_POOL.code(), Reason::NoBirthPool(Empty {})),
+            (Kind::Unavailable(UnavailableKind::ReplicationDiffers).code(), Reason::ReplicationDiffers(Empty {})),
+            (Kind::Fault(FaultKind::UnrecordableDecision).code(), Reason::UnrecordableDecision(Empty {})),
+            (public::RESTORE_GIVEN_UP.code(), Reason::RestoreGivenUp(Empty {})),
+            (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }).code(), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),
+            (public::EXPIRED.code(), Reason::Expired(Expired { mutation_index: None })),
+            (public::ROW_ABSENT.code(), Reason::RowAbsent(RowAbsent { mutation_index: None })),
+            (Kind::Interrupted(InterruptedKind::Withdrawn).code(), Reason::Withdrawn(Empty {})),
+            (public::CAPACITY_EXCEEDED.code(), Reason::CapacityExceeded(CapacityExceeded::default())),
+            (public::POOL_NOT_EMPTY.code(), Reason::PoolNotEmpty(Default::default())),
+            (public::POOL_CLOSED.code(), Reason::PoolClosed(Empty {})),
+            (public::TABLE.code(), Reason::UnknownTable(UnknownTable { table: None })),
+            (public::ASSERT_FAILED.code(), Reason::AssertFailed(Default::default())),
+            (public::RESERVATION_DISABLED.code(), Reason::ReservationDisabled(Empty {})),
+            (public::INVALID_PREDICATE.code(), Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail { code: "rtdb.test/any-text".into(), detail: String::new() })),
+            (public::MEMBER_IPV4.code(), Reason::MemberIpv4(Empty {})),
+            (public::UNIT_ID_TOO_SHORT.code(), Reason::UnitIdTooShort(Empty {})),
+            (public::INVALID_READ_WITNESS.code(), Reason::InvalidReadWitness(Default::default())),
+            (Kind::Incorrect(IncorrectKind::RowPageUnbounded).code(), Reason::RowPageUnbounded(Empty {})),
+            (public::ERASED_AGGREGATE_FIELD.code(), Reason::ErasedAggregateField(Empty {})),
+            (public::IMMUTABLE_LINEAGE.code(), Reason::ImmutableLineage(Empty {})),
+            (public::PROTECTED_ROW_UNREADABLE.code(), Reason::ProtectedRowUnreadable(Empty {})),
+            (public::CONSTRAINT_ABOVE_WRITER.code(), Reason::ConstraintAboveWriter(Empty {})),
         ];
         for (kind, reason) in cases {
-            let error = Anomaly::from_code(Code::new("rtdb.test/any-text", kind.clone()), "")
+            let error = Anomaly::from_code(Code { name: "rtdb.test/any-text", ..kind.clone() }, "")
                 .with_epoch_in_force(3).with_taken_name("orders");
             assert_eq!(anomaly_refusal(&error), Some(reason), "{kind:?}");
         }
-        let stale = Anomaly::from_code(Code::new("rtdb.test/any-text", Kind::Conflict(ConflictKind::WriterEpochStale)), "")
+        let stale = Anomaly::from_code(public::WRITER_EPOCH_STALE.named("rtdb.test/any-text"), "")
             .with_held_scope(&held_scope(database));
         assert_eq!(anomaly_refusal(&stale), Some(Reason::WriterEpochStale(WriterEpochStale {
             current_scope: Some(ServingScope::placed(ScopeRef { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }, "p", "c")),

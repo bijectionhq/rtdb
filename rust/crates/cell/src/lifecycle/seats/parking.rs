@@ -1,5 +1,6 @@
 //! Seals a writer cold and retains its exact evidence.
 
+use rtdb_value::error::public;
 use std::convert::Infallible;
 
 use super::*;
@@ -9,7 +10,7 @@ use rtdb_effects::plan::drive;
 use rtdb_reclaim::kernel_step::{SuspendWriter, suspend_writer_step};
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_value::counter::next_u64;
-use rtdb_value::error::{BusyKind, Kind, Retry, UnavailableKind};
+use rtdb_value::error::Retry;
 
 use crate::lifecycle::{OwnWrite, pool_heads::only_ends};
 
@@ -490,8 +491,8 @@ fn own_end(segment: &SegmentRef, settled: Option<&SealedFrame>, through: u64) ->
 
 /// What a park is told of a writer that `ready` stopped and that cut no root.
 fn refused_cut(ready: Ready, error: Anomaly) -> Told<Ready, CutRoot, Parked, Anomaly> {
-    let uncertified = error.is(&Kind::Busy(BusyKind::UncertifiedCoverage));
-    let expired = error.is(&Kind::Unavailable(UnavailableKind::SegmentExpired));
+    let uncertified = error.has_detail(public::UNCERTIFIED_COVERAGE);
+    let expired = error.has_detail(public::SEGMENT_EXPIRED);
     match parking_step::uncut(uncertified, expired) {
         Uncut::Uncertified => Told::Uncertified(error),
         Uncut::Expired => Told::Expired(ready, error),

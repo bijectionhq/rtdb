@@ -3278,10 +3278,10 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 
     def test_a_suspended_submit_decides_on_the_suspended_kind(self):
-        decision = "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), writer_epoch.is_some(),"
+        decision = "error.has_detail(public::SUSPENDED), writer_epoch.is_some(),"
         self.check_rejected_replacements(
             "suspension", "a writer is asked again only as the verified step answers for its refusal", decision,
-            (decision.replace("ConflictKind::Suspended", "ConflictKind::HeadMoved"),),
+            (decision.replace("public::SUSPENDED", "public::HEAD_MOVED"),),
         )
 
     def test_a_recovery_that_goes_on_failing_is_told(self):
@@ -3446,7 +3446,7 @@ class WriterShellTests(ShellCase):
             ("the log reports uncertainty before the seat sees a fence or quarantine",
              "WriteError::Unknown(_) => Self::Unknown,", "WriteError::Unknown(_) => Self::Taken,"),
             ("the seat distinguishes quarantine and both pressure signals before recovery",
-             "Kind::Busy(BusyKind::LogFull) => Self::LogFull,", "Kind::Busy(BusyKind::LogFull) => Self::FlushPressure,"),
+             "Some(public::LOG_FULL) => Self::LogFull,", "Some(public::LOG_FULL) => Self::FlushPressure,"),
             ("the batch disposition uses the original attempt before any withdrawal and its own mapped anomaly",
              "let failure_kind = AttemptFailureKind::of(&error);", "let failure_kind = AttemptFailureKind::Absent;"),
         ):
@@ -4756,10 +4756,10 @@ class WriterShellTests(ShellCase):
         law = "a writer is asked again only as the verified step answers for its refusal"
         for original, replacement in (
             # Any refusal, or a call at a writer epoch, wakes for erasure;
-            ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), writer_epoch.is_some(),",
+            ("error.has_detail(public::SUSPENDED), writer_epoch.is_some(),",
              "true, writer_epoch.is_some(),"),
-            ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), writer_epoch.is_some(),",
-             "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), false,"),
+            ("error.has_detail(public::SUSPENDED), writer_epoch.is_some(),",
+             "error.has_detail(public::SUSPENDED), false,"),
             # or the refusal stands even for an erase-only submit.
             ("target = ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await;", "let _ = purpose;"),
         ):

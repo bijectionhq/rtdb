@@ -383,7 +383,7 @@ impl HeadAuthority for FakeHeads {
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
         if self.given_up_restores.lock().contains(&(db, retry_digest)) {
             // A node's answer reaches Control with the code of its kind.
-            return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_GIVEN_UP.kind.code(), "The restore was given up"));
+            return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_GIVEN_UP.public_code(), "The restore was given up"));
         }
         Ok(self.restores.lock().get(&(db, retry_digest)).cloned())
     }

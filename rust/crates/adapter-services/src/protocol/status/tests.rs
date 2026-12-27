@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use super::*;
 use crate::protocol::{
     proto::{self, Cut, refusal::{self, Gone, GoneCause, OverloadDimension, Overloaded}},
@@ -9,7 +10,7 @@ const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new
 fn malformed_predicates_have_distinct_cursor_subscription_and_lifecycle_answers() {
     use rtdb_value::error::{ForbiddenKind, IncorrectKind};
 
-    let invalid = Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), "predicate");
+    let invalid = Anomaly::from_code(public::INVALID_PREDICATE.code(), "predicate");
     assert!(matches!(routed_refusal(RefusalSite::SectionCursor, &invalid), Reason::RankedContinuationStale(_)));
     assert!(matches!(crate::protocol::watch::watch_subscription_refusal(&invalid), Reason::InvalidRequest(_)));
     assert!(matches!(crate::protocol::lifecycle::refusal(&invalid), Reason::InvalidPredicate(_)));
@@ -65,10 +66,10 @@ fn stable_actor_and_configuration_drift_refusals_are_distinct_definite_permissio
     use rtdb_value::error::{ForbiddenKind, Kind, Retry};
 
     for (leaf, expected) in [
-        (ForbiddenKind::NoStableActor, Reason::NoStableActor(Empty {})),
-        (ForbiddenKind::ConfigurationDrift, Reason::ConfigurationDrift(Empty {})),
+        (public::NO_STABLE_ACTOR, Reason::NoStableActor(Empty {})),
+        (public::CONFIGURATION_DRIFT, Reason::ConfigurationDrift(Empty {})),
     ] {
-        let error = Anomaly::from_code(Kind::Forbidden(leaf).code(), "refused");
+        let error = Anomaly::from_code(leaf.code(), "refused");
         assert_eq!(error.retry(), Retry::Never);
         let status = status_from_anomaly(error, RefusalEffect::NotApplied);
         assert_eq!(status.code(), Code::PermissionDenied);
@@ -339,18 +340,18 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
 
 #[test]
 fn founder_opening_status_round_trips_keep_the_definite_refusal() {
-    use rtdb_value::error::{IncorrectKind, Kind, NotFoundKind};
+    use rtdb_value::error::{IncorrectKind, Kind};
     use rtdb_wire::{error::v1::ErrorKind, error_codec::encode_anomaly, grpc};
 
     for (kind, error_kind, reason, code) in [
-        (Kind::NotFound(NotFoundKind::FounderUndeclared), ErrorKind::NotFoundFounderUndeclared,
+        (public::FOUNDER_UNDECLARED.code(), ErrorKind::NotFoundFounderUndeclared,
             Reason::FounderUndeclared(Empty {}), Code::NotFound),
-        (Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity), ErrorKind::IncorrectFounderAuthorityIntegrity,
+        (public::FOUNDER_AUTHORITY_INTEGRITY.code(), ErrorKind::IncorrectFounderAuthorityIntegrity,
             Reason::FounderAuthorityIntegrity(Empty {}), Code::InvalidArgument),
-        (Kind::Incorrect(IncorrectKind::NotAFounder), ErrorKind::IncorrectNotAFounder,
+        (public::NOT_A_FOUNDER.code(), ErrorKind::IncorrectNotAFounder,
             Reason::NotAFounder(Empty {}), Code::InvalidArgument),
     ] {
-        let error = Anomaly::from_code(kind.code(), "founder opening refused");
+        let error = Anomaly::from_code(kind, "founder opening refused");
         assert_eq!(encode_anomaly(&error).kind, error_kind as i32);
         assert_eq!(reason_for_anomaly(&error), reason);
         let relayed = status_from_external(grpc::anomaly(error), RefusalEffect::NotApplied);
@@ -367,18 +368,18 @@ fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_statu
     use rtdb_wire::{error::v1::ErrorKind, error_codec::encode_anomaly, grpc};
 
     for (kind, error_kind, reason, code) in [
-        (Kind::Conflict(ConflictKind::UnitErasedSinceDecision), ErrorKind::ConflictUnitErasedSinceDecision,
+        (public::UNIT_ERASED_SINCE_DECISION.code(), ErrorKind::ConflictUnitErasedSinceDecision,
             Reason::UnitErasedSinceDecision(Empty {}), Code::Aborted),
-        (Kind::Conflict(ConflictKind::EraseRetired), ErrorKind::ConflictEraseRetired,
+        (Kind::Conflict(ConflictKind::EraseRetired).code(), ErrorKind::ConflictEraseRetired,
             Reason::EraseRetired(Empty {}), Code::Aborted),
-        (Kind::Busy(BusyKind::ErasureBehind), ErrorKind::BusyErasureBehind,
+        (public::ERASURE_BEHIND.code(), ErrorKind::BusyErasureBehind,
             Reason::ErasureBehind(Empty {}), Code::ResourceExhausted),
-        (Kind::Busy(BusyKind::EraseStagingHeld), ErrorKind::BusyEraseStagingHeld,
+        (public::ERASE_STAGING_HELD.code(), ErrorKind::BusyEraseStagingHeld,
             Reason::EraseStagingHeld(Empty {}), Code::FailedPrecondition),
-        (Kind::Busy(BusyKind::ErasureFenced), ErrorKind::BusyErasureFenced,
+        (public::ERASURE_FENCED.code(), ErrorKind::BusyErasureFenced,
             Reason::ErasureFenced(Empty {}), Code::FailedPrecondition),
     ] {
-        let error = Anomaly::from_code(kind.code(), "erasure refusal");
+        let error = Anomaly::from_code(kind.clone(), "erasure refusal");
         assert_eq!(encode_anomaly(&error).kind, error_kind as i32);
         assert_eq!(reason_for_anomaly(&error), reason);
         let refusal = Refusal::for_write(Verb::Submit, WriteRefused::settled(reason));
@@ -388,7 +389,7 @@ fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_statu
         let relayed = status_from_external(grpc::anomaly(error), RefusalEffect::NotApplied);
         for status in [direct, relayed] {
             assert_eq!(status.code(), code);
-            assert_eq!(grpc::decode_status_anomaly(&status).unwrap().kind, kind);
+            assert_eq!(grpc::decode_status_anomaly(&status).unwrap().code, kind);
             assert_eq!(decode_status_refusal(&status), Some(refusal.clone()));
         }
     }
@@ -503,7 +504,7 @@ fn a_writer_error_says_whether_the_write_stands_in_the_refusal_of_every_unkeyed_
 
 #[test]
 fn a_refusal_that_leaves_a_write_open_stays_open_after_the_handoff() {
-    let error = Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::ErasureBehind).code(), "busy");
+    let error = Anomaly::from_code(public::ERASURE_BEHIND.code(), "busy");
     let settled = status_after_handoff(Verb::AdvanceRetentionFloor, status_from_anomaly(error.clone(), RefusalEffect::NotApplied));
     assert_eq!(decode_status_refusal(&settled).unwrap().effect(), Effect::NotApplied);
     let open = status_after_handoff(Verb::AdvanceRetentionFloor, status_from_anomaly(error, RefusalEffect::MayHaveApplied));
@@ -559,9 +560,10 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
     use rtdb_value::error::Code as AnomalyCode;
 
     let generic = |code: AnomalyCode| {
-        let class = match code.kind {
-            Kind::Busy(BusyKind::BasisAhead) => refusal::StorageRefusal::BasisAhead,
-            Kind::Busy(BusyKind::ResourceExhausted | BusyKind::FlushPressure | BusyKind::LogFull) => refusal::StorageRefusal::QuotaExceeded,
+        let class = match code.detail {
+            Some(public::BASIS_AHEAD) => refusal::StorageRefusal::BasisAhead,
+            Some(public::FLUSH_PRESSURE | public::LOG_FULL) => refusal::StorageRefusal::QuotaExceeded,
+            _ if matches!(code.kind, Kind::Busy(BusyKind::ResourceExhausted)) => refusal::StorageRefusal::QuotaExceeded,
             _ => refusal::StorageRefusal::Unspecified,
         };
         let expected = Reason::Busy(refusal::Busy { code: code.name.to_owned(), class: class.into() });
@@ -575,12 +577,12 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
         (rtdb_erasure::errors::ERASE_STAGING_HELD, Reason::EraseStagingHeld(Empty {})),
     ];
     for leaf in [
-        BusyKind::BasisAhead, BusyKind::ErasurePending, BusyKind::FlushPressure, BusyKind::LogFull,
-        BusyKind::NeedReads, BusyKind::UncertifiedCoverage, BusyKind::ParkUnsettled, BusyKind::FencesUnenrolled,
-        BusyKind::FenceRegistersUnavailable, BusyKind::FenceRegisterBehind, BusyKind::FenceRegisterRebuilt,
-        BusyKind::FenceCensusUnsettled,
+        public::BASIS_AHEAD, public::ERASURE_PENDING, public::FLUSH_PRESSURE, public::LOG_FULL,
+        public::NEED_READS, public::UNCERTIFIED_COVERAGE, public::PARK_UNSETTLED, public::FENCES_UNENROLLED,
+        public::FENCE_REGISTERS_UNAVAILABLE, public::FENCE_REGISTER_BEHIND, public::FENCE_REGISTER_REBUILT,
+        public::FENCE_CENSUS_UNSETTLED,
     ] {
-        cases.push(generic(Kind::Busy(leaf).code()));
+        cases.push(generic(leaf.code()));
     }
     for (code, expected) in cases {
         let name = code.name;
@@ -858,16 +860,16 @@ fn a_mutation_whose_error_leaves_its_fate_unknown_is_never_answered_as_not_appli
         InterruptedKind::CompletionUnknown, InterruptedKind::Cancelled, InterruptedKind::DeadlineExceeded, InterruptedKind::Equivocated,
     ].map(Kind::Interrupted).into_iter().chain([
         UnavailableKind::Unavailable, UnavailableKind::Stopping, UnavailableKind::PeerIo, UnavailableKind::TerminalUnsealed,
-        UnavailableKind::KeyMissing, UnavailableKind::ReadRestartsExhausted, UnavailableKind::OutcomeUnknown,
-        UnavailableKind::LogUnavailable, UnavailableKind::SegmentExpired, UnavailableKind::ReplicationDiffers,
-    ].map(Kind::Unavailable)).chain([
-        FaultKind::Internal, FaultKind::CorruptObject, FaultKind::KeyLost, FaultKind::Regressed, FaultKind::PlainCommitment,
-        FaultKind::NonEraseRecord, FaultKind::DisposedMarkLost, FaultKind::ErasureIncident,
-    ].map(Kind::Fault)).chain([
+        UnavailableKind::KeyMissing, UnavailableKind::ReplicationDiffers,
+    ].map(Kind::Unavailable)).chain([Kind::Fault(FaultKind::Internal)]).chain([
         ConflictKind::RetryUnverifiable { position: 7 }, ConflictKind::RetryHistoryLost, ConflictKind::RetryAnotherPlace,
-    ].map(Kind::Conflict));
+    ].map(Kind::Conflict)).map(|kind| kind.code()).chain([
+        public::READ_RESTARTS_EXHAUSTED, public::OUTCOME_UNKNOWN, public::LOG_UNAVAILABLE, public::SEGMENT_EXPIRED,
+        public::CORRUPT_OBJECT, public::KEY_LOST, public::REGRESSED, public::PLAIN_COMMITMENT,
+        public::NON_ERASE_RECORD, public::DISPOSED_MARK_LOST, public::ERASURE_INCIDENT,
+    ].map(public::Detail::code));
     for kind in kinds {
-        let error = Anomaly::from_code(kind.code(), "refused");
+        let error = Anomaly::from_code(kind.clone(), "refused");
         assert!(matches!(error.fate_after_send(), Fate::Unknown { .. }), "{kind:?}");
         assert_eq!(WriteRefused::of(reason_for_anomaly(&error), &error).effect(Verb::Submit), RefusalEffect::MayHaveApplied, "{kind:?}");
     }

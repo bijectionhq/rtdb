@@ -1,9 +1,10 @@
 //! The codes of a refusal that this crate makes.
 
-use rtdb_value::error::{Code, ConflictKind, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
+use rtdb_value::error::public;
+use rtdb_value::error::{Code, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
 
 /// A fresh decision or read whose expected versions differ from those in force; nothing was applied.
-pub const TABLE_VERSIONS_MOVED: Code = Code::new("rtdb.versions/moved", Kind::Conflict(ConflictKind::HeadMoved));
+pub const TABLE_VERSIONS_MOVED: Code = public::HEAD_MOVED.named("rtdb.versions/moved");
 /// An expected version is at its limit, where it no longer tells successive writes apart.
 pub const TABLE_VERSIONS_EXHAUSTED: Code = Code::new("rtdb.versions/exhausted", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// An expected erasure version on a database with ancestors, whose masks can change it without a local commit.
@@ -15,4 +16,4 @@ pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFo
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
 
 pub const ADDRESS_KIND: Code = Code::new("rtdb.net/address-kind", Kind::Incorrect(IncorrectKind::Invalid));
-pub const MEMBER_IPV4: Code = Code::new("rtdb.net/member-ipv4", Kind::Incorrect(IncorrectKind::MemberIpv4));
+pub const MEMBER_IPV4: Code = public::MEMBER_IPV4.named("rtdb.net/member-ipv4");

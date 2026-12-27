@@ -1,5 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
+use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, UnavailableKind};
 
 pub const ABSORBED_SKETCHES: Code = Code::new("rtdb.catalog/absorbed-sketches", Kind::Fault(FaultKind::Internal));
@@ -17,10 +18,10 @@ pub const CORRUPT_DATA_FILE: rtdb_format::errors::Damage = rtdb_format::errors::
 /// A page of a data file that has something under a null or beside its rows, where a value that was taken away can still
 /// lie. Our writers have cleared their pages since. A merge and an erase read such a page, and what they write is clear.
 pub const UNCLEARED_PAGE: rtdb_format::errors::Damage = rtdb_format::errors::Damage::of("rtdb.query/uncleared-page");
-pub const CORRUPT_PAGE: Code = Code::new("rtdb.catalog/corrupt-page", Kind::Fault(FaultKind::CorruptObject));
+pub const CORRUPT_PAGE: Code = public::CORRUPT_OBJECT.named("rtdb.catalog/corrupt-page");
 pub const CROSS_SHARD: Code = Code::new("rtdb.shard/cross-shard", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CUT_REGRESSED: Code = Code::new("rtdb.census/cut-regressed", Kind::Fault(FaultKind::Internal));
-pub const CUT_RETIRED: Code = Code::new(rtdb_value::error::CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired));
+pub const CUT_RETIRED: Code = public::CUT_RETIRED.named(rtdb_value::error::CUT_RETIRED);
 pub const DEFINITION_HISTORY_FULL: Code = Code::new("rtdb/definition-history-full", Kind::Busy(BusyKind::Busy));
 pub const DELTA: Code = Code::new("rtdb.catalog/delta", Kind::Fault(FaultKind::Internal));
 pub const DELTA_BASE: Code = Code::new("rtdb.catalog/delta-base", Kind::Incorrect(IncorrectKind::Invalid));
@@ -136,7 +137,7 @@ pub const SCHEMA_TYPE: Code = Code::new("rtdb/schema-type", Kind::Incorrect(Inco
 pub const SCHEMA_TYPE_CHANGE: Code = Code::new("rtdb/schema-type-change", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCOPED_HOLD: Code = Code::new("rtdb/scoped-hold", Kind::NotFound(NotFoundKind::NotFound));
 /// A read at a cut older than the history of the table versions keeps.
-pub const TABLE_VERSIONS_RETIRED: Code = Code::new("rtdb.versions/retired", Kind::NotFound(NotFoundKind::CutRetired));
+pub const TABLE_VERSIONS_RETIRED: Code = public::CUT_RETIRED.named("rtdb.versions/retired");
 pub const SKETCH_READ_BOUND: Code =
     Code::new("rtdb.catalog/sketch-read-bound", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SKETCH_UNREADABLE: Code = Code::new("rtdb.catalog/sketch-unreadable", Kind::Fault(FaultKind::Internal));
@@ -151,12 +152,12 @@ pub const TIMELINE_ORDER: Code = Code::new("rtdb.census/timeline-order", Kind::F
 pub const UNIT_ERASING: Code = Code::new("rtdb.shard/unit-erasing", Kind::Busy(BusyKind::Busy));
 /// A write decided before a fold that closes a unit it lands, refused at its append (SHARD-v2 §5.1 K9, K10): retryable, and
 /// its retry is decided under the closure, so it is refused `Erased` there.
-pub const UNIT_ERASED_SINCE_DECISION: Code = Code::new("rtdb.shard/unit-erased-since-decision", Kind::Conflict(ConflictKind::UnitErasedSinceDecision));
+pub const UNIT_ERASED_SINCE_DECISION: Code = public::UNIT_ERASED_SINCE_DECISION.named("rtdb.shard/unit-erased-since-decision");
 pub const TOTALS_OUT_OF_RANGE: Code = Code::new("rtdb.census/totals-out-of-range", Kind::Fault(FaultKind::Internal));
 pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order", Kind::Fault(FaultKind::Internal));
 pub const UNADDRESSED_EFFECT: Code = Code::new("rtdb.fold/unaddressed-effect", Kind::Fault(FaultKind::Internal));
 pub const UNDECLARED_COLUMN: Code = Code::new("rtdb/undeclared-column", Kind::Incorrect(IncorrectKind::Invalid));
-pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis", Kind::Incorrect(IncorrectKind::UnknownBasis));
+pub const UNKNOWN_BASIS: Code = public::UNKNOWN_BASIS.named("rtdb/unknown-basis");
 /// The refusal of a bounded key range over a table holding an entity whose `_id` has no byte order.
 pub const UNORDERED_ID: Code = Code::new("rtdb/unordered-id", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const UNREGISTERED_ADDRESS: Code = Code::new("rtdb.fold/unregistered-address", Kind::Fault(FaultKind::Internal));

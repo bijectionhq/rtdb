@@ -1,6 +1,7 @@
 //! Which refusals belong to a PrimaryRows request and which permit a smaller page.
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::error::public;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
@@ -239,10 +240,11 @@ pub(super) open spec fn status_spec(
     else { Status::Other }
 }
 
-pub open spec fn missing_selection(kind: Kind) -> bool {
-    (kind matches Kind::Incorrect(reason) && reason is UnknownBasis)
-        || (kind matches Kind::NotFound(reason) && (reason is NotFound || reason is Database
-            || reason is Table || reason is CutRetired || reason is CutUnsealable || reason is IncompleteHistory))
+pub open spec fn missing_selection(kind: Kind, detail: Option<public::Detail>) -> bool {
+    ||| kind matches Kind::Incorrect(reason) && reason is Invalid && detail == Some(public::UNKNOWN_BASIS)
+    ||| kind matches Kind::NotFound(reason) && (reason is Database || (reason is NotFound && (
+        detail is None || detail == Some(public::TABLE) || detail == Some(public::CUT_RETIRED)
+        || detail == Some(public::CUT_UNSEALABLE) || detail == Some(public::INCOMPLETE_HISTORY))))
 }
 
 pub open spec fn unbounded(kind: Kind) -> bool {
@@ -257,21 +259,22 @@ pub open spec fn oversized(kind: Kind) -> bool {
 /// A typed selection or work refusal takes precedence over an erasure diagnostic.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == status_spec(missing_selection(*kind), unbounded(*kind), oversized(*kind),
+        out == status_spec(missing_selection(*kind, detail), unbounded(*kind), oversized(*kind),
             match code { Some(name) => Some(name@), None => None }, erased@),
-        out is Unavailable <==> missing_selection(*kind),
+        out is Unavailable <==> missing_selection(*kind, detail),
         out is RowPageUnbounded <==> unbounded(*kind),
         out is MessageSize <==> oversized(*kind),
-        out is Erased <==> !missing_selection(*kind) && !unbounded(*kind) && !oversized(*kind)
+        out is Erased <==> !missing_selection(*kind, detail) && !unbounded(*kind) && !oversized(*kind)
             && (code matches Some(name) && name@ == erased@),
-        out is Other <==> !missing_selection(*kind) && !unbounded(*kind) && !oversized(*kind)
+        out is Other <==> !missing_selection(*kind, detail) && !unbounded(*kind) && !oversized(*kind)
             && !(code matches Some(name) && name@ == erased@),
 ))]
-pub(super) fn status(kind: &Kind, code: Option<&[u8]>, erased: &[u8]) -> Status {
+pub(super) fn status(kind: &Kind, detail: Option<public::Detail>, code: Option<&[u8]>, erased: &[u8]) -> Status {
     match kind {
-        Kind::Incorrect(IncorrectKind::UnknownBasis)
-        | Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::Database | NotFoundKind::Table
-            | NotFoundKind::CutRetired | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory) => Status::Unavailable,
+        Kind::Incorrect(IncorrectKind::Invalid) if matches!(detail, Some(public::UNKNOWN_BASIS)) => Status::Unavailable,
+        Kind::NotFound(NotFoundKind::Database) => Status::Unavailable,
+        Kind::NotFound(NotFoundKind::NotFound) if matches!(detail, None | Some(public::TABLE | public::CUT_RETIRED
+            | public::CUT_UNSEALABLE | public::INCOMPLETE_HISTORY)) => Status::Unavailable,
         Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,
         Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize)) => Status::MessageSize,
         _ => if erased_since_basis(code, erased) { Status::Erased } else { Status::Other },

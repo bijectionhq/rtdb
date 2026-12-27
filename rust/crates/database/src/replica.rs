@@ -40,6 +40,7 @@ mod publication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replica_step;
 
+use rtdb_value::error::public;
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -1352,7 +1353,7 @@ impl FollowedRead {
         }
         let opening = applied.opening.ok_or_else(replica_unloaded)?;
         if opening.admits_placed_family() {
-            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
+            return Err(Anomaly::from_code(public::GENERATION_ENDED.code(),
                 "The follower's catalog no longer admits the Home runtime"));
         }
         applied.head.ok_or_else(replica_unloaded)

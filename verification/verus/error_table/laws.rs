@@ -12,14 +12,14 @@ verus! {
 
 /// M59. Only a dimension carried by the typed anomaly can reach the overload decoder.
 fn adapter_overload_crosses(dimension: crate::error::Overload, code: &str) {
-    let refusal = crate::refusal_step::pressure(crate::error::BusyKind::Overloaded(dimension), code);
+    let refusal = crate::refusal_step::pressure(crate::error::BusyKind::Overloaded(dimension), None, code);
     assert(refusal is Overloaded);
     if let crate::refusal_step::Pressure::Overloaded(value) = refusal {
         let number = crate::table::overload_number(value);
         let decoded = overload_of(number);
         assert(decoded == Some(dimension));
     }
-    let plain = crate::refusal_step::pressure(crate::error::BusyKind::ResourceExhausted, code);
+    let plain = crate::refusal_step::pressure(crate::error::BusyKind::ResourceExhausted, None, code);
     assert(plain == crate::refusal_step::Pressure::Busy(code));
 }
 
@@ -260,9 +260,9 @@ fn an_oversized_duration_stabilizes(secs: u64, nanos: u32) -> (encoded: Option<(
 /// Every error kind maps to a non-Ok gRPC status code, and the three interrupted families map to distinct codes.
 fn interrupted_has_three_grpc_codes()
 {
-    let cancelled = grpc_code_number(&Kind::Interrupted(InterruptedKind::Cancelled));
-    let deadline = grpc_code_number(&Kind::Interrupted(InterruptedKind::DeadlineExceeded));
-    let unknown = grpc_code_number(&Kind::Interrupted(InterruptedKind::CompletionUnknown));
+    let cancelled = grpc_code_number(&Kind::Interrupted(InterruptedKind::Cancelled), None);
+    let deadline = grpc_code_number(&Kind::Interrupted(InterruptedKind::DeadlineExceeded), None);
+    let unknown = grpc_code_number(&Kind::Interrupted(InterruptedKind::CompletionUnknown), None);
     assert(cancelled == 1 && deadline == 4 && unknown == 2);
 }
 

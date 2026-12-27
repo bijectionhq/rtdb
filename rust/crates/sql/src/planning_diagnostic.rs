@@ -1,9 +1,10 @@
 
+use rtdb_value::error::public;
 use crate::sql_step;
 use rtdb_plan::{Expr, Identifier, SqlNotice, Unresolved};
 use rtdb_sql_syntax::ast;
 use rtdb_value::{
-    error::{Anomaly, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, Result, RouteRefusal},
+    error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result, RouteRefusal},
     value::Value as SqlValue,
 };
 use serde_json::{Map, Value};
@@ -120,24 +121,12 @@ fn terminal_diagnostic(error: &Anomaly) -> PlanningDiagnostic {
 /// Whether a terminal error is reported on its own rather than after the planning errors gathered before it:
 /// a limit, exhaustion or out-of-range value is not a planning error, whereas a missing table joins the report.
 pub(crate) fn stands_alone(error: &Anomaly) -> bool {
-    matches!(
-        error.kind,
-        Kind::Busy(BusyKind::ResourceExhausted | BusyKind::BasisAhead)
-            | Kind::Incorrect(
-                IncorrectKind::LimitExceeded(_)
-                    | IncorrectKind::NumericValueOutOfRange
-                    | IncorrectKind::InputOutOfOrder
-                    | IncorrectKind::UnknownBasis
-                    | IncorrectKind::InvalidEntityId
-            )
-            | Kind::NotFound(NotFoundKind::MissingObject)
-            | Kind::Fault(FaultKind::CorruptObject)
-            | Kind::Conflict(
-                ConflictKind::OptimisticConflict
-                    | ConflictKind::SerializationFailure
-                    | ConflictKind::AssertFailed
-                    | ConflictKind::ReadExpired
-            )
+    matches!(error.code.detail, Some(public::BASIS_AHEAD | public::INPUT_OUT_OF_ORDER | public::UNKNOWN_BASIS
+        | public::INVALID_ENTITY_ID | public::MISSING_OBJECT | public::CORRUPT_OBJECT | public::ASSERT_FAILED))
+        || matches!(error.kind,
+            Kind::Busy(BusyKind::ResourceExhausted)
+            | Kind::Incorrect(IncorrectKind::LimitExceeded(_) | IncorrectKind::NumericValueOutOfRange)
+            | Kind::Conflict(ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure | ConflictKind::ReadExpired)
             | Kind::Route(RouteRefusal::NoWriter)
     )
 }

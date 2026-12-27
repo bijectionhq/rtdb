@@ -2,7 +2,7 @@
 //!
 //! Parses PostgreSQL's `options` grammar once (`-c key=value` / `--key=value` with backslash escapes),
 //! normalizes `rtdb.capability_chain` (top-level or in `options`) into `capability_chain`,
-//! refuses duplicates or any unknown `rtdb.*` parameter with `IncorrectKind::ProtocolViolation`,
+//! refuses duplicates or any unknown `rtdb.*` parameter with `rtdb_value::error::public::PROTOCOL_VIOLATION`,
 //! and never stores `rtdb.capability_chain` or `rtdb.require_installation` as a GUC.
 
 use std::collections::BTreeMap;
@@ -192,8 +192,8 @@ fn split_assignment(token: &str) -> Result<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
-    use rtdb_value::error::{IncorrectKind, Kind};
 
     #[test]
     fn parses_top_level_and_pg_options_grammar_including_escapes() {
@@ -238,7 +238,7 @@ mod tests {
         duplicate.insert(CAPABILITY_CHAIN_PARAMETER.into(), encoded.clone());
         duplicate.insert("options".into(), format!("--{CAPABILITY_CHAIN_PARAMETER}={encoded}"));
         let err = PgStartup::parse(&duplicate).unwrap_err();
-        assert_eq!(err.kind, Kind::Incorrect(IncorrectKind::ProtocolViolation));
+        assert_eq!(err.code.detail, Some(public::PROTOCOL_VIOLATION));
 
         for retired in [
             "rtdb.capability",
@@ -251,7 +251,7 @@ mod tests {
             let mut raw = BTreeMap::new();
             raw.insert(retired.into(), "value".into());
             let err = PgStartup::parse(&raw).unwrap_err();
-            assert_eq!(err.kind, Kind::Incorrect(IncorrectKind::ProtocolViolation), "{retired}");
+            assert_eq!(err.code.detail, Some(public::PROTOCOL_VIOLATION), "{retired}");
         }
     }
 

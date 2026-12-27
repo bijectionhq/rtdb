@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use {rtdb_value::object::ObjectName, rtdb_catalog::publish::Publication, rtdb_value::coord::Version};
 use rtdb_typed_model::{filter::{Predicate, ValidSelect}, submit::self as adapter};
 
@@ -400,7 +401,7 @@ async fn publish_refuses_a_foreign_database_before_key_classification() {
     let head = writer.head().cut();
     let error = writer.publish_publication(admission, &id, [0; 32], None, None, DecisionScope::unrestricted())
         .await.unwrap_err();
-    assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::PublicationWrongDatabase));
+    assert_eq!(error.code.detail, Some(public::PUBLICATION_WRONG_DATABASE));
     assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
     assert_eq!(writer.head().cut(), head);
 }

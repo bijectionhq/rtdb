@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use super::*;
 use std::io::Cursor;
 use std::fs::File;
@@ -952,7 +953,7 @@ async fn an_input_with_a_page_that_its_metadata_leaves_out_is_a_corrupt_object()
         };
         let refused = data.hold_to(&metadata, &memory).err();
         assert_eq!(refused.is_none(), whole);
-        assert!(refused.is_none_or(|error| error.is(&Kind::Fault(rtdb_value::error::FaultKind::CorruptObject))));
+        assert!(refused.is_none_or(|error| error.has_detail(public::CORRUPT_OBJECT)));
     }
     Ok(())
 }
@@ -2688,7 +2689,7 @@ async fn a_merge_of_an_input_unlike_its_record_writes_nothing_and_tells_which_fi
     ] {
         for told in [1, 0] {
             let refused = merge(&file).await.unwrap_err();
-            assert!(refused.is(&Kind::Fault(FaultKind::CorruptObject)));
+            assert!(refused.has_detail(public::CORRUPT_OBJECT));
             assert_eq!(refused.context.get("key"), Some(&input_key_of(database, sequence).to_string().into()));
             let incidents = recorder.take();
             assert_eq!(incidents.len(), told);

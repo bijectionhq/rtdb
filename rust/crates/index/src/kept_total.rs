@@ -4,6 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept_total_step;
 
+use rtdb_value::error::public;
 use rtdb_value::index_key::{ordered_place, retained_field};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
@@ -33,7 +34,7 @@ impl<'a> AdmittedKeptTotal<'a> {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Only a total can keep erased contributions"));
         };
         if erased.covers_projection(&projection.partitions, group_by, &projection.filters, &projection.sums) {
-            let kind = Kind::Incorrect(IncorrectKind::ErasedAggregateField);
+            let kind = public::ERASED_AGGREGATE_FIELD;
             return Err(Anomaly::from_code(kind.code(), "A kept total reads a field covered by erasable units"));
         }
         Ok(Self { projection, partitions: &projection.partitions, group_by, sums: &projection.sums })
@@ -213,10 +214,10 @@ mod tests {
     #[test]
     fn a_kept_total_refuses_erased_measures_and_group_keys() {
         let erased = BTreeSet::from(["secret".into()]);
-        let kind = Kind::Incorrect(IncorrectKind::ErasedAggregateField);
+        let kind = public::ERASED_AGGREGATE_FIELD;
         for invalid in [total(&[], &["secret"]), total(&["secret"], &[])] {
             let Err(error) = AdmittedKeptTotal::admit(&invalid, ErasedColumns::Columns(&erased)) else { panic!("accepted an erased field"); };
-            assert_eq!(error.kind, kind);
+            assert_eq!(error.code.detail, Some(kind));
         }
         let invalid = total(&[], &["public_value"]);
         assert!(AdmittedKeptTotal::admit(&invalid, ErasedColumns::WholeRow).is_err());
@@ -241,7 +242,7 @@ mod tests {
         projection.sums = vec![SumColumn::Decimal { column: "public_decimal".into(), precision: 8, scale: 2 }];
         let covered = BTreeSet::from(["public_decimal".into()]);
         let Err(error) = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&covered)) else { panic!("accepted a covered decimal") };
-        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ErasedAggregateField));
+        assert_eq!(error.code.detail, Some(public::ERASED_AGGREGATE_FIELD));
 
         let uncovered = BTreeSet::from(["secret".into()]);
         let carry = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&uncovered)).unwrap().contribution(&Row).unwrap();

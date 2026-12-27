@@ -1,5 +1,6 @@
 //! Family mask admission and restore fences.
 
+use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -405,7 +406,7 @@ pub enum StreamTakeover<'a> {
 
 /// A settle that outlived `HOLD_ARM_WAIT` plus its takeover: H.2.6, cause `TakeoverBlocked`, retried by the erase.
 fn takeover_blocked() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code(),
+    rtdb_value::error::Anomaly::from_code(public::ERASURE_FENCED.code(),
         "A family member's stream outlived its hold lease and no successor seat took it over (TakeoverBlocked)")
 }
 

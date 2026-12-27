@@ -1,3 +1,4 @@
+use crate::error::public;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
@@ -28,7 +29,7 @@ pub fn attached<T>(cell: Option<&Value>, mut of: impl FnMut(&[u8]) -> T) -> Opti
 /// Checks a column name from application DDL against the stored attachment name.
 pub fn require_application_column(name: &str) -> Result<()> {
     if name == UNITS {
-        return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::ReservedColumn).code(),
+        return Err(Anomaly::from_code(public::RESERVED_COLUMN.code(),
             "The column _units is reserved for erasure attachments")
             .with_context("column", UNITS.into()));
     }
@@ -38,7 +39,7 @@ pub fn require_application_column(name: &str) -> Result<()> {
 /// The refusal of an untyped write of a row that would store an erasure unit. An `UPDATE` or `PATCH` copies the unit of a row
 /// that an earlier build stored, and never names the column itself, so the text says what does work.
 pub fn untyped_row_keeps_units() -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::ReservedColumn).code(),
+    Anomaly::from_code(public::RESERVED_COLUMN.code(),
         "This write would store erasure units in the column _units, and only a typed submission attaches units. \
          To change a row that already carries units, delete it and put its content again through a typed submission")
         .with_context("column", UNITS.into())
@@ -54,7 +55,7 @@ pub fn unit_prefix_number(unit: &[u8]) -> Result<u64> {
 }
 
 pub fn unit_id_too_short() -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnitIdTooShort).code(),
+    Anomaly::from_code(public::UNIT_ID_TOO_SHORT.code(),
         "An erasure unit id must contain at least eight bytes")
 }
 
@@ -203,7 +204,7 @@ mod tests {
             assert_eq!(UnitAnchorKey::from_parts(key.cell_number(), key.digest()), key);
         }
         for size in 0..8 {
-            assert!(unit_prefix_number(&prefix[..size]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::UnitIdTooShort)));
+            assert!(unit_prefix_number(&prefix[..size]).unwrap_err().has_detail(public::UNIT_ID_TOO_SHORT));
         }
     }
 

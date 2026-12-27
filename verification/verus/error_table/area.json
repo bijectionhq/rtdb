@@ -87,8 +87,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "BusyKind::FenceCensusUnsettled => Pressure::Busy(code),",
-          "replace": "BusyKind::FenceCensusUnsettled => Pressure::Overloaded(Overload::Connections),"
+          "find": "_ => Pressure::Busy(code),",
+          "replace": "_ => Pressure::Overloaded(Overload::Connections),"
         }
       ],
       "expect": [
@@ -309,12 +309,12 @@
       ]
     },
     "two_kinds_have_one_number": {
-      "defect": "A configuration that drifted is written as a caller without a stable actor.",
+      "defect": "Authentication failure is written as permission denied.",
       "mutate": [
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "            ForbiddenKind::ConfigurationDrift => 189,",
-          "replace": "            ForbiddenKind::ConfigurationDrift => 188,"
+          "find": "            ForbiddenKind::AuthenticationFailed => 19,",
+          "replace": "            ForbiddenKind::AuthenticationFailed => 18,"
         }
       ],
       "expect": [
@@ -737,7 +737,7 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "    out == grpc_code_spec(*kind),\n    1 <= out <= 16,",
+          "find": "    out == grpc_code_spec(*kind, detail),\n    1 <= out <= 16,",
           "replace": "    1 <= out <= 16,"
         }
       ],
@@ -1177,8 +1177,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "| ConflictKind::FencesUnconfirmed | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => None,\n    }\n}",
-          "replace": "| ConflictKind::FencesUnconfirmed | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => Some(ConflictLeaf::Writer(WriterConflict::Suspended)),\n    }\n}"
+          "find": "        _ => None,\n    }\n}",
+          "replace": "        _ => Some(ConflictLeaf::Writer(WriterConflict::Suspended)),\n    }\n}"
         }
       ],
       "expect": [

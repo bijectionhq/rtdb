@@ -4,6 +4,7 @@
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
+use rtdb_value::error::public;
 use rtdb_value::error::AfterApply;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{fenced_end, no_writer};
@@ -16,7 +17,7 @@ use rtdb_tx::transact::GuardedWrite;
 use rtdb_typed_model::submit::AdapterHandoff;
 use rtdb_typed_model::submit::{self as adapter, AdapterWriter};
 use rtdb_value::{
-    error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
+    error::{ADAPTER_FENCED, Anomaly, Kind, Result, RouteRefusal},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -34,7 +35,7 @@ impl super::WriterCore {
         if let Some(basis) = premises.generation
             && submit_step::generation_ended(told(basis), self.seat.phase.serving().map(|writer| told(writer.pipeline.generation())))
         {
-            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
+            return Err(Anomaly::from_code(public::GENERATION_ENDED.code(),
                 "The speculative basis generation ended").with_prior_use_unknown());
         }
         if let Some(expected) = premises.versions {

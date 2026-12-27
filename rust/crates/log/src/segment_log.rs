@@ -3,6 +3,7 @@
 //! drops, so nothing here checks it again.
 //! Records go to the log as plaintext: the log client seals each under its segment's key (IDEAL §0.1).
 
+use rtdb_value::error::public;
 use std::sync::Arc;
 
 use std::{fmt, future::Future};
@@ -1448,7 +1449,7 @@ impl SegmentLog {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
         match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts()).await {
             Ok(opening) => Ok(opening),
-            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal()).await),
+            Err(error) if error.has_detail(public::PLAIN_COMMITMENT) => Err(self.commitment_fault(segment, at, batch.seal()).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
             Err(error) => Err(ExtensionKind::from_opening_error(error, at)),
         }
@@ -1495,7 +1496,7 @@ impl SegmentLog {
     ) -> SegmentLogResult<Option<Bytes>> {
         match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts(), purpose).await {
             Ok(plain) => Ok(plain),
-            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal()).await),
+            Err(error) if error.has_detail(public::PLAIN_COMMITMENT) => Err(self.commitment_fault(segment, at, batch.seal()).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
             Err(error) => Err(ExtensionKind::from_opening_error(error, at)),
         }
@@ -2902,7 +2903,7 @@ mod tests {
         assert_eq!(protection.faults.load(Ordering::Relaxed), 1);
 
         let installed = Arc::new(ProbeProtection {
-            record_refusal: Some(Anomaly::from_code(Kind::Fault(FaultKind::PlainCommitment).code(), "Invalid placed record")),
+            record_refusal: Some(Anomaly::from_code(public::PLAIN_COMMITMENT.code(), "Invalid placed record")),
             ..ProbeProtection::default()
         });
         let log = log.with_record_protection(installed.clone());

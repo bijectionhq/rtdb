@@ -1,5 +1,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fuse_w34_step;
+use rtdb_value::error::public;
 use rtdb_typed_model::{
     filter::Predicate, model::{F64, Row, TableName},
     query::{
@@ -12,7 +13,7 @@ use rtdb_typed_model::{
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}};
+use rtdb_value::{error::{Anomaly, Result}};
 use serde::Serialize;
 
 use rtdb_budget::admission::Admission;
@@ -61,7 +62,7 @@ fn rank_leg_rows<'k, R: Clone + Eq>(
             std::collections::btree_map::Entry::Occupied(entry) => {
                 if entry.get().0 != image {
                     return Err(Anomaly::from_code(
-                        Kind::Conflict(ConflictKind::FusionImageConflict).code(),
+                        public::FUSION_IMAGE_CONFLICT.code(),
                         "Fusion components disagree on the image of one row",
                     ));
                 }

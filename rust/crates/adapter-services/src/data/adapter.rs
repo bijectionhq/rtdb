@@ -6,6 +6,7 @@
 //! (feed holds, erase status) and its erasures.
 
 
+use rtdb_value::error::public;
 use rtdb_adapter_feeds::feeds::{AdapterReadEvidence, AdapterRows};
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
 use rtdb_database::serving::{CommittedReadOutcome, ReadBody};
@@ -64,7 +65,7 @@ use rtdb_database::serving::{HostedDatabase, ServingAttachment};
 use rtdb_tx_contract::premises::LiveWitness;
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_value::timestamp::Timestamp;
-use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
+use rtdb_value::error::{Anomaly, Kind};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 
@@ -646,7 +647,7 @@ impl ReadCall {
     fn retained_refusal(database: DatabaseId, request: &ReadSettings, error: Anomaly) -> Reason {
         if adapter_step::count_redemption_invalid_witness(
             request.redeems_count,
-            error.is(&Kind::NotFound(NotFoundKind::CutRetired)),
+            error.has_detail(public::CUT_RETIRED),
             error.is(&Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)),
         ) {
             Reason::InvalidReadWitness(Default::default())
@@ -1016,7 +1017,7 @@ impl ReadCall {
             CheckedReadFailure::Reason(reason) => reason,
             CheckedReadFailure::VersionMismatch(mismatch) => Reason::VersionMismatch(mismatch),
             CheckedReadFailure::VersionRefused { cut, refusal } => {
-                if refusal.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
+                if refusal.has_detail(public::CUT_RETIRED) {
                     Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })
                 } else {
                     refusal_of(&refusal)
@@ -1655,7 +1656,7 @@ fn erased_evidence(
 }
 
 fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
-    if error.is(&Kind::NotFound(NotFoundKind::CutRetired))
+    if error.has_detail(public::CUT_RETIRED)
         && let Some(position) = error.context.get("position").and_then(|value| value.as_u64())
     {
         let time_micros = error.context.get("system-time").and_then(|value| value.as_i64());
@@ -1705,8 +1706,8 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
         rtdb_database::errors::needs_cut_certificate(error),
         rtdb_database::errors::seal_unavailable(error),
         seal_pos.is_some(),
-        matches!(error.kind, Kind::NotFound(NotFoundKind::CutRetired)),
-        matches!(error.kind, Kind::NotFound(NotFoundKind::CutUnsealable)),
+        error.has_detail(public::CUT_RETIRED),
+        error.has_detail(public::CUT_UNSEALABLE),
     );
     cut_refusal_for_kind(database, at, refused, seal_pos, error, kind)
 }

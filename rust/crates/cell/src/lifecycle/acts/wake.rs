@@ -7,6 +7,7 @@
 //! agent starts the serving region (the view, sources and jobs) over the seated writer. A wake whose exact report
 //! fails releases the writer it seated: no writer serves before its report.
 
+use rtdb_value::error::public;
 use std::{convert::Infallible, time::Duration};
 
 use logkeeper_contract::KeyDigest;
@@ -14,7 +15,7 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_log::errors::HEAD_MOVED;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::EquivocationReport;
 
 use super::verbs::quarantined_during;
@@ -276,7 +277,7 @@ impl LifecycleActs {
             }
             Act::Resume => match self.finish_left_resume(db, tenancy).await {
                 Ok(()) => Told::Resumed { kept: keeps_writer(tenancy, drops_withdrawn) },
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Told::Moved(error),
+                Err(error) if error.has_detail(public::HEAD_MOVED) => Told::Moved(error),
                 Err(error) => return Err(error),
             },
             Act::Restore => {
@@ -313,7 +314,7 @@ impl LifecycleActs {
                 match self.heads.apply_seal_again(db, seat, kept).await {
                     Ok(SealOutcome::Sealed { lsn, writer_epoch, .. }) => Told::Seated(Seated { kind: seated, writer_epoch, lsn }),
                     Ok(SealOutcome::Equivocated(report)) => Told::Equivocated(report),
-                    Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Told::Moved(error),
+                    Err(error) if error.has_detail(public::HEAD_MOVED) => Told::Moved(error),
                     Err(error) => match decide::wake_refused(&error, &place, turn_step::waits_spent(decide::SILENCE_WAITS, waits)) {
                         WakeRefused::Again => Told::Again,
                         WakeRefused::Wait(wait) => Told::Wait(wait, error),

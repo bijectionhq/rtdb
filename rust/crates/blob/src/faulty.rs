@@ -1,6 +1,7 @@
 //! Passive deterministic fault decorator over any [`BlobStore`], constructible only from
 //! [`Consultation`] (Pass O §3.2, N10(b)).
 
+use rtdb_value::error::public;
 use crate::upload::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::ops::Range;
@@ -8,9 +9,9 @@ use std::ops::Range;
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_effects::deterministic::{CallEffect, CallSite, Consultation, ProcessIdentity};
-use rtdb_value::error::{Anomaly, Code, Kind, UnavailableKind};
+use rtdb_value::error::{Anomaly, Code};
 
-const ACK_LOST: Code = Code::new("rtdb.blob/ack-lost", Kind::Unavailable(UnavailableKind::OutcomeUnknown));
+const ACK_LOST: Code = public::OUTCOME_UNKNOWN.named("rtdb.blob/ack-lost");
 
 use crate::{
     error::{Error, Result},

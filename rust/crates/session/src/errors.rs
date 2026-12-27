@@ -1,6 +1,7 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, UnavailableKind};
+use rtdb_value::error::public;
+use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, UnavailableKind};
 
 pub const DUPLICATE_HANDLE: Code = Code::new(
     "rtdb.flight-sql/duplicate-handle",
@@ -178,10 +179,7 @@ pub const PARAMETER_COUNT_MISMATCH: Code = Code::new(
     "rtdb.session/parameter-count-mismatch",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const PROTOCOL_VIOLATION: Code = Code::new(
-    "rtdb.session/protocol-violation",
-    Kind::Incorrect(IncorrectKind::ProtocolViolation),
-);
+pub const PROTOCOL_VIOLATION: Code = public::PROTOCOL_VIOLATION.named("rtdb.session/protocol-violation");
 pub const QUERIES_IN_READ_WRITE_TX: Code = Code::new(
     "rtdb.session/queries-in-read-write-tx",
     Kind::Incorrect(IncorrectKind::Invalid),

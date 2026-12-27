@@ -1,5 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
+use rtdb_value::error::public;
 use {rtdb_value::coord::TimedCut as Cut, rtdb_domain::scope::DecisionScope};
 use rtdb_value::walks;
 use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SideIndexAction, SingleScopeAction, VisibilityDeclareAction};
@@ -1257,8 +1258,7 @@ fn require_constraint_clearance(visibility: &DecisionScope, governed: bool, fixe
 /// The R45 refusal of a writer whose clearance does not dominate a SQL constraint's domain, identity-free. A typed bound's writer is
 /// never refused so: one the bound is above owes its spend as debt (SHARD-v2 R59).
 fn constraint_above_writer() -> Anomaly {
-    use rtdb_value::error::{ForbiddenKind, Kind};
-    Anomaly::from_code(Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter).code(), "The constraint is above the writer")
+    Anomaly::from_code(public::CONSTRAINT_ABOVE_WRITER.code(), "The constraint is above the writer")
 }
 
 fn collect_segment_edges(history: &[Version], within: Interval) -> Vec<(Timestamp, bool, usize)> {

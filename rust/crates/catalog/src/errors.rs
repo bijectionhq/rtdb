@@ -1,6 +1,7 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind};
+use rtdb_value::error::public;
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind};
 
 pub const ADMISSION: Code = Code::new("rtdb.index/admission", Kind::Fault(FaultKind::Internal));
 pub const CANCELLED: Code = Code::new("rtdb.derived/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
@@ -10,7 +11,7 @@ pub const DERIVED_OVER_UNKNOWN_TRIE: Code =
     Code::new("rtdb.index/derived-over-unknown-trie", Kind::Incorrect(IncorrectKind::Invalid));
 /// A write was refused because the database's physical removal is behind its deadlines and reprioritizing it did not bring it
 /// inside them (SHARD-v2 §5.1 K11): retry once the removal job has caught up. Never raised for an erase.
-pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));
+pub const ERASURE_BEHIND: Code = public::ERASURE_BEHIND.named("rtdb/erasure-behind");
 pub const INVALID_PUBLICATION: Code =
     Code::new("rtdb.format/invalid-publication", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_ROW: Code = Code::new("rtdb.census/invalid-row", Kind::Fault(FaultKind::Internal));

@@ -3,7 +3,8 @@
 //! The fields are private to this module, so no reader changes the window, the time or the floor that the witness gave, and
 //! each use of the key can check the bucket again.
 
-use rtdb_value::{coord::Version, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::error::public;
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_recovery_proof::{Bucket, Window, cell::LiveBucket, check_live_bucket};
 use rtdb_keys::DataKey;
@@ -36,7 +37,7 @@ impl EligibleBucket {
         self.check(expected)?;
         if rtdb_domain::cut_selection::cut_retired(self.live.restorable_floor.0, at.0) {
             return Err(Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
+                public::CUT_RETIRED.code(), "Recovery request precedes the signed restorable floor",
             ));
         }
         Ok(())

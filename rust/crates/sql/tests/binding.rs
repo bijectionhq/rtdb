@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -221,7 +222,6 @@ fn role_edits_are_unsupported_before_any_statement_in_the_batch_can_bind() {
 
 #[test]
 fn create_and_alter_table_refuse_the_erasure_attachment_column() {
-    use rtdb_value::error::{IncorrectKind, Kind};
 
     let options = PrepareOptions::default();
     for sql in [
@@ -230,7 +230,7 @@ fn create_and_alter_table_refuse_the_erasure_attachment_column() {
         r#"CREATE OR ALTER TABLE docs (_id, "_units")"#,
     ] {
         let error = prepare(sql, &Fixture, &options).unwrap_err();
-        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ReservedColumn), "{sql}");
+        assert_eq!(error.code.detail, Some(public::RESERVED_COLUMN), "{sql}");
         assert_eq!(error.context.get("column").and_then(|value| value.as_str()), Some("_units"));
     }
     assert!(matches!(prepare("CREATE TABLE docs (_id, units)", &Fixture, &options).unwrap().statement, Statement::Ddl(_)));

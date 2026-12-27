@@ -1,5 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "The live versions are a membership test and are never walked.")]
 
+use rtdb_value::error::public;
 use super::*;
 use crate::unread_cell::{judged_row, told, whole_row};
 use crate::persisted::{page_choice::Rows, page_fetch::halves, row_at_cut::{Answer, Place, answer, placed, within}};
@@ -176,7 +177,7 @@ impl HiddenRows<'_> {
             events.push(event);
             Ok(())
         }).await;
-        if read.as_ref().is_err_and(|error| error.is(&Kind::Fault(FaultKind::KeyLost))) { return Ok(None); }
+        if read.as_ref().is_err_and(|error| error.has_detail(public::KEY_LOST)) { return Ok(None); }
         told(table, read)?;
         Ok(Some((events, scratch)))
     }

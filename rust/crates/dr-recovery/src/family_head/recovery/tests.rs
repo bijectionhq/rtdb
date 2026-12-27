@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use super::*;
 use rtdb_recovery_proof::{Generation, HeldRows, Window};
 use rtdb_value::coord::{Cut, Version};
@@ -167,7 +168,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
 
     let missing = Image { has_retirement: false, ..image };
     let result = check_recovery_image(&body, &chain, vec![], &missing, &Authority).await;
-    assert!(matches!(result, Err(error) if error.kind == Kind::NotFound(NotFoundKind::CutRetired)));
+    assert!(matches!(result, Err(error) if error.has_detail(public::CUT_RETIRED)));
 }
 
 #[test]
@@ -374,8 +375,8 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     check_read_of_shipped_certificate(&active, &authority, family, header, settled, east, first.signed, sealed_base, &body).await;
 
     for (after_partner_read, expected) in [
-        ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
-        ((body.through_time, body.through_version + 1), NotFoundKind::CutRetired),
+        ((body.bucket.expires_at, body.through), Kind::NotFound(NotFoundKind::KeyExpired).code()),
+        ((body.through_time, body.through_version + 1), public::CUT_RETIRED.code()),
     ] {
         let opening = Arc::new(Mutex::new((body.bucket_time, 2)));
         let authority = Authority { signer: writer_key.clone(), opening: opening.clone() };
@@ -386,7 +387,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
             after_partner_read: Some(after_partner_read),
         };
         let result = candidate(body.clone(), &writer, &custody).publish(&active, &authority).await;
-        assert!(matches!(result, Err(error) if error.kind == Kind::NotFound(expected)));
+        assert!(matches!(result, Err(error) if error.code.public_code() == expected));
         assert_eq!(custody.stored.lock().len(), 2);
     }
 }
@@ -438,7 +439,7 @@ async fn check_read_of_shipped_certificate(
     impl RecoveryRead for Objects {
         async fn get(&self, locator: &str) -> Result<Vec<u8>> {
             self.0.get(locator).cloned().ok_or_else(|| Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::MissingObject).code(), "Missing required certificate object",
+                public::MISSING_OBJECT.code(), "Missing required certificate object",
             ))
         }
     }
@@ -538,7 +539,7 @@ async fn check_read_of_shipped_certificate(
     objects.0.remove(PUBLISHED_BASE);
     let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
         CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await;
-    assert!(matches!(refused, Err(CertificateReadRefusal::Integrity(error)) if error.kind == Kind::NotFound(NotFoundKind::MissingObject)));
+    assert!(matches!(refused, Err(CertificateReadRefusal::Integrity(error)) if error.has_detail(public::MISSING_OBJECT)));
 
     *publications.0.lock() = VecDeque::from([Ok(None)]);
     let absence = regional_family.read_certificate(active, database, NonZeroU64::MIN,
@@ -683,10 +684,10 @@ fn a_live_recovery_bucket_cannot_offer_a_cut_below_the_signed_floor() {
     let live = with_floor(7, Timestamp(25));
     assert!(live.check_cut(&bucket, Version(7)).is_ok());
     assert!(live.check_cut(&bucket, Version(8)).is_ok());
-    assert!(live.check_cut(&bucket, Version(6)).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert!(live.check_cut(&bucket, Version(6)).unwrap_err().has_detail(public::CUT_RETIRED));
 
     let raised = with_floor(8, Timestamp(25));
-    assert!(raised.check_cut(&bucket, Version(7)).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert!(raised.check_cut(&bucket, Version(7)).unwrap_err().has_detail(public::CUT_RETIRED));
     let expired = with_floor(8, bucket.expires_at);
     assert!(expired.check_cut(&bucket, Version(8)).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
 }
@@ -769,7 +770,6 @@ fn replica_reports_unavailable_regions_and_waits_for_escrow_and_material() {
 async fn a_pass_certifies_only_cuts_of_its_barrier_and_names_the_databases_that_it_missed() {
     use cell::{CoverageJournal, ShippedDatabaseCut, publish_cell_cut};
     use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellManifest, DatabaseCut};
-    use rtdb_value::error::BusyKind;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Journal {
@@ -819,7 +819,7 @@ async fn a_pass_certifies_only_cuts_of_its_barrier_and_names_the_databases_that_
     let barrier = NonZeroU64::new(7).unwrap();
 
     let nothing = publish_cell_cut(&active, "source", barrier, Vec::new(), &journal).await.unwrap_err();
-    assert!(nothing.is(&Kind::Busy(BusyKind::UncertifiedCoverage)));
+    assert!(nothing.has_detail(public::UNCERTIFIED_COVERAGE));
     let other = DatabaseCut { covered_position: 8, ..b.clone() };
     assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone()), ShippedDatabaseCut::for_test(other)], &journal).await.is_err());
     assert_eq!(journal.published.load(Ordering::SeqCst), 0);
@@ -914,7 +914,7 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
     let expired = verify_cell_cut(&certificate, "source", &view(40, 7, digest)).err().unwrap();
     assert!(expired.is(&Kind::NotFound(NotFoundKind::KeyExpired)), "the certified bucket expired");
     let retired = verify_cell_cut(&certificate, "source", &view(25, 46, digest)).err().unwrap();
-    assert!(retired.is(&Kind::NotFound(NotFoundKind::CutRetired)), "the cut fell below the signed floor");
+    assert!(retired.has_detail(public::CUT_RETIRED), "the cut fell below the signed floor");
     assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 7, [9; 32])).is_err(), "a later publication superseded it");
     let advanced = IssuerMark { position: 3, ..head };
     assert!(verify_cell_cut(&certificate, "source", &CellRecoveryView { head: advanced, ..view(25, 7, digest) }).is_err(),

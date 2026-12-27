@@ -8,6 +8,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, ConflictKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -100,14 +101,15 @@ verus! {
 
 /// Something else moves, is busy or does not answer, and a later attempt may find it changed. A log that another replication
 /// policy wrote stays as it is, though another node may read it.
-pub(super) open spec fn may_change(kind: Kind) -> bool {
+pub(super) open spec fn may_change(kind: Kind, detail: Option<public::Detail>) -> bool {
     ||| kind is Busy
     ||| kind matches Kind::Unavailable(absent) && !(absent is ReplicationDiffers)
     ||| kind is Interrupted
     ||| kind is Route
-    ||| kind matches Kind::NotFound(absent) && absent is NoHead
-    ||| kind matches Kind::Conflict(conflict) && (conflict is HeadMoved || conflict is Fenced || conflict is WriterEpochStale
-            || conflict is StandingState || conflict is Suspended || conflict is Quarantined)
+    ||| kind matches Kind::NotFound(absent) && absent is NotFound && detail == Some(public::NO_HEAD)
+    ||| kind matches Kind::Conflict(conflict) && (conflict is Fenced || (conflict is Conflict && (
+        detail == Some(public::HEAD_MOVED) || detail == Some(public::WRITER_EPOCH_STALE) || detail == Some(public::STANDING_STATE)
+        || detail == Some(public::SUSPENDED) || detail == Some(public::QUARANTINED))))
 }
 
 /// The writer has worked for a while since its last recovery.
@@ -144,16 +146,15 @@ pub(super) open spec fn is_known(told: Option<u64>, at: u64) -> bool { told matc
 
 /// Whether a later attempt may succeed although nobody acts. `moved` says that the refusal names a head or a segment that
 /// another step has replaced since.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (moved || may_change(*kind))))]
-pub(super) fn passes(kind: &Kind, moved: bool) -> bool {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (moved || may_change(*kind, detail))))]
+pub(super) fn passes(kind: &Kind, detail: Option<public::Detail>, moved: bool) -> bool {
     if moved { return true; }
     match kind {
         Kind::Unavailable(UnavailableKind::ReplicationDiffers) => false,
-        Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_) | Kind::NotFound(NotFoundKind::NoHead) => true,
-        Kind::Conflict(
-            ConflictKind::HeadMoved | ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::StandingState
-            | ConflictKind::Suspended | ConflictKind::Quarantined,
-        ) => true,
+        Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_) | Kind::Conflict(ConflictKind::Fenced) => true,
+        Kind::NotFound(NotFoundKind::NotFound) => matches!(detail, Some(public::NO_HEAD)),
+        Kind::Conflict(ConflictKind::Conflict) => matches!(detail, Some(public::HEAD_MOVED | public::WRITER_EPOCH_STALE
+            | public::STANDING_STATE | public::SUSPENDED | public::QUARANTINED)),
         _ => false,
     }
 }
@@ -187,10 +188,10 @@ pub(super) fn stands(act: SpaceAct, left: Left) -> bool {
 /// Whether the caller of a write that a full log refused hears why the log stays full. `stuck` says that an operator was told
 /// of that.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (stuck && (*refused matches Kind::Busy(busy) && busy is FlushPressure)),
+    out == (stuck && (*refused matches Kind::Busy(busy) && busy is Busy && detail == Some(public::FLUSH_PRESSURE))),
 ))]
-pub(super) fn hears_of_space(stuck: bool, refused: &Kind) -> bool {
-    stuck && matches!(refused, Kind::Busy(BusyKind::FlushPressure))
+pub(super) fn hears_of_space(stuck: bool, refused: &Kind, detail: Option<public::Detail>) -> bool {
+    stuck && matches!(refused, Kind::Busy(BusyKind::Busy)) && matches!(detail, Some(public::FLUSH_PRESSURE))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settles(serves, at)))]
@@ -310,9 +311,9 @@ mod tests {
 
     #[test]
     fn damaged_evidence_does_not_pass() {
-        assert!(!passes(&Kind::Fault(FaultKind::Internal), false));
-        assert!(passes(&Kind::Fault(FaultKind::Internal), true));
-        assert!(passes(&Kind::Unavailable(UnavailableKind::LogUnavailable), false));
-        assert!(!passes(&Kind::Unavailable(UnavailableKind::ReplicationDiffers), false), "no restart changes the policy of a node");
+        assert!(!passes(&Kind::Fault(FaultKind::Internal), None, false));
+        assert!(passes(&Kind::Fault(FaultKind::Internal), None, true));
+        assert!(passes(&public::LOG_UNAVAILABLE.code().kind, Some(public::LOG_UNAVAILABLE), false));
+        assert!(!passes(&Kind::Unavailable(UnavailableKind::ReplicationDiffers), None, false), "no restart changes the policy of a node");
     }
 }

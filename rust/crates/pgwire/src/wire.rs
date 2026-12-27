@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::collections::BTreeMap;
 use std::{io, ops::Range, pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}, task::{Context, Poll}, time::Duration};
 use logkeeper_effects::{Monotonic, Tick};
@@ -203,7 +204,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
             fields.push((MOVED_POOL_FIELD, pool));
             fields.push((MOVED_ROUTE_GENERATION_FIELD, generation));
         }
-        if matches!(error.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)) { fields.push((b'R', "RevalidateCachedQuery")); }
+        if error.has_detail(public::PREPARED_QUERY_OUT_OF_DATE) { fields.push((b'R', "RevalidateCachedQuery")); }
         self.fields(b'E', &fields).await
     }
     pub async fn notice(&mut self, message: &str) -> Step<()> { self.fields(b'N', &[(b'S', "NOTICE"), (b'V', "NOTICE"), (b'C', "00000"), (b'M', message)]).await }
@@ -342,28 +343,28 @@ mod tests {
         use rtdb_value::error::{BusyKind, Code};
 
         for (leaf, producer_code, state) in [
-            (BusyKind::Busy, "rtdb.shard/merge-folding", "55000"),
-            (BusyKind::Busy, "rtdb.shard/floor-untaken", "55000"),
-            (BusyKind::ResourceExhausted, "rtdb/memory-budget-exceeded", "53000"),
-            (BusyKind::StagingExhausted, "rtdb/staging-exhausted", "53000"),
-            (BusyKind::BasisAhead, "rtdb/basis-ahead", "55000"),
-            (BusyKind::ErasurePending, "rtdb/erasure-pending", "40001"),
-            (BusyKind::ErasureBehind, "rtdb/erasure-behind", "53000"),
-            (BusyKind::EraseStagingHeld, "rtdb.erasure/erase-staging-held", "55000"),
-            (BusyKind::FlushPressure, "rtdb/flush-pressure", "53000"),
-            (BusyKind::LogFull, "rtdb/log-full", "53000"),
-            (BusyKind::NeedReads, "rtdb/need-reads", "40001"),
-            (BusyKind::UncertifiedCoverage, "rtdb/uncertified-coverage", "55000"),
-            (BusyKind::ParkUnsettled, "rtdb/park-unsettled", "55000"),
-            (BusyKind::FencesUnenrolled, "rtdb/fences-unenrolled", "55000"),
-            (BusyKind::FenceRegistersUnavailable, "rtdb/fence-registers-unavailable", "55000"),
-            (BusyKind::FenceRegisterBehind, "rtdb/fence-register-behind", "55000"),
-            (BusyKind::FenceRegisterRebuilt, "rtdb/fence-register-rebuilt", "55000"),
-            (BusyKind::FenceCensusUnsettled, "rtdb/fence-census-unsettled", "55000"),
-            (BusyKind::SpanBusy, "rtdb/span-busy", "55P03"),
-            (BusyKind::NoBirthPool, "rtdb.multi/no-birth-pool", "55000"),
+            (Kind::Busy(BusyKind::Busy).code(), "rtdb.shard/merge-folding", "55000"),
+            (Kind::Busy(BusyKind::Busy).code(), "rtdb.shard/floor-untaken", "55000"),
+            (Kind::Busy(BusyKind::ResourceExhausted).code(), "rtdb/memory-budget-exceeded", "53000"),
+            (public::STAGING_EXHAUSTED.code(), "rtdb/staging-exhausted", "53000"),
+            (public::BASIS_AHEAD.code(), "rtdb/basis-ahead", "55000"),
+            (public::ERASURE_PENDING.code(), "rtdb/erasure-pending", "40001"),
+            (public::ERASURE_BEHIND.code(), "rtdb/erasure-behind", "53000"),
+            (public::ERASE_STAGING_HELD.code(), "rtdb.erasure/erase-staging-held", "55000"),
+            (public::FLUSH_PRESSURE.code(), "rtdb/flush-pressure", "53000"),
+            (public::LOG_FULL.code(), "rtdb/log-full", "53000"),
+            (public::NEED_READS.code(), "rtdb/need-reads", "40001"),
+            (public::UNCERTIFIED_COVERAGE.code(), "rtdb/uncertified-coverage", "55000"),
+            (public::PARK_UNSETTLED.code(), "rtdb/park-unsettled", "55000"),
+            (public::FENCES_UNENROLLED.code(), "rtdb/fences-unenrolled", "55000"),
+            (public::FENCE_REGISTERS_UNAVAILABLE.code(), "rtdb/fence-registers-unavailable", "55000"),
+            (public::FENCE_REGISTER_BEHIND.code(), "rtdb/fence-register-behind", "55000"),
+            (public::FENCE_REGISTER_REBUILT.code(), "rtdb/fence-register-rebuilt", "55000"),
+            (public::FENCE_CENSUS_UNSETTLED.code(), "rtdb/fence-census-unsettled", "55000"),
+            (public::SPAN_BUSY.code(), "rtdb/span-busy", "55P03"),
+            (public::NO_BIRTH_POOL.code(), "rtdb.multi/no-birth-pool", "55000"),
         ] {
-            let error = Anomaly::from_code(Code::new(producer_code, Kind::Busy(leaf)), "busy");
+            let error = Anomaly::from_code(Code { name: producer_code, ..leaf }, "busy");
             for format in [PgType::Json, PgType::JsonLd, PgType::Transit] {
                 let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
                 writer.error(&error, format, false).await.unwrap();

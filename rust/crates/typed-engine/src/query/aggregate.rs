@@ -2,6 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aggregate_step;
 
+use rtdb_value::error::public;
 use rtdb_typed_model::{
     model::Value,
     query::{
@@ -12,7 +13,7 @@ use rtdb_typed_model::{
 };
 use std::collections::BTreeMap;
 
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_budget::admission::Admission;
 
@@ -58,7 +59,7 @@ impl<'a> AggregateMerger<'a> {
                 groups: BTreeMap::new(),
             },
             _ => {
-                let kind = Kind::Incorrect(IncorrectKind::InvalidPredicate);
+                let kind = public::INVALID_PREDICATE;
                 return Err(Anomaly::from_code(kind.code(), "A paged aggregate requires a count or grouped shape"));
             }
         }))

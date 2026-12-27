@@ -74,6 +74,7 @@ pub use store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all};
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use std::sync::Arc;
 
     use async_trait::async_trait;
@@ -359,10 +360,7 @@ mod tests {
             fn certifies_tagged_absence(&self) -> bool { true }
         }
 
-        const TEST_ACK_LOST: rtdb_value::error::Code = rtdb_value::error::Code::new(
-            "rtdb.blob/ack-lost",
-            rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::OutcomeUnknown),
-        );
+        const TEST_ACK_LOST: rtdb_value::error::Code = public::OUTCOME_UNKNOWN.named("rtdb.blob/ack-lost");
         let outcome_unknown = || {
             Error::Anomaly(rtdb_value::error::Anomaly::from_code(
                 TEST_ACK_LOST,

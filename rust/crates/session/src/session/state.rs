@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::{collections::BTreeMap, future::Future};
 use std::sync::Arc;
 use std::time::Duration;
@@ -133,10 +134,7 @@ impl SessionSettingsHandle {
     }
 }
 
-const IMAGE_REQUIRES_IDLE: rtdb_value::error::Code = rtdb_value::error::Code::new(
-    "rtdb.session/image-requires-idle",
-    rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::TransactionCharacteristicsFixed),
-);
+const IMAGE_REQUIRES_IDLE: rtdb_value::error::Code = public::TRANSACTION_CHARACTERISTICS_FIXED.named("rtdb.session/image-requires-idle");
 struct BufferedOperation<O> { operation: O, _reservation: Arc<MemoryReservation> }
 struct DmlBuffer<O> { operations: Vec<BufferedOperation<O>> }
 type WriteBuffer = DmlBuffer<SessionWrites<TxOp>>;

@@ -1,6 +1,7 @@
 //! Tells an operator of a database that no writer opens. Every refusal of an open is told, unless it is one that passes by
 //! itself or the database is meant to have no writer. One that passes is told as well once it lasts.
 
+use rtdb_value::error::public;
 use std::collections::BTreeMap;
 
 use logkeeper_effects::Tick;
@@ -54,20 +55,22 @@ fn says(refused: &Anomaly) -> Says {
         rtdb_log::errors::LOG_CONFLICT, rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN,
         rtdb_log::errors::REFUSED_NOT_FOUND,
     ]);
-    refused_open_step::says_of(elsewhere, lasts, moved, kind_says(&refused.kind))
+    refused_open_step::says_of(elsewhere, lasts, moved, kind_says(&refused.code))
 }
 
 /// What a refusal says whose code does not speak for itself.
-fn kind_says(kind: &Kind) -> Says {
-    match kind {
-        Kind::Conflict(ConflictKind::Suspended | ConflictKind::Quarantined) | Kind::NotFound(NotFoundKind::Database)
+fn kind_says(code: &Code) -> Says {
+    match code.detail {
+        Some(public::SUSPENDED | public::QUARANTINED) => return Says::ToldElsewhere,
+        Some(public::HEAD_MOVED | public::WRITER_EPOCH_STALE | public::STANDING_STATE | public::NO_HEAD) => return Says::Passing,
+        _ => {}
+    }
+    match &code.kind {
+        Kind::NotFound(NotFoundKind::Database)
         | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. })
         | Kind::Interrupted(InterruptedKind::Equivocated) => Says::ToldElsewhere,
         // A standing that has just changed reads like one that does not fit its head.
-        Kind::Conflict(
-            ConflictKind::HeadMoved | ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::StandingState,
-        )
-        | Kind::NotFound(NotFoundKind::NoHead)
+        Kind::Conflict(ConflictKind::Fenced)
         | Kind::Route(RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat)
         | Kind::Interrupted(_) | Kind::Busy(_) | Kind::Unavailable(_) => Says::Passing,
         Kind::Conflict(_) | Kind::NotFound(_) | Kind::Incorrect(_) | Kind::Unsupported(_) | Kind::Forbidden(_) | Kind::Fault(_) => Says::Lasting,

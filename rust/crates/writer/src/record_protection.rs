@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::durable_roots::staged_selection::StagedSelection;
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use rtdb_tx::log_entry::OpenedBody;
 use rtdb_lineage::birth_records;
 use rtdb_record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
-use {rtdb_value::error::{Anomaly, FaultKind, Kind, Result}, rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
 
 #[path = "record_protection_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -224,7 +225,7 @@ impl RecordProtection for LogRecordProtection {
                 Ok(Some((_, OpenedBody::Sections(sections), _)))
                     if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,
                 Ok(Some(_)) => Evidence::Other,
-                Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Evidence::Disagrees,
+                Err(error) if error.has_detail(public::PLAIN_COMMITMENT) => Evidence::Disagrees,
                 Err(error) => Evidence::Unknown(error),
             }
         } else {
@@ -346,7 +347,7 @@ mod tests {
         let wrong_commit = wrong_opening.commitment().unwrap();
         assert!(matches!(
             protection.open_payload(Lsn(5), &wrong_opening, &wrong_commit, &wrong_sealed, OpeningPurpose::Read).await,
-            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::PlainCommitment))
+            Err(error) if error.has_detail(public::PLAIN_COMMITMENT)
         ));
     }
 
@@ -387,7 +388,7 @@ mod tests {
         let commit = opening.commitment().unwrap();
         assert!(matches!(
             protection.open_payload(Lsn(1), &opening, &commit, &sealed, OpeningPurpose::Read).await,
-            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::PlainCommitment))
+            Err(error) if error.has_detail(public::PLAIN_COMMITMENT)
         ));
 
         let signer = Signer::generate().unwrap();

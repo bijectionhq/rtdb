@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::{path::PathBuf, sync::Arc};
 
 use rtdb_value::error::{
@@ -10,8 +11,8 @@ mod error_step;
 use error_step::{LocalFault, WriteEnd};
 
 pub const INVALID_KEY: Code = Code::new("rtdb.storage/invalid-key", Kind::Incorrect(IncorrectKind::Invalid));
-pub const MISSING_OBJECT: Code = Code::new("rtdb.storage/missing-object", Kind::NotFound(NotFoundKind::MissingObject));
-pub const INVALID_RANGE: Code = Code::new("rtdb.storage/invalid-range", Kind::Fault(FaultKind::CorruptObject));
+pub const MISSING_OBJECT: Code = public::MISSING_OBJECT.named("rtdb.storage/missing-object");
+pub const INVALID_RANGE: Code = public::CORRUPT_OBJECT.named("rtdb.storage/invalid-range");
 pub const IMMUTABLE_OBJECT_CONFLICT: Code =
     Code::new("rtdb.storage/immutable-object-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const PERMISSION_DENIED: Code =
@@ -32,29 +33,29 @@ pub const READ_QUEUE_FULL: Code = Code::new("rtdb.storage/read-queue-full", Kind
 pub const READ_TRANSFER_LIMIT: Code = Code::new("rtdb.storage/read-transfer-limit", Kind::Busy(BusyKind::Busy));
 pub const TASK: Code = Code::new("rtdb.storage/task", Kind::Fault(FaultKind::Internal));
 pub const REMOTE: Code = Code::new("rtdb.storage/remote", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const CORRUPT_UNIT: Code = Code::new("rtdb.storage/corrupt-unit", Kind::Fault(FaultKind::CorruptObject));
+pub const CORRUPT_UNIT: Code = public::CORRUPT_OBJECT.named("rtdb.storage/corrupt-unit");
 pub const MALFORMED_UNIT: Code = Code::new("rtdb.storage/malformed-unit", Kind::Incorrect(IncorrectKind::Invalid));
-pub const UNIT_UNREADABLE: Code = Code::new("rtdb/unit-unreadable", Kind::Fault(FaultKind::KeyLost));
+pub const UNIT_UNREADABLE: Code = public::KEY_LOST.named("rtdb/unit-unreadable");
 pub const UNIT_KEY_MISSING: Code = Code::new("rtdb/unit-key-missing", Kind::Unavailable(UnavailableKind::KeyMissing));
 pub const FOREIGN_KEYRING: Code = Code::new("rtdb/foreign-keyring", Kind::Fault(FaultKind::Internal));
 pub const UNSEALED_KEY_FAMILY: Code = Code::new("rtdb/unsealed-key-family", Kind::Fault(FaultKind::Internal));
 pub const UNTAGGED_UPLOAD: Code = Code::new("rtdb/untagged-upload", Kind::Fault(FaultKind::Internal));
 /// The code of [`Error::SuccessorMoved`].
-pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind::Conflict(ConflictKind::SuccessorMoved));
+pub const SUCCESSOR_MOVED: Code = public::SUCCESSOR_MOVED.named("rtdb.storage/successor-moved");
 /// The code of [`Error::SwapGenerationClosed`]: a decided refusal, not contention. The same generation is refused
 /// again, so a retry must choose a generation above the floor the error carries (`closed_through` in its context).
 pub const SWAP_GENERATION_CLOSED: Code =
-    Code::new("rtdb.storage/swap-generation-closed", Kind::Conflict(ConflictKind::GenerationBelowFloor));
+    public::GENERATION_BELOW_FLOOR.named("rtdb.storage/swap-generation-closed");
 /// The code of [`Error::KeyHomeBusy`]: the key home throttled the request, or has not yet settled it across its regions;
 /// nothing this request wrote is in doubt.
 pub const KEY_HOME_BUSY: Code = Code::new("rtdb.storage/key-home-busy", Kind::Busy(BusyKind::Busy));
 /// The code of [`Error::KeyHomeUnsettled`]: a key-home write may or may not have landed.
 pub const KEY_HOME_UNSETTLED: Code =
-    Code::new("rtdb.storage/key-home-unsettled", Kind::Unavailable(UnavailableKind::OutcomeUnknown));
+    public::OUTCOME_UNKNOWN.named("rtdb.storage/key-home-unsettled");
 /// The code of [`Error::KeyHomeDamaged`]: the key home needs an operator, and the unit itself may be whole.
-pub const KEY_HOME_DAMAGED: Code = Code::new("rtdb.storage/key-home-damaged", Kind::Fault(FaultKind::CorruptObject));
+pub const KEY_HOME_DAMAGED: Code = public::CORRUPT_OBJECT.named("rtdb.storage/key-home-damaged");
 /// The code of [`Error::InvalidInventory`]: a listing broke off or answered a page that cannot be. It says nothing of any object.
-pub const INVALID_INVENTORY: Code = Code::new("rtdb.storage/invalid-inventory", Kind::Fault(FaultKind::CorruptObject));
+pub const INVALID_INVENTORY: Code = public::CORRUPT_OBJECT.named("rtdb.storage/invalid-inventory");
 /// The code of [`Error::KeyHomeConflict`]: a key-home compare-and-swap lost to a concurrent write.
 pub const KEY_HOME_CONFLICT: Code = Code::new("rtdb.storage/key-home-conflict", Kind::Conflict(ConflictKind::Conflict));
 /// A held view reaches a key or object its database erased: the data the view names no longer exists.
@@ -488,29 +489,28 @@ mod tests {
             missing.message.as_deref(),
             Some("Object tables/public$foo/data/l00-rc-b00.arrow doesn't exist.")
         );
-        assert!(missing.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
-        assert_eq!(missing.kind, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)
-        );
+        assert!(missing.has_detail(public::MISSING_OBJECT));
+        assert_eq!(missing.kind, Kind::NotFound(NotFoundKind::NotFound));
         let short = rtdb_value::error::Anomaly::from(Error::InvalidRange {
             key: "k".into(),
             start: 0,
             end: 9,
             length: 4,
         });
-        assert!(short.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)));
+        assert!(short.has_detail(public::CORRUPT_OBJECT));
     }
 
     #[test]
     fn provider_refusals_do_not_report_an_unknown_send() {
         for (error, kind) in [
-            (Error::RecoveryNotMounted { key: "k".into(), bucket: "original".into() }, Kind::Incorrect(IncorrectKind::Invalid)),
-            (Error::RegisterChanged { key: "k".into() }, Kind::Conflict(ConflictKind::Conflict)),
-            (Error::InvalidInventory { key: "k".into() }, Kind::Fault(FaultKind::CorruptObject)),
-            (Error::KeyLeaseExpired { key: "k".into() }, Kind::Conflict(ConflictKind::ReadExpired)),
+            (Error::RecoveryNotMounted { key: "k".into(), bucket: "original".into() }, Kind::Incorrect(IncorrectKind::Invalid).code()),
+            (Error::RegisterChanged { key: "k".into() }, Kind::Conflict(ConflictKind::Conflict).code()),
+            (Error::InvalidInventory { key: "k".into() }, public::CORRUPT_OBJECT.code()),
+            (Error::KeyLeaseExpired { key: "k".into() }, Kind::Conflict(ConflictKind::ReadExpired).code()),
         ] {
             assert!(!error.is_unknown_write());
             let anomaly = rtdb_value::error::Anomaly::from(error);
-            assert_eq!(anomaly.kind, kind);
+            assert_eq!(anomaly.code.public_code(), kind);
             assert_eq!(anomaly.context["key"], "k");
         }
     }
@@ -537,7 +537,7 @@ mod tests {
         assert!(!closed.is_unknown_write());
         let anomaly = rtdb_value::error::Anomaly::from(closed);
         assert_eq!(anomaly.code.name, SWAP_GENERATION_CLOSED.name);
-        assert!(anomaly.is(&Kind::Conflict(ConflictKind::GenerationBelowFloor)));
+        assert!(anomaly.has_detail(public::GENERATION_BELOW_FLOOR));
         assert!(!anomaly.is(&Kind::Busy(BusyKind::Busy)));
         assert_eq!(anomaly.context["closed_through"], serde_json::json!(15));
     }
@@ -575,7 +575,7 @@ mod tests {
         let conflict = Error::KeyHomeConflict { key: "k".into() };
         assert_eq!((busy.is_unknown_write(), unsettled.is_unknown_write(), conflict.is_unknown_write()), (false, true, false));
         assert!(rtdb_value::error::Anomaly::from(busy).is(&Kind::Busy(BusyKind::Busy)));
-        assert!(rtdb_value::error::Anomaly::from(unsettled).is(&Kind::Unavailable(UnavailableKind::OutcomeUnknown)));
+        assert!(rtdb_value::error::Anomaly::from(unsettled).has_detail(public::OUTCOME_UNKNOWN));
         assert!(rtdb_value::error::Anomaly::from(conflict).is(&Kind::Conflict(ConflictKind::Conflict)));
     }
 

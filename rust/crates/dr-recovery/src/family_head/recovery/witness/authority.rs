@@ -3,6 +3,7 @@
 //! The witness decides bucket admission, witnessed time and exposure. Key material and committed tenure, state and
 //! closure evidence come from their own authorities through [`RecoveryKeys`] and [`CommittedEvidence`].
 
+use rtdb_value::error::public;
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
@@ -307,7 +308,7 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
         check_live_bucket(&cut.bucket, &live.bucket, live.window, view.now)?;
         if !cell_step::cut_retained(cut.covered_version, live.restorable_floor.0) {
             return Err(Anomaly::from_code(
-                rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(),
+                public::CUT_RETIRED.code(),
                 "Recovery exposure precedes the restorable floor",
             ));
         }

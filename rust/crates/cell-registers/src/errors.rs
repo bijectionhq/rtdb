@@ -1,6 +1,7 @@
 //! The error codes `rtdb-cell` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind, RouteRefusal, UnavailableKind};
+use rtdb_value::error::public;
+use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind, UnavailableKind};
 
 pub const ACCESS_DENIED: Code = Code::new("rtdb.auth/access-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ACT_ANSWER: Code = Code::new("rtdb.multi/act-answer", Kind::Fault(FaultKind::Internal));
@@ -12,11 +13,11 @@ pub const BELOW_ROOT: Code = Code::new("rtdb.cell-logs/below-root", Kind::NotFou
 pub const CENSUS_FENCE_CONTENDED: Code = Code::new("rtdb.directory/census-fence-contended", Kind::Busy(BusyKind::Busy));
 /// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
 /// concurrent claim of it. `Forbidden`: the id is another database's.
-pub const CLAIMED_ID_BOUND: Code = Code::new("rtdb.multi/claimed-id-bound", Kind::Forbidden(ForbiddenKind::IdTaken));
+pub const CLAIMED_ID_BOUND: Code = public::ID_TAKEN.named("rtdb.multi/claimed-id-bound");
 /// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
 /// concurrent claim of it. `Forbidden`: the id is another database's. The service names this reason only to a caller that
 /// reaches the database of that birth.
-pub const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::IdTaken));
+pub const CLAIMED_ID_TAKEN: Code = public::ID_TAKEN.named("rtdb.multi/claimed-id-taken");
 pub const STATEMENT_UNRECORDED: Code = Code::new("rtdb.multi/statement-unrecorded", Kind::Fault(FaultKind::Internal));
 pub const LINEAGE_POLICY_UNRECORDED: Code = Code::new("rtdb.multi/lineage-policy-unrecorded", Kind::Fault(FaultKind::Internal));
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));
@@ -56,23 +57,23 @@ pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::In
 pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_AT: Code = Code::new("rtdb.cell-logs/fork-at", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FORK_ATTACH_SELECTED: Code = Code::new("rtdb.multi/fork-attach-selected", Kind::Conflict(ConflictKind::ForkAttachSelected));
+pub const FORK_ATTACH_SELECTED: Code = public::FORK_ATTACH_SELECTED.named("rtdb.multi/fork-attach-selected");
 pub const FORK_BIRTH_PENDING: Code = Code::new("rtdb.multi/fork-birth-pending", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const FORK_DISCARD_SELECTED: Code = Code::new("rtdb.multi/fork-discard-selected", Kind::Conflict(ConflictKind::ForkDiscardSelected));
+pub const FORK_DISCARD_SELECTED: Code = public::FORK_DISCARD_SELECTED.named("rtdb.multi/fork-discard-selected");
 pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-moved", Kind::Busy(BusyKind::Busy));
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 /// The child id of a fork is spent: no fork exists under it and none ever will. An id that is known to belong to a birth of
 /// another origin is refused with [`CLAIMED_ID_TAKEN`].
-pub const FORK_ID_SPENT: Code = Code::new("rtdb.multi/fork-id-spent", Kind::Conflict(ConflictKind::ForkIdSpent));
+pub const FORK_ID_SPENT: Code = public::FORK_ID_SPENT.named("rtdb.multi/fork-id-spent");
 /// The birth that the caller reserved ended unborn, so its id is spent. Only that caller is told, when it repeats its request.
 /// Anybody else is refused with [`PLANNED_ENDED`].
-pub const BIRTH_ENDED_UNBORN: Code = Code::new("rtdb.multi/birth-ended-unborn", Kind::Conflict(ConflictKind::BirthEndedUnborn));
+pub const BIRTH_ENDED_UNBORN: Code = public::BIRTH_ENDED_UNBORN.named("rtdb.multi/birth-ended-unborn");
 /// The caller's grant does not cover the pool where an earlier attempt of it reserved the birth or the attach. Only that
 /// caller is told, always with an open effect, and no pool is named.
 pub const BIRTH_POOL_UNCOVERED: Code = Code::new("rtdb.multi/birth-pool-uncovered", Kind::Conflict(ConflictKind::BirthPoolUncovered));
 /// No pool that the caller's grant covers can take the database now. It is the same answer whatever keeps the pools from it.
-pub const NO_BIRTH_POOL: Code = Code::new("rtdb.multi/no-birth-pool", Kind::Busy(BusyKind::NoBirthPool));
-pub const FORK_RESERVATION_MISSING: Code = Code::new("rtdb.multi/fork-reservation-missing", Kind::Conflict(ConflictKind::ForkReservationMissing));
+pub const NO_BIRTH_POOL: Code = public::NO_BIRTH_POOL.named("rtdb.multi/no-birth-pool");
+pub const FORK_RESERVATION_MISSING: Code = public::FORK_RESERVATION_MISSING.named("rtdb.multi/fork-reservation-missing");
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
 /// An Attach whose audience and explicit ceilings have another digest than the one the fork's birth signed.
 pub const FORK_AUDIENCE: Code = Code::new("rtdb.multi/fork-audience", Kind::Incorrect(IncorrectKind::Invalid));
@@ -86,7 +87,7 @@ pub const GRANT_ROOT_WRITE: Code = Code::new("rtdb.cell/grant-root-write", Kind:
 pub const HEAD_CHANGING: Code = Code::new("rtdb.census/head-changing", Kind::Busy(BusyKind::Busy));
 pub const IO: Code = Code::new("rtdb.peer/io", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code a node refuses a fork, restore, rewind or declared loss of an immutable lineage with.
-pub const IMMUTABLE_LINEAGE: Code = Code::new("rtdb.multi/immutable-lineage", Kind::Forbidden(ForbiddenKind::ImmutableLineage));
+pub const IMMUTABLE_LINEAGE: Code = public::IMMUTABLE_LINEAGE.named("rtdb.multi/immutable-lineage");
 pub const LIFECYCLE_CONFLICT: Code = Code::new("rtdb.multi/lifecycle-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const LOSS_DURABLE: Code = Code::new("rtdb.multi/loss-durable", Kind::Fault(FaultKind::Internal));
 pub const LOSS_EVIDENCE: Code = Code::new("rtdb.multi/loss-evidence", Kind::Incorrect(IncorrectKind::Invalid));
@@ -106,7 +107,7 @@ pub const RETRY_KEY_TIME: Code = Code::new("rtdb.multi/retry-key-time", Kind::In
 /// A declared loss came under a retry key that does not start with its issue time.
 pub const LOSS_RETRY_KEY: Code = Code::new("rtdb.multi/loss-retry-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOSS_UNCONFIRMED: Code = Code::new("rtdb.multi/loss-unconfirmed", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub const STALE_WORK_BOUND_LOWERED: Code = Code::new("rtdb/stale-work-bound-lowered", Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered));
+pub const STALE_WORK_BOUND_LOWERED: Code = public::STALE_WORK_BOUND_LOWERED.named("rtdb/stale-work-bound-lowered");
 pub const MASKS_CHANGED: Code = Code::new("rtdb.census/masks-changed", Kind::Busy(BusyKind::Busy));
 pub const MEMBERSHIP_CONFIG: Code = Code::new("rtdb.multi/membership-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MEMBERSHIP_GOSSIP: Code = Code::new("rtdb.multi/membership-gossip", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -122,7 +123,7 @@ pub const MOVE_IN_FLIGHT: Code = Code::new("rtdb.multi/move-in-flight", Kind::Un
 pub const MOVE_OWNER_UNENDED: Code = Code::new("rtdb.multi/move-owner-unended", Kind::Busy(BusyKind::Busy));
 pub const MOVE_TO: Code = Code::new("rtdb.multi/move-to", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MOVE_UNBOUND: Code = Code::new("rtdb.multi/move-unbound", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::NameTaken));
+pub const NAME_TAKEN: Code = public::NAME_TAKEN.named("rtdb/name-taken");
 pub const NAME_TRANSITION: Code = Code::new("rtdb.directory/name-transition", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NOT_A_NODE: Code = Code::new("rtdb.multi/not-a-node", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const NOT_FORKED_AT: Code = Code::new("rtdb.multi/not-forked-at", Kind::Conflict(ConflictKind::Conflict));
@@ -138,7 +139,7 @@ pub const PEER_SCOPE: Code = Code::new("rtdb.multi/peer-scope", Kind::Forbidden(
 pub const PENDING_ROW_DUES: Code = Code::new("rtdb.cell/pending-row-dues", Kind::Incorrect(IncorrectKind::Invalid));
 /// The code of a planned create or fork whose earlier attempt's head its timer ended before the name bound: that
 /// attempt made nothing, so the caller may plan another database.
-pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended", Kind::Forbidden(ForbiddenKind::IdTaken));
+pub const PLANNED_ENDED: Code = public::ID_TAKEN.named("rtdb.multi/planned-ended");
 pub const POOL: Code = Code::new("rtdb.multi/pool", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN: Code = Code::new("rtdb.directory/pool-domain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN_UNKNOWN: Code = Code::new("rtdb.multi/pool-domain-unknown", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -147,8 +148,8 @@ pub const POOL_DOMAIN_UNKNOWN: Code = Code::new("rtdb.multi/pool-domain-unknown"
 pub const POOL_KEK_GENERATION: Code = Code::new("rtdb.cell/pool-kek-generation", Kind::Conflict(ConflictKind::Conflict));
 /// An operator's statement that a keeper's store is destroyed is empty or too long.
 pub const DESTROYED_STORE_STATEMENT: Code = Code::new("rtdb.cell/destroyed-store-statement", Kind::Incorrect(IncorrectKind::Invalid));
-pub const POOL_NOT_EMPTY: Code = Code::new("rtdb.cell/pool-not-empty", Kind::Conflict(ConflictKind::PoolNotEmpty));
-pub const POOL_CLOSED: Code = Code::new("rtdb.cell/pool-closed", Kind::Conflict(ConflictKind::PoolClosed));
+pub const POOL_NOT_EMPTY: Code = public::POOL_NOT_EMPTY.named("rtdb.cell/pool-not-empty");
+pub const POOL_CLOSED: Code = public::POOL_CLOSED.named("rtdb.cell/pool-closed");
 pub const POOL_SCOPE: Code = Code::new("rtdb.auth/pool-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const POOL_SIGNER: Code = Code::new("rtdb.multi/pool-signer", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const PROTOCOL_MISMATCH: Code = Code::new("rtdb.peer/protocol-mismatch", Kind::Incorrect(IncorrectKind::Invalid));
@@ -172,7 +173,7 @@ pub fn receipt_skew() -> Anomaly {
 }
 
 pub const REGISTER_DISPOSAL: Code = Code::new("rtdb.directory/register-disposal", Kind::Incorrect(IncorrectKind::Invalid));
-pub const REGISTER_DISPOSAL_NOT_OWNER: Code = Code::new("rtdb.directory/register-disposal-not-owner", Kind::Forbidden(ForbiddenKind::NotOwner));
+pub const REGISTER_DISPOSAL_NOT_OWNER: Code = public::NOT_OWNER.named("rtdb.directory/register-disposal-not-owner");
 pub const REGISTER_DISPOSAL_PENDING: Code = Code::new("rtdb.directory/register-disposal-pending", Kind::Busy(BusyKind::Busy));
 pub const REGISTER_DISPOSAL_UNAVAILABLE: Code = Code::new("rtdb.directory/register-disposal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const REQUEST_FINGERPRINT: Code = Code::new("rtdb.multi/request-fingerprint", Kind::Fault(FaultKind::Internal));
@@ -239,7 +240,7 @@ pub const TERMINAL_SEAL: Code = Code::new("rtdb/terminal-seal", Kind::Fault(Faul
 /// database but whose own manifest, the record of its cut, is not here.
 pub const TERMINAL_SUCCESSOR_UNRECORDED: Code = Code::new("rtdb.multi/terminal-successor-unrecorded", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const UNEXPECTED_ANSWER: Code = Code::new("rtdb.peer/unexpected-answer", Kind::Fault(FaultKind::Internal));
-pub const UNKNOWN_DATABASE: Code = Code::new("rtdb.multi/unknown-database", Kind::NotFound(NotFoundKind::NoHead));
+pub const UNKNOWN_DATABASE: Code = public::NO_HEAD.named("rtdb.multi/unknown-database");
 pub const UNKNOWN_NAME: Code = Code::new("rtdb.multi/unknown-name", Kind::NotFound(NotFoundKind::Database));
 pub const WAKE_ANSWER: Code = Code::new("rtdb.multi/wake-answer", Kind::Fault(FaultKind::Internal));
 /// A wake whose head kept moving under it.
@@ -274,7 +275,7 @@ pub const WORKER_UNREACHABLE: Code =
     Code::new("rtdb.jobs/worker-unreachable", Kind::Unavailable(UnavailableKind::Unavailable));
 /// No live entry of the pool's membership admits the process that sends a job, or the entry cannot be read. Nothing was built.
 pub const WRITER_UNSEEN: Code = Code::new("rtdb.jobs/writer-unseen", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const FENCE_ENROLLED_CELL_MOVE: Code = Code::new("rtdb/fence-enrolled-cell-move", Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove));
+pub const FENCE_ENROLLED_CELL_MOVE: Code = public::FENCE_ENROLLED_CELL_MOVE.named("rtdb/fence-enrolled-cell-move");
 
 /// Whether a scan met one row that does not decode. It says nothing of the other rows of its page.
 pub(crate) fn is_of_one_row(error: &rtdb_value::error::Anomaly) -> bool {

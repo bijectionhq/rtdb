@@ -2,6 +2,7 @@
 //! [`PoolLog`], [`DueStore`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, X7-r', X12, Amendment 7).
 
+use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
 use rtdb_fork_staging::staging::{ForkStaging, ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Identified, Millis, Pool};
-use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, Kind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Code, Kind, Result};
 use uuid::Uuid;
 
 use rtdb_cell_due::due_runner::{
@@ -1359,7 +1360,7 @@ impl NodeDueExecutor {
                 Some(at) => Ok(FireOutcome::Later { at }),
             },
             Err(error)
-                if error.is(&Kind::Incorrect(IncorrectKind::NotEnded))
+                if error.has_detail(public::NOT_ENDED)
                     && self.registers.control_records().dropped(&self.pool, db).await?.is_none() =>
             {
                 Ok(FireOutcome::Superseded)
@@ -1553,7 +1554,7 @@ impl NodeDueExecutor {
                     let (database, predecessor) = certified.into_handoff();
                     let acts = Arc::clone(&self.acts);
                     match self.seat_to_serve(database, async move { acts.handoff(database, predecessor).await }).await {
-                        Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet), other => Self::awake_recover_outcome(other),
+                        Err(error) if error.has_detail(public::HEAD_MOVED) => Ok(FireOutcome::NotYet), other => Self::awake_recover_outcome(other),
                     }
                 }
             },
@@ -1944,7 +1945,7 @@ mod tests {
         let claim = timers.retime(&work, 0, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
 
         let refusal = writer.restore_to(Timestamp(10)).await.unwrap_err();
-        assert_eq!(refusal.kind, Kind::Busy(BusyKind::ErasureFenced));
+        assert_eq!(refusal.code.detail, Some(public::ERASURE_FENCED));
         let before = SlotRecord::current(store, issuer).await.unwrap();
         assert_eq!(before.instances, [standing]);
 

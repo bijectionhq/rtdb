@@ -1,4 +1,5 @@
 //! When a call is sent again, and what several sends of one submission add up to.
+use rtdb_value::error::public;
 use std::time::Duration;
 
 use logkeeper_effects::Entropy;
@@ -34,7 +35,7 @@ pub(crate) fn may_repeat(anomaly: &Anomaly) -> bool {
     let elsewhere = matches!(anomaly.kind, Kind::Route(RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. }));
     let told = anomaly.remedy().is_some_and(|remedy| remedy.repeat() == rtdb_value::error::Repeat::AsItIs);
     // A read of a cut that is not there yet belongs to the caller, who knows how long it is worth waiting for.
-    let ahead = matches!(anomaly.kind, Kind::Busy(rtdb_value::error::BusyKind::BasisAhead));
+    let ahead = anomaly.has_detail(public::BASIS_AHEAD);
     retry_step::repeats(ahead, elsewhere, told, matches!(anomaly.kind.retry(), Retry::Later | Retry::Now))
 }
 
@@ -87,14 +88,14 @@ pub(crate) fn after(earlier: OutcomeEffect, anomaly: Anomaly) -> Anomaly {
 }
 
 fn unsettled() -> Anomaly {
-    Anomaly::from_code(Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(), "An earlier send of the submission has no answer")
+    Anomaly::from_code(public::OUTCOME_UNKNOWN.code(), "An earlier send of the submission has no answer")
 }
 
 #[cfg(test)]
 mod tests {
     use logkeeper_effects::EntropyFailed;
     use rtdb_typed_model::submit::Refusal;
-    use rtdb_value::error::{BusyKind, ConflictKind, FaultKind, IncorrectKind};
+    use rtdb_value::error::{BusyKind, FaultKind, IncorrectKind};
 
     use super::*;
 
@@ -128,7 +129,7 @@ mod tests {
         assert!(may_repeat(&busy()));
         assert!(may_repeat(&Anomaly::moved("pool-b", 2)));
         assert!(!may_repeat(&anomaly(Kind::Incorrect(IncorrectKind::Invalid))));
-        assert!(!may_repeat(&anomaly(Kind::Busy(BusyKind::BasisAhead))));
+        assert!(!may_repeat(&Anomaly::from_code(public::BASIS_AHEAD.code(), "told")));
     }
 
     #[test]
@@ -151,7 +152,7 @@ mod tests {
 
     #[test]
     fn a_first_send_that_applied_nothing_says_so() {
-        let conflict = SubmitError::NotApplied(anomaly(Kind::Conflict(ConflictKind::Suspended)));
+        let conflict = SubmitError::NotApplied(Anomaly::from_code(public::SUSPENDED.code(), "told"));
         assert!(matches!(Told::default().hear(Err(conflict)), Next::Return(Err(SubmitError::NotApplied(_)))));
         assert!(matches!(Told::default().hear(Err(SubmitError::NotApplied(busy()))), Next::SendAgain(SubmitError::NotApplied(_))));
         let unreadable = SubmitError::Unknown(anomaly(Kind::Fault(FaultKind::Internal)));

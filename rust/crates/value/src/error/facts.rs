@@ -3,7 +3,8 @@
 //! The constructor and the reader of a fact stand together here, so the site that raises a refusal and the adapter that
 //! answers it cannot name a fact in two ways. A fact travels in the context of the anomaly between the nodes of a cell.
 
-use super::{Anomaly, Code, ConflictKind, HEAD_MOVED, Kind, SUSPENDED, reading};
+use crate::error::public;
+use super::{Anomaly, HEAD_MOVED, SUSPENDED, reading};
 use crate::{ordered_hex::{hex_bytes, parse_hex_bytes}, text_lookup};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -81,7 +82,7 @@ impl Anomaly {
     /// The database is suspended under `scope`, fenced at `fence` (version and recorded time) once the suspension is decided.
     pub fn suspended(scope: &HeldScope, fence: Option<(u64, Option<i64>)>) -> Self {
         Self::from_code(
-            Code::new(SUSPENDED, Kind::Conflict(ConflictKind::Suspended)),
+            public::SUSPENDED.named(SUSPENDED),
             "The database is suspended until a resume",
         )
         .with_held_scope(scope)
@@ -96,7 +97,7 @@ impl Anomaly {
     /// The head of the database is `head`, where the order expected another one. Nothing was applied.
     pub fn head_moved(head: &MovedHead) -> Self {
         Self::from_code(
-            Code::new(HEAD_MOVED, Kind::Conflict(ConflictKind::HeadMoved)),
+            public::HEAD_MOVED.named(HEAD_MOVED),
             "The database head moved past the expected cut",
         )
         .with_context(DATABASE, hex_bytes(&head.database).into())
@@ -228,7 +229,7 @@ mod tests {
         let undone = relayed(&Anomaly::cut_undone([7; 16], 12, 8, Some(40))).undone();
         assert_eq!(undone, Some(UndoneBy { database: [7; 16], marker: 12, cap: 8, cap_time_micros: Some(40) }));
         let current = CurrentLineage { lineage: [5; 28], generation: 2, store_epoch: 3 };
-        let bare = Anomaly::from_code(Kind::Conflict(ConflictKind::HeadMoved).code(), "another seal won");
+        let bare = Anomaly::from_code(public::HEAD_MOVED.code(), "another seal won");
         assert_eq!(relayed(&bare.clone().with_current_lineage(current)).current_lineage(), Some(current));
         assert_eq!(relayed(&bare.clone().with_answer_floor(41)).answer_floor(), Some(41));
         assert_eq!(bare.answer_floor(), None);

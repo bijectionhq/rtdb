@@ -1,5 +1,6 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
+use rtdb_value::error::public;
 use super::{*, predecessor_step::{GuardSeek, closed_unit, marker_told, seek_of, unless_it_waits}, read_pieces};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod view_step;
@@ -439,7 +440,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 self.view, &self.definitions, answer, request.visibility.read_scope(), time,
                 answer_replays.map(|replays| (replays, key)),
             )?,
-            (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
+            (Some(_), Some(Err(error))) if !error.has_detail(public::INVALID_READ_WITNESS) =>
                 return Err(error.clone()),
             (_, Some(Err(error))) => WitnessCheck::unopened(error),
             _ => WitnessCheck::Invalid,
@@ -451,7 +452,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         if self.witnesses.contains_key(sealed) { return Ok(()); }
         let result = match request.witnesses.get(sealed) {
             Some(Ok(witness)) => witnessed_changes(self.view, &self.definitions, witness, request.visibility.read_scope(), None)?,
-            Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
+            Some(Err(error)) if !error.has_detail(public::INVALID_READ_WITNESS) =>
                 return Err(error.clone()),
             Some(Err(error)) => WitnessCheck::unopened(error),
             None => WitnessCheck::Invalid,

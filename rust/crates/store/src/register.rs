@@ -13,6 +13,7 @@
 //!
 //! Control-plane and application register families are declared by their owners.
 
+use rtdb_value::error::public;
 use std::{collections::BTreeSet, fmt, time::Duration};
 use std::{marker::PhantomData, num::NonZeroU64};
 
@@ -746,9 +747,7 @@ fn write_error(error: Error) -> Anomaly {
 }
 
 pub fn is_outcome_unknown(error: &Anomaly) -> bool {
-    error.is(&rtdb_value::error::Kind::Unavailable(
-        rtdb_value::error::UnavailableKind::OutcomeUnknown,
-    ))
+    error.has_detail(public::OUTCOME_UNKNOWN)
 }
 
 /// The registers of one provider [`RegisterSpace`] (Pass L §3.1, §3.2): every write is a create-only `create` or a

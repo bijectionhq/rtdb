@@ -71,6 +71,7 @@ mod unseen;
 pub(in crate::passes) mod upload_claim;
 pub(in crate::passes) mod walks;
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::proto::publication;
@@ -84,7 +85,7 @@ use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
-use {rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
 use uuid::Uuid;
 
@@ -572,7 +573,7 @@ async fn follow_successors(
                     let replacement = match read_metadata_patch(store, &successor).await {
                         // A birth can still route original objects through the edge after its old patches have retired.
                         Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind)
-                            || error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost))
+                            || error.has_detail(public::KEY_LOST)
                             || error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing)) =>
                         {
                             if !scope.removed(store, &patch).await? {
@@ -581,7 +582,7 @@ async fn follow_successors(
                             }
                             continue;
                         }
-                        Err(damaged) if scope.passes_damage() && damaged.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)) => {
+                        Err(damaged) if scope.passes_damage() && damaged.has_detail(public::CORRUPT_OBJECT) => {
                             gap.get_or_insert(damaged);
                             unfollowed.push(patch);
                             continue;
@@ -734,7 +735,7 @@ pub enum ErasureIncident {
     /// still reads its files. The job refuses rather than report them done.
     IssuerUnresolved { issuer: Uuid, positions: Vec<u64> },
     /// A pass of the erase at `position` of `issuer`, within [`DEADLINE_MARGIN`] of `erase_by`, lost its swap to another
-    /// pass's successor ([`ConflictKind::SuccessorMoved`]) after `rebuilds` rebuilds, and failed without landing. `erase_by` is
+    /// pass's successor ([`rtdb_value::error::public::SUCCESSOR_MOVED`]) after `rebuilds` rebuilds, and failed without landing. `erase_by` is
     /// `None` where the erase's ledger entry could not be read, which pages as if it were within the margin.
     PassContended { issuer: Uuid, position: u64, erase_by: Option<Timestamp>, rebuilds: usize },
     /// A pass that still owed the erase at `position` of `issuer` failed with `code` within [`DEADLINE_MARGIN`] of
@@ -1220,7 +1221,7 @@ impl Collector {
     /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
     /// replacement collection has taken. A pass that fails before its swaps leaves its uploads to the issuer's disposal.
     ///
-    /// A swap refused because a leaf gained a successor since the pass read it ([`ConflictKind::SuccessorMoved`]) is rebuilt over the
+    /// A swap refused because a leaf gained a successor since the pass read it ([`rtdb_value::error::public::SUCCESSOR_MOVED`]) is rebuilt over the
     /// leaves as they stand, up to [`MOVED_REBUILDS`](swap::MOVED_REBUILDS) times, and past that fails the pass.
     ///
     /// A pass that fails within [`DEADLINE_MARGIN`] of the deadline of an erase it still owes raises, for that erase,
@@ -1282,7 +1283,7 @@ impl Collector {
                 None => true,
             };
             if paged {
-                let incident = if reason.is_none() && error.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) {
+                let incident = if reason.is_none() && error.has_detail(public::SUCCESSOR_MOVED) {
                     ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
                 } else {
                     ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: reason.unwrap_or(error.code.name).to_owned() }

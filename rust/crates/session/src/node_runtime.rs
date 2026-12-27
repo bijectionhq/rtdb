@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, 
 use rtdb_database::held_read::HeldRead;
 use rtdb_adapter_feeds::read_files::DatabaseFiles;
 use rtdb_attachment::read_selector::ReadSelector;
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ReadCpuAllowance, StatementAdmission, connection::SessionPlacement, session::Session};
@@ -396,7 +397,7 @@ impl Node {
         let admitted = placed.admit_statement_cut_within(catch_up, cancellation, || {
             placed.handle().admit_read(&database.storage, at)
         }).await.map_err(|error| {
-            if error.is(&Kind::Busy(BusyKind::BasisAhead)) {
+            if error.has_detail(public::BASIS_AHEAD) {
                 Anomaly::from_code(crate::errors::FRAGMENT_BASIS, format!("{} did not reach the fragment's basis in time", database.name()))
             } else {
                 error

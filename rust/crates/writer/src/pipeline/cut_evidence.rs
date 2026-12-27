@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, Checkpoint, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
@@ -90,11 +91,11 @@ enum VoteLinks {
 }
 
 fn links_unavailable(error: &Anomaly) -> bool {
-    use rtdb_value::error::{BusyKind, Kind, NotFoundKind, UnavailableKind};
+    use rtdb_value::error::{BusyKind, Kind, UnavailableKind};
     step::is_unread(
-        matches!(error.kind, Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::PeerIo | UnavailableKind::LogUnavailable)),
+        error.is(&Kind::Unavailable(UnavailableKind::Unavailable)) || matches!(error.kind, Kind::Unavailable(UnavailableKind::PeerIo)) || error.has_detail(public::LOG_UNAVAILABLE),
         matches!(error.kind, Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted)),
-        matches!(error.kind, Kind::NotFound(NotFoundKind::IncompleteHistory | NotFoundKind::MissingObject)),
+        matches!(error.code.detail, Some(public::INCOMPLETE_HISTORY | public::MISSING_OBJECT)),
     )
 }
 

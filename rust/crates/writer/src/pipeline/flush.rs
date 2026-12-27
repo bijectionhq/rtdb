@@ -3,6 +3,7 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, with which that table's rows leave the live index, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
+use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -1347,7 +1348,7 @@ impl FlushWriter<'_> {
             .prepare(publication, &self.database.buffers).await?;
         prepared.bind_job(&request.root, CheckpointOwner::Writer, &self.database.store, self.database.options.database).await?;
         let decision = match self.publish_derived(prepared).await {
-            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
+            Err(error) if error.has_detail(public::LEDGER_OVERTAKEN) => return Ok(None),
             decided => decided?,
         };
         // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
@@ -2680,7 +2681,7 @@ impl DerivedPort<'_, '_> {
         // A worker's object can be collected once its lease lapsed. Its record is then planned again, not appended.
         let files = match files {
             Ok(files) => files,
-            Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => return Ok(false),
+            Err(error) if error.has_detail(public::MISSING_OBJECT) => return Ok(false),
             Err(error) => return Err(error),
         }.claimed(Claim { database, epoch: writer_epoch.epoch, expires: *upload_expires });
         // The prepared pages are pinned on this resident head, and the append takes this very encoding.
@@ -3711,7 +3712,7 @@ pub(super) mod publication_tests {
         writer.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap();
         writer.erasure_work().finish_owed_erasure().await.unwrap();
         let erased = writer.flush_read().renew_job_uploads(&root, &request.ledger).await.unwrap_err();
-        assert!(erased.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)));
+        assert!(erased.has_detail(public::LEDGER_OVERTAKEN));
     }
 
     /// Unrun.
@@ -3953,7 +3954,7 @@ pub(super) mod publication_tests {
             assert_eq!(head.cold_archive(&table()).unwrap().manifests.as_slice(), std::slice::from_ref(&cold.summary));
             let failure = load_cold_tries(head.snapshot(), &recovered.buffers(), &memory, &table(), window, None, None)
                 .await.err().unwrap();
-            assert!(failure.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+            assert!(failure.has_detail(public::MISSING_OBJECT));
             return;
         }
         let replayed = cell.reader(DATABASE).await;
@@ -4026,7 +4027,7 @@ pub(super) mod publication_tests {
             assert_eq!(selected[index].metadata_key(), final_run.metadata_key());
             let missing = read_metadata(&after.buffers(), selected[index].metadata_key(), Some(&selected[index]), &memory)
                 .await.err().unwrap();
-            assert!(missing.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+            assert!(missing.has_detail(public::MISSING_OBJECT));
             let parent = cell.reader(DATABASE).await;
             let unchanged = load_cold_tries(parent.head().snapshot(), &parent.buffers(), &memory, &table(), window, None, None)
                 .await.unwrap();
@@ -4043,7 +4044,7 @@ pub(super) mod publication_tests {
         cell.lose(&key).await;
         for reader in [&child, &reopened] {
             let failure = read_metadata(&reader.buffers(), key.clone(), Some(trie), &memory).await.err().unwrap();
-            assert!(failure.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+            assert!(failure.has_detail(public::MISSING_OBJECT));
         }
     }
 

@@ -18,6 +18,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_heads_w34_step;
 
+use rtdb_value::error::public;
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -1483,7 +1484,7 @@ impl PoolHeads {
             match self.judge_incident(db, mark, &incident).await {
                 Err(error) if pool_heads_step::quarantine_retry_continues(
                     attempt, INCIDENT_ATTEMPTS,
-                    error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::HeadMoved)),
+                    error.has_detail(public::HEAD_MOVED),
                 ) => {
                     attempt += 1;
                 }

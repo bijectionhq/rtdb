@@ -1,12 +1,13 @@
 //! What a cut-off writer stored after the disposal of its database swept its names for the last time.
 
+use rtdb_value::error::public;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_keys::{keyrings::{KeyringRegions, key_error}, names::{KeyringId, UnitSeal}};
 use rtdb_log::{Witnessed, deadline::UnreadHead};
 use rtdb_reclaim::{Look, NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
-use rtdb_value::error::{Anomaly, FaultKind, Kind, Result, UnavailableKind};
+use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -171,7 +172,7 @@ pub(super) fn regions(found: KeyringRegions) -> Regions {
 
 /// One object that fails holds up no other. A damaged one is for an operator, and any other failure is for the next pass.
 fn sort_failure(object: ObjectKey, error: Anomaly, damaged: &mut BTreeSet<ObjectKey>, failed: &mut Option<Anomaly>) {
-    let corrupt = error.is(&Kind::Fault(FaultKind::CorruptObject));
+    let corrupt = error.has_detail(public::CORRUPT_OBJECT);
     if let Some(object) = late_claim::failure(failed, corrupt, object, error) {
         damaged.insert(object);
     }

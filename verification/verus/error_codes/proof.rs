@@ -6,7 +6,10 @@ pub mod outcome;
 pub mod kind;
 #[path = "../../../rust/crates/value/src/error/same_kind.rs"]
 mod same_kind;
+#[path = "../../../rust/crates/value/src/error/public.rs"]
+pub mod public;
 pub mod error {
+    pub use crate::public;
     pub use crate::kind::*;
     pub(crate) use crate::same_kind;
 }

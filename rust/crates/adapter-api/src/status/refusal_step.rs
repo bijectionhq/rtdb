@@ -1,5 +1,6 @@
 //! Typed Data refusal choices before protobuf encoding.
 
+use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, ConflictKind, ReservationStock, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -20,27 +21,27 @@ pub(super) enum Pressure<'a> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Overloaded <==> kind is Overloaded,
     kind matches BusyKind::Overloaded(dimension) ==> out == Pressure::Overloaded(dimension),
-    out is SpanBusy <==> kind is SpanBusy,
-    out is NoBirthPool <==> kind is NoBirthPool,
-    out is StagingExhausted <==> kind is StagingExhausted,
-    out is ErasureBehind <==> kind is ErasureBehind,
-    out is EraseStagingHeld <==> kind is EraseStagingHeld,
-    out is ErasureFenced <==> kind is ErasureFenced,
+    out is SpanBusy <==> (kind is Busy && detail == Some(public::SPAN_BUSY)),
+    out is NoBirthPool <==> (kind is Busy && detail == Some(public::NO_BIRTH_POOL)),
+    out is StagingExhausted <==> (kind is Busy && detail == Some(public::STAGING_EXHAUSTED)),
+    out is ErasureBehind <==> (kind is Busy && detail == Some(public::ERASURE_BEHIND)),
+    out is EraseStagingHeld <==> (kind is Busy && detail == Some(public::ERASE_STAGING_HELD)),
+    out is ErasureFenced <==> (kind is Busy && detail == Some(public::ERASURE_FENCED)),
     out matches Pressure::Busy(producer) ==> producer == code,
 ))]
-pub(super) fn pressure(kind: BusyKind, code: &str) -> Pressure<'_> {
+pub(super) fn pressure(kind: BusyKind, detail: Option<public::Detail>, code: &str) -> Pressure<'_> {
     match kind {
         BusyKind::Overloaded(dimension) => Pressure::Overloaded(dimension),
-        BusyKind::SpanBusy => Pressure::SpanBusy,
-        BusyKind::NoBirthPool => Pressure::NoBirthPool,
-        BusyKind::StagingExhausted => Pressure::StagingExhausted,
-        BusyKind::ErasureBehind => Pressure::ErasureBehind,
-        BusyKind::EraseStagingHeld => Pressure::EraseStagingHeld,
-        BusyKind::ErasureFenced => Pressure::ErasureFenced,
-        BusyKind::Busy | BusyKind::ResourceExhausted | BusyKind::BasisAhead | BusyKind::ErasurePending
-        | BusyKind::FlushPressure | BusyKind::LogFull | BusyKind::NeedReads | BusyKind::UncertifiedCoverage
-        | BusyKind::ParkUnsettled | BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable
-        | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt | BusyKind::FenceCensusUnsettled => Pressure::Busy(code),
+        BusyKind::Busy => match detail {
+            Some(public::SPAN_BUSY) => Pressure::SpanBusy,
+            Some(public::NO_BIRTH_POOL) => Pressure::NoBirthPool,
+            Some(public::STAGING_EXHAUSTED) => Pressure::StagingExhausted,
+            Some(public::ERASURE_BEHIND) => Pressure::ErasureBehind,
+            Some(public::ERASE_STAGING_HELD) => Pressure::EraseStagingHeld,
+            Some(public::ERASURE_FENCED) => Pressure::ErasureFenced,
+            _ => Pressure::Busy(code),
+        },
+        BusyKind::ResourceExhausted => Pressure::Busy(code),
     }
 }
 
@@ -153,173 +154,89 @@ pub(super) enum ConflictLeaf<'a> {
 /// Only a staged terminal decision supplies a standing publication position.
 /// An ordinary conflict falls through to retry and remedy classification.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match kind {
-        ConflictKind::Suspended =>
-            Some(ConflictLeaf::Writer(WriterConflict::Suspended)),
-        ConflictKind::HeadMoved =>
-            Some(ConflictLeaf::Writer(WriterConflict::HeadMoved)),
-        ConflictKind::CutUndone =>
-            Some(ConflictLeaf::Writer(WriterConflict::CutUndone)),
-        ConflictKind::Fenced =>
-            Some(ConflictLeaf::Writer(WriterConflict::Fenced)),
-        ConflictKind::WriterEpochStale =>
-            Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)),
-        ConflictKind::Quarantined =>
-            Some(ConflictLeaf::Writer(WriterConflict::Quarantined)),
-        ConflictKind::ForkReservationMissing =>
-            Some(ConflictLeaf::Birth(BirthConflict::ForkReservationMissing)),
-        ConflictKind::ForkAttachSelected =>
-            Some(ConflictLeaf::Birth(BirthConflict::ForkAttachSelected)),
-        ConflictKind::ForkDiscardSelected =>
-            Some(ConflictLeaf::Birth(BirthConflict::ForkDiscardSelected)),
-        ConflictKind::ForkIdSpent =>
-            Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),
-        ConflictKind::BirthEndedUnborn =>
-            Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),
-        ConflictKind::BirthPoolUncovered =>
-            Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),
-        ConflictKind::Erased { unit } =>
-            Some(ConflictLeaf::Row(RowConflict::Erased(unit))),
-        ConflictKind::UnitErasedSinceDecision =>
-            Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)),
-        ConflictKind::EraseRetired =>
-            Some(ConflictLeaf::Row(RowConflict::EraseRetired)),
-        ConflictKind::Expired =>
-            Some(ConflictLeaf::Row(RowConflict::Expired)),
-        ConflictKind::RowAbsent =>
-            Some(ConflictLeaf::Row(RowConflict::RowAbsent)),
-        ConflictKind::GenerationEnded =>
-            Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),
-        ConflictKind::GenerationBelowFloor =>
-            Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)),
-        ConflictKind::KeyConflict =>
-            Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),
-        ConflictKind::AssertFailed | ConflictKind::GlobalChanged =>
-            Some(ConflictLeaf::Query(QueryConflict::AssertFailed)),
-        ConflictKind::RankedContinuationStale =>
-            Some(ConflictLeaf::Query(QueryConflict::RankedContinuationStale)),
-        ConflictKind::FusionImageConflict =>
-            Some(ConflictLeaf::Query(QueryConflict::FusionImageConflict)),
-        ConflictKind::IncarnationChanged =>
-            Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
-        ConflictKind::Duplicate =>
-            Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
-        ConflictKind::CapacityExceeded =>
-            Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
-        ConflictKind::ReservationStockExhausted(exhaustion) =>
-            Some(ConflictLeaf::Query(QueryConflict::ReservationStockExhausted(exhaustion.stock))),
-        ConflictKind::PublicationMoved { .. } | ConflictKind::FenceLineageSuperseded =>
-            Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
-        ConflictKind::PublicationAbandoned { position, .. } | ConflictKind::StagedErased { position, .. } | ConflictKind::StagedRestored { position, .. } =>
-            Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
-        ConflictKind::RetryUnverifiable { position } =>
-            Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
-        ConflictKind::RetryBirthRebound =>
-            Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)),
-        ConflictKind::RetryHistoryLost =>
-            Some(ConflictLeaf::Publication(PublicationConflict::RetryHistoryLost)),
-        ConflictKind::RetryAnotherPlace =>
-            Some(ConflictLeaf::Publication(PublicationConflict::RetryAnotherPlace)),
-        ConflictKind::RestoreGivenUp =>
-            Some(ConflictLeaf::Birth(BirthConflict::RestoreGivenUp)),
-        ConflictKind::PoolNotEmpty =>
-            Some(ConflictLeaf::Administration(AdministrationConflict::PoolNotEmpty)),
-        ConflictKind::PoolClosed =>
-            Some(ConflictLeaf::Administration(AdministrationConflict::PoolClosed)),
-        ConflictKind::GrantRootRotationStale =>
-            Some(ConflictLeaf::Administration(AdministrationConflict::GrantRootRotationStale)),
-        ConflictKind::NameTaken =>
-            Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),
-        ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure
-        | ConflictKind::PreparedQueryOutOfDate | ConflictKind::ReadExpired | ConflictKind::LedgerOvertaken
-        | ConflictKind::ClockRefused | ConflictKind::SuccessorMoved | ConflictKind::LossRefuted
-        | ConflictKind::StandingState | ConflictKind::ShardLate | ConflictKind::FenceValueChanged
-        | ConflictKind::FencesUnconfirmed | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => None,
+    out == match (kind, detail) {
+        (ConflictKind::Conflict, Some(public::SUSPENDED)) => Some(ConflictLeaf::Writer(WriterConflict::Suspended)),
+        (ConflictKind::Conflict, Some(public::HEAD_MOVED)) => Some(ConflictLeaf::Writer(WriterConflict::HeadMoved)),
+        (ConflictKind::CutUndone, _) => Some(ConflictLeaf::Writer(WriterConflict::CutUndone)),
+        (ConflictKind::Fenced, _) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),
+        (ConflictKind::Conflict, Some(public::WRITER_EPOCH_STALE)) => Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)),
+        (ConflictKind::Conflict, Some(public::QUARANTINED)) => Some(ConflictLeaf::Writer(WriterConflict::Quarantined)),
+        (ConflictKind::Conflict, Some(public::FORK_RESERVATION_MISSING)) => Some(ConflictLeaf::Birth(BirthConflict::ForkReservationMissing)),
+        (ConflictKind::Conflict, Some(public::FORK_ATTACH_SELECTED)) => Some(ConflictLeaf::Birth(BirthConflict::ForkAttachSelected)),
+        (ConflictKind::Conflict, Some(public::FORK_DISCARD_SELECTED)) => Some(ConflictLeaf::Birth(BirthConflict::ForkDiscardSelected)),
+        (ConflictKind::Conflict, Some(public::FORK_ID_SPENT)) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),
+        (ConflictKind::Conflict, Some(public::BIRTH_ENDED_UNBORN)) => Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),
+        (ConflictKind::BirthPoolUncovered, _) => Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),
+        (ConflictKind::Erased { unit }, _) => Some(ConflictLeaf::Row(RowConflict::Erased(unit))),
+        (ConflictKind::Conflict, Some(public::UNIT_ERASED_SINCE_DECISION)) => Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)),
+        (ConflictKind::EraseRetired, _) => Some(ConflictLeaf::Row(RowConflict::EraseRetired)),
+        (ConflictKind::Conflict, Some(public::EXPIRED)) => Some(ConflictLeaf::Row(RowConflict::Expired)),
+        (ConflictKind::Conflict, Some(public::ROW_ABSENT)) => Some(ConflictLeaf::Row(RowConflict::RowAbsent)),
+        (ConflictKind::Conflict, Some(public::GENERATION_ENDED)) => Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),
+        (ConflictKind::Conflict, Some(public::GENERATION_BELOW_FLOOR)) => Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)),
+        (ConflictKind::Conflict, Some(public::KEY_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),
+        (ConflictKind::Conflict, Some(public::ASSERT_FAILED)) | (ConflictKind::Conflict, Some(public::GLOBAL_CHANGED)) => Some(ConflictLeaf::Query(QueryConflict::AssertFailed)),
+        (ConflictKind::RankedContinuationStale, _) => Some(ConflictLeaf::Query(QueryConflict::RankedContinuationStale)),
+        (ConflictKind::Conflict, Some(public::FUSION_IMAGE_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::FusionImageConflict)),
+        (ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
+        (ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
+        (ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
+        (ConflictKind::ReservationStockExhausted(exhaustion), _) => Some(ConflictLeaf::Query(QueryConflict::ReservationStockExhausted(exhaustion.stock))),
+        (ConflictKind::PublicationMoved { .. }, _) | (ConflictKind::Conflict, Some(public::FENCE_LINEAGE_SUPERSEDED)) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
+        (ConflictKind::PublicationAbandoned { position, .. }, _) | (ConflictKind::StagedErased { position, .. }, _) | (ConflictKind::StagedRestored { position, .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
+        (ConflictKind::RetryUnverifiable { position }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
+        (ConflictKind::Conflict, Some(public::RETRY_BIRTH_REBOUND)) => Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)),
+        (ConflictKind::RetryHistoryLost, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryHistoryLost)),
+        (ConflictKind::RetryAnotherPlace, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryAnotherPlace)),
+        (ConflictKind::Conflict, Some(public::RESTORE_GIVEN_UP)) => Some(ConflictLeaf::Birth(BirthConflict::RestoreGivenUp)),
+        (ConflictKind::Conflict, Some(public::POOL_NOT_EMPTY)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolNotEmpty)),
+        (ConflictKind::Conflict, Some(public::POOL_CLOSED)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolClosed)),
+        (ConflictKind::Conflict, Some(public::GRANT_ROOT_ROTATION_STALE)) => Some(ConflictLeaf::Administration(AdministrationConflict::GrantRootRotationStale)),
+        (ConflictKind::Conflict, Some(public::NAME_TAKEN)) => Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),
+        _ => None,
     },
 ))]
-pub(super) fn conflict_leaf(kind: &ConflictKind) -> Option<ConflictLeaf<'_>> {
-    match kind {
-        ConflictKind::Suspended =>
-            Some(ConflictLeaf::Writer(WriterConflict::Suspended)),
-        ConflictKind::HeadMoved =>
-            Some(ConflictLeaf::Writer(WriterConflict::HeadMoved)),
-        ConflictKind::CutUndone =>
-            Some(ConflictLeaf::Writer(WriterConflict::CutUndone)),
-        ConflictKind::Fenced =>
-            Some(ConflictLeaf::Writer(WriterConflict::Fenced)),
-        ConflictKind::WriterEpochStale =>
-            Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)),
-        ConflictKind::Quarantined =>
-            Some(ConflictLeaf::Writer(WriterConflict::Quarantined)),
-        ConflictKind::ForkReservationMissing =>
-            Some(ConflictLeaf::Birth(BirthConflict::ForkReservationMissing)),
-        ConflictKind::ForkAttachSelected =>
-            Some(ConflictLeaf::Birth(BirthConflict::ForkAttachSelected)),
-        ConflictKind::ForkDiscardSelected =>
-            Some(ConflictLeaf::Birth(BirthConflict::ForkDiscardSelected)),
-        ConflictKind::ForkIdSpent =>
-            Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),
-        ConflictKind::BirthEndedUnborn =>
-            Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),
-        ConflictKind::BirthPoolUncovered =>
-            Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),
-        ConflictKind::Erased { unit } =>
-            Some(ConflictLeaf::Row(RowConflict::Erased(unit))),
-        ConflictKind::UnitErasedSinceDecision =>
-            Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)),
-        ConflictKind::EraseRetired =>
-            Some(ConflictLeaf::Row(RowConflict::EraseRetired)),
-        ConflictKind::Expired =>
-            Some(ConflictLeaf::Row(RowConflict::Expired)),
-        ConflictKind::RowAbsent =>
-            Some(ConflictLeaf::Row(RowConflict::RowAbsent)),
-        ConflictKind::GenerationEnded =>
-            Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),
-        ConflictKind::GenerationBelowFloor =>
-            Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)),
-        ConflictKind::KeyConflict =>
-            Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),
-        ConflictKind::AssertFailed | ConflictKind::GlobalChanged =>
-            Some(ConflictLeaf::Query(QueryConflict::AssertFailed)),
-        ConflictKind::RankedContinuationStale =>
-            Some(ConflictLeaf::Query(QueryConflict::RankedContinuationStale)),
-        ConflictKind::FusionImageConflict =>
-            Some(ConflictLeaf::Query(QueryConflict::FusionImageConflict)),
-        ConflictKind::IncarnationChanged =>
-            Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
-        ConflictKind::Duplicate =>
-            Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
-        ConflictKind::CapacityExceeded =>
-            Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
-        ConflictKind::ReservationStockExhausted(exhaustion) =>
-            Some(ConflictLeaf::Query(QueryConflict::ReservationStockExhausted(exhaustion.stock))),
-        ConflictKind::PublicationMoved { .. } | ConflictKind::FenceLineageSuperseded =>
-            Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
-        ConflictKind::PublicationAbandoned { position, .. } | ConflictKind::StagedErased { position, .. } | ConflictKind::StagedRestored { position, .. } =>
-            Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
-        ConflictKind::RetryUnverifiable { position } =>
-            Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
-        ConflictKind::RetryBirthRebound =>
-            Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)),
-        ConflictKind::RetryHistoryLost =>
-            Some(ConflictLeaf::Publication(PublicationConflict::RetryHistoryLost)),
-        ConflictKind::RetryAnotherPlace =>
-            Some(ConflictLeaf::Publication(PublicationConflict::RetryAnotherPlace)),
-        ConflictKind::RestoreGivenUp =>
-            Some(ConflictLeaf::Birth(BirthConflict::RestoreGivenUp)),
-        ConflictKind::PoolNotEmpty =>
-            Some(ConflictLeaf::Administration(AdministrationConflict::PoolNotEmpty)),
-        ConflictKind::PoolClosed =>
-            Some(ConflictLeaf::Administration(AdministrationConflict::PoolClosed)),
-        ConflictKind::GrantRootRotationStale =>
-            Some(ConflictLeaf::Administration(AdministrationConflict::GrantRootRotationStale)),
-        ConflictKind::NameTaken =>
-            Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),
-        ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure
-        | ConflictKind::PreparedQueryOutOfDate | ConflictKind::ReadExpired | ConflictKind::LedgerOvertaken
-        | ConflictKind::ClockRefused | ConflictKind::SuccessorMoved | ConflictKind::LossRefuted
-        | ConflictKind::StandingState | ConflictKind::ShardLate | ConflictKind::FenceValueChanged
-        | ConflictKind::FencesUnconfirmed | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => None,
+pub(super) fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>) -> Option<ConflictLeaf<'_>> {
+    match (kind, detail) {
+        (ConflictKind::Conflict, Some(public::SUSPENDED)) => Some(ConflictLeaf::Writer(WriterConflict::Suspended)),
+        (ConflictKind::Conflict, Some(public::HEAD_MOVED)) => Some(ConflictLeaf::Writer(WriterConflict::HeadMoved)),
+        (ConflictKind::CutUndone, _) => Some(ConflictLeaf::Writer(WriterConflict::CutUndone)),
+        (ConflictKind::Fenced, _) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),
+        (ConflictKind::Conflict, Some(public::WRITER_EPOCH_STALE)) => Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)),
+        (ConflictKind::Conflict, Some(public::QUARANTINED)) => Some(ConflictLeaf::Writer(WriterConflict::Quarantined)),
+        (ConflictKind::Conflict, Some(public::FORK_RESERVATION_MISSING)) => Some(ConflictLeaf::Birth(BirthConflict::ForkReservationMissing)),
+        (ConflictKind::Conflict, Some(public::FORK_ATTACH_SELECTED)) => Some(ConflictLeaf::Birth(BirthConflict::ForkAttachSelected)),
+        (ConflictKind::Conflict, Some(public::FORK_DISCARD_SELECTED)) => Some(ConflictLeaf::Birth(BirthConflict::ForkDiscardSelected)),
+        (ConflictKind::Conflict, Some(public::FORK_ID_SPENT)) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),
+        (ConflictKind::Conflict, Some(public::BIRTH_ENDED_UNBORN)) => Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),
+        (ConflictKind::BirthPoolUncovered, _) => Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),
+        (ConflictKind::Erased { unit }, _) => Some(ConflictLeaf::Row(RowConflict::Erased(unit))),
+        (ConflictKind::Conflict, Some(public::UNIT_ERASED_SINCE_DECISION)) => Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)),
+        (ConflictKind::EraseRetired, _) => Some(ConflictLeaf::Row(RowConflict::EraseRetired)),
+        (ConflictKind::Conflict, Some(public::EXPIRED)) => Some(ConflictLeaf::Row(RowConflict::Expired)),
+        (ConflictKind::Conflict, Some(public::ROW_ABSENT)) => Some(ConflictLeaf::Row(RowConflict::RowAbsent)),
+        (ConflictKind::Conflict, Some(public::GENERATION_ENDED)) => Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),
+        (ConflictKind::Conflict, Some(public::GENERATION_BELOW_FLOOR)) => Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)),
+        (ConflictKind::Conflict, Some(public::KEY_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),
+        (ConflictKind::Conflict, Some(public::ASSERT_FAILED)) | (ConflictKind::Conflict, Some(public::GLOBAL_CHANGED)) => Some(ConflictLeaf::Query(QueryConflict::AssertFailed)),
+        (ConflictKind::RankedContinuationStale, _) => Some(ConflictLeaf::Query(QueryConflict::RankedContinuationStale)),
+        (ConflictKind::Conflict, Some(public::FUSION_IMAGE_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::FusionImageConflict)),
+        (ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
+        (ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
+        (ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
+        (ConflictKind::ReservationStockExhausted(exhaustion), _) => Some(ConflictLeaf::Query(QueryConflict::ReservationStockExhausted(exhaustion.stock))),
+        (ConflictKind::PublicationMoved { .. }, _) | (ConflictKind::Conflict, Some(public::FENCE_LINEAGE_SUPERSEDED)) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
+        (ConflictKind::PublicationAbandoned { position, .. }, _) | (ConflictKind::StagedErased { position, .. }, _) | (ConflictKind::StagedRestored { position, .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
+        (ConflictKind::RetryUnverifiable { position }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
+        (ConflictKind::Conflict, Some(public::RETRY_BIRTH_REBOUND)) => Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)),
+        (ConflictKind::RetryHistoryLost, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryHistoryLost)),
+        (ConflictKind::RetryAnotherPlace, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryAnotherPlace)),
+        (ConflictKind::Conflict, Some(public::RESTORE_GIVEN_UP)) => Some(ConflictLeaf::Birth(BirthConflict::RestoreGivenUp)),
+        (ConflictKind::Conflict, Some(public::POOL_NOT_EMPTY)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolNotEmpty)),
+        (ConflictKind::Conflict, Some(public::POOL_CLOSED)) => Some(ConflictLeaf::Administration(AdministrationConflict::PoolClosed)),
+        (ConflictKind::Conflict, Some(public::GRANT_ROOT_ROTATION_STALE)) => Some(ConflictLeaf::Administration(AdministrationConflict::GrantRootRotationStale)),
+        (ConflictKind::Conflict, Some(public::NAME_TAKEN)) => Some(ConflictLeaf::Administration(AdministrationConflict::NameTaken)),
+        _ => None,
     }
 }
 

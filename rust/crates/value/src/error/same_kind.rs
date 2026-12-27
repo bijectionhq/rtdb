@@ -92,12 +92,8 @@ fn same_conflict(left: &ConflictKind, right: &ConflictKind) -> bool {
         ConflictKind::Conflict => matches!(right, ConflictKind::Conflict),
         ConflictKind::OptimisticConflict => matches!(right, ConflictKind::OptimisticConflict),
         ConflictKind::SerializationFailure => matches!(right, ConflictKind::SerializationFailure),
-        ConflictKind::AssertFailed => matches!(right, ConflictKind::AssertFailed),
-        ConflictKind::PreparedQueryOutOfDate => matches!(right, ConflictKind::PreparedQueryOutOfDate),
         ConflictKind::RankedContinuationStale => matches!(right, ConflictKind::RankedContinuationStale),
-        ConflictKind::FusionImageConflict => matches!(right, ConflictKind::FusionImageConflict),
         ConflictKind::ReadExpired => matches!(right, ConflictKind::ReadExpired),
-        ConflictKind::KeyConflict => matches!(right, ConflictKind::KeyConflict),
         ConflictKind::PublicationMoved { cause: a } => match right {
             ConflictKind::PublicationMoved { cause: b } => *a == *b,
             _ => false,
@@ -118,28 +114,11 @@ fn same_conflict(left: &ConflictKind, right: &ConflictKind) -> bool {
             ConflictKind::RetryUnverifiable { position: b } => *a == *b,
             _ => false,
         },
-        ConflictKind::RetryBirthRebound => matches!(right, ConflictKind::RetryBirthRebound),
         ConflictKind::RetryHistoryLost => matches!(right, ConflictKind::RetryHistoryLost),
         ConflictKind::RetryAnotherPlace => matches!(right, ConflictKind::RetryAnotherPlace),
-        ConflictKind::Suspended => matches!(right, ConflictKind::Suspended),
-        ConflictKind::HeadMoved => matches!(right, ConflictKind::HeadMoved),
         ConflictKind::CutUndone => matches!(right, ConflictKind::CutUndone),
         ConflictKind::Fenced => matches!(right, ConflictKind::Fenced),
-        ConflictKind::WriterEpochStale => matches!(right, ConflictKind::WriterEpochStale),
-        ConflictKind::Quarantined => matches!(right, ConflictKind::Quarantined),
-        ConflictKind::NameTaken => matches!(right, ConflictKind::NameTaken),
-        ConflictKind::ForkReservationMissing => matches!(right, ConflictKind::ForkReservationMissing),
-        ConflictKind::ForkAttachSelected => matches!(right, ConflictKind::ForkAttachSelected),
-        ConflictKind::ForkDiscardSelected => matches!(right, ConflictKind::ForkDiscardSelected),
-        ConflictKind::ForkIdSpent => matches!(right, ConflictKind::ForkIdSpent),
-        ConflictKind::BirthEndedUnborn => matches!(right, ConflictKind::BirthEndedUnborn),
         ConflictKind::BirthPoolUncovered => matches!(right, ConflictKind::BirthPoolUncovered),
-        ConflictKind::RestoreGivenUp => matches!(right, ConflictKind::RestoreGivenUp),
-        ConflictKind::LedgerOvertaken => matches!(right, ConflictKind::LedgerOvertaken),
-        ConflictKind::ClockRefused => matches!(right, ConflictKind::ClockRefused),
-        ConflictKind::SuccessorMoved => matches!(right, ConflictKind::SuccessorMoved),
-        ConflictKind::LossRefuted => matches!(right, ConflictKind::LossRefuted),
-        ConflictKind::StandingState => matches!(right, ConflictKind::StandingState),
         ConflictKind::Erased { unit: a } => match right {
             ConflictKind::Erased { unit: b } => {
                 let same = *a == *b;
@@ -149,29 +128,12 @@ fn same_conflict(left: &ConflictKind, right: &ConflictKind) -> bool {
             }
             _ => false,
         },
-        ConflictKind::GenerationBelowFloor => matches!(right, ConflictKind::GenerationBelowFloor),
-        ConflictKind::UnitErasedSinceDecision => matches!(right, ConflictKind::UnitErasedSinceDecision),
         ConflictKind::EraseRetired => matches!(right, ConflictKind::EraseRetired),
-        ConflictKind::Expired => matches!(right, ConflictKind::Expired),
-        ConflictKind::RowAbsent => matches!(right, ConflictKind::RowAbsent),
-        ConflictKind::Duplicate => matches!(right, ConflictKind::Duplicate),
-        ConflictKind::CapacityExceeded => matches!(right, ConflictKind::CapacityExceeded),
         ConflictKind::ReservationStockExhausted(a) => match right {
             ConflictKind::ReservationStockExhausted(b) => *a == *b,
             _ => false,
         },
-        ConflictKind::GenerationEnded => matches!(right, ConflictKind::GenerationEnded),
-        ConflictKind::PoolNotEmpty => matches!(right, ConflictKind::PoolNotEmpty),
-        ConflictKind::PoolClosed => matches!(right, ConflictKind::PoolClosed),
-        ConflictKind::GrantRootRotationStale => matches!(right, ConflictKind::GrantRootRotationStale),
-        ConflictKind::ShardLate => matches!(right, ConflictKind::ShardLate),
-        ConflictKind::FenceValueChanged => matches!(right, ConflictKind::FenceValueChanged),
-        ConflictKind::FencesUnconfirmed => matches!(right, ConflictKind::FencesUnconfirmed),
         ConflictKind::IncarnationChanged => matches!(right, ConflictKind::IncarnationChanged),
-        ConflictKind::FenceLineageSuperseded => matches!(right, ConflictKind::FenceLineageSuperseded),
-        ConflictKind::GlobalChanged => matches!(right, ConflictKind::GlobalChanged),
-        ConflictKind::HoldGated => matches!(right, ConflictKind::HoldGated),
-        ConflictKind::FenceRebuildConflict => matches!(right, ConflictKind::FenceRebuildConflict),
     }
 }
 
@@ -208,9 +170,9 @@ mod tests {
             here(None), here(Some("p")), here(Some("q")), staged(None), staged(Some(0)), staged(Some(1)),
             Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Root }),
             Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }),
-            Kind::Conflict(ConflictKind::Expired), Kind::Conflict(ConflictKind::Suspended),
+            Kind::Conflict(ConflictKind::Conflict), Kind::Conflict(ConflictKind::Fenced),
             Kind::Route(RouteRefusal::Gone), Kind::Route(RouteRefusal::NoWriter),
-            Kind::Fault(FaultKind::Internal), Kind::Fault(FaultKind::KeyLost),
+            Kind::Fault(FaultKind::Internal), Kind::Fault(FaultKind::UnrecordableDecision),
         ];
         for left in &kinds {
             for right in &kinds { assert_eq!(same_kind(left, right), left == right, "{left:?} {right:?}"); }

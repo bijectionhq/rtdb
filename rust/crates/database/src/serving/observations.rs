@@ -1,4 +1,5 @@
 //! One admitted writer head covers every predecessor, page and closure lookup.
+use rtdb_value::error::public;
 use super::{CutOpening, HostedDatabase, TypedCut, interrupted};
 use crate::read_progress::read_past_erase;
 use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::CapturedHead, read_files::DatabaseFiles};
@@ -119,7 +120,7 @@ impl Capture for ObservationCapture<'_> {
 /// The refusal of an observation. Only evidence that this cut no longer has may be there at a later one.
 fn refused(reason: Refusal) -> Anomaly {
     match reason {
-        Refusal::ClosurePending => Anomaly::from_code(Kind::Busy(BusyKind::ErasureBehind).code(),
+        Refusal::ClosurePending => Anomaly::from_code(public::ERASURE_BEHIND.code(),
             "Older erasure pages are pending"),
         Refusal::TooLarge => Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(),
             "Transition observation exceeds its budget"),
@@ -132,7 +133,7 @@ fn refused(reason: Refusal) -> Anomaly {
 
 #[test]
 fn budget_refusal_is_distinct_from_invalid_history() {
-    assert!(matches!(refused(Refusal::ClosurePending).kind, Kind::Busy(BusyKind::ErasureBehind)));
+    assert!(refused(Refusal::ClosurePending).has_detail(public::ERASURE_BEHIND));
     assert_ne!(refused(Refusal::ClosurePending).code, refused(Refusal::OutsideArchive).code);
     assert!(matches!(refused(Refusal::TooLarge).kind, Kind::Busy(BusyKind::ResourceExhausted)));
     assert!(matches!(refused(Refusal::InvalidHistory).kind, Kind::Incorrect(IncorrectKind::Invalid)));

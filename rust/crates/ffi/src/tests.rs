@@ -1,3 +1,4 @@
+use rtdb_value::error::public;
 use rtdb_value::ordered::StructFields;
 use std::sync::{Arc, Barrier};
 use arrow_array::{Array, Int64Array, RecordBatch, StructArray, ffi::from_ffi};
@@ -205,7 +206,7 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
     assert_eq!(read(result), last, "the result stays until its own release");
     let decoded = rtdb_wire::error_codec::decode_anomaly(&last.error.unwrap().error.unwrap());
     assert_eq!(decoded.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
-    assert_eq!(decoded.code, decoded.kind.code(), "the typed error names no code: the message around it does");
+    assert_eq!(decoded.code, decoded.code.public_code(), "the typed error names no code: the message around it does");
     ok(unsafe { (abi().release)(result, &mut error) }, error);
 }
 
@@ -296,7 +297,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
     ok(unsafe { (abi().error_bytes)(retained, &mut slice, &mut error) }, error);
     assert!(!slice.data.is_null());
     let decoded = rtdb_wire::error_codec::decode_anomaly(&told(slice).error.unwrap());
-    assert_eq!(decoded.code, decoded.kind.code(), "the typed error names no code: the message around it does");
+    assert_eq!(decoded.code, decoded.code.public_code(), "the typed error names no code: the message around it does");
     assert_eq!(decoded.message.as_deref(), Some("échec"));
     assert_eq!(decoded.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded(rtdb_value::error::Overload::Connections)));
     assert_eq!(decoded.retry_after(), Some(std::time::Duration::from_millis(250)));
@@ -1709,8 +1710,7 @@ fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_ke
     let decoded = rtdb_wire::error_codec::decode_anomaly(&told(slice).error.unwrap());
     ok(unsafe { (abi().release)(error, &mut read_error) }, read_error);
     error = 0;
-    assert_eq!(decoded.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::TransactionCharacteristicsFixed)
-    );
+    assert!(decoded.has_detail(public::TRANSACTION_CHARACTERISTICS_FIXED));
     ok(unsafe { (abi().session_action)(native.session, operation, 7, &mut error) }, error);
 
     let mut info_handle = 0;

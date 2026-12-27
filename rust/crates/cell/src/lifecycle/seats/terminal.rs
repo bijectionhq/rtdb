@@ -241,6 +241,7 @@ impl Seats {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use logkeeper_contract::{DurablePoint, EMPTY_CHAIN, HeadVersion, Lsn, SealedCut, Versioned};
 
@@ -256,13 +257,13 @@ mod tests {
 
     #[test]
     fn a_drop_loses_its_counters_unasked_only_where_their_history_is_lost_or_damaged() {
-        use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind, NotFoundKind, UnavailableKind};
+        use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind};
 
         let passes = |code: Code| can_pass(&Anomaly::from_code(code, "read"));
-        for kind in [Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Conflict(ConflictKind::HeadMoved),
-            Kind::Conflict(ConflictKind::Conflict), Kind::Fault(FaultKind::Internal), Kind::Fault(FaultKind::Regressed)]
+        for kind in [Kind::Busy(BusyKind::Busy).code(), public::LOG_UNAVAILABLE.code(), public::HEAD_MOVED.code(),
+            Kind::Conflict(ConflictKind::Conflict).code(), Kind::Fault(FaultKind::Internal).code(), public::REGRESSED.code()]
         {
-            assert!(passes(kind.code()), "{kind:?}");
+            assert!(passes(kind.clone()), "{kind:?}");
         }
         // A key home that an operator can repair has the kind of a damaged object, and a stopped task that of a fault. A fault of
         // the erase ledger can be an object of a newer build. A ledger that lost an entry is asked for before
@@ -273,10 +274,10 @@ mod tests {
             assert!(passes(refused.clone()), "{refused:?}");
         }
         for lasts in [
-            Kind::Fault(FaultKind::CorruptObject), Kind::Fault(FaultKind::KeyLost), Kind::Fault(FaultKind::PlainCommitment),
-            Kind::NotFound(NotFoundKind::MissingObject),
+            public::CORRUPT_OBJECT.code(), public::KEY_LOST.code(), public::PLAIN_COMMITMENT.code(),
+            public::MISSING_OBJECT.code(),
         ] {
-            assert!(!passes(lasts.code()), "{lasts:?}");
+            assert!(!passes(lasts.clone()), "{lasts:?}");
         }
     }
 

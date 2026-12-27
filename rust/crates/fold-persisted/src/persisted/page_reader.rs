@@ -1,6 +1,7 @@
 //! Persisted trie pages and metadata read through a funded storage view.
 #![allow(clippy::disallowed_types, reason = "Allocations are counted once each and summed, and a sum does not depend on the walk.")]
 
+use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
 use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageSeen}, page_routes::Routes, read_ahead::ReadAhead};
@@ -27,7 +28,7 @@ use rtdb_format::table_keys::TableSlug;
 pub use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::{BufferPool, CacheLease}, decoded_page::{CachedEventPage, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory}, damaged::StoredKind, unit_store::UnitStore};
 
-use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::{metadata::iid_path::path_too_long, page_walk::{self, IndexOps, Kind as NodeKind}};
@@ -601,7 +602,7 @@ impl PageReader {
             Ok(bytes) => bytes,
             Err(error) => {
                 let anomaly: Anomaly = error.into();
-                if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
+                if anomaly.has_detail(public::KEY_LOST) {
                     self.invalidate_decoded();
                 }
                 return Err(anomaly);
@@ -1139,7 +1140,7 @@ pub fn data_told(store: &UnitStore, key: &ObjectKey, error: Anomaly) -> Anomaly 
 /// `error` of a read of `key`, naming that file where its bytes can no longer be read. The key in the context of a lost
 /// key is that of the unit below a page view.
 fn lost(key: &ObjectKey, error: Anomaly) -> Anomaly {
-    if !matches!(error.kind, Kind::Fault(FaultKind::KeyLost | FaultKind::CorruptObject)) { return error; }
+    if !matches!(error.code.detail, Some(public::KEY_LOST | public::CORRUPT_OBJECT)) { return error; }
     error.with_context(crate::errors::LOST_FILE, key.to_string().into())
 }
 
@@ -1195,7 +1196,7 @@ async fn read_point_prefix_bytes(
         Ok(bytes) => Ok(bytes),
         Err(error) => {
             let anomaly: Anomaly = error.into();
-            if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
+            if anomaly.has_detail(public::KEY_LOST) {
                 storage.budget().invalidate_decoded_unit(key);
             }
             Err(anomaly)
@@ -1507,7 +1508,7 @@ impl MembershipReader {
             Ok(lease) => Ok(lease),
             Err(error) => {
                 let anomaly: Anomaly = error.into();
-                if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
+                if anomaly.has_detail(public::KEY_LOST) {
                     storage.budget().invalidate_decoded_unit(&self.key);
                 }
                 Err(metadata_told(storage.object_store(), &self.key, anomaly))
@@ -2662,7 +2663,7 @@ async fn read_keyed_metadata_lease(
         Ok(lease) => Ok(lease),
         Err(error) => {
             let anomaly: Anomaly = error.into();
-            if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
+            if anomaly.has_detail(public::KEY_LOST) {
                 storage.budget().invalidate_decoded_unit(meta_key);
             }
             Err(metadata_told(storage.object_store(), meta_key, anomaly))
@@ -4041,7 +4042,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let length = reader.published_size.unwrap();
         reader.check_directory_length(length).unwrap();
         let refused = reader.check_directory_length(length + 1).unwrap_err();
-        assert!(refused.is(&Kind::Fault(FaultKind::CorruptObject)));
+        assert!(refused.has_detail(public::CORRUPT_OBJECT));
         assert_eq!(refused.context.get("key"), Some(&trie.data_key().to_string().into()));
     }
 
@@ -4053,7 +4054,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let mut keyed = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
         let mut routed = route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap();
         for refused in [keyed.ensure_open(&memory).await.unwrap_err(), routed.file.page_rows(0, &memory).await.unwrap_err()] {
-            assert!(refused.is(&Kind::Fault(FaultKind::CorruptObject)));
+            assert!(refused.has_detail(public::CORRUPT_OBJECT));
             assert_eq!(refused.context.get("page"), Some(&1usize.into()));
             assert_eq!(refused.context.get("key"), Some(&trie.data_key().to_string().into()));
         }
@@ -4069,9 +4070,9 @@ pub(in crate::persisted) mod zone_map_tests {
         let slug = TableSlug::recorded("public$cold").unwrap();
         for _ in 0..2 {
             let refused = route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| true).await.err().unwrap();
-            assert!(refused.is(&Kind::Fault(FaultKind::CorruptObject)));
+            assert!(refused.has_detail(public::CORRUPT_OBJECT));
             assert_eq!(refused.context.get("key"), Some(&trie.metadata_key().to_string().into()));
-            assert!(KeyedTrie::open(&pool, &memory, &slug, &trie).await.err().unwrap().is(&Kind::Fault(FaultKind::CorruptObject)));
+            assert!(KeyedTrie::open(&pool, &memory, &slug, &trie).await.err().unwrap().has_detail(public::CORRUPT_OBJECT));
             assert!(read_metadata(&pool, trie.metadata_key(), Some(&trie), &memory).await.is_err());
         }
         assert_eq!(recorder.take().len(), 1);
@@ -4084,7 +4085,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let slug = TableSlug::recorded("public$cold").unwrap();
         descriptor.summary.get_or_insert_default().metadata = rows(2);
         let trie = CatalogTrie::published(&descriptor).unwrap();
-        assert!(KeyedTrie::open(&pool, &memory, &slug, &trie).await.err().unwrap().is(&Kind::Fault(FaultKind::CorruptObject)));
+        assert!(KeyedTrie::open(&pool, &memory, &slug, &trie).await.err().unwrap().has_detail(public::CORRUPT_OBJECT));
         assert!(route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| false).await.is_err());
         descriptor.summary.get_or_insert_default().metadata = rows(1);
         let trie = CatalogTrie::published(&descriptor).unwrap();

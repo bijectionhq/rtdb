@@ -5,9 +5,10 @@
 //! writes before constructing the timeline. Never reconstruct it from a
 //! filtered version history. Offsets are local to those inputs, not cursors.
 
+use rtdb_value::error::public;
 use rtdb_typed_model::{model::ValidTime, query::equijoin::{left_alone, shows_right, Mode}};
 use rtdb_budget::admission::Admission;
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Kind, Result};
 use std::ops::Range;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -41,7 +42,7 @@ pub struct AlignedSlice {
 }
 
 fn invalid() -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(),
+    Anomaly::from_code(public::INVALID_PREDICATE.code(),
         "Temporal joins require nonempty intervals and an ordered, disjoint right timeline")
 }
 

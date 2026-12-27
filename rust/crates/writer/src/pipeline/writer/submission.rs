@@ -1825,6 +1825,7 @@ async fn fail(
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
@@ -2230,7 +2231,7 @@ mod tests {
         }
         writer.seat.phase.writer_mut().unwrap().pipeline.next_generation();
         stage_batch(&mut writer, &mut staged, &mut joined, vec![queued], &mut side).await;
-        assert!(reply.await.unwrap().unwrap_err().is(&Kind::Conflict(ConflictKind::GenerationEnded)));
+        assert!(reply.await.unwrap().unwrap_err().has_detail(public::GENERATION_ENDED));
         assert!(side.is_empty());
         assert!(staged.is_empty());
         assert_eq!(writer.seat.phase.writer().unwrap().next, next);
@@ -2847,7 +2848,7 @@ mod tests {
         assert_eq!(current_reply.await.unwrap().unwrap().0, expected);
         assert_eq!(ended_reply.await.unwrap().unwrap().0, expected);
         let refusal = vacant_reply.await.unwrap().unwrap_err();
-        assert!(refusal.is(&Kind::Conflict(ConflictKind::GenerationEnded)));
+        assert!(refusal.has_detail(public::GENERATION_ENDED));
         assert!(refusal.prior_use_unknown());
         assert!(matches!(fresh_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
         assert_eq!(staged.len(), 1);
@@ -2872,7 +2873,7 @@ mod tests {
         assert!(!writer.seat.phase.recovering());
         assert!(writer.authority().is_ok());
         let refusal = reply.await.unwrap().unwrap_err();
-        assert!(refusal.is(&Kind::Conflict(ConflictKind::GenerationEnded)), "{refusal:?}");
+        assert!(refusal.has_detail(public::GENERATION_ENDED), "{refusal:?}");
         assert!(refusal.prior_use_unknown());
         let current = writer.seat.phase.writer().unwrap().pipeline.generation();
         let (retried, mut retried_reply) = work(put(1, 1, "decided before recovery"), epoch, current);

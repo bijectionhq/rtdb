@@ -128,10 +128,10 @@ pub fn later_commit(database: Db, last_commit: Version) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use crate::records::SuspensionOrder;
     use crate::standing::{ParkedCut, StandingEvent, SuspensionId};
-    use rtdb_value::error::{ConflictKind, Kind};
 
     const ID: Uuid = Uuid::from_u128(1);
     const AT: Version = Version(40);
@@ -183,7 +183,7 @@ mod tests {
 
         for other in [suspended(6, b"first", 40), suspended(5, b"second", 40), suspended(5, b"first", 41)] {
             let refused = order.admit(Custody::Standalone, &head(6), &other, AT, &owner()).unwrap_err();
-            assert!(refused.is(&Kind::Conflict(ConflictKind::Suspended)), "the database stays in the suspension it has");
+            assert!(refused.has_detail(public::SUSPENDED), "the database stays in the suspension it has");
         }
         let physical = named(5, b"first", TerminalCut { position: 10, ..fence });
         assert!(physical.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &owner()).is_err(), "the log position of the fence names nothing");
@@ -192,7 +192,7 @@ mod tests {
 
         let resumed = suspended(5, b"first", 40).step(StandingEvent::Restore { replaced_epoch: 5 }).unwrap();
         let late = order.admit(Custody::Standalone, &head(8), &resumed, AT, &owner()).unwrap_err();
-        assert!(late.is(&Kind::Conflict(ConflictKind::WriterEpochStale)), "a delayed order undoes nothing");
+        assert!(late.has_detail(public::WRITER_EPOCH_STALE), "a delayed order undoes nothing");
     }
 
     /// The restore retired the suspended epoch too. A caller that is told of a resume would look for an order that
@@ -228,7 +228,7 @@ mod tests {
             match order.admit(Custody::Standalone, &head(5), &held, AT, &sender) {
                 Ok(admitted) => assert!(runs && admitted.ends_suspension(), "{sender:?} under {began_by:?}"),
                 Err(refused) => {
-                    assert!(!runs && refused.is(&Kind::Conflict(ConflictKind::Suspended)), "{sender:?} under {began_by:?}");
+                    assert!(!runs && refused.has_detail(public::SUSPENDED), "{sender:?} under {began_by:?}");
                     assert_eq!(refused.context["writer-epoch"].as_u64(), Some(5));
                 }
             }
@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(frozen.relied_on_by(SuspensionOrder::Freeze, 9).unwrap(), None);
         for act in [SuspensionOrder::Drop, SuspensionOrder::Rebuild] {
             let held = frozen.relied_on_by(act, 9).unwrap().unwrap();
-            assert!(order.admit(Custody::Standalone, &head(5), &held, AT, &owner()).unwrap_err().is(&Kind::Conflict(ConflictKind::Suspended)));
+            assert!(order.admit(Custody::Standalone, &head(5), &held, AT, &owner()).unwrap_err().has_detail(public::SUSPENDED));
             assert!(order.admit(Custody::Standalone, &head(5), &held, AT, &SuspensionParty::operator("operator")).unwrap().ends_suspension());
         }
     }
@@ -254,7 +254,7 @@ mod tests {
         let Standing::Live { service: Service::Suspended { identity, .. }, .. } = &mut held else { unreachable!() };
         identity.database_id = Uuid::from_u128(2);
         let refused = order.admit(Custody::Standalone, &head(5), &held, AT, &owner()).unwrap_err();
-        assert!(refused.is(&Kind::Conflict(ConflictKind::Suspended)));
+        assert!(refused.has_detail(public::SUSPENDED));
     }
 
     #[test]
@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(foreign.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &owner()).unwrap_err().code, crate::errors::RESTORE_STATEMENT);
         let operator = RestoreStatement { restored: Db(ID), basis: RestoreBasis::Standalone { last_commit: AT.0 } };
         assert!(!operator.admit(Custody::Standalone, &head(5), &Standing::default(), AT, &SuspensionParty::operator("operator")).unwrap().ends_suspension());
-        assert!(operator.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &SuspensionParty::operator("operator")).unwrap_err().is(&Kind::Conflict(ConflictKind::Suspended)));
+        assert!(operator.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &SuspensionParty::operator("operator")).unwrap_err().has_detail(public::SUSPENDED));
     }
 
     /// A commit that came after the operator looked refuses the order, also when it came between the admission and the park.

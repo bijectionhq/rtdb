@@ -5,7 +5,7 @@
         "rust/crates/index/src/kept_total.rs"
       ],
       "require": {
-        "kept totals exclude every field covered by erasable units, including keys": "(?s)let ProjectionKind::Ordered\\(Ordered::KeptTotal \\{ group_by \\} \\| Ordered::ExpiryFoldedTotal \\{ group_by, \\.\\. \\}\\) = &projection\\.kind else.*?if erased\\.covers_projection\\(&projection\\.partitions, group_by, &projection\\.filters, &projection\\.sums\\) \\{\\s*let kind = Kind::Incorrect\\(IncorrectKind::ErasedAggregateField\\);\\s*return Err"
+        "kept totals exclude every field covered by erasable units, including keys": "(?s)let ProjectionKind::Ordered\\(Ordered::KeptTotal \\{ group_by \\} \\| Ordered::ExpiryFoldedTotal \\{ group_by, \\.\\. \\}\\) = &projection\\.kind else.*?if erased\\.covers_projection\\(&projection\\.partitions, group_by, &projection\\.filters, &projection\\.sums\\) \\{\\s*let kind = public::ERASED_AGGREGATE_FIELD;\\s*return Err"
       },
       "forbid": {
         "a carry never reads the erased row identity": "row\\.(id|version)\\("

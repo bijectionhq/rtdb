@@ -1,6 +1,7 @@
 //! Pure physical-erasure decisions: puncture scope, erase plan, deadline judgement and incident classification
 //! (Pass D §2, §3.4, §5.12, N24).
 
+use rtdb_value::error::public;
 use std::collections::BTreeSet;
 
 use rtdb_value::timestamp::Timestamp;
@@ -41,9 +42,7 @@ pub fn judge_deadline(erase_by: Timestamp, witness: Option<Witness>) -> Deadline
 }
 
 /// The anomaly code recorded for a physical-erasure incident.
-pub const ERASURE_INCIDENT: rtdb_value::error::Code = rtdb_value::error::Code::new(
-    "rtdb.multi/erasure-incident", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::ErasureIncident),
-);
+pub const ERASURE_INCIDENT: rtdb_value::error::Code = public::ERASURE_INCIDENT.named("rtdb.multi/erasure-incident");
 
 macro_rules! incidents {
     ($($kind:ident, $constant:ident, $metric:literal;)*) => {

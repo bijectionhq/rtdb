@@ -1,5 +1,6 @@
 //! One passive incremental writer per independent database. Its owner serializes turns and
 //! withholds replies until the group barrier. The engine is the sole interpreter of WAL effects.
+use rtdb_value::error::public;
 use std::{collections::BTreeMap, io, sync::Arc};
 use rtdb_typed_model::{purge::ErasureState, submit::{Evidence, Head, Mutation, Submit}};
 use bincode::Options as _;
@@ -593,8 +594,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// The memory ledger accounts for live roots. Older durable roots also have to disappear.
     pub fn erase_status(&self, id: &[u8; 16]) -> Result<ErasureState, Anomaly> {
         if self.stopped() {
-            use rtdb_value::error::{Kind, UnavailableKind};
-            return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
+            return Err(Anomaly::from_code(public::LOG_UNAVAILABLE.code(),
                 "Reopen the database after an uncertain turn"));
         }
         self.database.durable_erase_status(id)

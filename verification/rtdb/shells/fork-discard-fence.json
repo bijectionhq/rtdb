@@ -117,7 +117,7 @@
         "rust/crates/log/src/errors.rs"
       ],
       "require": {
-        "NOT_ENDED is declared NOT_ENDED with kind Kind::Incorrect(IncorrectKind::NotEnded)": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::ended::NOT_ENDED,\\s*Kind::Incorrect\\(IncorrectKind::NotEnded\\),?\\s*\\);"
+        "NOT_ENDED is declared NOT_ENDED with public detail public::NOT_ENDED": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*public::NOT_ENDED\\.named\\(\\s*crate::ended::NOT_ENDED,?\\s*\\);"
       }
     },
     {

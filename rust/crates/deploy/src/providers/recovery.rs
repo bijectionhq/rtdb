@@ -2,6 +2,7 @@
 //! declared-loss source that reads a lost Cell's history in the partner region through a scoped reader session.
 //! Both stay behind `RecoveryActivation`, which refuses until the owner qualifies E2.
 
+use rtdb_value::error::public;
 use std::{sync::Arc, time::{Duration, SystemTime}};
 
 use async_trait::async_trait;
@@ -29,7 +30,7 @@ use rtdb_dr_recovery::family_head::{
 use rtdb_recovery_proof::Window;
 use rtdb_outbound::AwsScope;
 use rtdb_aws_dr::witness_registers::DynamoWitnessRegisters;
-use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 
 use super::Bound;
 use crate::deployment::{Cloud, Deployment, KmsKeyArn, RecoveryPartner, RecoveryShipping, RecoveryWitnessTable};
@@ -405,7 +406,7 @@ fn session_policy(reader: &DeclaredLossReader, prefix: &str, expires_at: &str) -
 }
 
 fn out_of_scope(message: &'static str) -> Anomaly {
-    Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), message)
+    Anomaly::from_code(public::OUT_OF_SCOPE.code(), message)
 }
 
 fn missing(locator: &str) -> Anomaly {

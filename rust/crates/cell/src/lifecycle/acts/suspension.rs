@@ -1,11 +1,12 @@
 //! Suspends and resumes a database at the selected writer epoch.
 
+use rtdb_value::error::public;
 use std::convert::Infallible;
 
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_effects::plan::drive;
 use rtdb_value::counter::next_u64;
-use rtdb_value::error::{ConflictKind, HeldSuspension, Kind, MovedHead};
+use rtdb_value::error::{HeldSuspension, MovedHead};
 
 use super::*;
 use super::pending_resume::{Left, Withdrawal, left, withdrawal};
@@ -219,7 +220,7 @@ impl LifecycleActs {
             self.heads.settle_standing_restore(db).await?;
             match self.finish_left_resume(db, tenancy).await {
                 // Another node finished it first.
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(()),
+                Err(error) if error.has_detail(public::HEAD_MOVED) => Ok(()),
                 finished => finished,
             }
         }).await

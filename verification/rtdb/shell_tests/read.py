@@ -396,7 +396,7 @@ class ReadShellTests(ShellCase):
         guard = "the delivery guard checks the lost file or no lookup is claimed"
         report = "only a replaced or unsettled file wraps the original diagnosis"
         for law, original, mutant in (
-            (classify, "FaultKind::KeyLost) => Loss::Erased { key_lost: true }", "FaultKind::KeyLost) => Loss::Damaged"),
+            (classify, "public::KEY_LOST) => Loss::Erased { key_lost: true }", "public::KEY_LOST) => Loss::Damaged"),
             (classify, "EraseRetired) => Loss::Erased { key_lost: false }", "EraseRetired) => Loss::Erased { key_lost: true }"),
             (classify, "coded_loss(erased_since_basis(error),", "coded_loss(false,"),
             (delivery, "needs_transaction(self, stopped, loss(&error))", "needs_transaction(self, false, loss(&error))"),
@@ -547,10 +547,10 @@ class ReadShellTests(ShellCase):
 
     def test_a_missing_page_never_counts_as_absent(self):
         law = "only a file page whose key is lost, and whose rows the erases explain, counts as absent"
-        lost = "Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {\n                let page"
+        lost = "Err(error) if error.has_detail(public::KEY_LOST) => {\n                let page"
         for original, replacement in (
             (lost, "Err(error) => {\n                let page"),
-            (lost, lost.replace("Err(error) if ", "Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) || ")),
+            (lost, lost.replace("Err(error) if ", "Err(error) if error.has_detail(public::MISSING_OBJECT) || ")),
             ("_ => refused,\n                    })?;", "_ => refused,\n                    }).ok();"),
         ):
             self.check_rejected_replacements("scan", law, original, (replacement,))

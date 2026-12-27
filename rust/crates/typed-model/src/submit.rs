@@ -1621,6 +1621,7 @@ impl Write {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
 
     #[test]
@@ -1699,9 +1700,8 @@ mod tests {
 
     #[test]
     fn r97_admission_checks_erase_selectors() {
-        use rtdb_value::error::{IncorrectKind, Kind};
 
-        assert!(validate_unit_ids([&erase()]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::UnitIdTooShort)));
+        assert!(validate_unit_ids([&erase()]).unwrap_err().has_detail(public::UNIT_ID_TOO_SHORT));
     }
 
     #[test]

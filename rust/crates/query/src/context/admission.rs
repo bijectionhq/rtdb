@@ -160,7 +160,7 @@ impl QueryAdmission {
     }
 
     /// Narrows the admitted reader scope to `requested`, refusing fail-closed with
-    /// `ForbiddenKind::OutOfScope` if any requested label is not covered by the admitted scope.
+    /// `rtdb_value::error::public::OUT_OF_SCOPE` if any requested label is not covered by the admitted scope.
     pub fn with_narrowed_reader_scope(
         mut self,
         requested: Option<&std::collections::BTreeSet<Vec<u8>>>,

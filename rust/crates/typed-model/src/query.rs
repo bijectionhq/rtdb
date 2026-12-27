@@ -1076,6 +1076,7 @@ fn take_extremum(best: &mut Option<Value>, value: &Value, minimum: bool, budget:
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::public;
     use super::*;
     use crate::workspace::Workspace;
     use crate::{filter::{Column, Filter, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
@@ -1628,8 +1629,8 @@ mod tests {
         let mut moved = with_ceiling(vector_query(Some(Nearness::Exact)), 1.5, 2);
         let Shape::Vector { after, .. } = &mut moved.shape else { unreachable!() };
         *after = first.resume;
-        let invalid = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate);
-        assert_eq!(moved.vector_rank::<()>(&vector_def(), cut(7), [3; 32]).err().unwrap().kind, invalid);
+        let invalid = public::INVALID_PREDICATE;
+        assert_eq!(moved.vector_rank::<()>(&vector_def(), cut(7), [3; 32]).err().unwrap().code.detail, Some(invalid));
         for ceiling in [-0.1, 2.1, f64::NAN] {
             assert!(with_ceiling(vector_query(None), ceiling, 1).check(&vector_def()).is_err());
         }

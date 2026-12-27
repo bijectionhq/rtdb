@@ -1,5 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
+use rtdb_value::error::public;
 use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind};
 
 pub const ALLOCATION_EXHAUSTED: Code = Code::new("rtdb.storage/allocation-exhausted", Kind::Fault(FaultKind::Internal));
@@ -22,9 +23,9 @@ pub const INVALID_TOTAL_PARTITIONS: Code =
 pub const LINEAGE_DELETED: Code = Code::new("rtdb/lineage-deleted", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NEGATIVE_POSITION: Code = Code::new("rtdb.format/negative-position", Kind::Incorrect(IncorrectKind::Invalid));
 /// The one code of a damaged stored object in the metrics. The incident names the code that its reader raised.
-pub const OBJECT_DAMAGED: Code = Code::new("rtdb.storage/object-damaged", Kind::Fault(FaultKind::CorruptObject));
+pub const OBJECT_DAMAGED: Code = public::CORRUPT_OBJECT.named("rtdb.storage/object-damaged");
 pub const PUBLICATION_DESCRIPTOR: Code =
     Code::new("rtdb.format/publication-descriptor", Kind::Fault(FaultKind::Internal));
 /// The recovery history holds other bytes under an object's name than those the object's own record gives.
 pub const RECOVERY_COPY_DIFFERS: Code =
-    Code::new("rtdb.storage/recovery-copy-differs", Kind::Fault(FaultKind::CorruptObject));
+    public::CORRUPT_OBJECT.named("rtdb.storage/recovery-copy-differs");

@@ -32,7 +32,10 @@ pub mod kind;
 mod same_kind;
 #[path = "../../../rust/crates/value/src/error/code.rs"]
 pub mod code;
+#[path = "../../../rust/crates/value/src/error/public.rs"]
+pub mod public;
 pub mod error {
+    pub use crate::public;
     pub use crate::code::*;
     pub use crate::kind::*;
     pub(crate) use crate::same_kind;

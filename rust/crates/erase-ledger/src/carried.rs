@@ -20,6 +20,7 @@ mod answer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod naming;
 
+use rtdb_value::error::public;
 use std::collections::BTreeSet;
 
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
@@ -32,14 +33,14 @@ const FAMILY: RegisterFamily = RegisterFamily::new(
 
 use rtdb_store::{register::{RegisterStore, unsettled}, value_envelope::{decode_value, encode_value}};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Code, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::erase_ledger::{ActiveErases, Entry, MaskingMarks, active_erases, unmarked_domain, written_entry};
 
-const CARRIED_ERASE: Code = Code::new("rtdb.erasure/carried-erase", Kind::Fault(FaultKind::CorruptObject));
+const CARRIED_ERASE: Code = public::CORRUPT_OBJECT.named("rtdb.erasure/carried-erase");
 /// Format 1 named no erase of another database.
 const FORMAT: u32 = 2;
 

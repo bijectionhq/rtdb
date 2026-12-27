@@ -1,9 +1,10 @@
+use rtdb_value::error::public;
 use crate::admission_rule::{
     AuthorityArm, AuthorityForm, PositionForm, authority_form, position_form, read_authority, read_position,
 };
 use rtdb_domain::admission::client_tag::ClientAdmissionTag;
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
-use rtdb_value::{error::{Anomaly, ForbiddenKind, IncorrectKind, Kind, Result}};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}};
 use rtdb_domain::{names::CellName, tenant::ActorKey};
 
 pub mod v1 {
@@ -62,7 +63,7 @@ fn read_actor(wire: &v1::CapabilityKey) -> Option<ActorKey> {
 }
 
 fn invalid() -> Anomaly {
-    Anomaly::from_code(Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable).code(), "The member admission actor is invalid")
+    Anomaly::from_code(public::PROTECTED_ROW_UNREADABLE.code(), "The member admission actor is invalid")
 }
 
 impl From<&WriteAdmission> for v1::WriteAdmission {

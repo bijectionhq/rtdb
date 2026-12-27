@@ -836,7 +836,7 @@ fn decode_retained_fragment(frame: Buffer, memory: &Arc<MemoryBudget>, batches: 
 }
 
 fn fragment_decode_error(error: Anomaly) -> Anomaly {
-    if matches!(error.kind, Kind::Incorrect(IncorrectKind::Invalid)) { invalid(crate::errors::FRAGMENT_DECODE, error) } else { error }
+    if error.is(&Kind::Incorrect(IncorrectKind::Invalid)) { invalid(crate::errors::FRAGMENT_DECODE, error) } else { error }
 }
 
 fn decode_copied_fragment(frame: &[u8], memory: &Arc<MemoryBudget>, batches: &mut Vec<ColumnBatch>) -> Result<()> {

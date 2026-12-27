@@ -2,6 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod residency_w34_step;
 
+use rtdb_value::error::public;
 use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, SegmentId};
@@ -10,7 +11,7 @@ use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, logkeeper_effects::Monotonic};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, logkeeper_effects::Monotonic};
 use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
@@ -1032,7 +1033,7 @@ impl NodeServing {
 
     async fn refresh_parked(&self, db: Db, expected_version: u64) -> Result<()> {
         let _admitted = self.admit(Activation::Wake, db).await.map_err(|cause| {
-            Anomaly::from_code(Kind::Busy(BusyKind::UncertifiedCoverage).code(),
+            Anomaly::from_code(public::UNCERTIFIED_COVERAGE.code(),
                 format!("No admission for recovery wake of {db}: {}", cause.dimension()))
         })?;
         let _kept = self.residency.tenancy(db);

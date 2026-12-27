@@ -12,10 +12,11 @@
 //!
 //! Decisions key strictly on the typed [`Kind`] and [`Code`] — never on code text (Pass N §3.1, I09-13).
 
+use rtdb_value::error::public;
 use rtdb_database::{DatabaseHandle, read_progress::erased_since_basis};
 use rtdb_query::DeliveryGuard;
 pub use rtdb_query::LostFile;
-use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, Kind, NotFoundKind, Result, UnavailableKind};
+use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
 use crate::StatementRead;
 
@@ -29,10 +30,7 @@ pub(crate) use step::snapshot_for;
 use step::{Loss, Next, Restarted, next};
 use told_step::{Newest, Told, file_at_root, newest_answer, told};
 
-const RESTARTS_EXHAUSTED: Code = Code::new(
-    "rtdb.session/read-restarts-exhausted",
-    Kind::Unavailable(UnavailableKind::ReadRestartsExhausted),
-);
+const RESTARTS_EXHAUSTED: Code = public::READ_RESTARTS_EXHAUSTED.named("rtdb.session/read-restarts-exhausted");
 
 const ROOT_COLLECTED: Code = Code::new(
     "rtdb.session/root-collected",
@@ -41,11 +39,11 @@ const ROOT_COLLECTED: Code = Code::new(
 
 /// What an attempt that failed with `error` lost.
 fn loss(error: &Anomaly) -> Loss {
-    match error.kind {
-        Kind::NotFound(NotFoundKind::MissingObject) => Loss::Missing,
-        Kind::Fault(FaultKind::KeyLost) => Loss::Erased { key_lost: true },
-        Kind::Conflict(ConflictKind::EraseRetired) => Loss::Erased { key_lost: false },
-        Kind::Fault(FaultKind::CorruptObject) => Loss::Damaged,
+    match error.code.detail {
+        Some(public::MISSING_OBJECT) => Loss::Missing,
+        Some(public::KEY_LOST) => Loss::Erased { key_lost: true },
+        _ if matches!(error.kind, Kind::Conflict(ConflictKind::EraseRetired)) => Loss::Erased { key_lost: false },
+        Some(public::CORRUPT_OBJECT) => Loss::Damaged,
         _ => step::coded_loss(erased_since_basis(error), error.code.is(&ROOT_COLLECTED)),
     }
 }
@@ -178,9 +176,9 @@ mod tests {
     use super::{*, step::READ_RESTARTS};
 
     fn failed(name: &'static str, kind: Kind) -> Anomaly { Anomaly::from_code(Code::new(name, kind), "lost") }
-    fn missing() -> Anomaly { failed("rtdb.storage/missing-object", Kind::NotFound(NotFoundKind::MissingObject)) }
-    fn punctured() -> Anomaly { failed("rtdb/unit-unreadable", Kind::Fault(FaultKind::KeyLost)) }
-    fn damaged() -> Anomaly { failed("rtdb.storage/corrupt-unit", Kind::Fault(FaultKind::CorruptObject)) }
+    fn missing() -> Anomaly { Anomaly::from_code(public::MISSING_OBJECT.named("rtdb.storage/missing-object"), "lost") }
+    fn punctured() -> Anomaly { Anomaly::from_code(public::KEY_LOST.named("rtdb/unit-unreadable"), "lost") }
+    fn damaged() -> Anomaly { Anomaly::from_code(public::CORRUPT_OBJECT.named("rtdb.storage/corrupt-unit"), "lost") }
 
     #[test]
     fn a_loss_that_a_newer_root_may_cure_is_never_told_as_final() {
@@ -197,7 +195,7 @@ mod tests {
         for _ in 0..READ_RESTARTS {
             restarts.retry(missing(), Snapshot::Renewed).unwrap();
         }
-        assert_eq!(restarts.retry(missing(), Snapshot::Renewed).unwrap_err().kind, Kind::Unavailable(UnavailableKind::ReadRestartsExhausted));
+        assert_eq!(restarts.retry(missing(), Snapshot::Renewed).unwrap_err().code.detail.unwrap(), public::READ_RESTARTS_EXHAUSTED);
     }
 
     #[test]
@@ -205,8 +203,8 @@ mod tests {
         let mut restarts = ReadRestarts::default();
         restarts.retry(punctured(), Snapshot::Renewed).unwrap();
         restarts.retry(missing(), Snapshot::Renewed).unwrap();
-        assert_eq!(restarts.retry(damaged(), Snapshot::Renewed).unwrap_err().kind, Kind::Fault(FaultKind::CorruptObject));
-        assert_eq!(restarts.retry(punctured(), Snapshot::Renewed).unwrap_err().kind, Kind::Fault(FaultKind::KeyLost));
+        assert_eq!(restarts.retry(damaged(), Snapshot::Renewed).unwrap_err().code.detail.unwrap(), public::CORRUPT_OBJECT);
+        assert_eq!(restarts.retry(punctured(), Snapshot::Renewed).unwrap_err().code.detail.unwrap(), public::KEY_LOST);
     }
 
     #[test]
@@ -225,7 +223,7 @@ mod tests {
     fn a_read_of_a_kept_snapshot_asks_for_a_new_transaction_at_once() {
         let torn = Anomaly::from_code(rtdb_database::read_progress::ERASED_SINCE_BASIS, "an erase outran the read");
         let retired = failed("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
-        assert_eq!(Snapshot::Kept.told(punctured()).kind, Kind::Fault(FaultKind::KeyLost));
+        assert_eq!(Snapshot::Kept.told(punctured()).code.detail, Some(public::KEY_LOST));
         assert_eq!(Snapshot::Kept.told_after(punctured(), true).code, crate::errors::SERIALIZATION_FAILURE);
         assert_eq!(Snapshot::Kept.told(retired.clone()).code, crate::errors::SERIALIZATION_FAILURE);
         assert_eq!(Snapshot::Kept.told(torn.clone()).code, crate::errors::SERIALIZATION_FAILURE);
@@ -234,7 +232,7 @@ mod tests {
             assert_eq!(told.code, crate::errors::SERIALIZATION_FAILURE, "{lost:?}");
         }
         let told = ReadRestarts::default().retry(damaged(), Snapshot::Kept).unwrap_err();
-        assert_eq!(told.kind, Kind::Fault(FaultKind::CorruptObject), "a new transaction can meet the damage as well");
+        assert_eq!(told.code.detail, Some(public::CORRUPT_OBJECT), "a new transaction can meet the damage as well");
     }
 
     #[test]
