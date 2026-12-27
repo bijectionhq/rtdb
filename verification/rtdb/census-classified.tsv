@@ -33890,6 +33890,7 @@ rust/crates/tx/src/index_derive.rs	clear_erased_epochs	shell	Consult correction 
 rust/crates/tx/src/index_derive.rs	clear_history_epochs	shell	Use is_named to select exact versions and derive each put's canonical SQL locality before clearing.
 rust/crates/tx/src/index_derive.rs	clear_local_epochs	shell	Supply correction coverage and the presence of shared partials to clear_local before clearing the locality.
 rust/crates/tx/src/index_derive.rs	clear_placed_epochs	shell	Select the entity locality or read the stored history for the erased iid and selected versions.
+rust/crates/tx/src/index_derive.rs	count_bytes	shell	Passes the number of distinct terms in the corpus delta to derive_step::row_bytes for the capped row size.
 rust/crates/tx/src/index_derive.rs	count_changed	shell	Loads due rows and applies place-local checkpoint changes through the SQL epoch operations.
 rust/crates/tx/src/index_derive.rs	counted_times	shell	begins_later of the verified derive_step decides
 rust/crates/tx/src/index_derive.rs	counts_held	shell	asks for a checkpoint or a partial of a place
@@ -34471,6 +34472,7 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	collect_one_unique_co
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	collect_unique_condition_coverage_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	coverage	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	decode_definitions_from_rows	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	definition	shell	Returns the optional definition that lookup::at finds for the requested table in the prefetched definitions.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	definition_coverage	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	definitions	shell	copies what definitions_arc answers; open callees: definitions_arc (this file)
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	definitions_arc	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
@@ -34486,6 +34488,7 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	generation_floor	shel
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	global_generation	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	indexed_guard_selection	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	is_erased	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	label_column	shell	Looks up the table in the prefetched label columns with lookup::at and borrows the stored name as a string slice.
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	lacks	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	left_counts	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	load_binding_attachment	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
