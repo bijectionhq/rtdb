@@ -117,7 +117,6 @@
     "proof::purge_step::snapshot_erase_entry_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::full_snapshot_erase_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::settled_observed_time_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::probe_binding_issued_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::recorded_answer_step::needs_table_erasure": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs"
   },
   "controls": {
@@ -1861,23 +1860,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
           "function": "settled_observed_time_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_probe_issued_strict": {
-      "defect": "Rejects live binding issued exactly at position.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn probe_binding_issued_valid(issued: u64, position: u64) -> bool {\n    issued <= position\n}",
-          "replace": "pub fn probe_binding_issued_valid(issued: u64, position: u64) -> bool {\n    issued < position\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "probe_binding_issued_valid",
           "category": "postcondition not satisfied"
         }
       ]

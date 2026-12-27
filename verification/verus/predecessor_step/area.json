@@ -11,17 +11,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::laws::only_an_erase_frees_a_point": "verification/verus/predecessor_step/laws.rs",
-    "proof::predecessor_step::live_probe": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "proof::laws::a_live_probe_has_one_ceiling": "verification/verus/predecessor_step/laws.rs",
-    "proof::predecessor_step::binding_evidence": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "proof::predecessor_step::missing_probes": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "proof::laws::a_closed_incumbent_is_vacant_but_a_closed_proposal_is_refused": "verification/verus/predecessor_step/laws.rs",
-    "proof::laws::every_probe_is_answered_or_read": "verification/verus/predecessor_step/laws.rs",
-    "proof::predecessor_step::probe_allowed": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "proof::predecessor_step::binding_status": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
-    "proof::laws::a_binding_needs_two_negative_readings": "verification/verus/predecessor_step/laws.rs",
-    "proof::laws::an_admitted_probe_has_one_member": "verification/verus/predecessor_step/laws.rs",
     "proof::predecessor_step::sought_until": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::predecessor_step::sought_ends": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::predecessor_step::ends_in": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
@@ -39,81 +28,6 @@
     "proof::laws::a_governed_guard_seeks_every_row_of_its_places": "verification/verus/predecessor_step/laws.rs"
   },
   "controls": {
-    "w25_c02_tx_unit_status": {
-      "defect": "Keeps an erased unit open.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(true) => Ok(BindingUnitStatus::Closed),","replace":"Ok(true) => Ok(BindingUnitStatus::Open),"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"binding_status","category":"postcondition not satisfied"}]
-    },
-    "w25_c02_tx_standing": {
-      "defect": "A point is freed even when its incumbent remains live.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(BindingUnitStatus::Open) => Ok(available),","replace":"Ok(BindingUnitStatus::Open) => Ok(closed),"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"binding_evidence","category":"postcondition not satisfied"}]
-    },
-    "w25_c02_tx_answered_unread": {
-      "defect": "Answers for a table that has rows to read.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"if !defined { Some(asked) } else { None }","replace":"Some(asked)"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"missing_probes","category":"postcondition not satisfied"}]
-    },
-    "an_erase_discards_the_issuance_identity": {
-      "defect": "The caller replaces the incumbent with a different unit.",
-      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"binding_evidence(status, Some(unit), None)","replace":"binding_evidence(status, Some(0u64), None)"}],
-      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"only_an_erase_frees_a_point","category":"assertion failed"}]
-    },
-    "a_live_answer_outruns_the_member": {
-      "defect": "The binding was issued after the member head used to read it.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"if issued <= birth || issued > ceiling { return false; }","replace":"if issued <= birth { return false; }"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"live_probe","category":"postcondition not satisfied"}]
-    },
-    "the_own_mark_is_ignored": {
-      "defect": "The answer carries evidence from the member's future.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Some(mark) => mark <= ceiling,","replace":"Some(mark) => true,"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"live_probe","category":"postcondition not satisfied"}]
-    },
-    "the_caller_replaces_the_local_mark": {
-      "defect": "The caller substitutes the issuance position for the member's mark.",
-      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"live_probe(birth, issued, ceiling, Some(mark))","replace":"live_probe(birth, issued, ceiling, Some(issued))"}],
-      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"a_live_probe_has_one_ceiling","category":"assertion failed"}]
-    },
-    "a_closed_binding_keeps_its_live_evidence": {
-      "defect": "A closed proposal can install its incumbent evidence.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(BindingUnitStatus::Closed) => Ok(closed),","replace":"Ok(BindingUnitStatus::Closed) => Ok(available),"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"binding_evidence","category":"postcondition not satisfied"}]
-    },
-    "an_absent_table_drops_each_probe": {
-      "defect": "Missing binding rows are answered with an empty batch.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"if !defined { Some(asked) } else { None }","replace":"if !defined { Some(0) } else { None }"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"missing_probes","category":"postcondition not satisfied"}]
-    },
-    "closed_proposal_evidence_is_inverted": {
-      "defect": "The caller reverses the outcomes for the proposed unit.",
-      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"binding_evidence(binding_status::<u8>(Ok(true)), false, true)","replace":"binding_evidence(binding_status::<u8>(Ok(true)), true, false)"}],
-      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"a_closed_incumbent_is_vacant_but_a_closed_proposal_is_refused","category":"assertion failed"}]
-    },
-    "a_defined_table_appears_absent": {
-      "defect": "The caller issues negative answers for defined binding rows.",
-      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"match missing_probes(defined, asked) {","replace":"match missing_probes(false, asked) {"}],
-      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"every_probe_is_answered_or_read","category":"assertion failed"}]
-    },
-    "a_probe_can_read_a_foreign_member": {
-      "defect": "The descendant audience is ignored when the label is writable.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Some(id) => writable && id == member,","replace":"Some(id) => writable,"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"probe_allowed","category":"postcondition not satisfied"}]
-    },
-    "an_unread_binding_opens": {
-      "defect": "Failed closure evidence is treated as an open binding unit.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(true) => Ok(BindingUnitStatus::Closed),\n        Err(error) => Err(error),","replace":"Ok(true) => Ok(BindingUnitStatus::Closed),\n        Err(_) => Ok(BindingUnitStatus::Open),"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"binding_status","category":"postcondition not satisfied"}]
-    },
-    "a_binding_skips_the_marker": {
-      "defect": "Only the ledger result reaches the binding decision.",
-      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"binding_status(answer)","replace":"binding_status(ledgers)"}],
-      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"a_binding_needs_two_negative_readings","category":"postcondition not satisfied"}]
-    },
-    "a_foreign_probe_uses_the_first_member": {
-      "defect": "A later probe checks the earlier member's identity again.",
-      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"probe_allowed(descendant, second, writable)","replace":"probe_allowed(descendant, first, writable)"}],
-      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"an_admitted_probe_has_one_member","category":"assertion failed"}]
-    },
     "a_seek_stops_before_the_commit": {
       "defect": "The seek stops at the start of the slot that holds the commit.",
       "mutate": [

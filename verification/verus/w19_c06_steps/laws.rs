@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{certificate_step, effect_step, ended_step, loss_step, schema_step};
+use crate::{certificate_step, ended_step, loss_step, schema_step};
 use crate::ingress_step::{answer, handed_on, loss, witness_headers, Loss};
 use vstd::prelude::*;
 
@@ -64,20 +64,6 @@ proof fn what_our_issuers_may_name_a_customer_may_name(understood: bool, readabl
         understood ==> readable,
         certificate_step::taken(certificate_step::Issuer::Ours, understood, readable),
     ensures certificate_step::taken(certificate_step::Issuer::Customer, understood, readable),
-{
-}
-
-/// A fork that names no database makes no live attachment, whatever the key of its row is.
-proof fn an_attachment_without_its_fork_is_never_live(is_subject: bool, is_anchor: bool)
-    ensures !effect_step::keyed_by_its_table(effect_step::BindingTable::Attachments, is_subject, is_anchor, false),
-{
-}
-
-/// The subject keys a live row of the bindings alone: it makes no attachment live.
-proof fn a_subject_keys_no_attachment(forked: bool)
-    ensures
-        effect_step::keyed_by_its_table(effect_step::BindingTable::Bindings, true, false, forked),
-        !effect_step::keyed_by_its_table(effect_step::BindingTable::Attachments, true, false, forked),
 {
 }
 

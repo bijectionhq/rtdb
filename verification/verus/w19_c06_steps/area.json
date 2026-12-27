@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for runtime schema types, kept database ends, certificate admission, live unit bindings, ingress relays and declared-loss reads.",
+  "summary": "Pure decisions for runtime schema types, kept database ends, certificate admission, row keys, ingress relays and declared-loss reads.",
   "caller_sources": [
     "rust/crates/query-operators/src/runtime_schema.rs",
     "rust/crates/cell-registers/src/records/ended.rs",
@@ -43,12 +43,6 @@
     "proof::certificate_step::name_refusal": "rust/crates/identity/src/certificate/certificate_step.rs",
     "proof::certificate_step::since_epoch": "rust/crates/identity/src/certificate/certificate_step.rs",
     "proof::certificate_step::bounds_since_epoch": "rust/crates/identity/src/certificate/certificate_step.rs",
-    "proof::effect_step::is_same": "rust/crates/tx/src/record_effect/effect_step.rs",
-    "proof::effect_step::is_lasting": "rust/crates/tx/src/record_effect/effect_step.rs",
-    "proof::effect_step::place_fits": "rust/crates/tx/src/record_effect/effect_step.rs",
-    "proof::effect_step::names_subject": "rust/crates/tx/src/record_effect/effect_step.rs",
-    "proof::effect_step::names_descendant": "rust/crates/tx/src/record_effect/effect_step.rs",
-    "proof::effect_step::is_keyed_live": "rust/crates/tx/src/record_effect/effect_step.rs",
     "proof::effect_step::is_keyed": "rust/crates/tx/src/record_effect/effect_step.rs",
     "proof::ingress_step::forward": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
@@ -68,8 +62,6 @@
     "proof::laws::the_inputs_of_a_node_tell_its_shape": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::members_of_two_forms_have_two_bytes": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::what_our_issuers_may_name_a_customer_may_name": "verification/verus/w19_c06_steps/laws.rs",
-    "proof::laws::an_attachment_without_its_fork_is_never_live": "verification/verus/w19_c06_steps/laws.rs",
-    "proof::laws::a_subject_keys_no_attachment": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::a_reader_ends_with_its_cut": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::a_later_cut_never_ends_its_reader_earlier": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs"
@@ -565,108 +557,6 @@
         {
           "file": "rust/crates/identity/src/certificate/certificate_step.rs",
           "function": "bounds_since_epoch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c06_effect_is_same": {
-      "defect": "Takes two byte strings for one at the first byte that differs.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "find": "            return false;\n",
-          "replace": "            return true;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "function": "is_same",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c06_effect_is_lasting": {
-      "defect": "Takes a binding that expires for a live one.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "find": "    all_time && !expires\n",
-          "replace": "    all_time\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "function": "is_lasting",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c06_effect_place_fits": {
-      "defect": "Takes an empty place.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "find": "    length != 0 && length <= most\n",
-          "replace": "    length <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "function": "place_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c06_effect_names_subject": {
-      "defect": "Takes a binding that does not say when it was issued.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "find": "    subject == 32 && issued\n",
-          "replace": "    subject == 32\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "function": "names_subject",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c06_effect_names_descendant": {
-      "defect": "Takes a part of a database id for the whole.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "find": "Some(length) => length == 16,",
-          "replace": "Some(length) => length <= 16,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "function": "names_descendant",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c06_effect_is_keyed_live": {
-      "defect": "Takes an attachment that names no fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "find": "is_anchor && names_descendant(descendant),",
-          "replace": "is_anchor,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "function": "is_keyed_live",
           "category": "postcondition not satisfied"
         }
       ]

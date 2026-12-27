@@ -41,7 +41,6 @@
     "proof::spans_step::skip_take": "rust/crates/index-witness/src/spans_step.rs",
     "proof::vacant_step::taken_receipt": "rust/crates/tx/src/transact/receipts/vacant_step.rs",
     "proof::stage_rights_step::names_units": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-    "proof::stage_rights_step::names_bound_units": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
     "proof::stage_rights_step::unit_write": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
     "proof::stage_rights_step::place_allowed": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
     "proof::stage_rights_step::standing": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
@@ -56,8 +55,7 @@
     "proof::laws::empty_footprints_have_no_work": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::only_a_taken_slot_can_replay": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::a_retained_refusal_is_not_a_miss": "verification/verus/w26_c16_steps/laws.rs",
-    "proof::laws::a_binding_alone_requires_stage_review": "verification/verus/w26_c16_steps/laws.rs",
-    "proof::laws::swapping_units_and_bindings_preserves_selection": "verification/verus/w26_c16_steps/laws.rs"
+    "proof::laws::a_unit_requires_stage_review": "verification/verus/w26_c16_steps/laws.rs"
   },
   "controls": {
     "w26_c16_control_entries_read_mode": {
@@ -515,23 +513,6 @@
         {
           "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
           "function": "names_units",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c16_stage_rights_names_bound_units": {
-      "defect": "Ignores a binding without an explicit unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "find": "    names_units(units) || bindings != 0\n",
-          "replace": "    names_units(units)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/stage_rights_step.rs",
-          "function": "names_bound_units",
           "category": "postcondition not satisfied"
         }
       ]

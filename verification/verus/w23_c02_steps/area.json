@@ -27,7 +27,6 @@
     "proof::transition_step::owes_here": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::request_step::whole_key": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::request_step::unsigned_flag": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
-    "proof::request_step::unsigned_lease": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::route_feed_step::journal_gate": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::route_feed_step::names_row": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::route_feed_step::snapshot_start": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
@@ -120,23 +119,6 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
           "function": "unsigned_flag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c02_request_unsigned_lease": {
-      "defect": "Signs a lease.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
-          "find": "    Vec::new()\n",
-          "replace": "    let mut lease = Vec::new();\n    lease.push(1u8);\n    lease\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
-          "function": "unsigned_lease",
           "category": "postcondition not satisfied"
         }
       ]

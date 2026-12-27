@@ -6,18 +6,6 @@ use vstd::prelude::*;
 
 verus! {
 
-
-
-
-/// A larger limit on keys refuses no place that a smaller one admits.
-proof fn a_place_that_fits_still_fits_a_larger_limit(bytes: usize, less: usize, more: usize)
-    requires
-        less <= more,
-        judge_w29_step::fitting(bytes, less),
-    ensures judge_w29_step::fitting(bytes, more),
-{
-}
-
 /// The operations that a receipt can name have no gap.
 proof fn every_operation_before_a_nameable_one_is_nameable(before: usize, ordinal: usize)
     requires

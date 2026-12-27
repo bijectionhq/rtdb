@@ -16,13 +16,10 @@
     "proof::effects::Effects::is_empty": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::Effects::used": "rust/crates/tx/src/model/effects.rs",
     "proof::submission::GuardedWrite::with_decision": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_generation_lease": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::has_generation_lease": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::fence_premises": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::adapter_submit": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_span": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::publication_live_until": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_binding_retirement": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_closed_ancestors": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::custody_edep": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_submit_work": "rust/crates/tx/src/model/submission.rs",
@@ -41,7 +38,6 @@
     "proof::submission::GuardedWrite::with_fence_read_count": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_publication_lease": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_looked_up": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::with_binding_adoption": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::releasing": "rust/crates/tx/src/model/submission.rs"
   },
   "controls": {
@@ -283,40 +279,6 @@
         }
       ]
     },
-    "a_generation_lease_is_not_bound": {
-      "defect": "The writer decides without the lease that it was given.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(AdapterSubmission { generation_lease: lease, ..held })",
-          "replace": "Some(held)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_generation_lease",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_binding_retirement_is_not_bound": {
-      "defect": "The policy that retires a binding is not in the request that it judges.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(AdapterSubmission { binding_retirement: retirement, ..held })",
-          "replace": "Some(held)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_binding_retirement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "submit_work_is_not_bound": {
       "defect": "The work of a submission is dropped.",
       "mutate": [
@@ -364,23 +326,6 @@
         {
           "file": "rust/crates/tx/src/model/submission.rs",
           "function": "with_span",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lease_is_told_as_missing": {
-      "defect": "A request that holds a generation lease says that it holds none.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "adapter.generation_lease.is_some()",
-          "replace": "adapter.generation_lease.is_none()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "has_generation_lease",
           "category": "postcondition not satisfied"
         }
       ]
@@ -551,23 +496,6 @@
         {
           "file": "rust/crates/tx/src/model/submission.rs",
           "function": "with_looked_up",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_adoption_is_dropped": {
-      "defect": "A write forgets the evidence for a unit that it adopts.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(held) => Some(AdapterSubmission { binding_adoption: Some(evidence), ..held }),",
-          "replace": "Some(held) => Some(held),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_binding_adoption",
           "category": "postcondition not satisfied"
         }
       ]

@@ -46,7 +46,6 @@
     "proof::evidence_step::witness_of": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::judged": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::is_foreground": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-    "proof::record_step::premise_holds": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::gives_back": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::is_reached": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::placing": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
@@ -587,23 +586,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
           "function": "is_foreground",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c01_record_premise_holds": {
-      "defect": "Admits a premise that says of an old binding that this batch created it.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-          "find": "Some(created) => created || !says_created",
-          "replace": "Some(_) => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-          "function": "premise_holds",
           "category": "postcondition not satisfied"
         }
       ]

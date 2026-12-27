@@ -59,15 +59,9 @@ fn a_retained_refusal_is_not_a_miss(reason: u64) {
     assert(held == Some(Err(reason)));
 }
 
-proof fn a_binding_alone_requires_stage_review<T>(write: T, bindings: usize)
-    requires bindings > 0,
-    ensures stage_rights_step::selected(stage_rights_step::names(0, bindings), write) == Some(write),
-{
-}
-
-proof fn swapping_units_and_bindings_preserves_selection<T>(units: usize, bindings: usize, write: T)
-    ensures stage_rights_step::selected(stage_rights_step::names(units, bindings), write)
-        == stage_rights_step::selected(stage_rights_step::names(bindings, units), write),
+proof fn a_unit_requires_stage_review<T>(write: T, units: usize)
+    requires units > 0,
+    ensures stage_rights_step::selected(stage_rights_step::names(units), write) == Some(write),
 {
 }
 

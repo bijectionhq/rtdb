@@ -24,11 +24,9 @@
     "proof::adapter_read_w32_step::ends_page": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
     "proof::replay_w32_step::page_of": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::replay_w32_step::fold_explained": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
-    "proof::replay_w32_step::names_delete": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::replay_w32_step::discloses": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::laws::a_lost_log_is_named_first": "verification/verus/w32_c04_steps/laws.rs",
-    "proof::laws::a_page_asks_past_its_limit": "verification/verus/w32_c04_steps/laws.rs",
-    "proof::laws::a_system_table_ignores_what_is_asked": "verification/verus/w32_c04_steps/laws.rs"
+    "proof::laws::a_page_asks_past_its_limit": "verification/verus/w32_c04_steps/laws.rs"
   },
   "controls": {
     "w32_c04_site_may_hold": {
@@ -180,23 +178,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
           "function": "fold_explained",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c04_replay_names_delete": {
-      "defect": "Asks an operation for a change to a table of the system.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
-          "find": "fn names_delete(system: bool, attachment: bool, asked: bool) -> bool {\n    if system { attachment } else { asked }\n",
-          "replace": "fn names_delete(system: bool, attachment: bool, asked: bool) -> bool {\n    if system { asked } else { asked }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
-          "function": "names_delete",
           "category": "postcondition not satisfied"
         }
       ]

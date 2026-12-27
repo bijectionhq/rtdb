@@ -1,5 +1,5 @@
 {
-  "summary": "Which transitions a rebuilt writer register takes back, which bindings and deadline edits a judge admits, which change of a child a parent starts and how it ends, and which proof of a ranked read a query is refused.",
+  "summary": "Which transitions a rebuilt writer register takes back, which deadline edits a judge admits, which change of a child a parent starts and how it ends, and which proof of a ranked read a query is refused.",
   "caller_sources": [
     "rust/crates/unit-store/src/lineage.rs",
     "rust/crates/native-api/src/grpc/query.rs",
@@ -14,8 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::judge_w29_step::place_fits": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
-    "proof::judge_w29_step::reads_bindings": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
     "proof::judge_w29_step::operation_ordinal": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
     "proof::judge_w29_step::moves_unnamed": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
     "proof::lineage_w29_step::asks_founder": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
@@ -26,47 +24,12 @@
     "proof::lineage_w29_step::records_loss": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
     "proof::query_w29_step::asks_rank_proof": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
     "proof::query_w29_step::rank_refusal": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
-    "proof::laws::a_place_that_fits_still_fits_a_larger_limit": "verification/verus/w29_c03_steps/laws.rs",
     "proof::laws::every_operation_before_a_nameable_one_is_nameable": "verification/verus/w29_c03_steps/laws.rs",
     "proof::laws::a_linked_child_can_be_unlinked": "verification/verus/w29_c03_steps/laws.rs",
     "proof::laws::a_link_and_an_unlink_part_only_when_withdrawn": "verification/verus/w29_c03_steps/laws.rs",
     "proof::laws::a_query_is_refused_a_proof_exactly_when_it_asks_for_one": "verification/verus/w29_c03_steps/laws.rs"
   },
   "controls": {
-    "w29_c03_judge_w29_step_place_fits": {
-      "defect": "An empty place is taken for a key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
-          "find": "bytes != 0 && bytes <= most\n",
-          "replace": "bytes <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
-          "function": "place_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c03_judge_w29_step_reads_bindings": {
-      "defect": "Bindings are read under another definition of their table.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
-          "find": "defined && by_place\n",
-          "replace": "by_place\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
-          "function": "reads_bindings",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w29_c03_judge_w29_step_operation_ordinal": {
       "defect": "A receipt names every operation as the first one.",
       "mutate": [

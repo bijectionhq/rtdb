@@ -1,5 +1,5 @@
 {
-  "summary": "Admission of typed mutations and their carrier bindings.",
+  "summary": "Admission of typed mutations and erasure scope key lengths.",
   "caller_sources": [
     "rust/crates/typed-engine/src/judge.rs"
   ],
@@ -11,10 +11,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::judge_w30_step::bindings_admitted": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
-    "proof::judge_w30_step::attachment_agrees": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
     "proof::judge_w30_step::misses_unit_length": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
-    "proof::laws::an_attachment_names_its_descendant": "verification/verus/w30_c08_steps/laws.rs",
+    "proof::laws::empty_scope_keys_are_refused": "verification/verus/w30_c08_steps/laws.rs",
     "proof::mutation_policy::regresses_position": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
     "proof::mutation_policy::system_definition": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
     "proof::mutation_policy::may_validate_without_append": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
@@ -24,40 +22,6 @@
     "proof::mutation_policy::publication": "rust/crates/typed-engine/src/judge/mutation_policy.rs"
   },
   "controls": {
-    "w30_c08_judge_bindings_admitted": {
-      "defect": "Admits a carrier that names no binding.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
-          "find": "bindings != 0 && bindings <= most",
-          "replace": "bindings <= most"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
-          "function": "bindings_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c08_judge_attachment_agrees": {
-      "defect": "Takes the attachment of another subject.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
-          "find": "same_unit && same_subject && bytes == 16",
-          "replace": "same_unit && bytes == 16"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
-          "function": "attachment_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w30_c08_judge_misses_unit_length": {
       "defect": "Admits an empty unit.",
       "mutate": [

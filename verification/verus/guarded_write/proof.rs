@@ -30,12 +30,10 @@ pub mod submit {
     pub type FamilyHoldVersion = crate::Payload<9>;
     pub mod decision { pub type Binding = crate::Payload<10>; }
 }
-pub mod generation_floor { pub type GenerationLease = crate::Payload<11>; }
 pub mod fence { pub type FenceActor = crate::Payload<12>; }
 pub mod filter { pub type Predicate = crate::Payload<13>; }
 pub mod reservation { pub type Turn = crate::Payload<14>; }
 pub mod recorded_answer { pub type RecordedAnswer = crate::Payload<15>; }
-pub mod erase { pub mod binding { pub type AdoptionEvidence = crate::Payload<16>; } }
 pub mod history { pub type StagingRootEdit = crate::Payload<17>; }
 pub mod memory { pub type MemoryReservation = crate::Payload<18>; }
 pub mod event { pub type EventAdmission = crate::Payload<19>; }
@@ -56,7 +54,6 @@ pub mod submission;
 pub mod model {
     pub use crate::{effect_use, effects};
     pub type AnswerFloor = crate::Payload<22>;
-    pub type BindingRetirement = crate::Payload<23>;
     pub type Declaration = crate::Payload<24>;
     pub type FenceAdmission = crate::Payload<25>;
     pub type FenceGate = crate::Payload<26>;

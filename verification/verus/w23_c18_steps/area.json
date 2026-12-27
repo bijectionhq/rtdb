@@ -30,10 +30,7 @@
     "proof::judgment_step::missing_settlement": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "proof::judgment_step::invalid_counter_context": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "proof::judgment_step::read_through": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-    "proof::judgment_step::binding_clock": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "proof::judgment_step::census_time": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-    "proof::judgment_step::mint_clock": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-    "proof::laws::retirement_bounds_a_grant_without_rejudging_it": "verification/verus/w23_c18_steps/laws.rs",
     "proof::judgment_step::valid_epoch": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "proof::judgment_step::record_debt": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "proof::judgment_step::needs_actor": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
@@ -345,23 +342,6 @@
         }
       ]
     },
-    "w23_c18_judgment_binding_clock": {
-      "defect": "Ignores the assigned binding time.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-          "find": "    match assigned { Some(time) => time, None => head }\n",
-          "replace": "    head\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-          "function": "binding_clock",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w23_c18_judgment_census_time": {
       "defect": "Allows an observed census moment below its floor.",
       "mutate": [
@@ -375,23 +355,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
           "function": "census_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c18_judgment_mint_clock": {
-      "defect": "Retires a binding through a later moment without raising the mint bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-          "find": "Some(through) if through > moment => through,",
-          "replace": "Some(through) if through > moment => moment,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-          "function": "mint_clock",
           "category": "postcondition not satisfied"
         }
       ]

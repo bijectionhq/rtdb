@@ -159,7 +159,6 @@
     "proof::predecessor_step::history_empty_is_ok": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::expiring_window_open": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::expiring_row_qualifies": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::unit_binding_closed_at_anchor": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::receipt_context_matches": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::expiry_lookup_time_clamped": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::unique_slice_upper_bound": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
@@ -2478,23 +2477,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
           "function": "expiring_row_qualifies",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_unit_binding_ignores_cell": {
-      "defect": "Marks binding closed even on mismatched cell.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    same_cell && anchor_erased\n}",
-          "replace": "    anchor_erased\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "unit_binding_closed_at_anchor",
           "category": "postcondition not satisfied"
         }
       ]

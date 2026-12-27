@@ -1,16 +1,13 @@
-//! Composition laws for carrier bindings.
+//! Erasure scope keys must contain at least one byte.
 
-use crate::judge_w30_step;
+use crate::judge_w30_step::misses_unit_length;
 use vstd::prelude::*;
 
 verus! {
 
-/// An attachment without a descendant is that of no binding.
-proof fn an_attachment_names_its_descendant()
-    ensures
-        !judge_w30_step::names_database(None),
-        !judge_w30_step::names_database(Some(0usize)),
-{
+fn empty_scope_keys_are_refused(most: usize) {
+    let refused = misses_unit_length(0, most);
+    assert(refused);
 }
 
 }

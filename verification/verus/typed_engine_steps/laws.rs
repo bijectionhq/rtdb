@@ -37,14 +37,6 @@ pub fn point_split_load_boundary(count: usize)
     assert(!full && over);
 }
 
-/// A deletion of a binding and every edit to legal hold storage invalidate erasure.
-pub fn epoch_removal_invalidates_erasure(live: Option<bool>) {
-    let deletion = crate::memory_step::epoch_gates_erasure(false, Some(false));
-    let hold = crate::memory_step::epoch_gates_erasure(true, live);
-    let creation = crate::memory_step::epoch_gates_erasure(false, Some(true));
-    assert(deletion && hold && !creation);
-}
-
 /// No drop permits changing either prior declaration or adding visibility after a put.
 pub fn drop_preserves_declarations(placed: bool, put: bool) {
     let move_table = crate::memory_step::placement_admitted(false, Some(placed), !placed);

@@ -1,5 +1,5 @@
 {
-  "summary": "What the predecessor of a submission answers from the pieces that a round of the resolver read. A row, a unit, a count of holders, a binding or a change that was not read is never answered as one that is not there: the answer is a refusal that has it read. seen gives a guard every version of every key that it pins, or nothing. all_read names every destination of a hold that was not read. The maps answer by rtdb_value::keyed, whose premise is that a map of the library is a map. The area does not say that the reads of a round ask for every row that the judge comes to.",
+  "summary": "What the predecessor of a submission answers from the pieces that a round of the resolver read. A row, a unit, a count of holders or a change that was not read is never answered as one that is not there: the answer is a refusal that has it read. seen gives a guard every version of every key that it pins, or nothing. all_read names every destination of a hold that was not read. The maps answer by rtdb_value::keyed, whose premise is that a map of the library is a map. The area does not say that the reads of a round ask for every row that the judge comes to.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
   ],
@@ -17,7 +17,6 @@
     "proof::read_pieces::seen": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::changes": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::selection": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-    "proof::read_pieces::binding": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::holders": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::closed": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::all_read": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
@@ -164,23 +163,6 @@
         }
       ]
     },
-    "an_unread_binding_has_no_name": {
-      "defect": "A binding that was not read is refused without its name.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-          "find": "            let (binding, carrier) = named();\n            Err(Refusal::BindingUnread { binding, carrier })",
-          "replace": "            Err(Refusal::EvidenceUnavailable)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-          "function": "binding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_unread_count_is_none": {
       "defect": "A count of holders that was not read is answered as none.",
       "mutate": [
@@ -300,13 +282,13 @@
         }
       ]
     },
-    "an_unread_binding_is_passed_over": {
-      "defect": "A holder is judged although its binding was not read.",
+    "an_unread_count_is_passed_over": {
+      "defect": "An unread holder count is accepted without requesting another read.",
       "mutate": [
         {
           "file": "verification/verus/read_pieces/laws.rs",
-          "find": "    if let Err(refusal) = binding(bindings, point, named) { return Err(refusal); }\n",
-          "replace": ""
+          "find": "    match holders(counts, unique, counted) {\n        Ok(_) => Ok(()),\n        Err(refusal) => Err(refusal),",
+          "replace": "    match holders(counts, unique, counted) {\n        Ok(_) => Ok(()),\n        Err(_) => Ok(()),"
         }
       ],
       "expect": [
