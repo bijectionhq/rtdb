@@ -2776,7 +2776,7 @@ impl Sources<Turns, WriterNews> for WriterDesk {
         } else if let Some(owed) = &dues.ship {
             sources.push((WriterSource::Ship, wake_at(&clock, owed.due, Upkeep::Shipment(Shipment::Due))));
         }
-        sources.extend(planned_sources(&clock, dues));
+        sources.extend(planned_sources(&clock, dues).map(|(source, future)| (source, future as BoxFuture<'_, WriterNews>)));
         sources
     }
 }

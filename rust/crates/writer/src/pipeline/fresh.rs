@@ -161,12 +161,12 @@ impl SeatLifecycle<'_> {
             Confirm::Answer(read) => Ok(read),
             Confirm::Uncommitted | Confirm::CatchUp => Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
                 "The writer's own segment has not committed what it accepted")),
-            Confirm::Superseded | Confirm::Parked => Err(self.withdraw()),
+            Confirm::Superseded | Confirm::Parked => Err(self.withdraw_superseded()),
         }
     }
 
     /// Ends the writer role of a seat that the head moved past.
-    fn withdraw(&mut self) -> Anomaly {
+    fn withdraw_superseded(&mut self) -> Anomaly {
         if let Some(seat) = self.database.db_log.seat() { seat.stand().mark_fenced(); }
         self.database.writes().withdraw_writer();
         rtdb_log::no_writer()
