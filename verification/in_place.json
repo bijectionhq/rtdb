@@ -121395,6 +121395,7 @@
         "rtdb_cell_registers::records::quarantine::step::recording": "rust/crates/cell-registers/src/records/quarantine/step.rs",
         "rtdb_cell_registers::records::raise_step::raising": "rust/crates/cell-registers/src/records/raise_step.rs",
         "rtdb_cell_registers::records::rebuildable::Rebuildable::db": "rust/crates/cell-registers/src/records/rebuildable.rs",
+        "rtdb_cell_registers::records::rebuildable::recorded": "rust/crates/cell-registers/src/records/rebuildable.rs",
         "rtdb_cell_registers::records::receipt_clock::receipt_clock_step::birth_settled": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
         "rtdb_cell_registers::records::receipt_clock::receipt_clock_step::help_before_join": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
         "rtdb_cell_registers::records::receipt_clock::receipt_clock_step::policy_covers": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
@@ -121582,6 +121583,12 @@
         "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs"
       },
       "controls": {
+        "recorded_source_excludes_its_database": {
+          "function": "rtdb_cell_registers::records::rebuildable::recorded",
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "find": "ensures out.database() == db",
+          "replace": "ensures out.database() != db"
+        },
         "a_bound_name_is_taken": {
           "function": "rtdb_cell_registers::records::names::create_step::create_over",
           "file": "rust/crates/cell-registers/src/records/names/create_step.rs",

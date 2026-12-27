@@ -29,4 +29,5 @@ impl Rebuildable {
     pub fn db(&self) -> Db { self.db }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.database() == db))]
 pub(super) fn recorded(db: Db) -> Rebuildable { Rebuildable { db } }

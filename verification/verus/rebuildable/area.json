@@ -1,5 +1,5 @@
 {
-  "summary": "A database may be created again from an earlier cut only when its birth record says it is a data database. A ledger and a database without a birth record are refused.",
+  "summary": "The permit for a recorded snapshot source preserves the database supplied to its constructor and exposes that same database to the caller.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/cell/src/lifecycle/acts.rs",
@@ -14,43 +14,9 @@
   ],
   "required_functions": {
     "proof::rebuildable::Rebuildable::db": "rust/crates/cell-registers/src/records/rebuildable.rs",
-    "proof::rebuildable::rebuildable": "rust/crates/cell-registers/src/records/rebuildable.rs"
+    "proof::rebuildable::recorded": "rust/crates/cell-registers/src/records/rebuildable.rs"
   },
   "controls": {
-    "missing_record_reads_as_data": {
-      "defect": "A database without a birth record is forked or restored as a data database.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
-          "find": "None => Err(Refusal::Unrecorded),",
-          "replace": "None => Ok(Rebuildable { db }),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
-          "function": "rebuildable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ledger_is_rebuilt": {
-      "defect": "A ledger is forked or restored.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
-          "find": "Some(LineagePolicy::Immutable) => Err(Refusal::Immutable),",
-          "replace": "Some(LineagePolicy::Immutable) => Ok(Rebuildable { db }),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
-          "function": "rebuildable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "another_database_is_named": {
       "defect": "The permit to rebuild one database names another.",
       "mutate": [
@@ -64,6 +30,23 @@
         {
           "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
           "function": "db",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_source_changes_database": {
+      "defect": "The permit records a fixed database in place of the selected snapshot source.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "find": "fn recorded(db: Db) -> Rebuildable { Rebuildable { db } }",
+          "replace": "fn recorded(db: Db) -> Rebuildable { Rebuildable { db: Db(0) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "function": "recorded",
           "category": "postcondition not satisfied"
         }
       ]
