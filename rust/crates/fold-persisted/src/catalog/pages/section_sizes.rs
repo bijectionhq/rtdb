@@ -45,21 +45,7 @@ impl RootSection {
         section_step::register_section(own, IndexHead::NAMED_SNAPSHOTS.contains(&family))
     }
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::RowAddresses => "row_addresses",
-            Self::TextCounts => "text_counts",
-            Self::InstantSeries => "instant_series",
-            Self::Globals => "globals",
-            Self::OwnerCounters => "owner_counters",
-            Self::Erases => "erases",
-            Self::Definitions => "definitions",
-            Self::Retention => "retention",
-            Self::Tables => "tables",
-            Self::Statistics => "statistics",
-            Self::Other => "other",
-        }
-    }
+    pub fn name(self) -> &'static str { section_step::section_name(self) }
 
     pub fn page(self) -> RootPage { section_step::section_page(self) }
 }

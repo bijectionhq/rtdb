@@ -16,6 +16,7 @@
   ],
   "required_functions": {
     "proof::laws::a_field_charges_one_tag_then_its_name_and_value": "verification/verus/w21_c04_steps/laws.rs",
+    "proof::section_step::section_name": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
     "proof::section_step::section_page": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
     "proof::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
     "proof::section_step::register_section": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
@@ -60,6 +61,23 @@
         {
           "file": "verification/verus/w21_c04_steps/laws.rs",
           "function": "a_field_charges_one_tag_then_its_name_and_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-section-step-section-name": {
+      "defect": "Reports instant series as text counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "RootSection::InstantSeries => \"instant_series\",",
+          "replace": "RootSection::InstantSeries => \"text_counts\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "function": "section_name",
           "category": "postcondition not satisfied"
         }
       ]

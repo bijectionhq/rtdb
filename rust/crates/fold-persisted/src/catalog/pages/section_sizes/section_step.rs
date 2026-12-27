@@ -129,3 +129,34 @@ pub(crate) fn larger(held: Option<(RootSection, usize)>, next: Option<(RootSecti
         (None, second) => second,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match section {
+        RootSection::RowAddresses => out@ == "row_addresses"@,
+        RootSection::TextCounts => out@ == "text_counts"@,
+        RootSection::InstantSeries => out@ == "instant_series"@,
+        RootSection::Globals => out@ == "globals"@,
+        RootSection::OwnerCounters => out@ == "owner_counters"@,
+        RootSection::Erases => out@ == "erases"@,
+        RootSection::Definitions => out@ == "definitions"@,
+        RootSection::Retention => out@ == "retention"@,
+        RootSection::Tables => out@ == "tables"@,
+        RootSection::Statistics => out@ == "statistics"@,
+        RootSection::Other => out@ == "other"@,
+    },
+))]
+pub(crate) fn section_name(section: RootSection) -> &'static str {
+    match section {
+        RootSection::RowAddresses => "row_addresses",
+        RootSection::TextCounts => "text_counts",
+        RootSection::InstantSeries => "instant_series",
+        RootSection::Globals => "globals",
+        RootSection::OwnerCounters => "owner_counters",
+        RootSection::Erases => "erases",
+        RootSection::Definitions => "definitions",
+        RootSection::Retention => "retention",
+        RootSection::Tables => "tables",
+        RootSection::Statistics => "statistics",
+        RootSection::Other => "other",
+    }
+}

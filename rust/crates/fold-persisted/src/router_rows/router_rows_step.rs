@@ -105,3 +105,35 @@ pub(super) fn units_framed(bytes: usize) -> bool {
 pub(super) fn change_counts(positioned: bool, within: bool) -> bool {
     !positioned || within
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match phase {
+        Phase::Staged => out@ == "staged"@,
+        Phase::Active => out@ == "active"@,
+        Phase::Tainted => out@ == "tainted"@,
+        Phase::Retired => out@ == "retired"@,
+    },
+))]
+pub(super) fn phase_name(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Staged => "staged",
+        Phase::Active => "active",
+        Phase::Tainted => "tainted",
+        Phase::Retired => "retired",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "staged"@ { Some(Phase::Staged) }
+           else if name@ == "active"@ { Some(Phase::Active) }
+           else if name@ == "tainted"@ { Some(Phase::Tainted) }
+           else if name@ == "retired"@ { Some(Phase::Retired) }
+           else { None },
+))]
+pub(super) fn phase_named(name: &str) -> Option<Phase> {
+    if name == "staged" { Some(Phase::Staged) }
+    else if name == "active" { Some(Phase::Active) }
+    else if name == "tainted" { Some(Phase::Tainted) }
+    else if name == "retired" { Some(Phase::Retired) }
+    else { None }
+}

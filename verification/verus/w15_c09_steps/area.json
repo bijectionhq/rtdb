@@ -47,6 +47,8 @@
     "proof::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs",
     "proof::laws::suspension_follows_the_router_tag": "verification/verus/w15_c09_steps/laws.rs",
     "proof::routers_step::restore_marker": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::router_rows_step::phase_named": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+    "proof::router_rows_step::phase_name": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
     "proof::router_rows_step::transition_at": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
     "proof::router_rows_step::activation_of": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
     "proof::router_rows_step::calibration_current": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
@@ -502,6 +504,40 @@
         {
           "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
           "function": "restore_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-router-rows-step-phase-named": {
+      "defect": "Reopens a retired generation as staged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "if name == \"retired\" { Some(Phase::Retired) }",
+          "replace": "if name == \"retired\" { Some(Phase::Staged) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "function": "phase_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-router-rows-step-phase-name": {
+      "defect": "Encodes tainted generations as active.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "Phase::Tainted => \"tainted\",",
+          "replace": "Phase::Tainted => \"active\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "function": "phase_name",
           "category": "postcondition not satisfied"
         }
       ]

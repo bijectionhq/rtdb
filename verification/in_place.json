@@ -33850,6 +33850,7 @@
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::page_bytes": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::register_section": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+        "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::section_name": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::section_page": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::takes_of": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
@@ -35428,6 +35429,8 @@
         "rtdb_fold_persisted::router_rows::router_rows_step::calibration_current": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
         "rtdb_fold_persisted::router_rows::router_rows_step::change_counts": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
         "rtdb_fold_persisted::router_rows::router_rows_step::offers_router": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::phase_name": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::phase_named": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
         "rtdb_fold_persisted::router_rows::router_rows_step::record_dated": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
         "rtdb_fold_persisted::router_rows::router_rows_step::transition_at": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
         "rtdb_fold_persisted::router_rows::router_rows_step::units_framed": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
@@ -35751,6 +35754,24 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
           "find": "    !has_event\n",
           "replace": "    has_event\n"
+        },
+        "fold-router-rows-step-phase-name": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::phase_name",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "Phase::Tainted => \"tainted\",",
+          "replace": "Phase::Tainted => \"active\","
+        },
+        "fold-router-rows-step-phase-named": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::phase_named",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "if name == \"retired\" { Some(Phase::Retired) }",
+          "replace": "if name == \"retired\" { Some(Phase::Staged) }"
+        },
+        "fold-section-step-section-name": {
+          "function": "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::section_name",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
+          "find": "RootSection::InstantSeries => \"instant_series\",",
+          "replace": "RootSection::InstantSeries => \"text_counts\","
         },
         "fold-series-catalog-step-resident-bytes": {
           "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::resident_bytes",

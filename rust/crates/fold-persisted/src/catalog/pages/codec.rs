@@ -377,6 +377,24 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     if !readback::same_digest(&page.version_line, &page.database_id) {
         return Err(super::extension::missing_admission());
     }
+    decode_tail(&mut page, rest)?;
+    require_head_size(&page.head)?;
+    page.require_addresses()?;
+    canonical(bytes, page, encode_top)
+}
+
+fn require_head_size(head: &TopMeta) -> Result<()> {
+    match head {
+        TopMeta::Inline(bytes) if codec_step::inline_fault(head::count(bytes.len())) =>
+            return Err(corrupt("An inline checkpoint register entry exceeds the inline limit")),
+        TopMeta::Paged(pages) if codec_step::paged_fault(pages.len(), head::count(isize::MAX as usize)) =>
+            return Err(corrupt("A checkpoint register entry has an impossible child count")),
+        _ => {}
+    }
+    Ok(())
+}
+
+fn decode_tail(page: &mut TopPage, mut rest: &[u8]) -> Result<()> {
     if codec_step::has_tail(rest.len()) {
         page.tail.frontier = read(&mut rest)?;
         for _ in 0..2 {
@@ -388,24 +406,19 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
             if !page.pruning_frontiers.is_sorted_by(|left, right| codec_step::rises(left.0, right.0)) {
                 return Err(corrupt("A top page's pruning frontiers are malformed"));
             }
-            if codec_step::has_tail(rest.len()) {
-                let _: PageRef = read(&mut rest)?;
-                if codec_step::has_tail(rest.len()) {
-                    return Err(corrupt("Bytes follow a top page's anchor table"));
-                }
-                return Err(super::extension::retired_layout());
-            }
+            reject_anchor(rest)?;
         }
     }
-    match &page.head {
-        TopMeta::Inline(bytes) if codec_step::inline_fault(head::count(bytes.len())) =>
-            return Err(corrupt("An inline checkpoint register entry exceeds the inline limit")),
-        TopMeta::Paged(pages) if codec_step::paged_fault(pages.len(), head::count(isize::MAX as usize)) =>
-            return Err(corrupt("A checkpoint register entry has an impossible child count")),
-        _ => {}
+    Ok(())
+}
+
+fn reject_anchor(mut rest: &[u8]) -> Result<()> {
+    if !codec_step::has_tail(rest.len()) { return Ok(()); }
+    let _: PageRef = read(&mut rest)?;
+    if codec_step::has_tail(rest.len()) {
+        return Err(corrupt("Bytes follow a top page's anchor table"));
     }
-    page.require_addresses()?;
-    canonical(bytes, page, encode_top)
+    Err(super::extension::retired_layout())
 }
 
 /// A schema page's bytes: the page, then its placements only where it places a table.

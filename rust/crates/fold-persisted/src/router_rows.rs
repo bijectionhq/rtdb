@@ -21,7 +21,7 @@ use crate::{erasure::masked_router_sections, head::HeadState, persisted::ReadSet
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod router_rows_step;
-use router_rows_step::Phase;
+use router_rows_step::{Phase, phase_name, phase_named};
 
 /// The text of a generation's id, which keys its lifecycle row and its model row.
 pub fn router_key(id: &RouterGenerationId) -> Result<String> {
@@ -52,25 +52,6 @@ fn state_at(phase: Phase, at: Version) -> RouterGenerationState {
         Phase::Active => RouterGenerationState::Active { activated_at: at },
         Phase::Tainted => RouterGenerationState::Tainted { tainted_at: at },
         Phase::Retired => RouterGenerationState::Retired { retired_at: at },
-    }
-}
-
-fn phase_name(phase: Phase) -> &'static str {
-    match phase {
-        Phase::Staged => "staged",
-        Phase::Active => "active",
-        Phase::Tainted => "tainted",
-        Phase::Retired => "retired",
-    }
-}
-
-fn phase_named(name: &str) -> Option<Phase> {
-    match name {
-        "staged" => Some(Phase::Staged),
-        "active" => Some(Phase::Active),
-        "tainted" => Some(Phase::Tainted),
-        "retired" => Some(Phase::Retired),
-        _ => None,
     }
 }
 
