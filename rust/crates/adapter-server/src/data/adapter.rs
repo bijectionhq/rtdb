@@ -1235,7 +1235,6 @@ impl WriteCall {
         work: Option<SubmitWork>, append: rtdb_tx_contract::adapter::AppendMark,
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
-        use authority_step::SubmitFailure;
 
         let basis_generation = order.basis;
         let expected_versions = order.versions;
@@ -1285,12 +1284,23 @@ impl WriteCall {
                 epoch, principal, submit, grant,
                 visibility, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation,
             ).await;
+        self.finish_submit(writer, principal, retry_key, order.commit_requirement, expected_versions, result).await
+    }
+
+    async fn finish_submit(
+        &self, writer: WriterBinding, principal: [u8; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity,
+        requirement: rtdb_frame_evidence::commit_proof::CommitRequirement, expected_versions: Option<VersionExpectation>,
+        result: rtdb_value::error::Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
+    ) -> WriteOutcome<SubmitResult> {
+        use crate::protocol::status::indeterminate_submit;
+        use authority_step::SubmitFailure;
+
         let (receipt, exact) = match result {
             Ok(answer) => answer,
             Err(error) => {
                 match authority_step::submit_failure(rtdb_database::errors::erase_acknowledged_late(&error), error.prior_use_unknown()) {
                     SubmitFailure::RecoverErase => {
-                        return Ok(self.erased_late(writer.database, &principal, &retry_key, &error, order.commit_requirement).await);
+                        return Ok(self.erased_late(writer.database, &principal, &retry_key, &error, requirement).await);
                     }
                     SubmitFailure::Unsettled => return Ok(indeterminate_submit(unsettled_write_reason(writer.database, &error))),
                     SubmitFailure::Refusal => {}
@@ -1305,7 +1315,7 @@ impl WriteCall {
         };
         // Failure to disclose an ordered receipt cannot justify refusing a pin
         // or stamping a new refusal at the current head.
-        Ok(self.submit_receipt(writer.database, &receipt, exact, order.commit_requirement).await.unwrap_or_else(indeterminate_submit))
+        Ok(self.submit_receipt(writer.database, &receipt, exact, requirement).await.unwrap_or_else(indeterminate_submit))
     }
 
     /// The answer to a submit whose erase the writer found applied and could not acknowledge in time (`late`): the recorded
@@ -1352,10 +1362,11 @@ impl WriteCall {
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     ) -> Outcome<SubmitResult> {
         let result = receipt_submit(database, receipt)?;
-        if requirement == rtdb_frame_evidence::commit_proof::CommitRequirement::KeeperQuorum
-            && matches!(result, SubmitResult::Applied(_) | SubmitResult::Refused { recorded_at: Some(_), .. })
-            && (receipt.decision.is_none() || exact.as_ref().is_none_or(|frame| frame.commit.held.is_none()))
-        {
+        if !authority_step::receipt_disclosable(
+            requirement == rtdb_frame_evidence::commit_proof::CommitRequirement::KeeperQuorum,
+            matches!(result, SubmitResult::Applied(_) | SubmitResult::Refused { recorded_at: Some(_), .. }),
+            receipt.decision.is_some(), exact.as_ref().and_then(|frame| frame.commit.held.as_ref()).is_some(),
+        ) {
             return Err(Reason::Unavailable(proto::Empty {}));
         }
         match result {
@@ -1365,25 +1376,36 @@ impl WriteCall {
                 Ok(SubmitResult::Applied(proto::Applied { sealed: Some(sealed), frame: Some(frame), commit, ..applied }))
             }
             // The position is the answer. A frame that cannot be read or shown leaves it as RTDB's word and takes nothing back.
-            SubmitResult::AnswerErased(answer) => Ok(SubmitResult::AnswerErased(
-                exact.and_then(|exact| erased_evidence(database, &answer, exact)).unwrap_or(answer),
-            )),
+            SubmitResult::AnswerErased(answer) => Ok(Self::erased_receipt(database, answer, exact)),
             SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _, appended_nothing: _ } => {
-                // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
-                let evidence = match receipt.decision {
-                    Some(binding) => {
-                        let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;
-                        Some(proto::RecordedRefusalEvidence {
-                            sealed: Some(sealed), frame: Some(frame), commit, replayed: receipt.replayed,
-                            decision: Some(proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) }),
-                        })
-                    }
-                    None => None,
-                };
+                let evidence = Self::recorded_evidence(receipt, &cut, exact)?;
                 Ok(SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence, appended_nothing: false })
             }
             answered => Ok(answered),
         }
+    }
+
+    fn erased_receipt(
+        database: DatabaseId, answer: proto::AnswerErased, exact: Option<rtdb_log::sealed_frame::SealedFrame>,
+    ) -> SubmitResult {
+        SubmitResult::AnswerErased(exact.and_then(|exact| erased_evidence(database, &answer, exact)).unwrap_or(answer))
+    }
+
+    fn recorded_evidence(
+        receipt: &rtdb_typed::submit::AdapterReceipt, cut: &proto::Cut, exact: Option<rtdb_log::sealed_frame::SealedFrame>,
+    ) -> Outcome<Option<proto::RecordedRefusalEvidence>> {
+        // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
+        let evidence = match receipt.decision {
+            Some(binding) => {
+                let (sealed, frame, commit) = frame_sealed_exactly(exact, cut)?;
+                Some(proto::RecordedRefusalEvidence {
+                    sealed: Some(sealed), frame: Some(frame), commit, replayed: receipt.replayed,
+                    decision: Some(proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) }),
+                })
+            }
+            None => None,
+        };
+        Ok(evidence)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1593,6 +1615,12 @@ impl WriteCall {
         {
             return unsettled(reason);
         }
+        self.submit_with_work(change, writer, order, decided).await
+    }
+
+    async fn submit_with_work(
+        &self, change: Change, writer: WriterBinding, order: SubmitOrder, decided: rtdb_tx_contract::adapter::DecidedHook,
+    ) -> SubmitAnswer {
         let basis = if order.report_work {
             self.attachment().admitted_feed_head().await.ok().map(|head| InflightBasis::of(&head))
         } else {
@@ -1600,17 +1628,28 @@ impl WriteCall {
         };
         let work = basis.as_ref().map(|_| SubmitWork::default());
         let outcome = self.submit_bound(change, writer, order, decided, work.clone()).await;
-        let refusal = match &outcome {
+        let refusal = Self::work_refusal(&outcome);
+        let work = self.release_submit_work(writer, basis, work, refusal).await;
+        SubmitAnswer { outcome, work }
+    }
+
+    fn work_refusal(outcome: &WriteOutcome<SubmitResult>) -> Option<authority_step::WorkRefusal> {
+        let refusal = match outcome {
             Err(refused) => Some(refused.reason()),
             Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
             _ => None,
         };
-        let refusal = refusal.map(|reason| match reason {
+        refusal.map(|reason| match reason {
             Reason::ProtectedRowUnreadable(_) => authority_step::WorkRefusal::Protected,
             Reason::Unauthorized(_) => authority_step::WorkRefusal::Unauthorized,
             _ => authority_step::WorkRefusal::Other,
-        });
-        let work = match authority_step::refusal_work(basis, work, refusal) {
+        })
+    }
+
+    async fn release_submit_work(
+        &self, writer: WriterBinding, basis: Option<InflightBasis>, work: Option<SubmitWork>, refusal: Option<authority_step::WorkRefusal>,
+    ) -> Option<rtdb_typed::submit::SubmitWorkReport> {
+        match authority_step::refusal_work(basis, work, refusal) {
             Some((basis, work)) => {
                 let attachment = self.attachment();
                 let pool = self.principal.capability().map(|capability| capability.pool().as_str());
@@ -1624,8 +1663,7 @@ impl WriteCall {
                 }
             }
             None => None,
-        };
-        SubmitAnswer { outcome, work }
+        }
     }
 
     fn authorize_submit(&self, rights: RightSet) -> Outcome<Option<Authorized<DatabaseTarget>>> {
@@ -1957,6 +1995,16 @@ mod tests {
         assert!(!fused_records(2, 2, true, Some(2), true));
         assert!(!fused_records(2, 2, false, Some(1), true));
         assert!(!fused_records(2, 2, false, None, true));
+    }
+
+    #[test]
+    fn only_a_recorded_quorum_answer_requires_both_evidence_fields() {
+        use authority_step::receipt_disclosable;
+        assert!(receipt_disclosable(true, true, true, true));
+        assert!(!receipt_disclosable(true, true, false, true));
+        assert!(!receipt_disclosable(true, true, true, false));
+        assert!(receipt_disclosable(true, false, false, false));
+        assert!(receipt_disclosable(false, true, false, false));
     }
 
     #[test]

@@ -4229,6 +4229,7 @@
         "rtdb_adapter_server::data::adapter::authority_step::guard": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::read_scope": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::reads_every_place": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+        "rtdb_adapter_server::data::adapter::authority_step::receipt_disclosable": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::refusal_work": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::renews": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::submission_epochs": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
@@ -6012,6 +6013,12 @@
           "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
           "find": "(RefusalSite::SectionCursor, RequestFailure::InvalidPredicate) => RefusalRoute::StaleCursor,",
           "replace": "(RefusalSite::SectionCursor, RequestFailure::InvalidPredicate) => RefusalRoute::NamedOrInvalid,"
+        },
+        "submit_discloses_quorum_without_held_frame": {
+          "function": "rtdb_adapter_server::data::adapter::authority_step::receipt_disclosable",
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "    !quorum || !recorded || (decision && held)\n}",
+          "replace": "    !quorum || !recorded || decision\n}"
         },
         "submit_loses_named_epoch": {
           "function": "rtdb_adapter_server::data::adapter::authority_step::submission_epochs",

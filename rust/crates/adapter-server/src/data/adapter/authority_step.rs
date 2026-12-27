@@ -197,3 +197,11 @@ pub(super) fn attributed<G, T>(grant: Option<G>, tag: Option<T>) -> Result<Optio
         (None, None) => Ok(None),
     }
 }
+
+/// A recorded quorum answer needs both the committed decision and the held frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (quorum && recorded ==> decision && held),
+))]
+pub(super) fn receipt_disclosable(quorum: bool, recorded: bool, decision: bool, held: bool) -> bool {
+    !quorum || !recorded || (decision && held)
+}
