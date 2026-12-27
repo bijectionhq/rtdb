@@ -634,6 +634,8 @@
 
 -- Lifecycle across logs.
 -- Logkeeper ends one log and knows no other. RTDB states in the annex of the ended head what continues the database.
+-- A masking mark closes only on evidence of an ended log or an unborn fence receipt.
+-- A last segment or checkpoint naming another database cannot establish that the issuer ended.
 -- A Split names two to sixteen distinct children, each with the digest of its filter. A declared loss names at most one successor.
 -- The cause of the end, its order and its succession together classify the end, by one judgment for every reader (rtdb_log::ended head_end).
 -- An ended head whose cause and annex disagree is Corrupted. It is never read as a drop.

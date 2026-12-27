@@ -12,9 +12,10 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-typed-model/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["rtdb-frame-evidence/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-typed-model/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-frame-evidence.workspace = true
 async-lock = "3.5"
 rtdb-buggify.workspace = true
 rtdb-domain.workspace = true
@@ -42,6 +43,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+logkeeper-contract.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 serde_json.workspace = true
 

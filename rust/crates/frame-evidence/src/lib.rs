@@ -16,6 +16,7 @@ pub mod certificate;
 pub mod chain_page;
 pub mod commit_proof;
 pub mod decision_log;
+pub mod ended;
 pub mod errors;
 pub mod fence_evidence;
 pub mod frame_facts;

@@ -1,7 +1,7 @@
 //! Masking marks track acknowledged erase positions per database.
 
 use rtdb_lineage::lineage::{fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds};
-use rtdb_domain::end_order::EndedIssuer;
+use rtdb_frame_evidence::ended::EndedIssuer;
 use rtdb_store::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 
 const FAMILY: RegisterFamily = RegisterFamily::new(
@@ -35,12 +35,10 @@ impl MarkRegister {
 }
 
 #[cfg(test)]
-#[derive(Clone, Copy)]
-pub(crate) struct AssumedEnd(pub(crate) Uuid);
-
-#[cfg(test)]
-impl EndedIssuer for AssumedEnd {
-    fn ended_database(self) -> Uuid { self.0 }
+pub(crate) fn ended(db: Uuid) -> EndedIssuer {
+    use logkeeper_contract::{DurablePoint, EndCause, Head, SealedCut};
+    let cause = EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo: bytes::Bytes::new() };
+    EndedIssuer::from_head(db, &Head::Ended { cut: SealedCut::empty([0; 32]), cause }).unwrap()
 }
 
 /// Passive single-writer register codec for `masking-mark/<domain>/<db>`.
@@ -70,8 +68,8 @@ impl<'a> MaskingMarkRegisters<'a> {
 
     /// Closes the masking mark of the database that `ended`, by CAS from the mark as read, and answers the last erase it
     /// covers. A publisher delayed since before the End can then no longer raise it. Repeating it changes nothing.
-    pub async fn close(&self, domain: &str, ended: impl EndedIssuer) -> Result<ClosedMark> {
-        self.close_database(domain, Db(ended.ended_database())).await
+    pub async fn close(&self, domain: &str, ended: EndedIssuer) -> Result<ClosedMark> {
+        self.close_database(domain, Db(ended.database())).await
     }
 
     /// The mark of `db`, if it is closed. Only a checked End closes one, so a closed mark shows that the database ended.
@@ -81,8 +79,8 @@ impl<'a> MaskingMarkRegisters<'a> {
     }
 
     /// The register of the database that `ended`, or `None` where it has none.
-    pub(crate) async fn standing(&self, domain: &str, ended: impl EndedIssuer) -> Result<Option<MarkStanding>> {
-        let db = Db(ended.ended_database());
+    pub(crate) async fn standing(&self, domain: &str, ended: EndedIssuer) -> Result<Option<MarkStanding>> {
+        let db = Db(ended.database());
         Ok(self.store.family::<MarkRegister>(FAMILY).read(&Self::masking_mark_key(domain, db)?).await?.map(|mark| {
             if mark.value.closed {
                 MarkStanding::Closed(ClosedMark { database: db.0, erase: mark.value.erase })

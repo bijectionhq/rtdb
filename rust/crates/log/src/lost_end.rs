@@ -11,7 +11,7 @@ use logkeeper_contract::{
     Member, ReadResult, Refusal, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_domain::placement::DbRef;
-use rtdb_frame_evidence::frame_header::FrameCoordinates;
+use rtdb_frame_evidence::{ended::EndedIssuer, frame_header::FrameCoordinates};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -32,7 +32,7 @@ pub(crate) mod link;
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LostEnd {
-    db: Uuid,
+    issuer: EndedIssuer,
     successor: Uuid,
     end: u64,
     last_masking: u64,
@@ -40,8 +40,8 @@ pub struct LostEnd {
     sealed_at_end: bool,
 }
 
-impl rtdb_domain::end_order::EndedIssuer for LostEnd {
-    fn ended_database(self) -> Uuid { self.db() }
+impl From<LostEnd> for EndedIssuer {
+    fn from(lost: LostEnd) -> Self { lost.issuer }
 }
 
 impl LostEnd {
@@ -61,13 +61,14 @@ impl LostEnd {
             return Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay")));
         };
         Ok(Self {
-            db, successor: successor.db, end: cut.through.0, last_masking: last_masking.0,
+            issuer: EndedIssuer::from_head(db, &head.value).ok_or_else(|| crate::log_error(Refusal::Corrupted))?,
+            successor: successor.db, end: cut.through.0, last_masking: last_masking.0,
             durable: evidence::survives_to(head.value.unrooted_segment().is_some(), durable.through().0),
             sealed_at_end: seals(durable, certificate.segment),
         })
     }
 
-    pub fn db(self) -> Uuid { self.db }
+    pub fn db(self) -> Uuid { self.issuer.database() }
 
     pub fn successor(self) -> Uuid { self.successor }
 
@@ -86,7 +87,7 @@ impl LostEnd {
 
     /// This loss with the position its successor starts at, which only the End's control record names.
     pub(crate) fn surviving_at(self, survivor: Option<Survivor>) -> Self {
-        Self { durable: survivor.map(|survivor| survivor.position_in(self.db)), ..self }
+        Self { durable: survivor.map(|survivor| survivor.position_in(self.db())), ..self }
     }
 }
 
@@ -139,14 +140,14 @@ impl LossChain {
 
     /// The chain after `next`, the declared loss of this chain's successor.
     pub(crate) fn followed_by(self, next: LostEnd) -> Result<Self> {
-        if !step::same_id(next.db.as_bytes(), self.successor().as_bytes()) { return Err(broken_chain(next.db)); }
+        if !step::same_id(next.db().as_bytes(), self.successor().as_bytes()) { return Err(broken_chain(next.db())); }
         self.append(next)
     }
 
     fn append(mut self, next: LostEnd) -> Result<Self> {
         let successor = next.successor.into_bytes();
-        if !evidence::extends(next.durable, step::same_id(&successor, next.db.as_bytes()), step::named_before(&self.successors, &successor)) {
-            return Err(broken_chain(next.db));
+        if !evidence::extends(next.durable, step::same_id(&successor, next.db().as_bytes()), step::named_before(&self.successors, &successor)) {
+            return Err(broken_chain(next.db()));
         }
         self.successors.push(successor);
         self.last = next;
@@ -157,7 +158,7 @@ impl LossChain {
     pub fn successor(&self) -> Uuid { self.last.successor }
 
     /// The database whose declared loss the current successor was born from.
-    pub fn last_lost(&self) -> Uuid { self.last.db }
+    pub fn last_lost(&self) -> Uuid { self.last.db() }
 
     pub fn successors(&self) -> &[[u8; 16]] { &self.successors }
 }
@@ -431,8 +432,10 @@ mod tests {
     fn only_a_fence_of_the_lost_segment_shows_that_nothing_was_acknowledged_above_the_end() {
         let (gone, older) = (genesis(1), genesis(2));
         assert_ne!(gone.id(), older.id());
-        let end = |durable: DurablePoint| LostEnd::checked(Uuid::from_u128(1), &lost_at(durable, &gone, Some(2))).unwrap();
+        let end = |durable: DurablePoint| LostEnd::checked(Uuid::from_u128(7), &lost_at(durable, &gone, Some(2))).unwrap();
         let at = |of: &SegmentGenesis| DurablePoint::Checkpoint(Box::new(fenced(of, 3, [1; 32])));
+        let wrong_database = lost_at(at(&gone), &gone, Some(2));
+        assert!(LostEnd::checked(Uuid::from_u128(1), &wrong_database).is_err());
         assert!(end(at(&gone)).sealed_at_end());
         assert!(!end(at(&older)).sealed_at_end());
         assert!(!end(DurablePoint::Empty).sealed_at_end());
@@ -440,7 +443,7 @@ mod tests {
 
     #[test]
     fn only_a_point_with_a_root_shows_where_the_history_ends() {
-        let end = |durable: DurablePoint| LostEnd::checked(Uuid::from_u128(1), &lost_at(durable, &genesis(1), Some(2))).unwrap();
+        let end = |durable: DurablePoint| LostEnd::checked(Uuid::from_u128(7), &lost_at(durable, &genesis(1), Some(2))).unwrap();
         let at = |root| DurablePoint::Checkpoint(Box::new(fenced(&genesis(2), 3, root)));
         assert_eq!(end(DurablePoint::Empty).durable(), Some(0));
         assert_eq!((end(at([1; 32])).end(), end(at([1; 32])).durable()), (3, Some(3)));
@@ -452,7 +455,7 @@ mod tests {
     #[test]
     fn a_loss_chain_follows_each_loss_to_a_new_successor_only() {
         let id = Uuid::from_u128;
-        let lost = |db, successor| LostEnd { db: id(db), successor: id(successor), end: 3, last_masking: 0, durable: Some(2), sealed_at_end: false };
+        let lost = |db, successor| LostEnd::checked(id(db), &crate::ended::fixtures::lost(Some(successor))).unwrap();
         let chain = LossChain::begin(lost(1, 2)).unwrap().followed_by(lost(2, 3)).unwrap();
         assert_eq!((chain.last_lost(), chain.successor()), (id(2), id(3)));
         assert_eq!(chain.successors(), [id(2).into_bytes(), id(3).into_bytes()]);

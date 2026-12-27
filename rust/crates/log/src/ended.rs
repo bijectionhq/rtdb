@@ -12,7 +12,7 @@ use crate::terminal::SPLIT_MEMO;
 use crate::terminal_memo::TerminalMemo;
 use crate::terminal_register::TerminalDropped;
 use crate::unborn::RetireUnborn;
-use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
+use rtdb_frame_evidence::{ended::EndedIssuer, unborn::UnbornFenceReceipt};
 use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -104,7 +104,7 @@ pub enum EndWitness<'a> {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogEnded {
-    db: Uuid,
+    issuer: EndedIssuer,
     end: Lsn,
     kind: EndKind,
     retain_until: Option<Timestamp>,
@@ -116,8 +116,8 @@ pub struct LogEnded {
 
 impl MayStop<Anomaly> for TerminalDrop {}
 
-impl rtdb_domain::end_order::EndedIssuer for LogEnded {
-    fn ended_database(self) -> Uuid { self.db() }
+impl From<LogEnded> for EndedIssuer {
+    fn from(ended: LogEnded) -> Self { ended.issuer }
 }
 
 impl LogEnded {
@@ -131,7 +131,7 @@ impl LogEnded {
             EndWitness::Drop(head) => (head, None),
             EndWitness::Terminal { head, dropped } => (head, Some(recorded(dropped, head))),
         };
-        Self::dropped(db, drop_read::judged(shown(db, head)?, record))
+        Self::dropped(db, &head.value, drop_read::judged(shown(db, head)?, record))
     }
 
     /// [`LogEnded::checked`] on `head`, `db`'s head as read from its log, reading its terminal register in the same check
@@ -141,27 +141,28 @@ impl LogEnded {
             let dropped = crate::terminal_register::TerminalRegisters::new(&registers).terminal_dropped(cell, Db(Uuid::from_u128(database))).await?;
             Ok::<_, Anomaly>(dropped.map(|dropped| recorded(&dropped, head)))
         };
-        Self::dropped(db, drive(drop_read::begin(db.as_u128(), shown(db, head)?), recorded_drop).await?)
+        Self::dropped(db, &head.value, drive(drop_read::begin(db.as_u128(), shown(db, head)?), recorded_drop).await?)
     }
 
-    fn dropped(db: Uuid, judged: std::result::Result<Dropped<Timestamp>, NotDropped>) -> Result<Self> {
+    fn dropped(db: Uuid, head: &Head, judged: std::result::Result<Dropped<Timestamp>, NotDropped>) -> Result<Self> {
         let Dropped { cut, retain_until } = judged.map_err(|_: NotDropped| not_ended(db))?;
-        Ok(Self { db, end: Lsn(cut.end), last_masking: Lsn(cut.last_masking), kind: EndKind::Dropped, certified_from: None, retain_until })
+        let issuer = EndedIssuer::from_head(db, head).ok_or_else(|| not_ended(db))?;
+        Ok(Self { issuer, end: Lsn(cut.end), last_masking: Lsn(cut.last_masking), kind: EndKind::Dropped, certified_from: None, retain_until })
     }
 
-    pub fn db(self) -> Uuid { self.db }
+    pub fn db(self) -> Uuid { self.issuer.database() }
 
     pub fn retired_unborn(request: &RetireUnborn, receipt: &UnbornFenceReceipt) -> Result<Self> {
         let db = request.child.db;
         if *receipt != request.clone().receipt() { return Err(not_ended(db)); }
-        Ok(Self { db, end: Lsn(0), last_masking: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
+        Ok(Self { issuer: EndedIssuer::from_unborn(receipt), end: Lsn(0), last_masking: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
     }
 
     /// Constructs an unborn disposal witness from an authenticated head-slot [`UnbornFenceReceipt`]
     /// observed on `db`'s head register in the same cell and database.
     pub fn from_unborn_receipt(db: &DbRef, receipt: &UnbornFenceReceipt) -> Result<Self> {
         if !receipt.child.same_database(db) { return Err(not_ended(db.db)); }
-        Ok(Self { db: db.db, end: Lsn(0), last_masking: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
+        Ok(Self { issuer: EndedIssuer::from_unborn(receipt), end: Lsn(0), last_masking: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
     }
 
     /// The witness of a fork child that was dropped before its first record. Its own log then ends where it was born.
@@ -178,7 +179,7 @@ impl LogEnded {
     ) -> Result<Self> {
         let invalid = || crate::log_error(Refusal::InvalidBasis);
         if !tail_step::basis(
-            self.db == log.database(), self.kind == EndKind::Dropped, self.end.0, held.last.0, log.holds_pool(head),
+            self.db() == log.database(), self.kind == EndKind::Dropped, self.end.0, held.last.0, log.holds_pool(head),
         ) || !head.value.matches_held_terminal(&log.log_ref(), held)
             || log.head().await.map_err(crate::log_error)? != *head
         {
