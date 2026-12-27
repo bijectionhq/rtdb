@@ -798,21 +798,24 @@ The table says what is registered. A run record says what passed.
 
 | Verus area | Required functions | Controls | Sources of the required functions |
 | --- | ---: | ---: | --- |
-| [`append_groups`](dependencies/append_groups/area.json) | 32 | 21 | `rust/crates/log/src/segment_log/groups.rs`, `rust/crates/log/src/segment_log/prepared.rs` |
+| [`append_groups`](dependencies/append_groups/area.json) | 36 | 23 | `rust/crates/log/src/segment_log/groups.rs`, `rust/crates/log/src/segment_log/prepared.rs`, `rust/crates/log/src/segment_log/sealed_step.rs` |
 | [`landed_batch`](dependencies/landed_batch/area.json) | 13 | 9 | `rust/crates/log/src/segment_log/landed.rs`, `rust/crates/log/src/segment_log/landing.rs` |
-| [`own_cut`](dependencies/own_cut/area.json) | 131 | 44 | `rust/crates/fold-persisted/src/catalog/pages/head.rs`, `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs`, `rust/crates/fold-persisted/src/sections/catalog/head_wire.rs`, `rust/crates/history/src/entry/placement.rs`, `rust/crates/history/src/entry/validation.rs`, `rust/crates/history/src/entry/wire.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/evidence.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/value/src/schema/frame.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/scalar/src/varint.rs` |
-| [`packet_cover`](dependencies/packet_cover/area.json) | 180 | 181 | `rust/crates/history/src/writer_evidence/check.rs`, `rust/crates/history/src/writer_evidence/commit.rs`, `rust/crates/history/src/writer_evidence/path.rs`, `rust/crates/log/src/clock_envelope.rs`, `rust/crates/log/src/seal_pack/cuts.rs`, `rust/crates/log/src/seal_pack/header.rs`, `rust/crates/log/src/seal_pack/seek.rs`, `rust/crates/log/src/seal_pack/window.rs`, `rust/crates/log/src/seat/selection.rs`, `rust/crates/log/src/segment_continuity/carried.rs`, `rust/crates/log/src/segment_log/cover.rs`, `rust/crates/log/src/writer_seal/codec.rs`, `rust/crates/pool-feed/src/advance.rs` |
-| [`packet_end`](dependencies/packet_end/area.json) | 18 | 12 | `rust/crates/log/src/segment_log/image_end.rs`, `rust/crates/log/src/segment_log/packet_end.rs` |
-| [`receipt_lifetime`](dependencies/receipt_lifetime/area.json) | 264 | 175 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/fold-core/src/temporal/time_map/address.rs`, `rust/crates/fold-persisted/src/history/restore/chain.rs`, `rust/crates/fold-persisted/src/history/restore/lookup.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/fold-persisted/src/persisted/read_set/account.rs`, `rust/crates/fold-persisted/src/persisted/read_set/slot.rs`, `rust/crates/fold-persisted/src/persisted/visible/receipt.rs`, `rust/crates/fold-persisted/src/persisted/visible/selection.rs`, `rust/crates/format/src/event/operation.rs`, `rust/crates/history/src/basis/interval.rs`, `rust/crates/history/src/basis/marker_bytes.rs`, `rust/crates/history/src/basis/reverse.rs`, `rust/crates/history/src/frame_header/restored.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/tx/src/transact/answer.rs`, `rust/crates/tx/src/transact/answer_writer.rs`, `rust/crates/tx/src/transact/failed_guards.rs`, `rust/crates/tx/src/transact/receipts/body.rs`, `rust/crates/tx/src/transact/receipts/query.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/recorded.rs`, `rust/crates/tx/src/transact/refusal_label.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/lapse/deadline.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/value/src/sequence.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/scalar/src/varint.rs` |
-| [`restore_pages`](dependencies/restore_pages/area.json) | 45 | 34 | `rust/crates/history/src/lineage/chain_page.rs`, `rust/crates/history/src/lineage/retained_step.rs`, `rust/crates/cell-records/src/seal_history/restore_walk.rs`, `rust/crates/history/src/frame_header/restored.rs` |
-| [`seat_custody`](dependencies/seat_custody/area.json) | 13 | 12 | `rust/crates/log/src/held_votes/ledger.rs`, `rust/crates/log/src/held_votes/quorum_step.rs`, `rust/crates/log/src/seat/claims.rs` |
-| [`segment_collection`](dependencies/segment_collection/area.json) | 521 | 454 | `rust/crates/fold-persisted/src/durable_roots/retained/selection.rs`, `rust/crates/log-release/src/trim_cut.rs`, `rust/crates/log/src/head_annex/collection.rs`, `rust/crates/log/src/head_annex/control.rs`, `rust/crates/log/src/released_record.rs`, `rust/crates/log/src/restorable_floor/release.rs`, `rust/crates/log/src/scoped_head/annex_step.rs`, `rust/crates/log/src/scoped_head/cut.rs`, `rust/crates/log/src/scoped_head/evidence.rs`, `rust/crates/log/src/scoped_head/restore.rs`, `rust/crates/log/src/scoped_head/revision.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/log/src/time/deadline.rs`, `rust/crates/reclaim-ledger/src/collection/basis.rs`, `rust/crates/reclaim-ledger/src/collection/boundary.rs`, `rust/crates/reclaim-ledger/src/collection/codec.rs`, `rust/crates/reclaim-ledger/src/collection/edit.rs`, `rust/crates/reclaim-ledger/src/collection/frontier.rs`, `rust/crates/reclaim-ledger/src/collection/parked/identity.rs`, `rust/crates/reclaim-ledger/src/collection/readback.rs`, `rust/crates/reclaim-ledger/src/collection/register.rs`, `rust/crates/reclaim-ledger/src/collection/retirement.rs`, `rust/crates/reclaim-ledger/src/collection/validation.rs`, `rust/crates/reclaim-ledger/src/collection/winners.rs`, `rust/crates/reclaim-ledger/src/root_history/coverage.rs`, `rust/crates/reclaim-ledger/src/root_history/projection.rs`, `rust/crates/reclaim-ledger/src/root_history/publication.rs`, `rust/crates/reclaim-ledger/src/root_history/search.rs`, `rust/crates/reclaim-ledger/src/seal_archive/kept.rs`, `rust/crates/reclaim/src/history.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/lapse/deadline.rs` |
+| [`own_cut`](dependencies/own_cut/area.json) | 131 | 44 | `rust/crates/fold-persisted/src/catalog/pages/head.rs`, `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs`, `rust/crates/fold-persisted/src/sections/catalog/head_wire.rs`, `rust/crates/history/src/entry/placement.rs`, `rust/crates/history/src/entry/validation.rs`, `rust/crates/history/src/entry/wire.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/evidence.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/value/src/schema/frame.rs`, `rust/crates/value/src/submessage.rs` |
+| [`packet_cover`](dependencies/packet_cover/area.json) | 182 | 184 | `rust/crates/history/src/writer_evidence/check.rs`, `rust/crates/history/src/writer_evidence/commit.rs`, `rust/crates/history/src/writer_evidence/path.rs`, `rust/crates/log/src/clock_envelope.rs`, `rust/crates/log/src/seal_pack/cuts.rs`, `rust/crates/log/src/seal_pack/header.rs`, `rust/crates/log/src/seal_pack/seek.rs`, `rust/crates/log/src/seal_pack/window.rs`, `rust/crates/log/src/seat/selection.rs`, `rust/crates/log/src/segment_continuity/carried.rs`, `rust/crates/log/src/segment_log/cover.rs`, `rust/crates/log/src/writer_seal/codec.rs`, `rust/crates/pool-feed/src/advance.rs` |
+| [`packet_end`](dependencies/packet_end/area.json) | 19 | 12 | `rust/crates/log/src/segment_log/image_end.rs`, `rust/crates/log/src/segment_log/packet_end.rs` |
+| [`receipt_lifetime`](dependencies/receipt_lifetime/area.json) | 264 | 175 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/fold-core/src/temporal/time_map/address.rs`, `rust/crates/fold-persisted/src/history/restore/chain.rs`, `rust/crates/fold-persisted/src/history/restore/lookup.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/fold-persisted/src/persisted/read_set/account.rs`, `rust/crates/fold-persisted/src/persisted/read_set/slot.rs`, `rust/crates/fold-persisted/src/persisted/visible/receipt.rs`, `rust/crates/fold-persisted/src/persisted/visible/selection.rs`, `rust/crates/format/src/event/operation.rs`, `rust/crates/history/src/basis/interval.rs`, `rust/crates/history/src/basis/marker_bytes.rs`, `rust/crates/history/src/basis/reverse.rs`, `rust/crates/history/src/frame_header/restored.rs`, `rust/crates/reclaim-ledger/src/receipt_seals/address.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/tx/src/transact/answer.rs`, `rust/crates/tx/src/transact/answer_writer.rs`, `rust/crates/tx/src/transact/failed_guards.rs`, `rust/crates/tx/src/transact/receipts/body.rs`, `rust/crates/tx/src/transact/receipts/query.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/recorded.rs`, `rust/crates/tx/src/transact/refusal_label.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/lapse/deadline.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/value/src/sequence.rs`, `rust/crates/value/src/submessage.rs` |
+| [`restore_pages`](dependencies/restore_pages/area.json) | 45 | 34 | `rust/crates/cell-records/src/seal_history/restore_walk.rs`, `rust/crates/history/src/frame_header/restored.rs`, `rust/crates/history/src/lineage/chain_page.rs`, `rust/crates/history/src/lineage/retained_step.rs` |
+| [`seat_custody`](dependencies/seat_custody/area.json) | 17 | 12 | `rust/crates/log/src/held_votes/ledger.rs`, `rust/crates/log/src/held_votes/quorum_step.rs`, `rust/crates/log/src/seat/claims.rs` |
+| [`segment_collection`](dependencies/segment_collection/area.json) | 517 | 455 | `rust/crates/fold-persisted/src/durable_roots/retained/selection.rs`, `rust/crates/log-release/src/trim_cut.rs`, `rust/crates/log/src/head_annex/collection.rs`, `rust/crates/log/src/head_annex/control.rs`, `rust/crates/log/src/released_record.rs`, `rust/crates/log/src/restorable_floor/release.rs`, `rust/crates/log/src/scoped_head/annex_step.rs`, `rust/crates/log/src/scoped_head/cut.rs`, `rust/crates/log/src/scoped_head/evidence.rs`, `rust/crates/log/src/scoped_head/restore.rs`, `rust/crates/log/src/scoped_head/revision.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/log/src/time/deadline.rs`, `rust/crates/reclaim-ledger/src/collection/basis.rs`, `rust/crates/reclaim-ledger/src/collection/boundary.rs`, `rust/crates/reclaim-ledger/src/collection/codec.rs`, `rust/crates/reclaim-ledger/src/collection/edit.rs`, `rust/crates/reclaim-ledger/src/collection/frontier.rs`, `rust/crates/reclaim-ledger/src/collection/parked/identity.rs`, `rust/crates/reclaim-ledger/src/collection/readback.rs`, `rust/crates/reclaim-ledger/src/collection/register.rs`, `rust/crates/reclaim-ledger/src/collection/retirement.rs`, `rust/crates/reclaim-ledger/src/collection/validation.rs`, `rust/crates/reclaim-ledger/src/collection/winners.rs`, `rust/crates/reclaim-ledger/src/root_history/coverage.rs`, `rust/crates/reclaim-ledger/src/root_history/projection.rs`, `rust/crates/reclaim-ledger/src/root_history/publication.rs`, `rust/crates/reclaim-ledger/src/root_history/search.rs`, `rust/crates/reclaim-ledger/src/seal_archive/kept.rs`, `rust/crates/reclaim/src/history.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/lapse/deadline.rs` |
 | [`abandon_run`](../verus/abandon_run/area.json) | 4 | 8 | `rust/crates/writer/src/pipeline/writer/abandon_run.rs` |
 | [`absorbed_sketches`](../verus/absorbed_sketches/area.json) | 3 | 5 | `rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs` |
 | [`account_state`](../verus/account_state/area.json) | 3 | 1 | `rust/crates/adapter-server/src/admin/account_state_step.rs` |
-| [`actor_passes`](../verus/actor_passes/area.json) | 3 | 4 | `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
-| [`adapter_submit_judge`](../verus/adapter_submit_judge/area.json) | 165 | 153 | `rust/crates/index/src/kept_total/coverage.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/typed/src/bound/exposure.rs`, `rust/crates/typed/src/bound/pool.rs`, `rust/crates/typed/src/bound/scope.rs`, `rust/crates/typed/src/bound/timeline/span.rs`, `rust/crates/typed/src/filter/instants.rs`, `rust/crates/typed/src/judge/bounds/debits.rs`, `rust/crates/typed/src/judge/bounds/prefix.rs`, `rust/crates/typed/src/judge/bounds/rows.rs`, `rust/crates/typed/src/judge/bounds/verdict.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/typed/src/judge/unchanged.rs`, `rust/crates/typed/src/judge/unique.rs`, `rust/crates/typed/src/submit/erasure.rs`, `rust/crates/typed/src/submit/fit.rs`, `rust/crates/typed/src/submit/window.rs` |
-| [`admission_queue`](../verus/admission_queue/area.json) | 22 | 13 | `rust/crates/cell/src/agent/queue_step.rs`, `rust/crates/cell/src/residency/admission_step.rs` |
+| [`actor_passes`](../verus/actor_passes/area.json) | 5 | 8 | `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
+| [`adapter_pin_counts`](../verus/adapter_pin_counts/area.json) | 16 | 16 | `rust/crates/adapter-api/src/typed/retention/pin_step.rs` |
+| [`adapter_pool_evidence`](../verus/adapter_pool_evidence/area.json) | 23 | 19 | `rust/crates/adapter-api/src/evidence/fork_discard/route.rs`, `rust/crates/adapter-api/src/evidence/pool_step.rs` |
+| [`adapter_reply_room`](../verus/adapter_reply_room/area.json) | 5 | 6 | `rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs` |
+| [`adapter_submit_judge`](../verus/adapter_submit_judge/area.json) | 187 | 168 | `rust/crates/index/src/kept_total/coverage.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/typed/src/bound/exposure.rs`, `rust/crates/typed/src/bound/pool.rs`, `rust/crates/typed/src/bound/scope.rs`, `rust/crates/typed/src/bound/timeline/span.rs`, `rust/crates/typed/src/filter/instants.rs`, `rust/crates/typed/src/judge/bounds/charges.rs`, `rust/crates/typed/src/judge/bounds/debits.rs`, `rust/crates/typed/src/judge/bounds/prefix.rs`, `rust/crates/typed/src/judge/bounds/rows.rs`, `rust/crates/typed/src/judge/bounds/shifts.rs`, `rust/crates/typed/src/judge/bounds/verdict.rs`, `rust/crates/typed/src/judge/evidence.rs`, `rust/crates/typed/src/judge/guard_reads.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/typed/src/judge/staging.rs`, `rust/crates/typed/src/judge/unchanged.rs`, `rust/crates/typed/src/judge/unique.rs`, `rust/crates/typed/src/judge/unique_read.rs`, `rust/crates/typed/src/submit/erasure.rs`, `rust/crates/typed/src/submit/fit.rs`, `rust/crates/typed/src/submit/window.rs` |
+| [`admission_queue`](../verus/admission_queue/area.json) | 22 | 18 | `rust/crates/cell/src/agent/queue_step.rs`, `rust/crates/cell/src/residency/admission_step.rs` |
 | [`admission_step`](../verus/admission_step/area.json) | 9 | 6 | `rust/crates/cell/src/residency/admission_step.rs` |
 | [`adopt_run`](../verus/adopt_run/area.json) | 7 | 9 | `rust/crates/cell/src/lifecycle/seats/adopt_run.rs`, `rust/crates/cell/src/lifecycle/succession.rs` |
 | [`after_erase`](../verus/after_erase/area.json) | 5 | 3 | `rust/crates/typed/src/changes/after_erase.rs` |
@@ -820,30 +823,32 @@ The table says what is registered. A run record says what passed.
 | [`aggregate_absence`](../verus/aggregate_absence/area.json) | 1 | 5 | `rust/crates/lang/src/aggregate_absence.rs` |
 | [`aggregate_inputs`](../verus/aggregate_inputs/area.json) | 2 | 5 | `rust/crates/lang/src/aggregate_inputs.rs` |
 | [`aggregate_rules`](../verus/aggregate_rules/area.json) | 4 | 4 | `rust/crates/query-operators/src/aggregate_rules.rs` |
-| [`aggregate_stop`](../verus/aggregate_stop/area.json) | 4 | 5 | `rust/crates/typed/src/read/aggregate_stop.rs` |
-| [`aggregate_types`](../verus/aggregate_types/area.json) | 4 | 7 | `rust/crates/query-operators/src/aggregate_types.rs` |
+| [`aggregate_stop`](../verus/aggregate_stop/area.json) | 4 | 6 | `rust/crates/typed/src/read/aggregate_stop.rs` |
+| [`aggregate_types`](../verus/aggregate_types/area.json) | 7 | 9 | `rust/crates/query-operators/src/aggregate_types.rs`, `rust/crates/sql/src/expression/sum_step.rs` |
 | [`algebra`](../verus/algebra/area.json) | 46 | 16 | `rust/crates/value/src/algebra/cut.rs`, `rust/crates/value/src/algebra/fold.rs`, `rust/crates/value/src/algebra/heap.rs`, `rust/crates/value/src/algebra/join.rs`, `rust/crates/value/src/algebra/members.rs` |
+| [`aligned_frame`](../verus/aligned_frame/area.json) | 16 | 17 | `rust/crates/value/src/aligned/layout.rs`, `rust/crates/value/src/aligned_step.rs` |
+| [`analytical_admission`](../verus/analytical_admission/area.json) | 39 | 54 | `rust/crates/client/src/arrow/admission/reply_step.rs`, `rust/crates/client/src/arrow/refusal/refusal_step.rs`, `rust/crates/client/src/arrow/request_step.rs`, `rust/crates/wire/src/fields_rule.rs` |
 | [`anchored_request`](../verus/anchored_request/area.json) | 4 | 3 | `rust/crates/tx/src/family/request/placed.rs` |
-| [`angular_sectors`](../verus/angular_sectors/area.json) | 29 | 13 | `rust/crates/geometry/src/topology/sectors.rs` |
+| [`angular_sectors`](../verus/angular_sectors/area.json) | 30 | 15 | `rust/crates/geometry/src/topology/sectors.rs` |
 | [`anomaly_kind`](../verus/anomaly_kind/area.json) | 7 | 8 | `rust/crates/value/src/error/kind.rs` |
 | [`answer_delivery`](../verus/answer_delivery/area.json) | 9 | 4 | `rust/crates/database/src/serving/delivery_step.rs`, `rust/crates/session/src/admission/authority.rs` |
-| [`answer_evidence`](../verus/answer_evidence/area.json) | 4 | 11 | `rust/crates/adapter-api/src/evidence/cut/judge.rs` |
-| [`answer_fit`](../verus/answer_fit/area.json) | 16 | 13 | `rust/crates/adapter-server/src/verbs/answer_step.rs` |
+| [`answer_evidence`](../verus/answer_evidence/area.json) | 6 | 12 | `rust/crates/adapter-api/src/evidence/cut/judge.rs` |
+| [`answer_fit`](../verus/answer_fit/area.json) | 19 | 19 | `rust/crates/adapter-api/src/evidence/floors/admission_step.rs`, `rust/crates/adapter-server/src/verbs/answer_step.rs` |
 | [`answer_footprint`](../verus/answer_footprint/area.json) | 30 | 27 | `rust/crates/index-witness/src/witness/parts.rs`, `rust/crates/index/src/section/key.rs` |
 | [`answer_run`](../verus/answer_run/area.json) | 3 | 5 | `rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs` |
 | [`append_landing`](../verus/append_landing/area.json) | 18 | 23 | `rust/crates/log/src/segment_log/authority.rs`, `rust/crates/log/src/segment_log/landing.rs` |
-| [`append_pacing`](../verus/append_pacing/area.json) | 35 | 35 | `rust/crates/log/src/append_capacity/pacing.rs`, `rust/crates/log/src/append_capacity/samples.rs` |
+| [`append_pacing`](../verus/append_pacing/area.json) | 38 | 39 | `rust/crates/log/src/append_capacity/pacing.rs`, `rust/crates/log/src/append_capacity/samples.rs`, `rust/crates/log/src/append_capacity_step.rs` |
 | [`append_send`](../verus/append_send/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/writer/append/send_step.rs` |
 | [`append_settlement`](../verus/append_settlement/area.json) | 4 | 3 | `rust/crates/log/src/seat/settlement.rs` |
 | [`apply_before_observe`](../verus/apply_before_observe/area.json) | 5 | 4 | `rust/crates/tx/src/transact/publication.rs` |
 | [`apply_push`](../verus/apply_push/area.json) | 1 | 2 | `rust/crates/plan/src/apply_push.rs` |
 | [`apply_shapes`](../verus/apply_shapes/area.json) | 8 | 13 | `rust/crates/plan/src/apply_shapes.rs` |
-| [`arc_signs`](../verus/arc_signs/area.json) | 19 | 17 | `rust/crates/geometry/src/arcs/signs.rs` |
-| [`archive_spans`](../verus/archive_spans/area.json) | 4 | 6 | `rust/crates/maintenance/src/compact/archive_step.rs` |
+| [`arc_signs`](../verus/arc_signs/area.json) | 24 | 22 | `rust/crates/geometry/src/arcs/point.rs`, `rust/crates/geometry/src/arcs/signs.rs` |
+| [`archive_spans`](../verus/archive_spans/area.json) | 4 | 8 | `rust/crates/maintenance/src/compact/archive_step.rs` |
 | [`arm_row_support`](../verus/arm_row_support/area.json) | 3 | 2 | `rust/crates/typed/src/submit/row_support.rs` |
-| [`arrow_allocation`](../verus/arrow_allocation/area.json) | 32 | 27 | `rust/crates/format/src/ipc/allocation.rs`, `rust/crates/format/src/ipc/validity.rs` |
+| [`arrow_allocation`](../verus/arrow_allocation/area.json) | 50 | 40 | `rust/crates/format/src/ipc/allocation.rs`, `rust/crates/format/src/ipc/validity.rs` |
 | [`arrow_page_cut`](../verus/arrow_page_cut/area.json) | 6 | 8 | `rust/crates/format/src/ipc/page_cut.rs` |
-| [`arrow_slice_rules`](../verus/arrow_slice_rules/area.json) | 6 | 10 | `rust/crates/format/src/ipc/slice_rules.rs` |
+| [`arrow_slice_rules`](../verus/arrow_slice_rules/area.json) | 8 | 12 | `rust/crates/format/src/ipc/slice_rules.rs` |
 | [`arrow_tail`](../verus/arrow_tail/area.json) | 3 | 3 | `rust/crates/format/src/arrow_tail.rs` |
 | [`ask_step`](../verus/ask_step/area.json) | 6 | 5 | `rust/crates/cell/src/peer/ask_step.rs` |
 | [`asked_history`](../verus/asked_history/area.json) | 5 | 3 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/asked.rs` |
@@ -854,21 +859,22 @@ The table says what is registered. A run record says what passed.
 | [`attempt_run`](../verus/attempt_run/area.json) | 5 | 12 | `rust/crates/writer/src/pipeline/restore/attempt_run.rs` |
 | [`audience_renaming`](../verus/audience_renaming/area.json) | 2 | 3 | `rust/crates/domain/src/tenant/renaming.rs` |
 | [`audience_step`](../verus/audience_step/area.json) | 1 | 4 | `rust/crates/domain/src/audience_step.rs` |
-| [`audit_bound`](../verus/audit_bound/area.json) | 7 | 3 | `rust/crates/history/src/audit/bound_step.rs` |
-| [`audit_verdict`](../verus/audit_verdict/area.json) | 9 | 7 | `rust/crates/erasure/src/passes/erasure/audit/verdict.rs` |
+| [`audit_bound`](../verus/audit_bound/area.json) | 13 | 9 | `rust/crates/history/src/audit/bound_step.rs` |
+| [`audit_verdict`](../verus/audit_verdict/area.json) | 11 | 9 | `rust/crates/erasure/src/passes/erasure/audit/verdict.rs` |
+| [`auth_db_engine_steps`](../verus/auth_db_engine_steps/area.json) | 72 | 64 | `rust/crates/auth/src/auth_step.rs`, `rust/crates/database/src/feeds/adapter_read_step.rs`, `rust/crates/keys/src/family_head/recovery/witness_step.rs`, `rust/crates/keys/src/keyrings/keyrings_step.rs`, `rust/crates/principal/src/principal_step.rs` |
 | [`authority_cut`](../verus/authority_cut/area.json) | 5 | 4 | `rust/crates/cell-records/src/records/cut_step.rs` |
-| [`backfill_span`](../verus/backfill_span/area.json) | 4 | 3 | `rust/crates/plan/src/backfill_span.rs` |
+| [`backfill_span`](../verus/backfill_span/area.json) | 9 | 8 | `rust/crates/plan/src/backfill_span.rs` |
 | [`balance_rest`](../verus/balance_rest/area.json) | 6 | 6 | `rust/crates/cell/src/control/balancer/balance_rest.rs` |
 | [`basis_held`](../verus/basis_held/area.json) | 5 | 6 | `rust/crates/tx/src/transact/adapter_resolve/basis_held.rs` |
-| [`basis_selection`](../verus/basis_selection/area.json) | 4 | 6 | `rust/crates/history/src/basis/selection.rs` |
-| [`batch_asked`](../verus/batch_asked/area.json) | 1 | 2 | `rust/crates/fold-persisted/src/persisted/batch_times/asked.rs` |
-| [`batch_cut`](../verus/batch_cut/area.json) | 2 | 3 | `rust/crates/typed/src/read/batch_cut.rs` |
+| [`basis_selection`](../verus/basis_selection/area.json) | 5 | 7 | `rust/crates/history/src/basis/selection.rs` |
+| [`batch_asked`](../verus/batch_asked/area.json) | 21 | 18 | `rust/crates/fold-persisted/src/persisted/batch_times/asked.rs`, `rust/crates/fold-persisted/src/persisted/read_demand/search.rs` |
+| [`batch_cut`](../verus/batch_cut/area.json) | 3 | 6 | `rust/crates/typed/src/read/batch_cut.rs` |
 | [`batch_fragment`](../verus/batch_fragment/area.json) | 7 | 8 | `rust/crates/format/src/batch_ipc/fragment.rs` |
 | [`batch_frames`](../verus/batch_frames/area.json) | 12 | 10 | `rust/crates/format/src/batch_ipc/frames.rs` |
-| [`batch_key`](../verus/batch_key/area.json) | 4 | 6 | `rust/crates/fold-core/src/temporal/time_map/batch_key.rs` |
-| [`batch_order`](../verus/batch_order/area.json) | 3 | 3 | `rust/crates/database/src/feeds/batch_order.rs` |
+| [`batch_key`](../verus/batch_key/area.json) | 9 | 12 | `rust/crates/fold-core/src/temporal/table_class.rs`, `rust/crates/fold-core/src/temporal/time_map/batch_key.rs` |
+| [`batch_order`](../verus/batch_order/area.json) | 7 | 6 | `rust/crates/database/src/feeds/batch_order.rs` |
 | [`batch_send`](../verus/batch_send/area.json) | 6 | 9 | `rust/crates/log/src/segment_log/send_step.rs` |
-| [`batch_shape`](../verus/batch_shape/area.json) | 2 | 2 | `rust/crates/query-operators/src/batch_shape.rs` |
+| [`batch_shape`](../verus/batch_shape/area.json) | 70 | 62 | `rust/crates/query-operators/src/batch_shape.rs`, `rust/crates/query-operators/src/cross_step.rs`, `rust/crates/query-operators/src/keys/selection/selection_step.rs`, `rust/crates/query-operators/src/record_step.rs`, `rust/crates/query-operators/src/result/funding.rs` |
 | [`beacon_step`](../verus/beacon_step/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/writer/beacon_step.rs` |
 | [`bear_run`](../verus/bear_run/area.json) | 8 | 12 | `rust/crates/cell/src/lifecycle/seats/bear_run.rs` |
 | [`bin_start`](../verus/bin_start/area.json) | 1 | 3 | `rust/crates/value/src/bin_start.rs` |
@@ -876,8 +882,8 @@ The table says what is registered. A run record says what passed.
 | [`binding_horizon`](../verus/binding_horizon/area.json) | 3 | 5 | `rust/crates/tx/src/ledger/binding_horizon.rs` |
 | [`binding_probe`](../verus/binding_probe/area.json) | 11 | 17 | `rust/crates/typed/src/erase/binding/probe.rs`, `rust/crates/typed/src/erase/binding/unit.rs` |
 | [`birth_debt`](../verus/birth_debt/area.json) | 4 | 3 | `rust/crates/writer/src/pipeline/fork/owed_step.rs` |
-| [`birth_image`](../verus/birth_image/area.json) | 36 | 19 | `rust/crates/history/src/lineage/birth.rs`, `rust/crates/history/src/lineage/birth_image.rs` |
-| [`birth_order`](../verus/birth_order/area.json) | 4 | 8 | `rust/crates/fold-persisted/src/durable_roots/birth_order.rs` |
+| [`birth_image`](../verus/birth_image/area.json) | 37 | 21 | `rust/crates/history/src/lineage/birth.rs`, `rust/crates/history/src/lineage/birth_image.rs` |
+| [`birth_order`](../verus/birth_order/area.json) | 6 | 11 | `rust/crates/fold-persisted/src/durable_roots/birth_order.rs`, `rust/crates/history/src/basis/line_start.rs` |
 | [`birth_release`](../verus/birth_release/area.json) | 2 | 5 | `rust/crates/reclaim/src/birth_release.rs` |
 | [`birth_run`](../verus/birth_run/area.json) | 3 | 4 | `rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs` |
 | [`birth_step`](../verus/birth_step/area.json) | 6 | 8 | `rust/crates/fold-persisted/src/durable_roots/birth_step.rs` |
@@ -887,139 +893,143 @@ The table says what is registered. A run record says what passed.
 | [`bit_run`](../verus/bit_run/area.json) | 12 | 13 | `rust/crates/columnar/src/builders/bit_run.rs` |
 | [`bit_stream`](../verus/bit_stream/area.json) | 16 | 9 | `rust/crates/format/src/float_xor/bit_stream.rs`, `rust/crates/scalar/src/word_bits.rs` |
 | [`bitmap_layout`](../verus/bitmap_layout/area.json) | 9 | 7 | `rust/crates/format/src/bloom/layout.rs` |
-| [`bits`](../verus/bits/area.json) | 2 | 5 | `rust/crates/lang/src/bits.rs` |
-| [`blob_evidence`](../verus/blob_evidence/area.json) | 19 | 14 | `rust/crates/blob/src/object/delete_outcome.rs`, `rust/crates/blob/src/object/walked.rs`, `rust/crates/blob/src/read_back.rs` |
+| [`bits`](../verus/bits/area.json) | 7 | 11 | `rust/crates/lang/src/bits.rs` |
+| [`blob_evidence`](../verus/blob_evidence/area.json) | 19 | 15 | `rust/crates/blob/src/object/delete_outcome.rs`, `rust/crates/blob/src/object/walked.rs`, `rust/crates/blob/src/read_back.rs` |
 | [`blob_lease`](../verus/blob_lease/area.json) | 3 | 2 | `rust/crates/blob/src/read_lease/verdict.rs` |
 | [`block_dates`](../verus/block_dates/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs` |
 | [`block_entry`](../verus/block_entry/area.json) | 5 | 4 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs` |
 | [`bloom_container`](../verus/bloom_container/area.json) | 4 | 4 | `rust/crates/format/src/bloom/container.rs` |
 | [`bound_account`](../verus/bound_account/area.json) | 41 | 30 | `rust/crates/typed/src/bound/account.rs`, `rust/crates/typed/src/bound/pool.rs`, `rust/crates/value/src/tally.rs` |
-| [`bound_cutoff`](../verus/bound_cutoff/area.json) | 14 | 9 | `rust/crates/query-operators/src/sort/bound_cutoff.rs` |
-| [`bound_erases`](../verus/bound_erases/area.json) | 21 | 19 | `rust/crates/fold-core/src/erasure/bind_step.rs`, `rust/crates/fold-core/src/erasure/mark_compare.rs` |
-| [`bound_fit`](../verus/bound_fit/area.json) | 4 | 7 | `rust/crates/fold-core/src/erasure/bound_step.rs` |
-| [`bound_reach`](../verus/bound_reach/area.json) | 4 | 5 | `rust/crates/plan/src/bound_reach.rs` |
+| [`bound_cutoff`](../verus/bound_cutoff/area.json) | 16 | 11 | `rust/crates/query-operators/src/sort/bound_cutoff.rs`, `rust/crates/query-operators/src/sort/flat_order_step.rs` |
+| [`bound_erases`](../verus/bound_erases/area.json) | 21 | 20 | `rust/crates/fold-core/src/erasure/bind_step.rs`, `rust/crates/fold-core/src/erasure/mark_compare.rs` |
+| [`bound_fit`](../verus/bound_fit/area.json) | 15 | 20 | `rust/crates/fold-core/src/erasure/bound_step.rs` |
+| [`bound_reach`](../verus/bound_reach/area.json) | 9 | 11 | `rust/crates/plan/src/bound_reach.rs` |
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
 | [`bound_walk`](../verus/bound_walk/area.json) | 19 | 14 | `rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs` |
 | [`box_latitudes`](../verus/box_latitudes/area.json) | 12 | 12 | `rust/crates/geometry/src/predicates/latitudes.rs` |
 | [`box_sides`](../verus/box_sides/area.json) | 5 | 8 | `rust/crates/geometry/src/predicates/box_sides.rs` |
-| [`box_tree`](../verus/box_tree/area.json) | 127 | 110 | `rust/crates/geometry/src/arcs/owners.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/frontier.rs`, `rust/crates/geometry/src/spatial_tree/nearest.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs`, `rust/crates/geometry/src/spatial_tree/tiles.rs`, `rust/crates/geometry/src/spatial_tree/walks.rs` |
+| [`box_tree`](../verus/box_tree/area.json) | 129 | 112 | `rust/crates/geometry/src/arcs/owners.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/frontier.rs`, `rust/crates/geometry/src/spatial_tree/nearest.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs`, `rust/crates/geometry/src/spatial_tree/tiles.rs`, `rust/crates/geometry/src/spatial_tree/walks.rs` |
 | [`branch_pieces`](../verus/branch_pieces/area.json) | 2 | 4 | `rust/crates/eval/src/pieces.rs` |
 | [`bucket_run`](../verus/bucket_run/area.json) | 6 | 5 | `rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs` |
-| [`budget_level`](../verus/budget_level/area.json) | 16 | 21 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/levels.rs` |
+| [`budget_level`](../verus/budget_level/area.json) | 31 | 48 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/levels.rs` |
 | [`buffer_layout`](../verus/buffer_layout/area.json) | 7 | 5 | `rust/crates/format/src/ipc/buffer_layout.rs` |
 | [`built_rows`](../verus/built_rows/area.json) | 5 | 7 | `rust/crates/columnar/src/builders/row_ends.rs` |
 | [`burst_route`](../verus/burst_route/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/writer/route_step.rs` |
 | [`burst_step`](../verus/burst_step/area.json) | 31 | 29 | `rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs`, `rust/crates/writer/src/pipeline/writer/submission/burst_step.rs` |
-| [`byte_budget`](../verus/byte_budget/area.json) | 24 | 23 | `rust/crates/budget/src/memory/overdraft.rs`, `rust/crates/typed/src/maintained/byte_sums.rs`, `rust/crates/typed/src/workspace/meter.rs` |
+| [`byte_budget`](../verus/byte_budget/area.json) | 36 | 41 | `rust/crates/budget/src/memory/overdraft.rs`, `rust/crates/typed/src/maintained/byte_sums.rs`, `rust/crates/typed/src/workspace/meter.rs` |
 | [`byte_difference`](../verus/byte_difference/area.json) | 1 | 3 | `rust/crates/scalar/src/byte_difference.rs` |
-| [`byte_fields`](../verus/byte_fields/area.json) | 20 | 12 | `rust/crates/value/src/field.rs` |
-| [`byte_keys`](../verus/byte_keys/area.json) | 9 | 3 | `rust/crates/scalar/src/byte_order_keys.rs`, `rust/crates/scalar/src/lex_native.rs` |
+| [`byte_fields`](../verus/byte_fields/area.json) | 30 | 22 | `rust/crates/domain/src/publication/header.rs`, `rust/crates/domain/src/rendezvous/prefix.rs`, `rust/crates/log/src/head_annex/optional.rs`, `rust/crates/log/src/held_votes/entry.rs`, `rust/crates/value/src/field.rs` |
+| [`byte_keys`](../verus/byte_keys/area.json) | 10 | 3 | `rust/crates/scalar/src/byte_order_keys.rs`, `rust/crates/scalar/src/lex_native.rs` |
 | [`byte_reader`](../verus/byte_reader/area.json) | 30 | 19 | `rust/crates/value/src/byte_reader.rs` |
-| [`byte_sum`](../verus/byte_sum/area.json) | 8 | 8 | `rust/crates/value/src/byte_sum.rs` |
-| [`cache_step`](../verus/cache_step/area.json) | 10 | 8 | `rust/crates/read-tiers/src/cache_step.rs` |
-| [`cadence`](../verus/cadence/area.json) | 3 | 3 | `rust/crates/cell/src/passes/cadence.rs` |
-| [`calendar_fields`](../verus/calendar_fields/area.json) | 8 | 12 | `rust/crates/lang/src/calendar_fields.rs` |
-| [`canonical_codec`](../verus/canonical_codec/area.json) | 17 | 7 | `rust/crates/value/src/codec.rs` |
-| [`cap_settlement`](../verus/cap_settlement/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/history/settlement/decision.rs` |
-| [`capability_admission`](../verus/capability_admission/area.json) | 17 | 24 | `rust/crates/trust/src/authorization/decision.rs` |
-| [`capability_chain`](../verus/capability_chain/area.json) | 30 | 33 | `rust/crates/trust/src/capability/chain_step.rs`, `rust/crates/trust/src/capability/versions.rs` |
-| [`capability_narrowing`](../verus/capability_narrowing/area.json) | 17 | 16 | `rust/crates/trust/src/capability/narrowing.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/value/src/key_range.rs` |
+| [`byte_sum`](../verus/byte_sum/area.json) | 14 | 14 | `rust/crates/fold-persisted/src/live/state/layout_step.rs`, `rust/crates/session/src/sql_preparation/charge_step.rs`, `rust/crates/value/src/byte_sum.rs` |
+| [`cache_step`](../verus/cache_step/area.json) | 10 | 10 | `rust/crates/read-tiers/src/cache_step.rs` |
+| [`cadence`](../verus/cadence/area.json) | 7 | 5 | `rust/crates/cell/src/passes/cadence.rs` |
+| [`calendar_fields`](../verus/calendar_fields/area.json) | 9 | 14 | `rust/crates/lang/src/calendar_fields.rs` |
+| [`canonical_codec`](../verus/canonical_codec/area.json) | 36 | 30 | `rust/crates/format/src/vector_index_spec/stored.rs`, `rust/crates/typed-memory/src/durable/stored.rs`, `rust/crates/typed/src/submit/wakeup_lane/layout/visibility.rs`, `rust/crates/value/src/codec.rs` |
+| [`cap_settlement`](../verus/cap_settlement/area.json) | 9 | 11 | `rust/crates/fold-persisted/src/history/settlement/decision.rs` |
+| [`capability_admission`](../verus/capability_admission/area.json) | 22 | 29 | `rust/crates/trust/src/authorization/decision.rs` |
+| [`capability_chain`](../verus/capability_chain/area.json) | 31 | 34 | `rust/crates/trust/src/capability/chain_step.rs`, `rust/crates/trust/src/capability/versions.rs` |
+| [`capability_narrowing`](../verus/capability_narrowing/area.json) | 26 | 25 | `rust/crates/scalar/src/key_bounds.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/trust/src/capability/narrowing.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/value/src/key_range.rs` |
 | [`carried_marks`](../verus/carried_marks/area.json) | 4 | 2 | `rust/crates/log/src/signed_time/carried_marks.rs` |
-| [`carried_settings`](../verus/carried_settings/area.json) | 2 | 2 | `rust/crates/session/src/settings/carried_step.rs` |
+| [`carried_settings`](../verus/carried_settings/area.json) | 6 | 6 | `rust/crates/session/src/settings/carried_step.rs` |
 | [`cast_table`](../verus/cast_table/area.json) | 7 | 13 | `rust/crates/lang/src/cast_table.rs` |
-| [`catalog_grain`](../verus/catalog_grain/area.json) | 6 | 4 | `rust/crates/format/src/catalog_time/grain.rs` |
+| [`catalog_grain`](../verus/catalog_grain/area.json) | 13 | 8 | `rust/crates/format/src/catalog_time/grain.rs`, `rust/crates/format/src/time_bounds.rs` |
 | [`catalog_publish`](../verus/catalog_publish/area.json) | 15 | 9 | `rust/crates/fold-core/src/publish_step.rs` |
 | [`cbor_items`](../verus/cbor_items/area.json) | 49 | 39 | `rust/crates/crypto/src/cbor.rs` |
-| [`ceiling_stride`](../verus/ceiling_stride/area.json) | 3 | 3 | `rust/crates/log/src/version_ceiling/stride.rs` |
-| [`cell_call_access`](../verus/cell_call_access/area.json) | 21 | 17 | `rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs`, `rust/crates/adapter-server/src/cell/service/call_step.rs` |
-| [`cell_curve`](../verus/cell_curve/area.json) | 21 | 17 | `rust/crates/geometry/src/cells/curve.rs`, `rust/crates/geometry/src/cells/id.rs` |
+| [`ceiling_stride`](../verus/ceiling_stride/area.json) | 7 | 5 | `rust/crates/log/src/version_ceiling/stride.rs` |
+| [`cell_call_access`](../verus/cell_call_access/area.json) | 23 | 16 | `rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs`, `rust/crates/adapter-server/src/cell/service/call_step.rs` |
+| [`cell_curve`](../verus/cell_curve/area.json) | 23 | 20 | `rust/crates/geometry/src/cells/curve.rs`, `rust/crates/geometry/src/cells/id.rs` |
 | [`cell_faces`](../verus/cell_faces/area.json) | 3 | 4 | `rust/crates/geometry/src/cells/faces.rs`, `rust/crates/geometry/src/float.rs` |
+| [`cell_idx_engine_steps`](../verus/cell_idx_engine_steps/area.json) | 84 | 76 | `rust/crates/adapter-server/src/data/service/service_step.rs`, `rust/crates/cell-due/src/due_queue/due_step.rs`, `rust/crates/cell-records/src/records/records_step.rs`, `rust/crates/index/src/section/section_step.rs` |
 | [`cell_ranges`](../verus/cell_ranges/area.json) | 7 | 11 | `rust/crates/columnar/src/cell_ranges.rs` |
 | [`cell_rounds`](../verus/cell_rounds/area.json) | 3 | 5 | `rust/crates/cell-membership/src/membership/rounds.rs`, `rust/crates/effects/src/actor/contract.rs` |
 | [`cell_rules`](../verus/cell_rules/area.json) | 9 | 9 | `rust/crates/format/src/batch/cell_rules.rs` |
 | [`cell_scan`](../verus/cell_scan/area.json) | 11 | 13 | `rust/crates/query-operators/src/cell_scan.rs` |
 | [`cells_reaching`](../verus/cells_reaching/area.json) | 2 | 4 | `rust/crates/index/src/spatial/reaching.rs` |
 | [`census_disposal`](../verus/census_disposal/area.json) | 5 | 7 | `rust/crates/cell-records/src/fences/disposal_step.rs` |
-| [`census_rows`](../verus/census_rows/area.json) | 8 | 11 | `rust/crates/fold-persisted/src/census/held.rs` |
+| [`census_rows`](../verus/census_rows/area.json) | 20 | 18 | `rust/crates/fold-persisted/src/census/held.rs`, `rust/crates/fold-persisted/src/census/live_step.rs`, `rust/crates/fold-persisted/src/census/summary.rs`, `rust/crates/fold-persisted/src/census/sums.rs` |
 | [`census_tree`](../verus/census_tree/area.json) | 7 | 5 | `rust/crates/fold-persisted/src/catalog/pages/census_shape.rs` |
 | [`certificate_names`](../verus/certificate_names/area.json) | 24 | 23 | `rust/crates/identity/src/names_step.rs` |
-| [`change_images`](../verus/change_images/area.json) | 35 | 27 | `rust/crates/index/src/derive/moves.rs`, `rust/crates/index/src/derive/row_changes.rs`, `rust/crates/typed/src/judge/row_history.rs`, `rust/crates/typed/src/liveness.rs` |
-| [`change_page_fit`](../verus/change_page_fit/area.json) | 9 | 8 | `rust/crates/adapter-server/src/verbs/change_step.rs` |
+| [`change_images`](../verus/change_images/area.json) | 38 | 29 | `rust/crates/index/src/derive/moves.rs`, `rust/crates/index/src/derive/row_changes.rs`, `rust/crates/typed/src/judge/row_history.rs`, `rust/crates/typed/src/liveness.rs` |
+| [`change_page_fit`](../verus/change_page_fit/area.json) | 15 | 12 | `rust/crates/adapter-server/src/verbs/change_step.rs` |
 | [`change_posting`](../verus/change_posting/area.json) | 17 | 18 | `rust/crates/typed/src/seek/posting.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/place/key.rs` |
 | [`change_reach`](../verus/change_reach/area.json) | 24 | 22 | `rust/crates/typed/src/seek/reach.rs`, `rust/crates/typed/src/seek/row_postings.rs`, `rust/crates/typed/src/seek/term.rs`, `rust/crates/value/src/index_key/field.rs` |
 | [`child_edit_run`](../verus/child_edit_run/area.json) | 7 | 11 | `rust/crates/lineage/src/lineage/child_edit_run.rs` |
-| [`chosen_rows`](../verus/chosen_rows/area.json) | 12 | 16 | `rust/crates/value/src/rows.rs` |
+| [`chosen_rows`](../verus/chosen_rows/area.json) | 13 | 16 | `rust/crates/value/src/rows.rs` |
 | [`civil_date`](../verus/civil_date/area.json) | 16 | 16 | `rust/crates/value/src/calendar/civil_date.rs` |
 | [`claim_cut`](../verus/claim_cut/area.json) | 8 | 5 | `rust/crates/tx/src/transact/cut_step.rs` |
+| [`claim_limits`](../verus/claim_limits/area.json) | 4 | 4 | `rust/crates/value/src/claim/limits.rs` |
 | [`claim_step`](../verus/claim_step/area.json) | 17 | 13 | `rust/crates/tx/src/claim_step.rs`, `rust/crates/typed/src/liveness.rs` |
 | [`clear_run`](../verus/clear_run/area.json) | 8 | 11 | `rust/crates/cell/src/lifecycle/acts/clear_run.rs` |
 | [`client_write`](../verus/client_write/area.json) | 19 | 15 | `rust/crates/typed/src/client_write/gate.rs` |
 | [`closed_bounds`](../verus/closed_bounds/area.json) | 8 | 11 | `rust/crates/fold-core/src/erasure/closed_bounds.rs` |
 | [`closed_mark_gate`](../verus/closed_mark_gate/area.json) | 20 | 18 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs`, `rust/crates/lineage/src/lineage/fork_fence/drain_step.rs` |
-| [`closed_units`](../verus/closed_units/area.json) | 53 | 43 | `rust/crates/erase-ledger/src/closed_units/kept.rs`, `rust/crates/erase-ledger/src/closed_units/own.rs`, `rust/crates/erase-ledger/src/closed_units/pages.rs`, `rust/crates/erase-ledger/src/closed_units/relied.rs`, `rust/crates/erase-ledger/src/closed_units/runs.rs`, `rust/crates/fold-core/src/erasure/closes_step.rs` |
+| [`closed_units`](../verus/closed_units/area.json) | 59 | 50 | `rust/crates/erase-ledger/src/closed_units/kept.rs`, `rust/crates/erase-ledger/src/closed_units/own.rs`, `rust/crates/erase-ledger/src/closed_units/pages.rs`, `rust/crates/erase-ledger/src/closed_units/relied.rs`, `rust/crates/erase-ledger/src/closed_units/runs.rs`, `rust/crates/fold-core/src/erasure/closes_step.rs` |
 | [`closing_step`](../verus/closing_step/area.json) | 5 | 11 | `rust/crates/tx/src/transact/adapter_resolve/closing_step.rs` |
-| [`codec`](../verus/codec/area.json) | 68 | 79 | `rust/crates/history/src/frame_header/placement.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/history/src/lineage/imported.rs`, `rust/crates/history/src/lineage/statement.rs`, `rust/crates/log/src/segment_log/charge.rs`, `rust/crates/log/src/segment_log/record_frame.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/tx/src/replay/birth.rs`, `rust/crates/value/src/canonical.rs` |
+| [`codec`](../verus/codec/area.json) | 68 | 80 | `rust/crates/history/src/frame_header/placement.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/history/src/lineage/imported.rs`, `rust/crates/history/src/lineage/statement.rs`, `rust/crates/log/src/segment_log/charge.rs`, `rust/crates/log/src/segment_log/record_frame.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/tx/src/replay/birth.rs`, `rust/crates/value/src/canonical.rs` |
 | [`coercion`](../verus/coercion/area.json) | 6 | 6 | `rust/crates/value/src/coercion.rs` |
-| [`cold_install`](../verus/cold_install/area.json) | 2 | 5 | `rust/crates/log/src/segment_continuity/cold_install.rs` |
-| [`cold_line`](../verus/cold_line/area.json) | 5 | 5 | `rust/crates/erasure/src/passes/erasure/asked_step.rs` |
+| [`cold_install`](../verus/cold_install/area.json) | 2 | 4 | `rust/crates/log/src/segment_continuity/cold_install.rs` |
+| [`cold_line`](../verus/cold_line/area.json) | 5 | 7 | `rust/crates/erasure/src/passes/erasure/asked_step.rs` |
 | [`cold_offload`](../verus/cold_offload/area.json) | 5 | 15 | `rust/crates/maintenance/src/compact/offload_step.rs` |
 | [`cold_skip`](../verus/cold_skip/area.json) | 14 | 12 | `rust/crates/catalog/src/cold_manifest/span.rs`, `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/fold-persisted/src/head/cold_input.rs` |
-| [`column_charge`](../verus/column_charge/area.json) | 8 | 6 | `rust/crates/columnar/src/charge_step.rs` |
-| [`column_need`](../verus/column_need/area.json) | 2 | 5 | `rust/crates/plan/src/column_need.rs` |
-| [`column_page`](../verus/column_page/area.json) | 19 | 27 | `rust/crates/columnar/src/page.rs` |
-| [`column_presence`](../verus/column_presence/area.json) | 6 | 6 | `rust/crates/columnar/src/column_presence.rs` |
-| [`column_shape`](../verus/column_shape/area.json) | 4 | 7 | `rust/crates/format/src/ipc/column_shape.rs` |
-| [`column_values`](../verus/column_values/area.json) | 8 | 4 | `rust/crates/format/src/timeseries/column_values.rs` |
+| [`collection_steps`](../verus/collection_steps/area.json) | 56 | 52 | `rust/crates/erasure/src/passes/collection/disposal_plan.rs`, `rust/crates/erasure/src/passes/collection/ring_step.rs`, `rust/crates/reclaim-ledger/src/collection/drop_step.rs`, `rust/crates/reclaim-ledger/src/collection/key_step.rs` |
+| [`column_charge`](../verus/column_charge/area.json) | 18 | 16 | `rust/crates/columnar/src/charge_step.rs` |
+| [`column_need`](../verus/column_need/area.json) | 4 | 7 | `rust/crates/plan/src/column_need.rs` |
+| [`column_page`](../verus/column_page/area.json) | 19 | 28 | `rust/crates/columnar/src/page.rs` |
+| [`column_presence`](../verus/column_presence/area.json) | 17 | 16 | `rust/crates/columnar/src/column_presence.rs` |
+| [`column_shape`](../verus/column_shape/area.json) | 7 | 10 | `rust/crates/format/src/ipc/column_shape.rs` |
+| [`column_values`](../verus/column_values/area.json) | 32 | 21 | `rust/crates/format/src/timeseries/column.rs`, `rust/crates/format/src/timeseries/column_store.rs`, `rust/crates/format/src/timeseries/column_values.rs` |
 | [`commit_walk`](../verus/commit_walk/area.json) | 5 | 4 | `rust/crates/index-witness/src/written.rs` |
 | [`common_type`](../verus/common_type/area.json) | 10 | 10 | `rust/crates/lang/src/common_type.rs` |
 | [`compaction_heap`](../verus/compaction_heap/area.json) | 18 | 7 | `rust/crates/maintenance/src/merge/row_heap.rs`, `rust/crates/value/src/time/row_rank.rs` |
-| [`compaction_step`](../verus/compaction_step/area.json) | 102 | 89 | `rust/crates/catalog/src/account.rs`, `rust/crates/catalog/src/rebuild_account.rs`, `rust/crates/fold-core/src/erasure/mask_step.rs`, `rust/crates/fold-core/src/temporal/range_walk.rs`, `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/publication_step.rs`, `rust/crates/maintenance/src/compact/decision_step.rs`, `rust/crates/maintenance/src/compact/fate_step.rs`, `rust/crates/maintenance/src/compact/horizon_step.rs`, `rust/crates/maintenance/src/compact/kept_date.rs`, `rust/crates/maintenance/src/compact/row_fate.rs`, `rust/crates/maintenance/src/compact/same_time_step.rs`, `rust/crates/maintenance/src/merge/dealt.rs` |
+| [`compaction_step`](../verus/compaction_step/area.json) | 105 | 92 | `rust/crates/catalog/src/account.rs`, `rust/crates/catalog/src/rebuild_account.rs`, `rust/crates/fold-core/src/erasure/mask_step.rs`, `rust/crates/fold-core/src/temporal/range_walk.rs`, `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/publication_step.rs`, `rust/crates/maintenance/src/compact/decision_step.rs`, `rust/crates/maintenance/src/compact/fate_step.rs`, `rust/crates/maintenance/src/compact/horizon_step.rs`, `rust/crates/maintenance/src/compact/kept_date.rs`, `rust/crates/maintenance/src/compact/row_fate.rs`, `rust/crates/maintenance/src/compact/same_time_step.rs`, `rust/crates/maintenance/src/merge/dealt.rs` |
 | [`compare_relation`](../verus/compare_relation/area.json) | 1 | 1 | `rust/crates/typed/src/seek/term.rs` |
-| [`compared_end`](../verus/compared_end/area.json) | 4 | 4 | `rust/crates/log/src/parked_root/closing.rs` |
+| [`compared_end`](../verus/compared_end/area.json) | 4 | 5 | `rust/crates/log/src/parked_root/closing.rs` |
 | [`condition_kind`](../verus/condition_kind/area.json) | 3 | 6 | `rust/crates/tx/src/publication/condition_kind.rs` |
 | [`configured_grant`](../verus/configured_grant/area.json) | 7 | 6 | `rust/crates/principal/src/policy_step.rs`, `rust/crates/scalar/src/text_lookup.rs`, `rust/crates/trust/src/rights/grant_step.rs`, `rust/crates/trust/src/rights/set.rs` |
-| [`confirmed_prefix`](../verus/confirmed_prefix/area.json) | 4 | 3 | `rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs` |
+| [`confirmed_prefix`](../verus/confirmed_prefix/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs` |
 | [`contributor_page`](../verus/contributor_page/area.json) | 36 | 57 | `rust/crates/scalar/src/lex.rs`, `rust/crates/typed/src/count_contributors/cursor.rs`, `rust/crates/typed/src/count_contributors/frame.rs`, `rust/crates/typed/src/expiry.rs`, `rust/crates/typed/src/liveness.rs`, `rust/crates/typed/src/primary_order.rs` |
-| [`control_family`](../verus/control_family/area.json) | 21 | 17 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/store/src/register/family.rs` |
+| [`control_family`](../verus/control_family/area.json) | 22 | 17 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/log/src/database_scope/destruction_family.rs`, `rust/crates/store/src/register/family.rs` |
 | [`control_heard`](../verus/control_heard/area.json) | 3 | 3 | `rust/crates/cell/src/peer/heard_step.rs` |
 | [`control_order`](../verus/control_order/area.json) | 8 | 10 | `rust/crates/tx/src/follower/step.rs`, `rust/crates/tx/src/replay/control_order.rs` |
 | [`control_settlement`](../verus/control_settlement/area.json) | 7 | 4 | `rust/crates/cell-records/src/settlement.rs` |
-| [`control_words`](../verus/control_words/area.json) | 11 | 9 | `rust/crates/cell-records/src/records/admission_floor_step.rs`, `rust/crates/cell-records/src/records/kek_order_step.rs`, `rust/crates/cell-records/src/records/roster_step.rs` |
+| [`control_words`](../verus/control_words/area.json) | 19 | 18 | `rust/crates/cell-records/src/records/admission_floor_step.rs`, `rust/crates/cell-records/src/records/kek_order_step.rs`, `rust/crates/cell-records/src/records/roster_step.rs` |
+| [`coord_engine_steps`](../verus/coord_engine_steps/area.json) | 99 | 94 | `rust/crates/catalog/src/publish_record_step.rs`, `rust/crates/catalog/src/registry/registry_step.rs`, `rust/crates/cell-membership/src/membership/membership_step.rs`, `rust/crates/row-deadlines/src/deadline_step.rs`, `rust/crates/writer/src/pipeline/erasure/erasure_step.rs` |
 | [`copy_trust`](../verus/copy_trust/area.json) | 2 | 3 | `rust/crates/unit-store/src/copy_trust.rs` |
 | [`cosine_range`](../verus/cosine_range/area.json) | 1 | 3 | `rust/crates/value/src/cosine_range.rs` |
-| [`counted_bag`](../verus/counted_bag/area.json) | 18 | 10 | `rust/crates/scalar/src/comparison.rs`, `rust/crates/scalar/src/lookup.rs`, `rust/crates/typed/src/maintained/bags.rs`, `rust/crates/typed/src/maintained/counts.rs` |
+| [`counted_bag`](../verus/counted_bag/area.json) | 18 | 11 | `rust/crates/scalar/src/comparison.rs`, `rust/crates/scalar/src/lookup.rs`, `rust/crates/typed/src/maintained/bags.rs`, `rust/crates/typed/src/maintained/counts.rs` |
 | [`counted_erase`](../verus/counted_erase/area.json) | 3 | 6 | `rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs` |
 | [`counted_row`](../verus/counted_row/area.json) | 3 | 2 | `rust/crates/tx/src/transact/candidate/counted_row.rs` |
 | [`counter`](../verus/counter/area.json) | 6 | 6 | `rust/crates/value/src/counter.rs` |
-| [`cover_reach`](../verus/cover_reach/area.json) | 8 | 8 | `rust/crates/geometry/src/predicates/reach.rs` |
+| [`cover_reach`](../verus/cover_reach/area.json) | 18 | 19 | `rust/crates/geometry/src/predicates/reach.rs`, `rust/crates/geometry/src/spatial_read/selection.rs` |
 | [`cover_step`](../verus/cover_step/area.json) | 9 | 11 | `rust/crates/writer/src/pipeline/erasure/cover_step.rs` |
 | [`covered_drop`](../verus/covered_drop/area.json) | 6 | 7 | `rust/crates/log/src/segment_log/drop_step.rs` |
 | [`covered_drops`](../verus/covered_drops/area.json) | 3 | 4 | `rust/crates/erasure/src/passes/erasure/drops.rs` |
 | [`cow_range`](../verus/cow_range/area.json) | 7 | 7 | `rust/crates/format/src/cow_page/page_range.rs` |
 | [`cow_split`](../verus/cow_split/area.json) | 12 | 8 | `rust/crates/cow-tree/src/split_step.rs` |
-| [`create_doubt`](../verus/create_doubt/area.json) | 5 | 4 | `rust/crates/reclaim-ledger/src/collection/create_doubt.rs` |
-| [`create_row_run`](../verus/create_row_run/area.json) | 6 | 6 | `rust/crates/cell-records/src/records/create_row_run.rs` |
+| [`create_doubt`](../verus/create_doubt/area.json) | 6 | 6 | `rust/crates/reclaim-ledger/src/collection/create_doubt.rs` |
+| [`create_row_run`](../verus/create_row_run/area.json) | 7 | 8 | `rust/crates/cell-records/src/records/create_row_run.rs` |
 | [`create_run`](../verus/create_run/area.json) | 9 | 11 | `rust/crates/cell/src/lifecycle/acts/create_run.rs` |
 | [`credential_life`](../verus/credential_life/area.json) | 7 | 8 | `rust/crates/deploy/src/aws_credentials/life_step.rs` |
 | [`cursor_acknowledgement`](../verus/cursor_acknowledgement/area.json) | 5 | 3 | `rust/crates/adapter-server/src/verbs/acknowledge_step.rs` |
-| [`cursor_binding`](../verus/cursor_binding/area.json) | 9 | 8 | `rust/crates/typed/src/query/binding.rs` |
+| [`cursor_binding`](../verus/cursor_binding/area.json) | 9 | 9 | `rust/crates/typed/src/query/binding.rs` |
 | [`cut_attempt`](../verus/cut_attempt/area.json) | 14 | 10 | `rust/crates/writer/src/pipeline/writer/cut_attempt.rs`, `rust/crates/writer/src/pipeline/writer/cut_slot.rs` |
-| [`cut_census`](../verus/cut_census/area.json) | 7 | 9 | `rust/crates/fold-persisted/src/census/counted.rs` |
-| [`cut_line`](../verus/cut_line/area.json) | 9 | 5 | `rust/crates/value/src/coord/cut_line.rs` |
+| [`cut_census`](../verus/cut_census/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/census/counted.rs` |
+| [`cut_line`](../verus/cut_line/area.json) | 11 | 7 | `rust/crates/value/src/coord/cut_line.rs`, `rust/crates/value/src/coord/terminal.rs` |
 | [`cut_tick`](../verus/cut_tick/area.json) | 2 | 3 | `rust/crates/value/src/cut_tick.rs` |
 | [`cut_view`](../verus/cut_view/area.json) | 14 | 7 | `rust/crates/value/src/cut_selection.rs` |
 | [`damaged_cell`](../verus/damaged_cell/area.json) | 3 | 6 | `rust/crates/format/src/batch/damaged_cell.rs` |
-| [`data_call_step`](../verus/data_call_step/area.json) | 20 | 17 | `rust/crates/adapter-server/src/data/service/call_step.rs` |
+| [`data_call_step`](../verus/data_call_step/area.json) | 32 | 26 | `rust/crates/adapter-server/src/data/service/call_step.rs` |
 | [`data_format`](../verus/data_format/area.json) | 6 | 3 | `rust/crates/format/src/magic.rs` |
-| [`database_address`](../verus/database_address/area.json) | 8 | 4 | `rust/crates/adapter-server/src/cell/heads/address_step.rs` |
-| [`date_shift`](../verus/date_shift/area.json) | 5 | 6 | `rust/crates/lang/src/date_shift.rs` |
-| [`dated_file`](../verus/dated_file/area.json) | 19 | 18 | `rust/crates/format/src/bloom/probe_step.rs`, `rust/crates/format/src/dated_file.rs`, `rust/crates/format/src/trie/reach_step.rs`, `rust/crates/format/src/trie/select_step.rs` |
+| [`database_address`](../verus/database_address/area.json) | 14 | 7 | `rust/crates/adapter-server/src/cell/heads/address_step.rs` |
+| [`date_shift`](../verus/date_shift/area.json) | 8 | 9 | `rust/crates/lang/src/date_shift.rs` |
+| [`dated_file`](../verus/dated_file/area.json) | 21 | 20 | `rust/crates/format/src/bloom/probe_step.rs`, `rust/crates/format/src/dated_file.rs`, `rust/crates/format/src/trie/reach_step.rs`, `rust/crates/format/src/trie/select_step.rs` |
 | [`dead_key_sweep`](../verus/dead_key_sweep/area.json) | 17 | 21 | `rust/crates/log/src/database_scope/key_step.rs` |
 | [`deadline_append`](../verus/deadline_append/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs` |
 | [`deadline_judgement`](../verus/deadline_judgement/area.json) | 6 | 5 | `rust/crates/cell/src/head_access/judge_step.rs` |
-| [`deadline_listing`](../verus/deadline_listing/area.json) | 9 | 7 | `rust/crates/cell-due/src/listing_step.rs` |
-| [`deadline_rebuild`](../verus/deadline_rebuild/area.json) | 9 | 12 | `rust/crates/history/src/row_deadline/removal.rs` |
-| [`deadline_step`](../verus/deadline_step/area.json) | 7 | 8 | `rust/crates/log/src/deadline/step.rs` |
+| [`deadline_listing`](../verus/deadline_listing/area.json) | 10 | 11 | `rust/crates/cell-due/src/listing_step.rs` |
+| [`deadline_rebuild`](../verus/deadline_rebuild/area.json) | 18 | 21 | `rust/crates/history/src/row_deadline/removal.rs` |
+| [`deadline_step`](../verus/deadline_step/area.json) | 8 | 8 | `rust/crates/log/src/deadline/step.rs` |
 | [`decided_once`](../verus/decided_once/area.json) | 64 | 45 | `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/tx/src/model/granted.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/transact/held.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/row_step.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/retry_identity/ledger.rs` |
 | [`decimal20`](../verus/decimal20/area.json) | 11 | 5 | `rust/crates/scalar/src/decimal20.rs`, `rust/crates/scalar/src/lex.rs` |
 | [`decimal_coefficient`](../verus/decimal_coefficient/area.json) | 9 | 9 | `rust/crates/value/src/order/coefficient.rs` |
@@ -1030,41 +1040,41 @@ The table says what is registered. A run record says what passed.
 | [`decimal_sum`](../verus/decimal_sum/area.json) | 26 | 13 | `rust/crates/typed/src/maintained/decimal_sum.rs` |
 | [`decimal_total`](../verus/decimal_total/area.json) | 12 | 8 | `rust/crates/value/src/exact_sum/coefficients.rs`, `rust/crates/value/src/exact_sum/state.rs` |
 | [`decision_encoding`](../verus/decision_encoding/area.json) | 45 | 33 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed/src/submit/decision/layout.rs`, `rust/crates/value/src/framing.rs` |
-| [`decision_support`](../verus/decision_support/area.json) | 9 | 8 | `rust/crates/typed/src/filter/places.rs`, `rust/crates/value/src/scope/support.rs` |
+| [`decision_support`](../verus/decision_support/area.json) | 15 | 12 | `rust/crates/typed/src/filter/places.rs`, `rust/crates/value/src/scope/reach.rs`, `rust/crates/value/src/scope/support.rs`, `rust/crates/value/src/scope/tag_step.rs` |
 | [`declared_line`](../verus/declared_line/area.json) | 13 | 9 | `rust/crates/fold-persisted/src/history/declared_line.rs` |
 | [`declared_loss_read`](../verus/declared_loss_read/area.json) | 6 | 6 | `rust/crates/deploy/src/providers/recovery/read_step.rs` |
 | [`declared_name`](../verus/declared_name/area.json) | 1 | 1 | `rust/crates/typed/src/model/declared_name.rs` |
 | [`declared_places`](../verus/declared_places/area.json) | 2 | 6 | `rust/crates/columnar/src/declared_places.rs` |
 | [`decode_charge`](../verus/decode_charge/area.json) | 6 | 5 | `rust/crates/format/src/timeseries/decode_charge.rs` |
-| [`decoder_counts`](../verus/decoder_counts/area.json) | 8 | 7 | `rust/crates/arrow-ipc/src/reader/counts.rs` |
+| [`decoder_counts`](../verus/decoder_counts/area.json) | 8 | 8 | `rust/crates/arrow-ipc/src/reader/counts.rs` |
 | [`decoder_types`](../verus/decoder_types/area.json) | 9 | 9 | `rust/crates/arrow-ipc/src/type_rules.rs` |
-| [`definition_line`](../verus/definition_line/area.json) | 16 | 16 | `rust/crates/fold-persisted/src/history/definitions/line.rs` |
+| [`definition_line`](../verus/definition_line/area.json) | 29 | 30 | `rust/crates/fold-persisted/src/history/definitions/line.rs`, `rust/crates/fold-persisted/src/typed_cell/layout.rs`, `rust/crates/fold-persisted/src/typed_columns/visibility.rs`, `rust/crates/fold-persisted/src/typed_definition/envelope.rs` |
 | [`delivery_window`](../verus/delivery_window/area.json) | 8 | 8 | `rust/crates/delivery/src/window_step.rs` |
 | [`demand`](../verus/demand/area.json) | 4 | 5 | `rust/crates/value/src/demand.rs` |
-| [`demand_run`](../verus/demand_run/area.json) | 5 | 5 | `rust/crates/reclaim-ledger/src/collection/demand_run.rs` |
+| [`demand_run`](../verus/demand_run/area.json) | 8 | 8 | `rust/crates/reclaim-ledger/src/collection/demand_run.rs` |
 | [`departure`](../verus/departure/area.json) | 1 | 2 | `rust/crates/cell-records/src/departure.rs` |
-| [`der_form`](../verus/der_form/area.json) | 20 | 11 | `rust/crates/crypto/src/der_step.rs` |
+| [`der_form`](../verus/der_form/area.json) | 20 | 12 | `rust/crates/crypto/src/der_step.rs` |
 | [`derived_run`](../verus/derived_run/area.json) | 5 | 15 | `rust/crates/writer/src/pipeline/flush/derived_run.rs` |
 | [`derived_step`](../verus/derived_step/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/derived_step.rs` |
 | [`desk_caller`](../verus/desk_caller/area.json) | 4 | 3 | `rust/crates/cell/src/lifecycle/caller_step.rs` |
-| [`directory_page`](../verus/directory_page/area.json) | 11 | 10 | `rust/crates/adapter-server/src/cell/heads/route/page_step.rs` |
+| [`directory_page`](../verus/directory_page/area.json) | 22 | 17 | `rust/crates/adapter-server/src/cell/heads/route/page_step.rs` |
 | [`directory_parts`](../verus/directory_parts/area.json) | 6 | 4 | `rust/crates/format/src/page_directory/parts.rs`, `rust/crates/format/src/zone_map/summaries.rs` |
-| [`directory_reach`](../verus/directory_reach/area.json) | 11 | 12 | `rust/crates/adapter-server/src/cell/heads/route/reach_step.rs` |
-| [`directory_sections`](../verus/directory_sections/area.json) | 7 | 6 | `rust/crates/format/src/page_directory/sections.rs` |
+| [`directory_reach`](../verus/directory_reach/area.json) | 18 | 17 | `rust/crates/adapter-server/src/cell/heads/route/reach_step.rs`, `rust/crates/adapter-server/src/verbs/directory/census_step.rs` |
+| [`directory_sections`](../verus/directory_sections/area.json) | 12 | 8 | `rust/crates/format/src/page_directory/page_directory_step.rs`, `rust/crates/format/src/page_directory/sections.rs` |
 | [`directory_told`](../verus/directory_told/area.json) | 6 | 5 | `rust/crates/adapter-server/src/cell/heads/route/told_step.rs` |
 | [`discard_run`](../verus/discard_run/area.json) | 7 | 12 | `rust/crates/cell/src/lifecycle/acts/discard_run.rs` |
-| [`disposal_step`](../verus/disposal_step/area.json) | 13 | 15 | `rust/crates/reclaim-ledger/src/collection/disposal_step.rs` |
+| [`disposal_step`](../verus/disposal_step/area.json) | 16 | 21 | `rust/crates/reclaim-ledger/src/collection/disposal_step.rs` |
 | [`division`](../verus/division/area.json) | 5 | 5 | `rust/crates/scalar/src/division.rs` |
-| [`dod_directory`](../verus/dod_directory/area.json) | 13 | 9 | `rust/crates/format/src/dod/directory.rs` |
-| [`domain_epoch`](../verus/domain_epoch/area.json) | 41 | 43 | `rust/crates/value/src/domain/declared.rs`, `rust/crates/value/src/epochs/domain_epoch.rs`, `rust/crates/value/src/epochs/expected.rs` |
+| [`dod_directory`](../verus/dod_directory/area.json) | 15 | 12 | `rust/crates/format/src/dod/directory.rs` |
+| [`domain_epoch`](../verus/domain_epoch/area.json) | 60 | 57 | `rust/crates/adapter-api/src/typed/epochs/epoch_step.rs`, `rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs`, `rust/crates/value/src/domain/declared.rs`, `rust/crates/value/src/epochs/domain_epoch.rs`, `rust/crates/value/src/epochs/expected.rs` |
 | [`drain_run`](../verus/drain_run/area.json) | 6 | 9 | `rust/crates/writer/src/pipeline/flush/drain_run.rs`, `rust/crates/writer/src/pipeline/flush/root_basis.rs` |
 | [`draw_once`](../verus/draw_once/area.json) | 9 | 9 | `rust/crates/eval/src/draws.rs` |
 | [`drop_gate`](../verus/drop_gate/area.json) | 7 | 10 | `rust/crates/reclaim-ledger/src/collection/drop_gate.rs` |
-| [`drop_judge`](../verus/drop_judge/area.json) | 12 | 9 | `rust/crates/cell/src/lifecycle/drop_judge_step.rs` |
+| [`drop_judge`](../verus/drop_judge/area.json) | 13 | 10 | `rust/crates/cell/src/lifecycle/drop_judge_step.rs` |
 | [`drop_park_step`](../verus/drop_park_step/area.json) | 5 | 4 | `rust/crates/cell/src/lifecycle/drop_park_step.rs` |
-| [`drop_read`](../verus/drop_read/area.json) | 7 | 10 | `rust/crates/log/src/ended/drop_read.rs` |
+| [`drop_read`](../verus/drop_read/area.json) | 8 | 12 | `rust/crates/log/src/ended/drop_read.rs` |
 | [`drop_row_run`](../verus/drop_row_run/area.json) | 9 | 14 | `rust/crates/cell-records/src/records/drop_row_run.rs` |
-| [`drop_run`](../verus/drop_run/area.json) | 7 | 10 | `rust/crates/cell/src/lifecycle/acts/drop_run.rs` |
+| [`drop_run`](../verus/drop_run/area.json) | 7 | 11 | `rust/crates/cell/src/lifecycle/acts/drop_run.rs` |
 | [`drop_scope`](../verus/drop_scope/area.json) | 10 | 5 | `rust/crates/writer/src/pipeline/flush/drop_scope.rs` |
 | [`due_arming`](../verus/due_arming/area.json) | 7 | 3 | `rust/crates/cell-due/src/arm_step.rs` |
 | [`due_asked`](../verus/due_asked/area.json) | 8 | 6 | `rust/crates/cell-due/src/asked_step.rs` |
@@ -1088,19 +1098,20 @@ The table says what is registered. A run record says what passed.
 | [`due_scan`](../verus/due_scan/area.json) | 4 | 5 | `rust/crates/cell-due/src/scan_step.rs` |
 | [`due_tenure`](../verus/due_tenure/area.json) | 3 | 12 | `rust/crates/cell-due/src/due_runner/tenure.rs`, `rust/crates/effects/src/actor/exclusive.rs` |
 | [`due_tries`](../verus/due_tries/area.json) | 6 | 6 | `rust/crates/cell-due/src/attempt_step.rs` |
-| [`due_units`](../verus/due_units/area.json) | 3 | 3 | `rust/crates/maintenance/src/held_step.rs` |
+| [`due_units`](../verus/due_units/area.json) | 3 | 5 | `rust/crates/maintenance/src/held_step.rs` |
 | [`due_wait`](../verus/due_wait/area.json) | 14 | 10 | `rust/crates/cell-due/src/wait_step.rs` |
 | [`due_walk`](../verus/due_walk/area.json) | 7 | 6 | `rust/crates/cell-due/src/page_step.rs` |
-| [`each_entry`](../verus/each_entry/area.json) | 8 | 4 | `rust/crates/fold-core/src/each_step.rs` |
+| [`each_entry`](../verus/each_entry/area.json) | 8 | 5 | `rust/crates/fold-core/src/each_step.rs` |
 | [`effect_kind`](../verus/effect_kind/area.json) | 11 | 14 | `rust/crates/tx/src/record_effect/kind.rs` |
-| [`element_place`](../verus/element_place/area.json) | 9 | 6 | `rust/crates/format/src/metadata/element_place.rs` |
-| [`empty_range`](../verus/empty_range/area.json) | 4 | 3 | `rust/crates/typed/src/read/empty_range/occupied.rs` |
+| [`element_place`](../verus/element_place/area.json) | 11 | 8 | `rust/crates/format/src/metadata/element_place.rs` |
+| [`embedded_wal`](../verus/embedded_wal/area.json) | 60 | 50 | `rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs`, `rust/crates/typed-memory/src/durable/local/family/family_step.rs`, `rust/crates/typed-memory/src/durable/local_step.rs`, `rust/crates/typed-memory/src/durable/wal.rs`, `rust/crates/typed-memory/src/memory/clock_step.rs`, `rust/crates/typed-memory/src/memory/control_step.rs` |
+| [`empty_range`](../verus/empty_range/area.json) | 9 | 6 | `rust/crates/typed/src/read/empty_range/occupied.rs` |
 | [`end_run`](../verus/end_run/area.json) | 8 | 11 | `rust/crates/cell/src/lifecycle/end_run.rs` |
 | [`end_runs`](../verus/end_runs/area.json) | 5 | 6 | `rust/crates/keys/src/bucket/end_runs.rs` |
-| [`ended_answers`](../verus/ended_answers/area.json) | 14 | 18 | `rust/crates/reclaim-ledger/src/held_answers/ended.rs` |
+| [`ended_answers`](../verus/ended_answers/area.json) | 17 | 19 | `rust/crates/reclaim-ledger/src/held_answers/ended.rs`, `rust/crates/reclaim-ledger/src/held_answers_step.rs` |
 | [`ended_label_step`](../verus/ended_label_step/area.json) | 6 | 4 | `rust/crates/tx/src/ended_label_step.rs` |
 | [`ended_name`](../verus/ended_name/area.json) | 7 | 3 | `rust/crates/cell-records/src/ended_name.rs` |
-| [`ended_node`](../verus/ended_node/area.json) | 11 | 19 | `rust/crates/host/src/logkeeper_logs/settle_node.rs`, `rust/crates/log/src/ended_node/covered_end.rs` |
+| [`ended_node`](../verus/ended_node/area.json) | 12 | 20 | `rust/crates/host/src/logkeeper_logs/settle_node.rs`, `rust/crates/log/src/ended_node/covered_end.rs` |
 | [`ended_page`](../verus/ended_page/area.json) | 1 | 3 | `rust/crates/typed/src/read/ended_page.rs` |
 | [`ended_slices`](../verus/ended_slices/area.json) | 4 | 6 | `rust/crates/index/src/derive/ended.rs` |
 | [`ended_slot`](../verus/ended_slot/area.json) | 9 | 12 | `rust/crates/history/src/row_deadline/ended_slot.rs` |
@@ -1110,38 +1121,38 @@ The table says what is registered. A run record says what passed.
 | [`entry_step`](../verus/entry_step/area.json) | 3 | 2 | `rust/crates/cell/src/residency/entry_step.rs` |
 | [`epoch_mask`](../verus/epoch_mask/area.json) | 12 | 12 | `rust/crates/value/src/domain/declared.rs`, `rust/crates/value/src/epochs/mask.rs` |
 | [`epoch_step`](../verus/epoch_step/area.json) | 21 | 15 | `rust/crates/value/src/epochs/advance_step.rs`, `rust/crates/value/src/epochs/compare_step.rs` |
-| [`equal_columns`](../verus/equal_columns/area.json) | 2 | 2 | `rust/crates/plan/src/equal_columns.rs` |
+| [`equal_columns`](../verus/equal_columns/area.json) | 6 | 3 | `rust/crates/plan/src/equal_columns.rs`, `rust/crates/plan/src/rules/equalities/equality_step.rs` |
 | [`equal_keys`](../verus/equal_keys/area.json) | 6 | 5 | `rust/crates/query-operators/src/keys/number_word.rs` |
 | [`erase_ancestry`](../verus/erase_ancestry/area.json) | 6 | 4 | `rust/crates/adapter-api/src/evidence/cut/ancestry.rs` |
 | [`erase_audits`](../verus/erase_audits/area.json) | 21 | 13 | `rust/crates/erasure/src/audits.rs`, `rust/crates/value/src/algebra/members.rs` |
 | [`erase_deadline`](../verus/erase_deadline/area.json) | 7 | 4 | `rust/crates/erasure/src/passes/erasure/deadline.rs` |
 | [`erase_due`](../verus/erase_due/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/erasure/finish_run.rs`, `rust/crates/writer/src/pipeline/writer/commit_run.rs` |
-| [`erase_evidence`](../verus/erase_evidence/area.json) | 6 | 4 | `rust/crates/adapter-api/src/evidence/edep/observation.rs` |
+| [`erase_evidence`](../verus/erase_evidence/area.json) | 7 | 5 | `rust/crates/value/src/erase_observation.rs` |
 | [`erase_fences`](../verus/erase_fences/area.json) | 4 | 2 | `rust/crates/erase-ledger/src/mark_step.rs`, `rust/crates/row-deadlines/src/head_fence.rs` |
-| [`erase_hold`](../verus/erase_hold/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs` |
+| [`erase_hold`](../verus/erase_hold/area.json) | 5 | 5 | `rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs` |
 | [`erase_joins`](../verus/erase_joins/area.json) | 23 | 23 | `rust/crates/erasure/src/passes/erasure/answers/retirement.rs`, `rust/crates/erasure/src/passes/erasure/joins.rs` |
-| [`erase_last_word`](../verus/erase_last_word/area.json) | 18 | 14 | `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs`, `rust/crates/erasure/src/passes/collection/last_word/word.rs` |
-| [`erase_limits`](../verus/erase_limits/area.json) | 4 | 3 | `rust/crates/erase-ledger/src/erase_ledger/limits.rs` |
-| [`erase_mark`](../verus/erase_mark/area.json) | 28 | 30 | `rust/crates/erase-ledger/src/masking_mark/decision.rs` |
+| [`erase_last_word`](../verus/erase_last_word/area.json) | 28 | 24 | `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs`, `rust/crates/erasure/src/passes/collection/last_word/word.rs` |
+| [`erase_limits`](../verus/erase_limits/area.json) | 14 | 14 | `rust/crates/erase-ledger/src/erase_ledger/limits.rs` |
+| [`erase_mark`](../verus/erase_mark/area.json) | 29 | 32 | `rust/crates/erase-ledger/src/masking_mark/decision.rs` |
 | [`erase_notice`](../verus/erase_notice/area.json) | 19 | 13 | `rust/crates/typed/src/changes/erase_notice.rs`, `rust/crates/typed/src/changes/past_restore.rs` |
 | [`erase_only`](../verus/erase_only/area.json) | 3 | 5 | `rust/crates/typed/src/submit/erase_only.rs` |
-| [`erase_part`](../verus/erase_part/area.json) | 7 | 9 | `rust/crates/tx/src/transact/adapter_resolve/part_room.rs` |
+| [`erase_part`](../verus/erase_part/area.json) | 17 | 19 | `rust/crates/tx/src/transact/adapter_resolve/part_room.rs` |
 | [`erase_relatives`](../verus/erase_relatives/area.json) | 19 | 15 | `rust/crates/erase-ledger/src/retirement/head_step.rs`, `rust/crates/lineage/src/lineage/beside_loss.rs` |
 | [`erase_search`](../verus/erase_search/area.json) | 6 | 4 | `rust/crates/erasure/src/passes/erasure/plan/search_step.rs` |
-| [`erase_turn`](../verus/erase_turn/area.json) | 4 | 3 | `rust/crates/typed-memory/src/memory/erase_turn.rs` |
-| [`erasure_stage`](../verus/erasure_stage/area.json) | 5 | 6 | `rust/crates/catalog/src/erasure_stage_step.rs` |
+| [`erase_turn`](../verus/erase_turn/area.json) | 6 | 4 | `rust/crates/typed-memory/src/memory/erase_turn.rs` |
+| [`erasure_stage`](../verus/erasure_stage/area.json) | 5 | 9 | `rust/crates/catalog/src/erasure_stage_step.rs` |
 | [`error_codes`](../verus/error_codes/area.json) | 11 | 8 | `rust/crates/value/src/error/code.rs`, `rust/crates/value/src/error/same_kind.rs` |
-| [`error_table`](../verus/error_table/area.json) | 29 | 24 | `rust/crates/value/src/error/cure.rs`, `rust/crates/wire/src/error_codec/table.rs` |
-| [`event_columns`](../verus/event_columns/area.json) | 7 | 8 | `rust/crates/format/src/batch/event_columns.rs` |
+| [`error_table`](../verus/error_table/area.json) | 60 | 53 | `rust/crates/adapter-api/src/status/refusal_step.rs`, `rust/crates/value/src/error/cure.rs`, `rust/crates/wire/src/error_codec/table.rs` |
+| [`event_columns`](../verus/event_columns/area.json) | 12 | 15 | `rust/crates/format/src/batch/event_columns.rs` |
 | [`event_page`](../verus/event_page/area.json) | 12 | 10 | `rust/crates/format/src/batch/legs.rs`, `rust/crates/format/src/frame_step.rs`, `rust/crates/unit-store/src/digest_step.rs`, `rust/crates/value/src/time/position_bytes.rs` |
-| [`event_page_rules`](../verus/event_page_rules/area.json) | 10 | 10 | `rust/crates/format/src/batch/page_rules.rs` |
-| [`event_time`](../verus/event_time/area.json) | 27 | 16 | `rust/crates/value/src/time/event_position.rs`, `rust/crates/value/src/time/interval.rs`, `rust/crates/value/src/time/log_cutoff.rs`, `rust/crates/value/src/time/origin_bytes.rs`, `rust/crates/value/src/timestamp.rs` |
+| [`event_page_rules`](../verus/event_page_rules/area.json) | 13 | 12 | `rust/crates/format/src/batch/page_rules.rs` |
+| [`event_time`](../verus/event_time/area.json) | 30 | 20 | `rust/crates/value/src/time/event_position.rs`, `rust/crates/value/src/time/interval.rs`, `rust/crates/value/src/time/log_cutoff.rs`, `rust/crates/value/src/time/origin_bytes.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`every_value_order`](../verus/every_value_order/area.json) | 13 | 8 | `rust/crates/typed/src/query/tuple_expr/alike.rs`, `rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs`, `rust/crates/typed/src/query/tuple_expr/value_order.rs` |
 | [`evidence_run`](../verus/evidence_run/area.json) | 6 | 13 | `rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs` |
 | [`exact_sum`](../verus/exact_sum/area.json) | 70 | 29 | `rust/crates/scalar/src/limbs.rs`, `rust/crates/value/src/exact_sum/answer.rs`, `rust/crates/value/src/exact_sum/digits.rs`, `rust/crates/value/src/exact_sum/magnitude.rs`, `rust/crates/value/src/exact_sum/nearest.rs`, `rust/crates/value/src/exact_sum/ratio.rs`, `rust/crates/value/src/exact_sum/state.rs` |
 | [`exact_ticks`](../verus/exact_ticks/area.json) | 1 | 3 | `rust/crates/value/src/exact_ticks.rs` |
 | [`expire_run`](../verus/expire_run/area.json) | 14 | 14 | `rust/crates/cell-records/src/records/fork_step.rs`, `rust/crates/cell/src/lifecycle/acts/expire_run.rs` |
-| [`expiry_invitation`](../verus/expiry_invitation/area.json) | 8 | 5 | `rust/crates/writer/src/pipeline/expiry/invitation_step.rs` |
+| [`expiry_invitation`](../verus/expiry_invitation/area.json) | 11 | 9 | `rust/crates/writer/src/pipeline/expiry/invitation_step.rs` |
 | [`expiry_step`](../verus/expiry_step/area.json) | 17 | 19 | `rust/crates/typed/src/erase/row_ends.rs` |
 | [`expose_run`](../verus/expose_run/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/restore/expose_run.rs` |
 | [`exposed_pieces`](../verus/exposed_pieces/area.json) | 6 | 5 | `rust/crates/geometry/src/topology/exposed.rs` |
@@ -1149,50 +1160,51 @@ The table says what is registered. A run record says what passed.
 | [`extremum`](../verus/extremum/area.json) | 3 | 4 | `rust/crates/scalar/src/extremum.rs` |
 | [`failed_pairs`](../verus/failed_pairs/area.json) | 7 | 6 | `rust/crates/typed/src/maintained/failed_pairs.rs` |
 | [`failure_step`](../verus/failure_step/area.json) | 4 | 7 | `rust/crates/plan/src/failure_step.rs` |
-| [`fair_shares`](../verus/fair_shares/area.json) | 33 | 23 | `rust/crates/budget/src/fair/shares.rs`, `rust/crates/budget/src/fair_share.rs`, `rust/crates/budget/src/qos/slots.rs`, `rust/crates/value/src/tally.rs` |
-| [`family_end`](../verus/family_end/area.json) | 12 | 15 | `rust/crates/reclaim/src/family_end.rs` |
+| [`fair_shares`](../verus/fair_shares/area.json) | 38 | 31 | `rust/crates/budget/src/fair/shares.rs`, `rust/crates/budget/src/fair_share.rs`, `rust/crates/budget/src/qos/slots.rs`, `rust/crates/value/src/tally.rs` |
+| [`family_end`](../verus/family_end/area.json) | 12 | 16 | `rust/crates/reclaim/src/family_end.rs` |
 | [`family_key_run`](../verus/family_key_run/area.json) | 3 | 5 | `rust/crates/keys/src/family_key_run.rs` |
-| [`family_member`](../verus/family_member/area.json) | 15 | 14 | `rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs` |
-| [`family_walk`](../verus/family_walk/area.json) | 9 | 10 | `rust/crates/cell/src/pool_reads/family_step.rs` |
-| [`feed_admission`](../verus/feed_admission/area.json) | 6 | 6 | `rust/crates/adapter-server/src/protocol/interests/admission_step.rs` |
+| [`family_member`](../verus/family_member/area.json) | 94 | 79 | `rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs`, `rust/crates/typed-memory/src/memory/family_step.rs`, `rust/crates/typed/src/erase/member_reply.rs` |
+| [`family_walk`](../verus/family_walk/area.json) | 13 | 16 | `rust/crates/cell/src/pool_reads/family_step.rs` |
+| [`feed_admission`](../verus/feed_admission/area.json) | 8 | 9 | `rust/crates/adapter-server/src/protocol/interests/admission_step.rs` |
 | [`feed_cursor`](../verus/feed_cursor/area.json) | 2 | 5 | `rust/crates/typed/src/changes/cursor_order.rs` |
-| [`feed_delivery`](../verus/feed_delivery/area.json) | 93 | 63 | `rust/crates/database/src/feeds/clear_history.rs`, `rust/crates/database/src/feeds/line_point.rs`, `rust/crates/database/src/feeds/page_end.rs`, `rust/crates/database/src/feeds/page_start.rs`, `rust/crates/database/src/feeds/row_commit.rs`, `rust/crates/fold-persisted/src/history/signed_line.rs`, `rust/crates/typed/src/changes/coverage.rs`, `rust/crates/typed/src/changes/delivery.rs`, `rust/crates/typed/src/changes/replaced.rs`, `rust/crates/typed/src/changes/scoped_number.rs`, `rust/crates/typed/src/changes/told.rs`, `rust/crates/typed/src/changes/writer_cursor.rs`, `rust/crates/value/src/position/key.rs` |
+| [`feed_delivery`](../verus/feed_delivery/area.json) | 139 | 107 | `rust/crates/database/src/feeds/clear_history.rs`, `rust/crates/database/src/feeds/line_point.rs`, `rust/crates/database/src/feeds/page_end.rs`, `rust/crates/database/src/feeds/page_start.rs`, `rust/crates/database/src/feeds/row_commit.rs`, `rust/crates/fold-persisted/src/history/signed_line.rs`, `rust/crates/fold-persisted/src/history/signers.rs`, `rust/crates/session/src/visibility/page_step.rs`, `rust/crates/typed-memory/src/memory/feeds/feed_step.rs`, `rust/crates/typed/src/changes/coverage.rs`, `rust/crates/typed/src/changes/delivery.rs`, `rust/crates/typed/src/changes/replaced.rs`, `rust/crates/typed/src/changes/scoped_number.rs`, `rust/crates/typed/src/changes/told.rs`, `rust/crates/typed/src/changes/writer_cursor.rs`, `rust/crates/value/src/position/key.rs` |
 | [`feed_end`](../verus/feed_end/area.json) | 21 | 21 | `rust/crates/typed/src/changes/erase_marks.rs`, `rust/crates/typed/src/changes/feed_end.rs` |
 | [`feed_following`](../verus/feed_following/area.json) | 4 | 7 | `rust/crates/effects/src/actor/exclusive.rs`, `rust/crates/pool-feed/src/following.rs` |
 | [`feed_freshness`](../verus/feed_freshness/area.json) | 23 | 22 | `rust/crates/pool-feed/src/head_read.rs` |
 | [`feed_hold`](../verus/feed_hold/area.json) | 7 | 4 | `rust/crates/typed/src/changes/feed_hold_step.rs` |
 | [`feed_page`](../verus/feed_page/area.json) | 2 | 6 | `rust/crates/typed/src/changes/feed_page.rs` |
 | [`feed_wait`](../verus/feed_wait/area.json) | 10 | 10 | `rust/crates/database/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |
-| [`feed_watch`](../verus/feed_watch/area.json) | 14 | 10 | `rust/crates/database/src/read_progress/wake_step.rs`, `rust/crates/database/src/read_progress/watch_step.rs` |
+| [`feed_watch`](../verus/feed_watch/area.json) | 14 | 12 | `rust/crates/database/src/read_progress/wake_step.rs`, `rust/crates/database/src/read_progress/watch_step.rs` |
 | [`fence_claims`](../verus/fence_claims/area.json) | 4 | 3 | `rust/crates/typed/src/judge/fence/claims.rs` |
 | [`fence_drain`](../verus/fence_drain/area.json) | 7 | 7 | `rust/crates/writer/src/pipeline/fences/drain_step.rs` |
-| [`fence_gate`](../verus/fence_gate/area.json) | 3 | 7 | `rust/crates/tx/src/transact/fence_gate.rs` |
-| [`fence_line`](../verus/fence_line/area.json) | 24 | 16 | `rust/crates/typed/src/fence/lineage.rs` |
+| [`fence_gate`](../verus/fence_gate/area.json) | 4 | 8 | `rust/crates/tx/src/transact/fence_gate.rs` |
+| [`fence_line`](../verus/fence_line/area.json) | 47 | 28 | `rust/crates/typed/src/fence/issuer_order.rs`, `rust/crates/typed/src/fence/lineage.rs`, `rust/crates/typed/src/fence/mark.rs`, `rust/crates/typed/src/fence/reseal.rs`, `rust/crates/typed/src/fence/spans.rs` |
 | [`fence_mark`](../verus/fence_mark/area.json) | 13 | 8 | `rust/crates/typed/src/fence/mark.rs`, `rust/crates/typed/src/fence/spans.rs` |
-| [`fence_marks`](../verus/fence_marks/area.json) | 6 | 6 | `rust/crates/cell-records/src/fences/mark_step.rs` |
+| [`fence_marks`](../verus/fence_marks/area.json) | 13 | 10 | `rust/crates/cell-records/src/fences/mark_step.rs` |
 | [`fence_premise`](../verus/fence_premise/area.json) | 4 | 6 | `rust/crates/tx/src/transact/fence_premise.rs` |
 | [`fence_step`](../verus/fence_step/area.json) | 6 | 5 | `rust/crates/cell-records/src/fences/step.rs` |
-| [`fence_turn`](../verus/fence_turn/area.json) | 1 | 2 | `rust/crates/fold-persisted/src/history/fence_edits/turn.rs` |
+| [`fence_turn`](../verus/fence_turn/area.json) | 8 | 4 | `rust/crates/fold-persisted/src/history/fence_edits/turn.rs`, `rust/crates/fold-persisted/src/history/fence_edits_step.rs` |
 | [`field_shape`](../verus/field_shape/area.json) | 9 | 4 | `rust/crates/adapter-server/src/protocol/fields/shape_step.rs` |
 | [`file_block`](../verus/file_block/area.json) | 9 | 9 | `rust/crates/format/src/file_block.rs` |
-| [`filter_carry`](../verus/filter_carry/area.json) | 4 | 5 | `rust/crates/plan/src/filter_carry.rs` |
-| [`filter_meaning`](../verus/filter_meaning/area.json) | 62 | 53 | `rust/crates/typed/src/filter/kernels.rs`, `rust/crates/typed/src/filter/kind.rs`, `rust/crates/typed/src/filter/mask.rs`, `rust/crates/typed/src/filter/meaning.rs`, `rust/crates/typed/src/query/tuple_expr/value_order.rs` |
-| [`filter_needs`](../verus/filter_needs/area.json) | 6 | 5 | `rust/crates/typed/src/filter/needs.rs` |
+| [`filter_carry`](../verus/filter_carry/area.json) | 9 | 10 | `rust/crates/plan/src/filter_carry.rs` |
+| [`filter_meaning`](../verus/filter_meaning/area.json) | 65 | 57 | `rust/crates/typed/src/filter/byte_match.rs`, `rust/crates/typed/src/filter/kernels.rs`, `rust/crates/typed/src/filter/kind.rs`, `rust/crates/typed/src/filter/mask.rs`, `rust/crates/typed/src/filter/meaning.rs`, `rust/crates/typed/src/query/tuple_expr/value_order.rs` |
+| [`filter_needs`](../verus/filter_needs/area.json) | 6 | 7 | `rust/crates/typed/src/filter/needs.rs` |
 | [`filter_shape`](../verus/filter_shape/area.json) | 8 | 5 | `rust/crates/typed/src/filter/shape.rs`, `rust/crates/typed/src/query/tuple_expr/number_form.rs` |
 | [`final_receipt`](../verus/final_receipt/area.json) | 13 | 6 | `rust/crates/erase-ledger/src/settled/roots.rs`, `rust/crates/erasure/src/passes/erasure/retained.rs`, `rust/crates/erasure/src/passes/erasure/upload_claim.rs`, `rust/crates/fold-core/src/publish_step.rs` |
 | [`finished_erase`](../verus/finished_erase/area.json) | 14 | 20 | `rust/crates/erase-ledger/src/finished.rs` |
-| [`firing_class`](../verus/firing_class/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs` |
-| [`first_expiry`](../verus/first_expiry/area.json) | 6 | 4 | `rust/crates/typed/src/read/first_expiry/proved.rs` |
+| [`firing_class`](../verus/firing_class/area.json) | 7 | 6 | `rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs` |
+| [`first_expiry`](../verus/first_expiry/area.json) | 18 | 10 | `rust/crates/typed/src/read/first_expiry/first_expiry_step.rs`, `rust/crates/typed/src/read/first_expiry/proved.rs` |
 | [`first_ids`](../verus/first_ids/area.json) | 9 | 8 | `rust/crates/fold-persisted/src/persisted/first_ids.rs` |
-| [`first_rows`](../verus/first_rows/area.json) | 8 | 4 | `rust/crates/typed/src/read/first_rows.rs` |
+| [`first_rows`](../verus/first_rows/area.json) | 8 | 9 | `rust/crates/typed/src/read/first_rows.rs` |
 | [`fixed_certificate`](../verus/fixed_certificate/area.json) | 5 | 5 | `rust/crates/deploy/src/providers/standing_step.rs` |
-| [`flat_key`](../verus/flat_key/area.json) | 4 | 7 | `rust/crates/query-operators/src/scalar_key/flat_key.rs` |
+| [`flat_key`](../verus/flat_key/area.json) | 10 | 13 | `rust/crates/query-operators/src/keys/batch/list_node.rs`, `rust/crates/query-operators/src/scalar_key/flat_key.rs` |
 | [`flat_truth`](../verus/flat_truth/area.json) | 20 | 17 | `rust/crates/format/src/key_bound.rs`, `rust/crates/query-operators/src/flat_scan.rs`, `rust/crates/value/src/flat_truth.rs` |
-| [`floor_raise`](../verus/floor_raise/area.json) | 6 | 8 | `rust/crates/log/src/restorable_floor/raise.rs` |
+| [`floor_raise`](../verus/floor_raise/area.json) | 15 | 13 | `rust/crates/log/src/restorable_floor/raise.rs` |
 | [`floor_raise_step`](../verus/floor_raise_step/area.json) | 19 | 12 | `rust/crates/writer/src/pipeline/floor_raise/raise_step.rs` |
-| [`flow_step`](../verus/flow_step/area.json) | 13 | 12 | `rust/crates/writer/src/pipeline/flow/flow_step.rs` |
-| [`fold`](../verus/fold/area.json) | 221 | 218 | `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/fold-persisted/src/history/value_line.rs`, `rust/crates/history/src/frame_header/placement.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/log/src/segment_log/packet.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/log/src/segment_log/retained/reading.rs`, `rust/crates/tx/src/replay/anchor.rs`, `rust/crates/tx/src/replay/chain.rs`, `rust/crates/tx/src/replay/charges.rs`, `rust/crates/tx/src/replay/checkpoint.rs`, `rust/crates/tx/src/replay/frame_index.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/replay/roots.rs`, `rust/crates/tx/src/replay/standing.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
+| [`flow_step`](../verus/flow_step/area.json) | 13 | 14 | `rust/crates/writer/src/pipeline/flow/flow_step.rs` |
+| [`fold`](../verus/fold/area.json) | 227 | 223 | `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/fold-persisted/src/history/value_line.rs`, `rust/crates/history/src/frame_header/placement.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/log/src/segment_log/packet.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/log/src/segment_log/retained/reading.rs`, `rust/crates/tx/src/replay/anchor.rs`, `rust/crates/tx/src/replay/chain.rs`, `rust/crates/tx/src/replay/charges.rs`, `rust/crates/tx/src/replay/checkpoint.rs`, `rust/crates/tx/src/replay/frame_index.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/replay/roots.rs`, `rust/crates/tx/src/replay/standing.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`fold_encoder`](../verus/fold_encoder/area.json) | 8 | 2 | `rust/crates/fold-persisted/src/sections/catalog/encoder.rs` |
+| [`fold_tx_engine_steps`](../verus/fold_tx_engine_steps/area.json) | 91 | 83 | `rust/crates/fold-persisted/src/durable_roots/roots_step.rs`, `rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs`, `rust/crates/tx/src/replay/replay_step.rs`, `rust/crates/tx/src/transact/db_writer/writer_step.rs` |
 | [`followed_head`](../verus/followed_head/area.json) | 3 | 4 | `rust/crates/cell/src/pool_reads/still_head.rs` |
 | [`footprint_cover`](../verus/footprint_cover/area.json) | 16 | 11 | `rust/crates/index-witness/src/count.rs`, `rust/crates/index-witness/src/cover.rs` |
 | [`footprint_touch`](../verus/footprint_touch/area.json) | 8 | 8 | `rust/crates/index-witness/src/touch.rs`, `rust/crates/typed/src/filter/places.rs` |
@@ -1202,172 +1214,177 @@ The table says what is registered. A run record says what passed.
 | [`fork_genesis`](../verus/fork_genesis/area.json) | 10 | 11 | `rust/crates/history/src/lineage/fork_genesis.rs` |
 | [`fork_keeps`](../verus/fork_keeps/area.json) | 10 | 16 | `rust/crates/lineage/src/lineage/birth_edge.rs`, `rust/crates/reclaim/src/counted_roots.rs` |
 | [`fork_list_step`](../verus/fork_list_step/area.json) | 1 | 2 | `rust/crates/cell/src/lifecycle/fork_list_step.rs` |
-| [`fork_staging`](../verus/fork_staging/area.json) | 16 | 13 | `rust/crates/store/src/fork_upload/staging_step.rs` |
-| [`fork_step`](../verus/fork_step/area.json) | 18 | 18 | `rust/crates/cell-records/src/records/fork_step.rs` |
+| [`fork_staging`](../verus/fork_staging/area.json) | 22 | 18 | `rust/crates/store/src/fork_upload/staging_step.rs` |
+| [`fork_step`](../verus/fork_step/area.json) | 15 | 18 | `rust/crates/cell-records/src/records/fork_step.rs` |
 | [`fork_wire`](../verus/fork_wire/area.json) | 38 | 22 | `rust/crates/history/src/lineage/fork_wire.rs`, `rust/crates/value/src/proto_field.rs` |
-| [`format_tag`](../verus/format_tag/area.json) | 4 | 3 | `rust/crates/value/src/format_tag.rs` |
+| [`format_col_engine_steps`](../verus/format_col_engine_steps/area.json) | 104 | 94 | `rust/crates/columnar/src/batch_step.rs`, `rust/crates/columnar/src/batch_work_step.rs`, `rust/crates/format/src/batch/batch_step.rs`, `rust/crates/format/src/ipc/read_step.rs`, `rust/crates/format/src/metadata/metadata_step.rs` |
+| [`format_tag`](../verus/format_tag/area.json) | 5 | 4 | `rust/crates/value/src/format_tag.rs` |
 | [`forwarded_part`](../verus/forwarded_part/area.json) | 4 | 3 | `rust/crates/tx/src/transact/peer/part.rs` |
-| [`found_writes`](../verus/found_writes/area.json) | 2 | 3 | `rust/crates/session/src/connection/placed_write/found_step.rs` |
-| [`founder_entry`](../verus/founder_entry/area.json) | 8 | 7 | `rust/crates/cell-records/src/records/founder_step.rs` |
+| [`found_writes`](../verus/found_writes/area.json) | 8 | 11 | `rust/crates/session/src/connection/placed_write/found_step.rs` |
+| [`founder_entry`](../verus/founder_entry/area.json) | 12 | 12 | `rust/crates/cell-records/src/records/founder_step.rs` |
 | [`founder_raise`](../verus/founder_raise/area.json) | 2 | 5 | `rust/crates/tx/src/founder_authority/raise.rs` |
-| [`fragment_source`](../verus/fragment_source/area.json) | 2 | 3 | `rust/crates/query-scan/src/fragment_source.rs` |
+| [`fragment_source`](../verus/fragment_source/area.json) | 2 | 4 | `rust/crates/query-scan/src/fragment_source.rs` |
 | [`frame_bound`](../verus/frame_bound/area.json) | 12 | 8 | `rust/crates/erasure/src/passes/erasure/frame_bound.rs` |
 | [`frame_fill`](../verus/frame_fill/area.json) | 5 | 6 | `rust/crates/query-operators/src/frame_fill.rs` |
 | [`frame_keys`](../verus/frame_keys/area.json) | 7 | 7 | `rust/crates/typed/src/count_contributors/ascent.rs` |
-| [`frame_lookup`](../verus/frame_lookup/area.json) | 7 | 11 | `rust/crates/log/src/segment_log/frame_step.rs` |
-| [`fresh_cut`](../verus/fresh_cut/area.json) | 14 | 18 | `rust/crates/database/src/view_cache/turns.rs`, `rust/crates/log/src/fresh/joining.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs` |
+| [`frame_lookup`](../verus/frame_lookup/area.json) | 11 | 15 | `rust/crates/log/src/segment_log/frame_step.rs` |
+| [`fresh_cut`](../verus/fresh_cut/area.json) | 21 | 22 | `rust/crates/database/src/view_cache/turns.rs`, `rust/crates/log/src/fresh/joining.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs` |
 | [`fresh_observation`](../verus/fresh_observation/area.json) | 6 | 6 | `rust/crates/adapter-api/src/evidence/observation.rs`, `rust/crates/value/src/timestamp.rs` |
+| [`fsst_stream`](../verus/fsst_stream/area.json) | 16 | 10 | `rust/crates/format/src/fsst/stream.rs` |
 | [`gathered_parts`](../verus/gathered_parts/area.json) | 3 | 2 | `rust/crates/tx/src/publication/gathered.rs` |
-| [`generation_floor`](../verus/generation_floor/area.json) | 26 | 19 | `rust/crates/typed/src/generation_floor/floor.rs`, `rust/crates/typed/src/generation_floor/held.rs`, `rust/crates/value/src/key_id/generation_name.rs` |
-| [`generation_gaps`](../verus/generation_gaps/area.json) | 26 | 18 | `rust/crates/erasure/src/passes/collection/coverage/certified.rs`, `rust/crates/erasure/src/passes/collection/coverage/gaps.rs` |
+| [`generation_floor`](../verus/generation_floor/area.json) | 31 | 22 | `rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs`, `rust/crates/typed/src/generation_floor/floor.rs`, `rust/crates/typed/src/generation_floor/held.rs`, `rust/crates/value/src/key_id/generation_name.rs` |
+| [`generation_gaps`](../verus/generation_gaps/area.json) | 24 | 17 | `rust/crates/erasure/src/passes/collection/coverage/certified.rs`, `rust/crates/erasure/src/passes/collection/coverage/gaps.rs` |
 | [`give_up_run`](../verus/give_up_run/area.json) | 4 | 6 | `rust/crates/writer/src/pipeline/restore/give_up_run.rs` |
-| [`given_back`](../verus/given_back/area.json) | 13 | 9 | `rust/crates/cell/src/lifecycle/started_step.rs`, `rust/crates/cell/src/residency/left_step.rs`, `rust/crates/keys/src/keyrings/slot_users.rs` |
+| [`given_back`](../verus/given_back/area.json) | 15 | 12 | `rust/crates/cell/src/lifecycle/started_step.rs`, `rust/crates/cell/src/residency/left_step.rs`, `rust/crates/keys/src/keyrings/slot_users.rs` |
 | [`gone_answer`](../verus/gone_answer/area.json) | 4 | 3 | `rust/crates/cell-records/src/gone_answer.rs` |
 | [`grant_step`](../verus/grant_step/area.json) | 3 | 2 | `rust/crates/cell/src/lifecycle/seats/grant_step.rs` |
-| [`group_admission`](../verus/group_admission/area.json) | 6 | 6 | `rust/crates/query-operators/src/group_admission.rs` |
+| [`group_admission`](../verus/group_admission/area.json) | 6 | 9 | `rust/crates/query-operators/src/group_admission.rs` |
 | [`group_budget`](../verus/group_budget/area.json) | 10 | 9 | `rust/crates/writer/src/pipeline/writer/submission/group_budget.rs` |
 | [`group_filter`](../verus/group_filter/area.json) | 3 | 2 | `rust/crates/plan/src/group_filter.rs` |
 | [`group_key`](../verus/group_key/area.json) | 8 | 8 | `rust/crates/typed/src/query/tuple_expr/group_key.rs` |
-| [`group_member`](../verus/group_member/area.json) | 15 | 9 | `rust/crates/writer/src/pipeline/writer/decisions/member_step.rs` |
-| [`group_order`](../verus/group_order/area.json) | 11 | 11 | `rust/crates/query-operators/src/group_order.rs` |
-| [`group_steps`](../verus/group_steps/area.json) | 10 | 4 | `rust/crates/fold-persisted/src/history/group_steps.rs` |
-| [`guarded_write`](../verus/guarded_write/area.json) | 41 | 38 | `rust/crates/tx/src/model/effects.rs`, `rust/crates/tx/src/model/submission.rs` |
-| [`handle_lease`](../verus/handle_lease/area.json) | 5 | 5 | `rust/crates/session/src/node_runtime/registry/lease_step.rs` |
-| [`hash_split`](../verus/hash_split/area.json) | 31 | 16 | `rust/crates/query-operators/src/hash_split.rs` |
-| [`head_choice`](../verus/head_choice/area.json) | 6 | 5 | `rust/crates/database/src/head_choice.rs` |
+| [`group_member`](../verus/group_member/area.json) | 19 | 13 | `rust/crates/writer/src/pipeline/writer/decisions/member_step.rs` |
+| [`group_order`](../verus/group_order/area.json) | 11 | 14 | `rust/crates/query-operators/src/group_order.rs` |
+| [`group_steps`](../verus/group_steps/area.json) | 16 | 9 | `rust/crates/fold-persisted/src/history/group_counts/name_parts.rs`, `rust/crates/fold-persisted/src/history/group_steps.rs` |
+| [`guarded_write`](../verus/guarded_write/area.json) | 44 | 41 | `rust/crates/tx/src/model/effects.rs`, `rust/crates/tx/src/model/submission.rs`, `rust/crates/value/src/admission/tag.rs` |
+| [`handle_lease`](../verus/handle_lease/area.json) | 12 | 14 | `rust/crates/session/src/node_runtime/registry/lease_step.rs` |
+| [`hash_split`](../verus/hash_split/area.json) | 33 | 21 | `rust/crates/query-operators/src/hash_split.rs` |
+| [`head_choice`](../verus/head_choice/area.json) | 7 | 6 | `rust/crates/database/src/head_choice.rs` |
 | [`head_cut`](../verus/head_cut/area.json) | 9 | 13 | `rust/crates/log/src/scoped_head/cut_walk.rs` |
-| [`head_gives_way`](../verus/head_gives_way/area.json) | 11 | 12 | `rust/crates/log/src/database_scope/end_step.rs` |
+| [`head_gives_way`](../verus/head_gives_way/area.json) | 11 | 13 | `rust/crates/log/src/database_scope/end_step.rs` |
 | [`head_round`](../verus/head_round/area.json) | 4 | 6 | `rust/crates/log/src/segment_log/round_step.rs` |
-| [`head_step`](../verus/head_step/area.json) | 12 | 21 | `rust/crates/log/src/scoped_head/head_step.rs` |
-| [`header_commitment`](../verus/header_commitment/area.json) | 17 | 14 | `rust/crates/history/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |
+| [`head_step`](../verus/head_step/area.json) | 14 | 22 | `rust/crates/log/src/scoped_head/head_step.rs` |
+| [`header_commitment`](../verus/header_commitment/area.json) | 29 | 26 | `rust/crates/history/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |
 | [`header_image`](../verus/header_image/area.json) | 32 | 27 | `rust/crates/history/src/frame_header/header.rs`, `rust/crates/history/src/frame_header/layout.rs`, `rust/crates/history/src/frame_header/opening.rs`, `rust/crates/history/src/frame_header/wire.rs` |
-| [`held_copies`](../verus/held_copies/area.json) | 13 | 7 | `rust/crates/fold-persisted/src/history/held_copies_step.rs` |
+| [`held_copies`](../verus/held_copies/area.json) | 17 | 9 | `rust/crates/fold-persisted/src/history/held_copies_step.rs` |
 | [`held_copies_order`](../verus/held_copies_order/area.json) | 5 | 10 | `rust/crates/tx/src/transact/decide/held_copies/order.rs` |
-| [`held_seat`](../verus/held_seat/area.json) | 3 | 4 | `rust/crates/cell/src/residency/held_step.rs` |
-| [`held_tail`](../verus/held_tail/area.json) | 2 | 4 | `rust/crates/log/src/ended/tail_step.rs` |
+| [`held_seat`](../verus/held_seat/area.json) | 9 | 8 | `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/cell/src/residency/held_step.rs` |
+| [`held_tail`](../verus/held_tail/area.json) | 8 | 10 | `rust/crates/log/src/ended/tail_step.rs` |
 | [`held_windows`](../verus/held_windows/area.json) | 7 | 6 | `rust/crates/typed/src/read/held_windows.rs` |
 | [`history_directory`](../verus/history_directory/area.json) | 19 | 11 | `rust/crates/format/src/entity_history/directory.rs` |
 | [`history_floor`](../verus/history_floor/area.json) | 11 | 10 | `rust/crates/fold-persisted/src/history/retention/floor.rs`, `rust/crates/history/src/restored_claims.rs` |
-| [`history_page`](../verus/history_page/area.json) | 6 | 7 | `rust/crates/cell-records/src/seal_history/page_step.rs` |
+| [`history_page`](../verus/history_page/area.json) | 23 | 20 | `rust/crates/cell-records/src/seal_history/page_step.rs` |
 | [`history_policy`](../verus/history_policy/area.json) | 3 | 2 | `rust/crates/cell-records/src/records/history_window.rs` |
 | [`history_tiling`](../verus/history_tiling/area.json) | 6 | 5 | `rust/crates/format/src/entity_history/tiling.rs` |
-| [`hold_cover`](../verus/hold_cover/area.json) | 5 | 2 | `rust/crates/typed/src/erase/hold_cover.rs` |
+| [`hold_cover`](../verus/hold_cover/area.json) | 22 | 13 | `rust/crates/typed/src/erase/hold_cover.rs`, `rust/crates/typed/src/judge/held_account.rs` |
 | [`holder_step`](../verus/holder_step/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs` |
-| [`home_step`](../verus/home_step/area.json) | 6 | 7 | `rust/crates/writer/src/pipeline/cut_evidence/home_step.rs` |
+| [`home_step`](../verus/home_step/area.json) | 8 | 8 | `rust/crates/writer/src/pipeline/cut_evidence/home_step.rs` |
 | [`host_supervision`](../verus/host_supervision/area.json) | 2 | 4 | `rust/crates/host/src/driver/supervision.rs` |
 | [`hosted_reach`](../verus/hosted_reach/area.json) | 7 | 4 | `rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs` |
 | [`hot_run`](../verus/hot_run/area.json) | 10 | 9 | `rust/crates/cell/src/lifecycle/seats/hot_run.rs` |
-| [`id_bounds`](../verus/id_bounds/area.json) | 10 | 5 | `rust/crates/typed/src/read/point_ids.rs`, `rust/crates/typed/src/recorded_answer/early_page.rs` |
+| [`id_bounds`](../verus/id_bounds/area.json) | 10 | 8 | `rust/crates/typed/src/read/point_ids.rs`, `rust/crates/typed/src/recorded_answer/early_page.rs` |
 | [`id_claim`](../verus/id_claim/area.json) | 20 | 6 | `rust/crates/cell-records/src/records/claim_run.rs`, `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
-| [`id_slices`](../verus/id_slices/area.json) | 3 | 4 | `rust/crates/session/src/analytical/slice_step.rs` |
-| [`idle_bound`](../verus/idle_bound/area.json) | 31 | 25 | `rust/crates/history/src/frame_header/idle_bound.rs` |
-| [`idle_codec`](../verus/idle_codec/area.json) | 15 | 13 | `rust/crates/history/src/frame_header/idle/stored.rs` |
+| [`id_slices`](../verus/id_slices/area.json) | 6 | 7 | `rust/crates/session/src/analytical/slice_step.rs` |
+| [`idle_bound`](../verus/idle_bound/area.json) | 33 | 27 | `rust/crates/history/src/frame_header/idle_bound.rs` |
+| [`idle_codec`](../verus/idle_codec/area.json) | 21 | 17 | `rust/crates/history/src/frame_header/idle/stored.rs` |
 | [`idle_root`](../verus/idle_root/area.json) | 9 | 6 | `rust/crates/writer/src/pipeline/flush/idle_root.rs` |
-| [`iid_block`](../verus/iid_block/area.json) | 30 | 21 | `rust/crates/format/src/iid_block.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/scalar/src/lex.rs` |
-| [`iid_bounds`](../verus/iid_bounds/area.json) | 58 | 40 | `rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs`, `rust/crates/format/src/iid_bounds.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/format/src/page_ids.rs`, `rust/crates/format/src/page_walk.rs`, `rust/crates/scalar/src/lex.rs` |
+| [`iid_block`](../verus/iid_block/area.json) | 30 | 22 | `rust/crates/format/src/iid_block.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/scalar/src/lex.rs` |
+| [`iid_bounds`](../verus/iid_bounds/area.json) | 60 | 41 | `rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs`, `rust/crates/format/src/iid_bounds.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/format/src/page_ids.rs`, `rust/crates/format/src/page_walk.rs`, `rust/crates/scalar/src/lex.rs` |
 | [`iid_partition`](../verus/iid_partition/area.json) | 7 | 13 | `rust/crates/format/src/trie/leaf_split_step.rs`, `rust/crates/format/src/trie/partition_step.rs` |
-| [`image_answer`](../verus/image_answer/area.json) | 11 | 6 | `rust/crates/erase-ledger/src/carried/answer.rs` |
-| [`image_end`](../verus/image_end/area.json) | 6 | 6 | `rust/crates/log/src/segment_log/image_end.rs` |
-| [`image_names`](../verus/image_names/area.json) | 2 | 4 | `rust/crates/erase-ledger/src/carried/naming.rs` |
+| [`image_answer`](../verus/image_answer/area.json) | 11 | 9 | `rust/crates/erase-ledger/src/carried/answer.rs` |
+| [`image_end`](../verus/image_end/area.json) | 7 | 8 | `rust/crates/log/src/segment_log/image_end.rs` |
+| [`image_names`](../verus/image_names/area.json) | 4 | 6 | `rust/crates/erase-ledger/src/carried/naming.rs` |
 | [`implied_constants`](../verus/implied_constants/area.json) | 2 | 4 | `rust/crates/plan/src/implied_constants.rs` |
 | [`import_end`](../verus/import_end/area.json) | 4 | 4 | `rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs` |
 | [`import_run`](../verus/import_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
 | [`index_answer`](../verus/index_answer/area.json) | 4 | 6 | `rust/crates/index/src/answer_rules.rs` |
 | [`index_edit`](../verus/index_edit/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/live/transaction/index_step.rs`, `rust/crates/tx/src/transact/index_change.rs` |
 | [`index_zone`](../verus/index_zone/area.json) | 4 | 6 | `rust/crates/index/src/zone_rules.rs` |
-| [`ingress_route`](../verus/ingress_route/area.json) | 13 | 10 | `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs` |
+| [`infra_engine_steps`](../verus/infra_engine_steps/area.json) | 67 | 61 | `rust/crates/lineage/src/lineage/lineage_step.rs`, `rust/crates/session/src/session/state/session_state_step.rs`, `rust/crates/unit-store/src/unit_store_step.rs` |
+| [`infra_small_crates`](../verus/infra_small_crates/area.json) | 91 | 85 | `rust/crates/cli/src/cli_step.rs`, `rust/crates/identity-aws/src/aws_step.rs`, `rust/crates/identity-issuer/src/issuer_step.rs`, `rust/crates/layout/src/layout_step.rs`, `rust/crates/observe/src/observe_step.rs`, `rust/crates/outbound/src/outbound_step.rs`, `rust/crates/scratch/src/scratch_step.rs` |
+| [`ingress_route`](../verus/ingress_route/area.json) | 53 | 37 | `rust/crates/adapter-api/src/pool_relay/route_step.rs`, `rust/crates/adapter-server/src/ingress/family_step.rs`, `rust/crates/adapter-server/src/ingress_call_step.rs`, `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs`, `rust/crates/wire/src/pool_rule.rs` |
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
 | [`integer_result`](../verus/integer_result/area.json) | 3 | 6 | `rust/crates/lang/src/integer_result.rs` |
-| [`interest_keys`](../verus/interest_keys/area.json) | 12 | 6 | `rust/crates/adapter-server/src/protocol/interests/held_keys.rs` |
+| [`interest_keys`](../verus/interest_keys/area.json) | 22 | 11 | `rust/crates/adapter-server/src/protocol/interests/held_keys.rs`, `rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs`, `rust/crates/adapter-server/src/protocol/interests/place_step.rs` |
 | [`interest_postings`](../verus/interest_postings/area.json) | 40 | 32 | `rust/crates/adapter-server/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-server/src/protocol/interests/read_step.rs`, `rust/crates/adapter-server/src/protocol/interests/witness_step.rs` |
 | [`interest_reach`](../verus/interest_reach/area.json) | 8 | 6 | `rust/crates/adapter-server/src/protocol/interests/interval_step.rs` |
 | [`interval_cut`](../verus/interval_cut/area.json) | 7 | 5 | `rust/crates/value/src/cut_tick.rs`, `rust/crates/value/src/day_carry.rs` |
-| [`interval_fields`](../verus/interval_fields/area.json) | 1 | 6 | `rust/crates/lang/src/interval_fields.rs` |
+| [`interval_fields`](../verus/interval_fields/area.json) | 18 | 28 | `rust/crates/lang/src/interval_fields.rs` |
 | [`interval_intersection`](../verus/interval_intersection/area.json) | 8 | 5 | `rust/crates/value/src/interval_step.rs` |
 | [`interval_order`](../verus/interval_order/area.json) | 11 | 14 | `rust/crates/value/src/order/compared.rs`, `rust/crates/value/src/order/interval.rs` |
 | [`interval_tree`](../verus/interval_tree/area.json) | 31 | 13 | `rust/crates/adapter-server/src/protocol/interests/interval_tree.rs` |
 | [`item_walks`](../verus/item_walks/area.json) | 8 | 10 | `rust/crates/value/src/walks.rs` |
-| [`job_choice`](../verus/job_choice/area.json) | 8 | 8 | `rust/crates/maintenance/src/job_step.rs` |
+| [`job_choice`](../verus/job_choice/area.json) | 8 | 11 | `rust/crates/maintenance/src/job_step.rs` |
 | [`join_change`](../verus/join_change/area.json) | 13 | 12 | `rust/crates/typed/src/maintained/join_change.rs`, `rust/crates/typed/src/query/join_mode.rs` |
-| [`join_frontier`](../verus/join_frontier/area.json) | 12 | 8 | `rust/crates/typed/src/query/join_frontier.rs` |
+| [`join_frontier`](../verus/join_frontier/area.json) | 12 | 9 | `rust/crates/typed/src/query/join_frontier.rs` |
 | [`join_key`](../verus/join_key/area.json) | 23 | 16 | `rust/crates/typed/src/query/equijoin/join_key.rs` |
 | [`join_order`](../verus/join_order/area.json) | 4 | 4 | `rust/crates/plan/src/join_order.rs` |
-| [`join_push`](../verus/join_push/area.json) | 11 | 12 | `rust/crates/plan/src/join_push.rs` |
+| [`join_push`](../verus/join_push/area.json) | 12 | 13 | `rust/crates/plan/src/join_push.rs` |
 | [`join_runs`](../verus/join_runs/area.json) | 15 | 16 | `rust/crates/typed/src/planning/join_runs.rs` |
 | [`join_sides`](../verus/join_sides/area.json) | 8 | 10 | `rust/crates/query-operators/src/join_sides.rs` |
-| [`joined_page`](../verus/joined_page/area.json) | 9 | 3 | `rust/crates/typed/src/maintained/joined_page.rs`, `rust/crates/typed/src/query/join_mode.rs` |
+| [`joined_page`](../verus/joined_page/area.json) | 14 | 6 | `rust/crates/typed/src/maintained/joined_buckets.rs`, `rust/crates/typed/src/maintained/joined_page.rs`, `rust/crates/typed/src/query/join_mode.rs` |
 | [`junction`](../verus/junction/area.json) | 1 | 3 | `rust/crates/value/src/junction.rs` |
 | [`keep_run`](../verus/keep_run/area.json) | 3 | 6 | `rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs` |
 | [`kek_rotation`](../verus/kek_rotation/area.json) | 6 | 4 | `rust/crates/cell/src/control/kek_rotation.rs` |
 | [`kek_run`](../verus/kek_run/area.json) | 3 | 6 | `rust/crates/keys/src/kek_run.rs` |
 | [`kept_arm`](../verus/kept_arm/area.json) | 8 | 4 | `rust/crates/tx/src/family/request/kept_arm.rs` |
-| [`kept_ending`](../verus/kept_ending/area.json) | 3 | 2 | `rust/crates/index/src/kept_total/ending.rs` |
+| [`kept_ending`](../verus/kept_ending/area.json) | 16 | 14 | `rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs`, `rust/crates/index/src/kept_total/ending.rs` |
 | [`kept_page`](../verus/kept_page/area.json) | 1 | 2 | `rust/crates/fold-persisted/src/catalog/pages/kept_page.rs` |
 | [`kept_run`](../verus/kept_run/area.json) | 23 | 22 | `rust/crates/writer/src/speculation/conflict_window/kept_run.rs`, `rust/crates/writer/src/speculation/conflict_window/window_step.rs` |
-| [`kept_stock`](../verus/kept_stock/area.json) | 6 | 5 | `rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs` |
-| [`kept_votes`](../verus/kept_votes/area.json) | 4 | 4 | `rust/crates/log/src/held_votes/quorum_step.rs` |
-| [`key_answer`](../verus/key_answer/area.json) | 4 | 2 | `rust/crates/cell/src/lifecycle/key_answer.rs` |
+| [`kept_stock`](../verus/kept_stock/area.json) | 9 | 8 | `rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs` |
+| [`kept_votes`](../verus/kept_votes/area.json) | 5 | 4 | `rust/crates/log/src/held_votes/quorum_step.rs` |
+| [`key_answer`](../verus/key_answer/area.json) | 8 | 5 | `rust/crates/cell/src/lifecycle/key_answer.rs` |
 | [`key_doubt`](../verus/key_doubt/area.json) | 4 | 6 | `rust/crates/session/src/txn/unasked_step.rs` |
-| [`key_kind`](../verus/key_kind/area.json) | 3 | 5 | `rust/crates/query-operators/src/key_kind.rs` |
+| [`key_kind`](../verus/key_kind/area.json) | 8 | 10 | `rust/crates/query-operators/src/flat_keys/binding.rs`, `rust/crates/query-operators/src/key_kind.rs`, `rust/crates/query-operators/src/sort/kind.rs` |
 | [`key_leases`](../verus/key_leases/area.json) | 14 | 15 | `rust/crates/reclaim-ledger/src/collection/key_leases.rs` |
 | [`key_needs`](../verus/key_needs/area.json) | 4 | 10 | - |
 | [`key_order`](../verus/key_order/area.json) | 3 | 3 | `rust/crates/scalar/src/key_order.rs` |
-| [`key_purpose`](../verus/key_purpose/area.json) | 3 | 3 | `rust/crates/query-operators/src/keys/purpose.rs` |
+| [`key_purpose`](../verus/key_purpose/area.json) | 5 | 4 | `rust/crates/query-operators/src/keys/purpose.rs` |
 | [`key_reach`](../verus/key_reach/area.json) | 2 | 3 | `rust/crates/typed/src/query/equijoin/key_reach.rs` |
 | [`key_reading`](../verus/key_reading/area.json) | 35 | 33 | `rust/crates/scalar/src/float_bits.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/fields.rs`, `rust/crates/value/src/index_key/place.rs`, `rust/crates/value/src/index_key/value.rs` |
 | [`key_sides`](../verus/key_sides/area.json) | 3 | 3 | `rust/crates/plan/src/key_sides.rs` |
-| [`key_span`](../verus/key_span/area.json) | 10 | 7 | `rust/crates/scalar/src/lex_native.rs`, `rust/crates/value/src/index_key/span.rs` |
+| [`key_span`](../verus/key_span/area.json) | 16 | 12 | `rust/crates/fold-persisted/src/meta/key_bounds.rs`, `rust/crates/scalar/src/lex_native.rs`, `rust/crates/value/src/index_key/span.rs` |
 | [`key_state`](../verus/key_state/area.json) | 21 | 12 | `rust/crates/keys/src/family_head/recovery/settlement.rs`, `rust/crates/keys/src/key_state.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/seal/src/chunk_nonce.rs` |
-| [`key_sweep`](../verus/key_sweep/area.json) | 11 | 12 | `rust/crates/reclaim-ledger/src/collection/key_sweep.rs` |
-| [`key_waits`](../verus/key_waits/area.json) | 6 | 4 | `rust/crates/cell/src/agent/wait_step.rs` |
+| [`key_sweep`](../verus/key_sweep/area.json) | 13 | 14 | `rust/crates/reclaim-ledger/src/collection/key_sweep.rs` |
+| [`key_waits`](../verus/key_waits/area.json) | 10 | 8 | `rust/crates/cell/src/agent/wait_step.rs` |
 | [`keyed_bags`](../verus/keyed_bags/area.json) | 6 | 9 | `rust/crates/typed/src/maintained/keyed_bags.rs` |
-| [`keyed_index`](../verus/keyed_index/area.json) | 7 | 9 | `rust/crates/value/src/keyed.rs`, `rust/crates/value/src/keyed_index.rs` |
+| [`keyed_index`](../verus/keyed_index/area.json) | 34 | 41 | `rust/crates/value/src/iid_order.rs`, `rust/crates/value/src/keyed.rs`, `rust/crates/value/src/keyed_index.rs` |
 | [`keyed_message`](../verus/keyed_message/area.json) | 16 | 10 | `rust/crates/crypto/src/keyed_message.rs` |
 | [`keyed_row`](../verus/keyed_row/area.json) | 4 | 3 | `rust/crates/tx/src/transact/keyed_row.rs` |
-| [`keyring_commit`](../verus/keyring_commit/area.json) | 6 | 3 | `rust/crates/keys/src/keyrings/keyring/commit_step.rs` |
-| [`keyring_edit`](../verus/keyring_edit/area.json) | 8 | 8 | `rust/crates/keys/src/keyrings/edit_step.rs` |
+| [`keyring_commit`](../verus/keyring_commit/area.json) | 9 | 5 | `rust/crates/keys/src/keyrings/keyring/commit_step.rs` |
+| [`keyring_edit`](../verus/keyring_edit/area.json) | 10 | 9 | `rust/crates/keys/src/keyrings/edit_step.rs` |
 | [`keyset_order`](../verus/keyset_order/area.json) | 8 | 4 | `rust/crates/typed/src/ordered_merge/keyset.rs` |
-| [`kind_summary`](../verus/kind_summary/area.json) | 7 | 4 | `rust/crates/format/src/kind_summary.rs` |
-| [`scope_ceiling`](../verus/scope_ceiling/area.json) | 4 | 2 | `rust/crates/typed/src/submit/scope_ceiling.rs` |
-| [`label_lattice`](../verus/label_lattice/area.json) | 10 | 7 | `rust/crates/format/src/zone_map/lattice.rs` |
+| [`kind_summary`](../verus/kind_summary/area.json) | 10 | 8 | `rust/crates/format/src/held/bounds.rs`, `rust/crates/format/src/kind_summary.rs` |
+| [`label_lattice`](../verus/label_lattice/area.json) | 12 | 10 | `rust/crates/format/src/zone_map/lattice.rs` |
 | [`label_projection`](../verus/label_projection/area.json) | 1 | 1 | `rust/crates/fold-core/src/temporal/label_project.rs` |
 | [`label_slots`](../verus/label_slots/area.json) | 29 | 18 | `rust/crates/format/src/label_slots.rs` |
 | [`lane_birth`](../verus/lane_birth/area.json) | 4 | 2 | `rust/crates/fold-persisted/src/history/named_line/named_step.rs`, `rust/crates/typed/src/changes/lane_birth.rs` |
 | [`lane_split`](../verus/lane_split/area.json) | 2 | 4 | `rust/crates/typed/src/changes/lane_split.rs` |
+| [`lang_kernel`](../verus/lang_kernel/area.json) | 15 | 15 | `rust/crates/lang/src/kernel_step.rs` |
 | [`lapsed_before_grant`](../verus/lapsed_before_grant/area.json) | 3 | 7 | `rust/crates/writer/src/pipeline/turns/lapses.rs` |
 | [`last_below`](../verus/last_below/area.json) | 10 | 11 | `rust/crates/fold-persisted/src/persisted/last_below.rs` |
 | [`late_claim`](../verus/late_claim/area.json) | 6 | 10 | `rust/crates/reclaim-ledger/src/collection/late_claim.rs` |
-| [`late_key`](../verus/late_key/area.json) | 9 | 12 | `rust/crates/reclaim-ledger/src/collection/late_key.rs` |
-| [`late_retirement`](../verus/late_retirement/area.json) | 6 | 4 | `rust/crates/erasure/src/pending_retirements/late.rs` |
+| [`late_key`](../verus/late_key/area.json) | 9 | 14 | `rust/crates/reclaim-ledger/src/collection/late_key.rs` |
+| [`late_retirement`](../verus/late_retirement/area.json) | 13 | 10 | `rust/crates/erasure/src/pending_retirements/late.rs` |
 | [`lawful_keys`](../verus/lawful_keys/area.json) | 22 | 10 | `rust/crates/value/src/lawful_keys.rs` |
 | [`leaf_cover`](../verus/leaf_cover/area.json) | 19 | 13 | `rust/crates/index/src/spatial/leaf_range.rs` |
-| [`leaf_rights`](../verus/leaf_rights/area.json) | 23 | 23 | `rust/crates/trust/src/access/bits.rs`, `rust/crates/trust/src/rights/set.rs` |
-| [`leaf_walk`](../verus/leaf_walk/area.json) | 11 | 6 | `rust/crates/typed/src/query/leaf_walk.rs` |
-| [`lease_edit_run`](../verus/lease_edit_run/area.json) | 6 | 7 | `rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs` |
+| [`leaf_rights`](../verus/leaf_rights/area.json) | 24 | 24 | `rust/crates/trust/src/access/bits.rs`, `rust/crates/trust/src/rights/set.rs` |
+| [`leaf_walk`](../verus/leaf_walk/area.json) | 11 | 9 | `rust/crates/typed/src/query/leaf_walk.rs` |
+| [`lease_edit_run`](../verus/lease_edit_run/area.json) | 6 | 8 | `rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs` |
 | [`lease_join`](../verus/lease_join/area.json) | 4 | 3 | `rust/crates/blob/src/read_lease/join.rs` |
 | [`lease_run`](../verus/lease_run/area.json) | 3 | 5 | `rust/crates/keys/src/lease_run.rs` |
-| [`lease_step`](../verus/lease_step/area.json) | 6 | 3 | `rust/crates/keys/src/keyrings/lease_step.rs` |
+| [`lease_step`](../verus/lease_step/area.json) | 7 | 4 | `rust/crates/keys/src/keyrings/lease_step.rs` |
 | [`leave_run`](../verus/leave_run/area.json) | 9 | 11 | `rust/crates/cell/src/lifecycle/seats/leave_run.rs` |
 | [`ledger_held`](../verus/ledger_held/area.json) | 4 | 3 | `rust/crates/fold-core/src/erasure/held_step.rs` |
-| [`ledger_mark`](../verus/ledger_mark/area.json) | 11 | 12 | `rust/crates/fold-core/src/erasure/ledger_mark.rs` |
+| [`ledger_mark`](../verus/ledger_mark/area.json) | 13 | 14 | `rust/crates/fold-core/src/erasure/ledger_mark.rs` |
 | [`ledger_marks`](../verus/ledger_marks/area.json) | 15 | 11 | `rust/crates/erase-ledger/src/masking_mark/ledger.rs`, `rust/crates/erase-ledger/src/retirement/record.rs` |
-| [`left_entries`](../verus/left_entries/area.json) | 9 | 10 | `rust/crates/fold-core/src/erasure/left_walk.rs` |
-| [`lifecycle_access`](../verus/lifecycle_access/area.json) | 15 | 16 | `rust/crates/trust/src/access_step.rs` |
-| [`like_runs`](../verus/like_runs/area.json) | 4 | 5 | `rust/crates/lang/src/like_runs.rs` |
+| [`left_entries`](../verus/left_entries/area.json) | 14 | 15 | `rust/crates/fold-core/src/erasure/left_walk.rs` |
+| [`lifecycle_access`](../verus/lifecycle_access/area.json) | 14 | 15 | `rust/crates/trust/src/access_step.rs` |
+| [`like_runs`](../verus/like_runs/area.json) | 15 | 13 | `rust/crates/lang/src/like_runs.rs`, `rust/crates/lang/src/like_step.rs` |
 | [`limit_bounds`](../verus/limit_bounds/area.json) | 2 | 3 | `rust/crates/query/src/limit_bounds.rs` |
-| [`line_versions`](../verus/line_versions/area.json) | 4 | 3 | `rust/crates/erasure/src/passes/erasure/line_step.rs` |
+| [`line_versions`](../verus/line_versions/area.json) | 8 | 7 | `rust/crates/erasure/src/passes/erasure/line_step.rs` |
 | [`lineage_body`](../verus/lineage_body/area.json) | 9 | 6 | `rust/crates/lineage/src/lineage/body/stored.rs` |
 | [`lineage_chain`](../verus/lineage_chain/area.json) | 12 | 11 | `rust/crates/lineage/src/lineage/chain.rs`, `rust/crates/value/src/algebra/members.rs` |
 | [`lineage_membership`](../verus/lineage_membership/area.json) | 18 | 24 | `rust/crates/lineage/src/lineage/membership.rs` |
 | [`link_step`](../verus/link_step/area.json) | 3 | 3 | `rust/crates/writer/src/pipeline/cut_evidence/link_step.rs` |
 | [`list_ends`](../verus/list_ends/area.json) | 9 | 9 | `rust/crates/format/src/list_ends.rs` |
 | [`listed_turns`](../verus/listed_turns/area.json) | 11 | 10 | `rust/crates/fold-persisted/src/history/reservation/listed.rs` |
-| [`listen_step`](../verus/listen_step/area.json) | 8 | 5 | `rust/crates/net/src/listen/listen_step.rs` |
+| [`listen_step`](../verus/listen_step/area.json) | 25 | 21 | `rust/crates/net/src/listen/listen_step.rs` |
 | [`live_cut`](../verus/live_cut/area.json) | 23 | 26 | `rust/crates/fold-persisted/src/live/state/cut_step.rs`, `rust/crates/fold-persisted/src/live/state/time_step.rs` |
 | [`live_iid_contents`](../verus/live_iid_contents/area.json) | 2 | 1 | `rust/crates/fold-persisted/src/row_address.rs` |
 | [`live_install`](../verus/live_install/area.json) | 29 | 22 | `rust/crates/fold-persisted/src/live/install.rs`, `rust/crates/fold-persisted/src/live/relation.rs` |
 | [`live_row_address`](../verus/live_row_address/area.json) | 2 | 3 | `rust/crates/fold-persisted/src/row_address.rs` |
 | [`live_verdict`](../verus/live_verdict/area.json) | 6 | 10 | `rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs` |
+| [`log_engine_steps`](../verus/log_engine_steps/area.json) | 61 | 54 | `rust/crates/log/src/head_step.rs`, `rust/crates/log/src/scope_step.rs`, `rust/crates/log/src/seat_step.rs`, `rust/crates/log/src/segment_step.rs` |
 | [`log_extent`](../verus/log_extent/area.json) | 7 | 13 | `rust/crates/erasure/src/passes/erasure/extent.rs` |
 | [`log_headroom`](../verus/log_headroom/area.json) | 10 | 9 | `rust/crates/writer/src/pipeline/log_budget.rs`, `rust/crates/writer/src/pipeline/log_headroom.rs` |
 | [`log_relief`](../verus/log_relief/area.json) | 22 | 18 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
@@ -1375,50 +1392,50 @@ The table says what is registered. A run record says what passed.
 | [`lose_run`](../verus/lose_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/seats/lose_run.rs`, `rust/crates/lineage/src/lineage/fork_fence/drain_step.rs` |
 | [`loss_accounting`](../verus/loss_accounting/area.json) | 12 | 8 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/descent.rs` |
 | [`loss_evidence`](../verus/loss_evidence/area.json) | 17 | 21 | `rust/crates/log/src/lost_end/evidence.rs`, `rust/crates/log/src/lost_end/link.rs` |
-| [`loss_run`](../verus/loss_run/area.json) | 12 | 13 | `rust/crates/cell/src/lifecycle/acts/loss_run.rs`, `rust/crates/cell/src/lifecycle/succession.rs` |
-| [`loss_told`](../verus/loss_told/area.json) | 2 | 3 | `rust/crates/session/src/restart/told_step.rs` |
+| [`loss_run`](../verus/loss_run/area.json) | 13 | 15 | `rust/crates/cell/src/lifecycle/acts/loss_run.rs`, `rust/crates/cell/src/lifecycle/succession.rs` |
+| [`loss_told`](../verus/loss_told/area.json) | 5 | 7 | `rust/crates/session/src/restart/told_step.rs` |
 | [`lost_cut`](../verus/lost_cut/area.json) | 8 | 10 | `rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs` |
-| [`maintained_total`](../verus/maintained_total/area.json) | 48 | 38 | `rust/crates/scalar/src/limbs.rs`, `rust/crates/scalar/src/tens.rs`, `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs` |
+| [`maintained_total`](../verus/maintained_total/area.json) | 50 | 40 | `rust/crates/scalar/src/limbs.rs`, `rust/crates/scalar/src/tens.rs`, `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs` |
 | [`make_run`](../verus/make_run/area.json) | 3 | 6 | `rust/crates/keys/src/bucket/make_run.rs` |
 | [`map_lookup`](../verus/map_lookup/area.json) | 2 | 2 | `rust/crates/scalar/src/lookup.rs` |
 | [`mark_age`](../verus/mark_age/area.json) | 3 | 4 | `rust/crates/erase-ledger/src/mark_age.rs` |
 | [`mark_order`](../verus/mark_order/area.json) | 7 | 10 | `rust/crates/fold-core/src/erasure/mark_step.rs` |
-| [`mark_pairs`](../verus/mark_pairs/area.json) | 2 | 3 | `rust/crates/query-operators/src/mark_pairs.rs` |
-| [`mark_register`](../verus/mark_register/area.json) | 6 | 5 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs` |
+| [`mark_pairs`](../verus/mark_pairs/area.json) | 2 | 5 | `rust/crates/query-operators/src/mark_pairs.rs` |
+| [`mark_register`](../verus/mark_register/area.json) | 6 | 6 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs` |
 | [`mark_run`](../verus/mark_run/area.json) | 4 | 7 | `rust/crates/writer/src/pipeline/restore/mark_run.rs` |
 | [`mask_join`](../verus/mask_join/area.json) | 15 | 17 | `rust/crates/fold-core/src/erasure/join_step.rs` |
-| [`masked_row`](../verus/masked_row/area.json) | 2 | 2 | `rust/crates/fold-persisted/src/live/state/masked_row.rs` |
+| [`masked_row`](../verus/masked_row/area.json) | 22 | 18 | `rust/crates/fold-core/src/erasure/mask_step.rs`, `rust/crates/fold-persisted/src/erasure/event_step.rs`, `rust/crates/fold-persisted/src/erasure/read_op.rs`, `rust/crates/fold-persisted/src/live/state/masked_row.rs`, `rust/crates/fold-persisted/src/unread_cell/evidence.rs` |
 | [`media_step`](../verus/media_step/area.json) | 4 | 4 | `rust/crates/keys/src/bucket/media_step.rs` |
 | [`member_due`](../verus/member_due/area.json) | 6 | 6 | `rust/crates/erasure/src/passes/erasure/member_due.rs` |
 | [`member_end`](../verus/member_end/area.json) | 3 | 3 | `rust/crates/cell-records/src/records/member_end_step.rs` |
-| [`member_hash`](../verus/member_hash/area.json) | 3 | 2 | `rust/crates/query-operators/src/keys/member_hash.rs` |
+| [`member_hash`](../verus/member_hash/area.json) | 4 | 3 | `rust/crates/query-operators/src/keys/member_hash.rs` |
 | [`member_log`](../verus/member_log/area.json) | 6 | 6 | `rust/crates/erasure/src/settlement/member_log.rs` |
 | [`membership_step`](../verus/membership_step/area.json) | 27 | 16 | `rust/crates/cell-membership/src/membership/renew_step.rs`, `rust/crates/cell-membership/src/membership/snapshot_step.rs` |
-| [`memory_reservation`](../verus/memory_reservation/area.json) | 27 | 26 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/room.rs`, `rust/crates/value/src/budget.rs`, `rust/crates/value/src/container_bytes.rs` |
-| [`merge_target`](../verus/merge_target/area.json) | 10 | 14 | `rust/crates/maintenance/src/compact/neighbour_step.rs` |
+| [`memory_reservation`](../verus/memory_reservation/area.json) | 30 | 35 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/memory_step.rs`, `rust/crates/budget/src/memory/room.rs`, `rust/crates/budget/src/memory/transfer.rs`, `rust/crates/value/src/budget.rs`, `rust/crates/value/src/container_bytes.rs` |
+| [`merge_target`](../verus/merge_target/area.json) | 10 | 15 | `rust/crates/maintenance/src/compact/neighbour_step.rs` |
 | [`message_frame`](../verus/message_frame/area.json) | 7 | 7 | `rust/crates/columnar/src/ipc/message_frame.rs` |
-| [`message_place`](../verus/message_place/area.json) | 23 | 17 | `rust/crates/columnar/src/ipc/message_place.rs` |
+| [`message_place`](../verus/message_place/area.json) | 24 | 18 | `rust/crates/columnar/src/ipc/message_place.rs` |
 | [`metric_stepping`](../verus/metric_stepping/area.json) | 2 | 4 | `rust/crates/host/src/metric_export/stepping.rs` |
-| [`missed_erases`](../verus/missed_erases/area.json) | 11 | 11 | `rust/crates/fold-core/src/erasure/missed_step.rs` |
+| [`missed_erases`](../verus/missed_erases/area.json) | 11 | 13 | `rust/crates/fold-core/src/erasure/missed_step.rs` |
 | [`move_claim`](../verus/move_claim/area.json) | 2 | 9 | `rust/crates/cell-records/src/records/move_claim.rs` |
 | [`move_order`](../verus/move_order/area.json) | 11 | 16 | `rust/crates/cell/src/lifecycle/desk/move_order.rs` |
 | [`moved_entry`](../verus/moved_entry/area.json) | 6 | 8 | `rust/crates/index/src/moved_entry.rs` |
-| [`moved_head`](../verus/moved_head/area.json) | 8 | 10 | `rust/crates/log/src/database_scope/change_step.rs` |
+| [`moved_head`](../verus/moved_head/area.json) | 7 | 9 | `rust/crates/log/src/database_scope/change_step.rs` |
 | [`name_bind_run`](../verus/name_bind_run/area.json) | 6 | 7 | `rust/crates/cell-records/src/records/names/name_bind_run.rs` |
 | [`name_create`](../verus/name_create/area.json) | 5 | 5 | `rust/crates/cell-records/src/records/names/create_step.rs` |
 | [`named_cut`](../verus/named_cut/area.json) | 4 | 3 | `rust/crates/fold-persisted/src/history/named_cut.rs` |
-| [`named_keys`](../verus/named_keys/area.json) | 25 | 22 | `rust/crates/typed/src/bound/bound_key.rs`, `rust/crates/typed/src/bound/timeline/at_order.rs`, `rust/crates/typed/src/model/table_name.rs`, `rust/crates/value/src/timestamp_order.rs` |
-| [`named_numbers`](../verus/named_numbers/area.json) | 7 | 3 | `rust/crates/erasure/src/passes/collection/root_names/number_set.rs`, `rust/crates/scalar/src/word_bits.rs` |
-| [`named_rows`](../verus/named_rows/area.json) | 8 | 11 | `rust/crates/erasure/src/passes/erasure/named_rows.rs` |
+| [`named_keys`](../verus/named_keys/area.json) | 36 | 25 | `rust/crates/typed/src/bound/bound_key.rs`, `rust/crates/typed/src/bound/timeline/at_order.rs`, `rust/crates/typed/src/judge/removals.rs`, `rust/crates/typed/src/judge/told.rs`, `rust/crates/typed/src/model/table_name.rs`, `rust/crates/typed/src/seen.rs`, `rust/crates/value/src/timestamp_order.rs` |
+| [`named_numbers`](../verus/named_numbers/area.json) | 11 | 9 | `rust/crates/erasure/src/passes/collection/root_names/number_set.rs`, `rust/crates/scalar/src/word_bits.rs` |
+| [`named_rows`](../verus/named_rows/area.json) | 11 | 12 | `rust/crates/erasure/src/passes/erasure/named_rows.rs` |
 | [`named_step`](../verus/named_step/area.json) | 6 | 5 | `rust/crates/fold-persisted/src/history/named_line/named_step.rs`, `rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs` |
 | [`named_versions`](../verus/named_versions/area.json) | 8 | 9 | `rust/crates/fold-core/src/erasure/named_walk.rs` |
 | [`names_once`](../verus/names_once/area.json) | 5 | 6 | `rust/crates/plan/src/names_once.rs`, `rust/crates/session/src/statement/join_step.rs` |
 | [`native_order`](../verus/native_order/area.json) | 6 | 6 | `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/native_order.rs` |
 | [`native_page_cut`](../verus/native_page_cut/area.json) | 3 | 4 | `rust/crates/native-api/src/grpc/query/page_cut.rs` |
 | [`nearest_integer`](../verus/nearest_integer/area.json) | 2 | 3 | `rust/crates/scalar/src/nearest_integer.rs` |
-| [`node_reach`](../verus/node_reach/area.json) | 3 | 5 | `rust/crates/log/src/node_heads/reach.rs` |
-| [`node_walk`](../verus/node_walk/area.json) | 1 | 3 | `rust/crates/plan/src/node_walk.rs` |
-| [`number_bound`](../verus/number_bound/area.json) | 2 | 4 | `rust/crates/plan/src/number_bound.rs` |
+| [`node_reach`](../verus/node_reach/area.json) | 6 | 7 | `rust/crates/log/src/node_heads/reach.rs` |
+| [`node_walk`](../verus/node_walk/area.json) | 8 | 12 | `rust/crates/plan/src/node_walk.rs`, `rust/crates/plan/src/relation/relation_node.rs` |
+| [`number_bound`](../verus/number_bound/area.json) | 8 | 13 | `rust/crates/plan/src/number_bound.rs`, `rust/crates/plan/src/physical_step.rs` |
 | [`numbered_edit`](../verus/numbered_edit/area.json) | 3 | 4 | `rust/crates/store/src/register/numbered_edit.rs` |
 | [`numbers`](../verus/numbers/area.json) | 27 | 27 | `rust/crates/value/src/coord/line.rs`, `rust/crates/value/src/counter.rs`, `rust/crates/value/src/stretch.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`object_key_order`](../verus/object_key_order/area.json) | 5 | 4 | `rust/crates/blob/src/key/order.rs` |
@@ -1427,59 +1444,61 @@ The table says what is registered. A run record says what passed.
 | [`one_page`](../verus/one_page/area.json) | 1 | 3 | `rust/crates/plan/src/one_page.rs` |
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 4 | `rust/crates/format/src/run_index/one_parent.rs` |
 | [`one_step`](../verus/one_step/area.json) | 7 | 4 | `rust/crates/tx/src/transact/one_step.rs` |
-| [`one_table`](../verus/one_table/area.json) | 2 | 3 | `rust/crates/value/src/keyed.rs` |
+| [`one_table`](../verus/one_table/area.json) | 12 | 15 | `rust/crates/value/src/keyed.rs` |
 | [`one_type`](../verus/one_type/area.json) | 4 | 8 | `rust/crates/columnar/src/one_type.rs` |
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/typed/src/erase/open_units.rs` |
-| [`opening_step`](../verus/opening_step/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/seat/opening_step.rs` |
+| [`opening_step`](../verus/opening_step/area.json) | 7 | 6 | `rust/crates/writer/src/image_export/cut_step.rs`, `rust/crates/writer/src/pipeline/seat/opening_step.rs` |
 | [`operator_evidence`](../verus/operator_evidence/area.json) | 7 | 6 | `rust/crates/cell/src/decide/evidence_step.rs` |
-| [`operator_permit`](../verus/operator_permit/area.json) | 4 | 4 | `rust/crates/trust/src/operator_step.rs` |
-| [`operator_row`](../verus/operator_row/area.json) | 21 | 29 | `rust/crates/lang/src/operator_row.rs` |
+| [`operator_names`](../verus/operator_names/area.json) | 15 | 13 | `rust/crates/domain/src/names/syntax.rs` |
+| [`operator_permit`](../verus/operator_permit/area.json) | 5 | 5 | `rust/crates/trust/src/operator_step.rs` |
+| [`operator_row`](../verus/operator_row/area.json) | 29 | 39 | `rust/crates/lang/src/declared_integers/leg.rs`, `rust/crates/lang/src/operator_row.rs` |
 | [`operator_type`](../verus/operator_type/area.json) | 18 | 16 | `rust/crates/lang/src/operator_type.rs` |
-| [`order_form`](../verus/order_form/area.json) | 22 | 22 | `rust/crates/adapter-server/src/protocol/decode/order_step.rs` |
+| [`order_form`](../verus/order_form/area.json) | 22 | 21 | `rust/crates/adapter-server/src/protocol/decode/order_step.rs` |
 | [`order_key`](../verus/order_key/area.json) | 9 | 9 | `rust/crates/value/src/order/key.rs` |
-| [`ordered_selection`](../verus/ordered_selection/area.json) | 105 | 43 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/typed/src/ordered_merge/observed.rs`, `rust/crates/typed/src/ordered_merge/page.rs`, `rust/crates/typed/src/ordered_merge/position.rs`, `rust/crates/typed/src/ordered_merge/selection.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/comparison.rs`, `rust/crates/value/src/index_key/field.rs`, `rust/crates/value/src/index_key/order.rs`, `rust/crates/value/src/index_key/ordered.rs` |
+| [`ordered_number`](../verus/ordered_number/area.json) | 27 | 14 | `rust/crates/scalar/src/lex.rs`, `rust/crates/scalar/src/ordered_hex/fixed.rs`, `rust/crates/scalar/src/ordered_hex/shortest.rs`, `rust/crates/value/src/object/physical.rs`, `rust/crates/value/src/object_step.rs` |
+| [`ordered_selection`](../verus/ordered_selection/area.json) | 113 | 46 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/typed/src/ordered_merge/candidate.rs`, `rust/crates/typed/src/ordered_merge/observed.rs`, `rust/crates/typed/src/ordered_merge/page.rs`, `rust/crates/typed/src/ordered_merge/position.rs`, `rust/crates/typed/src/ordered_merge/selection.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/comparison.rs`, `rust/crates/value/src/index_key/field.rs`, `rust/crates/value/src/index_key/order.rs`, `rust/crates/value/src/index_key/ordered.rs` |
 | [`ordinal_step`](../verus/ordinal_step/area.json) | 4 | 5 | `rust/crates/keys/src/keyrings/ordinal_step.rs` |
 | [`outcome`](../verus/outcome/area.json) | 23 | 14 | `rust/crates/value/src/ending.rs`, `rust/crates/value/src/outcome.rs` |
 | [`output_sources`](../verus/output_sources/area.json) | 7 | 10 | `rust/crates/plan/src/output_sources.rs` |
-| [`outside_readers`](../verus/outside_readers/area.json) | 8 | 4 | `rust/crates/erasure/src/passes/erasure/joins.rs`, `rust/crates/reclaim/src/outside_step.rs`, `rust/crates/reclaim/src/reading_order.rs` |
-| [`overload_choice`](../verus/overload_choice/area.json) | 1 | 3 | `rust/crates/lang/src/overload_choice.rs` |
-| [`overlooked_erase`](../verus/overlooked_erase/area.json) | 5 | 5 | `rust/crates/erasure/src/overlooked.rs` |
+| [`outside_readers`](../verus/outside_readers/area.json) | 10 | 7 | `rust/crates/erasure/src/passes/erasure/joins.rs`, `rust/crates/erasure/src/passes/reach_step.rs`, `rust/crates/reclaim/src/outside_step.rs`, `rust/crates/reclaim/src/reading_order.rs` |
+| [`overload_choice`](../verus/overload_choice/area.json) | 1 | 4 | `rust/crates/lang/src/overload_choice.rs` |
+| [`overlooked_erase`](../verus/overlooked_erase/area.json) | 10 | 10 | `rust/crates/erase-ledger/src/failed_read/decision.rs`, `rust/crates/erasure/src/overlooked.rs` |
 | [`owed_end`](../verus/owed_end/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs` |
 | [`owed_erase`](../verus/owed_erase/area.json) | 6 | 7 | `rust/crates/catalog/src/taint/owed.rs` |
 | [`owed_run`](../verus/owed_run/area.json) | 5 | 5 | `rust/crates/writer/src/pipeline/erasure/owed_run.rs` |
-| [`own_birth`](../verus/own_birth/area.json) | 9 | 14 | `rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs` |
+| [`own_birth`](../verus/own_birth/area.json) | 7 | 12 | `rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs` |
 | [`own_log`](../verus/own_log/area.json) | 9 | 16 | `rust/crates/log/src/scoped_head/own_log.rs` |
-| [`owner_counter_step`](../verus/owner_counter_step/area.json) | 7 | 7 | `rust/crates/fold-persisted/src/history/owner_counters/step.rs` |
+| [`owner_counter_step`](../verus/owner_counter_step/area.json) | 39 | 25 | `rust/crates/fold-persisted/src/history/owner_counters/step.rs`, `rust/crates/fold-persisted/src/history/owner_counters_step.rs`, `rust/crates/value/src/record_field.rs` |
 | [`pack_walk`](../verus/pack_walk/area.json) | 8 | 12 | `rust/crates/writer/src/pipeline/cut_evidence/pack_walk.rs` |
-| [`packed_bits`](../verus/packed_bits/area.json) | 26 | 24 | `rust/crates/format/src/packed_bits.rs`, `rust/crates/format/src/trie/filter_frame.rs`, `rust/crates/format/src/trie/filter_step.rs` |
+| [`packed_bits`](../verus/packed_bits/area.json) | 31 | 28 | `rust/crates/format/src/packed_bits.rs`, `rust/crates/format/src/trie/filter_frame.rs`, `rust/crates/format/src/trie/filter_step.rs` |
 | [`packed_cells`](../verus/packed_cells/area.json) | 10 | 11 | `rust/crates/format/src/packed_cells.rs` |
 | [`packet_turn`](../verus/packet_turn/area.json) | 4 | 2 | `rust/crates/tx/src/replay/packet.rs` |
 | [`page_age`](../verus/page_age/area.json) | 2 | 3 | `rust/crates/fold-persisted/src/catalog/pages/page_age.rs` |
 | [`page_bounds`](../verus/page_bounds/area.json) | 14 | 19 | `rust/crates/format/src/key_bound.rs`, `rust/crates/format/src/page_bounds.rs`, `rust/crates/format/src/page_ids.rs`, `rust/crates/format/src/page_instants.rs` |
-| [`page_bytes`](../verus/page_bytes/area.json) | 5 | 9 | `rust/crates/typed/src/read/page_bytes.rs` |
-| [`page_chain`](../verus/page_chain/area.json) | 21 | 20 | `rust/crates/database/src/feeds/noted_erases.rs`, `rust/crates/database/src/feeds/opening.rs`, `rust/crates/database/src/feeds/page_span.rs` |
+| [`page_bytes`](../verus/page_bytes/area.json) | 9 | 13 | `rust/crates/typed/src/read/page_bytes.rs` |
+| [`page_chain`](../verus/page_chain/area.json) | 31 | 30 | `rust/crates/database/src/feeds/noted_erases.rs`, `rust/crates/database/src/feeds/opening.rs`, `rust/crates/database/src/feeds/page_span.rs` |
 | [`page_choice`](../verus/page_choice/area.json) | 17 | 24 | `rust/crates/fold-persisted/src/persisted/page_choice.rs` |
 | [`page_codes`](../verus/page_codes/area.json) | 59 | 23 | `rust/crates/format/src/series_pack/code_frame.rs`, `rust/crates/format/src/series_pack/float_frame.rs`, `rust/crates/format/src/series_pack/page_codes.rs`, `rust/crates/format/src/series_pack/stream.rs` |
 | [`page_cut`](../verus/page_cut/area.json) | 12 | 7 | `rust/crates/format/src/trie/page_cut.rs` |
 | [`page_end`](../verus/page_end/area.json) | 4 | 5 | `rust/crates/log/src/segment_log/page_step.rs` |
 | [`page_facts`](../verus/page_facts/area.json) | 20 | 16 | `rust/crates/format/src/page_facts.rs` |
 | [`page_fetch`](../verus/page_fetch/area.json) | 14 | 22 | `rust/crates/fold-persisted/src/persisted/page_fetch.rs` |
-| [`page_hits`](../verus/page_hits/area.json) | 9 | 6 | `rust/crates/typed/src/query/ranked/page_hits.rs` |
+| [`page_hits`](../verus/page_hits/area.json) | 9 | 12 | `rust/crates/typed/src/query/ranked/page_hits.rs` |
 | [`page_instants`](../verus/page_instants/area.json) | 7 | 9 | `rust/crates/format/src/page_instants.rs` |
 | [`page_leaves`](../verus/page_leaves/area.json) | 9 | 8 | `rust/crates/format/src/run_index/page_leaves.rs`, `rust/crates/format/src/run_index/prefix.rs` |
 | [`page_note`](../verus/page_note/area.json) | 6 | 4 | `rust/crates/typed/src/page_note.rs` |
 | [`page_range`](../verus/page_range/area.json) | 8 | 4 | `rust/crates/format/src/iid_native.rs`, `rust/crates/query-scan/src/page_range.rs` |
-| [`page_reach`](../verus/page_reach/area.json) | 177 | 159 | `rust/crates/blob/src/key/path.rs`, `rust/crates/blob/src/key/space.rs`, `rust/crates/blob/src/object/gathering.rs`, `rust/crates/blob/src/object/listing.rs`, `rust/crates/erasure/src/passes/collection/catalog_candidates.rs`, `rust/crates/fold-persisted/src/catalog/pages/address.rs`, `rust/crates/fold-persisted/src/catalog/pages/walk.rs`, `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/scalar/src/comparison.rs`, `rust/crates/scalar/src/ordered_hex/fixed.rs`, `rust/crates/unit-store/src/retirement/permanent.rs`, `rust/crates/unit-store/src/unit_name/family.rs` |
+| [`page_reach`](../verus/page_reach/area.json) | 178 | 159 | `rust/crates/blob/src/key/path.rs`, `rust/crates/blob/src/key/space.rs`, `rust/crates/blob/src/object/gathering.rs`, `rust/crates/blob/src/object/listing.rs`, `rust/crates/erasure/src/passes/collection/catalog_candidates.rs`, `rust/crates/fold-persisted/src/catalog/pages/address.rs`, `rust/crates/fold-persisted/src/catalog/pages/walk.rs`, `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/scalar/src/comparison.rs`, `rust/crates/scalar/src/ordered_hex/fixed.rs`, `rust/crates/unit-store/src/retirement/permanent.rs`, `rust/crates/unit-store/src/unit_name/family.rs` |
 | [`page_room`](../verus/page_room/area.json) | 13 | 11 | `rust/crates/typed/src/read/page_room.rs`, `rust/crates/typed/src/read/row_page.rs` |
 | [`page_routes`](../verus/page_routes/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/persisted/page_routes.rs` |
 | [`page_skip`](../verus/page_skip/area.json) | 12 | 12 | `rust/crates/query-scan/src/page_skip.rs` |
-| [`page_slots`](../verus/page_slots/area.json) | 4 | 4 | `rust/crates/maintenance/src/compact/slot_step.rs` |
+| [`page_slots`](../verus/page_slots/area.json) | 4 | 7 | `rust/crates/maintenance/src/compact/slot_step.rs` |
 | [`page_step`](../verus/page_step/area.json) | 4 | 4 | `rust/crates/tx/src/transact/adapter_resolve/page_step.rs` |
-| [`page_steps`](../verus/page_steps/area.json) | 5 | 8 | `rust/crates/typed/src/ordered_merge/step_parts.rs` |
+| [`page_steps`](../verus/page_steps/area.json) | 7 | 12 | `rust/crates/typed/src/ordered_merge/step_parts.rs` |
 | [`page_summary`](../verus/page_summary/area.json) | 3 | 7 | `rust/crates/format/src/trie/summary_step.rs` |
 | [`page_times`](../verus/page_times/area.json) | 6 | 8 | `rust/crates/fold-persisted/src/persisted/page_times.rs` |
 | [`page_windows`](../verus/page_windows/area.json) | 2 | 6 | `rust/crates/typed/src/read/after_window.rs` |
-| [`paging`](../verus/paging/area.json) | 22 | 17 | `rust/crates/value/src/page.rs`, `rust/crates/value/src/page_merge.rs` |
+| [`paging`](../verus/paging/area.json) | 23 | 17 | `rust/crates/value/src/page.rs`, `rust/crates/value/src/page_merge.rs` |
 | [`pair_page`](../verus/pair_page/area.json) | 12 | 13 | `rust/crates/typed/src/query/join_mode.rs`, `rust/crates/typed/src/query/pair_page.rs` |
 | [`park_run`](../verus/park_run/area.json) | 11 | 13 | `rust/crates/cell/src/lifecycle/seats/park_run.rs` |
 | [`park_step`](../verus/park_step/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/writer/park_step.rs` |
@@ -1494,32 +1513,35 @@ The table says what is registered. A run record says what passed.
 | [`pause_step`](../verus/pause_step/area.json) | 3 | 3 | `rust/crates/value/src/pause/pause_step.rs` |
 | [`peer_admission`](../verus/peer_admission/area.json) | 8 | 4 | `rust/crates/cell-membership/src/membership/peer_step.rs` |
 | [`peer_identity`](../verus/peer_identity/area.json) | 13 | 14 | `rust/crates/identity/src/peer_step.rs` |
-| [`peer_opening`](../verus/peer_opening/area.json) | 4 | 4 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/open_step.rs` |
-| [`peer_order`](../verus/peer_order/area.json) | 7 | 9 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/order_step.rs` |
-| [`peer_read_index`](../verus/peer_read_index/area.json) | 5 | 3 | `rust/crates/adapter-server/src/data/service/index_step.rs` |
+| [`peer_opening`](../verus/peer_opening/area.json) | 9 | 8 | `rust/crates/cell/src/edge/opening_step.rs`, `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/open_step.rs` |
+| [`peer_order`](../verus/peer_order/area.json) | 11 | 12 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/order_step.rs` |
+| [`peer_read_index`](../verus/peer_read_index/area.json) | 8 | 5 | `rust/crates/adapter-server/src/data/service/index_step.rs` |
 | [`pending_deadline_roots`](../verus/pending_deadline_roots/area.json) | 8 | 11 | `rust/crates/log/src/deadline/pending.rs` |
 | [`pending_resume`](../verus/pending_resume/area.json) | 7 | 5 | `rust/crates/cell/src/lifecycle/acts/pending_resume.rs` |
 | [`percentile`](../verus/percentile/area.json) | 6 | 4 | `rust/crates/value/src/percentile.rs` |
 | [`period_relation`](../verus/period_relation/area.json) | 17 | 23 | `rust/crates/value/src/period_relation.rs` |
 | [`physical_admission`](../verus/physical_admission/area.json) | 60 | 40 | `rust/crates/scalar/src/varint.rs`, `rust/crates/unit-store/src/retirement/admission.rs`, `rust/crates/unit-store/src/retirement/codec.rs`, `rust/crates/value/src/submessage.rs` |
-| [`picked_rows`](../verus/picked_rows/area.json) | 14 | 22 | `rust/crates/columnar/src/picks.rs` |
-| [`pin_charge`](../verus/pin_charge/area.json) | 9 | 8 | `rust/crates/history/src/pin_charge.rs` |
-| [`pin_opens`](../verus/pin_opens/area.json) | 10 | 2 | `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/history/src/basis/selection.rs`, `rust/crates/writer/src/retention/floor_step.rs` |
-| [`place_authority`](../verus/place_authority/area.json) | 24 | 12 | `rust/crates/adapter-server/src/data/adapter/authority_step.rs`, `rust/crates/adapter-server/src/protocol/lapse_step.rs`, `rust/crates/adapter-server/src/protocol/renewal_step.rs` |
-| [`place_run`](../verus/place_run/area.json) | 9 | 7 | `rust/crates/cell/src/lifecycle/place_run.rs` |
+| [`picked_rows`](../verus/picked_rows/area.json) | 24 | 31 | `rust/crates/columnar/src/picks.rs`, `rust/crates/columnar/src/selection_step.rs` |
+| [`pin_charge`](../verus/pin_charge/area.json) | 16 | 15 | `rust/crates/history/src/pin_charge.rs` |
+| [`pin_opens`](../verus/pin_opens/area.json) | 10 | 3 | `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/history/src/basis/selection.rs`, `rust/crates/writer/src/retention/floor_step.rs` |
+| [`place_authority`](../verus/place_authority/area.json) | 34 | 19 | `rust/crates/adapter-server/src/data/adapter/authority_step.rs`, `rust/crates/adapter-server/src/protocol/lapse_step.rs`, `rust/crates/adapter-server/src/protocol/renewal_step.rs` |
+| [`place_run`](../verus/place_run/area.json) | 9 | 8 | `rust/crates/cell/src/lifecycle/place_run.rs` |
 | [`placed_address`](../verus/placed_address/area.json) | 5 | 3 | `rust/crates/value/src/id/placed.rs` |
 | [`placed_caller`](../verus/placed_caller/area.json) | 9 | 6 | `rust/crates/cell/src/lifecycle/placed_step.rs` |
+| [`placement_intervals`](../verus/placement_intervals/area.json) | 29 | 23 | `rust/crates/domain/src/cell/hash_range.rs`, `rust/crates/domain/src/cell/interval.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/value/src/cell/number.rs`, `rust/crates/value/src/cell/routing.rs`, `rust/crates/value/src/id/row_address.rs` |
 | [`places`](../verus/places/area.json) | 6 | 7 | `rust/crates/lang/src/places.rs` |
-| [`plaintext_hold`](../verus/plaintext_hold/area.json) | 4 | 5 | `rust/crates/effects/src/plaintext_hold.rs` |
+| [`plaintext_hold`](../verus/plaintext_hold/area.json) | 7 | 9 | `rust/crates/effects/src/plaintext_hold.rs` |
+| [`plan_access`](../verus/plan_access/area.json) | 18 | 19 | `rust/crates/plan/src/access_step.rs` |
 | [`plan_driver`](../verus/plan_driver/area.json) | 6 | 7 | `rust/crates/effects/src/plan/driver.rs`, `rust/crates/effects/src/plan/lent.rs` |
+| [`plan_parameters`](../verus/plan_parameters/area.json) | 9 | 9 | `rust/crates/plan/src/parameter_step.rs`, `rust/crates/plan/src/patch_step.rs` |
 | [`plan_properties`](../verus/plan_properties/area.json) | 75 | 67 | `rust/crates/typed/src/algebra/evidence.rs`, `rust/crates/typed/src/algebra/properties.rs`, `rust/crates/typed/src/planning/checked.rs`, `rust/crates/typed/src/planning/scope_admitted.rs` |
-| [`point_announcement`](../verus/point_announcement/area.json) | 4 | 3 | `rust/crates/erasure/src/passes/collection/announcement.rs` |
-| [`point_cell`](../verus/point_cell/area.json) | 6 | 10 | `rust/crates/fold-core/src/temporal/repr/cell_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs` |
-| [`point_evidence`](../verus/point_evidence/area.json) | 6 | 6 | `rust/crates/fold-persisted/src/persisted/point_evidence.rs` |
+| [`point_announcement`](../verus/point_announcement/area.json) | 6 | 4 | `rust/crates/erasure/src/passes/collection/announcement.rs` |
+| [`point_cell`](../verus/point_cell/area.json) | 9 | 13 | `rust/crates/fold-core/src/temporal/repr/cell_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs` |
+| [`point_evidence`](../verus/point_evidence/area.json) | 14 | 11 | `rust/crates/fold-persisted/src/persisted/point_evidence.rs` |
 | [`point_run`](../verus/point_run/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/seats/point_run.rs` |
-| [`point_withdrawal`](../verus/point_withdrawal/area.json) | 7 | 5 | `rust/crates/erasure/src/passes/collection/withdrawal.rs` |
+| [`point_withdrawal`](../verus/point_withdrawal/area.json) | 13 | 9 | `rust/crates/erasure/src/passes/collection/withdrawal.rs` |
 | [`pole_angles`](../verus/pole_angles/area.json) | 5 | 5 | `rust/crates/geometry/src/topology/poles.rs` |
-| [`polygon_regions`](../verus/polygon_regions/area.json) | 21 | 21 | `rust/crates/geometry/src/topology/regions.rs` |
+| [`polygon_regions`](../verus/polygon_regions/area.json) | 23 | 23 | `rust/crates/geometry/src/topology/regions.rs` |
 | [`pool_envelope`](../verus/pool_envelope/area.json) | 4 | 5 | `rust/crates/keys/src/pool_lineage/envelope.rs` |
 | [`pool_reach`](../verus/pool_reach/area.json) | 4 | 4 | `rust/crates/cell/src/pool_reads/reach_step.rs` |
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 7 | `rust/crates/identity/src/pool_role.rs` |
@@ -1528,10 +1550,11 @@ The table says what is registered. A run record says what passed.
 | [`prefix_run`](../verus/prefix_run/area.json) | 4 | 6 | `rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs` |
 | [`primary_walk`](../verus/primary_walk/area.json) | 161 | 95 | `rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs`, `rust/crates/fold-persisted/src/persisted/read_set/nomination.rs`, `rust/crates/fold-persisted/src/persisted/read_set/nominee.rs`, `rust/crates/fold-persisted/src/persisted/read_set/waiting.rs`, `rust/crates/fold-persisted/src/persisted/read_set/walk.rs`, `rust/crates/format/src/key_bound.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/typed/src/key_walk.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/near_list.rs` |
 | [`privilege_words`](../verus/privilege_words/area.json) | 4 | 6 | `rust/crates/lang/src/privilege_words.rs` |
-| [`probe_rows`](../verus/probe_rows/area.json) | 11 | 12 | `rust/crates/columnar/src/probe_rows.rs` |
-| [`projection_step`](../verus/projection_step/area.json) | 11 | 13 | `rust/crates/format/src/ipc/projection_step.rs` |
+| [`probe_rows`](../verus/probe_rows/area.json) | 15 | 17 | `rust/crates/columnar/src/join_growth.rs`, `rust/crates/columnar/src/probe_rows.rs` |
+| [`projection_step`](../verus/projection_step/area.json) | 23 | 22 | `rust/crates/format/src/batch/event_columns.rs`, `rust/crates/format/src/ipc/event_projection_step.rs`, `rust/crates/format/src/ipc/projection_step.rs` |
+| [`protocol_parser_steps`](../verus/protocol_parser_steps/area.json) | 128 | 147 | `rust/crates/flight-sql/src/flight_step.rs`, `rust/crates/pg-codec/src/codec_step.rs`, `rust/crates/sql/src/sql_step.rs`, `rust/crates/text-epochs/src/epochs_step.rs`, `rust/crates/xtql/src/xtql_step.rs` |
 | [`provider_proof`](../verus/provider_proof/area.json) | 10 | 7 | `rust/crates/auth/src/oidc/proof_step.rs` |
-| [`provider_text`](../verus/provider_text/area.json) | 16 | 13 | `rust/crates/blob/src/object/provider_text.rs`, `rust/crates/blob/src/read_back.rs` |
+| [`provider_text`](../verus/provider_text/area.json) | 16 | 16 | `rust/crates/blob/src/object/provider_text.rs`, `rust/crates/blob/src/read_back.rs` |
 | [`publication_rule`](../verus/publication_rule/area.json) | 22 | 25 | `rust/crates/fold-core/src/forget_rule.rs`, `rust/crates/fold-core/src/publish_rule.rs` |
 | [`publication_step`](../verus/publication_step/area.json) | 15 | 15 | `rust/crates/writer/src/pipeline/writer/publication_step.rs` |
 | [`publication_told`](../verus/publication_told/area.json) | 6 | 8 | `rust/crates/writer/src/pipeline/writer/publication_told.rs` |
@@ -1540,84 +1563,84 @@ The table says what is registered. A run record says what passed.
 | [`puncture_cover`](../verus/puncture_cover/area.json) | 14 | 12 | `rust/crates/keys/src/keyrings/ggm/apart.rs`, `rust/crates/keys/src/keyrings/ggm/cut.rs`, `rust/crates/keys/src/keyrings/ggm/path.rs` |
 | [`puncture_run`](../verus/puncture_run/area.json) | 4 | 12 | `rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs` |
 | [`purge_proposal`](../verus/purge_proposal/area.json) | 4 | 3 | `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs` |
-| [`purge_window`](../verus/purge_window/area.json) | 5 | 3 | `rust/crates/erasure/src/receipt/window.rs` |
+| [`purge_window`](../verus/purge_window/area.json) | 8 | 10 | `rust/crates/erasure/src/receipt/window.rs` |
 | [`quarantine_bound`](../verus/quarantine_bound/area.json) | 10 | 12 | `rust/crates/cell/src/lifecycle/dispute.rs`, `rust/crates/cell/src/lifecycle/quarantine_bound.rs`, `rust/crates/writer/src/pipeline/quarantine/bound.rs` |
 | [`quarantine_record`](../verus/quarantine_record/area.json) | 4 | 4 | `rust/crates/cell-records/src/records/quarantine/step.rs` |
 | [`query_names`](../verus/query_names/area.json) | 4 | 5 | `rust/crates/typed/src/query/names.rs` |
+| [`query_work_admission`](../verus/query_work_admission/area.json) | 16 | 16 | `rust/crates/adapter-api/src/typed/work/work_step.rs` |
 | [`quiet_values`](../verus/quiet_values/area.json) | 4 | 4 | `rust/crates/typed/src/summary_witness/quiet.rs` |
 | [`raised_time`](../verus/raised_time/area.json) | 2 | 2 | `rust/crates/cell-records/src/records/raise_step.rs` |
-| [`range_change`](../verus/range_change/area.json) | 8 | 4 | `rust/crates/database/src/feeds/range_change.rs` |
+| [`range_change`](../verus/range_change/area.json) | 14 | 8 | `rust/crates/database/src/feeds/range_change.rs`, `rust/crates/log/src/feed_key/selection.rs`, `rust/crates/value/src/birth.rs` |
 | [`range_cut`](../verus/range_cut/area.json) | 3 | 2 | `rust/crates/value/src/index_key/cut.rs` |
-| [`ranked_answer`](../verus/ranked_answer/area.json) | 23 | 11 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed/src/maintained/ranked_answer/layout.rs`, `rust/crates/value/src/framing.rs` |
+| [`ranked_answer`](../verus/ranked_answer/area.json) | 38 | 16 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/typed/src/maintained/ranked_answer/layout.rs`, `rust/crates/typed/src/maintained/ranked_answer/layout_step.rs`, `rust/crates/value/src/framing.rs` |
 | [`ranked_plan`](../verus/ranked_plan/area.json) | 5 | 5 | `rust/crates/typed/src/maintained/ranked_plan.rs`, `rust/crates/typed/src/request_limit.rs` |
 | [`ranked_prior`](../verus/ranked_prior/area.json) | 3 | 7 | `rust/crates/typed/src/maintained/prior.rs` |
-| [`ranked_window`](../verus/ranked_window/area.json) | 70 | 51 | `rust/crates/typed/src/maintained/ranked_key.rs`, `rust/crates/typed/src/maintained/window.rs`, `rust/crates/typed/src/maintained/window_key.rs`, `rust/crates/typed/src/maintained/window_maps.rs`, `rust/crates/typed/src/maintained/window_step.rs` |
-| [`wakeup_debt_counts`](../verus/wakeup_debt_counts/area.json) | 8 | 9 | `rust/crates/typed/src/submit/wakeup_lane/debt.rs` |
-| [`wakeup_enrolled`](../verus/wakeup_enrolled/area.json) | 5 | 4 | `rust/crates/typed/src/submit/wakeup_lane/enrolled.rs` |
-| [`wakeup_key`](../verus/wakeup_key/area.json) | 14 | 9 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed/src/submit/wakeup_lane/key.rs` |
+| [`ranked_window`](../verus/ranked_window/area.json) | 74 | 53 | `rust/crates/typed/src/judge/sweep_page.rs`, `rust/crates/typed/src/maintained/ranked_key.rs`, `rust/crates/typed/src/maintained/window.rs`, `rust/crates/typed/src/maintained/window_key.rs`, `rust/crates/typed/src/maintained/window_maps.rs`, `rust/crates/typed/src/maintained/window_step.rs` |
 | [`read_ahead`](../verus/read_ahead/area.json) | 7 | 7 | `rust/crates/fold-persisted/src/persisted/read_ahead.rs` |
 | [`read_basis`](../verus/read_basis/area.json) | 18 | 9 | `rust/crates/adapter-server/src/protocol/read_step.rs` |
-| [`read_caps`](../verus/read_caps/area.json) | 4 | 4 | `rust/crates/fold-persisted/src/snapshot/read_caps.rs` |
+| [`read_caps`](../verus/read_caps/area.json) | 8 | 7 | `rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs`, `rust/crates/fold-persisted/src/read/floor_step.rs`, `rust/crates/fold-persisted/src/snapshot/read_caps.rs` |
 | [`read_conflict`](../verus/read_conflict/area.json) | 10 | 10 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs` |
 | [`read_pieces`](../verus/read_pieces/area.json) | 19 | 19 | `rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs` |
 | [`read_pin`](../verus/read_pin/area.json) | 6 | 3 | `rust/crates/writer/src/pipeline/read_pins/pin_step.rs` |
 | [`read_premises`](../verus/read_premises/area.json) | 4 | 8 | `rust/crates/typed/src/query/premise.rs` |
-| [`read_restarts`](../verus/read_restarts/area.json) | 4 | 7 | `rust/crates/session/src/restart/step.rs` |
-| [`read_rules`](../verus/read_rules/area.json) | 4 | 4 | `rust/crates/columnar/src/read_rules.rs` |
+| [`read_restarts`](../verus/read_restarts/area.json) | 9 | 13 | `rust/crates/session/src/restart/step.rs` |
+| [`read_rules`](../verus/read_rules/area.json) | 6 | 5 | `rust/crates/columnar/src/read_rules.rs` |
 | [`read_selection`](../verus/read_selection/area.json) | 26 | 21 | `rust/crates/database/src/attached/open_limit.rs`, `rust/crates/database/src/attached/placement.rs`, `rust/crates/database/src/head_source.rs`, `rust/crates/database/src/ordered_reads/erase_line.rs`, `rust/crates/database/src/read/bound.rs`, `rust/crates/database/src/read_selector.rs`, `rust/crates/database/src/replica/quorum_proof.rs` |
 | [`readable_window`](../verus/readable_window/area.json) | 4 | 2 | `rust/crates/fold-persisted/src/history/retention/readable_window.rs` |
 | [`reader_lease`](../verus/reader_lease/area.json) | 5 | 3 | `rust/crates/erasure/src/progress/reader_lease.rs` |
 | [`reader_reach`](../verus/reader_reach/area.json) | 2 | 7 | `rust/crates/typed/src/read/reader_reach.rs` |
 | [`rebuildable`](../verus/rebuildable/area.json) | 2 | 3 | `rust/crates/cell-records/src/records/rebuildable.rs` |
 | [`receipt_birth`](../verus/receipt_birth/area.json) | 5 | 5 | `rust/crates/trust/src/receipt_namespace/f2/birth_step.rs` |
-| [`receipt_dependency`](../verus/receipt_dependency/area.json) | 6 | 9 | `rust/crates/fold-core/src/erasure/dependency_step.rs` |
+| [`receipt_dependency`](../verus/receipt_dependency/area.json) | 9 | 12 | `rust/crates/fold-core/src/erasure/dependency_step.rs` |
 | [`receipt_evidence`](../verus/receipt_evidence/area.json) | 43 | 40 | `rust/crates/log/src/ends.rs`, `rust/crates/log/src/seat/owed.rs`, `rust/crates/log/src/seat/owned.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/writer/src/pipeline/receipt_evidence.rs`, `rust/crates/writer/src/pipeline/seat/mode.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`receipt_expiry`](../verus/receipt_expiry/area.json) | 11 | 10 | `rust/crates/cell-records/src/receipt_expiry_step.rs` |
 | [`receipt_f2`](../verus/receipt_f2/area.json) | 4 | 8 | `rust/crates/trust/src/receipt_namespace/f2/preimage.rs` |
 | [`receipt_published`](../verus/receipt_published/area.json) | 10 | 14 | `rust/crates/erase-ledger/src/purge_archive/log_census.rs`, `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs` |
 | [`receipt_span`](../verus/receipt_span/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs` |
-| [`receipt_step`](../verus/receipt_step/area.json) | 26 | 18 | `rust/crates/cell/src/lifecycle/receipt_step.rs` |
-| [`receipt_visibility`](../verus/receipt_visibility/area.json) | 181 | 171 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/fold-core/src/temporal/time_map/address.rs`, `rust/crates/fold-persisted/src/persisted/read_set/account.rs`, `rust/crates/fold-persisted/src/persisted/read_set/slot.rs`, `rust/crates/fold-persisted/src/persisted/visible/receipt.rs`, `rust/crates/fold-persisted/src/persisted/visible/selection.rs`, `rust/crates/format/src/event/operation.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/tx/src/transact/answer.rs`, `rust/crates/tx/src/transact/answer_writer.rs`, `rust/crates/tx/src/transact/failed_guards.rs`, `rust/crates/tx/src/transact/receipts/body.rs`, `rust/crates/tx/src/transact/receipts/query.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/recorded.rs`, `rust/crates/tx/src/transact/refusal_label.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/value/src/sequence.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/value/src/time/event_order.rs` |
-| [`receipt_write`](../verus/receipt_write/area.json) | 6 | 4 | `rust/crates/cell-records/src/records/receipt_write_step.rs` |
-| [`reclaim_kernel`](../verus/reclaim_kernel/area.json) | 111 | 97 | `rust/crates/reclaim-ledger/src/collection/frontier.rs`, `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/retirement.rs`, `rust/crates/reclaim/src/history.rs`, `rust/crates/s3/src/version_step.rs` |
-| [`reclaim_kernel_step`](../verus/reclaim_kernel_step/area.json) | 126 | 105 | `rust/crates/reclaim/src/condemned.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/reclaim/src/reach_walk.rs`, `rust/crates/reclaim/src/reading_order.rs`, `rust/crates/reclaim/src/unneeded.rs` |
-| [`record_apart`](../verus/record_apart/area.json) | 6 | 7 | `rust/crates/cell-records/src/records/damaged/step.rs` |
-| [`record_bounds`](../verus/record_bounds/area.json) | 9 | 6 | `rust/crates/cell-records/src/records/bounds_step.rs` |
+| [`receipt_step`](../verus/receipt_step/area.json) | 30 | 28 | `rust/crates/cell/src/lifecycle/receipt_step.rs` |
+| [`receipt_visibility`](../verus/receipt_visibility/area.json) | 186 | 179 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/fold-core/src/temporal/time_map/address.rs`, `rust/crates/fold-persisted/src/persisted/read_set/account.rs`, `rust/crates/fold-persisted/src/persisted/read_set/slot.rs`, `rust/crates/fold-persisted/src/persisted/visible/receipt.rs`, `rust/crates/fold-persisted/src/persisted/visible/selection.rs`, `rust/crates/format/src/event/operation.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/session/src/visibility/image_step.rs`, `rust/crates/tx/src/transact/answer.rs`, `rust/crates/tx/src/transact/answer_writer.rs`, `rust/crates/tx/src/transact/failed_guards.rs`, `rust/crates/tx/src/transact/receipts/body.rs`, `rust/crates/tx/src/transact/receipts/query.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/recorded.rs`, `rust/crates/tx/src/transact/refusal_label.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/value/src/sequence.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/value/src/time/event_order.rs` |
+| [`receipt_write`](../verus/receipt_write/area.json) | 11 | 9 | `rust/crates/cell-records/src/records/receipt_write_step.rs` |
+| [`recent_counts`](../verus/recent_counts/area.json) | 13 | 13 | `rust/crates/effects/src/recent_counts/window.rs` |
+| [`reclaim_kernel`](../verus/reclaim_kernel/area.json) | 112 | 97 | `rust/crates/reclaim-ledger/src/collection/frontier.rs`, `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/retirement.rs`, `rust/crates/reclaim/src/history.rs`, `rust/crates/s3/src/version_step.rs` |
+| [`reclaim_kernel_step`](../verus/reclaim_kernel_step/area.json) | 126 | 102 | `rust/crates/reclaim/src/condemned.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/reclaim/src/reach_walk.rs`, `rust/crates/reclaim/src/reading_order.rs`, `rust/crates/reclaim/src/unneeded.rs` |
+| [`record_apart`](../verus/record_apart/area.json) | 11 | 10 | `rust/crates/cell-records/src/feed_keys/step.rs`, `rust/crates/cell-records/src/records/damaged/step.rs` |
+| [`record_bounds`](../verus/record_bounds/area.json) | 20 | 15 | `rust/crates/cell-records/src/records/bounds_step.rs` |
 | [`record_field`](../verus/record_field/area.json) | 3 | 2 | `rust/crates/value/src/record_field.rs` |
 | [`record_frame`](../verus/record_frame/area.json) | 4 | 5 | `rust/crates/unit-store/src/passthrough/record_frame.rs` |
-| [`record_life`](../verus/record_life/area.json) | 13 | 14 | `rust/crates/cell-records/src/records/life_step.rs` |
+| [`record_life`](../verus/record_life/area.json) | 11 | 13 | `rust/crates/cell-records/src/records/life_step.rs` |
 | [`record_nesting`](../verus/record_nesting/area.json) | 2 | 3 | `rust/crates/tx/src/family/nesting.rs` |
 | [`record_operation`](../verus/record_operation/area.json) | 5 | 3 | `rust/crates/format/src/log_record/operation.rs` |
-| [`record_replace`](../verus/record_replace/area.json) | 9 | 9 | `rust/crates/cell-records/src/records/replace_step.rs` |
+| [`record_replace`](../verus/record_replace/area.json) | 14 | 13 | `rust/crates/cell-records/src/records/replace_step.rs` |
 | [`record_shape`](../verus/record_shape/area.json) | 13 | 16 | `rust/crates/tx/src/erased_units/posting.rs`, `rust/crates/tx/src/transact/record_shape.rs` |
-| [`record_witness`](../verus/record_witness/area.json) | 13 | 8 | `rust/crates/cell-records/src/records/witness_step.rs` |
+| [`record_witness`](../verus/record_witness/area.json) | 14 | 11 | `rust/crates/cell-records/src/records/witness_step.rs` |
 | [`recordable`](../verus/recordable/area.json) | 1 | 4 | `rust/crates/typed/src/recorded_answer/recordable.rs` |
-| [`recovery_bucket`](../verus/recovery_bucket/area.json) | 9 | 5 | `rust/crates/keys/src/family_head/recovery/bucket_step.rs` |
+| [`recovery_bucket`](../verus/recovery_bucket/area.json) | 12 | 10 | `rust/crates/keys/src/family_head/recovery/bucket_step.rs` |
 | [`recovery_fence`](../verus/recovery_fence/area.json) | 5 | 2 | `rust/crates/keys/src/family_head/recovery/fence_step.rs` |
 | [`recovery_lasting`](../verus/recovery_lasting/area.json) | 19 | 24 | `rust/crates/writer/src/pipeline/writer/recovery/lasting.rs` |
 | [`recovery_tail`](../verus/recovery_tail/area.json) | 9 | 7 | `rust/crates/writer/src/recovery/step.rs`, `rust/crates/writer/src/recovery/tail.rs` |
-| [`refusal_effect`](../verus/refusal_effect/area.json) | 42 | 25 | `rust/crates/adapter-server/src/protocol/status/class.rs`, `rust/crates/adapter-server/src/protocol/status/effect.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
+| [`refusal_effect`](../verus/refusal_effect/area.json) | 54 | 31 | `rust/crates/adapter-server/src/protocol/status/class.rs`, `rust/crates/adapter-server/src/protocol/status/effect.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
 | [`refusal_reading`](../verus/refusal_reading/area.json) | 25 | 26 | `rust/crates/value/src/error/reading.rs` |
 | [`refusal_told`](../verus/refusal_told/area.json) | 5 | 5 | `rust/crates/cell/src/peer/refusal_step.rs` |
-| [`refused_files`](../verus/refused_files/area.json) | 11 | 9 | `rust/crates/maintenance/src/jobs/refusal_step.rs` |
+| [`refused_files`](../verus/refused_files/area.json) | 11 | 16 | `rust/crates/maintenance/src/jobs/refusal_step.rs` |
 | [`refused_read`](../verus/refused_read/area.json) | 6 | 11 | `rust/crates/log/src/database_scope/history_step.rs` |
+| [`regex_work`](../verus/regex_work/area.json) | 18 | 23 | `rust/crates/lang/src/regex_work.rs` |
 | [`region_answer`](../verus/region_answer/area.json) | 8 | 4 | `rust/crates/log/src/region_answer.rs` |
 | [`region_end`](../verus/region_end/area.json) | 2 | 5 | `rust/crates/typed/src/query/region_end.rs` |
-| [`region_pass`](../verus/region_pass/area.json) | 13 | 13 | `rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs` |
+| [`region_pass`](../verus/region_pass/area.json) | 23 | 22 | `rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs` |
 | [`regional_succession`](../verus/regional_succession/area.json) | 2 | 2 | `rust/crates/keys/src/family_head/recovery/succession_step.rs` |
-| [`register_answer`](../verus/register_answer/area.json) | 8 | 7 | `rust/crates/store/src/register/answer_step.rs` |
+| [`register_answer`](../verus/register_answer/area.json) | 18 | 15 | `rust/crates/store/src/register/answer_step.rs` |
 | [`register_exchange`](../verus/register_exchange/area.json) | 13 | 14 | `rust/crates/store/src/register/exchange.rs` |
-| [`register_key`](../verus/register_key/area.json) | 7 | 6 | `rust/crates/store/src/register/key_step.rs` |
+| [`register_key`](../verus/register_key/area.json) | 13 | 11 | `rust/crates/store/src/register/key_step.rs` |
 | [`register_rights`](../verus/register_rights/area.json) | 11 | 13 | `rust/crates/deploy/src/iam/right_step.rs` |
 | [`registers_step`](../verus/registers_step/area.json) | 5 | 3 | `rust/crates/cell-records/src/registers_step.rs` |
 | [`registry_ids`](../verus/registry_ids/area.json) | 5 | 8 | `rust/crates/catalog/src/registry/id_rule.rs` |
-| [`registry_reads`](../verus/registry_reads/area.json) | 2 | 3 | `rust/crates/typed/src/recorded_answer/registry_reads.rs` |
-| [`registry_scan`](../verus/registry_scan/area.json) | 3 | 3 | `rust/crates/typed/src/interest/scan.rs` |
+| [`registry_reads`](../verus/registry_reads/area.json) | 2 | 4 | `rust/crates/typed/src/recorded_answer/registry_reads.rs` |
+| [`registry_scan`](../verus/registry_scan/area.json) | 3 | 4 | `rust/crates/typed/src/interest/scan.rs` |
 | [`relay_admission`](../verus/relay_admission/area.json) | 7 | 4 | `rust/crates/cell/src/peer/relay_admission.rs` |
 | [`relayed_call`](../verus/relayed_call/area.json) | 2 | 2 | `rust/crates/grpc/src/relayed_call.rs` |
-| [`release_row_run`](../verus/release_row_run/area.json) | 7 | 5 | `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/release_row_run.rs` |
+| [`release_row_run`](../verus/release_row_run/area.json) | 7 | 6 | `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/release_row_run.rs` |
 | [`release_run`](../verus/release_run/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/region_recovery/release_run.rs` |
-| [`release_walk`](../verus/release_walk/area.json) | 8 | 10 | `rust/crates/log/src/database_scope/release_step.rs` |
+| [`release_walk`](../verus/release_walk/area.json) | 14 | 14 | `rust/crates/log/src/database_scope/release_step.rs` |
 | [`removal_standing`](../verus/removal_standing/area.json) | 4 | 6 | `rust/crates/maintenance/src/jobs/standing_step.rs` |
 | [`renewal_step`](../verus/renewal_step/area.json) | 14 | 13 | `rust/crates/identity/src/renewal_step.rs` |
 | [`repeat_ask`](../verus/repeat_ask/area.json) | 6 | 5 | `rust/crates/cell/src/control/repeat_ask.rs` |
@@ -1627,13 +1650,13 @@ The table says what is registered. A run record says what passed.
 | [`replayed_witness`](../verus/replayed_witness/area.json) | 7 | 11 | `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/log/src/signed_time/replayed.rs`, `rust/crates/tx/src/replay/newest_fact.rs` |
 | [`replica_publication`](../verus/replica_publication/area.json) | 6 | 6 | `rust/crates/database/src/replica/answer.rs`, `rust/crates/database/src/replica/publication.rs` |
 | [`replica_turn`](../verus/replica_turn/area.json) | 6 | 5 | `rust/crates/database/src/replica/follow_step.rs` |
-| [`reply_inputs`](../verus/reply_inputs/area.json) | 25 | 22 | `rust/crates/domain/src/tenant/layout.rs`, `rust/crates/history/src/frame_header/plain_commitment.rs`, `rust/crates/history/src/lineage/audience/layout.rs`, `rust/crates/trust/src/actor/layout.rs`, `rust/crates/principal/src/receipt_owner/layout.rs`, `rust/crates/value/src/domain_hash.rs`, `rust/crates/value/src/framing.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/receipt.rs` |
+| [`reply_inputs`](../verus/reply_inputs/area.json) | 25 | 22 | `rust/crates/domain/src/tenant/layout.rs`, `rust/crates/history/src/frame_header/plain_commitment.rs`, `rust/crates/history/src/lineage/audience/layout.rs`, `rust/crates/principal/src/receipt_owner/layout.rs`, `rust/crates/trust/src/actor/layout.rs`, `rust/crates/value/src/domain_hash.rs`, `rust/crates/value/src/framing.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/receipt.rs` |
 | [`request_charge`](../verus/request_charge/area.json) | 4 | 2 | `rust/crates/adapter-server/src/protocol/charge/size_step.rs` |
 | [`request_limit`](../verus/request_limit/area.json) | 17 | 10 | `rust/crates/typed/src/request_limit.rs` |
-| [`requirement_step`](../verus/requirement_step/area.json) | 4 | 3 | `rust/crates/adapter-server/src/protocol/requirement_step.rs` |
+| [`requirement_step`](../verus/requirement_step/area.json) | 5 | 3 | `rust/crates/adapter-server/src/protocol/requirement_step.rs` |
 | [`reservation_book`](../verus/reservation_book/area.json) | 44 | 56 | `rust/crates/typed/src/reservation/book.rs`, `rust/crates/typed/src/reservation/stock.rs` |
 | [`reservation_grants`](../verus/reservation_grants/area.json) | 11 | 5 | `rust/crates/fold-persisted/src/history/reservation/grants.rs` |
-| [`resolved_posting`](../verus/resolved_posting/area.json) | 28 | 25 | `rust/crates/erasure/src/passes/erasure/taken_step.rs`, `rust/crates/fold-core/src/erasure/posting_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/given_up.rs`, `rust/crates/fold-persisted/src/persisted/read_set/later.rs` |
+| [`resolved_posting`](../verus/resolved_posting/area.json) | 29 | 26 | `rust/crates/erasure/src/passes/erasure/taken_step.rs`, `rust/crates/fold-core/src/erasure/posting_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/given_up.rs`, `rust/crates/fold-persisted/src/persisted/read_set/later.rs`, `rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs` |
 | [`restore_cut`](../verus/restore_cut/area.json) | 3 | 3 | `rust/crates/fold-persisted/src/history/restore/restore_cut.rs` |
 | [`restore_floor`](../verus/restore_floor/area.json) | 10 | 15 | `rust/crates/tx/src/restore_proof/basis.rs`, `rust/crates/writer/src/pipeline/restore/floor_step.rs` |
 | [`restore_judge`](../verus/restore_judge/area.json) | 7 | 15 | `rust/crates/writer/src/pipeline/restore/judge_step.rs` |
@@ -1641,101 +1664,103 @@ The table says what is registered. A run record says what passed.
 | [`restore_path`](../verus/restore_path/area.json) | 8 | 15 | `rust/crates/writer/src/pipeline/restore/path_step.rs` |
 | [`restore_run`](../verus/restore_run/area.json) | 7 | 13 | `rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs` |
 | [`restore_spans`](../verus/restore_spans/area.json) | 211 | 146 | `rust/crates/fold-persisted/src/history/restore/chain.rs`, `rust/crates/fold-persisted/src/history/restore/feed_page.rs`, `rust/crates/fold-persisted/src/history/restore/lookup.rs`, `rust/crates/history/src/basis/interval.rs`, `rust/crates/history/src/basis/marker_bytes.rs`, `rust/crates/history/src/basis/reverse.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/log/src/scoped_head/evidence.rs`, `rust/crates/log/src/scoped_head/marks.rs`, `rust/crates/log/src/scoped_head/restore_debt.rs`, `rust/crates/log/src/scoped_head/revision.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
-| [`restore_step`](../verus/restore_step/area.json) | 13 | 24 | `rust/crates/cell-records/src/records/restore_step.rs` |
+| [`restore_step`](../verus/restore_step/area.json) | 13 | 26 | `rust/crates/cell-records/src/records/restore_step.rs` |
 | [`restored_at`](../verus/restored_at/area.json) | 4 | 5 | `rust/crates/history/src/basis/restored_at.rs` |
 | [`restored_erase`](../verus/restored_erase/area.json) | 4 | 5 | `rust/crates/erasure/src/passes/erasure/frame_bound.rs` |
 | [`restored_wake`](../verus/restored_wake/area.json) | 12 | 16 | `rust/crates/history/src/row_deadline/restored_wake.rs` |
 | [`resume_run`](../verus/resume_run/area.json) | 9 | 15 | `rust/crates/cell/src/lifecycle/acts/resume_run.rs` |
 | [`retained_images`](../verus/retained_images/area.json) | 10 | 9 | `rust/crates/erasure/src/passes/erasure/retained.rs` |
 | [`retained_rows`](../verus/retained_rows/area.json) | 5 | 3 | `rust/crates/tx/src/replay/rows_below.rs` |
-| [`retained_store_delivery`](../verus/retained_store_delivery/area.json) | 4 | 4 | `rust/crates/database/src/delivery/egress/gate.rs` |
-| [`retained_watch_ack`](../verus/retained_watch_ack/area.json) | 235 | 397 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/seat/held.rs`, `rust/crates/log/src/segment_log/charge.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/tx/src/family/request/canonical.rs`, `rust/crates/tx/src/model/identity.rs`, `rust/crates/tx/src/model/receipt.rs`, `rust/crates/tx/src/model/slot_order.rs`, `rust/crates/tx/src/replay/batch.rs`, `rust/crates/tx/src/replay/staged.rs`, `rust/crates/tx/src/transact/judged.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/submit/reply_cut.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/writer/src/acknowledged.rs`, `rust/crates/writer/src/pipeline/cut_evidence/packs.rs`, `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/phase.rs`, `rust/crates/writer/src/pipeline/writer/cut_action.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/stages/answer.rs`, `rust/crates/writer/src/pipeline/writer/stages/binding.rs`, `rust/crates/writer/src/pipeline/writer/stages/publish_order.rs`, `rust/crates/writer/src/pipeline/writer/stages/queue.rs`, `rust/crates/writer/src/pipeline/writer/stages/reply.rs`, `rust/crates/writer/src/pipeline/writer/stages/sparse.rs`, `rust/crates/writer/src/pipeline/writer/submitted.rs`, `rust/crates/writer/src/pipeline/writer/witness_time.rs`, `rust/crates/writer/src/speculation/adoption.rs`, `rust/crates/writer/src/speculation/applied.rs`, `rust/crates/writer/src/speculation/order.rs`, `rust/crates/writer/src/speculation/promotion.rs` |
+| [`retained_store_delivery`](../verus/retained_store_delivery/area.json) | 6 | 6 | `rust/crates/database/src/delivery/egress/gate.rs` |
+| [`retained_watch_ack`](../verus/retained_watch_ack/area.json) | 238 | 399 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/seat/held.rs`, `rust/crates/log/src/segment_log/charge.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/tx/src/family/request/canonical.rs`, `rust/crates/tx/src/model/identity.rs`, `rust/crates/tx/src/model/receipt.rs`, `rust/crates/tx/src/model/slot_order.rs`, `rust/crates/tx/src/replay/batch.rs`, `rust/crates/tx/src/replay/staged.rs`, `rust/crates/tx/src/transact/judged.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/submit/reply_cut.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/writer/src/acknowledged.rs`, `rust/crates/writer/src/pipeline/cut_evidence/packs.rs`, `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/phase.rs`, `rust/crates/writer/src/pipeline/writer/cut_action.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/stages/answer.rs`, `rust/crates/writer/src/pipeline/writer/stages/binding.rs`, `rust/crates/writer/src/pipeline/writer/stages/publish_order.rs`, `rust/crates/writer/src/pipeline/writer/stages/queue.rs`, `rust/crates/writer/src/pipeline/writer/stages/reply.rs`, `rust/crates/writer/src/pipeline/writer/stages/sparse.rs`, `rust/crates/writer/src/pipeline/writer/submitted.rs`, `rust/crates/writer/src/pipeline/writer/witness_time.rs`, `rust/crates/writer/src/speculation/adoption.rs`, `rust/crates/writer/src/speculation/applied.rs`, `rust/crates/writer/src/speculation/order.rs`, `rust/crates/writer/src/speculation/promotion.rs` |
 | [`retention_floor`](../verus/retention_floor/area.json) | 25 | 19 | `rust/crates/writer/src/retention/floor_step.rs` |
 | [`retire_run`](../verus/retire_run/area.json) | 6 | 11 | `rust/crates/cell/src/lifecycle/seats/retire_run.rs` |
-| [`retired_floor`](../verus/retired_floor/area.json) | 7 | 7 | `rust/crates/keys/src/family_head/retired_floor.rs` |
+| [`retired_floor`](../verus/retired_floor/area.json) | 10 | 14 | `rust/crates/keys/src/family_head/retired_floor.rs` |
 | [`retired_members`](../verus/retired_members/area.json) | 5 | 3 | `rust/crates/erasure/src/passes/collection/erase_retirement/members.rs` |
-| [`retirement_names`](../verus/retirement_names/area.json) | 12 | 17 | `rust/crates/reclaim-ledger/src/collection/object_names.rs` |
+| [`retirement_names`](../verus/retirement_names/area.json) | 12 | 18 | `rust/crates/reclaim-ledger/src/collection/object_names.rs` |
 | [`retirement_window`](../verus/retirement_window/area.json) | 7 | 7 | `rust/crates/erase-ledger/src/retirement/window.rs` |
-| [`retraction_cut`](../verus/retraction_cut/area.json) | 35 | 22 | `rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs`, `rust/crates/format/src/timeseries/retraction_cut.rs`, `rust/crates/format/src/timeseries/retraction_frame.rs` |
+| [`retraction_cut`](../verus/retraction_cut/area.json) | 47 | 31 | `rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs`, `rust/crates/format/src/timeseries/retraction_cut.rs`, `rust/crates/format/src/timeseries/retraction_frame.rs`, `rust/crates/format/src/timeseries/row_masks.rs` |
 | [`retry_identity`](../verus/retry_identity/area.json) | 103 | 83 | `rust/crates/fold-persisted/src/history/staging/custody.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/maintenance/src/jobs/receipt.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/session/src/txn/budget.rs`, `rust/crates/tx/src/ledger/key_admission.rs`, `rust/crates/tx/src/publication/address.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/timestamp.rs`, `rust/crates/writer/src/flush_cut/receipt.rs`, `rust/crates/writer/src/publication/stock.rs` |
 | [`rewind_run`](../verus/rewind_run/area.json) | 4 | 11 | `rust/crates/writer/src/pipeline/restore/rewind_run.rs` |
 | [`rewrite_work`](../verus/rewrite_work/area.json) | 3 | 2 | `rust/crates/erasure/src/progress/work.rs` |
 | [`ring_end`](../verus/ring_end/area.json) | 8 | 13 | `rust/crates/reclaim/src/ring_end.rs` |
-| [`ring_step`](../verus/ring_step/area.json) | 9 | 9 | `rust/crates/keys/src/keyrings/ring_step.rs` |
+| [`ring_step`](../verus/ring_step/area.json) | 8 | 8 | `rust/crates/keys/src/keyrings/ring_step.rs` |
 | [`roll_run`](../verus/roll_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/seats/roll_run.rs` |
 | [`roll_step`](../verus/roll_step/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/seat/roll_step.rs` |
 | [`root_basis`](../verus/root_basis/area.json) | 16 | 18 | `rust/crates/writer/src/pipeline/flush/root_basis.rs` |
-| [`root_change`](../verus/root_change/area.json) | 11 | 10 | `rust/crates/trust/src/capability/root_change.rs` |
+| [`root_change`](../verus/root_change/area.json) | 16 | 15 | `rust/crates/trust/src/capability/root_change.rs` |
 | [`root_choice`](../verus/root_choice/area.json) | 17 | 15 | `rust/crates/fold-persisted/src/durable_roots/root_choice.rs` |
-| [`root_cover`](../verus/root_cover/area.json) | 74 | 61 | `rust/crates/fold-persisted/src/durable_roots/publication/stored.rs`, `rust/crates/fold-persisted/src/live/coverage.rs` |
-| [`root_evidence`](../verus/root_evidence/area.json) | 21 | 22 | `rust/crates/fold-persisted/src/durable_roots/root_evidence.rs` |
+| [`root_cover`](../verus/root_cover/area.json) | 78 | 64 | `rust/crates/fold-persisted/src/durable_roots/publication/stored.rs`, `rust/crates/fold-persisted/src/live/coverage.rs` |
+| [`root_evidence`](../verus/root_evidence/area.json) | 25 | 24 | `rust/crates/fold-persisted/src/durable_roots/root_evidence.rs` |
 | [`root_frame`](../verus/root_frame/area.json) | 14 | 7 | `rust/crates/fold-persisted/src/durable_roots/object_frame.rs`, `rust/crates/fold-persisted/src/durable_roots/root_layout.rs`, `rust/crates/scalar/src/big_endian.rs` |
-| [`root_identity`](../verus/root_identity/area.json) | 15 | 17 | `rust/crates/fold-persisted/src/durable_roots/root_identity.rs` |
-| [`root_name`](../verus/root_name/area.json) | 11 | 11 | `rust/crates/unit-store/src/passthrough/root_name.rs` |
+| [`root_identity`](../verus/root_identity/area.json) | 19 | 19 | `rust/crates/fold-persisted/src/durable_roots/root_identity.rs` |
+| [`root_name`](../verus/root_name/area.json) | 10 | 8 | `rust/crates/unit-store/src/passthrough/root_name.rs` |
 | [`root_place`](../verus/root_place/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_place.rs` |
 | [`root_run`](../verus/root_run/area.json) | 6 | 5 | `rust/crates/writer/src/pipeline/flush/root_run.rs` |
 | [`root_step`](../verus/root_step/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
-| [`root_watch`](../verus/root_watch/area.json) | 7 | 8 | `rust/crates/trust/src/root_watch.rs` |
-| [`route_phase`](../verus/route_phase/area.json) | 7 | 7 | `rust/crates/cell-records/src/records/routes/phase_step.rs` |
+| [`root_watch`](../verus/root_watch/area.json) | 10 | 11 | `rust/crates/trust/src/root_watch.rs` |
+| [`route_phase`](../verus/route_phase/area.json) | 15 | 17 | `rust/crates/cell-records/src/records/routes/phase_step.rs` |
 | [`router_rules`](../verus/router_rules/area.json) | 15 | 12 | `rust/crates/index/src/router_rules.rs` |
 | [`row_at_cut`](../verus/row_at_cut/area.json) | 5 | 8 | `rust/crates/fold-persisted/src/persisted/row_at_cut.rs` |
-| [`row_chains`](../verus/row_chains/area.json) | 22 | 17 | `rust/crates/query-operators/src/row_chains.rs` |
+| [`row_batch_policy`](../verus/row_batch_policy/area.json) | 8 | 8 | `rust/crates/query-operators/src/row_batch_policy/demand.rs` |
+| [`row_chains`](../verus/row_chains/area.json) | 23 | 20 | `rust/crates/query-operators/src/row_chains.rs` |
 | [`row_change`](../verus/row_change/area.json) | 16 | 11 | `rust/crates/database/src/feeds/row_change.rs` |
 | [`row_envelopes`](../verus/row_envelopes/area.json) | 7 | 6 | `rust/crates/typed/src/changes/envelope.rs`, `rust/crates/typed/src/changes/window_step.rs` |
-| [`row_estimate`](../verus/row_estimate/area.json) | 3 | 3 | `rust/crates/plan/src/row_estimate.rs` |
+| [`row_estimate`](../verus/row_estimate/area.json) | 5 | 5 | `rust/crates/plan/src/row_estimate.rs` |
 | [`row_events`](../verus/row_events/area.json) | 12 | 15 | `rust/crates/fold-core/src/temporal/row_ceiling.rs`, `rust/crates/fold-core/src/temporal/row_step.rs` |
-| [`row_failure`](../verus/row_failure/area.json) | 1 | 3 | `rust/crates/lang/src/row_failure.rs` |
-| [`row_heads`](../verus/row_heads/area.json) | 12 | 7 | `rust/crates/query-scan/src/row_heads.rs`, `rust/crates/value/src/time/row_rank.rs` |
+| [`row_failure`](../verus/row_failure/area.json) | 5 | 7 | `rust/crates/lang/src/row_failure.rs` |
+| [`row_heads`](../verus/row_heads/area.json) | 12 | 8 | `rust/crates/query-scan/src/row_heads.rs`, `rust/crates/value/src/time/row_rank.rs` |
 | [`row_identity`](../verus/row_identity/area.json) | 34 | 34 | `rust/crates/value/src/id/entity.rs`, `rust/crates/value/src/id/iid.rs`, `rust/crates/value/src/id/placement_rule.rs`, `rust/crates/value/src/id/table.rs` |
 | [`row_mask`](../verus/row_mask/area.json) | 3 | 3 | `rust/crates/eval/src/row_mask.rs` |
-| [`row_need`](../verus/row_need/area.json) | 5 | 5 | `rust/crates/plan/src/row_need.rs` |
+| [`row_need`](../verus/row_need/area.json) | 11 | 11 | `rust/crates/plan/src/row_need.rs` |
 | [`row_placing`](../verus/row_placing/area.json) | 13 | 8 | `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/id/placement_class.rs`, `rust/crates/value/src/id/placing.rs` |
-| [`row_runs`](../verus/row_runs/area.json) | 18 | 18 | `rust/crates/columnar/src/row_runs.rs` |
+| [`row_runs`](../verus/row_runs/area.json) | 25 | 22 | `rust/crates/columnar/src/row_runs.rs`, `rust/crates/columnar/src/spans/access.rs`, `rust/crates/columnar/src/spans_step.rs` |
 | [`row_shown`](../verus/row_shown/area.json) | 3 | 5 | `rust/crates/tx/src/transact/row_shown.rs` |
-| [`row_slice`](../verus/row_slice/area.json) | 8 | 6 | `rust/crates/query-operators/src/row_slice.rs` |
+| [`row_slice`](../verus/row_slice/area.json) | 13 | 14 | `rust/crates/query-operators/src/row_slice.rs` |
 | [`row_span`](../verus/row_span/area.json) | 5 | 9 | `rust/crates/tx/src/valid_time/span.rs` |
-| [`row_stop`](../verus/row_stop/area.json) | 8 | 6 | `rust/crates/query-scan/src/page_round.rs`, `rust/crates/query-scan/src/row_stop.rs` |
+| [`row_stop`](../verus/row_stop/area.json) | 8 | 7 | `rust/crates/query-scan/src/page_round.rs`, `rust/crates/query-scan/src/row_stop.rs` |
 | [`row_tiles`](../verus/row_tiles/area.json) | 14 | 14 | `rust/crates/query-operators/src/morsel/config.rs`, `rust/crates/query-operators/src/row_tiles.rs` |
 | [`row_window`](../verus/row_window/area.json) | 5 | 8 | `rust/crates/columnar/src/row_window.rs` |
-| [`rule_shapes`](../verus/rule_shapes/area.json) | 23 | 30 | `rust/crates/plan/src/rule_shapes.rs` |
+| [`rule_shapes`](../verus/rule_shapes/area.json) | 27 | 34 | `rust/crates/plan/src/plan_shape.rs`, `rust/crates/plan/src/rule_shapes.rs` |
 | [`run_claim`](../verus/run_claim/area.json) | 4 | 2 | `rust/crates/index/src/derive/claim.rs` |
 | [`run_container`](../verus/run_container/area.json) | 14 | 16 | `rust/crates/format/src/bloom/low_values.rs`, `rust/crates/format/src/bloom/place_walk.rs`, `rust/crates/format/src/bloom/run_step.rs` |
 | [`run_header`](../verus/run_header/area.json) | 6 | 4 | `rust/crates/format/src/run_index/header.rs` |
 | [`run_limit`](../verus/run_limit/area.json) | 3 | 3 | `rust/crates/format/src/batch_ipc/run_limit.rs` |
-| [`run_order`](../verus/run_order/area.json) | 4 | 4 | `rust/crates/typed/src/query/join_chain/run_order.rs` |
+| [`run_order`](../verus/run_order/area.json) | 4 | 5 | `rust/crates/typed/src/query/join_chain/run_order.rs` |
 | [`run_read`](../verus/run_read/area.json) | 12 | 11 | `rust/crates/index/src/section/run_read.rs` |
-| [`run_slice`](../verus/run_slice/area.json) | 4 | 7 | `rust/crates/columnar/src/run_slice.rs` |
+| [`run_slice`](../verus/run_slice/area.json) | 4 | 8 | `rust/crates/columnar/src/run_slice.rs` |
 | [`run_starts`](../verus/run_starts/area.json) | 7 | 5 | `rust/crates/query-operators/src/run_starts.rs` |
 | [`run_topology`](../verus/run_topology/area.json) | 12 | 5 | `rust/crates/format/src/run_index/topology.rs` |
 | [`scalar_order`](../verus/scalar_order/area.json) | 30 | 19 | `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/scalar_order.rs` |
-| [`scalar_table`](../verus/scalar_table/area.json) | 19 | 28 | `rust/crates/value/src/decimal_storage.rs`, `rust/crates/value/src/scalar_table.rs` |
+| [`scalar_table`](../verus/scalar_table/area.json) | 32 | 39 | `rust/crates/format/src/ipc_decimal/patch.rs`, `rust/crates/format/src/ordered_index_key/declared.rs`, `rust/crates/format/src/ordered_index_key/family.rs`, `rust/crates/value/src/decimal_storage.rs`, `rust/crates/value/src/scalar_table.rs` |
 | [`schema_text`](../verus/schema_text/area.json) | 24 | 24 | `rust/crates/format/src/batch_ipc/schema_text.rs` |
-| [`scope_verdict`](../verus/scope_verdict/area.json) | 18 | 15 | `rust/crates/writer/src/pipeline/grant/scope_step.rs`, `rust/crates/writer/src/pipeline/grant/seat_grant.rs` |
-| [`seal_draft`](../verus/seal_draft/area.json) | 9 | 11 | `rust/crates/log/src/scoped_head/draft_step.rs` |
+| [`scope_ceiling`](../verus/scope_ceiling/area.json) | 4 | 2 | `rust/crates/typed/src/submit/scope_ceiling.rs` |
+| [`scope_verdict`](../verus/scope_verdict/area.json) | 21 | 18 | `rust/crates/writer/src/pipeline/grant/scope_step.rs`, `rust/crates/writer/src/pipeline/grant/seat_grant.rs` |
+| [`seal_draft`](../verus/seal_draft/area.json) | 10 | 12 | `rust/crates/log/src/scoped_head/draft_step.rs` |
 | [`seal_index`](../verus/seal_index/area.json) | 8 | 10 | `rust/crates/reclaim-ledger/src/seal_archive/index_step.rs` |
-| [`sealed_boundary`](../verus/sealed_boundary/area.json) | 7 | 5 | `rust/crates/writer/src/pipeline/fork/sealed_step.rs` |
+| [`sealed_boundary`](../verus/sealed_boundary/area.json) | 4 | 2 | `rust/crates/writer/src/pipeline/fork/sealed_step.rs` |
 | [`sealed_place`](../verus/sealed_place/area.json) | 11 | 5 | `rust/crates/seal/src/place.rs` |
 | [`seam_cuts`](../verus/seam_cuts/area.json) | 17 | 14 | `rust/crates/geometry/src/arcs/seam.rs` |
 | [`search_member`](../verus/search_member/area.json) | 2 | 2 | - |
 | [`search_windows`](../verus/search_windows/area.json) | 5 | 6 | - |
-| [`seat_ownership`](../verus/seat_ownership/area.json) | 89 | 102 | `rust/crates/cell-membership/src/membership/absence_step.rs`, `rust/crates/cell/src/lifecycle/succession.rs`, `rust/crates/cell/src/lifecycle/tenure.rs`, `rust/crates/log/src/scoped_head/ownership.rs` |
-| [`seat_recovery`](../verus/seat_recovery/area.json) | 12 | 16 | `rust/crates/writer/src/pipeline/writer/recovery/answers.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/recovery/machine.rs` |
+| [`seat_ownership`](../verus/seat_ownership/area.json) | 104 | 118 | `rust/crates/cell-membership/src/membership/absence_step.rs`, `rust/crates/cell/src/lifecycle/succession.rs`, `rust/crates/cell/src/lifecycle/tenure.rs`, `rust/crates/log/src/end_order/choice.rs`, `rust/crates/log/src/head_annex/control.rs`, `rust/crates/log/src/scoped_head/ownership.rs` |
+| [`seat_recovery`](../verus/seat_recovery/area.json) | 15 | 17 | `rust/crates/writer/src/pipeline/writer/attempt_error.rs`, `rust/crates/writer/src/pipeline/writer/recovery/answers.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/recovery/machine.rs` |
 | [`seat_run`](../verus/seat_run/area.json) | 10 | 15 | `rust/crates/cell/src/lifecycle/seats/seat_run.rs` |
 | [`seat_serving`](../verus/seat_serving/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/seat/serving.rs` |
-| [`seat_tenure`](../verus/seat_tenure/area.json) | 12 | 9 | `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
+| [`seat_tenure`](../verus/seat_tenure/area.json) | 14 | 9 | `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/tenure_step.rs` |
 | [`seat_turn`](../verus/seat_turn/area.json) | 19 | 19 | `rust/crates/log/src/seat/turn.rs` |
 | [`seat_view`](../verus/seat_view/area.json) | 17 | 17 | `rust/crates/writer/src/pipeline/seat/view.rs` |
 | [`secret_run`](../verus/secret_run/area.json) | 3 | 5 | `rust/crates/keys/src/database_secret/secret_run.rs` |
 | [`section_activation`](../verus/section_activation/area.json) | 17 | 8 | `rust/crates/index/src/activation_step.rs` |
 | [`section_blocks`](../verus/section_blocks/area.json) | 23 | 17 | `rust/crates/index/src/section/blocks.rs`, `rust/crates/index/src/section/clock.rs` |
 | [`section_carry`](../verus/section_carry/area.json) | 10 | 7 | `rust/crates/maintenance/src/carry_step.rs` |
-| [`section_failure`](../verus/section_failure/area.json) | 5 | 8 | `rust/crates/maintenance/src/jobs/section_step.rs` |
+| [`section_failure`](../verus/section_failure/area.json) | 5 | 11 | `rust/crates/maintenance/src/jobs/section_step.rs` |
 | [`section_family`](../verus/section_family/area.json) | 14 | 14 | `rust/crates/history/src/section_family.rs` |
 | [`section_fences`](../verus/section_fences/area.json) | 10 | 11 | `rust/crates/index/src/section/key_run.rs` |
-| [`section_fields`](../verus/section_fields/area.json) | 54 | 45 | `rust/crates/fold-persisted/src/history/decided_through/newest.rs`, `rust/crates/fold-persisted/src/history/index_rows/record.rs`, `rust/crates/fold-persisted/src/sections/fields.rs`, `rust/crates/fold-persisted/src/sections/plain.rs` |
+| [`section_fields`](../verus/section_fields/area.json) | 58 | 51 | `rust/crates/fold-persisted/src/history/decided_through/newest.rs`, `rust/crates/fold-persisted/src/history/index_rows/record.rs`, `rust/crates/fold-persisted/src/sections/fields.rs`, `rust/crates/fold-persisted/src/sections/plain.rs` |
 | [`section_group`](../verus/section_group/area.json) | 13 | 11 | `rust/crates/fold-persisted/src/live/section_mark.rs` |
-| [`section_order`](../verus/section_order/area.json) | 8 | 3 | `rust/crates/index/src/section/key.rs`, `rust/crates/index/src/section/key_order.rs` |
-| [`section_page_rows`](../verus/section_page_rows/area.json) | 7 | 5 | `rust/crates/index/src/section/page_rows.rs` |
+| [`section_order`](../verus/section_order/area.json) | 8 | 5 | `rust/crates/index/src/section/key.rs`, `rust/crates/index/src/section/key_order.rs` |
+| [`section_page_rows`](../verus/section_page_rows/area.json) | 7 | 6 | `rust/crates/index/src/section/page_rows.rs` |
 | [`section_selection`](../verus/section_selection/area.json) | 20 | 14 | `rust/crates/index/src/section/selection.rs` |
 | [`section_status`](../verus/section_status/area.json) | 16 | 10 | `rust/crates/catalog/src/cold_manifest/recorded_sections.rs`, `rust/crates/fold-persisted/src/index/section_status.rs` |
 | [`seek_choices`](../verus/seek_choices/area.json) | 4 | 2 | `rust/crates/typed/src/seek/choices.rs` |
@@ -1747,22 +1772,22 @@ The table says what is registered. A run record says what passed.
 | [`segment_sweep`](../verus/segment_sweep/area.json) | 15 | 26 | `rust/crates/writer/src/pipeline/flush/segment_sweep.rs` |
 | [`segment_walk`](../verus/segment_walk/area.json) | 4 | 4 | `rust/crates/log/src/database_scope/walk_step.rs` |
 | [`selection_step`](../verus/selection_step/area.json) | 1 | 3 | `rust/crates/plan/src/selection_step.rs` |
-| [`send_drop_run`](../verus/send_drop_run/area.json) | 7 | 10 | `rust/crates/reclaim-ledger/src/collection/send_drop_run.rs` |
-| [`series_axis`](../verus/series_axis/area.json) | 17 | 14 | `rust/crates/typed/src/series_axis.rs` |
-| [`series_members`](../verus/series_members/area.json) | 4 | 5 | `rust/crates/lang/src/series_members.rs` |
-| [`series_page`](../verus/series_page/area.json) | 14 | 10 | `rust/crates/typed/src/read/series/pages.rs`, `rust/crates/typed/src/read/series/verdict.rs` |
-| [`series_runs`](../verus/series_runs/area.json) | 5 | 8 | `rust/crates/keys/src/database_keys/series_runs.rs` |
+| [`send_drop_run`](../verus/send_drop_run/area.json) | 10 | 13 | `rust/crates/reclaim-ledger/src/collection/send_drop_run.rs` |
+| [`series_axis`](../verus/series_axis/area.json) | 28 | 27 | `rust/crates/typed/src/series_axis.rs` |
+| [`series_members`](../verus/series_members/area.json) | 20 | 21 | `rust/crates/lang/src/places.rs`, `rust/crates/lang/src/series_members.rs` |
+| [`series_page`](../verus/series_page/area.json) | 14 | 15 | `rust/crates/typed/src/read/series/pages.rs`, `rust/crates/typed/src/read/series/verdict.rs` |
+| [`series_runs`](../verus/series_runs/area.json) | 8 | 12 | `rust/crates/keys/src/database_keys/series_runs.rs` |
 | [`series_walk`](../verus/series_walk/area.json) | 5 | 2 | `rust/crates/typed/src/read/series/step.rs` |
 | [`series_window`](../verus/series_window/area.json) | 7 | 6 | `rust/crates/typed/src/read/series/window.rs` |
 | [`served_break`](../verus/served_break/area.json) | 9 | 9 | `rust/crates/log/src/served/breaks.rs`, `rust/crates/log/src/served/settle_step.rs` |
 | [`served_claim`](../verus/served_claim/area.json) | 5 | 3 | `rust/crates/log/src/segment_log/served_step.rs` |
 | [`served_exit`](../verus/served_exit/area.json) | 11 | 12 | `rust/crates/cell-records/src/records/exit_limit.rs`, `rust/crates/host/src/logkeeper_logs/give_up.rs`, `rust/crates/log/src/probe/pace.rs` |
 | [`served_settling`](../verus/served_settling/area.json) | 2 | 3 | `rust/crates/host/src/logkeeper_logs/settling.rs` |
-| [`serving_cut`](../verus/serving_cut/area.json) | 12 | 8 | `rust/crates/database/src/serving/cut_step.rs` |
+| [`serving_cut`](../verus/serving_cut/area.json) | 10 | 6 | `rust/crates/database/src/serving/cut_step.rs` |
 | [`session_access`](../verus/session_access/area.json) | 7 | 9 | `rust/crates/session/src/txn/access_step.rs` |
-| [`session_floor`](../verus/session_floor/area.json) | 3 | 4 | `rust/crates/session/src/portable/floor_step.rs` |
+| [`session_floor`](../verus/session_floor/area.json) | 4 | 5 | `rust/crates/session/src/portable/floor_step.rs` |
 | [`session_told`](../verus/session_told/area.json) | 2 | 2 | `rust/crates/lang/src/told.rs` |
-| [`session_values`](../verus/session_values/area.json) | 43 | 34 | `rust/crates/session/src/capture/kind.rs`, `rust/crates/session/src/session/commit_result.rs`, `rust/crates/session/src/session/option_update.rs`, `rust/crates/session/src/session/state/applied.rs`, `rust/crates/session/src/session/state/phase.rs`, `rust/crates/session/src/settings/clock.rs`, `rust/crates/session/src/snapshot_token/named.rs`, `rust/crates/session/src/statement_time/limit.rs`, `rust/crates/session/src/txn/characteristics.rs`, `rust/crates/session/src/txn/submission_key.rs`, `rust/crates/tx/src/transaction_result/outcome.rs`, `rust/crates/value/src/instant_text/instant.rs` |
+| [`session_values`](../verus/session_values/area.json) | 55 | 46 | `rust/crates/lang/src/context/statement_instant.rs`, `rust/crates/session/src/capture/kind.rs`, `rust/crates/session/src/session/commit_result.rs`, `rust/crates/session/src/session/option_update.rs`, `rust/crates/session/src/session/state/applied.rs`, `rust/crates/session/src/session/state/phase.rs`, `rust/crates/session/src/settings/clock.rs`, `rust/crates/session/src/settings/timeout_step.rs`, `rust/crates/session/src/snapshot_token/named.rs`, `rust/crates/session/src/statement_time/limit.rs`, `rust/crates/session/src/txn/characteristics.rs`, `rust/crates/session/src/txn/submission_key.rs`, `rust/crates/tx/src/transaction_result/outcome.rs`, `rust/crates/value/src/instant_text/instant.rs` |
 | [`set_aside`](../verus/set_aside/area.json) | 7 | 8 | `rust/crates/cell-records/src/fences/set_aside.rs` |
 | [`settings_end`](../verus/settings_end/area.json) | 3 | 5 | `rust/crates/session/src/session/state/end_step.rs` |
 | [`settle_claims`](../verus/settle_claims/area.json) | 4 | 4 | `rust/crates/log/src/seat/settle_claims.rs` |
@@ -1770,188 +1795,595 @@ The table says what is registered. A run record says what passed.
 | [`settled_erases`](../verus/settled_erases/area.json) | 39 | 38 | `rust/crates/erase-ledger/src/retirement/window.rs`, `rust/crates/erase-ledger/src/settled/family.rs`, `rust/crates/erase-ledger/src/settled/opening.rs`, `rust/crates/erase-ledger/src/settled/order.rs`, `rust/crates/erase-ledger/src/settled/page.rs`, `rust/crates/erase-ledger/src/settled/roots.rs`, `rust/crates/fold-core/src/erasure/left_step.rs` |
 | [`settled_instant`](../verus/settled_instant/area.json) | 5 | 5 | `rust/crates/cell/src/lifecycle/seats/instant_step.rs` |
 | [`settled_keys`](../verus/settled_keys/area.json) | 5 | 10 | `rust/crates/value/src/order/settled.rs` |
-| [`settled_names`](../verus/settled_names/area.json) | 10 | 6 | `rust/crates/store-fs/src/settled.rs` |
+| [`settled_names`](../verus/settled_names/area.json) | 32 | 31 | `rust/crates/store-fs/src/settled.rs` |
 | [`settled_run`](../verus/settled_run/area.json) | 13 | 14 | `rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs` |
-| [`settled_values`](../verus/settled_values/area.json) | 22 | 21 | `rust/crates/fold-persisted/src/census/hidden.rs`, `rust/crates/fold-persisted/src/history/lineage/caps.rs`, `rust/crates/fold-persisted/src/history/placement_values/range.rs`, `rust/crates/fold-persisted/src/persisted/read_set/numbered.rs`, `rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs`, `rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs`, `rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs`, `rust/crates/fold-persisted/src/snapshot/drops/shown.rs` |
+| [`settled_values`](../verus/settled_values/area.json) | 23 | 22 | `rust/crates/fold-persisted/src/census/hidden.rs`, `rust/crates/fold-persisted/src/history/lineage/caps.rs`, `rust/crates/fold-persisted/src/history/placement_values/range.rs`, `rust/crates/fold-persisted/src/persisted/read_set/numbered.rs`, `rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs`, `rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs`, `rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs`, `rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs`, `rust/crates/fold-persisted/src/snapshot/drops/shown.rs` |
 | [`shape_answers`](../verus/shape_answers/area.json) | 7 | 7 | `rust/crates/geometry/src/predicates/answers.rs` |
 | [`shared_once`](../verus/shared_once/area.json) | 5 | 5 | `rust/crates/blob/src/io_region/shared.rs` |
 | [`shared_plans`](../verus/shared_plans/area.json) | 10 | 11 | `rust/crates/plan/src/lookup_replay.rs`, `rust/crates/session/src/shared_plan_entries.rs` |
-| [`shipped_copy`](../verus/shipped_copy/area.json) | 5 | 5 | `rust/crates/log/src/recovery_history/ship_step.rs` |
+| [`shipped_copy`](../verus/shipped_copy/area.json) | 15 | 15 | `rust/crates/log/src/recovery_history/ship_step.rs` |
 | [`show_run`](../verus/show_run/area.json) | 4 | 14 | `rust/crates/writer/src/pipeline/restore/show_run.rs` |
 | [`shown_fragments`](../verus/shown_fragments/area.json) | 13 | 14 | `rust/crates/fold-core/src/temporal/shown_step.rs` |
-| [`shown_rows`](../verus/shown_rows/area.json) | 10 | 8 | `rust/crates/typed/src/maintained/shown.rs` |
+| [`shown_rows`](../verus/shown_rows/area.json) | 11 | 8 | `rust/crates/typed/src/maintained/shown.rs` |
 | [`shown_run`](../verus/shown_run/area.json) | 5 | 10 | `rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs` |
 | [`shown_sum`](../verus/shown_sum/area.json) | 5 | 6 | `rust/crates/typed/src/shown_sum.rs` |
 | [`signed_envelope`](../verus/signed_envelope/area.json) | 9 | 6 | `rust/crates/crypto/src/envelope_step.rs` |
 | [`signed_header`](../verus/signed_header/area.json) | 57 | 37 | `rust/crates/history/src/frame_header/coordinates.rs`, `rust/crates/history/src/frame_header/header.rs`, `rust/crates/history/src/lineage/birth.rs` |
-| [`signed_link`](../verus/signed_link/area.json) | 6 | 7 | `rust/crates/trust/src/capability/link_step.rs` |
-| [`sketch_bytes`](../verus/sketch_bytes/area.json) | 5 | 4 | `rust/crates/format/src/hll/registers.rs` |
+| [`signed_link`](../verus/signed_link/area.json) | 26 | 27 | `rust/crates/trust/src/capability/link_step.rs` |
+| [`sketch_bytes`](../verus/sketch_bytes/area.json) | 8 | 7 | `rust/crates/format/src/hll/register_step.rs`, `rust/crates/format/src/hll/registers.rs` |
 | [`sketch_drop`](../verus/sketch_drop/area.json) | 10 | 7 | `rust/crates/catalog/src/registry/sketch_drop.rs`, `rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs` |
 | [`sketch_registers`](../verus/sketch_registers/area.json) | 7 | 5 | `rust/crates/format/src/hll/register_step.rs` |
 | [`slice_bound`](../verus/slice_bound/area.json) | 4 | 3 | `rust/crates/value/src/slice_bound.rs` |
 | [`slice_instant`](../verus/slice_instant/area.json) | 1 | 2 | `rust/crates/index/src/derive/instant.rs` |
-| [`slot_end`](../verus/slot_end/area.json) | 15 | 15 | `rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs` |
-| [`slot_table`](../verus/slot_table/area.json) | 24 | 17 | `rust/crates/query-operators/src/slot_table.rs` |
-| [`sorted_prefix`](../verus/sorted_prefix/area.json) | 5 | 6 | `rust/crates/plan/src/sorted_prefix.rs` |
+| [`slot_end`](../verus/slot_end/area.json) | 30 | 25 | `rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs`, `rust/crates/value/src/cut_selection.rs` |
+| [`slot_table`](../verus/slot_table/area.json) | 30 | 28 | `rust/crates/query-operators/src/flat_keys/cell.rs`, `rust/crates/query-operators/src/flat_keys/flat_keys_step.rs`, `rust/crates/query-operators/src/slot_table.rs` |
+| [`small_crates_rules`](../verus/small_crates_rules/area.json) | 53 | 53 | `rust/crates/crypto/src/sign_step.rs`, `rust/crates/delivery/src/delivery_step.rs`, `rust/crates/head-look/src/look_step.rs`, `rust/crates/log-release/src/account_step.rs`, `rust/crates/pool-feed/src/feed_step.rs`, `rust/crates/seal/src/frame_step.rs` |
+| [`sorted_prefix`](../verus/sorted_prefix/area.json) | 6 | 8 | `rust/crates/plan/src/sorted_prefix.rs` |
 | [`source_region`](../verus/source_region/area.json) | 7 | 6 | `rust/crates/erasure/src/settlement/source_region.rs` |
-| [`spatial_candidates`](../verus/spatial_candidates/area.json) | 6 | 10 | `rust/crates/geometry/src/spatial_index/sought.rs` |
-| [`spatial_declaration`](../verus/spatial_declaration/area.json) | 4 | 2 | `rust/crates/format/src/spatial_index_spec/frame.rs` |
-| [`spatial_key`](../verus/spatial_key/area.json) | 36 | 22 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
+| [`spatial_candidates`](../verus/spatial_candidates/area.json) | 13 | 24 | `rust/crates/geometry/src/predicates/predicates_step.rs`, `rust/crates/geometry/src/spatial_index/sought.rs` |
+| [`spatial_declaration`](../verus/spatial_declaration/area.json) | 9 | 7 | `rust/crates/format/src/spatial_index_spec/frame.rs` |
+| [`spatial_key`](../verus/spatial_key/area.json) | 40 | 26 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
 | [`spill_frames`](../verus/spill_frames/area.json) | 4 | 3 | `rust/crates/query-operators/src/spill_frames.rs` |
-| [`sql_ident`](../verus/sql_ident/area.json) | 13 | 18 | `rust/crates/sql-ident/src/lexicon.rs`, `rust/crates/sql-ident/src/quoting.rs`, `rust/crates/sql-ident/src/unquoted.rs` |
-| [`sql_key_order`](../verus/sql_key_order/area.json) | 7 | 6 | `rust/crates/scalar/src/float_bits.rs` |
-| [`sql_precedence`](../verus/sql_precedence/area.json) | 3 | 3 | `rust/crates/sql-syntax/src/precedence.rs` |
-| [`sql_resolution_candidate`](../verus/sql_resolution_candidate/area.json) | 14 | 9 | `rust/crates/typed/src/judge/bounded_add.rs` |
-| [`sql_scoping`](../verus/sql_scoping/area.json) | 1 | 2 | `rust/crates/sql/src/scoping.rs` |
+| [`sql_calls`](../verus/sql_calls/area.json) | 20 | 25 | `rust/crates/lang/src/call_id.rs`, `rust/crates/lang/src/scalar_id.rs`, `rust/crates/plan/src/relation/aggregate_op.rs`, `rust/crates/sql/src/expression/call_step.rs` |
+| [`sql_ident`](../verus/sql_ident/area.json) | 36 | 35 | `rust/crates/sql-ident/src/lexicon.rs`, `rust/crates/sql-ident/src/qualified.rs`, `rust/crates/sql-ident/src/quoting.rs`, `rust/crates/sql-ident/src/unquoted.rs`, `rust/crates/sql-syntax/src/lexer/lexer_step.rs` |
+| [`sql_infix`](../verus/sql_infix/area.json) | 9 | 13 | `rust/crates/sql-syntax/src/infix.rs`, `rust/crates/sql-syntax/src/precedence.rs`, `rust/crates/sql/src/infix_step.rs` |
+| [`sql_key_order`](../verus/sql_key_order/area.json) | 11 | 8 | `rust/crates/format/src/ordered_index_key/family.rs`, `rust/crates/scalar/src/float_bits.rs` |
+| [`sql_precedence`](../verus/sql_precedence/area.json) | 4 | 5 | `rust/crates/sql-syntax/src/precedence.rs` |
+| [`sql_resolution_candidate`](../verus/sql_resolution_candidate/area.json) | 22 | 15 | `rust/crates/typed/src/judge/bounded_add.rs`, `rust/crates/typed/src/judge/conditional.rs` |
+| [`sql_scoping`](../verus/sql_scoping/area.json) | 1 | 5 | `rust/crates/sql/src/scoping.rs` |
 | [`stable_order`](../verus/stable_order/area.json) | 9 | 6 | `rust/crates/query-operators/src/sort/stable.rs` |
+| [`staged_admission`](../verus/staged_admission/area.json) | 9 | 9 | `rust/crates/typed/src/query/staged/admission.rs` |
 | [`staged_masks`](../verus/staged_masks/area.json) | 7 | 6 | `rust/crates/typed/src/instant/masks.rs` |
 | [`staged_over`](../verus/staged_over/area.json) | 6 | 7 | `rust/crates/log/src/staged.rs` |
-| [`staged_payload`](../verus/staged_payload/area.json) | 44 | 34 | `rust/crates/fold-persisted/src/history/staging/extensions.rs`, `rust/crates/fold-persisted/src/history/staging/pages.rs`, `rust/crates/format/src/cow_page/reference.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/writer/src/publication/balance.rs` |
-| [`staged_write`](../verus/staged_write/area.json) | 7 | 8 | `rust/crates/fold-persisted/src/live/state/rebind_step.rs`, `rust/crates/fold-persisted/src/live/transaction/placing_step.rs` |
+| [`staged_payload`](../verus/staged_payload/area.json) | 58 | 41 | `rust/crates/fold-persisted/src/history/staging/extensions.rs`, `rust/crates/fold-persisted/src/history/staging/fold_evidence.rs`, `rust/crates/fold-persisted/src/history/staging/pages.rs`, `rust/crates/format/src/cow_page/reference.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/value/src/record_field.rs`, `rust/crates/writer/src/publication/balance.rs` |
+| [`staged_write`](../verus/staged_write/area.json) | 11 | 12 | `rust/crates/fold-persisted/src/live/state/rebind_step.rs`, `rust/crates/fold-persisted/src/live/state/slab_step.rs`, `rust/crates/fold-persisted/src/live/transaction/placing_step.rs` |
 | [`stale_nomination`](../verus/stale_nomination/area.json) | 2 | 4 | `rust/crates/log/src/segment_log/nomination_step.rs` |
-| [`stamp_page`](../verus/stamp_page/area.json) | 1 | 2 | `rust/crates/format/src/dod/page.rs` |
+| [`stamp_page`](../verus/stamp_page/area.json) | 11 | 5 | `rust/crates/format/src/dod/directory.rs`, `rust/crates/format/src/dod/page.rs`, `rust/crates/format/src/series_pack/code_frame.rs`, `rust/crates/format/src/series_pack/page_codes.rs` |
 | [`stamp_run`](../verus/stamp_run/area.json) | 3 | 5 | `rust/crates/writer/src/pipeline/restore/stamp_run.rs` |
 | [`standing_carried`](../verus/standing_carried/area.json) | 6 | 7 | `rust/crates/cell-records/src/standing/carried_step.rs`, `rust/crates/cell-records/src/standing/lawful_step.rs` |
 | [`standing_discharge`](../verus/standing_discharge/area.json) | 4 | 9 | `rust/crates/erasure/src/receipt/standing.rs` |
 | [`standing_step`](../verus/standing_step/area.json) | 9 | 15 | `rust/crates/cell-records/src/standing/lawful_step.rs` |
 | [`standing_turn`](../verus/standing_turn/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/history/reservation/standing.rs` |
-| [`stated_grant`](../verus/stated_grant/area.json) | 5 | 9 | `rust/crates/host/src/config/stated_grant.rs` |
-| [`stated_length`](../verus/stated_length/area.json) | 7 | 6 | `rust/crates/value/src/stated.rs` |
+| [`stated_grant`](../verus/stated_grant/area.json) | 5 | 11 | `rust/crates/host/src/config/stated_grant.rs` |
+| [`stated_length`](../verus/stated_length/area.json) | 8 | 11 | `rust/crates/value/src/stated.rs` |
 | [`stated_loss`](../verus/stated_loss/area.json) | 6 | 5 | `rust/crates/fold-persisted/src/history/named_line/judged_step.rs`, `rust/crates/fold-persisted/src/history/named_line/named_step.rs` |
+| [`stated_settings`](../verus/stated_settings/area.json) | 10 | 13 | `rust/crates/host/src/config/setting_step.rs` |
 | [`statement_choices`](../verus/statement_choices/area.json) | 22 | 16 | `rust/crates/session/src/connection/attached_connection/placement_step.rs`, `rust/crates/session/src/connection/control/show_step.rs`, `rust/crates/session/src/statement/prepared_result.rs`, `rust/crates/session/src/statement/rebind_step.rs`, `rust/crates/session/src/statement_read/arrow_step.rs` |
 | [`stepped_line`](../verus/stepped_line/area.json) | 13 | 10 | `rust/crates/fold-persisted/src/history/stepped_line.rs` |
 | [`stored_column_types`](../verus/stored_column_types/area.json) | 8 | 12 | `rust/crates/tx/src/family/column_types.rs`, `rust/crates/typed/src/model/decimal_type.rs` |
 | [`stored_key`](../verus/stored_key/area.json) | 5 | 5 | `rust/crates/keys/src/bucket/stored_key.rs` |
 | [`stored_keyring`](../verus/stored_keyring/area.json) | 15 | 8 | `rust/crates/keys/src/keyrings/keyring/stored.rs` |
-| [`stored_nowhere`](../verus/stored_nowhere/area.json) | 6 | 5 | `rust/crates/log/src/unread/nowhere.rs` |
+| [`stored_nowhere`](../verus/stored_nowhere/area.json) | 7 | 6 | `rust/crates/log/src/unread/nowhere.rs` |
 | [`stored_op`](../verus/stored_op/area.json) | 2 | 3 | `rust/crates/format/src/event/stored_op.rs` |
 | [`stored_values`](../verus/stored_values/area.json) | 22 | 24 | `rust/crates/scalar/src/signed_bytes.rs`, `rust/crates/tx/src/family/stored_values.rs`, `rust/crates/typed/src/model/decimal_type.rs` |
 | [`stored_words`](../verus/stored_words/area.json) | 52 | 52 | `rust/crates/tx/src/family/stored_deadlines.rs`, `rust/crates/tx/src/family/words.rs` |
 | [`subject_order`](../verus/subject_order/area.json) | 5 | 3 | - |
-| [`submit_told`](../verus/submit_told/area.json) | 5 | 5 | `rust/crates/adapter-server/src/verbs/submitted_step.rs` |
-| [`succession`](../verus/succession/area.json) | 8 | 9 | `rust/crates/history/src/succession.rs` |
+| [`submit_order`](../verus/submit_order/area.json) | 24 | 19 | `rust/crates/typed/src/judge/arm.rs`, `rust/crates/typed/src/submit/guard_order.rs`, `rust/crates/typed/src/submit/order.rs`, `rust/crates/typed/src/submit/page.rs` |
+| [`submit_told`](../verus/submit_told/area.json) | 8 | 7 | `rust/crates/adapter-server/src/verbs/submitted_step.rs` |
+| [`succession`](../verus/succession/area.json) | 9 | 10 | `rust/crates/history/src/succession.rs` |
 | [`sum_total`](../verus/sum_total/area.json) | 2 | 3 | `rust/crates/scalar/src/sum_total.rs` |
 | [`summary_stay`](../verus/summary_stay/area.json) | 6 | 10 | `rust/crates/index-witness/src/witness/summary_stay.rs` |
 | [`suspend_run`](../verus/suspend_run/area.json) | 9 | 11 | `rust/crates/cell/src/lifecycle/acts/suspend_run.rs` |
-| [`suspended_drop`](../verus/suspended_drop/area.json) | 13 | 15 | `rust/crates/writer/src/pipeline/suspension/read_frontier.rs` |
+| [`suspended_drop`](../verus/suspended_drop/area.json) | 14 | 15 | `rust/crates/writer/src/pipeline/suspension/read_frontier.rs` |
 | [`suspension_scope`](../verus/suspension_scope/area.json) | 8 | 7 | `rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs` |
 | [`swap_answer`](../verus/swap_answer/area.json) | 4 | 2 | `rust/crates/keys/src/keyrings/swap_answer.rs` |
 | [`swap_floor`](../verus/swap_floor/area.json) | 5 | 4 | `rust/crates/erasure/src/passes/erasure/swap/floor.rs` |
-| [`swap_hold`](../verus/swap_hold/area.json) | 18 | 10 | `rust/crates/erasure/src/passes/erasure/swap/hold.rs`, `rust/crates/unit-store/src/publication/lease_step.rs` |
-| [`swap_or_mark`](../verus/swap_or_mark/area.json) | 23 | 7 | `rust/crates/erasure/src/passes/collection/end_run.rs`, `rust/crates/erasure/src/passes/erasure/swap/send_run.rs`, `rust/crates/erasure/src/progress/closing_step.rs` |
+| [`swap_hold`](../verus/swap_hold/area.json) | 18 | 11 | `rust/crates/erasure/src/passes/erasure/swap/hold.rs`, `rust/crates/unit-store/src/publication/lease_step.rs` |
+| [`swap_or_mark`](../verus/swap_or_mark/area.json) | 25 | 8 | `rust/crates/erasure/src/passes/collection/end_run.rs`, `rust/crates/erasure/src/passes/erasure/swap/send_run.rs`, `rust/crates/erasure/src/progress/closing_step.rs` |
 | [`sweep_run`](../verus/sweep_run/area.json) | 7 | 7 | `rust/crates/row-deadlines/src/head_fence.rs`, `rust/crates/row-deadlines/src/sweep_run.rs` |
 | [`sweep_tenure`](../verus/sweep_tenure/area.json) | 6 | 5 | `rust/crates/cell-records/src/records/sweep_step.rs` |
 | [`system_time`](../verus/system_time/area.json) | 146 | 121 | `rust/crates/erase-ledger/src/operations.rs`, `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/live/event_revision.rs`, `rust/crates/fold-persisted/src/meta/clock.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/tx/src/model/granted.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/tx/src/system_time.rs`, `rust/crates/tx/src/time_window/fit.rs`, `rust/crates/tx/src/transact/erasure_ids.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/submit/erasure.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/coord/line.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/writer/src/pipeline/sequencer.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`table_commit`](../verus/table_commit/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/commit_step.rs` |
-| [`table_name`](../verus/table_name/area.json) | 51 | 31 | `rust/crates/format/src/key_number.rs`, `rust/crates/format/src/table_name.rs` |
+| [`table_name`](../verus/table_name/area.json) | 51 | 33 | `rust/crates/format/src/key_number.rs`, `rust/crates/format/src/table_name.rs` |
 | [`table_names`](../verus/table_names/area.json) | 2 | 3 | `rust/crates/typed/src/model/table_names.rs` |
 | [`table_walk`](../verus/table_walk/area.json) | 5 | 5 | `rust/crates/maintenance/src/walk.rs` |
 | [`tag_marks`](../verus/tag_marks/area.json) | 7 | 4 | `rust/crates/format/src/tag_marks.rs` |
 | [`tail_sketches`](../verus/tail_sketches/area.json) | 4 | 3 | `rust/crates/fold-persisted/src/head/tail_sketches.rs` |
 | [`take_once`](../verus/take_once/area.json) | 5 | 6 | `rust/crates/query-operators/src/take_once.rs` |
-| [`temporal`](../verus/temporal/area.json) | 58 | 44 | `rust/crates/fold-core/src/temporal/basis_step.rs`, `rust/crates/fold-core/src/temporal/ceiling_step.rs`, `rust/crates/fold-core/src/temporal/event_step.rs`, `rust/crates/fold-core/src/temporal/order_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs`, `rust/crates/value/src/valid_coverage.rs` |
-| [`tenant_share`](../verus/tenant_share/area.json) | 3 | 3 | `rust/crates/budget/src/fair/share_step.rs` |
+| [`temporal`](../verus/temporal/area.json) | 58 | 45 | `rust/crates/fold-core/src/temporal/basis_step.rs`, `rust/crates/fold-core/src/temporal/ceiling_step.rs`, `rust/crates/fold-core/src/temporal/event_step.rs`, `rust/crates/fold-core/src/temporal/order_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs`, `rust/crates/value/src/valid_coverage.rs` |
+| [`tenant_share`](../verus/tenant_share/area.json) | 5 | 5 | `rust/crates/budget/src/fair/share_step.rs` |
 | [`term_walk`](../verus/term_walk/area.json) | 4 | 4 | `rust/crates/sql-indexes/src/search/term_walk.rs` |
 | [`terminal_step`](../verus/terminal_step/area.json) | 7 | 5 | `rust/crates/cell/src/decide/terminal_step.rs` |
 | [`test_places`](../verus/test_places/area.json) | 5 | 6 | `rust/crates/plan/src/test_places.rs` |
 | [`test_stages`](../verus/test_stages/area.json) | 5 | 9 | `rust/crates/plan/src/test_stages.rs` |
-| [`tests_beneath`](../verus/tests_beneath/area.json) | 4 | 6 | `rust/crates/plan/src/tests_beneath.rs` |
+| [`tests_beneath`](../verus/tests_beneath/area.json) | 12 | 15 | `rust/crates/plan/src/tests_beneath.rs` |
 | [`text_chunk`](../verus/text_chunk/area.json) | 3 | 3 | `rust/crates/typed/src/text/chunk_step.rs` |
-| [`text_lookup`](../verus/text_lookup/area.json) | 2 | 3 | `rust/crates/scalar/src/text_lookup.rs` |
+| [`text_counts`](../verus/text_counts/area.json) | 23 | 30 | `rust/crates/text/src/score/counts.rs` |
+| [`text_lookup`](../verus/text_lookup/area.json) | 3 | 3 | `rust/crates/scalar/src/text_lookup.rs`, `rust/crates/scalar/src/text_order.rs` |
 | [`text_name_step`](../verus/text_name_step/area.json) | 5 | 3 | `rust/crates/tx/src/text_name_step.rs` |
 | [`text_place_step`](../verus/text_place_step/area.json) | 8 | 6 | `rust/crates/tx/src/text_place_step.rs` |
 | [`text_reach`](../verus/text_reach/area.json) | 5 | 5 | `rust/crates/index-witness/src/reach.rs`, `rust/crates/text/src/query/expr.rs` |
 | [`three_valued`](../verus/three_valued/area.json) | 17 | 21 | `rust/crates/scalar/src/truth.rs` |
 | [`threshold_rule`](../verus/threshold_rule/area.json) | 4 | 7 | `rust/crates/trust/src/capability/threshold_step.rs` |
-| [`tighter_limit`](../verus/tighter_limit/area.json) | 4 | 3 | `rust/crates/value/src/tighter_limit.rs` |
+| [`tighter_limit`](../verus/tighter_limit/area.json) | 5 | 3 | `rust/crates/value/src/tighter_limit.rs` |
 | [`time_bins`](../verus/time_bins/area.json) | 2 | 4 | `rust/crates/value/src/time_bins.rs` |
-| [`time_order`](../verus/time_order/area.json) | 16 | 17 | `rust/crates/value/src/instant_text/instant.rs`, `rust/crates/value/src/logical/time_unit.rs`, `rust/crates/value/src/order/local_time.rs` |
+| [`time_order`](../verus/time_order/area.json) | 16 | 18 | `rust/crates/value/src/instant_text/instant.rs`, `rust/crates/value/src/logical/time_unit.rs`, `rust/crates/value/src/order/local_time.rs` |
 | [`time_search`](../verus/time_search/area.json) | 14 | 14 | `rust/crates/history/src/basis/time_search.rs` |
 | [`time_span`](../verus/time_span/area.json) | 3 | 6 | `rust/crates/history/src/basis/time_span.rs` |
-| [`time_spans`](../verus/time_spans/area.json) | 13 | 12 | `rust/crates/typed/src/instant/displaced.rs`, `rust/crates/typed/src/temporal_join/spans.rs` |
+| [`time_spans`](../verus/time_spans/area.json) | 13 | 13 | `rust/crates/typed/src/instant/displaced.rs`, `rust/crates/typed/src/temporal_join/spans.rs` |
 | [`timeline_overwrite`](../verus/timeline_overwrite/area.json) | 13 | 7 | `rust/crates/fold-persisted/src/census/overwrite.rs`, `rust/crates/fold-persisted/src/census/restated.rs` |
 | [`timeline_scan`](../verus/timeline_scan/area.json) | 11 | 14 | `rust/crates/typed/src/bound/timeline/scan.rs` |
-| [`timeline_tree`](../verus/timeline_tree/area.json) | 52 | 53 | `rust/crates/typed/src/bound/timeline/node_bytes.rs`, `rust/crates/typed/src/bound/timeline/place.rs`, `rust/crates/typed/src/bound/timeline/tree.rs` |
+| [`timeline_tree`](../verus/timeline_tree/area.json) | 52 | 54 | `rust/crates/typed/src/bound/timeline/node_bytes.rs`, `rust/crates/typed/src/bound/timeline/place.rs`, `rust/crates/typed/src/bound/timeline/tree.rs` |
 | [`timestamp_floor`](../verus/timestamp_floor/area.json) | 4 | 3 | `rust/crates/value/src/logical/time_unit.rs` |
-| [`token_of_statement`](../verus/token_of_statement/area.json) | 4 | 4 | `rust/crates/session/src/statement_settings/token_step.rs` |
-| [`token_place`](../verus/token_place/area.json) | 7 | 5 | `rust/crates/index/src/token_place.rs` |
+| [`token_of_statement`](../verus/token_of_statement/area.json) | 5 | 5 | `rust/crates/session/src/statement_settings/token_step.rs` |
+| [`token_place`](../verus/token_place/area.json) | 7 | 6 | `rust/crates/index/src/token_place.rs` |
 | [`token_reader`](../verus/token_reader/area.json) | 7 | 8 | `rust/crates/sql-syntax/src/token_reader.rs` |
-| [`told`](../verus/told/area.json) | 212 | 215 | `rust/crates/adapter-api/src/carried.rs`, `rust/crates/catalog/src/publication_fields.rs`, `rust/crates/fold-persisted/src/history/cold_summary_fields.rs`, `rust/crates/fold-persisted/src/history/folded_fields.rs`, `rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs`, `rust/crates/fold-persisted/src/said_limits.rs`, `rust/crates/fold-persisted/src/sections/catalog/root_fields.rs`, `rust/crates/format/src/row_times.rs`, `rust/crates/history/src/lineage/restore_fields.rs`, `rust/crates/native-api/src/native_fields.rs`, `rust/crates/tx/src/family/kept_fields.rs`, `rust/crates/typed/src/fence/issued.rs`, `rust/crates/value/src/needed/rule.rs`, `rust/crates/wire/src/told/cut.rs`, `rust/crates/wire/src/told/holds.rs`, `rust/crates/wire/src/told/reach.rs`, `rust/crates/wire/src/told/table.rs`, `rust/crates/wire/src/told/unit.rs` |
+| [`told`](../verus/told/area.json) | 224 | 230 | `rust/crates/adapter-api/src/carried.rs`, `rust/crates/adapter-api/src/typed/total_frame.rs`, `rust/crates/catalog/src/publication_fields.rs`, `rust/crates/fold-persisted/src/history/cold_summary_fields.rs`, `rust/crates/fold-persisted/src/history/edits_step.rs`, `rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs`, `rust/crates/fold-persisted/src/history/folded_fields.rs`, `rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs`, `rust/crates/fold-persisted/src/said_limits.rs`, `rust/crates/fold-persisted/src/sections/catalog/root_fields.rs`, `rust/crates/format/src/row_times.rs`, `rust/crates/format/src/time_bounds.rs`, `rust/crates/history/src/lineage/restore_fields.rs`, `rust/crates/native-api/src/native_fields.rs`, `rust/crates/tx/src/family/kept_fields.rs`, `rust/crates/typed/src/fence/issued.rs`, `rust/crates/value/src/needed/rule.rs`, `rust/crates/wire/src/told/cut.rs`, `rust/crates/wire/src/told/disposal.rs`, `rust/crates/wire/src/told/holds.rs`, `rust/crates/wire/src/told/reach.rs`, `rust/crates/wire/src/told/table.rs`, `rust/crates/wire/src/told/unit.rs` |
 | [`told_end`](../verus/told_end/area.json) | 21 | 23 | `rust/crates/head-look/src/told_end.rs` |
 | [`told_erases`](../verus/told_erases/area.json) | 21 | 22 | `rust/crates/fold-persisted/src/history/erasure/open.rs` |
 | [`told_word`](../verus/told_word/area.json) | 4 | 7 | `rust/crates/log/src/refusal/word.rs` |
-| [`top_rows`](../verus/top_rows/area.json) | 3 | 4 | `rust/crates/query-operators/src/sort/top_rows.rs` |
+| [`top_rows`](../verus/top_rows/area.json) | 11 | 12 | `rust/crates/query-operators/src/sort/top_rows.rs` |
 | [`topology_matrix`](../verus/topology_matrix/area.json) | 33 | 28 | `rust/crates/geometry/src/topology/matrix.rs` |
 | [`total_rule`](../verus/total_rule/area.json) | 6 | 8 | `rust/crates/typed/src/total_rule.rs` |
-| [`traffic_lanes`](../verus/traffic_lanes/area.json) | 17 | 14 | `rust/crates/budget/src/traffic_lane/lanes.rs`, `rust/crates/value/src/budget.rs` |
-| [`transaction_basis`](../verus/transaction_basis/area.json) | 33 | 21 | `rust/crates/session/src/key_births/settle_step.rs`, `rust/crates/session/src/txn/basis.rs`, `rust/crates/session/src/txn/undecided.rs`, `rust/crates/value/src/algebra/join.rs` |
+| [`traffic_lanes`](../verus/traffic_lanes/area.json) | 23 | 20 | `rust/crates/budget/src/traffic_lane/lanes.rs`, `rust/crates/value/src/budget.rs` |
+| [`trajectory_split`](../verus/trajectory_split/area.json) | 18 | 12 | `rust/crates/geometry/src/trajectory/simplify_step.rs`, `rust/crates/geometry/src/trajectory_step.rs` |
+| [`transaction_basis`](../verus/transaction_basis/area.json) | 38 | 28 | `rust/crates/session/src/key_births/settle_step.rs`, `rust/crates/session/src/txn/basis.rs`, `rust/crates/session/src/txn/undecided.rs`, `rust/crates/value/src/algebra/join.rs` |
 | [`tree_tiles`](../verus/tree_tiles/area.json) | 4 | 5 | `rust/crates/keys/src/keyrings/ggm/tiles.rs` |
 | [`trie_insert`](../verus/trie_insert/area.json) | 26 | 14 | `rust/crates/format/src/trie/insert_step.rs`, `rust/crates/format/src/trie/walk_step.rs` |
 | [`trie_leaf_merge`](../verus/trie_leaf_merge/area.json) | 9 | 21 | `rust/crates/format/src/trie/laws.rs`, `rust/crates/format/src/trie/leaf_find_step.rs`, `rust/crates/format/src/trie/leaf_merge_step.rs`, `rust/crates/format/src/trie/leaf_sort_step.rs` |
 | [`trie_node`](../verus/trie_node/area.json) | 10 | 10 | `rust/crates/format/src/trie/node.rs` |
 | [`trie_place`](../verus/trie_place/area.json) | 13 | 11 | `rust/crates/format/src/trie_place.rs` |
 | [`truth_rows`](../verus/truth_rows/area.json) | 31 | 28 | `rust/crates/query-operators/src/truth_rows.rs` |
-| [`ts_column`](../verus/ts_column/area.json) | 16 | 8 | `rust/crates/format/src/timeseries/block_frame.rs`, `rust/crates/format/src/timeseries/column_frame.rs` |
+| [`ts_column`](../verus/ts_column/area.json) | 23 | 15 | `rust/crates/format/src/timeseries/block_frame.rs`, `rust/crates/format/src/timeseries/block_shape.rs`, `rust/crates/format/src/timeseries/column_frame.rs` |
 | [`ts_value_tag`](../verus/ts_value_tag/area.json) | 2 | 3 | `rust/crates/format/src/timeseries/value_tag.rs` |
 | [`tuple_condition`](../verus/tuple_condition/area.json) | 11 | 12 | `rust/crates/typed/src/query/tuple_expr/connective.rs`, `rust/crates/typed/src/query/tuple_expr/kind.rs` |
-| [`typed_steps`](../verus/typed_steps/area.json) | 6 | 7 | `rust/crates/typed/src/erase/dated_work/earliest_end.rs`, `rust/crates/typed/src/maintained/seed_tranche.rs`, `rust/crates/typed/src/query/join_chain/stage.rs`, `rust/crates/typed/src/query/tuple_expr/rescale.rs`, `rust/crates/typed/src/query/window/recharge.rs`, `rust/crates/typed/src/submit/global_changes/page_cut.rs` |
+| [`typed_engine_steps`](../verus/typed_engine_steps/area.json) | 116 | 99 | `rust/crates/typed-memory/src/memory/memory_step.rs`, `rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs`, `rust/crates/typed/src/place_census/admission.rs`, `rust/crates/typed/src/read/read_step.rs`, `rust/crates/typed/src/submit/submit_step.rs` |
+| [`typed_fold_core_steps`](../verus/typed_fold_core_steps/area.json) | 93 | 87 | `rust/crates/fold-core/src/erasure/mask/mask_step.rs`, `rust/crates/typed/src/filter/filter_step.rs`, `rust/crates/typed/src/judge/decision_step.rs`, `rust/crates/typed/src/maintained/relational/relational_step.rs` |
+| [`typed_steps`](../verus/typed_steps/area.json) | 14 | 13 | `rust/crates/typed/src/erase/dated_work/earliest_end.rs`, `rust/crates/typed/src/maintained/seed_tranche.rs`, `rust/crates/typed/src/query/join_chain/stage.rs`, `rust/crates/typed/src/query/tuple_expr/rescale.rs`, `rust/crates/typed/src/query/window/recharge.rs`, `rust/crates/typed/src/submit/global_changes/page_cut.rs`, `rust/crates/typed/src/submit/global_changes/resume.rs` |
 | [`typed_value_order`](../verus/typed_value_order/area.json) | 17 | 9 | `rust/crates/typed/src/model/index_value.rs`, `rust/crates/typed/src/query/tuple_expr/alike.rs`, `rust/crates/typed/src/query/tuple_expr/value_order.rs` |
 | [`unbound_run`](../verus/unbound_run/area.json) | 9 | 13 | `rust/crates/cell/src/lifecycle/acts/unbound_run.rs` |
-| [`uncovered`](../verus/uncovered/area.json) | 4 | 3 | `rust/crates/log/src/uncovered.rs` |
+| [`uncovered`](../verus/uncovered/area.json) | 5 | 4 | `rust/crates/log/src/uncovered.rs` |
 | [`uncovered_extent`](../verus/uncovered_extent/area.json) | 9 | 7 | `rust/crates/log/src/unread/extent_read.rs` |
 | [`uncovered_walk`](../verus/uncovered_walk/area.json) | 8 | 9 | `rust/crates/log/src/unread/walk.rs` |
 | [`under_null`](../verus/under_null/area.json) | 17 | 15 | `rust/crates/columnar/src/under_null.rs` |
 | [`undone_versions`](../verus/undone_versions/area.json) | 7 | 7 | `rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs` |
 | [`unfinished_drop`](../verus/unfinished_drop/area.json) | 5 | 5 | `rust/crates/cell/src/control/member_step.rs`, `rust/crates/cell/src/node_dues/drop_due_step.rs` |
 | [`unindex_run`](../verus/unindex_run/area.json) | 6 | 6 | `rust/crates/cell-due/src/due_queue/unindex_run.rs` |
-| [`union_legs`](../verus/union_legs/area.json) | 10 | 13 | `rust/crates/columnar/src/union_legs.rs` |
+| [`union_legs`](../verus/union_legs/area.json) | 24 | 25 | `rust/crates/columnar/src/union_legs.rs` |
 | [`unit_locator`](../verus/unit_locator/area.json) | 4 | 4 | `rust/crates/unit-store/src/unit/locator.rs` |
 | [`unit_publication`](../verus/unit_publication/area.json) | 10 | 11 | `rust/crates/unit-store/src/answer_step.rs`, `rust/crates/unit-store/src/digest_step.rs`, `rust/crates/unit-store/src/publication/writer_kind.rs` |
 | [`unit_retirement`](../verus/unit_retirement/area.json) | 23 | 30 | `rust/crates/unit-store/src/retirement/close_run.rs`, `rust/crates/unit-store/src/retirement/gate.rs`, `rust/crates/unit-store/src/retirement/pay_run.rs`, `rust/crates/unit-store/src/retirement/send_run.rs` |
 | [`unit_set`](../verus/unit_set/area.json) | 11 | 2 | `rust/crates/format/src/event/unit_set.rs`, `rust/crates/scalar/src/big_endian.rs` |
+| [`unjudged_lasting`](../verus/unjudged_lasting/area.json) | 7 | 6 | `rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs` |
 | [`unmet_condition`](../verus/unmet_condition/area.json) | 5 | 4 | `rust/crates/typed/src/filter/unmet.rs` |
-| [`unnamed_row`](../verus/unnamed_row/area.json) | 29 | 20 | `rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs`, `rust/crates/erasure/src/passes/erasure/searched_step.rs` |
-| [`unnest_runs`](../verus/unnest_runs/area.json) | 15 | 20 | `rust/crates/columnar/src/unnest_runs.rs` |
+| [`unnamed_row`](../verus/unnamed_row/area.json) | 31 | 21 | `rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs`, `rust/crates/erasure/src/passes/erasure/searched_step.rs` |
+| [`unnest_runs`](../verus/unnest_runs/area.json) | 16 | 21 | `rust/crates/columnar/src/unnest_runs.rs` |
 | [`unseen_entry`](../verus/unseen_entry/area.json) | 11 | 16 | `rust/crates/erasure/src/passes/erasure/unseen.rs` |
 | [`unseen_records`](../verus/unseen_records/area.json) | 2 | 4 | `rust/crates/tx/src/replay/unseen.rs` |
-| [`upload_claim`](../verus/upload_claim/area.json) | 6 | 5 | `rust/crates/erasure/src/passes/erasure/upload_claim.rs` |
+| [`upload_claim`](../verus/upload_claim/area.json) | 12 | 8 | `rust/crates/erasure/src/passes/collection/rooted/custody.rs`, `rust/crates/erasure/src/passes/erasure/upload_claim.rs` |
 | [`upload_discard_run`](../verus/upload_discard_run/area.json) | 8 | 9 | `rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs` |
 | [`upload_lease`](../verus/upload_lease/area.json) | 8 | 7 | `rust/crates/unit-store/src/publication/lease_step.rs` |
-| [`valid_selection`](../verus/valid_selection/area.json) | 25 | 25 | `rust/crates/typed/src/filter/valid.rs`, `rust/crates/typed/src/model/valid_time.rs`, `rust/crates/typed/src/submit/instant.rs` |
-| [`value_bytes`](../verus/value_bytes/area.json) | 24 | 25 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed/src/count_contributors/value_bytes.rs` |
-| [`value_columns`](../verus/value_columns/area.json) | 9 | 7 | `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/union_places.rs` |
-| [`value_line`](../verus/value_line/area.json) | 28 | 19 | `rust/crates/fold-persisted/src/history/value_line.rs` |
+| [`uuid_layout`](../verus/uuid_layout/area.json) | 7 | 7 | `rust/crates/effects/src/entropy/layout.rs`, `rust/crates/value/src/coord/coord_step.rs`, `rust/crates/value/src/object_step.rs` |
+| [`valid_selection`](../verus/valid_selection/area.json) | 31 | 31 | `rust/crates/typed/src/filter/valid.rs`, `rust/crates/typed/src/judge/replaced.rs`, `rust/crates/typed/src/model/valid_time.rs`, `rust/crates/typed/src/submit/edit_time.rs`, `rust/crates/typed/src/submit/instant.rs` |
+| [`value_bytes`](../verus/value_bytes/area.json) | 24 | 29 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed/src/count_contributors/value_bytes.rs` |
+| [`value_columns`](../verus/value_columns/area.json) | 14 | 12 | `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/union_places.rs` |
+| [`value_identity`](../verus/value_identity/area.json) | 24 | 6 | `rust/crates/value/src/canonical.rs`, `rust/crates/value/src/identity.rs`, `rust/crates/value/src/same_value.rs`, `rust/crates/value/src/tree.rs`, `rust/crates/value/src/value/pairs.rs` |
+| [`value_line`](../verus/value_line/area.json) | 31 | 22 | `rust/crates/fold-persisted/src/history/custody_edep/stamp.rs`, `rust/crates/fold-persisted/src/history/value_line.rs` |
 | [`variance_places`](../verus/variance_places/area.json) | 3 | 4 | `rust/crates/query-operators/src/variance_places.rs` |
-| [`varint`](../verus/varint/area.json) | 29 | 18 | `rust/crates/scalar/src/varint.rs` |
+| [`varint`](../verus/varint/area.json) | 32 | 21 | `rust/crates/scalar/src/varint.rs` |
 | [`vector_direction`](../verus/vector_direction/area.json) | 1 | 4 | `rust/crates/index/src/direction.rs` |
-| [`vector_hash`](../verus/vector_hash/area.json) | 2 | 1 | `rust/crates/columnar/src/hash_step.rs` |
-| [`version_search`](../verus/version_search/area.json) | 6 | 6 | `rust/crates/log/src/search_window.rs` |
+| [`vector_hash`](../verus/vector_hash/area.json) | 10 | 8 | `rust/crates/columnar/src/hash/family.rs`, `rust/crates/columnar/src/hash_step.rs` |
+| [`version_search`](../verus/version_search/area.json) | 6 | 7 | `rust/crates/log/src/search_window.rs` |
 | [`view_overlay`](../verus/view_overlay/area.json) | 23 | 13 | `rust/crates/unit-store/src/page_view/overlay.rs` |
-| [`visible_slices`](../verus/visible_slices/area.json) | 67 | 57 | `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/fold-persisted/src/persisted/visible/gather.rs`, `rust/crates/fold-persisted/src/persisted/visible/start.rs`, `rust/crates/index/src/derive/timeline.rs`, `rust/crates/typed/src/changes/prior_slices.rs`, `rust/crates/typed/src/changes/window_step.rs`, `rust/crates/value/src/time/event_order.rs`, `rust/crates/value/src/valid_coverage.rs` |
+| [`visible_slices`](../verus/visible_slices/area.json) | 76 | 66 | `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/fold-persisted/src/persisted/read_demand/image.rs`, `rust/crates/fold-persisted/src/persisted/visible/gather.rs`, `rust/crates/fold-persisted/src/persisted/visible/scan.rs`, `rust/crates/fold-persisted/src/persisted/visible/start.rs`, `rust/crates/index/src/derive/timeline.rs`, `rust/crates/typed/src/changes/prior_slices.rs`, `rust/crates/typed/src/changes/window_step.rs`, `rust/crates/value/src/time/event_order.rs`, `rust/crates/value/src/valid_coverage.rs` |
 | [`visit_step`](../verus/visit_step/area.json) | 9 | 9 | `rust/crates/cell/src/residency/visit_step.rs` |
-| [`wake_run`](../verus/wake_run/area.json) | 11 | 13 | `rust/crates/cell/src/lifecycle/acts/wake_run.rs` |
+| [`volatility`](../verus/volatility/area.json) | 3 | 3 | `rust/crates/lang/src/volatility.rs` |
+| [`w10_admr_steps`](../verus/w10_admr_steps/area.json) | 82 | 76 | `rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs`, `rust/crates/adapter-server/src/cell/heads/route/route_step.rs`, `rust/crates/adapter-server/src/protocol/decode/cell_step.rs`, `rust/crates/database/src/read_capture_step.rs`, `rust/crates/maintenance/src/jobs/domain/domain_step.rs`, `rust/crates/read-tiers/src/disk_cache_step.rs` |
+| [`w10_ffcv_steps`](../verus/w10_ffcv_steps/area.json) | 118 | 114 | `rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs`, `rust/crates/columnar/src/documents/batch_step.rs`, `rust/crates/fold-persisted/src/meta/fold_meta_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs`, `rust/crates/format/src/ipc/admission_step.rs`, `rust/crates/format/src/table_keys_step.rs`, `rust/crates/format/src/zone_map/zone_map_step.rs`, `rust/crates/value/src/order/order_step.rs` |
+| [`w10_plsx_steps`](../verus/w10_plsx_steps/area.json) | 140 | 137 | `rust/crates/flight-sql/src/service_step.rs`, `rust/crates/lang/src/cast_step.rs`, `rust/crates/lang/src/comparison_step.rs`, `rust/crates/plan/src/expr_step.rs`, `rust/crates/plan/src/relation_step.rs`, `rust/crates/plan/src/rules_step.rs`, `rust/crates/sql/src/query_bind_step.rs`, `rust/crates/xtql/src/bind_step.rs` |
+| [`w10_qqt_steps`](../verus/w10_qqt_steps/area.json) | 107 | 100 | `rust/crates/query-operators/src/group_table_step.rs`, `rust/crates/query-operators/src/reduction_step.rs`, `rust/crates/query-operators/src/vectorized_agg_step.rs`, `rust/crates/query-scan/src/partition_step.rs`, `rust/crates/typed/src/judge/bounds/bounds_step.rs`, `rust/crates/typed/src/query/equijoin/equijoin_step.rs`, `rust/crates/typed/src/query/spatial/spatial_step.rs` |
+| [`w10_wte_steps`](../verus/w10_wte_steps/area.json) | 102 | 94 | `rust/crates/cell-due/src/due_runner/runner_step.rs`, `rust/crates/erasure/src/progress/progress_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs`, `rust/crates/tx/src/transact/entry/entry_step.rs`, `rust/crates/writer/src/pipeline/pipeline_step.rs`, `rust/crates/writer/src/pipeline/seat/seat_step.rs`, `rust/crates/writer/src/pipeline/writer/ports/ports_step.rs`, `rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs` |
+| [`w11_awmhc_steps`](../verus/w11_awmhc_steps/area.json) | 138 | 128 | `rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs`, `rust/crates/adapter-server/src/protocol/interests/interests_step.rs`, `rust/crates/adapter-server/src/protocol/status/status_step.rs`, `rust/crates/cow-tree/src/cow_tree_step.rs`, `rust/crates/history/src/history_pin_step.rs`, `rust/crates/maintenance/src/job_plan_step.rs`, `rust/crates/writer/src/pipeline/writer/publication_flow_step.rs`, `rust/crates/writer/src/speculation/speculation_step.rs` |
+| [`w11_cchb_steps`](../verus/w11_cchb_steps/area.json) | 131 | 125 | `rust/crates/budget/src/memory/memory_step.rs`, `rust/crates/cell-records/src/fences/fences_step.rs`, `rust/crates/cell-records/src/standing/standing_step.rs`, `rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs`, `rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs`, `rust/crates/cell/src/lifecycle/seats/seats_step.rs`, `rust/crates/cell/src/residency/residency_step.rs`, `rust/crates/host/src/config/config_step.rs` |
+| [`w11_fccfv_steps`](../verus/w11_fccfv_steps/area.json) | 118 | 114 | `rust/crates/catalog/src/trie_catalog_step.rs`, `rust/crates/columnar/src/values_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/pages_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/root_step.rs`, `rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs`, `rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs`, `rust/crates/fold-persisted/src/live/state/index_step.rs`, `rust/crates/format/src/ipc/canonical_step.rs`, `rust/crates/value/src/ordered_step.rs` |
+| [`w11_ttqel_steps`](../verus/w11_ttqel_steps/area.json) | 154 | 150 | `rust/crates/eval/src/run/column/column_step.rs`, `rust/crates/lang/src/string_step.rs`, `rust/crates/lang/src/temporal_step.rs`, `rust/crates/query-operators/src/mark_step.rs`, `rust/crates/query-operators/src/sort/batches_step.rs`, `rust/crates/typed-memory/src/memory/predecessor_step.rs`, `rust/crates/typed/src/changes/changes_step.rs`, `rust/crates/typed/src/query/ranked/ranked_step.rs` |
+| [`w12_aigabw_steps`](../verus/w12_aigabw_steps/area.json) | 144 | 132 | `rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs`, `rust/crates/auth/src/oidc/oidc_step.rs`, `rust/crates/blob/src/memory_step.rs`, `rust/crates/cell-due/src/fired_dues_step.rs`, `rust/crates/geometry/src/planar_step.rs`, `rust/crates/geometry/src/topology/relation_step.rs`, `rust/crates/identity/src/subject_step.rs`, `rust/crates/keys/src/family_head/recovery/recovery_step.rs`, `rust/crates/writer/src/publication/directory_step.rs` |
+| [`w12_csde_steps`](../verus/w12_csde_steps/area.json) | 140 | 130 | `rust/crates/cell/src/decide/decide_step.rs`, `rust/crates/cell/src/head_access/head_access_step.rs`, `rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs`, `rust/crates/database/src/read_progress/read_progress_step.rs`, `rust/crates/database/src/replica/replica_step.rs`, `rust/crates/erasure/src/passes/erasure/swap/swap_step.rs`, `rust/crates/session/src/connection/attached_connection/attached_connection_step.rs`, `rust/crates/session/src/statement_read/statement_read_step.rs`, `rust/crates/unit-store/src/cache/cache_step.rs` |
+| [`w12_fcfvi_steps`](../verus/w12_fcfvi_steps/area.json) | 109 | 109 | `rust/crates/columnar/src/cell_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/tables_step.rs`, `rust/crates/fold-persisted/src/history/snapshots_step.rs`, `rust/crates/fold-persisted/src/index/section_step.rs`, `rust/crates/fold-persisted/src/live/transaction/transaction_step.rs`, `rust/crates/format/src/parquet/read_step.rs`, `rust/crates/index/src/projection_step.rs`, `rust/crates/index/src/router_step.rs`, `rust/crates/value/src/numeric_list_step.rs` |
+| [`w12_qtqtls_steps`](../verus/w12_qtqtls_steps/area.json) | 127 | 117 | `rust/crates/lang/src/catalog_step.rs`, `rust/crates/lang/src/collection_step.rs`, `rust/crates/lang/src/context/cancellation.rs`, `rust/crates/lang/src/value_ops_step.rs`, `rust/crates/query-operators/src/expression_execution_step.rs`, `rust/crates/query/src/context/context_step.rs`, `rust/crates/sql/src/bind_step.rs`, `rust/crates/typed-memory/src/memory/deadlines_step.rs`, `rust/crates/typed-memory/src/memory/pending_step.rs`, `rust/crates/typed/src/maintained/fused_top_k_step.rs`, `rust/crates/typed/src/query/window/window_step.rs` |
+| [`w12_ta_steps`](../verus/w12_ta_steps/area.json) | 47 | 42 | `rust/crates/adapter-server/src/cell/service/service_step.rs`, `rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs`, `rust/crates/tx/src/model/model_step.rs` |
+| [`w13_c01_steps`](../verus/w13_c01_steps/area.json) | 70 | 65 | `rust/crates/flight-sql/src/execute_step.rs`, `rust/crates/lineage/src/lineage_secrets_step.rs`, `rust/crates/plan/src/optimize_step.rs`, `rust/crates/reclaim-ledger/src/seal_archive_step.rs`, `rust/crates/resolve/src/resolver/mutation_encoding_step.rs` |
+| [`w13_c02_steps`](../verus/w13_c02_steps/area.json) | 59 | 53 | `rust/crates/log/src/sealed_frame/sealed_frame_step.rs`, `rust/crates/log/src/segment_log/commitment/commitment_step.rs`, `rust/crates/log/src/signed_time/signed_time_step.rs`, `rust/crates/log/src/time/time_step.rs`, `rust/crates/maintenance/src/failure/failure_step.rs`, `rust/crates/maintenance/src/jobs/jobs_step.rs` |
+| [`w13_c03_steps`](../verus/w13_c03_steps/area.json) | 73 | 67 | `rust/crates/blob/src/io_region/io_region_step.rs`, `rust/crates/blob/src/object/object_step.rs`, `rust/crates/catalog/src/pressure/pressure_step.rs`, `rust/crates/catalog/src/publish/publish_step.rs`, `rust/crates/catalog/src/unit_filter/unit_filter_step.rs`, `rust/crates/fold-core/src/temporal/temporal_step.rs` |
+| [`w13_c04_steps`](../verus/w13_c04_steps/area.json) | 79 | 70 | `rust/crates/columnar/src/conform/physical/physical_step.rs`, `rust/crates/columnar/src/documents/shape/shape_step.rs`, `rust/crates/columnar/src/float_vector/float_vector_step.rs`, `rust/crates/columnar/src/interleave/interleave_step.rs`, `rust/crates/columnar/src/kernel/kernel_step.rs`, `rust/crates/columnar/src/read_check/read_check_step.rs` |
+| [`w13_c05_steps`](../verus/w13_c05_steps/area.json) | 75 | 75 | `rust/crates/fold-persisted/src/live/rows/rows_step.rs`, `rust/crates/format/src/bloom/bloom_step.rs`, `rust/crates/format/src/cow_page/cow_page_step.rs`, `rust/crates/format/src/entity_history/entity_history_step.rs`, `rust/crates/format/src/page_directory/page_directory_step.rs`, `rust/crates/format/src/page_limit/footprint.rs`, `rust/crates/format/src/statistics/statistics_step.rs` |
+| [`w13_c06_steps`](../verus/w13_c06_steps/area.json) | 73 | 73 | `rust/crates/typed/src/erase/binding/binding_step.rs`, `rust/crates/typed/src/index_projection/projection_step.rs`, `rust/crates/typed/src/maintained/maintained_step.rs`, `rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs`, `rust/crates/typed/src/query/tuple_expr/tuple_step.rs`, `rust/crates/typed/src/text/text_step.rs` |
+| [`w13_c07_steps`](../verus/w13_c07_steps/area.json) | 100 | 93 | `rust/crates/query-operators/src/aggregate/aggregate_step.rs`, `rust/crates/query-operators/src/join_filters/join_filters_step.rs`, `rust/crates/query/src/analysis/analysis_step.rs`, `rust/crates/query/src/catalog_relation/catalog_relation_step.rs`, `rust/crates/value/src/logical/logical_step.rs`, `rust/crates/value/src/temporal_text/temporal_text_step.rs` |
+| [`w13_c08_steps`](../verus/w13_c08_steps/area.json) | 75 | 64 | `rust/crates/tx/src/family/request/request_step.rs`, `rust/crates/tx/src/publication/publication_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs`, `rust/crates/tx/src/transact/receipts/receipts_step.rs`, `rust/crates/writer/src/due/due_step.rs`, `rust/crates/writer/src/pipeline/writer/append/append_step.rs` |
+| [`w13_c09_steps`](../verus/w13_c09_steps/area.json) | 69 | 63 | `rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs`, `rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs`, `rust/crates/cell/src/disposal/disposal_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs`, `rust/crates/cell/src/peer/peer_step.rs`, `rust/crates/unit-store/src/retirement/retirement_step.rs` |
+| [`w13_c10_steps`](../verus/w13_c10_steps/area.json) | 128 | 107 | `rust/crates/adapter-api/src/typed/rows/rows_step.rs`, `rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs`, `rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs`, `rust/crates/adapter-server/src/protocol/native/native_step.rs`, `rust/crates/geometry/src/topology/topology_step.rs`, `rust/crates/keys/src/family_head/recovery/image/image_step.rs` |
+| [`w14_c01_steps`](../verus/w14_c01_steps/area.json) | 107 | 90 | `rust/crates/adapter-api/src/typed/answer_step.rs`, `rust/crates/adapter-api/src/typed/read_admission/step.rs`, `rust/crates/cell/src/agent/mover_step.rs`, `rust/crates/erasure/src/passes/erasure/images_step.rs`, `rust/crates/eval/src/program_step.rs`, `rust/crates/fold-persisted/src/census/fold_step.rs`, `rust/crates/history/src/history_pin_bound_step.rs`, `rust/crates/typed/src/query/answer_admission.rs`, `rust/crates/typed/src/query/row_admission_step.rs` |
+| [`w14_c02_steps`](../verus/w14_c02_steps/area.json) | 68 | 51 | `rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs`, `rust/crates/database/src/handle_step.rs`, `rust/crates/database/src/read_files/read_files_step.rs`, `rust/crates/erasure/src/passes/erasure/audit/content_step.rs`, `rust/crates/fold-persisted/src/index/sql/sql_step.rs`, `rust/crates/writer/src/pipeline/restore/record_step.rs` |
+| [`w14_c03_steps`](../verus/w14_c03_steps/area.json) | 68 | 67 | `rust/crates/blob/src/store/store_step.rs`, `rust/crates/columnar/src/rows_only/rows_only_step.rs`, `rust/crates/format/src/ipc/funded/funded_step.rs`, `rust/crates/format/src/ipc/projection/layout_step.rs`, `rust/crates/writer/src/pipeline/fork/fork_step.rs`, `rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs` |
+| [`w14_c04_steps`](../verus/w14_c04_steps/area.json) | 85 | 72 | `rust/crates/adapter-api/src/typed/append/append_step.rs`, `rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs`, `rust/crates/geometry/src/generator/generator_step.rs`, `rust/crates/geometry/src/predicates/predicates_step.rs`, `rust/crates/host/src/config/bounded/bounded_step.rs`, `rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs` |
+| [`w14_c05_steps`](../verus/w14_c05_steps/area.json) | 83 | 86 | `rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs`, `rust/crates/host/src/logging/template/template_step.rs`, `rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs`, `rust/crates/keys/src/family_head/recovery/cell/cell_step.rs`, `rust/crates/unit-store/src/unit/unit_step.rs`, `rust/crates/value/src/uri/uri_step.rs` |
+| [`w14_c06_steps`](../verus/w14_c06_steps/area.json) | 68 | 70 | `rust/crates/host/src/metrics/registry_step.rs`, `rust/crates/log/src/served/served_step.rs`, `rust/crates/text/src/text_step.rs`, `rust/crates/typed/src/series_buckets/bucket_step.rs`, `rust/crates/writer/src/opener/opener_step.rs`, `rust/crates/writer/src/recovery/recovery_step.rs` |
+| [`w14_c07_steps`](../verus/w14_c07_steps/area.json) | 111 | 99 | `rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs`, `rust/crates/host/src/process/process_step.rs`, `rust/crates/maintenance/src/merge/merge_step.rs`, `rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs`, `rust/crates/sql-syntax/src/parser/query/query_step.rs`, `rust/crates/value/src/sql_time/sql_time_step.rs` |
+| [`w14_c08_steps`](../verus/w14_c08_steps/area.json) | 67 | 58 | `rust/crates/geometry/src/geodesy/geodesy_step.rs`, `rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs`, `rust/crates/maintenance/src/merge/layout/layout_step.rs`, `rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs`, `rust/crates/sql-indexes/src/spatial/spatial_step.rs`, `rust/crates/tx/src/transact/outcome/outcome_step.rs` |
+| [`w14_c09_steps`](../verus/w14_c09_steps/area.json) | 86 | 73 | `rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/subscription_step.rs`, `rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs`, `rust/crates/row-deadlines/src/lanes/lanes_step.rs`, `rust/crates/session/src/admission/admission_step.rs`, `rust/crates/tx/src/family/family_step.rs`, `rust/crates/value/src/calendar/physical.rs`, `rust/crates/value/src/value/value_step.rs` |
+| [`w15_c01_steps`](../verus/w15_c01_steps/area.json) | 63 | 56 | `rust/crates/domain/src/names_step.rs`, `rust/crates/erasure/src/footprint_step.rs`, `rust/crates/erasure/src/settlement_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs`, `rust/crates/fold-persisted/src/history/erasure_step.rs`, `rust/crates/history/src/history_pin_order_step.rs` |
+| [`w15_c02_steps`](../verus/w15_c02_steps/area.json) | 55 | 56 | `rust/crates/cell/src/lifecycle/desk/desk_step.rs`, `rust/crates/deploy/src/providers/providers_step.rs`, `rust/crates/domain/src/tenant/tenant_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs`, `rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs`, `rust/crates/writer/src/pipeline/restore/evidence_step.rs` |
+| [`w15_c03_steps`](../verus/w15_c03_steps/area.json) | 72 | 61 | `rust/crates/collection/src/collection_step.rs`, `rust/crates/deploy/src/deployment/deployment_step.rs`, `rust/crates/deploy/src/iam/iam_step.rs`, `rust/crates/fold-persisted/src/live/state/staged/staged_step.rs`, `rust/crates/host/src/logging/logging_step.rs`, `rust/crates/query-operators/src/expressions/expressions_step.rs` |
+| [`w15_c04_steps`](../verus/w15_c04_steps/area.json) | 89 | 79 | `rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs`, `rust/crates/cell/src/control/balancer/balancer_step.rs`, `rust/crates/database/src/ordered_reads/ordered_reads_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/footprint/footprint_step.rs`, `rust/crates/host/src/metrics/histogram/histogram_step.rs`, `rust/crates/sql-indexes/src/common/common_step.rs` |
+| [`w15_c05_steps`](../verus/w15_c05_steps/area.json) | 75 | 66 | `rust/crates/catalog/src/unit_segments/segment_step.rs`, `rust/crates/cell-records/src/fences/census/census_step.rs`, `rust/crates/columnar/src/hash/vector_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/seek/window_step.rs`, `rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs`, `rust/crates/tx/src/transact/transact_step.rs` |
+| [`w15_c06_steps`](../verus/w15_c06_steps/area.json) | 73 | 61 | `rust/crates/blob/src/probe_step.rs`, `rust/crates/budget/src/credit_step.rs`, `rust/crates/cell/src/lifecycle/node_heads_step.rs`, `rust/crates/format/src/run_index/run_index_step.rs`, `rust/crates/keys/src/keyrings/keyring/keyring_step.rs`, `rust/crates/tx/src/typed/router_maintenance_step.rs` |
+| [`w15_c07_steps`](../verus/w15_c07_steps/area.json) | 91 | 78 | `rust/crates/adapter-api/src/typed/fences/fences_step.rs`, `rust/crates/adapter-server/src/protocol/pages/pages_step.rs`, `rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs`, `rust/crates/geometry/src/predicates/prepared/prepared_step.rs`, `rust/crates/pg-codec/src/text/text_step.rs`, `rust/crates/typed-memory/src/memory/engine_step.rs` |
+| [`w15_c08_steps`](../verus/w15_c08_steps/area.json) | 63 | 63 | `rust/crates/adapter-server/src/protocol/fields/fields_step.rs`, `rust/crates/cell/src/followers/followers_step.rs`, `rust/crates/tx/src/family/request/recorded/recorded_step.rs`, `rust/crates/typed/src/submit/columnar/columnar_step.rs`, `rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs` |
+| [`w15_c09_steps`](../verus/w15_c09_steps/area.json) | 73 | 70 | `rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs`, `rust/crates/adapter-server/src/cell/row_due/ticket_step.rs`, `rust/crates/tx/src/typed/routers/routers_step.rs`, `rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs`, `rust/crates/typed/src/query/vector/vector_step.rs`, `rust/crates/value/src/error/carriage_step.rs`, `rust/crates/writer/src/pipeline/writer/desk_step.rs` |
+| [`w15_c10_steps`](../verus/w15_c10_steps/area.json) | 89 | 58 | `rust/crates/adapter-api/src/typed/submit/submit_step.rs`, `rust/crates/adapter-api/src/typed/submit_stream_step.rs`, `rust/crates/tx/src/values/values_step.rs`, `rust/crates/typed-memory/src/memory/stats/stats_step.rs`, `rust/crates/unit-store/src/crypt/tokens/tokens_step.rs`, `rust/crates/value/src/id/id_step.rs`, `rust/crates/value/src/scope/tag_step.rs` |
+| [`w16_c01_steps`](../verus/w16_c01_steps/area.json) | 48 | 43 | `rust/crates/cell-records/src/grant_roots/roots_step.rs`, `rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs`, `rust/crates/history/src/history_pin_slot_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs`, `rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs`, `rust/crates/writer/src/pipeline/replay/evidence_step.rs` |
+| [`w16_c02_steps`](../verus/w16_c02_steps/area.json) | 80 | 70 | `rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs`, `rust/crates/cell-records/src/records/members/members_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs`, `rust/crates/text/src/query/syntax/syntax_step.rs`, `rust/crates/value/src/zone/zone_step.rs`, `rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs` |
+| [`w16_c03_steps`](../verus/w16_c03_steps/area.json) | 58 | 60 | `rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs`, `rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs`, `rust/crates/fold-persisted/src/read/read_step.rs`, `rust/crates/net/src/net_step.rs`, `rust/crates/value/src/retry_identity/minted_step.rs`, `rust/crates/xtql/src/ast_step.rs` |
+| [`w16_c04_steps`](../verus/w16_c04_steps/area.json) | 51 | 45 | `rust/crates/cell-records/src/timing_step.rs`, `rust/crates/cell/src/lifecycle/seats/birth_step.rs`, `rust/crates/geometry/src/wkb_step.rs`, `rust/crates/native-api/src/grpc/session_service_step.rs`, `rust/crates/value/src/keyed_step.rs`, `rust/crates/writer/src/pipeline/restore/admit_step.rs` |
+| [`w16_c05_steps`](../verus/w16_c05_steps/area.json) | 42 | 42 | `rust/crates/cell/src/lifecycle/acts/acts_step.rs`, `rust/crates/columnar/src/values_funded/values_funded_step.rs`, `rust/crates/identity/src/node/node_step.rs`, `rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs`, `rust/crates/typed/src/read/series/range/range_step.rs`, `rust/crates/writer/src/pipeline/flush/flush_step.rs` |
+| [`w16_c06_steps`](../verus/w16_c06_steps/area.json) | 71 | 60 | `rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs`, `rust/crates/deploy/src/config/config_step.rs`, `rust/crates/lang/src/functions/session_info/session_info_step.rs`, `rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs`, `rust/crates/typed/src/read/answer_step.rs`, `rust/crates/value/src/key_id/key_id_step.rs` |
+| [`w16_c07_steps`](../verus/w16_c07_steps/area.json) | 79 | 69 | `rust/crates/cell/src/pool_reads/pool_reads_step.rs`, `rust/crates/eval/src/run/column/selection/selection_step.rs`, `rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs`, `rust/crates/log/src/refusal/refusal_step.rs`, `rust/crates/log/src/refusal/word.rs`, `rust/crates/query-operators/src/join_spill/join_spill_step.rs`, `rust/crates/typed/src/query/join_traversal/traversal_step.rs` |
+| [`w16_c08_steps`](../verus/w16_c08_steps/area.json) | 73 | 63 | `rust/crates/erasure/src/passes/collection/collection_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs`, `rust/crates/host/src/metrics/trace/trace_step.rs`, `rust/crates/log/src/unread/unread_step.rs`, `rust/crates/pg-codec/src/output/arrow/arrow_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs` |
+| [`w16_c09_steps`](../verus/w16_c09_steps/area.json) | 86 | 82 | `rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/feed/window.rs`, `rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs`, `rust/crates/geometry/src/predicates/box_relation_step.rs`, `rust/crates/native-api/src/transact_step.rs`, `rust/crates/plan/src/can_fail_step.rs`, `rust/crates/sql-syntax/src/transaction_option.rs`, `rust/crates/sql/src/control_step.rs` |
+| [`w16_c10_steps`](../verus/w16_c10_steps/area.json) | 77 | 68 | `rust/crates/format/src/derived/derived_step.rs`, `rust/crates/format/src/derived/names.rs`, `rust/crates/format/src/parquet/schema/schema_step.rs`, `rust/crates/format/src/timeline_segments/segments_step.rs`, `rust/crates/keys/src/memory/memory_step.rs`, `rust/crates/query-operators/src/apply/apply_step.rs`, `rust/crates/query/src/operators/operators_step.rs` |
+| [`w17_c01_steps`](../verus/w17_c01_steps/area.json) | 48 | 40 | `rust/crates/cell/src/peer/control_client_step.rs`, `rust/crates/columnar/src/parts_step.rs`, `rust/crates/history/src/history_pin_rule_step.rs`, `rust/crates/keys/src/bucket/file_step.rs`, `rust/crates/log/src/deadline/append_step.rs`, `rust/crates/sql/src/column_bindings_step.rs` |
+| [`w17_c02_steps`](../verus/w17_c02_steps/area.json) | 41 | 35 | `rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs`, `rust/crates/database/src/read/read_step.rs`, `rust/crates/geometry/src/spatial_tree/tree_step.rs`, `rust/crates/maintenance/src/key_tables/section_step.rs`, `rust/crates/session/src/txn/client_step.rs`, `rust/crates/writer/src/pipeline/flush/turn_step.rs` |
+| [`w17_c03_steps`](../verus/w17_c03_steps/area.json) | 74 | 62 | `rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs`, `rust/crates/erasure/src/passes/erasure/fold/fold_step.rs`, `rust/crates/fold-persisted/src/read/capture/capture_step.rs`, `rust/crates/row-deadlines/src/enrollments/enrollments_step.rs`, `rust/crates/session/src/shared_plans/shared_plans_step.rs`, `rust/crates/typed/src/algebra/algebra_step.rs` |
+| [`w17_c04_steps`](../verus/w17_c04_steps/area.json) | 78 | 67 | `rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs`, `rust/crates/fold-persisted/src/catalog/roots/page_limit.rs`, `rust/crates/fold-persisted/src/catalog/roots/roots_step.rs`, `rust/crates/fold-persisted/src/history/restore/restore_step.rs`, `rust/crates/query-scan/src/page_metadata/page_metadata_step.rs`, `rust/crates/sql-indexes/src/search/search_step.rs`, `rust/crates/typed/src/maintained/top_k/top_k_step.rs` |
+| [`w17_c05_steps`](../verus/w17_c05_steps/area.json) | 73 | 64 | `rust/crates/adapter-api/src/evidence/retired_wire_step.rs`, `rust/crates/adapter-api/src/message_step.rs`, `rust/crates/fold-persisted/src/census/census_step.rs`, `rust/crates/fold-persisted/src/history/reservation/reservation_step.rs`, `rust/crates/query-operators/src/keys/equality/equality_step.rs`, `rust/crates/sql-syntax/src/lexer/lexer_step.rs`, `rust/crates/typed/src/query/resumable/resumable_step.rs` |
+| [`w17_c06_steps`](../verus/w17_c06_steps/area.json) | 60 | 49 | `rust/crates/fold-persisted/src/durable_roots/retained/retained_step.rs`, `rust/crates/fold-persisted/src/history/staging/staging_step.rs`, `rust/crates/query-operators/src/hash_spill/hash_spill_step.rs`, `rust/crates/sql/src/subquery/subquery_step.rs`, `rust/crates/value/src/numeric/numeric_step.rs`, `rust/crates/writer/src/pipeline/writer/duty_step.rs` |
+| [`w17_c07_steps`](../verus/w17_c07_steps/area.json) | 72 | 63 | `rust/crates/adapter-api/src/evidence/floors/floors_step.rs`, `rust/crates/erasure/src/passes/erasure/frames/frames_step.rs`, `rust/crates/fold-persisted/src/sections/sections_step.rs`, `rust/crates/maintenance/src/merge/input_io/input_step.rs`, `rust/crates/tx/src/index_derive/derive_step.rs`, `rust/crates/value/src/codec/codec_step.rs` |
+| [`w17_c08_steps`](../verus/w17_c08_steps/area.json) | 74 | 62 | `rust/crates/adapter-api/src/typed/changes/changes_step.rs`, `rust/crates/database/src/read_tokens/read_tokens_step.rs`, `rust/crates/format/src/trie/memory/memory_step.rs`, `rust/crates/lang/src/functions/search/search_step.rs`, `rust/crates/typed/src/filter/cells/cells_step.rs`, `rust/crates/value/src/calendar/calendar_step.rs` |
+| [`w17_c09_steps`](../verus/w17_c09_steps/area.json) | 60 | 48 | `rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs`, `rust/crates/database/src/adapter/adapter_step.rs`, `rust/crates/geometry/src/cells/cells_step.rs`, `rust/crates/keys/src/bucket/bucket_step.rs`, `rust/crates/typed/src/instant/instant_step.rs`, `rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs` |
+| [`w17_c10_steps`](../verus/w17_c10_steps/area.json) | 64 | 56 | `rust/crates/budget/src/paid/paid_step.rs`, `rust/crates/columnar/src/ipc/ipc_step.rs`, `rust/crates/geometry/src/space/space_step.rs`, `rust/crates/host/src/key_births/births_step.rs`, `rust/crates/typed/src/interest/interest_step.rs`, `rust/crates/typed/src/read/select_step.rs` |
+| [`w18_c01_steps`](../verus/w18_c01_steps/area.json) | 43 | 33 | `rust/crates/adapter-server/src/admin/cell_operator/order_step.rs`, `rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs`, `rust/crates/history/src/history_pin_follow_step.rs`, `rust/crates/host/src/metric_export/export_step.rs`, `rust/crates/index/src/occupancy_step.rs`, `rust/crates/maintenance/src/unit_purge_step.rs` |
+| [`w18_c02_steps`](../verus/w18_c02_steps/area.json) | 71 | 63 | `rust/crates/auth/src/password/password_step.rs`, `rust/crates/fold-persisted/src/history/definitions/definition_step.rs`, `rust/crates/index/src/spatial/spatial_step.rs`, `rust/crates/keys/src/family_head/recovery/cose/cose_step.rs`, `rust/crates/tx/src/typed/cells/cells_step.rs`, `rust/crates/writer/src/pipeline/restore/restore_step.rs` |
+| [`w18_c03_steps`](../verus/w18_c03_steps/area.json) | 80 | 67 | `rust/crates/cell-records/src/records/fork/attach_end_step.rs`, `rust/crates/erasure/src/passes/collection/pass_step.rs`, `rust/crates/index/src/section/part/part_step.rs`, `rust/crates/lang/src/functions/period/period_step.rs`, `rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs`, `rust/crates/writer/src/pipeline/fences/enrollment_step.rs` |
+| [`w18_c04_steps`](../verus/w18_c04_steps/area.json) | 60 | 53 | `rust/crates/cell/src/agent/agent_step.rs`, `rust/crates/domain/src/principal_revocation/revocation_step.rs`, `rust/crates/geometry/src/overlay/overlay_step.rs`, `rust/crates/maintenance/src/page_values/page_step.rs`, `rust/crates/typed/src/maintained/text_top_k/text_step.rs`, `rust/crates/value/src/error/facts/facts_step.rs` |
+| [`w18_c05_steps`](../verus/w18_c05_steps/area.json) | 52 | 43 | `rust/crates/cell/src/analytical_pool/analytical_pool_step.rs`, `rust/crates/columnar/src/apply/apply_step.rs`, `rust/crates/format/src/hll/hll_step.rs`, `rust/crates/query-operators/src/theta/theta_step.rs`, `rust/crates/unit-store/src/ephemeral/ephemeral_step.rs`, `rust/crates/unit-store/src/publication/publication_step.rs` |
+| [`w18_c06_steps`](../verus/w18_c06_steps/area.json) | 51 | 46 | `rust/crates/cell/src/head_access/logical_census/logical_census_step.rs`, `rust/crates/cell/src/peer/node/node_step.rs`, `rust/crates/format/src/event_file/event_file_step.rs`, `rust/crates/query-operators/src/window/window_step.rs`, `rust/crates/typed/src/read/work/work_step.rs`, `rust/crates/unit-store/src/record_payload/record_payload_step.rs` |
+| [`w18_c07_steps`](../verus/w18_c07_steps/area.json) | 73 | 66 | `rust/crates/cell/src/head_evidence_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs`, `rust/crates/format/src/batch/selected_step.rs`, `rust/crates/query/src/scan/filter_step.rs`, `rust/crates/typed/src/query/join_chain/window_step.rs`, `rust/crates/value/src/epochs/stated_step.rs` |
+| [`w18_c08_steps`](../verus/w18_c08_steps/area.json) | 30 | 26 | `rust/crates/adapter-api/src/evidence/answer/answer_step.rs`, `rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs`, `rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs`, `rust/crates/read-tiers/src/cache/budget_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs` |
+| [`w18_c09_steps`](../verus/w18_c09_steps/area.json) | 59 | 51 | `rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs`, `rust/crates/cell/src/agent/admission/slots_step.rs`, `rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs`, `rust/crates/database/src/attached/catalog_step.rs`, `rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs`, `rust/crates/tx/src/adapter/frame/frame_step.rs` |
+| [`w18_c10_steps`](../verus/w18_c10_steps/area.json) | 87 | 79 | `rust/crates/adapter-api/src/evidence/floors/admission_step.rs`, `rust/crates/adapter-server/src/verbs/directory/directory_step.rs`, `rust/crates/codec-derive/src/codec_step.rs`, `rust/crates/columnar/src/read_allocation/allocation_step.rs`, `rust/crates/session/src/node_runtime/node_step.rs`, `rust/crates/text/src/query/query_step.rs` |
+| [`w19_c01_steps`](../verus/w19_c01_steps/area.json) | 43 | 32 | `rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs`, `rust/crates/fold-persisted/src/erasure/event_step.rs`, `rust/crates/writer/src/flush_cut/cut_step.rs`, `rust/crates/writer/src/image_export/cut_step.rs`, `rust/crates/writer/src/image_export/export_step.rs` |
+| [`w19_c02_steps`](../verus/w19_c02_steps/area.json) | 68 | 58 | `rust/crates/adapter-api/src/evidence/floors/admission_step.rs`, `rust/crates/adapter-server/src/verbs/directory/directory_step.rs`, `rust/crates/erasure/src/passes/erasure/walks/walk_step.rs`, `rust/crates/flight-sql/src/metadata/metadata_step.rs`, `rust/crates/fold-persisted/src/history/pins/register_step.rs`, `rust/crates/value/src/lapse/clock_step.rs`, `rust/crates/writer/src/pipeline/restore/port_step.rs` |
+| [`w19_c03_steps`](../verus/w19_c03_steps/area.json) | 54 | 45 | `rust/crates/adapter-api/src/evidence/audit/audit_step.rs`, `rust/crates/database/src/feeds/adapter_read/plan_page_step.rs`, `rust/crates/erasure/src/passes/collection/checkpoint_step.rs`, `rust/crates/erasure/src/passes/erasure/patch/patch_step.rs`, `rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs`, `rust/crates/value/src/keyed_step.rs` |
+| [`w19_c04_steps`](../verus/w19_c04_steps/area.json) | 87 | 78 | `rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs`, `rust/crates/columnar/src/conform/conform_step.rs`, `rust/crates/erasure/src/passes/erasure/census_names/census_step.rs`, `rust/crates/format/src/alp/alp_step.rs`, `rust/crates/native-api/src/grpc/query/query_step.rs`, `rust/crates/typed/src/read/bound_step.rs` |
+| [`w19_c05_steps`](../verus/w19_c05_steps/area.json) | 103 | 78 | `rust/crates/adapter-api/src/founder/step.rs`, `rust/crates/adapter-api/src/status/admission/step.rs`, `rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs`, `rust/crates/adapter-api/src/status/verdict/step.rs`, `rust/crates/columnar/src/arguments_step.rs`, `rust/crates/database/src/place_census/hosted.rs`, `rust/crates/erasure/src/passes/collector/collector_step.rs`, `rust/crates/host/src/handle/handle_step.rs`, `rust/crates/plan/src/backfill/backfill_step.rs`, `rust/crates/plan/src/backfill_span.rs`, `rust/crates/typed/src/place_census/place_census_step.rs`, `rust/crates/value/src/record_field.rs` |
+| [`w19_c06_steps`](../verus/w19_c06_steps/area.json) | 58 | 49 | `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs`, `rust/crates/cell-records/src/records/ended/ended_step.rs`, `rust/crates/deploy/src/providers/recovery/loss_step.rs`, `rust/crates/identity/src/certificate/certificate_step.rs`, `rust/crates/query-operators/src/runtime_schema/schema_step.rs`, `rust/crates/tx/src/record_effect/effect_step.rs` |
+| [`w19_c07_steps`](../verus/w19_c07_steps/area.json) | 82 | 69 | `rust/crates/adapter-server/src/protocol/status/write/write_step.rs`, `rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs`, `rust/crates/database/src/feeds/batch_order.rs`, `rust/crates/database/src/feeds/feed/change_step.rs`, `rust/crates/database/src/feeds/page_end.rs`, `rust/crates/plan/src/access_step.rs`, `rust/crates/session/src/settings/settings_step.rs`, `rust/crates/session/src/settings/timeout_step.rs`, `rust/crates/sql/src/expression/expression_step.rs`, `rust/crates/typed/src/changes/delivery.rs` |
+| [`w19_c08_steps`](../verus/w19_c08_steps/area.json) | 75 | 64 | `rust/crates/adapter-api/src/typed/work/work_step.rs`, `rust/crates/budget/src/arena/arena_step.rs`, `rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs`, `rust/crates/query-operators/src/grouped/grouped_step.rs`, `rust/crates/sql-indexes/src/ordered/ordered_step.rs`, `rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs` |
+| [`w19_c09_steps`](../verus/w19_c09_steps/area.json) | 54 | 44 | `rust/crates/adapter-api/src/evidence/edep/edep_step.rs`, `rust/crates/adapter-api/src/typed/encode/encode_step.rs`, `rust/crates/cell-due/src/due_runner/firing/firing_step.rs`, `rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs`, `rust/crates/query-operators/src/batch_join_step.rs`, `rust/crates/query-operators/src/join_key/join_key_step.rs`, `rust/crates/session/src/capture/capture_step.rs` |
+| [`w19_c10_steps`](../verus/w19_c10_steps/area.json) | 76 | 66 | `rust/crates/fold-persisted/src/partition_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/feed/spans_step.rs`, `rust/crates/session/src/connection/write_retry_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs`, `rust/crates/value/src/tzdb_step.rs`, `rust/crates/writer/src/pipeline/suspension_step.rs` |
+| [`w19_c11_steps`](../verus/w19_c11_steps/area.json) | 80 | 76 | `rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs`, `rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs`, `rust/crates/tx/src/transact/decide/router/router_step.rs`, `rust/crates/typed/src/digest_step.rs`, `rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs` |
+| [`w19_c12_steps`](../verus/w19_c12_steps/area.json) | 67 | 62 | `rust/crates/adapter-api/src/evidence/retired_wire_step.rs`, `rust/crates/fold-persisted/src/durable_roots/fetch_step.rs`, `rust/crates/format/src/ipc/decoded_schema_step.rs`, `rust/crates/row-deadlines/src/wakeup_cuts_step.rs`, `rust/crates/typed/src/filter/operand_step.rs`, `rust/crates/typed/src/maintained/ranked_answer/layout_step.rs` |
+| [`w19_c13_steps`](../verus/w19_c13_steps/area.json) | 84 | 59 | `rust/crates/cell-records/src/records/control_members/control_members_step.rs`, `rust/crates/cell-records/src/records/member_end_step.rs`, `rust/crates/cell-records/src/records/roster_step.rs`, `rust/crates/erasure/src/storage_step.rs`, `rust/crates/format/src/ipc/record_spans_step.rs`, `rust/crates/query/src/trace_step.rs`, `rust/crates/sql/src/syntax_walk_step.rs`, `rust/crates/typed/src/read/series_step.rs` |
+| [`w19_c14_steps`](../verus/w19_c14_steps/area.json) | 79 | 61 | `rust/crates/columnar/src/schema_step.rs`, `rust/crates/domain/src/name_validation_step.rs`, `rust/crates/format/src/ordered_index_key/family.rs`, `rust/crates/format/src/ordered_index_key_step.rs`, `rust/crates/query-operators/src/scalar_key_step.rs`, `rust/crates/query-scan/src/visibility_step.rs`, `rust/crates/typed/src/reservation_step.rs` |
+| [`w19_c15_steps`](../verus/w19_c15_steps/area.json) | 62 | 49 | `rust/crates/database/src/delivery_step.rs`, `rust/crates/deploy/src/providers/evidence_step.rs`, `rust/crates/format/src/parquet/write_step.rs`, `rust/crates/lang/src/date_shift.rs`, `rust/crates/lang/src/places.rs`, `rust/crates/lang/src/series_members.rs`, `rust/crates/lang/src/series_step.rs`, `rust/crates/query-operators/src/batches_step.rs` |
+| [`w19_c16_steps`](../verus/w19_c16_steps/area.json) | 66 | 60 | `rust/crates/cell/src/lifecycle/seats/movement_step.rs`, `rust/crates/erasure/src/passes/owed_erase_step.rs`, `rust/crates/geometry/src/offset_step.rs`, `rust/crates/index/src/derive_step.rs`, `rust/crates/plan/src/access_step.rs`, `rust/crates/plan/src/number_bound.rs`, `rust/crates/plan/src/physical_step.rs`, `rust/crates/plan/src/sorted_prefix.rs`, `rust/crates/writer/src/runtime_step.rs` |
+| [`w19_c17_steps`](../verus/w19_c17_steps/area.json) | 73 | 69 | `rust/crates/blob/src/io_lane_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs`, `rust/crates/fold-core/src/erasure/attachment_step.rs`, `rust/crates/grpc/src/arrow_step.rs`, `rust/crates/identity/src/jitter_step.rs`, `rust/crates/maintenance/src/jobs/refusals_step.rs` |
+| [`w19_c18_steps`](../verus/w19_c18_steps/area.json) | 66 | 63 | `rust/crates/cell-due/src/due_runner/watch_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs`, `rust/crates/fold-persisted/src/sections/addresses_step.rs`, `rust/crates/host/src/second_key_bucket_step.rs`, `rust/crates/keys/src/keyrings/leases_step.rs`, `rust/crates/maintenance/src/jobs/dispatch_step.rs` |
+| [`w19_c19_steps`](../verus/w19_c19_steps/area.json) | 84 | 61 | `rust/crates/cell-records/src/seal_history/page_step.rs`, `rust/crates/cell/src/handoff_step.rs`, `rust/crates/geometry/src/measurement_step.rs`, `rust/crates/grpc/src/status_step.rs`, `rust/crates/log/src/database_scope/keeper_release_step.rs`, `rust/crates/log/src/database_scope/release_step.rs`, `rust/crates/log/src/lost_end_step.rs`, `rust/crates/log/src/unread/accounting.rs` |
+| [`w20_c01_steps`](../verus/w20_c01_steps/area.json) | 54 | 44 | `rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs`, `rust/crates/adapter-api/src/evidence/edep/edep_step.rs`, `rust/crates/cell/src/head_access/ended/ended_step.rs`, `rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs`, `rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs`, `rust/crates/value/src/column_type.rs`, `rust/crates/value/src/column_type/column_type_step.rs` |
+| [`w20_c02_steps`](../verus/w20_c02_steps/area.json) | 29 | 22 | `rust/crates/budget/src/allocation/allocation_step.rs`, `rust/crates/cell/src/control/balancer/balancer_step.rs`, `rust/crates/cell/src/control/balancer/pressure/pressure_step.rs`, `rust/crates/columnar/src/decimal/decimal_step.rs`, `rust/crates/columnar/src/values_step.rs`, `rust/crates/fold-persisted/src/erasure/units_step.rs` |
+| [`w20_c03_steps`](../verus/w20_c03_steps/area.json) | 73 | 50 | `rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs`, `rust/crates/cell-due/src/database_dues/due_step.rs`, `rust/crates/columnar/src/arguments_step.rs`, `rust/crates/columnar/src/entity_id/id_step.rs`, `rust/crates/plan/src/backfill/backfill_step.rs`, `rust/crates/plan/src/backfill_span.rs`, `rust/crates/tx/src/transact/answer_replay/comparison.rs`, `rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs` |
+| [`w20_c04_steps`](../verus/w20_c04_steps/area.json) | 63 | 45 | `rust/crates/blob/src/read_lease/lease_step.rs`, `rust/crates/database/src/feeds/line_point.rs`, `rust/crates/database/src/retained_batches/batch_step.rs`, `rust/crates/row-deadlines/src/member/member_step.rs`, `rust/crates/sql/src/expression/expression_step.rs`, `rust/crates/sql/src/expression/lowering_step.rs` |
+| [`w20_c05_steps`](../verus/w20_c05_steps/area.json) | 77 | 54 | `rust/crates/adapter-server/src/admin/root_admin/operator_step.rs`, `rust/crates/adapter-server/src/verbs/answer_step.rs`, `rust/crates/adapter-server/src/verbs/data/reply_step.rs`, `rust/crates/erasure/src/passes/erasure/census_names/census_step.rs`, `rust/crates/erasure/src/passes/erasure/named_rows.rs`, `rust/crates/eval/src/run/arrays/array_step.rs`, `rust/crates/plan/src/physical_step.rs`, `rust/crates/query/src/text_score_admission/score_step.rs` |
+| [`w20_c06_steps`](../verus/w20_c06_steps/area.json) | 86 | 62 | `rust/crates/adapter-api/src/evidence/reply_step.rs`, `rust/crates/flight-sql/src/messages_step.rs`, `rust/crates/fold-persisted/src/census/register_step.rs`, `rust/crates/query-operators/src/join_key/join_key_step.rs`, `rust/crates/query/src/context/admission_step.rs`, `rust/crates/writer/src/pipeline/writer/submission_time_step.rs` |
+| [`w20_c07_steps`](../verus/w20_c07_steps/area.json) | 70 | 51 | `rust/crates/adapter-api/src/evidence/database_end_step.rs`, `rust/crates/adapter-api/src/evidence/pool_step.rs`, `rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs`, `rust/crates/format/src/ipc/flight_step.rs`, `rust/crates/query-scan/src/point_settling_step.rs`, `rust/crates/writer/src/pipeline/lineage_masks_step.rs` |
+| [`w20_c08_steps`](../verus/w20_c08_steps/area.json) | 71 | 58 | `rust/crates/cell-records/src/records/control_members/control_members_step.rs`, `rust/crates/fold-persisted/src/index/paged/paged_step.rs`, `rust/crates/format/src/trie/metadata/metadata_step.rs`, `rust/crates/format/src/trie/published/version.rs`, `rust/crates/query-operators/src/unnest/unnest_step.rs`, `rust/crates/value/src/scalar_list/scalar_list_step.rs`, `rust/crates/writer/src/pipeline/turns/turns_step.rs` |
+| [`w20_c09_steps`](../verus/w20_c09_steps/area.json) | 97 | 77 | `rust/crates/database/src/feeds/batch_order.rs`, `rust/crates/database/src/feeds/feed/change_step.rs`, `rust/crates/database/src/feeds/page_end.rs`, `rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs`, `rust/crates/geometry/src/encounters/encounter_step.rs`, `rust/crates/geometry/src/encounters/time_step.rs`, `rust/crates/query-operators/src/sort/top_k/top_k_step.rs`, `rust/crates/query-operators/src/sort/top_rows.rs`, `rust/crates/typed/src/query/resumable/equality/equality_step.rs`, `rust/crates/value/src/exact_sum/sum_step.rs` |
+| [`w20_c10_steps`](../verus/w20_c10_steps/area.json) | 77 | 55 | `rust/crates/format/src/ipc/record_spans_step.rs`, `rust/crates/format/src/parquet/decimals_step.rs`, `rust/crates/geometry/src/measure_step.rs`, `rust/crates/plan/src/control_step.rs`, `rust/crates/typed/src/query/fuse_step.rs`, `rust/crates/unit-store/src/passthrough_step.rs` |
+| [`w20_c11_steps`](../verus/w20_c11_steps/area.json) | 66 | 49 | `rust/crates/format/src/segment_bitmap_step.rs`, `rust/crates/geometry/src/admission_step.rs`, `rust/crates/geometry/src/operations_step.rs`, `rust/crates/lang/src/date_shift.rs`, `rust/crates/lang/src/series_args_step.rs`, `rust/crates/lang/src/series_members.rs`, `rust/crates/lang/src/series_step.rs`, `rust/crates/plan/src/constants_step.rs`, `rust/crates/typed/src/fence/authority_step.rs`, `rust/crates/typed/src/maintained/vector_top_k_step.rs` |
+| [`w20_c12_steps`](../verus/w20_c12_steps/area.json) | 80 | 58 | `rust/crates/fold-persisted/src/history/definitions/line.rs`, `rust/crates/fold-persisted/src/typed_columns/visibility.rs`, `rust/crates/format/src/system_column_step.rs`, `rust/crates/geometry/src/standardize_step.rs`, `rust/crates/maintenance/src/jobs/renewal_step.rs`, `rust/crates/tx/src/transact/candidate/tally_step.rs`, `rust/crates/typed/src/maintained/ranked_answer/layout_step.rs` |
+| [`w20_c13_steps`](../verus/w20_c13_steps/area.json) | 58 | 49 | `rust/crates/format/src/batch_ipc/slice_step.rs`, `rust/crates/grpc/src/request_body_step.rs`, `rust/crates/host/src/config/node_step.rs`, `rust/crates/maintenance/src/compact/cold_tier_step.rs`, `rust/crates/row-deadlines/src/ended_copies_step.rs` |
+| [`w20_c14_steps`](../verus/w20_c14_steps/area.json) | 66 | 49 | `rust/crates/format/src/fsst/stream.rs`, `rust/crates/format/src/fsst_step.rs`, `rust/crates/grpc/src/server_step.rs`, `rust/crates/host/src/config/yaml_step.rs`, `rust/crates/lineage/src/lineage/fork_retention_step.rs`, `rust/crates/read-tiers/src/read_tiers_step.rs`, `rust/crates/typed/src/count_contributors/row_step.rs` |
+| [`w20_c15_steps`](../verus/w20_c15_steps/area.json) | 70 | 54 | `rust/crates/format/src/ipc_decimal/patch.rs`, `rust/crates/format/src/ipc_decimal_step.rs`, `rust/crates/host/src/config/authentication_step.rs`, `rust/crates/host/src/metrics/meter_step.rs`, `rust/crates/lang/src/regex_step.rs`, `rust/crates/lang/src/regex_work.rs`, `rust/crates/query/src/join_statistics_step.rs`, `rust/crates/typed/src/count_contributors_step.rs`, `rust/crates/value/src/decimal_storage.rs` |
+| [`w20_c16_steps`](../verus/w20_c16_steps/area.json) | 83 | 56 | `rust/crates/format/src/ordered_atom_step.rs`, `rust/crates/format/src/ordered_index_key/family.rs`, `rust/crates/format/src/ordered_index_key_step.rs`, `rust/crates/host/src/resources_step.rs`, `rust/crates/host/src/runtime_step.rs`, `rust/crates/lang/src/pg_catalog_step.rs`, `rust/crates/query-scan/src/scan_parts_step.rs`, `rust/crates/resolve/src/lower/dml_step.rs`, `rust/crates/value/src/index_key/field.rs`, `rust/crates/value/src/index_key/fields.rs`, `rust/crates/value/src/record_field.rs` |
+| [`w20_c17_steps`](../verus/w20_c17_steps/area.json) | 58 | 48 | `rust/crates/format/src/parquet/parquet_step.rs`, `rust/crates/identity/src/key_step.rs`, `rust/crates/keys/src/pool_lineage_step.rs`, `rust/crates/lang/src/aggregate_step.rs`, `rust/crates/query-scan/src/candidates_step.rs`, `rust/crates/reclaim/src/removal_step.rs` |
+| [`w20_c18_steps`](../verus/w20_c18_steps/area.json) | 66 | 57 | `rust/crates/grpc/src/login_step.rs`, `rust/crates/index/src/read_token_step.rs`, `rust/crates/keys/src/keyrings/ggm_step.rs`, `rust/crates/lang/src/functions/spatial_step.rs`, `rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs`, `rust/crates/query/src/query_cpu_step.rs` |
+| [`w20_c19_steps`](../verus/w20_c19_steps/area.json) | 59 | 49 | `rust/crates/history/src/fork_filter_step.rs`, `rust/crates/identity/src/network_caps/members_step.rs`, `rust/crates/index/src/section/front_step.rs`, `rust/crates/keys/src/family_head/recovery/witness/authority_step.rs`, `rust/crates/log/src/keeper/tier_step.rs`, `rust/crates/query-operators/src/sort/sort_step.rs` |
+| [`w21_c01_steps`](../verus/w21_c01_steps/area.json) | 44 | 32 | `rust/crates/format/src/columns_step.rs`, `rust/crates/tx/src/index_settlement_step.rs`, `rust/crates/writer/src/pipeline/park_step.rs`, `rust/crates/writer/src/record_protection_step.rs` |
+| [`w21_c02_steps`](../verus/w21_c02_steps/area.json) | 65 | 46 | `rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs`, `rust/crates/domain/src/cell/interval.rs`, `rust/crates/domain/src/cell/ownership.rs`, `rust/crates/fold-persisted/src/history/placement_values/intervals.rs`, `rust/crates/fold-persisted/src/history/placement_values/range.rs`, `rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs`, `rust/crates/format/src/log_record/record_step.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/tx/src/follower/step.rs`, `rust/crates/value/src/cell/number.rs`, `rust/crates/value/src/cell/routing.rs`, `rust/crates/value/src/coord/coord_step.rs` |
+| [`w21_c03_steps`](../verus/w21_c03_steps/area.json) | 40 | 33 | `rust/crates/adapter-server/src/admin/admin_step.rs`, `rust/crates/fold-persisted/src/head/row_lookup_step.rs`, `rust/crates/grpc/src/admission_step.rs`, `rust/crates/text/src/score/counts.rs`, `rust/crates/value/src/cell/routing.rs` |
+| [`w21_c04_steps`](../verus/w21_c04_steps/area.json) | 38 | 33 | `rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs`, `rust/crates/host/src/driver/ending_step.rs`, `rust/crates/session/src/serving/multi/cut_step.rs`, `rust/crates/value/src/canonical_size/size_step.rs` |
+| [`w21_c05_steps`](../verus/w21_c05_steps/area.json) | 71 | 41 | `rust/crates/catalog/src/unit_set_step.rs`, `rust/crates/database/src/feeds/feed/change_step.rs`, `rust/crates/flight-sql/src/upload_step.rs`, `rust/crates/host/src/metrics/rollover_step.rs`, `rust/crates/query/src/side_indexes_step.rs`, `rust/crates/typed/src/summary_witness/witness_step.rs` |
+| [`w21_c06_steps`](../verus/w21_c06_steps/area.json) | 71 | 51 | `rust/crates/cell-membership/src/pool_envelope/envelope_step.rs`, `rust/crates/eval/src/run/column/text/text_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs`, `rust/crates/identity/src/local/local_step.rs`, `rust/crates/query/src/execution/execution_step.rs`, `rust/crates/typed/src/query/tuple_predicate/predicate_step.rs` |
+| [`w21_c07_steps`](../verus/w21_c07_steps/area.json) | 54 | 49 | `rust/crates/cell-records/src/records/drop/drop_step.rs`, `rust/crates/eval/src/run/column/nested/nested_step.rs`, `rust/crates/identity/src/trust/trust_step.rs`, `rust/crates/query-operators/src/flat_keys/flat_keys_step.rs`, `rust/crates/query-operators/src/sort/order_step.rs`, `rust/crates/typed/src/owner_counter/address.rs`, `rust/crates/typed/src/owner_counter/address_step.rs`, `rust/crates/typed/src/owner_counter/admission.rs` |
+| [`w21_c08_steps`](../verus/w21_c08_steps/area.json) | 64 | 41 | `rust/crates/adapter-api/src/evidence/reply_step.rs`, `rust/crates/cell-records/src/records/keeper_release/release_step.rs`, `rust/crates/database/src/scope_filter/scope_filter_step.rs`, `rust/crates/index-witness/src/footprint/footprint_step.rs`, `rust/crates/plan/src/rules/equalities/equality_step.rs`, `rust/crates/typed/src/ordered_merge/candidate.rs` |
+| [`w21_c09_steps`](../verus/w21_c09_steps/area.json) | 41 | 31 | `rust/crates/cell-records/src/records/revocations_step.rs`, `rust/crates/cell/src/peer/idle_owner_step.rs`, `rust/crates/database/src/delivery/egress_step.rs`, `rust/crates/host/src/peer_cache_step.rs`, `rust/crates/index/src/generation_step.rs`, `rust/crates/typed/src/optimizer_step.rs` |
+| [`w21_c10_steps`](../verus/w21_c10_steps/area.json) | 52 | 45 | `rust/crates/cell/src/agent/pool_acts_step.rs`, `rust/crates/columnar/src/raw_cell_step.rs`, `rust/crates/geometry/src/operation_space_step.rs`, `rust/crates/geometry/src/operations_step.rs`, `rust/crates/host/src/metrics/processor_step.rs`, `rust/crates/index/src/total_step.rs`, `rust/crates/typed/src/erase/binding/verdict_step.rs` |
+| [`w21_c11_steps`](../verus/w21_c11_steps/area.json) | 63 | 39 | `rust/crates/cell/src/control/partner_node_step.rs`, `rust/crates/columnar/src/read_rules.rs`, `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/values_funded/values_funded_step.rs`, `rust/crates/columnar/src/values_step.rs`, `rust/crates/host/src/config/domain_step.rs`, `rust/crates/keys/src/database_secret_step.rs`, `rust/crates/keys/src/family_head/recovery/witness/authority_step.rs`, `rust/crates/tx/src/typed/cells/columnar_step.rs` |
+| [`w21_c12_steps`](../verus/w21_c12_steps/area.json) | 89 | 67 | `rust/crates/cell/src/lifecycle/acts/restoration_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/source_step.rs`, `rust/crates/geometry/src/union/contributions.rs`, `rust/crates/geometry/src/union_step.rs`, `rust/crates/keys/src/keyrings/keyring/format_step.rs`, `rust/crates/query-operators/src/sort/top_k/top_k_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs` |
+| [`w21_c13_steps`](../verus/w21_c13_steps/area.json) | 60 | 49 | `rust/crates/cell-membership/src/routing_step.rs`, `rust/crates/cell/src/lifecycle/desk/genesis_step.rs`, `rust/crates/geometry/src/sphere_step.rs`, `rust/crates/keys/src/lineage_step.rs`, `rust/crates/tx/src/request_step.rs`, `rust/crates/unit-store/src/memory_step.rs` |
+| [`w21_c14_steps`](../verus/w21_c14_steps/area.json) | 66 | 52 | `rust/crates/cell-membership/src/membership/agent_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs`, `rust/crates/geometry/src/predicates/evaluation_step.rs`, `rust/crates/lang/src/like_step.rs`, `rust/crates/row-deadlines/src/page_sweep_step.rs`, `rust/crates/value/src/compat/type_edn_step.rs` |
+| [`w21_c15_steps`](../verus/w21_c15_steps/area.json) | 70 | 57 | `rust/crates/adapter-server/src/protocol/change_feed_step.rs`, `rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs`, `rust/crates/format/src/ipc_decimal_step.rs`, `rust/crates/log/src/database_scope/terminal_segments_step.rs`, `rust/crates/reclaim/src/readings_step.rs`, `rust/crates/value/src/decimal_text_step.rs` |
+| [`w21_c16_steps`](../verus/w21_c16_steps/area.json) | 78 | 62 | `rust/crates/adapter-server/src/admin/operator_step.rs`, `rust/crates/columnar/src/documents/floats_step.rs`, `rust/crates/format/src/diagnostic/charges.rs`, `rust/crates/log/src/terminal_register_step.rs`, `rust/crates/reclaim/src/reach_step.rs`, `rust/crates/value/src/census_step.rs`, `rust/crates/value/src/diagnostics_step.rs` |
+| [`w21_c17_steps`](../verus/w21_c17_steps/area.json) | 66 | 55 | `rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs`, `rust/crates/columnar/src/layout_step.rs`, `rust/crates/fold-persisted/src/sections/text_erase_step.rs`, `rust/crates/native-api/src/grpc/changes_step.rs`, `rust/crates/query/src/temporal_join_step.rs`, `rust/crates/writer/src/pipeline/bound_seed_step.rs` |
+| [`w21_c18_steps`](../verus/w21_c18_steps/area.json) | 67 | 64 | `rust/crates/adapter-api/src/evidence/cut/cut_step.rs`, `rust/crates/adapter-api/src/evidence/seal_step.rs`, `rust/crates/deploy/src/iam/register_access/register_access_step.rs`, `rust/crates/fold-persisted/src/persisted/open_basis/open_basis_step.rs`, `rust/crates/query-operators/src/literals/literals_step.rs`, `rust/crates/query/src/scan/open/open_step.rs` |
+| [`w21_c19_steps`](../verus/w21_c19_steps/area.json) | 60 | 45 | `rust/crates/adapter-api/src/evidence/database_end_step.rs`, `rust/crates/adapter-api/src/evidence/member_read_step.rs`, `rust/crates/fold-persisted/src/census/timeline_step.rs`, `rust/crates/fold-persisted/src/history/address_history_step.rs`, `rust/crates/query-operators/src/sort/flat_order_step.rs`, `rust/crates/query-scan/src/fragment_step.rs` |
+| [`w22_c01_steps`](../verus/w22_c01_steps/area.json) | 64 | 44 | `rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs`, `rust/crates/fold-persisted/src/unread_cell/evidence.rs`, `rust/crates/log/src/seal_pack/seal_pack_step.rs`, `rust/crates/typed-memory/src/memory/control_step.rs`, `rust/crates/typed/src/submit/recorded_step.rs`, `rust/crates/unit-store/src/crypt/pool_keys_step.rs`, `rust/crates/value/src/row_fate.rs` |
+| [`w22_c02_steps`](../verus/w22_c02_steps/area.json) | 46 | 35 | `rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs`, `rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs`, `rust/crates/typed-memory/src/durable/writer/writer_step.rs`, `rust/crates/typed/src/read/held/held_step.rs`, `rust/crates/unit-store/src/scoped_path/scoped_path_step.rs` |
+| [`w22_c03_steps`](../verus/w22_c03_steps/area.json) | 45 | 39 | `rust/crates/fold-persisted/src/history/staging/objects_step.rs`, `rust/crates/format/src/basis_step.rs`, `rust/crates/log/src/parked_root/rewind_step.rs`, `rust/crates/typed/src/procedure_step.rs`, `rust/crates/value/src/instant_text/iso_step.rs` |
+| [`w22_c04_steps`](../verus/w22_c04_steps/area.json) | 43 | 33 | `rust/crates/fold-persisted/src/history/schema_step.rs`, `rust/crates/format/src/ipc/pages_step.rs`, `rust/crates/keys/src/service_step.rs`, `rust/crates/typed-memory/src/durable/local_step.rs`, `rust/crates/typed/src/model/charge.rs`, `rust/crates/writer/src/pipeline/backup_step.rs` |
+| [`w22_c05_steps`](../verus/w22_c05_steps/area.json) | 62 | 45 | `rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs`, `rust/crates/geometry/src/predicates/predicates_step.rs`, `rust/crates/geometry/src/spatial_read/selection.rs`, `rust/crates/geometry/src/spatial_read/spatial_read_step.rs`, `rust/crates/identity/src/operator/operator_step.rs`, `rust/crates/typed/src/judge/bounds/movement.rs`, `rust/crates/typed/src/query/answer_admission.rs`, `rust/crates/typed/src/query/spatial_join/spatial_join_step.rs`, `rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs` |
+| [`w22_c06_steps`](../verus/w22_c06_steps/area.json) | 54 | 40 | `rust/crates/deploy/src/secret_step.rs`, `rust/crates/geometry/src/trajectory_step.rs`, `rust/crates/identity/src/network_caps/cell_step.rs`, `rust/crates/typed/src/judge/bounds/moved.rs`, `rust/crates/typed/src/submit/envelope_step.rs`, `rust/crates/writer/src/pipeline/fork/boundary_step.rs` |
+| [`w22_c07_steps`](../verus/w22_c07_steps/area.json) | 54 | 43 | `rust/crates/database/src/transaction_step.rs`, `rust/crates/grpc/src/deadline_step.rs`, `rust/crates/grpc/src/router_step.rs`, `rust/crates/typed/src/wakeup_step.rs`, `rust/crates/writer/src/pipeline/writer/router_pass_step.rs` |
+| [`w22_c08_steps`](../verus/w22_c08_steps/area.json) | 56 | 43 | `rust/crates/database/src/local_cut_step.rs`, `rust/crates/geometry/src/encounters/geodesic_step.rs`, `rust/crates/geometry/src/encounters/pieces.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/history/src/frame_header/restored_opening_step.rs`, `rust/crates/host/src/metrics/carry_step.rs`, `rust/crates/typed/src/bound/ledger_step.rs`, `rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs` |
+| [`w22_c09_steps`](../verus/w22_c09_steps/area.json) | 57 | 35 | `rust/crates/adapter-api/src/evidence/pool_step.rs`, `rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs`, `rust/crates/adapter-api/src/evidence/seal_step.rs`, `rust/crates/adapter-server/src/admin/service_step.rs`, `rust/crates/columnar/src/memory/memory_step.rs`, `rust/crates/format/src/parquet/pages/pages_step.rs`, `rust/crates/identity/src/issuance/issuance_step.rs`, `rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs` |
+| [`w22_c10_steps`](../verus/w22_c10_steps/area.json) | 45 | 24 | `rust/crates/adapter-api/src/typed/epochs/epoch_step.rs`, `rust/crates/columnar/src/documents/canonical_step.rs`, `rust/crates/format/src/ipc/admission_step.rs`, `rust/crates/format/src/ipc/allocation.rs`, `rust/crates/format/src/ipc/copy_input_step.rs`, `rust/crates/format/src/ipc/pages_step.rs`, `rust/crates/index/src/coverage_step.rs`, `rust/crates/tx/src/typed/placer_step.rs` |
+| [`w22_c11_steps`](../verus/w22_c11_steps/area.json) | 79 | 59 | `rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/root_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/sources_step.rs`, `rust/crates/geometry/src/union/contributions.rs`, `rust/crates/geometry/src/union_cost_step.rs`, `rust/crates/geometry/src/union_step.rs`, `rust/crates/keys/src/family_head/erase_seal_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs` |
+| [`w22_c12_steps`](../verus/w22_c12_steps/area.json) | 69 | 45 | `rust/crates/adapter-server/src/data/service/fences_step.rs`, `rust/crates/cell/src/lifecycle/acts/verbs_step.rs`, `rust/crates/fold-persisted/src/history/staging/body_step.rs`, `rust/crates/host/src/peer_cache_server_step.rs`, `rust/crates/lang/src/like_runs.rs`, `rust/crates/lang/src/like_step.rs`, `rust/crates/tx/src/decide_step.rs` |
+| [`w22_c13_steps`](../verus/w22_c13_steps/area.json) | 60 | 50 | `rust/crates/blob/src/key_step.rs`, `rust/crates/cell-records/src/records/routes/appender_step.rs`, `rust/crates/fold-persisted/src/history/scoped_hold_step.rs`, `rust/crates/lineage/src/lineage/unread_step.rs`, `rust/crates/tx/src/adapter/fingerprint_step.rs`, `rust/crates/tx/src/resolution_step.rs` |
+| [`w22_c14_steps`](../verus/w22_c14_steps/area.json) | 65 | 38 | `rust/crates/blob/src/publish_step.rs`, `rust/crates/cell-records/src/records/receipt_write_step.rs`, `rust/crates/fold-persisted/src/history/global_generations_step.rs`, `rust/crates/log/src/append_capacity_step.rs`, `rust/crates/scalar/src/ordered_hex/fixed.rs`, `rust/crates/text/src/score/counts.rs`, `rust/crates/tx/src/transact/checked_step.rs` |
+| [`w22_c15_steps`](../verus/w22_c15_steps/area.json) | 56 | 47 | `rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs`, `rust/crates/cell-due/src/asked_dues_step.rs`, `rust/crates/fold-persisted/src/history/expiry_carries_step.rs`, `rust/crates/log/src/fresh_step.rs`, `rust/crates/session/src/inputs/input_step.rs`, `rust/crates/session/src/statement_batch_step.rs`, `rust/crates/tx/src/transact/opened_step.rs` |
+| [`w22_c16_steps`](../verus/w22_c16_steps/area.json) | 60 | 47 | `rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs`, `rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs`, `rust/crates/cell-records/src/records/domain_media_step.rs`, `rust/crates/fold-persisted/src/history/cold_archive_step.rs`, `rust/crates/maintenance/src/merge/planner_step.rs`, `rust/crates/session/src/connection/control/set_step.rs`, `rust/crates/typed/src/client_write_step.rs` |
+| [`w22_c17_steps`](../verus/w22_c17_steps/area.json) | 71 | 53 | `rust/crates/adapter-api/src/evidence/purge_step.rs`, `rust/crates/cell/src/keeper_releases_step.rs`, `rust/crates/erasure/src/passes/collection/coverage_step.rs`, `rust/crates/pg-codec/src/text/column_step.rs`, `rust/crates/row-deadlines/src/store_step.rs`, `rust/crates/typed/src/generation_floor_step.rs` |
+| [`w22_c18_steps`](../verus/w22_c18_steps/area.json) | 65 | 57 | `rust/crates/cell/src/lifecycle/placed_caller_step.rs`, `rust/crates/deploy/src/providers/registers_step.rs`, `rust/crates/pg-codec/src/text/json_input_step.rs`, `rust/crates/resolve/src/resolver/transaction_documents_step.rs`, `rust/crates/typed/src/purge_step.rs`, `rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs` |
+| [`w22_c19_steps`](../verus/w22_c19_steps/area.json) | 55 | 55 | `rust/crates/cell/src/lifecycle/seats/terminal_step.rs`, `rust/crates/columnar/src/client_input_step.rs`, `rust/crates/plan/src/patch_step.rs`, `rust/crates/query/src/scan_admission_step.rs`, `rust/crates/typed/src/submit/wakeup_lane/edits.rs`, `rust/crates/typed/src/submit/wakeup_lane/edits_step.rs`, `rust/crates/value/src/time_step.rs` |
+| [`w22_c20_steps`](../verus/w22_c20_steps/area.json) | 73 | 62 | `rust/crates/cell/src/peer/pool_dues_step.rs`, `rust/crates/columnar/src/cells_step.rs`, `rust/crates/query-operators/src/trace_step.rs`, `rust/crates/query-operators/src/window/top_k_step.rs`, `rust/crates/unit-store/src/publication/claims_step.rs`, `rust/crates/value/src/aligned_step.rs` |
+| [`w23_c01_steps`](../verus/w23_c01_steps/area.json) | 53 | 45 | `rust/crates/adapter-api/src/typed/outcome_step.rs`, `rust/crates/adapter-api/src/typed/purge_step.rs`, `rust/crates/host/src/firing_authority_step.rs`, `rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs`, `rust/crates/text/src/letters/letters_step.rs`, `rust/crates/typed-memory/src/memory/control_step.rs` |
+| [`w23_c02_steps`](../verus/w23_c02_steps/area.json) | 54 | 42 | `rust/crates/adapter-api/src/evidence/request/request_step.rs`, `rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs`, `rust/crates/history/src/basis/interval.rs`, `rust/crates/history/src/lineage/restore/restore_step.rs`, `rust/crates/host/src/maintenance/maintenance_step.rs`, `rust/crates/sql-indexes/src/vector/read/read_step.rs`, `rust/crates/typed-memory/src/memory/family/transition/transition_step.rs`, `rust/crates/typed-memory/src/memory/family_step.rs` |
+| [`w23_c03_steps`](../verus/w23_c03_steps/area.json) | 35 | 35 | `rust/crates/host/src/metric_export/points_step.rs`, `rust/crates/host/src/metrics/turn_step.rs`, `rust/crates/sql-indexes/src/vector_step.rs`, `rust/crates/xtql/src/edn_step.rs` |
+| [`w23_c04_steps`](../verus/w23_c04_steps/area.json) | 36 | 27 | `rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs`, `rust/crates/grpc/src/egress_step.rs`, `rust/crates/host/src/metrics/observed_step.rs`, `rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs`, `rust/crates/xtql/src/cast_step.rs` |
+| [`w23_c05_steps`](../verus/w23_c05_steps/area.json) | 54 | 36 | `rust/crates/blob/src/error/error_step.rs`, `rust/crates/engine/src/node_assembly/node_assembly_step.rs`, `rust/crates/geometry/src/predicates/predicates_step.rs`, `rust/crates/geometry/src/predicates/prepared/prepared_step.rs`, `rust/crates/geometry/src/spatial_read/selection.rs`, `rust/crates/geometry/src/spatial_read/spatial_read_step.rs`, `rust/crates/geometry/src/utm/utm_step.rs`, `rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs`, `rust/crates/value/src/value/opened/opened_step.rs` |
+| [`w23_c06_steps`](../verus/w23_c06_steps/area.json) | 68 | 49 | `rust/crates/catalog/src/erasure_behind_step.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/segment_distance_step.rs`, `rust/crates/host/src/read_demand_step.rs`, `rust/crates/reclaim/src/evidence_step.rs`, `rust/crates/text/src/score/counts.rs`, `rust/crates/value/src/object_step.rs` |
+| [`w23_c07_steps`](../verus/w23_c07_steps/area.json) | 10 | 4 | `rust/crates/cell-due/src/due_runner/claims/claims_step.rs`, `rust/crates/format/src/trie/filter_frame.rs`, `rust/crates/format/src/trie/filter_step.rs` |
+| [`w23_c08_steps`](../verus/w23_c08_steps/area.json) | 37 | 29 | `rust/crates/fold-persisted/src/sections/text_writes_step.rs`, `rust/crates/read-tiers/src/peer_cache_step.rs`, `rust/crates/value/src/decimal_arrow_step.rs` |
+| [`w23_c09_steps`](../verus/w23_c09_steps/area.json) | 40 | 31 | `rust/crates/cell-membership/src/membership/exchange_step.rs`, `rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs`, `rust/crates/identity/src/network_caps/gossip_step.rs`, `rust/crates/query/src/trace/cursor_metrics_step.rs`, `rust/crates/unit-store/src/unit_name_step.rs` |
+| [`w23_c10_steps`](../verus/w23_c10_steps/area.json) | 73 | 42 | `rust/crates/cell-membership/src/rank_step.rs`, `rust/crates/fold-persisted/src/persisted/batch_times/asked.rs`, `rust/crates/index/src/encoding_step.rs`, `rust/crates/query/src/point_read/entity_history_step.rs`, `rust/crates/typed/src/query/answer_admission.rs`, `rust/crates/typed/src/query/spatial_join/spatial_join_step.rs`, `rust/crates/unit-store/src/crypt/token_keys_step.rs` |
+| [`w23_c11_steps`](../verus/w23_c11_steps/area.json) | 67 | 50 | `rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs`, `rust/crates/cell-records/src/records/quarantine_step.rs`, `rust/crates/fold-persisted/src/index/derive_step.rs`, `rust/crates/index/src/kept_total_step.rs`, `rust/crates/query/src/index_source_step.rs`, `rust/crates/unit-store/src/collection_kind_step.rs` |
+| [`w23_c12_steps`](../verus/w23_c12_steps/area.json) | 59 | 48 | `rust/crates/cell-records/src/records/receipt_clock_step.rs`, `rust/crates/fold-persisted/src/history/lineage_mask_step.rs`, `rust/crates/keys/src/bucket/memory_step.rs`, `rust/crates/maintenance/src/jobs/domain/index_planning_step.rs`, `rust/crates/query-scan/src/scan_tasks_step.rs`, `rust/crates/unit-store/src/artefact_io/input_step.rs` |
+| [`w23_c13_steps`](../verus/w23_c13_steps/area.json) | 61 | 48 | `rust/crates/cell-records/src/records/routes/transition_step.rs`, `rust/crates/fold-persisted/src/history/lineage_step.rs`, `rust/crates/keys/src/family_head/recovery/shipped_step.rs`, `rust/crates/maintenance/src/row_groups_step.rs`, `rust/crates/query-scan/src/observation_step.rs`, `rust/crates/typed/src/query/aggregate_step.rs` |
+| [`w23_c14_steps`](../verus/w23_c14_steps/area.json) | 61 | 50 | `rust/crates/cell/src/agent/key_watch_step.rs`, `rust/crates/fold-persisted/src/history/group_counts_step.rs`, `rust/crates/lang/src/arrow_kernel_step.rs`, `rust/crates/query-operators/src/compiled_step.rs`, `rust/crates/query-operators/src/list_step.rs`, `rust/crates/typed/src/maintained/number_sum_step.rs` |
+| [`w23_c15_steps`](../verus/w23_c15_steps/area.json) | 63 | 55 | `rust/crates/cell/src/control/pool_kek_step.rs`, `rust/crates/fold-persisted/src/history/fork_child_step.rs`, `rust/crates/lineage/src/lineage/body_step.rs`, `rust/crates/query-operators/src/column_table_step.rs`, `rust/crates/query-operators/src/morsel_step.rs`, `rust/crates/typed/src/erase/parts_step.rs` |
+| [`w23_c16_steps`](../verus/w23_c16_steps/area.json) | 62 | 50 | `rust/crates/cell/src/control/reclamation_step.rs`, `rust/crates/fold-persisted/src/history/fence_floors_step.rs`, `rust/crates/lineage/src/lineage/owed_erase_step.rs`, `rust/crates/plan/src/rules/columns_step.rs`, `rust/crates/query-operators/src/patch_step.rs`, `rust/crates/typed-memory/src/memory/state_step.rs` |
+| [`w23_c17_steps`](../verus/w23_c17_steps/area.json) | 60 | 43 | `rust/crates/cell/src/edge/ingress_step.rs`, `rust/crates/fold-persisted/src/history/custody_edep_step.rs`, `rust/crates/log/src/head_annex_step.rs`, `rust/crates/plan/src/allocation_step.rs`, `rust/crates/query-operators/src/result/funding.rs`, `rust/crates/tx/src/transact/fences_step.rs` |
+| [`w23_c18_steps`](../verus/w23_c18_steps/area.json) | 70 | 53 | `rust/crates/cell/src/fence_rebuild_step.rs`, `rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs`, `rust/crates/log/src/recovery_history/ship_step.rs`, `rust/crates/pg-codec/src/pg_type_step.rs`, `rust/crates/query-scan/src/projection_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs` |
+| [`w23_c19_steps`](../verus/w23_c19_steps/area.json) | 50 | 50 | `rust/crates/cell/src/lifecycle/desk/loss_step.rs`, `rust/crates/erasure/src/passes/collection/family_points_step.rs`, `rust/crates/log/src/segment_log/scan_step.rs`, `rust/crates/pg-codec/src/output/arrow/scalar_step.rs`, `rust/crates/query-scan/src/source_step.rs`, `rust/crates/tx/src/ledger_step.rs` |
+| [`w23_c20_steps`](../verus/w23_c20_steps/area.json) | 60 | 48 | `rust/crates/cell/src/lifecycle/desk/refused_step.rs`, `rust/crates/columnar/src/batch_work_step.rs`, `rust/crates/maintenance/src/compact/cohort_step.rs`, `rust/crates/maintenance/src/merge/schema_step.rs`, `rust/crates/resolve/src/resolver/writer_batch_step.rs`, `rust/crates/row-deadlines/src/stored_step.rs` |
+| [`w24_c01_steps`](../verus/w24_c01_steps/area.json) | 61 | 44 | `rust/crates/cell-membership/src/frame_step.rs`, `rust/crates/cell-records/src/records/routes/feed_step.rs`, `rust/crates/history/src/basis/interval.rs`, `rust/crates/host/src/metric_export/otlp/otlp_step.rs`, `rust/crates/typed-memory/src/memory/family/transition/transition_step.rs`, `rust/crates/typed-memory/src/memory/family_step.rs`, `rust/crates/typed-memory/src/memory/purge_step.rs` |
+| [`w24_c02_steps`](../verus/w24_c02_steps/area.json) | 50 | 38 | `rust/crates/catalog/src/taint/taint_step.rs`, `rust/crates/cell-records/src/records/bounds_step.rs`, `rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs`, `rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs`, `rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs`, `rust/crates/typed-memory/src/durable/local/family/family_step.rs` |
+| [`w24_c03_steps`](../verus/w24_c03_steps/area.json) | 51 | 38 | `rust/crates/blob/src/read_reservation_step.rs`, `rust/crates/cell-membership/src/membership/control_step.rs`, `rust/crates/cell/src/head_access/head_access_step.rs`, `rust/crates/host/src/logkeeper_logs/leaving_step.rs`, `rust/crates/plan/src/rules_step.rs`, `rust/crates/typed-memory/src/memory/pending_step.rs` |
+| [`w24_c04_steps`](../verus/w24_c04_steps/area.json) | 52 | 45 | `rust/crates/blob/src/object/reading_step.rs`, `rust/crates/budget/src/lru_step.rs`, `rust/crates/cell/src/head_access/head_access_step.rs`, `rust/crates/host/src/logkeeper_logs/advance_reads_step.rs`, `rust/crates/host/src/metrics/counter_step.rs`, `rust/crates/query-scan/src/bound_merge_step.rs` |
+| [`w24_c05_steps`](../verus/w24_c05_steps/area.json) | 17 | 11 | `rust/crates/cell/src/head_access/remote_idle_beacon/call_step.rs`, `rust/crates/host/src/jobs/jobs_step.rs`, `rust/crates/query/src/capture/capture_step.rs`, `rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs` |
+| [`w24_c06_steps`](../verus/w24_c06_steps/area.json) | 56 | 39 | `rust/crates/adapter-server/src/ingress/family_step.rs`, `rust/crates/adapter-server/src/protocol/interests/place_step.rs`, `rust/crates/cell/src/head_access/head_access_step.rs`, `rust/crates/host/src/health_step.rs`, `rust/crates/query/src/context/held_judgement_step.rs`, `rust/crates/text/src/score/counts.rs` |
+| [`w24_c07_steps`](../verus/w24_c07_steps/area.json) | 37 | 25 | `rust/crates/adapter-server/src/cell/heads/route/page_step.rs`, `rust/crates/cell/src/lifecycle/incident/incident_step.rs`, `rust/crates/host/src/follower/follower_step.rs`, `rust/crates/query/src/sort/sort_step.rs`, `rust/crates/typed/src/query/page_admission/page_admission_step.rs` |
+| [`w24_c08_steps`](../verus/w24_c08_steps/area.json) | 40 | 29 | `rust/crates/adapter-server/src/admin/maintenance_step.rs`, `rust/crates/adapter-server/src/ingress_call_step.rs`, `rust/crates/cell/src/lifecycle/move_fence_step.rs`, `rust/crates/format/src/vector_index_spec_step.rs`, `rust/crates/reclaim-ledger/src/held_answers_step.rs`, `rust/crates/value/src/exact_sum/wide_step.rs` |
+| [`w24_c09_steps`](../verus/w24_c09_steps/area.json) | 28 | 20 | `rust/crates/adapter-api/src/typed/submit_refusal_step.rs`, `rust/crates/adapter-server/src/data/service/call_step.rs`, `rust/crates/cell-membership/src/dispatch_step.rs`, `rust/crates/cell/src/store_admission_step.rs`, `rust/crates/format/src/relation_types_step.rs` |
+| [`w24_c10_steps`](../verus/w24_c10_steps/area.json) | 16 | 10 | `rust/crates/adapter-server/src/data/service/call_step.rs`, `rust/crates/cell-membership/src/membership/gossip_step.rs`, `rust/crates/codec-derive/src/derive_step.rs`, `rust/crates/fold-persisted/src/typed_columns/history_step.rs` |
+| [`w24_c11_steps`](../verus/w24_c11_steps/area.json) | 51 | 43 | `rust/crates/columnar/src/spans_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/histories_step.rs`, `rust/crates/identity/src/ingress_step.rs`, `rust/crates/reclaim/src/physical_step.rs`, `rust/crates/writer/src/pipeline/writer/revocations_step.rs` |
+| [`w24_c12_steps`](../verus/w24_c12_steps/area.json) | 65 | 55 | `rust/crates/adapter-server/src/admin/grant_roots_step.rs`, `rust/crates/deploy/src/providers/key_home_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs`, `rust/crates/identity/src/issuer_records/pool_domain_step.rs`, `rust/crates/resolve/src/resolver/transaction_reads_step.rs`, `rust/crates/writer/src/pipeline/recent_frames_step.rs` |
+| [`w24_c13_steps`](../verus/w24_c13_steps/area.json) | 44 | 40 | `rust/crates/deploy/src/providers/key_home/companion_step.rs`, `rust/crates/fold-persisted/src/persisted/read_demand/image.rs`, `rust/crates/fold-persisted/src/persisted/read_demand/search.rs`, `rust/crates/maintenance/src/compact/resolution_step.rs`, `rust/crates/session/src/node_runtime/database_step.rs`, `rust/crates/value/src/zone/offsets_step.rs` |
+| [`w24_c14_steps`](../verus/w24_c14_steps/area.json) | 73 | 60 | `rust/crates/domain/src/claim_step.rs`, `rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs`, `rust/crates/fold-persisted/src/persisted/point_evidence.rs`, `rust/crates/text/src/score/score_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/staged_step.rs`, `rust/crates/value/src/position_step.rs`, `rust/crates/value/src/record_reader_step.rs` |
+| [`w24_c15_steps`](../verus/w24_c15_steps/area.json) | 55 | 47 | `rust/crates/effects/src/actor/tla_step.rs`, `rust/crates/fold-persisted/src/live/transaction/pending_step.rs`, `rust/crates/text/src/score/counts.rs`, `rust/crates/tx/src/transact/decide/author_step.rs`, `rust/crates/value/src/order/node_step.rs`, `rust/crates/value/src/place/selector_step.rs` |
+| [`w24_c16_steps`](../verus/w24_c16_steps/area.json) | 91 | 76 | `rust/crates/effects/src/effects_step.rs`, `rust/crates/fold-persisted/src/history/owner_counters_step.rs`, `rust/crates/tx/src/founder_authority_step.rs`, `rust/crates/tx/src/transact/decide/resolve_step.rs`, `rust/crates/value/src/domain_step.rs`, `rust/crates/value/src/place/key.rs`, `rust/crates/value/src/place/range.rs`, `rust/crates/value/src/place/selector.rs`, `rust/crates/value/src/place_step.rs` |
+| [`w24_c17_steps`](../verus/w24_c17_steps/area.json) | 67 | 52 | `rust/crates/erasure/src/passes/collection/history_floor_step.rs`, `rust/crates/fold-persisted/src/history/fence_edits_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs`, `rust/crates/tx/src/transact/system_tables_step.rs`, `rust/crates/unit-store/src/publication/ending_step.rs`, `rust/crates/value/src/decimal_float_step.rs` |
+| [`w24_c18_steps`](../verus/w24_c18_steps/area.json) | 73 | 60 | `rust/crates/erasure/src/passes/collection/late_erase_step.rs`, `rust/crates/fold-persisted/src/history/edits_step.rs`, `rust/crates/tx/src/transact/decide/held_copies_step.rs`, `rust/crates/typed-memory/src/memory/family/image_step.rs`, `rust/crates/unit-store/src/layout_step.rs`, `rust/crates/value/src/claim/limits.rs`, `rust/crates/value/src/claim_step.rs` |
+| [`w24_c19_steps`](../verus/w24_c19_steps/area.json) | 52 | 43 | `rust/crates/erasure/src/passes/collection/retirement_seals_step.rs`, `rust/crates/tx/src/unexplained_step.rs`, `rust/crates/typed/src/changes/transition_step.rs`, `rust/crates/typed/src/read/analytics_step.rs`, `rust/crates/typed/src/series_resample_step.rs` |
+| [`w24_c20_steps`](../verus/w24_c20_steps/area.json) | 68 | 58 | `rust/crates/erasure/src/settlement/missing_step.rs`, `rust/crates/eval/src/run/column/drawn_step.rs`, `rust/crates/typed-memory/src/memory/control_step.rs`, `rust/crates/typed/src/query/section_step.rs`, `rust/crates/typed/src/query/series_admission_step.rs`, `rust/crates/typed/src/read/arrow_answer_step.rs` |
+| [`w25_c01_steps`](../verus/w25_c01_steps/area.json) | 51 | 45 | `rust/crates/cell/src/head_access/fired_databases_step.rs`, `rust/crates/fold-persisted/src/expiry_entries_step.rs`, `rust/crates/fold-persisted/src/history/principal_revocations_step.rs`, `rust/crates/host/src/metrics/sample_step.rs`, `rust/crates/typed-memory/src/memory/clock_step.rs`, `rust/crates/typed-memory/src/memory/control_step.rs`, `rust/crates/typed/src/judge/removals.rs` |
+| [`w25_c02_steps`](../verus/w25_c02_steps/area.json) | 25 | 18 | `rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs`, `rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs`, `rust/crates/text/src/score/counts.rs`, `rust/crates/text/src/score/stability/stability_step.rs`, `rust/crates/typed/src/pending/pending_step.rs` |
+| [`w25_c03_steps`](../verus/w25_c03_steps/area.json) | 42 | 27 | `rust/crates/cell/src/admin_step.rs`, `rust/crates/eval/src/fold_step.rs`, `rust/crates/fold-persisted/src/history/settlement/decision.rs`, `rust/crates/maintenance/src/compact/visit_step.rs`, `rust/crates/tx/src/text_erase_step.rs`, `rust/crates/typed/src/query/group_page_step.rs` |
+| [`w25_c04_steps`](../verus/w25_c04_steps/area.json) | 39 | 27 | `rust/crates/cell-records/src/records/kek_order_step.rs`, `rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs`, `rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs`, `rust/crates/text/src/score/operand_step.rs`, `rust/crates/tx/src/family/refusal/refusal_step.rs`, `rust/crates/typed/src/read/first_expiry/first_expiry_step.rs` |
+| [`w25_c05_steps`](../verus/w25_c05_steps/area.json) | 40 | 30 | `rust/crates/adapter-server/src/protocol/release_step.rs`, `rust/crates/cell-records/src/records/due_reports_step.rs`, `rust/crates/erasure/src/passes/collection/last_word_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs`, `rust/crates/session/src/settings/known_step.rs`, `rust/crates/typed/src/series_frames_step.rs` |
+| [`w25_c06_steps`](../verus/w25_c06_steps/area.json) | 36 | 23 | `rust/crates/cell-records/src/fences/rebuild/drain_step.rs`, `rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs`, `rust/crates/format/src/diagnostic/charges.rs`, `rust/crates/session/src/scoped_writer/admission_step.rs`, `rust/crates/typed/src/temporal_join/join_step.rs` |
+| [`w25_c07_steps`](../verus/w25_c07_steps/area.json) | 28 | 19 | `rust/crates/cell-membership/src/membership/population_step.rs`, `rust/crates/database/src/attached/driver_step.rs`, `rust/crates/format/src/log_record/scope_step.rs`, `rust/crates/s3/src/key_bucket_step.rs`, `rust/crates/typed/src/total_basis_step.rs` |
+| [`w25_c08_steps`](../verus/w25_c08_steps/area.json) | 64 | 47 | `rust/crates/cell-due/src/due_runner/limits_step.rs`, `rust/crates/columnar/src/arguments_step.rs`, `rust/crates/columnar/src/batch_step.rs`, `rust/crates/columnar/src/gather_step.rs`, `rust/crates/columnar/src/picks.rs`, `rust/crates/geometry/src/construction_step.rs`, `rust/crates/geometry/src/vector.rs`, `rust/crates/resolve/src/resolver/transaction_writes_step.rs`, `rust/crates/unit-store/src/page_view_step.rs` |
+| [`w25_c09_steps`](../verus/w25_c09_steps/area.json) | 29 | 29 | `rust/crates/catalog/src/derived/entity_history_step.rs`, `rust/crates/cell/src/peer/served_claims_step.rs`, `rust/crates/effects/src/certificate_end_step.rs`, `rust/crates/geometry/src/predicates/operation_step.rs`, `rust/crates/reclaim-ledger/src/segment_description_step.rs`, `rust/crates/value/src/cell_step.rs` |
+| [`w25_c10_steps`](../verus/w25_c10_steps/area.json) | 22 | 19 | `rust/crates/budget/src/traffic_lane/lanes.rs`, `rust/crates/cell/src/passes/due_step.rs`, `rust/crates/query/src/join_step.rs`, `rust/crates/value/src/budget.rs`, `rust/crates/value/src/order/number.rs` |
+| [`w25_c11_steps`](../verus/w25_c11_steps/area.json) | 58 | 46 | `rust/crates/adapter-server/src/protocol/renewal_step.rs`, `rust/crates/cell/src/lifecycle/seats/quarantine_step.rs`, `rust/crates/host/src/local_listener_step.rs`, `rust/crates/host/src/metric_export/otlp/publication_step.rs`, `rust/crates/query/src/index_source/range_scan_step.rs`, `rust/crates/scalar/src/ordered_hex/fixed.rs`, `rust/crates/scalar/src/ordered_hex/shortest.rs` |
+| [`w25_c12_steps`](../verus/w25_c12_steps/area.json) | 62 | 51 | `rust/crates/adapter-server/src/protocol/fences_step.rs`, `rust/crates/cell/src/lifecycle/seats/fence_recovery_step.rs`, `rust/crates/host/src/reactors_step.rs`, `rust/crates/query-operators/src/row_batch_policy_step.rs`, `rust/crates/reclaim/src/cold_erasure_step.rs`, `rust/crates/value/src/relay_step.rs` |
+| [`w25_c13_steps`](../verus/w25_c13_steps/area.json) | 63 | 48 | `rust/crates/cell/src/lifecycle/ledger_loss_step.rs`, `rust/crates/host/src/tracing_step.rs`, `rust/crates/query-operators/src/list_collection_step.rs`, `rust/crates/reclaim/src/disposal_step.rs`, `rust/crates/value/src/unit_evidence.rs`, `rust/crates/value/src/unit_evidence_step.rs`, `rust/crates/wire/src/admission_rule.rs` |
+| [`w25_c14_steps`](../verus/w25_c14_steps/area.json) | 50 | 34 | `rust/crates/adapter-server/src/data/service/unary_step.rs`, `rust/crates/cell/src/lifecycle/key_answer.rs`, `rust/crates/identity/src/issuer_records/accounts_step.rs`, `rust/crates/plan/src/catalog_step.rs`, `rust/crates/plan/src/control_step.rs`, `rust/crates/plan/src/statement_step.rs`, `rust/crates/text/src/score/counts.rs`, `rust/crates/writer/src/exact_mirror_step.rs` |
+| [`w25_c15_steps`](../verus/w25_c15_steps/area.json) | 59 | 45 | `rust/crates/adapter-api/src/typed/wakeup_step.rs`, `rust/crates/cell/src/lifecycle/desk/reads_step.rs`, `rust/crates/index/src/zone_map_step.rs`, `rust/crates/pg-codec/src/errors_step.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/value/src/claim/limits.rs`, `rust/crates/value/src/claim/range.rs`, `rust/crates/value/src/claim_step.rs`, `rust/crates/writer/src/parked_floor_step.rs` |
+| [`w25_c16_steps`](../verus/w25_c16_steps/area.json) | 60 | 48 | `rust/crates/adapter-api/src/pool_relay_step.rs`, `rust/crates/adapter-server/src/protocol/continuation_step.rs`, `rust/crates/cell/src/lifecycle/acts/parking_step.rs`, `rust/crates/keys/src/family_head/recovery/cell/cell_step.rs`, `rust/crates/keys/src/family_head/recovery/verified_step.rs`, `rust/crates/maintenance/src/held_units_step.rs`, `rust/crates/writer/src/pipeline/admission_step.rs` |
+| [`w25_c17_steps`](../verus/w25_c17_steps/area.json) | 64 | 53 | `rust/crates/blob/src/profile_step.rs`, `rust/crates/cell/src/lifecycle/acts/movement_step.rs`, `rust/crates/lang/src/env_step.rs`, `rust/crates/maintenance/src/derived_lane_step.rs`, `rust/crates/writer/src/pipeline/erasure/adoption_step.rs`, `rust/crates/xtql/src/literal_step.rs` |
+| [`w25_c18_steps`](../verus/w25_c18_steps/area.json) | 58 | 47 | `rust/crates/cell-records/src/records/exit_limit.rs`, `rust/crates/cell-records/src/records/records_step.rs`, `rust/crates/cell-records/src/records/roster_step.rs`, `rust/crates/cell/src/head_access/listed_deadlines_step.rs`, `rust/crates/lineage/src/lineage/lost_mark_step.rs`, `rust/crates/log/src/scoped_head/replaced_members_step.rs`, `rust/crates/writer/src/pipeline/flush/root_size_step.rs`, `rust/crates/writer/src/root_sizes_step.rs` |
+| [`w25_c19_steps`](../verus/w25_c19_steps/area.json) | 52 | 52 | `rust/crates/cell/src/control/act_sends_step.rs`, `rust/crates/cell/src/head_access/footprint_step.rs`, `rust/crates/log/src/ended_node_step.rs`, `rust/crates/log/src/scoped_head/replaced_step.rs`, `rust/crates/writer/src/pipeline/fork/import_step.rs`, `rust/crates/writer/src/pipeline/writer/stages_step.rs` |
+| [`w25_c20_steps`](../verus/w25_c20_steps/area.json) | 56 | 48 | `rust/crates/cell/src/cut_views_step.rs`, `rust/crates/cell/src/databases_step.rs`, `rust/crates/log/src/probe_step.rs`, `rust/crates/log/src/restorable_floor_step.rs`, `rust/crates/writer/src/pipeline/quarantine_step.rs`, `rust/crates/writer/src/pipeline/writer/leave_step.rs` |
+| [`w26_c01_steps`](../verus/w26_c01_steps/area.json) | 53 | 40 | `rust/crates/fold-persisted/src/census/live_step.rs`, `rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs`, `rust/crates/host/src/metrics/read_step.rs`, `rust/crates/query-operators/src/record_step.rs`, `rust/crates/value/src/epoch_timestamp_step.rs` |
+| [`w26_c02_steps`](../verus/w26_c02_steps/area.json) | 38 | 32 | `rust/crates/fold-persisted/src/head/rewritten_step.rs`, `rust/crates/maintenance/src/compact/merge_step.rs`, `rust/crates/query-operators/src/cross_step.rs`, `rust/crates/query/src/definition_step.rs` |
+| [`w26_c03_steps`](../verus/w26_c03_steps/area.json) | 28 | 19 | `rust/crates/fold-persisted/src/history/compared_step.rs`, `rust/crates/pool-feed/src/position_step.rs`, `rust/crates/query/src/point_read/access_path_step.rs`, `rust/crates/unit-store/src/recovery_point_step.rs` |
+| [`w26_c04_steps`](../verus/w26_c04_steps/area.json) | 9 | 6 | `rust/crates/query/src/point_read/gather_step.rs`, `rust/crates/unit-store/src/damaged_step.rs` |
+| [`w26_c05_steps`](../verus/w26_c05_steps/area.json) | 26 | 21 | `rust/crates/flight-sql/src/auth_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs`, `rust/crates/pg-codec/src/bind_step.rs`, `rust/crates/typed/src/submit/wakeup_lane/layout/visibility.rs` |
+| [`w26_c06_steps`](../verus/w26_c06_steps/area.json) | 45 | 33 | `rust/crates/eval/src/selection_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs`, `rust/crates/host/src/metric_export/otlp/ledger_step.rs`, `rust/crates/pg-codec/src/binary_step.rs`, `rust/crates/session/src/inputs/input_step.rs`, `rust/crates/typed/src/submit/ordinal_step.rs` |
+| [`w26_c07_steps`](../verus/w26_c07_steps/area.json) | 14 | 8 | `rust/crates/eval/src/run/column/scalars_step.rs`, `rust/crates/fold-persisted/src/sections/rows_step.rs`, `rust/crates/session/src/snapshot_token/named.rs`, `rust/crates/typed/src/submit/edit_time.rs` |
+| [`w26_c08_steps`](../verus/w26_c08_steps/area.json) | 53 | 44 | `rust/crates/format/src/batch/columns_step.rs`, `rust/crates/maintenance/src/driver_step.rs`, `rust/crates/session/src/sql_preparation_step.rs`, `rust/crates/text/src/score/score_step.rs`, `rust/crates/text/src/score/tally_step.rs`, `rust/crates/typed/src/submit/decision/leaf_step.rs` |
+| [`w26_c09_steps`](../verus/w26_c09_steps/area.json) | 31 | 26 | `rust/crates/effects/src/plaintext_hold_step.rs`, `rust/crates/format/src/errors_step.rs`, `rust/crates/log/src/segment_log/sealed_step.rs`, `rust/crates/text-epochs/src/epochs/sources_step.rs`, `rust/crates/text/src/score/counts.rs`, `rust/crates/typed/src/submit/decision_step.rs` |
+| [`w26_c10_steps`](../verus/w26_c10_steps/area.json) | 19 | 12 | `rust/crates/effects/src/act_step.rs`, `rust/crates/format/src/ipc/event_projection_step.rs`, `rust/crates/tx/src/erased_units/marker_step.rs` |
+| [`w26_c11_steps`](../verus/w26_c11_steps/area.json) | 60 | 44 | `rust/crates/domain/src/rendezvous_step.rs`, `rust/crates/geometry/src/binding_step.rs`, `rust/crates/log/src/database_scope/end_step.rs`, `rust/crates/log/src/database_scope/head_acts_step.rs`, `rust/crates/tx/src/replay/compared_step.rs`, `rust/crates/typed/src/judge/removals_step.rs`, `rust/crates/typed/src/read/empty_range/occupied.rs` |
+| [`w26_c12_steps`](../verus/w26_c12_steps/area.json) | 62 | 54 | `rust/crates/domain/src/admission_step.rs`, `rust/crates/geometry/src/exact_step.rs`, `rust/crates/lineage/src/lineage/split_history_step.rs`, `rust/crates/tx/src/text_room_step.rs`, `rust/crates/typed/src/read/answer_charge_step.rs`, `rust/crates/value/src/order/number_step.rs` |
+| [`w26_c13_steps`](../verus/w26_c13_steps/area.json) | 50 | 29 | `rust/crates/cell/src/lifecycle/acts/on_writer_step.rs`, `rust/crates/deploy/src/providers/keepers_step.rs`, `rust/crates/geometry/src/spatial_index/sought.rs`, `rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs`, `rust/crates/typed/src/query/staged/admission.rs` |
+| [`w26_c14_steps`](../verus/w26_c14_steps/area.json) | 30 | 24 | `rust/crates/cell/src/lifecycle/awaited_births_step.rs`, `rust/crates/deploy/src/providers/head_look_step.rs`, `rust/crates/typed/src/page_note_step.rs` |
+| [`w26_c15_steps`](../verus/w26_c15_steps/area.json) | 60 | 50 | `rust/crates/cell/src/lifecycle/copy_export_step.rs`, `rust/crates/deploy/src/aws_credentials/credential_step.rs`, `rust/crates/grpc/src/origin_step.rs`, `rust/crates/keys/src/keyrings/keyring/rotation_step.rs`, `rust/crates/tx/src/transact/peer_step.rs`, `rust/crates/typed/src/maintained/joined_buckets_step.rs` |
+| [`w26_c16_steps`](../verus/w26_c16_steps/area.json) | 52 | 42 | `rust/crates/cell/src/peer/control_entries_step.rs`, `rust/crates/database/src/place_census/hosted.rs`, `rust/crates/database/src/place_census_step.rs`, `rust/crates/history/src/certificate_step.rs`, `rust/crates/index-witness/src/spans_step.rs`, `rust/crates/tx/src/transact/receipts/vacant_step.rs`, `rust/crates/typed/src/judge/stage_rights_step.rs` |
+| [`w26_c17_steps`](../verus/w26_c17_steps/area.json) | 56 | 49 | `rust/crates/cell/src/peer/image_holders_step.rs`, `rust/crates/database/src/delivery/cleared_step.rs`, `rust/crates/host/src/assemble_step.rs`, `rust/crates/identity/src/port_step.rs`, `rust/crates/tx/src/transaction_api/request_step.rs`, `rust/crates/typed/src/judge/replaced_step.rs` |
+| [`w26_c18_steps`](../verus/w26_c18_steps/area.json) | 61 | 53 | `rust/crates/cell/src/peer/mark_codec_step.rs`, `rust/crates/crypto/src/keyed_message_step.rs`, `rust/crates/host/src/health/checks_step.rs`, `rust/crates/host/src/metrics/row_dues_step.rs`, `rust/crates/tx/src/typed/cells/common_step.rs`, `rust/crates/typed/src/judge/held_account.rs`, `rust/crates/typed/src/judge/held_account_step.rs` |
+| [`w26_c19_steps`](../verus/w26_c19_steps/area.json) | 53 | 45 | `rust/crates/cell/src/seat_step.rs`, `rust/crates/columnar/src/values_funded/values_funded_step.rs`, `rust/crates/host/src/metric_export/cloudwatch_step.rs`, `rust/crates/host/src/metrics/key_home_step.rs`, `rust/crates/typed-memory/src/memory/reads_step.rs`, `rust/crates/typed/src/errors_step.rs` |
+| [`w26_c20_steps`](../verus/w26_c20_steps/area.json) | 47 | 35 | `rust/crates/cell/src/zone_peers_step.rs`, `rust/crates/columnar/src/rows_only/rows_only_step.rs`, `rust/crates/host/src/metrics/incidents_step.rs`, `rust/crates/host/src/metrics/keeper_premises_step.rs`, `rust/crates/typed/src/changes/declared_key_step.rs`, `rust/crates/typed/src/erase/dated_work/earliest_end.rs` |
+| [`w27_c01_steps`](../verus/w27_c01_steps/area.json) | 27 | 24 | `rust/crates/history/src/merkle/opening.rs`, `rust/crates/history/src/merkle/opening_step.rs`, `rust/crates/host/src/driver/supervision_step.rs`, `rust/crates/writer/src/pipeline/fork/projection_step.rs`, `rust/crates/writer/src/speculation/candidate_step.rs` |
+| [`w27_c02_steps`](../verus/w27_c02_steps/area.json) | 59 | 49 | `rust/crates/auth/src/oidc/jwt/jwt_step.rs`, `rust/crates/history/src/frame_header/idle/rounds_step.rs`, `rust/crates/host/src/logkeeper_logs/settling/settling_step.rs`, `rust/crates/maintenance/src/compact/step/row_step.rs`, `rust/crates/typed/src/submit/global_changes/page_step.rs`, `rust/crates/value/src/zone/yearly/yearly_step.rs` |
+| [`w27_c03_steps`](../verus/w27_c03_steps/area.json) | 23 | 15 | `rust/crates/blob/src/namespace_step.rs`, `rust/crates/geometry/src/predicates/collection_step.rs`, `rust/crates/host/src/metric_export/stepping_step.rs`, `rust/crates/scalar/src/whole_float.rs`, `rust/crates/scalar/src/whole_float_step.rs`, `rust/crates/typed/src/submit/columnar/live_items.rs` |
+| [`w27_c04_steps`](../verus/w27_c04_steps/area.json) | 26 | 17 | `rust/crates/cell-membership/src/peer_protocol_step.rs`, `rust/crates/geometry/src/centroid_step.rs`, `rust/crates/host/src/metrics/accept_step.rs`, `rust/crates/value/src/spatial_geometry_step.rs` |
+| [`w27_c05_steps`](../verus/w27_c05_steps/area.json) | 20 | 14 | `rust/crates/catalog/src/io/derived_step.rs`, `rust/crates/geometry/src/affine_step.rs`, `rust/crates/host/src/metrics/awaited_births_step.rs`, `rust/crates/typed-memory/src/memory/memory_step.rs`, `rust/crates/typed-memory/src/memory/points_step.rs` |
+| [`w27_c06_steps`](../verus/w27_c06_steps/area.json) | 24 | 20 | `rust/crates/catalog/src/page_view/page_view_step.rs`, `rust/crates/format/src/probe/probe_step.rs`, `rust/crates/host/src/metric_export/otlp/batch_step.rs`, `rust/crates/host/src/metrics/due_failures/due_failures_step.rs`, `rust/crates/typed-memory/src/memory/epochs/epochs_step.rs`, `rust/crates/value/src/order/placed.rs`, `rust/crates/value/src/order/placed/placed_step.rs` |
+| [`w27_c07_steps`](../verus/w27_c07_steps/area.json) | 16 | 11 | `rust/crates/host/src/metrics/pending_retirements_step.rs`, `rust/crates/typed/src/changes/whole_step.rs`, `rust/crates/value/src/order/matching.rs` |
+| [`w27_c08_steps`](../verus/w27_c08_steps/area.json) | 21 | 15 | `rust/crates/cell-due/src/due_runner/tenure_step.rs`, `rust/crates/fold-persisted/src/typed_cell_step.rs`, `rust/crates/tx/src/transaction_api/submission_step.rs`, `rust/crates/value/src/index_key/ranges_step.rs` |
+| [`w27_c09_steps`](../verus/w27_c09_steps/area.json) | 10 | 8 | `rust/crates/cell-due/src/selected_move_step.rs`, `rust/crates/host/src/metrics/untaken_jobs_step.rs`, `rust/crates/tx/src/transact/record_floor_step.rs`, `rust/crates/value/src/index_key_step.rs` |
+| [`w27_c10_steps`](../verus/w27_c10_steps/area.json) | 18 | 13 | `rust/crates/fold-persisted/src/history/fences_enrolled_step.rs`, `rust/crates/host/src/otlp_step.rs`, `rust/crates/tx/src/transact/removed_label_step.rs` |
+| [`w27_c11_steps`](../verus/w27_c11_steps/area.json) | 53 | 43 | `rust/crates/cell/src/control/store_admission_step.rs`, `rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs`, `rust/crates/host/src/providers_step.rs`, `rust/crates/tx/src/model/slot_order_step.rs`, `rust/crates/typed-memory/src/durable/local/family/journal_step.rs`, `rust/crates/value/src/hash_step.rs` |
+| [`w27_c12_steps`](../verus/w27_c12_steps/area.json) | 47 | 41 | `rust/crates/cell/src/damaged_receipts_step.rs`, `rust/crates/fold-persisted/src/catalog/retirement_step.rs`, `rust/crates/keys/src/compartment_step.rs`, `rust/crates/scalar/src/float_text_step.rs`, `rust/crates/session/src/serving/held_query_delivery_step.rs` |
+| [`w27_c13_steps`](../verus/w27_c13_steps/area.json) | 58 | 48 | `rust/crates/cell/src/fresh_step.rs`, `rust/crates/eval/src/walk_step.rs`, `rust/crates/keys/src/keyrings/page_key_step.rs`, `rust/crates/session/src/node_runtime/metrics_step.rs`, `rust/crates/typed/src/changes/change_page_step.rs`, `rust/crates/value/src/error/pool_need_step.rs` |
+| [`w27_c14_steps`](../verus/w27_c14_steps/area.json) | 27 | 24 | `rust/crates/cell/src/lifecycle/birth_deadlines_step.rs`, `rust/crates/s3/src/witness_registers_step.rs`, `rust/crates/value/src/error/after_apply_step.rs` |
+| [`w27_c15_steps`](../verus/w27_c15_steps/area.json) | 55 | 48 | `rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs`, `rust/crates/deploy/src/aws_credentials/source_step.rs`, `rust/crates/effects/src/cancel_step.rs`, `rust/crates/log/src/trim_basis_step.rs`, `rust/crates/s3/src/prefix_step.rs`, `rust/crates/typed/src/read/operator_cases_step.rs` |
+| [`w27_c16_steps`](../verus/w27_c16_steps/area.json) | 60 | 49 | `rust/crates/cell/src/peer/keeper_probes_step.rs`, `rust/crates/domain/src/cell_bound_step.rs`, `rust/crates/flight-sql/src/server_step.rs`, `rust/crates/maintenance/src/jobs/removal_pace_step.rs`, `rust/crates/reclaim/src/admission_step.rs`, `rust/crates/text/src/score/document_step.rs` |
+| [`w27_c17_steps`](../verus/w27_c17_steps/area.json) | 58 | 49 | `rust/crates/cell/src/seat/maintenance_step.rs`, `rust/crates/deploy/src/aws_credentials/refresh_step.rs`, `rust/crates/fold-persisted/src/catalog/placed_step.rs`, `rust/crates/maintenance/src/jobs/untaken_step.rs`, `rust/crates/query-scan/src/side_index_step.rs`, `rust/crates/query/src/text_scores_step.rs` |
+| [`w27_c18_steps`](../verus/w27_c18_steps/area.json) | 55 | 48 | `rust/crates/columnar/src/float_vectors/float_vectors_step.rs`, `rust/crates/database/src/view_cache/refresh_step.rs`, `rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs`, `rust/crates/maintenance/src/maintenance_step.rs`, `rust/crates/query-scan/src/basis/basis_step.rs`, `rust/crates/query/src/registry_step.rs` |
+| [`w27_c19_steps`](../verus/w27_c19_steps/area.json) | 50 | 44 | `rust/crates/columnar/src/hash/family_step.rs`, `rust/crates/database/src/serving/family_member_step.rs`, `rust/crates/maintenance/src/walk_step.rs`, `rust/crates/pg-codec/src/interval_step.rs`, `rust/crates/pool-feed/src/cursor_step.rs` |
+| [`w27_c20_steps`](../verus/w27_c20_steps/area.json) | 50 | 40 | `rust/crates/database/src/feeds/definitions_step.rs`, `rust/crates/log/src/keeper/read_only_step.rs`, `rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs`, `rust/crates/native-api/src/grpc/capabilities_step.rs`, `rust/crates/native-api/src/grpc/query/sent_rows_step.rs` |
+| [`w28_c01_steps`](../verus/w28_c01_steps/area.json) | 11 | 7 | `rust/crates/fold-persisted/src/history/evidence_step.rs`, `rust/crates/value/src/key_id/held_form.rs`, `rust/crates/value/src/order/zeros.rs` |
+| [`w28_c02_steps`](../verus/w28_c02_steps/area.json) | 26 | 20 | `rust/crates/fold-persisted/src/head/sketches_step.rs`, `rust/crates/fold-persisted/src/history/retention_step.rs`, `rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs`, `rust/crates/value/src/exact_sum/product.rs`, `rust/crates/value/src/exact_sum/product_step.rs` |
+| [`w28_c03_steps`](../verus/w28_c03_steps/area.json) | 14 | 8 | `rust/crates/fold-persisted/src/persisted/history_step.rs`, `rust/crates/typed-memory/src/durable/local/family/manifest_step.rs`, `rust/crates/value/src/errors_step.rs`, `rust/crates/writer/src/pipeline/fork/census_step.rs` |
+| [`w28_c04_steps`](../verus/w28_c04_steps/area.json) | 33 | 24 | `rust/crates/flight-sql/src/ticket_step.rs`, `rust/crates/fold-persisted/src/read/partition_share/extension_step.rs`, `rust/crates/typed/src/suspension_step.rs`, `rust/crates/writer/src/reclaim_step.rs` |
+| [`w28_c05_steps`](../verus/w28_c05_steps/area.json) | 40 | 35 | `rust/crates/flight-sql/src/action_step.rs`, `rust/crates/fold-persisted/src/read/partition_share/share.rs`, `rust/crates/log/src/roll_lead_step.rs`, `rust/crates/typed/src/changes/page_evidence_step.rs`, `rust/crates/value/src/error/remedy_step.rs` |
+| [`w28_c06_steps`](../verus/w28_c06_steps/area.json) | 15 | 9 | `rust/crates/blob/src/contract_step.rs`, `rust/crates/eval/src/run/column/calls_step.rs`, `rust/crates/fold-persisted/src/sections/addresses/receipt_place.rs`, `rust/crates/value/src/end_order_step.rs` |
+| [`w28_c07_steps`](../verus/w28_c07_steps/area.json) | 7 | 2 | `rust/crates/fold-persisted/src/snapshot/drops/generation_step.rs`, `rust/crates/unit-store/src/remembered_rows_step.rs` |
+| [`w28_c08_steps`](../verus/w28_c08_steps/area.json) | 15 | 9 | `rust/crates/host/src/metric_export/otlp/kind_step.rs`, `rust/crates/log/src/database_scope/dead_key_step.rs`, `rust/crates/unit-store/src/artefact_io/staging_step.rs` |
+| [`w28_c09_steps`](../verus/w28_c09_steps/area.json) | 40 | 30 | `rust/crates/cell-due/src/due_commit_step.rs`, `rust/crates/fold-persisted/src/unread_cell_step.rs`, `rust/crates/log/src/contract_step.rs`, `rust/crates/typed/src/changes/assembly_page_step.rs`, `rust/crates/unit-store/src/allocation_step.rs` |
+| [`w28_c10_steps`](../verus/w28_c10_steps/area.json) | 12 | 6 | `rust/crates/cell-due/src/due_runner/director.rs`, `rust/crates/format/src/page_limit/page_limit_step.rs`, `rust/crates/index/src/lifecycle_step.rs` |
+| [`w28_c11_steps`](../verus/w28_c11_steps/area.json) | 19 | 13 | `rust/crates/cell-due/src/stray_keys_step.rs`, `rust/crates/geometry/src/raster_step.rs`, `rust/crates/index/src/derive/ended_step.rs` |
+| [`w28_c12_steps`](../verus/w28_c12_steps/area.json) | 14 | 10 | `rust/crates/cell-membership/src/membership/rounds_step.rs`, `rust/crates/typed-memory/src/durable/local/family/delta_run_step.rs` |
+| [`w28_c13_steps`](../verus/w28_c13_steps/area.json) | 22 | 17 | `rust/crates/cell-records/src/floor_step.rs`, `rust/crates/columnar/src/documents/union_step.rs`, `rust/crates/history/src/audit/placed.rs`, `rust/crates/history/src/audit/placed_step.rs`, `rust/crates/host/src/worker_step.rs`, `rust/crates/pool-feed/src/page_step.rs`, `rust/crates/tx/src/transact/unnamed_label_step.rs` |
+| [`w28_c14_steps`](../verus/w28_c14_steps/area.json) | 42 | 32 | `rust/crates/cell-records/src/records/store_admission/store_admission_step.rs`, `rust/crates/history/src/change_positions/positions_step.rs`, `rust/crates/host/src/spec/listener_step.rs`, `rust/crates/query/src/definition_search_step.rs` |
+| [`w28_c15_steps`](../verus/w28_c15_steps/area.json) | 7 | 4 | `rust/crates/engine/src/process_runtime_step.rs`, `rust/crates/history/src/change_positions/prefix.rs`, `rust/crates/history/src/change_positions/prefix_step.rs` |
+| [`w28_c16_steps`](../verus/w28_c16_steps/area.json) | 14 | 9 | `rust/crates/cell-records/src/standing/next_step.rs`, `rust/crates/host/src/pool_kek_step.rs`, `rust/crates/value/src/order/matching_step.rs` |
+| [`w28_c17_steps`](../verus/w28_c17_steps/area.json) | 3 | 3 | `rust/crates/cell/src/control/balancer/attach_turns.rs`, `rust/crates/cell/src/lifecycle/placement_step.rs` |
+| [`w28_c18_steps`](../verus/w28_c18_steps/area.json) | 13 | 9 | `rust/crates/cell/src/lifecycle/equivocation_step.rs`, `rust/crates/history/src/row_deadline/armings_step.rs`, `rust/crates/host/src/host_effects_step.rs` |
+| [`w28_c19_steps`](../verus/w28_c19_steps/area.json) | 14 | 10 | `rust/crates/catalog/src/successors_step.rs`, `rust/crates/cell/src/edge/front_step.rs`, `rust/crates/history/src/row_deadline/role.rs`, `rust/crates/history/src/row_deadline/role_step.rs`, `rust/crates/host/src/due_signing_step.rs` |
+| [`w28_c20_steps`](../verus/w28_c20_steps/area.json) | 16 | 12 | `rust/crates/cell/src/head_access/audience_step.rs`, `rust/crates/cell/src/head_access/floors_step.rs`, `rust/crates/host/src/config/hosted_step.rs`, `rust/crates/host/src/control_step.rs` |
+| [`w29_c01_steps`](../verus/w29_c01_steps/area.json) | 42 | 32 | `rust/crates/adapter-api/src/evidence/routes/step.rs`, `rust/crates/log/src/segment_log/segment_log_w29_step.rs`, `rust/crates/text-epochs/src/epochs/epochs_w29_step.rs`, `rust/crates/tx/src/transact/decide/decide_w29_step.rs`, `rust/crates/value/src/sql_time/sql_time_w29_step.rs` |
+| [`w29_c02_steps`](../verus/w29_c02_steps/area.json) | 25 | 21 | `rust/crates/history/src/feed_coverage_step.rs`, `rust/crates/pg-codec/src/output_w29_step.rs`, `rust/crates/typed-memory/src/memory/purge_w29_step.rs`, `rust/crates/value/src/scalar_list_w29_step.rs` |
+| [`w29_c03_steps`](../verus/w29_c03_steps/area.json) | 17 | 12 | `rust/crates/lineage/src/lineage/lineage_w29_step.rs`, `rust/crates/native-api/src/grpc/query/query_w29_step.rs`, `rust/crates/typed/src/judge/judge_w29_step.rs` |
+| [`w29_c04_steps`](../verus/w29_c04_steps/area.json) | 20 | 16 | `rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs`, `rust/crates/history/src/disposal_step.rs`, `rust/crates/host/src/config/domain_w29_step.rs`, `rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs` |
+| [`w29_c05_steps`](../verus/w29_c05_steps/area.json) | 35 | 28 | `rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs`, `rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs`, `rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs`, `rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs`, `rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs` |
+| [`w29_c06_steps`](../verus/w29_c06_steps/area.json) | 27 | 20 | `rust/crates/database/src/feeds/adapter_changes_w29_step.rs`, `rust/crates/history/src/feed_coverage/decision.rs`, `rust/crates/history/src/fence_evidence_w29_step.rs`, `rust/crates/typed/src/submit/submit_w29_step.rs`, `rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs` |
+| [`w29_c07_steps`](../verus/w29_c07_steps/area.json) | 37 | 29 | `rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs`, `rust/crates/geometry/src/encounters/encounters_w29_step.rs`, `rust/crates/history/src/historical_cut/historical_cut_step.rs`, `rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs`, `rust/crates/writer/src/pipeline/fork/fork_w29_step.rs` |
+| [`w29_c08_steps`](../verus/w29_c08_steps/area.json) | 12 | 12 | `rust/crates/crypto/src/row_iid_step.rs`, `rust/crates/geometry/src/operations_w29_step.rs`, `rust/crates/resolve/src/resolver_w29_step.rs`, `rust/crates/value/src/decimal_text_w29_step.rs` |
+| [`w29_c09_steps`](../verus/w29_c09_steps/area.json) | 27 | 11 | `rust/crates/geometry/src/standardize_w29_step.rs`, `rust/crates/geometry/src/union/contributions.rs`, `rust/crates/geometry/src/union_cost_step.rs`, `rust/crates/geometry/src/union_step.rs`, `rust/crates/geometry/src/union_w29_step.rs` |
+| [`w29_c10_steps`](../verus/w29_c10_steps/area.json) | 27 | 20 | `rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs`, `rust/crates/value/src/tzdb_w29_step.rs` |
+| [`w29_c11_steps`](../verus/w29_c11_steps/area.json) | 24 | 16 | `rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs`, `rust/crates/history/src/commit_proof_step.rs`, `rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs` |
+| [`w29_c12_steps`](../verus/w29_c12_steps/area.json) | 9 | 5 | `rust/crates/columnar/src/values_funded/values_funded_w29_step.rs` |
+| [`w29_c13_steps`](../verus/w29_c13_steps/area.json) | 13 | 10 | `rust/crates/catalog/src/publish/publish_w29_step.rs`, `rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs`, `rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs` |
+| [`w29_c14_steps`](../verus/w29_c14_steps/area.json) | 3 | 1 | `rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs` |
+| [`w29_c15_steps`](../verus/w29_c15_steps/area.json) | 18 | 11 | `rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs`, `rust/crates/geometry/src/encounters/geodesic_w29_step.rs`, `rust/crates/history/src/history_pin_w29_step.rs` |
+| [`w29_c16_steps`](../verus/w29_c16_steps/area.json) | 29 | 27 | `rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs`, `rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs`, `rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs`, `rust/crates/typed-memory/src/memory/memory_w29_step.rs`, `rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs` |
+| [`w29_c17_steps`](../verus/w29_c17_steps/area.json) | 40 | 33 | `rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs`, `rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs`, `rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs`, `rust/crates/typed/src/read/read_w29_step.rs` |
+| [`w29_c18_steps`](../verus/w29_c18_steps/area.json) | 25 | 20 | `rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs`, `rust/crates/geometry/src/measure_w29_step.rs`, `rust/crates/geometry/src/predicates/evaluation_w29_step.rs`, `rust/crates/query/src/point_read/point_read_step.rs`, `rust/crates/resolve/src/lower/lower_step.rs`, `rust/crates/typed-memory/src/memory/submissions_w29_step.rs` |
+| [`w29_c19_steps`](../verus/w29_c19_steps/area.json) | 20 | 13 | `rust/crates/session/src/settings/settings_w29_step.rs`, `rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs`, `rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs`, `rust/crates/typed/src/erase/erase_w29_step.rs` |
+| [`w29_c20_steps`](../verus/w29_c20_steps/area.json) | 42 | 34 | `rust/crates/geometry/src/construction_w29_step.rs`, `rust/crates/geometry/src/offset_w29_step.rs`, `rust/crates/typed-memory/src/durable/local_w29_step.rs`, `rust/crates/value/src/diagnostics_w29_step.rs`, `rust/crates/value/src/exact_sum/exact_sum_w29_step.rs` |
+| [`w30_c01_steps`](../verus/w30_c01_steps/area.json) | 10 | 8 | `rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs`, `rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs`, `rust/crates/typed/src/read/read_w30_step.rs` |
+| [`w30_c04_steps`](../verus/w30_c04_steps/area.json) | 9 | 7 | `rust/crates/typed/src/suspension/recovery/recovery_step.rs` |
+| [`w30_c05_steps`](../verus/w30_c05_steps/area.json) | 16 | 12 | `rust/crates/typed-memory/src/memory/family/family_w30_step.rs` |
+| [`w30_c06_steps`](../verus/w30_c06_steps/area.json) | 23 | 18 | `rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs` |
+| [`w30_c07_steps`](../verus/w30_c07_steps/area.json) | 27 | 27 | `rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs`, `rust/crates/typed/src/changes/page_admit_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs` |
+| [`w30_c08_steps`](../verus/w30_c08_steps/area.json) | 4 | 3 | `rust/crates/typed/src/judge/judge_w30_step.rs` |
+| [`w30_c09_steps`](../verus/w30_c09_steps/area.json) | 10 | 8 | `rust/crates/log/src/scoped_head/scoped_head_w30_step.rs`, `rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs` |
+| [`w30_c10_steps`](../verus/w30_c10_steps/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs` |
+| [`w31_c01_steps`](../verus/w31_c01_steps/area.json) | 24 | 19 | `rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_w31_step.rs` |
+| [`w31_c02_steps`](../verus/w31_c02_steps/area.json) | 16 | 16 | `rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs`, `rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs`, `rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs` |
+| [`w31_c03_steps`](../verus/w31_c03_steps/area.json) | 20 | 14 | `rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs`, `rust/crates/history/src/archive_step.rs` |
+| [`w31_c04_steps`](../verus/w31_c04_steps/area.json) | 18 | 18 | `rust/crates/derivation/src/archive/archive_step.rs`, `rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs`, `rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs` |
+| [`w31_c05_steps`](../verus/w31_c05_steps/area.json) | 12 | 9 | `rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs`, `rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs`, `rust/crates/typed/src/purge_w31_step.rs` |
+| [`w31_c06_steps`](../verus/w31_c06_steps/area.json) | 10 | 8 | `rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs`, `rust/crates/typed/src/read/read_w31_step.rs`, `rust/crates/writer/src/pipeline/writer/writer_w31_step.rs` |
+| [`w31_c08_steps`](../verus/w31_c08_steps/area.json) | 17 | 14 | `rust/crates/log/src/scoped_head/birth_gate/birth_step.rs`, `rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs`, `rust/crates/session/src/portable/portable_w31_step.rs`, `rust/crates/tx/src/replay/replay_w31_step.rs`, `rust/crates/tx/src/transact/decide/decide_w31_step.rs` |
+| [`w31_c09_steps`](../verus/w31_c09_steps/area.json) | 12 | 7 | `rust/crates/log/src/database_scope/database_scope_w31_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs` |
+| [`w31_c10_steps`](../verus/w31_c10_steps/area.json) | 7 | 6 | `rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs`, `rust/crates/trust/src/capability/capability_w31_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs` |
+| [`w32_c01_steps`](../verus/w32_c01_steps/area.json) | 9 | 5 | `rust/crates/embedded/src/capability/capability_step.rs`, `rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs` |
+| [`w32_c02_steps`](../verus/w32_c02_steps/area.json) | 11 | 9 | `rust/crates/typed-memory/src/memory/family/image_w32_step.rs` |
+| [`w32_c03_steps`](../verus/w32_c03_steps/area.json) | 35 | 24 | `rust/crates/history/src/decision_log_step.rs`, `rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs`, `rust/crates/typed-memory/src/memory/relations/relations_step.rs` |
+| [`w32_c04_steps`](../verus/w32_c04_steps/area.json) | 16 | 12 | `rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs`, `rust/crates/embedded/src/site/site_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs` |
+| [`w32_c05_steps`](../verus/w32_c05_steps/area.json) | 23 | 17 | `rust/crates/embedded/src/journal/journal_step.rs`, `rust/crates/typed/src/read/read_w32_step.rs`, `rust/crates/typed/src/replication/population/population_step.rs` |
+| [`w32_c06_steps`](../verus/w32_c06_steps/area.json) | 39 | 34 | `rust/crates/log/src/scoped_head/scoped_head_w32_step.rs`, `rust/crates/log/src/seat/seat_w32_step.rs`, `rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs`, `rust/crates/typed/src/judge/judge_w32_step.rs` |
+| [`w32_c07_steps`](../verus/w32_c07_steps/area.json) | 9 | 7 | `rust/crates/embedded/src/record/record_step.rs` |
+| [`w32_c08_steps`](../verus/w32_c08_steps/area.json) | 30 | 23 | `rust/crates/effects/src/journal_step.rs`, `rust/crates/erasure/src/passes/collection/collection_w32_step.rs`, `rust/crates/history/src/certificate_w32_step.rs`, `rust/crates/writer/src/pipeline/writer/writer_w32_step.rs` |
+| [`w32_c09_steps`](../verus/w32_c09_steps/area.json) | 13 | 9 | `rust/crates/typed/src/replication/replication_step.rs` |
+| [`w32_c10_steps`](../verus/w32_c10_steps/area.json) | 18 | 12 | `rust/crates/cell/src/keeper_releases/keeper_releases_w32_step.rs`, `rust/crates/embedded/src/replica/replica_step.rs` |
+| [`w33_c01_steps`](../verus/w33_c01_steps/area.json) | 26 | 8 | `rust/crates/embedded/src/database/database_w33_step.rs`, `rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs`, `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
+| [`w33_c02_steps`](../verus/w33_c02_steps/area.json) | 34 | 23 | `rust/crates/embedded/src/log/log_w33_step.rs`, `rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs`, `rust/crates/typed-memory/src/memory/memory_w33_step.rs`, `rust/crates/writer/src/pipeline/bound_seed_w33_step.rs` |
+| [`w33_c03_steps`](../verus/w33_c03_steps/area.json) | 15 | 12 | `rust/crates/writer/src/pipeline/backup_w33_step.rs`, `rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs` |
+| [`w33_c04_steps`](../verus/w33_c04_steps/area.json) | 23 | 16 | `rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs`, `rust/crates/writer/src/due/due_w33_step.rs` |
+| [`w33_c05_steps`](../verus/w33_c05_steps/area.json) | 26 | 21 | `rust/crates/database/src/feeds/adapter_changes_w33_step.rs`, `rust/crates/geometry/src/predicates/box_relation_w33_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs`, `rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs`, `rust/crates/value/src/lapse/lapse_w33_step.rs`, `rust/crates/writer/src/recovery/recovery_w33_step.rs` |
+| [`w33_c06_steps`](../verus/w33_c06_steps/area.json) | 23 | 16 | `rust/crates/embedded/src/images/images_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs`, `rust/crates/writer/src/speculation/speculation_w33_step.rs` |
+| [`w33_c07_steps`](../verus/w33_c07_steps/area.json) | 4 | 3 | `rust/crates/history/src/row_deadline/row_deadline_w33_step.rs` |
+| [`w33_c08_steps`](../verus/w33_c08_steps/area.json) | 4 | 1 | `rust/crates/embedded/src/client/client_w33_step.rs` |
+| [`w33_c09_steps`](../verus/w33_c09_steps/area.json) | 28 | 17 | `rust/crates/cell-records/src/records/routes/routes_w33_step.rs`, `rust/crates/cell/src/head_evidence_w33_step.rs`, `rust/crates/embedded/src/simulation/simulation_step.rs`, `rust/crates/lineage/src/lineage/fork_fence/gate/gate_w33_step.rs`, `rust/crates/maintenance/src/merge/merge_w33_step.rs`, `rust/crates/typed/src/replication/replication_w33_step.rs` |
+| [`w33_c10_steps`](../verus/w33_c10_steps/area.json) | 34 | 15 | `rust/crates/cell-records/src/records/routes/phase_step.rs`, `rust/crates/cell-records/src/records/routes/transition_w33_step.rs`, `rust/crates/cell/src/control/fence_recovery/fence_recovery_w33_step.rs`, `rust/crates/crypto/src/local/local_step.rs`, `rust/crates/log/src/keeper/tier_w33_step.rs`, `rust/crates/log/src/refusal/refusal_w33_step.rs`, `rust/crates/log/src/refusal/word.rs`, `rust/crates/typed-memory/src/memory/transitions/transitions_step.rs` |
+| [`w34_c01_steps`](../verus/w34_c01_steps/area.json) | 25 | 16 | `rust/crates/derivation/src/checkpoint/checkpoint_step.rs`, `rust/crates/derivation/src/lifecycle/derivation_w34_step.rs` |
+| [`w34_c02_steps`](../verus/w34_c02_steps/area.json) | 18 | 12 | `rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs`, `rust/crates/format/src/batch/selected_w34_step.rs`, `rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs` |
+| [`w34_c03_steps`](../verus/w34_c03_steps/area.json) | 24 | 15 | `rust/crates/cell/src/lifecycle/seats/fork/fork_w34_step.rs`, `rust/crates/typed/src/replication/observation/observation_step.rs` |
+| [`w34_c04_steps`](../verus/w34_c04_steps/area.json) | 18 | 11 | `rust/crates/cell/src/pool_reads/family/family_w34_step.rs`, `rust/crates/database/src/serving/observations/observations_step.rs`, `rust/crates/writer/src/pipeline/replay/replay_w34_step.rs` |
+| [`w34_c05_steps`](../verus/w34_c05_steps/area.json) | 26 | 18 | `rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs`, `rust/crates/columnar/src/documents/documents_w34_step.rs`, `rust/crates/derivation/src/population/population_step.rs` |
+| [`w34_c06_steps`](../verus/w34_c06_steps/area.json) | 17 | 10 | `rust/crates/columnar/src/gather/gather_w34_step.rs`, `rust/crates/derivation/src/custody/custody_step.rs`, `rust/crates/typed/src/suspension/suspension_w34_step.rs` |
+| [`w34_c07_steps`](../verus/w34_c07_steps/area.json) | 9 | 9 | `rust/crates/catalog/src/publish/publish_w34_step.rs`, `rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs`, `rust/crates/embedded/src/journal/journal_w34_step.rs`, `rust/crates/typed/src/query/fuse/fuse_w34_step.rs` |
+| [`w34_c08_steps`](../verus/w34_c08_steps/area.json) | 11 | 7 | `rust/crates/cell/src/head_access/row_deadlines/row_deadlines_w34_step.rs` |
+| [`w34_c09_steps`](../verus/w34_c09_steps/area.json) | 18 | 14 | `rust/crates/cell/src/agent/residency_w34_step.rs`, `rust/crates/cell/src/head_access/fired_databases_w34_step.rs`, `rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs`, `rust/crates/erasure/src/passes/owed_erase_w34_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs` |
+| [`w34_c10_steps`](../verus/w34_c10_steps/area.json) | 19 | 10 | `rust/crates/cell/src/control/control_w34_step.rs`, `rust/crates/cell/src/head_access/head_access_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/images_w34_step.rs`, `rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs` |
+| [`w35_c01_steps`](../verus/w35_c01_steps/area.json) | 12 | 6 | `rust/crates/reclaim-ledger/src/collection/collection_w35_step.rs`, `rust/crates/tx/src/transact/receipts/receipts_w35_step.rs`, `rust/crates/value/src/zone/zone_w35_step.rs`, `rust/crates/writer/src/pipeline/grant/grant_w35_step.rs` |
+| [`w35_c02_steps`](../verus/w35_c02_steps/area.json) | 17 | 9 | `rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs`, `rust/crates/row-deadlines/src/page_sweep_w35_step.rs`, `rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs`, `rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs` |
+| [`w35_c03_steps`](../verus/w35_c03_steps/area.json) | 11 | 5 | `rust/crates/maintenance/src/merge/merge_w35_step.rs`, `rust/crates/row-deadlines/src/wakeup_cuts_w35_step.rs` |
+| [`w35_c04_steps`](../verus/w35_c04_steps/area.json) | 29 | 22 | `rust/crates/format/src/ipc/record_spans/record_spans_w35_step.rs`, `rust/crates/maintenance/src/key_tables/key_tables_w35_step.rs`, `rust/crates/tx/src/transact/answer_replay/ranked/ranked_w35_step.rs`, `rust/crates/typed/src/erase/binding/verdict.rs`, `rust/crates/writer/src/pipeline/erasure/adoption/adoption_w35_step.rs` |
+| [`w35_c05_steps`](../verus/w35_c05_steps/area.json) | 10 | 6 | `rust/crates/geometry/src/predicates/predicates_w35_step.rs`, `rust/crates/writer/src/pipeline/bound_reclaim/bound_reclaim_w35_step.rs` |
+| [`w35_c06_steps`](../verus/w35_c06_steps/area.json) | 20 | 13 | `rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs`, `rust/crates/log/src/refusal/refusal_w35_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs`, `rust/crates/typed/src/query/query_w35_step.rs`, `rust/crates/writer/src/due/due_w35_step.rs` |
+| [`w35_c07_steps`](../verus/w35_c07_steps/area.json) | 12 | 12 | `rust/crates/history/src/decision_log_w35_step.rs`, `rust/crates/log/src/deadline/deadline_w35_step.rs`, `rust/crates/session/src/session/session_w35_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs`, `rust/crates/typed/src/seek/seek_w35_step.rs`, `rust/crates/value/src/record_reader_w35_step.rs` |
+| [`w35_c08_steps`](../verus/w35_c08_steps/area.json) | 19 | 12 | `rust/crates/history/src/historical_cut/historical_cut_w35_step.rs`, `rust/crates/session/src/statement_settings/statement_settings_w35_step.rs`, `rust/crates/value/src/decimal_float_w35_step.rs` |
+| [`w35_c09_steps`](../verus/w35_c09_steps/area.json) | 23 | 16 | `rust/crates/host/src/config/authentication_w35_step.rs`, `rust/crates/index/src/section/section_w35_step.rs`, `rust/crates/session/src/visibility/visibility_w35_step.rs`, `rust/crates/typed/src/text/text_w35_step.rs`, `rust/crates/value/src/aligned_w35_step.rs` |
+| [`w35_c10_steps`](../verus/w35_c10_steps/area.json) | 11 | 5 | `rust/crates/index/src/derive/derive_w35_step.rs`, `rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs`, `rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs` |
+| [`w36_c01_steps`](../verus/w36_c01_steps/area.json) | 8 | 1 | `rust/crates/derivation/src/closure/closure_step.rs`, `rust/crates/reclaim/src/history_step.rs`, `rust/crates/row-deadlines/src/lost_page_step.rs` |
+| [`w36_c02_steps`](../verus/w36_c02_steps/area.json) | 12 | 5 | `rust/crates/derivation/src/decisions/decisions_step.rs`, `rust/crates/tx/src/scheduled_operation/scheduled_operation_step.rs` |
+| [`w36_c03_steps`](../verus/w36_c03_steps/area.json) | 6 | 0 | `rust/crates/tx/src/restore_proof/cut_step.rs` |
+| [`w36_c04_steps`](../verus/w36_c04_steps/area.json) | 9 | 2 | `rust/crates/derivation/src/checkpoint/checkpoint_w36_step.rs`, `rust/crates/query-scan/src/iid_path/iid_path_step.rs`, `rust/crates/tx/src/publication/stored_body/stored_body_step.rs` |
+| [`w36_c05_steps`](../verus/w36_c05_steps/area.json) | 15 | 9 | `rust/crates/log-release/src/listed_retirement_step.rs`, `rust/crates/pg-codec/src/argument_step.rs`, `rust/crates/session/src/connection/attached_session/attached_session_step.rs`, `rust/crates/writer/src/retention/retention_w36_step.rs` |
+| [`w36_c06_steps`](../verus/w36_c06_steps/area.json) | 6 | 6 | `rust/crates/pg-codec/src/float_array_step.rs`, `rust/crates/writer/src/pipeline/writer/recovery/recovery_w36_step.rs` |
+| [`w36_c07_steps`](../verus/w36_c07_steps/area.json) | 12 | 6 | `rust/crates/log/src/segment_log/consumed/consumed_w36_step.rs`, `rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs`, `rust/crates/tx/src/errors/errors_w36_step.rs` |
+| [`w36_c08_steps`](../verus/w36_c08_steps/area.json) | 8 | 0 | `rust/crates/trust/src/trust_roots/trust_roots_step.rs` |
+| [`w36_c09_steps`](../verus/w36_c09_steps/area.json) | 9 | 7 | `rust/crates/log/src/wall_gap/wall_gap_step.rs`, `rust/crates/text-epochs/src/epochs/partials/partials_step.rs`, `rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_w36_step.rs` |
+| [`w36_c10_steps`](../verus/w36_c10_steps/area.json) | 11 | 4 | `rust/crates/maintenance/src/compact/route/route_step.rs`, `rust/crates/typed/src/replication/custody/custody_w36_step.rs` |
+| [`w37_c01_steps`](../verus/w37_c01_steps/area.json) | 13 | 4 | `rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs`, `rust/crates/client/src/pipeline/pipeline_step.rs`, `rust/crates/embedded/src/registered/registered_step.rs` |
+| [`w37_c02_steps`](../verus/w37_c02_steps/area.json) | 31 | 19 | `rust/crates/blob/src/upload/upload_step.rs`, `rust/crates/client/src/footprint/footprint_step.rs`, `rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs`, `rust/crates/embedded/src/sim_fs/sim_fs_step.rs` |
+| [`w37_c03_steps`](../verus/w37_c03_steps/area.json) | 39 | 16 | `rust/crates/client/src/database/database_step.rs`, `rust/crates/client/src/hedge/hedge_step.rs`, `rust/crates/derivation/src/custody/custody_w37_step.rs`, `rust/crates/derivation/src/lifecycle/lifecycle_w37_step.rs`, `rust/crates/value/src/error/storage/storage_step.rs` |
+| [`w37_c04_steps`](../verus/w37_c04_steps/area.json) | 25 | 17 | `rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs`, `rust/crates/client/src/retry/retry_step.rs`, `rust/crates/embedded/src/session/session_step.rs`, `rust/crates/identity-aws/src/registers_step.rs`, `rust/crates/index/src/guard_token_step.rs`, `rust/crates/log/src/segment_log/sealed_w37_step.rs` |
+| [`w37_c05_steps`](../verus/w37_c05_steps/area.json) | 32 | 23 | `rust/crates/client-api/src/decision/decision_step.rs`, `rust/crates/client/src/credentials/credentials_step.rs`, `rust/crates/history/src/archive/publication/publication_step.rs`, `rust/crates/log/src/served/journal/replay/replay_step.rs` |
+| [`w37_c06_steps`](../verus/w37_c06_steps/area.json) | 26 | 12 | `rust/crates/adapter-api/src/status/received/received_step.rs`, `rust/crates/adapter-api/src/typed/append/append_w37_step.rs`, `rust/crates/log/src/served/ledger/rows/rows_step.rs` |
+| [`w37_c07_steps`](../verus/w37_c07_steps/area.json) | 34 | 25 | `rust/crates/client/src/answers/answers_step.rs`, `rust/crates/log/src/served/journal/rule/rule_step.rs`, `rust/crates/log/src/served/ledger/codec/codec_step.rs`, `rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs` |
+| [`w37_c08_steps`](../verus/w37_c08_steps/area.json) | 7 | 3 | `rust/crates/adapter-api/src/status/storage/storage_step.rs`, `rust/crates/log/src/keeper/read_keys/read_keys_step.rs`, `rust/crates/log/src/served/journal/journal_step.rs` |
+| [`w37_c09_steps`](../verus/w37_c09_steps/area.json) | 28 | 12 | `rust/crates/client-api/src/client_api_step.rs`, `rust/crates/client/src/connections/connections_step.rs`, `rust/crates/client/src/feed/feed_step.rs`, `rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs`, `rust/crates/typed/src/replication/observation/observation_w37_step.rs` |
+| [`w37_c10_steps`](../verus/w37_c10_steps/area.json) | 34 | 10 | `rust/crates/client/src/sketch/sketch_step.rs`, `rust/crates/derivation/src/closure/closure_w37_step.rs`, `rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs`, `rust/crates/identity/src/cell_authority/cell_authority_step.rs` |
+| [`w38_c01_steps`](../verus/w38_c01_steps/area.json) | 31 | 0 | `rust/crates/domain/src/pool/lifecycle/lifecycle_step.rs` |
+| [`w38_c02_steps`](../verus/w38_c02_steps/area.json) | 19 | 1 | `rust/crates/client/src/database/database_w38_step.rs`, `rust/crates/tx/src/transact/left_counts/left_counts_step.rs` |
+| [`w38_c03_steps`](../verus/w38_c03_steps/area.json) | 13 | 8 | `rust/crates/adapter-api/src/typed/append/append_w38_step.rs`, `rust/crates/domain/src/pool/roster/roster_step.rs`, `rust/crates/tx/src/transact/decide/sql_indexes/sql_indexes_step.rs`, `rust/crates/typed-memory/src/memory/ancestry/ancestry_step.rs` |
+| [`w38_c04_steps`](../verus/w38_c04_steps/area.json) | 9 | 4 | `rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs`, `rust/crates/typed/src/submit/sorts.rs`, `rust/crates/wire/src/status/plain/plain_step.rs` |
+| [`w38_c05_steps`](../verus/w38_c05_steps/area.json) | 18 | 12 | `rust/crates/client/src/footprint/reach_step.rs`, `rust/crates/client/src/submission_step.rs`, `rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs`, `rust/crates/history/src/fork_scope/fork_scope_step.rs`, `rust/crates/tx/src/restore_proof/authentic_step.rs`, `rust/crates/typed/src/changes/hash_range/keyed_step.rs`, `rust/crates/typed/src/submit/columnar/placed.rs` |
+| [`w38_c06_steps`](../verus/w38_c06_steps/area.json) | 22 | 15 | `rust/crates/client/src/pipeline/pipeline_w38_step.rs`, `rust/crates/history/src/archive/archive_w38_step.rs`, `rust/crates/outbound/src/egress/egress_w38_step.rs`, `rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs`, `rust/crates/typed/src/read/minimum/minimum_w38_step.rs` |
+| [`w38_c07_steps`](../verus/w38_c07_steps/area.json) | 11 | 5 | `rust/crates/domain/src/pool/pool_w38_step.rs`, `rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs`, `rust/crates/reclaim/src/due/due_step.rs` |
+| [`w38_c08_steps`](../verus/w38_c08_steps/area.json) | 21 | 15 | `rust/crates/client/src/hedge/hedge_w38_step.rs`, `rust/crates/client/src/hedge_step.rs`, `rust/crates/client/src/session/session_step.rs`, `rust/crates/row-deadlines/src/lost_page/lost_page_step.rs`, `rust/crates/text-epochs/src/corpus_step.rs` |
+| [`w38_c09_steps`](../verus/w38_c09_steps/area.json) | 14 | 7 | `rust/crates/adapter-api/src/typed/analytical/analytical_step.rs`, `rust/crates/store/src/fork_upload/cancellation.rs` |
+| [`w38_c10_steps`](../verus/w38_c10_steps/area.json) | 17 | 17 | `rust/crates/scalar/src/murmur3/murmur3_step.rs`, `rust/crates/scalar/src/utf8/utf8_step.rs` |
+| [`w7_db_cell_sql_steps`](../verus/w7_db_cell_sql_steps/area.json) | 97 | 93 | `rust/crates/adapter-api/src/typed_step.rs`, `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/database/src/feeds/adapter_changes_step.rs`, `rust/crates/database/src/serving/serving_step.rs`, `rust/crates/sql-syntax/src/parser_step.rs` |
+| [`w7_geometry_steps`](../verus/w7_geometry_steps/area.json) | 70 | 62 | `rust/crates/geometry/src/admission_step.rs`, `rust/crates/geometry/src/arcs/arc_step.rs`, `rust/crates/geometry/src/encounters/time_step.rs`, `rust/crates/geometry/src/union/contributions.rs` |
+| [`w7_query_plan_steps`](../verus/w7_query_plan_steps/area.json) | 95 | 97 | `rust/crates/lang/src/arithmetic_step.rs`, `rust/crates/plan/src/catalog_step.rs`, `rust/crates/plan/src/decorrelate_step.rs`, `rust/crates/query-operators/src/batch_join_step.rs`, `rust/crates/query-operators/src/batch_keys_step.rs`, `rust/crates/query/src/snapshot_step.rs` |
+| [`w7_typed_mem_steps`](../verus/w7_typed_mem_steps/area.json) | 107 | 108 | `rust/crates/typed-memory/src/memory/decided_step.rs`, `rust/crates/typed-memory/src/memory/retention_step.rs`, `rust/crates/typed-memory/src/memory/source_step.rs`, `rust/crates/typed-memory/src/memory/submissions_step.rs`, `rust/crates/typed/src/bound/bound_step.rs`, `rust/crates/typed/src/changes/lanes_step.rs`, `rust/crates/typed/src/fence/fence_step.rs`, `rust/crates/typed/src/model/model_step.rs`, `rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs`, `rust/crates/typed/src/workspace/workspace_step.rs` |
+| [`w8_acs_steps`](../verus/w8_acs_steps/area.json) | 95 | 83 | `rust/crates/adapter-server/src/data/adapter_step.rs`, `rust/crates/adapter-server/src/protocol/decode/data_step.rs`, `rust/crates/adapter-server/src/verbs/verbs_step.rs`, `rust/crates/cell-records/src/records/routes/routes_step.rs`, `rust/crates/cell/src/lifecycle/pool_heads_step.rs`, `rust/crates/s3/src/blob_store_step.rs` |
+| [`w8_ffc_steps`](../verus/w8_ffc_steps/area.json) | 84 | 83 | `rust/crates/columnar/src/builders/builder_step.rs`, `rust/crates/fold-persisted/src/head/head_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs`, `rust/crates/fold-persisted/src/snapshot/snapshot_step.rs`, `rust/crates/format/src/batch_ipc/ipc_step.rs`, `rust/crates/format/src/event/event_step.rs` |
+| [`w8_qlss_steps`](../verus/w8_qlss_steps/area.json) | 125 | 119 | `rust/crates/eval/src/run_step.rs`, `rust/crates/lang/src/types_step.rs`, `rust/crates/plan/src/explain_step.rs`, `rust/crates/query/src/cursor_step.rs`, `rust/crates/session/src/connection/control/control_step.rs`, `rust/crates/session/src/statement/statement_step.rs`, `rust/crates/sql/src/parse_step.rs` |
+| [`w8_tx_steps`](../verus/w8_tx_steps/area.json) | 103 | 99 | `rust/crates/tx/src/family/typed_step.rs`, `rust/crates/tx/src/log_entry_step.rs`, `rust/crates/tx/src/transact/candidate_step.rs`, `rust/crates/tx/src/transact/state_step.rs`, `rust/crates/tx/src/typed/derive_step.rs` |
+| [`w9_cilq_steps`](../verus/w9_cilq_steps/area.json) | 97 | 90 | `rust/crates/cell-records/src/records/names/names_step.rs`, `rust/crates/cell/src/control/control_step.rs`, `rust/crates/cell/src/node_dues/node_dues_step.rs`, `rust/crates/eval/src/parameters_step.rs`, `rust/crates/index-witness/src/witness/witness_step.rs`, `rust/crates/lineage/src/lineage/fork_fence/fork_fence_step.rs`, `rust/crates/query-operators/src/spill_step.rs` |
+| [`w9_ffcb_steps`](../verus/w9_ffcb_steps/area.json) | 95 | 95 | `rust/crates/blob/src/spaces_step.rs`, `rust/crates/columnar/src/funded_step.rs`, `rust/crates/fold-persisted/src/history/history_step.rs`, `rust/crates/fold-persisted/src/live/state/table_step.rs`, `rust/crates/format/src/ipc/write_step.rs`, `rust/crates/format/src/timeseries/series_step.rs`, `rust/crates/value/src/list_value_step.rs` |
+| [`w9_typed_mem_steps`](../verus/w9_typed_mem_steps/area.json) | 111 | 110 | `rust/crates/typed-memory/src/memory/purge_step.rs`, `rust/crates/typed/src/planning/planning_step.rs`, `rust/crates/typed/src/query/query_step.rs`, `rust/crates/typed/src/read/primary/primary_step.rs`, `rust/crates/typed/src/recorded_answer/recorded_answer_step.rs`, `rust/crates/typed/src/seek/seek_step.rs` |
+| [`w9_we_steps`](../verus/w9_we_steps/area.json) | 97 | 86 | `rust/crates/effects/src/deterministic_step.rs`, `rust/crates/effects/src/guidance_step.rs`, `rust/crates/erasure/src/passes/erasure/erasure_step.rs`, `rust/crates/erasure/src/passes/erasure/plan/plan_step.rs`, `rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs`, `rust/crates/writer/src/pipeline/writer/submission/submission_step.rs` |
+| [`wake_run`](../verus/wake_run/area.json) | 11 | 14 | `rust/crates/cell/src/lifecycle/acts/wake_run.rs` |
 | [`wake_step`](../verus/wake_step/area.json) | 8 | 4 | `rust/crates/cell/src/lifecycle/wake_step.rs` |
+| [`wakeup_debt_counts`](../verus/wakeup_debt_counts/area.json) | 8 | 9 | `rust/crates/typed/src/submit/wakeup_lane/debt.rs` |
+| [`wakeup_enrolled`](../verus/wakeup_enrolled/area.json) | 5 | 4 | `rust/crates/typed/src/submit/wakeup_lane/enrolled.rs` |
+| [`wakeup_key`](../verus/wakeup_key/area.json) | 14 | 9 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed/src/submit/wakeup_lane/key.rs` |
 | [`walk_ranges`](../verus/walk_ranges/area.json) | 7 | 8 | `rust/crates/typed/src/read/walk_ranges.rs` |
 | [`warm_prefix`](../verus/warm_prefix/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/seat/warm_prefix.rs` |
 | [`watch_commands`](../verus/watch_commands/area.json) | 5 | 3 | `rust/crates/adapter-server/src/verbs/watch_step.rs` |
 | [`watch_opening`](../verus/watch_opening/area.json) | 7 | 7 | `rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs` |
-| [`whole_answer`](../verus/whole_answer/area.json) | 8 | 5 | `rust/crates/typed/src/query/whole_answer.rs` |
+| [`whole_answer`](../verus/whole_answer/area.json) | 29 | 20 | `rust/crates/typed/src/query/group_limits.rs`, `rust/crates/typed/src/query/group_page_step.rs`, `rust/crates/typed/src/query/whole_answer.rs` |
 | [`whole_chain`](../verus/whole_chain/area.json) | 2 | 2 | `rust/crates/log/src/database_scope/whole_chain.rs` |
 | [`whole_change`](../verus/whole_change/area.json) | 4 | 2 | `rust/crates/tx/src/transact/adapter_resolve/whole_change.rs` |
 | [`whole_part`](../verus/whole_part/area.json) | 7 | 5 | `rust/crates/scalar/src/tens.rs`, `rust/crates/scalar/src/whole_part.rs` |
-| [`whole_stream`](../verus/whole_stream/area.json) | 8 | 5 | `rust/crates/adapter-api/src/whole_stream/step.rs` |
+| [`whole_stream`](../verus/whole_stream/area.json) | 9 | 6 | `rust/crates/adapter-api/src/whole_stream/step.rs` |
 | [`whole_walk`](../verus/whole_walk/area.json) | 22 | 25 | `rust/crates/blob/src/object/listing.rs`, `rust/crates/blob/src/object/listing_walk.rs`, `rust/crates/cell-records/src/records/key_page.rs`, `rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs`, `rust/crates/value/src/page.rs`, `rust/crates/value/src/span_walk.rs` |
 | [`widened_turn`](../verus/widened_turn/area.json) | 3 | 3 | `rust/crates/typed/src/reservation/named.rs`, `rust/crates/value/src/algebra/members.rs` |
 | [`widening`](../verus/widening/area.json) | 1 | 2 | `rust/crates/value/src/widening.rs` |
 | [`window_events`](../verus/window_events/area.json) | 1 | 2 | `rust/crates/database/src/feeds/window_events.rs` |
-| [`window_opening`](../verus/window_opening/area.json) | 4 | 2 | `rust/crates/tx/src/time_window/opening.rs` |
+| [`window_opening`](../verus/window_opening/area.json) | 7 | 5 | `rust/crates/tx/src/time_window/opening.rs` |
 | [`window_rows`](../verus/window_rows/area.json) | 5 | 4 | `rust/crates/typed/src/read/window_rows.rs` |
-| [`window_target`](../verus/window_target/area.json) | 7 | 9 | `rust/crates/query-operators/src/window_target.rs` |
+| [`window_target`](../verus/window_target/area.json) | 9 | 11 | `rust/crates/value/src/window_target.rs` |
+| [`wire_rules`](../verus/wire_rules/area.json) | 57 | 59 | `rust/crates/wire/src/admission_rule.rs`, `rust/crates/wire/src/fields_rule.rs`, `rust/crates/wire/src/pool_rule.rs` |
 | [`witness_fence`](../verus/witness_fence/area.json) | 13 | 20 | `rust/crates/unit-store/src/ephemeral/fence_step.rs`, `rust/crates/unit-store/src/ephemeral/hold_run.rs`, `rust/crates/unit-store/src/ephemeral/reserve_run.rs` |
-| [`witness_floor`](../verus/witness_floor/area.json) | 19 | 24 | `rust/crates/log/src/signed_time/witness_step.rs` |
+| [`witness_floor`](../verus/witness_floor/area.json) | 25 | 29 | `rust/crates/log/src/signed_time/witness_step.rs` |
 | [`witness_line`](../verus/witness_line/area.json) | 11 | 10 | `rust/crates/tx/src/transact/adapter_resolve/witness_line.rs` |
-| [`witness_recheck`](../verus/witness_recheck/area.json) | 16 | 11 | `rust/crates/adapter-server/src/protocol/interests/recheck_step.rs` |
-| [`witness_record`](../verus/witness_record/area.json) | 26 | 25 | `rust/crates/keys/src/family_head/recovery/witness/key.rs`, `rust/crates/keys/src/family_head/recovery/witness/record_step.rs` |
+| [`witness_recheck`](../verus/witness_recheck/area.json) | 16 | 12 | `rust/crates/adapter-server/src/protocol/interests/recheck_step.rs` |
+| [`witness_record`](../verus/witness_record/area.json) | 39 | 40 | `rust/crates/keys/src/family_head/recovery/witness/key.rs`, `rust/crates/keys/src/family_head/recovery/witness/record_step.rs` |
 | [`witness_selection`](../verus/witness_selection/area.json) | 7 | 2 | `rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs` |
 | [`woken_reader`](../verus/woken_reader/area.json) | 3 | 3 | `rust/crates/typed/src/judge/woken.rs` |
 | [`word_run`](../verus/word_run/area.json) | 3 | 5 | `rust/crates/writer/src/pipeline/restore/word_run.rs` |
@@ -1959,15 +2391,16 @@ The table says what is registered. A run record says what passed.
 | [`write_discipline`](../verus/write_discipline/area.json) | 3 | 3 | `rust/crates/store/src/register/write_discipline.rs` |
 | [`write_gate`](../verus/write_gate/area.json) | 2 | 4 | `rust/crates/typed/src/judge/write_gate.rs` |
 | [`write_licence`](../verus/write_licence/area.json) | 17 | 14 | `rust/crates/tx/src/transact/adapter_resolve/licence.rs`, `rust/crates/typed/src/judge/own_write.rs` |
-| [`write_order`](../verus/write_order/area.json) | 12 | 9 | `rust/crates/fold-persisted/src/live/transaction/write_order.rs` |
+| [`write_order`](../verus/write_order/area.json) | 12 | 10 | `rust/crates/fold-persisted/src/live/transaction/write_order.rs` |
 | [`write_rights`](../verus/write_rights/area.json) | 30 | 19 | `rust/crates/trust/src/rights/grant_step.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/trust/src/rights/write_step.rs`, `rust/crates/tx/src/model/effect_use.rs` |
 | [`write_touch`](../verus/write_touch/area.json) | 19 | 17 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs`, `rust/crates/value/src/iid_order.rs` |
-| [`writer_access`](../verus/writer_access/area.json) | 18 | 14 | `rust/crates/adapter-server/src/data/writer_step.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
+| [`writer_access`](../verus/writer_access/area.json) | 17 | 10 | `rust/crates/adapter-server/src/data/writer_step.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
 | [`writer_asked`](../verus/writer_asked/area.json) | 20 | 17 | `rust/crates/value/src/error/key.rs`, `rust/crates/writer/src/pipeline/writer/asked.rs` |
 | [`writer_continuation`](../verus/writer_continuation/area.json) | 2 | 5 | `rust/crates/history/src/continuation.rs` |
+| [`writer_pipeline_steps`](../verus/writer_pipeline_steps/area.json) | 64 | 61 | `rust/crates/writer/src/pipeline/flush/plan_step.rs`, `rust/crates/writer/src/pipeline/restore/plan_step.rs`, `rust/crates/writer/src/pipeline/writer/member_start/start_step.rs`, `rust/crates/writer/src/pipeline/writer/plan_step.rs` |
 | [`writer_turns`](../verus/writer_turns/area.json) | 9 | 8 | `rust/crates/writer/src/pipeline/writer/turns.rs` |
 | [`writer_upkeep`](../verus/writer_upkeep/area.json) | 7 | 6 | `rust/crates/writer/src/pipeline/writer/attempt_error.rs`, `rust/crates/writer/src/pipeline/writer/upkeep_step.rs` |
-| [`written_order`](../verus/written_order/area.json) | 17 | 16 | `rust/crates/typed/src/query/tuple_expr/written_order.rs` |
+| [`written_order`](../verus/written_order/area.json) | 21 | 19 | `rust/crates/typed/src/query/tuple_expr/written_order.rs`, `rust/crates/typed/src/read/minimum/contribution.rs` |
 | [`written_valid_time`](../verus/written_valid_time/area.json) | 7 | 4 | `rust/crates/tx/src/valid_time/written.rs` |
 | [`written_value`](../verus/written_value/area.json) | 13 | 14 | `rust/crates/typed/src/query/tuple_expr/written_value.rs` |
 | [`xor_window`](../verus/xor_window/area.json) | 30 | 16 | `rust/crates/format/src/float_xor/value_stream.rs`, `rust/crates/format/src/float_xor/window_step.rs` |

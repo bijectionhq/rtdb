@@ -13,81 +13,87 @@ Every section after this one records what became of an earlier law at the commit
 
 | Shell | Required laws | Forbidden forms | Structural checks | Reads |
 | --- | ---: | ---: | --- | --- |
-| [`adapter-controls`](shells/adapter-controls.json) | 11 | 2 | - | `adapter-server` |
+| [`adapter-controls`](shells/adapter-controls.json) | 20 | 3 | - | `adapter-server` |
 | [`adapter-erase`](shells/adapter-erase.json) | 12 | 0 | - | `adapter-server`, `database`, `typed`, `writer` |
-| [`adapter-judge-step`](shells/adapter-judge-step.json) | 28 | 0 | - | `adapter-server`, `tx`, `typed-memory`, `typed` |
+| [`adapter-evidence`](shells/adapter-evidence.json) | 51 | 0 | - | `adapter-api`, `adapter-server` |
+| [`adapter-judge-step`](shells/adapter-judge-step.json) | 32 | 0 | - | `adapter-server`, `tx`, `typed-memory`, `typed` |
 | [`adapter-window`](shells/adapter-window.json) | 10 | 0 | - | `tx`, `typed` |
-| [`adopted-census`](shells/adopted-census.json) | 11 | 0 | - | `erase-ledger`, `fold-persisted`, `tx`, `writer` |
+| [`adopted-census`](shells/adopted-census.json) | 17 | 0 | - | `erase-ledger`, `fold-persisted`, `tx`, `writer` |
 | [`adopted-replay`](shells/adopted-replay.json) | 3 | 0 | - | `tx` |
+| [`aligned-directory`](shells/aligned-directory.json) | 13 | 0 | - | `value` |
 | [`aligned-switch`](shells/aligned-switch.json) | 1 | 0 | - | `tx` |
-| [`anchored-receipts`](shells/anchored-receipts.json) | 45 | 1 | - | `database`, `fold-core`, `fold-persisted`, `tx`, `value`, `writer` |
-| [`answer-guard`](shells/answer-guard.json) | 132 | 0 | - | `adapter-api`, `adapter-server`, `blob`, `database`, `erasure`, `fold-persisted`, `index-witness`, `index`, `reclaim-ledger`, `tx`, `typed-memory`, `typed`, `unit-store`, `writer` |
+| [`anchored-receipts`](shells/anchored-receipts.json) | 47 | 1 | - | `database`, `fold-core`, `fold-persisted`, `tx`, `value`, `writer` |
+| [`answer-guard`](shells/answer-guard.json) | 157 | 0 | - | `adapter-api`, `adapter-server`, `blob`, `database`, `erasure`, `fold-persisted`, `index-witness`, `index`, `reclaim-ledger`, `tx`, `typed-memory`, `typed`, `unit-store`, `writer` |
 | [`answer-owners`](shells/answer-owners.json) | 7 | 0 | - | `database`, `fold-persisted`, `tx`, `typed` |
 | [`append-witness`](shells/append-witness.json) | 14 | 0 | - | `log`, `writer` |
 | [`appended-nothing`](shells/appended-nothing.json) | 6 | 0 | - | `adapter-server`, `tx`, `writer` |
-| [`archive-floor-coordinates`](shells/archive-floor-coordinates.json) | 11 | 0 | - | `cell-records`, `erasure`, `log`, `reclaim-ledger` |
+| [`archive-floor-coordinates`](shells/archive-floor-coordinates.json) | 19 | 0 | - | `cell-records`, `erasure`, `log`, `reclaim-ledger` |
 | [`arm-observations`](shells/arm-observations.json) | 9 | 0 | - | `tx`, `typed-memory`, `typed` |
-| [`arrow-buffer-layout`](shells/arrow-buffer-layout.json) | 5 | 0 | - | `format` |
+| [`arrow-buffer-layout`](shells/arrow-buffer-layout.json) | 17 | 0 | - | `format` |
 | [`authz-admin-work-classes`](shells/authz-admin-work-classes.json) | 5 | 0 | - | `adapter-server`, `host` |
-| [`authz-authority-cut`](shells/authz-authority-cut.json) | 37 | 0 | - | `auth`, `aws/terraform`, `cell-records`, `cell`, `deploy`, `host`, `session`, `store`, `trust` |
-| [`authz-client-admission-commitment`](shells/authz-client-admission-commitment.json) | 6 | 0 | - | `tx`, `value` |
-| [`authz-client-admission-ingress`](shells/authz-client-admission-ingress.json) | 5 | 0 | - | `adapter-server`, `host`, `native-api`, `writer` |
-| [`authz-client-admission`](shells/authz-client-admission.json) | 6 | 0 | - | `adapter-server`, `rust/proto`, `value`, `wire` |
+| [`authz-authority-cut`](shells/authz-authority-cut.json) | 43 | 0 | - | `aws/terraform`, `cell-records`, `cell`, `deploy`, `host`, `principal`, `session`, `store`, `trust` |
+| [`authz-client-admission-commitment`](shells/authz-client-admission-commitment.json) | 9 | 0 | - | `tx`, `value` |
+| [`authz-client-admission-ingress`](shells/authz-client-admission-ingress.json) | 4 | 0 | - | `adapter-server`, `host`, `native-api`, `writer` |
+| [`authz-client-admission`](shells/authz-client-admission.json) | 8 | 0 | - | `adapter-server`, `rust/proto`, `value`, `wire` |
 | [`authz-configured-construction`](shells/authz-configured-construction.json) | 7 | 1 | - | `auth`, `host` |
 | [`authz-copy-export-actor`](shells/authz-copy-export-actor.json) | 4 | 0 | - | `cell`, `trust` |
 | [`authz-copy-export-authority`](shells/authz-copy-export-authority.json) | 4 | 0 | - | `trust` |
 | [`authz-copy-publication`](shells/authz-copy-publication.json) | 15 | 0 | - | `adapter-server`, `cell`, `trust` |
-| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 67 | 4 | - | `adapter-server`, `auth`, `cell-records`, `cell`, `crypto`, `database`, `domain`, `ffi`, `flight-sql`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
+| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 68 | 4 | - | `adapter-server`, `auth`, `cell-records`, `cell`, `crypto`, `database`, `domain`, `ffi`, `flight-sql`, `host`, `observe`, `principal`, `query`, `session`, `sql`, `trust` |
 | [`authz-embedded-work-classes`](shells/authz-embedded-work-classes.json) | 6 | 0 | - | `ffi`, `session` |
-| [`authz-erasure`](shells/authz-erasure.json) | 21 | 0 | - | `adapter-server`, `auth`, `cell`, `session`, `sql`, `trust` |
+| [`authz-erasure`](shells/authz-erasure.json) | 19 | 0 | - | `adapter-server`, `cell`, `principal`, `session`, `sql`, `trust` |
 | [`authz-event-custody`](shells/authz-event-custody.json) | 8 | 0 | - | `fold-persisted`, `format`, `maintenance` |
 | [`authz-feed-admission`](shells/authz-feed-admission.json) | 4 | 0 | - | `adapter-server`, `database`, `wire` |
-| [`authz-firing-gate`](shells/authz-firing-gate.json) | 76 | 0 | - | `database`, `fold-persisted`, `host`, `row-deadlines`, `tx`, `writer` |
+| [`authz-firing-gate`](shells/authz-firing-gate.json) | 80 | 0 | - | `database`, `fold-persisted`, `host`, `row-deadlines`, `tx`, `writer` |
 | [`authz-member-actor`](shells/authz-member-actor.json) | 7 | 0 | - | `adapter-api`, `adapter-server`, `crypto`, `rust/proto`, `wire` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
-| [`authz-wakeup-authority`](shells/authz-wakeup-authority.json) | 7 | 1 | - | `auth`, `trust` |
-| [`authz-read-release`](shells/authz-read-release.json) | 127 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
-| [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 60 | 3 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer`, every crate |
+| [`authz-read-release`](shells/authz-read-release.json) | 139 | 5 | - | `adapter-server`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `principal`, `query`, `session`, `trust`, `verification/authz`, `writer` |
+| [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 65 | 3 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `cell-records`, `trust` |
-| [`authz-signed-pools`](shells/authz-signed-pools.json) | 8 | 0 | - | `adapter-server`, `trust` |
-| [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 11 | 0 | - | `domain`, `wire` |
-| [`automatic-expiry`](shells/automatic-expiry.json) | 11 | 1 | - | `row-deadlines`, `writer` |
+| [`authz-signed-pools`](shells/authz-signed-pools.json) | 10 | 0 | - | `adapter-server`, `trust` |
+| [`authz-wakeup-authority`](shells/authz-wakeup-authority.json) | 7 | 1 | - | `auth`, `trust` |
+| [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 21 | 0 | - | `domain`, `wire` |
+| [`automatic-expiry`](shells/automatic-expiry.json) | 14 | 1 | - | `row-deadlines`, `writer` |
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
 | [`aws-sdk-https`](shells/aws-sdk-https.json) | 0 | 2 | `cargo_aws_https` | `**/Cargo.toml` |
-| [`binding-cross-owner`](shells/binding-cross-owner.json) | 4 | 0 | - | `tx`, `typed` |
+| [`binding-cross-owner`](shells/binding-cross-owner.json) | 6 | 0 | - | `adapter-api`, `tx`, `typed` |
 | [`birth-audience`](shells/birth-audience.json) | 21 | 0 | - | `cell-records`, `cell`, `database`, `domain`, `history`, `keys` |
 | [`birth-compose`](shells/birth-compose.json) | 1 | 0 | - | `fold-persisted` |
 | [`birth-deadlines`](shells/birth-deadlines.json) | 25 | 0 | - | `adapter-server`, `cell-due`, `cell`, `history`, `keys`, `log`, `row-deadlines`, `writer` |
-| [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 25 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
+| [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 26 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
 | [`bound-attribution`](shells/bound-attribution.json) | 14 | 0 | - | `adapter-api`, `tx`, `typed` |
 | [`bound-fit-condition`](shells/bound-fit-condition.json) | 13 | 0 | - | `tx`, `typed` |
-| [`bound-judge`](shells/bound-judge.json) | 41 | 2 | - | `adapter-api`, `fold-persisted`, `tx`, `typed-memory`, `typed` |
+| [`bound-judge`](shells/bound-judge.json) | 46 | 2 | - | `adapter-api`, `fold-persisted`, `tx`, `typed-memory`, `typed` |
+| [`bound-walk`](shells/bound-walk.json) | 5 | 0 | - | `writer` |
 | [`boundary-basis`](shells/boundary-basis.json) | 14 | 1 | - | `tx`, `writer` |
 | [`bounds-parents-placed-iid`](shells/bounds-parents-placed-iid.json) | 2 | 0 | - | `catalog`, `typed` |
+| [`budget-counters`](shells/budget-counters.json) | 72 | 0 | - | `budget`, `value` |
+| [`canonical-outputs`](shells/canonical-outputs.json) | 12 | 0 | - | `value` |
 | [`capability-use`](shells/capability-use.json) | 2 | 0 | - | `session`, `trust` |
-| [`capacity-refusal`](shells/capacity-refusal.json) | 16 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
-| [`captured-erasure`](shells/captured-erasure.json) | 108 | 3 | - | `cell`, `database`, `delivery`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `lineage`, `native-api`, `query-scan`, `query`, `resolve`, `session`, `sql`, `trust`, `tx`, `typed`, `value`, `writer` |
-| [`cell-aligned`](shells/cell-aligned.json) | 1 | 0 | - | `fold-persisted` |
+| [`capacity-refusal`](shells/capacity-refusal.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
+| [`captured-erasure`](shells/captured-erasure.json) | 115 | 3 | - | `collection`, `database`, `delivery`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `lineage`, `native-api`, `query-scan`, `query`, `resolve`, `session`, `sql`, `trust`, `tx`, `typed`, `value`, `writer` |
+| [`cell-aligned`](shells/cell-aligned.json) | 2 | 0 | - | `fold-persisted` |
 | [`cell-health-work-classes`](shells/cell-health-work-classes.json) | 7 | 0 | - | `host` |
 | [`cell-ingress`](shells/cell-ingress.json) | 36 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc`, `identity`, `wire` |
 | [`cell-lifecycle-requests`](shells/cell-lifecycle-requests.json) | 4 | 0 | - | `adapter-server`, `cell` |
 | [`cell-published-audience`](shells/cell-published-audience.json) | 4 | 0 | - | `adapter-server`, `cell` |
-| [`certificate-role`](shells/certificate-role.json) | 12 | 0 | - | `cell-records`, `host`, `identity`, `log` |
+| [`certificate-role`](shells/certificate-role.json) | 13 | 0 | - | `cell-records`, `host`, `identity`, `log` |
 | [`certified-read-index`](shells/certified-read-index.json) | 28 | 0 | - | `adapter-server`, `cell-membership`, `cell`, `database`, `host`, `log`, `writer` |
-| [`change-feed`](shells/change-feed.json) | 81 | 0 | - | `adapter-api`, `adapter-server`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `typed-memory`, `writer` |
+| [`change-feed`](shells/change-feed.json) | 108 | 0 | - | `adapter-api`, `adapter-server`, `database`, `fold-persisted`, `format`, `history`, `index-witness`, `native-api`, `query`, `session`, `typed-memory`, `typed`, `wire`, `writer` |
 | [`change-scan`](shells/change-scan.json) | 3 | 2 | - | `typed` |
-| [`checkpoint-made`](shells/checkpoint-made.json) | 27 | 11 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
+| [`checkpoint-made`](shells/checkpoint-made.json) | 33 | 13 | - | `cell`, `fold-persisted`, `log`, `writer`, every crate |
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
 | [`child-places`](shells/child-places.json) | 3 | 0 | - | `format` |
+| [`claim-reads`](shells/claim-reads.json) | 11 | 0 | - | `domain`, `value` |
 | [`collector`](shells/collector.json) | 3 | 0 | - | `erasure`, `reclaim-ledger` |
-| [`column-layouts`](shells/column-layouts.json) | 10 | 0 | - | `format` |
+| [`column-layouts`](shells/column-layouts.json) | 47 | 0 | - | `columnar`, `format` |
 | [`complete-listing`](shells/complete-listing.json) | 7 | 3 | - | `blob`, `erasure`, `lineage`, `reclaim`, `store`, `unit-store` |
 | [`control-header-time-cross-stream`](shells/control-header-time-cross-stream.json) | 2 | 0 | - | `history`, `log` |
 | [`control-stream-sites`](shells/control-stream-sites.json) | 2 | 0 | `frame_stream_matches` | `history`, `log`, `tx` |
 | [`control-writer`](shells/control-writer.json) | 1 | 0 | - | `log` |
-| [`copy-opening`](shells/copy-opening.json) | 4 | 0 | - | `format`, `pgwire` |
+| [`copy-opening`](shells/copy-opening.json) | 10 | 0 | - | `format`, `pgwire` |
 | [`cross-fold`](shells/cross-fold.json) | 6 | 0 | - | `format`, `tx` |
 | [`cursor-hold`](shells/cursor-hold.json) | 6 | 0 | - | `history`, `writer` |
 | [`custody-destroy`](shells/custody-destroy.json) | 16 | 0 | - | `erase-ledger`, `erasure`, `fold-persisted`, `tx`, `typed`, `writer` |
@@ -97,88 +103,96 @@ Every section after this one records what became of an earlier law at the commit
 | [`database-runtime`](shells/database-runtime.json) | 13 | 8 | - | `cell`, `database`, `writer` |
 | [`dated-unit-frame`](shells/dated-unit-frame.json) | 5 | 0 | - | `tx` |
 | [`dated-work-admission`](shells/dated-work-admission.json) | 6 | 0 | - | `tx`, `typed` |
-| [`deadline-copies`](shells/deadline-copies.json) | 71 | 2 | - | `cell-due`, `cell`, `erasure`, `fold-persisted`, `keys`, `log`, `reclaim-ledger`, `row-deadlines`, `tx`, `writer` |
-| [`decision-lookup`](shells/decision-lookup.json) | 16 | 8 | - | `fold-persisted`, `tx`, `writer`, every crate |
+| [`deadline-copies`](shells/deadline-copies.json) | 73 | 2 | - | `cell-due`, `cell`, `collection`, `erasure`, `fold-persisted`, `keys`, `log`, `reclaim-ledger`, `row-deadlines`, `tx`, `writer` |
+| [`decimal-spelling`](shells/decimal-spelling.json) | 8 | 0 | - | `tx`, `value` |
+| [`decision-lookup`](shells/decision-lookup.json) | 18 | 8 | - | `fold-persisted`, `tx`, `writer`, every crate |
 | [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-server`, `query`, `resolve`, `session`, `tx`, `typed`, `value` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
-| [`deletion-sites`](shells/deletion-sites.json) | 17 | 5 | - | `cell-due`, `cell`, `log`, `reclaim-ledger`, `row-deadlines`, `store`, `unit-store`, `writer`, every crate |
-| [`derived-read-footprint`](shells/derived-read-footprint.json) | 59 | 0 | - | `adapter-server`, `database`, `index-witness`, `index`, `tx`, `typed-memory`, `typed`, `unit-store` |
-| [`directory-sections`](shells/directory-sections.json) | 3 | 0 | - | `format` |
-| [`disposal-tombstone`](shells/disposal-tombstone.json) | 60 | 5 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, every crate |
+| [`deletion-sites`](shells/deletion-sites.json) | 17 | 6 | - | `cell-due`, `cell`, `log`, `reclaim-ledger`, `row-deadlines`, `store`, `unit-store`, `writer`, every crate |
+| [`derived-read-footprint`](shells/derived-read-footprint.json) | 63 | 0 | - | `adapter-server`, `database`, `index-witness`, `index`, `tx`, `typed-memory`, `typed`, `unit-store` |
+| [`diagnostic-forms`](shells/diagnostic-forms.json) | 15 | 0 | - | `value` |
+| [`directory-sections`](shells/directory-sections.json) | 8 | 0 | - | `format` |
+| [`disposal-tombstone`](shells/disposal-tombstone.json) | 71 | 5 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, every crate |
 | [`distance-rings`](shells/distance-rings.json) | 2 | 0 | - | `typed` |
-| [`drop-deadline`](shells/drop-deadline.json) | 47 | 8 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `erasure`, `fold-persisted`, `host`, `maintenance`, `tx`, `writer` |
+| [`domain-rendezvous`](shells/domain-rendezvous.json) | 4 | 0 | - | `domain` |
+| [`drop-deadline`](shells/drop-deadline.json) | 53 | 8 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `erasure`, `fold-persisted`, `host`, `maintenance`, `tx`, `writer` |
 | [`due-coordinates`](shells/due-coordinates.json) | 3 | 0 | - | `adapter-server`, `cell` |
-| [`due-report`](shells/due-report.json) | 58 | 2 | - | `cell-due`, `cell`, `erasure`, `reclaim-ledger`, `writer` |
-| [`durable-writes`](shells/durable-writes.json) | 14 | 14 | - | `catalog`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
+| [`due-report`](shells/due-report.json) | 60 | 2 | - | `cell-due`, `cell`, `erasure`, `reclaim-ledger`, `writer` |
+| [`durable-writes`](shells/durable-writes.json) | 14 | 13 | - | `catalog`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`edep-birth-stamp`](shells/edep-birth-stamp.json) | 3 | 0 | - | `fold-persisted`, `tx` |
 | [`edep-mask-hit`](shells/edep-mask-hit.json) | 1 | 0 | - | `adapter-server` |
 | [`edep-pinned-cover`](shells/edep-pinned-cover.json) | 2 | 0 | - | `fold-core`, `typed` |
 | [`edep-publish-scoped-cover`](shells/edep-publish-scoped-cover.json) | 2 | 0 | - | `erase-ledger`, `tx` |
 | [`edep-restore-head-stamp`](shells/edep-restore-head-stamp.json) | 6 | 0 | - | `tx`, `writer` |
 | [`edep-upper-bound`](shells/edep-upper-bound.json) | 1 | 0 | - | `fold-persisted` |
-| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 22 | 0 | - | `adapter-api`, `adapter-server`, `rust/proto` |
+| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 38 | 0 | - | `adapter-api`, `adapter-server`, `client`, `rust/proto`, `wire` |
 | [`edep-xact-share`](shells/edep-xact-share.json) | 6 | 0 | - | `fold-persisted`, `tx` |
-| [`embedded-reservation`](shells/embedded-reservation.json) | 15 | 0 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
+| [`embedded-reservation`](shells/embedded-reservation.json) | 16 | 1 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
+| [`embedded-wal`](shells/embedded-wal.json) | 41 | 0 | - | `typed-memory` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell-due`, `cell`, `erasure`, `writer` |
 | [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
-| [`erase-retirement`](shells/erase-retirement.json) | 63 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger`, `tx`, `writer` |
-| [`erase-shards`](shells/erase-shards.json) | 19 | 0 | - | `erasure`, `lineage`, `unit-store` |
-| [`erased-units`](shells/erased-units.json) | 86 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
-| [`erasure-removal`](shells/erasure-removal.json) | 89 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
+| [`erase-retirement`](shells/erase-retirement.json) | 72 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger`, `tx`, `writer` |
+| [`erase-shards`](shells/erase-shards.json) | 21 | 0 | - | `erasure`, `lineage`, `unit-store` |
+| [`erased-units`](shells/erased-units.json) | 111 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
+| [`erasure-removal`](shells/erasure-removal.json) | 93 | 4 | - | `budget`, `catalog`, `collection`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
 | [`error-as-answer`](shells/error-as-answer.json) | 4 | 4 | - | `catalog`, `cell-due`, `cell-records`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `keys`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `s3`, `store`, `unit-store`, every crate |
 | [`escrow-bounds`](shells/escrow-bounds.json) | 9 | 0 | - | `typed` |
 | [`every-place-authority`](shells/every-place-authority.json) | 3 | 0 | - | `adapter-server` |
 | [`exact-before-fence`](shells/exact-before-fence.json) | 3 | 1 | - | `log`, `tx`, `writer` |
 | [`exact-replica-admission`](shells/exact-replica-admission.json) | 4 | 0 | - | `native-api`, `session` |
-| [`expiry-folded-total`](shells/expiry-folded-total.json) | 21 | 0 | - | `fold-persisted`, `index`, `tx`, `typed` |
-| [`expiry-sweep`](shells/expiry-sweep.json) | 7 | 0 | - | `tx`, `typed` |
+| [`exact-sum-output`](shells/exact-sum-output.json) | 5 | 0 | - | `value` |
+| [`expiry-folded-total`](shells/expiry-folded-total.json) | 22 | 0 | - | `fold-persisted`, `index`, `tx`, `typed` |
+| [`expiry-sweep`](shells/expiry-sweep.json) | 8 | 0 | - | `tx`, `typed` |
 | [`family-erase-seal`](shells/family-erase-seal.json) | 8 | 0 | - | `keys` |
-| [`family-head`](shells/family-head.json) | 6 | 0 | - | `keys` |
-| [`family-pool-relay`](shells/family-pool-relay.json) | 17 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc` |
-| [`family-subjects`](shells/family-subjects.json) | 22 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `database`, `erase-ledger`, `erasure`, `typed-memory`, `typed` |
-| [`fence-actor`](shells/fence-actor.json) | 23 | 3 | - | `**`, `adapter-server`, `auth`, `rust/proto`, `trust`, `tx`, `writer` |
+| [`family-head`](shells/family-head.json) | 15 | 0 | - | `keys` |
+| [`family-pool-relay`](shells/family-pool-relay.json) | 19 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc` |
+| [`family-subjects`](shells/family-subjects.json) | 37 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `collection`, `database`, `erase-ledger`, `erasure`, `typed-memory`, `typed` |
+| [`fence-actor`](shells/fence-actor.json) | 24 | 3 | - | `**`, `adapter-server`, `principal`, `rust/proto`, `trust`, `tx`, `writer` |
 | [`ffi-tenant-fixtures`](shells/ffi-tenant-fixtures.json) | 1 | 1 | - | `ffi` |
-| [`fired-row-dues`](shells/fired-row-dues.json) | 38 | 0 | - | `adapter-server`, `cell-due`, `cell`, `history`, `row-deadlines`, `writer` |
+| [`fired-row-dues`](shells/fired-row-dues.json) | 44 | 0 | - | `adapter-server`, `cell-due`, `cell`, `history`, `row-deadlines`, `writer` |
 | [`fixed-table-profile`](shells/fixed-table-profile.json) | 11 | 0 | - | `bench/scripts`, `host` |
 | [`flight-upload-fixtures`](shells/flight-upload-fixtures.json) | 2 | 0 | - | `grpc` |
 | [`floor-evidence`](shells/floor-evidence.json) | 7 | 0 | - | `cell-records`, `reclaim-ledger`, `writer` |
-| [`floor-raise`](shells/floor-raise.json) | 17 | 1 | - | `fold-persisted`, `history`, `writer` |
-| [`floor-reads`](shells/floor-reads.json) | 5 | 0 | - | `fold-persisted` |
+| [`floor-raise`](shells/floor-raise.json) | 23 | 1 | - | `fold-persisted`, `history`, `writer` |
+| [`floor-reads`](shells/floor-reads.json) | 9 | 0 | - | `database`, `fold-persisted` |
 | [`floor-receipt-names-xact-and-tie-clamps`](shells/floor-receipt-names-xact-and-tie-clamps.json) | 1 | 0 | - | `adapter-server` |
 | [`fold-meta`](shells/fold-meta.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
-| [`fold-subfolds`](shells/fold-subfolds.json) | 38 | 0 | - | `catalog`, `fold-persisted`, `history`, `maintenance`, `tx`, `typed-memory`, `value`, `writer` |
-| [`fork-discard-fence`](shells/fork-discard-fence.json) | 32 | 0 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `log` |
-| [`fork-filter-opening`](shells/fork-filter-opening.json) | 49 | 0 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `log`, `rust/proto`, `tx`, `unit-store`, `writer` |
+| [`fold-subfolds`](shells/fold-subfolds.json) | 48 | 0 | - | `catalog`, `fold-persisted`, `history`, `maintenance`, `tx`, `typed-memory`, `value`, `writer` |
+| [`fork-discard-fence`](shells/fork-discard-fence.json) | 43 | 0 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `history`, `log` |
+| [`fork-filter-opening`](shells/fork-filter-opening.json) | 52 | 0 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `log`, `rust/proto`, `tx`, `unit-store`, `writer` |
 | [`fork-wakeup-version`](shells/fork-wakeup-version.json) | 4 | 0 | - | `cell`, `row-deadlines`, `writer` |
-| [`format-tags`](shells/format-tags.json) | 17 | 0 | - | `blob`, `erase-ledger`, `erasure`, `log`, `query-scan`, `reclaim-ledger`, `unit-store` |
-| [`founder-authority`](shells/founder-authority.json) | 25 | 0 | - | `cell-records`, `cell`, `log`, `tx` |
+| [`format-tags`](shells/format-tags.json) | 30 | 0 | - | `blob`, `erase-ledger`, `erasure`, `format`, `log`, `query-scan`, `reclaim-ledger`, `typed-memory`, `unit-store` |
+| [`founder-authority`](shells/founder-authority.json) | 27 | 0 | - | `cell-records`, `cell`, `log`, `tx` |
 | [`founder-database-create`](shells/founder-database-create.json) | 5 | 0 | - | `adapter-server`, `cell` |
-| [`frame-address`](shells/frame-address.json) | 19 | 0 | - | `fold-persisted`, `history`, `log`, `tx`, `unit-store`, `writer` |
-| [`frame-commitment`](shells/frame-commitment.json) | 68 | 1 | - | `adapter-api`, `adapter-server`, `format`, `history`, `keys`, `log`, `maintenance`, `tx`, `unit-store`, `writer` |
+| [`frame-address`](shells/frame-address.json) | 21 | 0 | - | `fold-persisted`, `history`, `log`, `tx`, `unit-store`, `writer` |
+| [`frame-commitment`](shells/frame-commitment.json) | 79 | 1 | - | `adapter-api`, `adapter-server`, `format`, `history`, `keys`, `log`, `maintenance`, `reclaim-ledger`, `tx`, `unit-store`, `writer` |
 | [`frame-extension`](shells/frame-extension.json) | 9 | 0 | - | `log`, `tx`, `writer` |
 | [`frame-facts`](shells/frame-facts.json) | 10 | 5 | - | `**`, `adapter-api`, `adapter-server`, `history`, `log`, `pool-feed`, every crate |
 | [`frame-overhead`](shells/frame-overhead.json) | 6 | 0 | - | `history`, `log` |
 | [`funded-clock-range`](shells/funded-clock-range.json) | 51 | 1 | - | `database`, `fold-persisted`, `native-api`, `resolve`, `session`, `tx`, `writer` |
-| [`generation-floor`](shells/generation-floor.json) | 29 | 0 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx`, `typed-memory`, `typed`, `value`, `wire`, `writer` |
+| [`generation-floor`](shells/generation-floor.json) | 31 | 0 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx`, `typed-memory`, `typed`, `value`, `wire`, `writer` |
+| [`geometry-evaluation`](shells/geometry-evaluation.json) | 7 | 0 | - | `geometry` |
+| [`geometry-heights`](shells/geometry-heights.json) | 3 | 0 | - | `geometry` |
+| [`geometry-spatial`](shells/geometry-spatial.json) | 73 | 0 | - | `geometry` |
 | [`global-expectation`](shells/global-expectation.json) | 12 | 0 | - | `fold-persisted`, `tx`, `typed` |
-| [`group-commit`](shells/group-commit.json) | 78 | 1 | - | `fold-persisted`, `log`, `tx`, `writer` |
-| [`head-annex-budget`](shells/head-annex-budget.json) | 3 | 0 | - | `log` |
+| [`group-commit`](shells/group-commit.json) | 91 | 1 | - | `fold-persisted`, `log`, `tx`, `writer` |
+| [`head-annex-budget`](shells/head-annex-budget.json) | 8 | 0 | - | `log` |
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `value` |
-| [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 38 | 7 | - | `adapter-api`, `catalog`, `database`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx`, `typed-memory`, `typed`, `writer` |
+| [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 56 | 6 | - | `catalog`, `database`, `erase-ledger`, `fold-persisted`, `tx`, `typed`, `writer` |
 | [`held-data-frame-reader`](shells/held-data-frame-reader.json) | 2 | 0 | - | `tx`, `writer` |
-| [`held-image-erasure`](shells/held-image-erasure.json) | 22 | 0 | - | `catalog`, `erasure`, `fold-persisted`, `maintenance`, `resolve`, `tx`, `typed-memory`, `typed`, `value` |
-| [`history-evidence-requests`](shells/history-evidence-requests.json) | 9 | 0 | - | `adapter-server` |
-| [`history-window-policy`](shells/history-window-policy.json) | 5 | 0 | - | `cell-records`, `cell` |
+| [`held-image-erasure`](shells/held-image-erasure.json) | 26 | 0 | - | `catalog`, `erasure`, `fold-persisted`, `maintenance`, `resolve`, `tx`, `typed-memory`, `typed`, `value` |
+| [`history-evidence-requests`](shells/history-evidence-requests.json) | 12 | 0 | - | `adapter-api`, `adapter-server` |
+| [`history-window-policy`](shells/history-window-policy.json) | 11 | 0 | - | `cell-records`, `cell`, `fold-persisted`, `tx` |
 | [`hold-after-older-erase`](shells/hold-after-older-erase.json) | 1 | 0 | - | `typed` |
 | [`hold-capture-awaits-descendant-terminals`](shells/hold-capture-awaits-descendant-terminals.json) | 1 | 0 | - | `lineage` |
 | [`hold-capture-large`](shells/hold-capture-large.json) | 3 | 0 | - | `tx`, `typed` |
 | [`hold-capture-remote-seat`](shells/hold-capture-remote-seat.json) | 1 | 0 | - | `writer` |
 | [`hold-claims-swept`](shells/hold-claims-swept.json) | 1 | 1 | - | `lineage` |
-| [`hold-close-due`](shells/hold-close-due.json) | 17 | 0 | - | `cell-due`, `cell`, `lineage`, `writer` |
+| [`hold-close-due`](shells/hold-close-due.json) | 19 | 0 | - | `cell-due`, `cell`, `lineage`, `writer` |
 | [`hold-fence-cas-binds-decision`](shells/hold-fence-cas-binds-decision.json) | 2 | 0 | - | `lineage` |
 | [`hold-fence-n1-split`](shells/hold-fence-n1-split.json) | 1 | 0 | - | `writer` |
 | [`hold-fence-ticket-follows`](shells/hold-fence-ticket-follows.json) | 1 | 0 | - | `lineage` |
-| [`hold-fork-issuer-commits`](shells/hold-fork-issuer-commits.json) | 3 | 0 | - | `lineage`, `writer` |
+| [`hold-fork-issuer-commits`](shells/hold-fork-issuer-commits.json) | 5 | 0 | - | `lineage`, `writer` |
 | [`hold-gate-exempt-frames`](shells/hold-gate-exempt-frames.json) | 3 | 0 | - | `lineage`, `tx` |
 | [`hold-gate-no-append-io`](shells/hold-gate-no-append-io.json) | 2 | 0 | - | `lineage` |
 | [`hold-gate-per-unit`](shells/hold-gate-per-unit.json) | 4 | 0 | - | `lineage`, `tx` |
@@ -188,7 +202,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`hold-lease-settle`](shells/hold-lease-settle.json) | 26 | 0 | - | `erasure`, `lineage`, `log`, `reclaim-ledger`, `writer` |
 | [`hold-lease-unknown-tail`](shells/hold-lease-unknown-tail.json) | 5 | 1 | - | `lineage`, `writer` |
 | [`hold-no-rest`](shells/hold-no-rest.json) | 0 | 1 | - | `writer` |
-| [`hold-private-rewind`](shells/hold-private-rewind.json) | 68 | 0 | - | `cell-records`, `cell`, `log`, `writer` |
+| [`hold-private-rewind`](shells/hold-private-rewind.json) | 75 | 0 | - | `cell-records`, `cell`, `log`, `writer` |
 | [`hold-sibling-issuers`](shells/hold-sibling-issuers.json) | 5 | 0 | - | `lineage` |
 | [`hold-stream-takeover`](shells/hold-stream-takeover.json) | 4 | 0 | - | `writer` |
 | [`hold-trail-floor`](shells/hold-trail-floor.json) | 3 | 0 | - | `fold-persisted` |
@@ -196,36 +210,40 @@ Every section after this one records what became of an earlier law at the commit
 | [`home-mark`](shells/home-mark.json) | 0 | 2 | - | `fold-persisted`, `tx`, `writer` |
 | [`home-resume`](shells/home-resume.json) | 1 | 0 | - | `writer` |
 | [`home-unit-prefix`](shells/home-unit-prefix.json) | 12 | 2 | - | `adapter-server`, `domain`, `fold-persisted`, `rust/proto`, `rust/release`, `tx`, `value` |
-| [`host-maintenance-authority`](shells/host-maintenance-authority.json) | 9 | 1 | - | `cell`, `writer` |
+| [`host-effects`](shells/host-effects.json) | 41 | 0 | - | `effects` |
+| [`host-maintenance-authority`](shells/host-maintenance-authority.json) | 10 | 1 | - | `cell`, `typed`, `writer` |
 | [`hosted-history-basis`](shells/hosted-history-basis.json) | 18 | 0 | - | `database`, `fold-persisted`, `history`, `tx`, `writer` |
 | [`image-chain`](shells/image-chain.json) | 14 | 0 | - | `fold-persisted`, `log`, `tx`, `writer` |
-| [`image-frontier`](shells/image-frontier.json) | 6 | 0 | - | `catalog`, `fold-persisted`, `maintenance`, `writer` |
-| [`index-prefetch`](shells/index-prefetch.json) | 11 | 1 | - | `fold-persisted`, `tx` |
-| [`inherited-restore`](shells/inherited-restore.json) | 44 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `history`, `log`, `tx`, `writer` |
-| [`interval-cut`](shells/interval-cut.json) | 3 | 0 | - | `lang` |
+| [`image-frontier`](shells/image-frontier.json) | 13 | 0 | - | `catalog`, `fold-persisted`, `maintenance`, `writer` |
+| [`index-prefetch`](shells/index-prefetch.json) | 20 | 1 | - | `fold-persisted`, `tx` |
+| [`inherited-restore`](shells/inherited-restore.json) | 50 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `history`, `log`, `tx`, `writer` |
+| [`interval-cut`](shells/interval-cut.json) | 4 | 0 | - | `lang` |
 | [`invisible-name`](shells/invisible-name.json) | 9 | 1 | - | `adapter-server`, `database`, `flight-sql`, `native-api`, `pgwire`, `session` |
+| [`iso-clocks`](shells/iso-clocks.json) | 4 | 0 | - | `value` |
 | [`judged-totals`](shells/judged-totals.json) | 4 | 0 | - | `query-operators` |
-| [`k12-refreeze-after-clear`](shells/k12-refreeze-after-clear.json) | 8 | 0 | - | `fold-core`, `writer` |
+| [`k12-refreeze-after-clear`](shells/k12-refreeze-after-clear.json) | 9 | 0 | - | `fold-core`, `writer` |
 | [`keeper-certified-zones`](shells/keeper-certified-zones.json) | 12 | 2 | - | `aws/terraform`, `deploy`, `log` |
 | [`keeper-zone-issuance`](shells/keeper-zone-issuance.json) | 8 | 0 | - | `identity-aws`, `identity` |
 | [`keeper-zone-placement`](shells/keeper-zone-placement.json) | 3 | 0 | - | `deploy`, `log` |
-| [`kept-evidence`](shells/kept-evidence.json) | 43 | 24 | - | `adapter-server`, `cell-membership`, `cell`, `erasure`, `history`, `keys`, `log`, `pool-feed`, `writer`, every crate |
+| [`kept-evidence`](shells/kept-evidence.json) | 49 | 26 | - | `adapter-server`, `cell-membership`, `cell`, `erasure`, `fold-persisted`, `history`, `keys`, `log`, `pool-feed`, `writer`, every crate |
 | [`kept-settlement`](shells/kept-settlement.json) | 28 | 0 | - | `fold-persisted`, `tx`, `typed-memory` |
 | [`kept-total-erasure`](shells/kept-total-erasure.json) | 8 | 1 | - | `adapter-api`, `fold-persisted`, `index`, `tx`, `typed` |
-| [`keyed-changes`](shells/keyed-changes.json) | 75 | 0 | - | `adapter-api`, `adapter-server`, `cell-due`, `database`, `fold-persisted`, `history`, `row-deadlines`, `tx`, `typed-memory`, `typed`, `writer` |
+| [`key-range`](shells/key-range.json) | 3 | 0 | - | `value` |
+| [`keyed-adapters`](shells/keyed-adapters.json) | 14 | 0 | - | `value` |
+| [`keyed-changes`](shells/keyed-changes.json) | 79 | 0 | - | `adapter-api`, `adapter-server`, `cell-due`, `database`, `fold-persisted`, `history`, `row-deadlines`, `tx`, `typed-memory`, `typed`, `writer` |
 | [`keyed-merge-carriage`](shells/keyed-merge-carriage.json) | 1 | 0 | - | `fold-persisted` |
 | [`keyed-placed-erasure`](shells/keyed-placed-erasure.json) | 2 | 0 | - | `fold-persisted`, `tx` |
-| [`keyring-lease`](shells/keyring-lease.json) | 68 | 1 | - | `erasure`, `index`, `keys`, `log`, `reclaim-ledger`, `scratch`, `seal`, `session`, `unit-store`, every crate |
+| [`keyring-lease`](shells/keyring-lease.json) | 79 | 1 | - | `cell-records`, `erasure`, `index`, `keys`, `log`, `reclaim-ledger`, `scratch`, `seal`, `session`, `unit-store`, every crate |
 | [`lazy-mask-per-unit`](shells/lazy-mask-per-unit.json) | 2 | 0 | - | `erase-ledger`, `lineage` |
 | [`ledger-partition-follows-place`](shells/ledger-partition-follows-place.json) | 1 | 0 | - | `erase-ledger` |
-| [`lifecycle-receipts`](shells/lifecycle-receipts.json) | 84 | 7 | - | `adapter-server`, `cell-records`, `cell`, `trust`, `writer` |
+| [`lifecycle-receipts`](shells/lifecycle-receipts.json) | 108 | 7 | - | `adapter-server`, `cell-records`, `cell`, `trust`, `value`, `writer` |
 | [`lineage-register`](shells/lineage-register.json) | 6 | 1 | - | `erasure`, `lineage` |
-| [`log-calls`](shells/log-calls.json) | 7 | 11 | - | `log`, `writer`, every crate |
+| [`log-calls`](shells/log-calls.json) | 9 | 12 | - | `log`, `writer`, every crate |
 | [`log-progress-coordinates`](shells/log-progress-coordinates.json) | 4 | 0 | - | `log`, `writer` |
 | [`logkeeper-domain-issuance`](shells/logkeeper-domain-issuance.json) | 6 | 0 | - | `aws/terraform`, `identity-aws`, `identity-issuer`, `identity` |
-| [`logkeeper-head-domains`](shells/logkeeper-head-domains.json) | 21 | 3 | - | `aws/terraform`, `cell-membership`, `cell-records`, `deploy`, `host` |
-| [`lost-regions`](shells/lost-regions.json) | 23 | 0 | - | `adapter-server`, `cell`, `erase-ledger`, `erasure`, `keys`, `lineage`, `writer` |
-| [`lost-roots`](shells/lost-roots.json) | 37 | 3 | - | `adapter-server`, `cell`, `erasure`, `log`, `reclaim-ledger`, `reclaim` |
+| [`logkeeper-head-domains`](shells/logkeeper-head-domains.json) | 22 | 3 | - | `aws/terraform`, `cell-membership`, `cell-records`, `deploy`, `host` |
+| [`lost-regions`](shells/lost-regions.json) | 31 | 0 | - | `adapter-server`, `cell`, `erase-ledger`, `erasure`, `keys`, `lineage`, `writer` |
+| [`lost-roots`](shells/lost-roots.json) | 37 | 3 | - | `cell`, `erasure`, `log`, `reclaim-ledger`, `reclaim` |
 | [`mark-fold-inputs`](shells/mark-fold-inputs.json) | 3 | 0 | - | `tx`, `writer` |
 | [`mark-fold`](shells/mark-fold.json) | 3 | 0 | - | `history` |
 | [`member-account-control`](shells/member-account-control.json) | 3 | 0 | - | `cell`, `identity` |
@@ -235,145 +253,151 @@ Every section after this one records what became of an earlier law at the commit
 | [`member-service-network`](shells/member-service-network.json) | 14 | 1 | - | `cell-membership`, `cell`, `host`, `identity`, `maintenance` |
 | [`member-storage`](shells/member-storage.json) | 8 | 0 | - | `aws/terraform`, `identity-aws` |
 | [`membership-gossip-network`](shells/membership-gossip-network.json) | 7 | 0 | - | `cell-membership`, `cell`, `identity` |
-| [`membership`](shells/membership.json) | 95 | 6 | - | `cell-membership`, `cell-records`, `cell`, `host`, `log`, `writer` |
+| [`membership`](shells/membership.json) | 103 | 6 | - | `adapter-server`, `cell-membership`, `cell-records`, `cell`, `host`, `log`, `writer` |
 | [`merge-readmission`](shells/merge-readmission.json) | 7 | 0 | - | `catalog`, `fold-core`, `fold-persisted` |
-| [`multi-replay`](shells/multi-replay.json) | 61 | 2 | - | `cell`, `fold-persisted`, `history`, `log`, `session`, `tx`, `value`, `writer` |
+| [`multi-replay`](shells/multi-replay.json) | 66 | 2 | - | `cell`, `fold-persisted`, `history`, `log`, `session`, `tx`, `value`, `writer` |
 | [`multiplexed-replay`](shells/multiplexed-replay.json) | 1 | 0 | - | `tx` |
-| [`n1-idle-floor`](shells/n1-idle-floor.json) | 34 | 3 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `host`, `identity`, `log`, `rust/proto`, `wire`, `writer` |
+| [`n1-idle-floor`](shells/n1-idle-floor.json) | 37 | 3 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `host`, `identity`, `log`, `rust/proto`, `wire`, `writer` |
 | [`named-floor`](shells/named-floor.json) | 1 | 0 | - | `erasure` |
-| [`native-decisions`](shells/native-decisions.json) | 44 | 2 | - | `fold-persisted`, `log`, `tx`, `writer` |
+| [`native-decisions`](shells/native-decisions.json) | 47 | 2 | - | `fold-core`, `fold-persisted`, `log`, `tx`, `writer` |
 | [`no-place-owner`](shells/no-place-owner.json) | 0 | 1 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `host`, `tx` |
 | [`oidc-active-proof`](shells/oidc-active-proof.json) | 7 | 0 | - | `auth` |
 | [`oidc-issuer-exchange`](shells/oidc-issuer-exchange.json) | 3 | 2 | - | `auth` |
-| [`oidc-proof-lifetime`](shells/oidc-proof-lifetime.json) | 5 | 0 | - | `auth` |
+| [`oidc-proof-lifetime`](shells/oidc-proof-lifetime.json) | 5 | 0 | - | `auth`, `principal` |
 | [`oidc-validity`](shells/oidc-validity.json) | 9 | 0 | - | `auth`, `host` |
 | [`one-listener`](shells/one-listener.json) | 14 | 1 | - | `net`, every crate |
-| [`one-placer`](shells/one-placer.json) | 7 | 1 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `crypto`, `database`, `domain`, `keys`, `tx`, `value` |
+| [`one-placer`](shells/one-placer.json) | 16 | 1 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `crypto`, `database`, `domain`, `keys`, `tx`, `value` |
 | [`one-refusal`](shells/one-refusal.json) | 16 | 0 | - | `columnar`, `lang`, `value` |
-| [`operator-authority`](shells/operator-authority.json) | 32 | 3 | - | `**`, `adapter-api`, `adapter-server`, `cell-records`, `cell`, `host`, `identity`, `trust`, `writer` |
+| [`operator-authority`](shells/operator-authority.json) | 35 | 3 | - | `**`, `adapter-api`, `adapter-server`, `cell-records`, `cell`, `host`, `identity`, `trust`, `writer` |
+| [`operator-names`](shells/operator-names.json) | 16 | 0 | - | `domain` |
+| [`ordered-number`](shells/ordered-number.json) | 12 | 0 | - | `scalar`, `value` |
 | [`ordered-packs`](shells/ordered-packs.json) | 11 | 0 | - | `catalog`, `cow-tree`, `fold-persisted`, `format`, `index`, `unit-store` |
 | [`ordered-principal-revocations`](shells/ordered-principal-revocations.json) | 7 | 0 | - | `fold-persisted`, `tx`, `writer` |
 | [`ordered-stage-time`](shells/ordered-stage-time.json) | 6 | 7 | - | `maintenance`, `tx`, `writer`, every crate |
 | [`ordered-tuple-key`](shells/ordered-tuple-key.json) | 5 | 0 | - | `typed`, `value` |
-| [`owner-archive-passive`](shells/owner-archive-passive.json) | 8 | 0 | - | `adapter-server`, `cell`, `database`, `host`, `writer` |
+| [`owner-archive-passive`](shells/owner-archive-passive.json) | 12 | 0 | - | `adapter-server`, `cell`, `database`, `host`, `log`, `writer` |
 | [`owner-catalog-maintenance`](shells/owner-catalog-maintenance.json) | 7 | 1 | - | `maintenance`, `tx`, `writer` |
 | [`owner-edep`](shells/owner-edep.json) | 5 | 0 | - | `adapter-server`, `database`, `erase-ledger`, `fold-persisted`, `tx` |
-| [`owner-family-admission`](shells/owner-family-admission.json) | 2 | 4 | - | `database`, `fold-persisted`, `session`, `writer` |
-| [`owner-feed-routed`](shells/owner-feed-routed.json) | 11 | 0 | - | `adapter-server`, `rust/release` |
+| [`owner-family-admission`](shells/owner-family-admission.json) | 7 | 4 | - | `database`, `fold-persisted`, `session`, `writer` |
+| [`owner-feed-routed`](shells/owner-feed-routed.json) | 12 | 0 | - | `adapter-server`, `rust/release` |
 | [`owner-idle-time-floor`](shells/owner-idle-time-floor.json) | 1 | 0 | - | `adapter-server` |
-| [`owner-mask-fence`](shells/owner-mask-fence.json) | 20 | 0 | - | `cow-tree`, `erasure`, `fold-persisted`, `reclaim-ledger`, `value` |
+| [`owner-mask-fence`](shells/owner-mask-fence.json) | 21 | 0 | - | `cow-tree`, `erasure`, `fold-persisted`, `reclaim-ledger`, `value` |
 | [`owner-page-ct`](shells/owner-page-ct.json) | 2 | 0 | - | `adapter-server` |
 | [`owner-page-handoff`](shells/owner-page-handoff.json) | 1 | 0 | - | `writer` |
 | [`owner-page-mark`](shells/owner-page-mark.json) | 1 | 0 | - | `writer` |
 | [`owner-page-routing`](shells/owner-page-routing.json) | 3 | 0 | - | `adapter-server`, `rust/proto` |
-| [`owner-page-time-three-valued`](shells/owner-page-time-three-valued.json) | 5 | 0 | - | `adapter-api`, `rust/proto`, `writer` |
+| [`owner-page-time-three-valued`](shells/owner-page-time-three-valued.json) | 7 | 0 | - | `adapter-api`, `rust/proto`, `writer` |
 | [`owner-seal-archive`](shells/owner-seal-archive.json) | 3 | 0 | - | `reclaim-ledger`, `writer` |
 | [`owner-segments`](shells/owner-segments.json) | 5 | 0 | - | `history`, `log` |
-| [`owner-single-log`](shells/owner-single-log.json) | 6 | 1 | - | `adapter-api`, `adapter-server`, `cell`, `history`, `writer` |
-| [`page-exclusion`](shells/page-exclusion.json) | 51 | 0 | - | `format`, `lang`, `plan`, `query-operators`, `query-scan`, `sql-indexes`, `typed`, `value` |
-| [`page-successors`](shells/page-successors.json) | 80 | 0 | - | `blob`, `catalog`, `erasure`, `fold-persisted`, `keys`, `lineage`, `maintenance`, `unit-store`, `writer` |
+| [`owner-single-log`](shells/owner-single-log.json) | 10 | 1 | - | `adapter-api`, `adapter-server`, `cell`, `history`, `writer` |
+| [`page-exclusion`](shells/page-exclusion.json) | 65 | 0 | - | `format`, `lang`, `plan`, `query-operators`, `query-scan`, `sql-indexes`, `typed`, `value` |
+| [`page-successors`](shells/page-successors.json) | 94 | 0 | - | `blob`, `catalog`, `erasure`, `fold-persisted`, `keys`, `lineage`, `maintenance`, `unit-store`, `writer` |
 | [`page-values`](shells/page-values.json) | 19 | 0 | - | `erasure`, `format`, `maintenance` |
 | [`partials-sum`](shells/partials-sum.json) | 2 | 7 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `tx`, `writer` |
-| [`peer-io-lifetime`](shells/peer-io-lifetime.json) | 5 | 0 | - | `adapter-server`, `net` |
-| [`pending-dues-scope`](shells/pending-dues-scope.json) | 22 | 0 | - | `adapter-server`, `cell` |
+| [`peer-io-lifetime`](shells/peer-io-lifetime.json) | 19 | 0 | - | `adapter-server`, `net` |
+| [`pending-dues-scope`](shells/pending-dues-scope.json) | 26 | 0 | - | `adapter-server`, `cell`, `typed` |
 | [`persisted-carrier-freeze`](shells/persisted-carrier-freeze.json) | 2 | 0 | - | `tx` |
-| [`pin-floor`](shells/pin-floor.json) | 19 | 3 | - | `fold-persisted`, `history`, `tx`, `typed-memory`, `writer` |
-| [`place-census`](shells/place-census.json) | 33 | 0 | - | `adapter-server`, `database`, `fold-persisted`, `index`, `tx`, `typed-memory`, `typed`, `writer` |
+| [`pin-floor`](shells/pin-floor.json) | 29 | 3 | - | `fold-persisted`, `history`, `tx`, `typed-memory`, `writer` |
+| [`place-census`](shells/place-census.json) | 40 | 0 | - | `adapter-server`, `database`, `fold-persisted`, `index`, `tx`, `typed-memory`, `typed`, `writer` |
 | [`placed-erase-receipt`](shells/placed-erase-receipt.json) | 36 | 1 | - | `database`, `erase-ledger`, `erasure`, `keys`, `reclaim`, `unit-store`, `writer` |
 | [`placed-evidence-carrier`](shells/placed-evidence-carrier.json) | 1 | 0 | - | `log` |
 | [`placed-only-descriptors-frozen`](shells/placed-only-descriptors-frozen.json) | 0 | 0 | `frozen_proto`, `open_admissions` | `catalog`, `fold-persisted`, `format`, `history`, `tx` |
 | [`placed-row-keys`](shells/placed-row-keys.json) | 44 | 0 | - | `fold-persisted`, `resolve`, `tx`, `value` |
-| [`placed-stage-binding`](shells/placed-stage-binding.json) | 2 | 0 | - | `adapter-server`, `writer` |
-| [`placed-typed-reads`](shells/placed-typed-reads.json) | 13 | 3 | - | `adapter-server`, `database`, `fold-persisted`, `typed-memory`, `typed` |
-| [`plaintext-egress`](shells/plaintext-egress.json) | 21 | 6 | - | `adapter-server`, `auth`, `blob`, `catalog`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `cli`, `database`, `effects`, `erasure`, `ffi`, `flight-sql`, `fold-persisted`, `history`, `host`, `keys`, `lineage`, `log`, `maintenance`, `pgwire`, `query-operators`, `query-scan`, `query`, `read-tiers`, `resolve`, `scratch`, `seal`, `session`, `tx`, `typed`, `unit-store`, `writer`, every crate |
-| [`policy-codes`](shells/policy-codes.json) | 11 | 1 | - | `adapter-api`, `auth`, `aws/terraform`, `trust`, `value`, `wire` |
-| [`pool-due-move`](shells/pool-due-move.json) | 19 | 0 | - | `cell-due`, `cell`, `host`, `log`, `writer` |
-| [`pool-feed`](shells/pool-feed.json) | 36 | 3 | - | `adapter-server`, `host`, `pool-feed` |
-| [`predicate-erasure`](shells/predicate-erasure.json) | 47 | 0 | - | `database`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `history`, `host`, `log`, `value`, `writer` |
+| [`placed-stage-binding`](shells/placed-stage-binding.json) | 1 | 0 | - | `writer` |
+| [`placed-typed-reads`](shells/placed-typed-reads.json) | 15 | 3 | - | `adapter-server`, `database`, `fold-persisted`, `typed-memory`, `typed` |
+| [`plaintext-egress`](shells/plaintext-egress.json) | 23 | 6 | - | `adapter-server`, `auth`, `blob`, `catalog`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `cli`, `database`, `effects`, `erasure`, `ffi`, `flight-sql`, `fold-persisted`, `history`, `host`, `keys`, `lineage`, `log`, `maintenance`, `pgwire`, `query-operators`, `query-scan`, `query`, `read-tiers`, `resolve`, `scratch`, `seal`, `session`, `tx`, `typed`, `unit-store`, `writer`, every crate |
+| [`policy-codes`](shells/policy-codes.json) | 11 | 1 | - | `adapter-api`, `aws/terraform`, `principal`, `trust`, `value`, `wire` |
+| [`pool-due-move`](shells/pool-due-move.json) | 27 | 0 | - | `cell-due`, `cell`, `host`, `log`, `writer` |
+| [`pool-feed`](shells/pool-feed.json) | 45 | 4 | - | `adapter-server`, `host`, `pool-feed` |
+| [`predicate-erasure`](shells/predicate-erasure.json) | 51 | 0 | - | `database`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `history`, `host`, `log`, `value`, `writer` |
 | [`prepared-execution`](shells/prepared-execution.json) | 2 | 0 | - | `session` |
-| [`primary-row-page`](shells/primary-row-page.json) | 17 | 0 | - | `database`, `fold-persisted`, `typed-memory`, `typed` |
+| [`primary-row-page`](shells/primary-row-page.json) | 19 | 0 | - | `database`, `fold-persisted`, `typed-memory`, `typed` |
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
-| [`purge-receipt`](shells/purge-receipt.json) | 38 | 2 | - | `adapter-api`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `writer` |
-| [`queries-filter`](shells/queries-filter.json) | 9 | 0 | - | `query-scan`, `query`, `session`, `value` |
-| [`quota-backstop`](shells/quota-backstop.json) | 4 | 1 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `tx`, `writer` |
+| [`purge-receipt`](shells/purge-receipt.json) | 43 | 2 | - | `adapter-api`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `writer` |
+| [`queries-filter`](shells/queries-filter.json) | 12 | 0 | - | `adapter-api`, `query-scan`, `query`, `session`, `value` |
+| [`quota-backstop`](shells/quota-backstop.json) | 5 | 1 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `tx`, `writer` |
 | [`r60-birth`](shells/r60-birth.json) | 2 | 0 | - | `fold-persisted`, `tx` |
-| [`r79-applied`](shells/r79-applied.json) | 1 | 0 | - | `adapter-server`, `conformance` |
+| [`r79-applied`](shells/r79-applied.json) | 1 | 0 | - | `adapter-server` |
 | [`r79-certified-fork`](shells/r79-certified-fork.json) | 1 | 1 | - | `cell` |
 | [`r79-lineage-head`](shells/r79-lineage-head.json) | 2 | 0 | - | `adapter-api`, `cell` |
 | [`r79-restore-certificate`](shells/r79-restore-certificate.json) | 1 | 0 | - | `adapter-server` |
-| [`r97-shard-anchor`](shells/r97-shard-anchor.json) | 3 | 0 | - | `fold-persisted`, `tx`, `value` |
+| [`r97-shard-anchor`](shells/r97-shard-anchor.json) | 5 | 0 | - | `fold-persisted`, `tx`, `value` |
 | [`ranked-window`](shells/ranked-window.json) | 6 | 0 | - | `typed` |
-| [`wakeup-debt`](shells/wakeup-debt.json) | 15 | 0 | - | `adapter-server`, `cell`, `row-deadlines`, `typed-memory`, `typed` |
-| [`read-consistency`](shells/read-consistency.json) | 42 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `database`, `index`, `tx`, `typed`, `writer` |
+| [`read-consistency`](shells/read-consistency.json) | 50 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `database`, `index`, `tx`, `typed`, `writer` |
 | [`read-reply-edep`](shells/read-reply-edep.json) | 13 | 0 | - | `adapter-server`, `database`, `rust/proto`, `typed-memory` |
 | [`reader-refuses-below-cutover-floor`](shells/reader-refuses-below-cutover-floor.json) | 1 | 0 | - | `cell` |
-| [`receipt-extension`](shells/receipt-extension.json) | 13 | 1 | - | `tx` |
+| [`receipt-extension`](shells/receipt-extension.json) | 17 | 1 | - | `tx` |
 | [`receipt-handoff`](shells/receipt-handoff.json) | 9 | 2 | - | `tx`, `typed-memory`, `typed` |
-| [`receipt-namespace-encoding`](shells/receipt-namespace-encoding.json) | 3 | 0 | - | `adapter-api`, `trust`, `typed` |
+| [`receipt-namespace-encoding`](shells/receipt-namespace-encoding.json) | 3 | 0 | - | `adapter-api`, `principal`, `typed` |
+| [`recent-counts`](shells/recent-counts.json) | 5 | 0 | - | `effects` |
 | [`reclaim-kernel-step`](shells/reclaim-kernel-step.json) | 10 | 4 | - | `reclaim` |
-| [`reclaim-wiring`](shells/reclaim-wiring.json) | 27 | 3 | - | `erasure`, `lineage`, `log`, every crate |
+| [`reclaim-wiring`](shells/reclaim-wiring.json) | 30 | 3 | - | `erasure`, `lineage`, `log`, every crate |
 | [`record-extension`](shells/record-extension.json) | 10 | 1 | - | `fold-persisted`, `format`, `host`, `log`, `tx`, `writer` |
-| [`recorded-request`](shells/recorded-request.json) | 25 | 0 | - | `adapter-server`, `tx`, `typed` |
-| [`recovery-certificate`](shells/recovery-certificate.json) | 72 | 4 | - | `adapter-api`, `adapter-server`, `cell`, `crypto`, `fold-persisted`, `keys`, `s3`, `writer` |
-| [`region-answer`](shells/region-answer.json) | 5 | 4 | - | `cell`, `database`, `host`, `writer`, every crate |
+| [`recorded-request`](shells/recorded-request.json) | 33 | 0 | - | `adapter-server`, `tx`, `typed` |
+| [`recovery-certificate`](shells/recovery-certificate.json) | 99 | 4 | - | `adapter-api`, `adapter-server`, `cell`, `crypto`, `fold-persisted`, `keys`, `s3`, `writer` |
+| [`region-answer`](shells/region-answer.json) | 7 | 4 | - | `adapter-server`, `cell`, `database`, `host`, `writer`, every crate |
 | [`region-exposure`](shells/region-exposure.json) | 6 | 0 | - | `cell`, `writer` |
-| [`registered-retained-roots`](shells/registered-retained-roots.json) | 64 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `typed-memory`, `writer`, every crate |
-| [`registry-discovery-edep`](shells/registry-discovery-edep.json) | 5 | 0 | - | `adapter-server`, `typed` |
+| [`registered-retained-roots`](shells/registered-retained-roots.json) | 75 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `typed-memory`, `writer`, every crate |
+| [`registry-discovery-edep`](shells/registry-discovery-edep.json) | 4 | 0 | - | `adapter-server`, `typed` |
 | [`remote-port`](shells/remote-port.json) | 2 | 4 | - | `cell`, `writer` |
 | [`request-facts`](shells/request-facts.json) | 4 | 0 | - | `typed` |
-| [`reservation-order`](shells/reservation-order.json) | 82 | 2 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `format`, `index-witness`, `tx`, `typed`, `writer` |
-| [`restorable-floor`](shells/restorable-floor.json) | 91 | 2 | - | `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `reclaim-ledger`, `reclaim`, `tx`, `writer`, every crate |
-| [`restore-chain`](shells/restore-chain.json) | 38 | 0 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `writer` |
+| [`reservation-order`](shells/reservation-order.json) | 84 | 2 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `format`, `index-witness`, `tx`, `typed`, `writer` |
+| [`restorable-floor`](shells/restorable-floor.json) | 109 | 2 | - | `cell-records`, `cell`, `collection`, `erasure`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `reclaim`, `tx`, `writer`, every crate |
+| [`restore-chain`](shells/restore-chain.json) | 40 | 0 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `writer` |
 | [`restore-fork-cut-t-regression`](shells/restore-fork-cut-t-regression.json) | 2 | 0 | - | `fold-persisted` |
 | [`restore-mark-versions`](shells/restore-mark-versions.json) | 4 | 0 | - | `adapter-server`, `cell-records`, `cell`, `log` |
-| [`restore-receipt-coordinates`](shells/restore-receipt-coordinates.json) | 8 | 0 | - | `adapter-server`, `cell-records`, `cell`, `tx`, `writer` |
-| [`restore-scales`](shells/restore-scales.json) | 36 | 2 | - | `catalog`, `cell-records`, `cell`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `tx`, `writer` |
-| [`resumable-tokens`](shells/resumable-tokens.json) | 8 | 0 | - | `adapter-server`, `cell-records` |
+| [`restore-receipt-coordinates`](shells/restore-receipt-coordinates.json) | 9 | 0 | - | `adapter-server`, `cell-records`, `cell`, `tx`, `writer` |
+| [`restore-scales`](shells/restore-scales.json) | 41 | 2 | - | `catalog`, `cell-records`, `cell`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `tx`, `writer` |
+| [`resumable-tokens`](shells/resumable-tokens.json) | 10 | 0 | - | `adapter-server`, `cell-records` |
 | [`retained-root-after-purge`](shells/retained-root-after-purge.json) | 3 | 0 | - | `fold-persisted`, `lineage` |
-| [`retained-trust-predecessor`](shells/retained-trust-predecessor.json) | 18 | 0 | - | `erasure`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer` |
-| [`retirement-gate`](shells/retirement-gate.json) | 7 | 4 | - | `cell`, `erase-ledger`, `erasure`, every crate |
-| [`reverse-birth`](shells/reverse-birth.json) | 76 | 4 | - | `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `writer` |
+| [`retained-trust-predecessor`](shells/retained-trust-predecessor.json) | 22 | 0 | - | `erasure`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer` |
+| [`retirement-gate`](shells/retirement-gate.json) | 9 | 4 | - | `collection`, `erase-ledger`, `erasure`, every crate |
+| [`reverse-birth`](shells/reverse-birth.json) | 81 | 4 | - | `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `writer` |
 | [`root-chain`](shells/root-chain.json) | 13 | 0 | - | `tx`, `writer` |
 | [`root-publication-exclusive`](shells/root-publication-exclusive.json) | 8 | 0 | - | `lineage`, `writer` |
 | [`root-ranking-coordinates`](shells/root-ranking-coordinates.json) | 2 | 0 | - | `erasure`, `reclaim` |
 | [`root-sketches`](shells/root-sketches.json) | 1 | 0 | - | `writer` |
-| [`route-journal`](shells/route-journal.json) | 137 | 0 | - | `adapter-api`, `adapter-server`, `cell-membership`, `cell-records`, `cell` |
+| [`route-journal`](shells/route-journal.json) | 150 | 0 | - | `adapter-api`, `adapter-server`, `cell-membership`, `cell-records`, `cell` |
+| [`router-pass`](shells/router-pass.json) | 13 | 0 | - | `writer` |
 | [`row-addresses`](shells/row-addresses.json) | 30 | 5 | - | `adapter-server`, `database`, `fold-persisted`, `tx` |
-| [`row-deadline-head`](shells/row-deadline-head.json) | 32 | 0 | - | `adapter-api`, `adapter-server`, `history`, `log`, `pool-feed`, `row-deadlines`, `typed-memory`, `typed`, `writer` |
+| [`row-deadline-head`](shells/row-deadline-head.json) | 33 | 0 | - | `adapter-api`, `adapter-server`, `history`, `log`, `pool-feed`, `row-deadlines`, `typed-memory`, `typed`, `writer` |
 | [`row-deadline-move`](shells/row-deadline-move.json) | 9 | 0 | - | `cell-due`, `cell`, `log`, `row-deadlines` |
-| [`row-expiry`](shells/row-expiry.json) | 36 | 0 | - | `adapter-server`, `database`, `query-scan`, `tx`, `typed` |
+| [`row-expiry`](shells/row-expiry.json) | 38 | 0 | - | `adapter-server`, `database`, `query-scan`, `tx`, `typed` |
 | [`row-filter`](shells/row-filter.json) | 8 | 0 | - | `typed` |
 | [`row-lifetime`](shells/row-lifetime.json) | 4 | 0 | - | `adapter-api`, `typed` |
 | [`row-settle`](shells/row-settle.json) | 2 | 0 | - | `tx`, `writer` |
-| [`rows-only`](shells/rows-only.json) | 24 | 0 | - | `adapter-api`, `columnar`, `eval`, `fold-persisted`, `format`, `query-operators`, `query` |
-| [`s3e-typed-refusals`](shells/s3e-typed-refusals.json) | 20 | 0 | - | `cell-due`, `cell`, `fold-persisted`, `rust/proto`, `tx`, `wire`, `writer` |
+| [`rows-only`](shells/rows-only.json) | 35 | 0 | - | `adapter-api`, `columnar`, `eval`, `fold-persisted`, `format`, `query-operators`, `query` |
+| [`s3e-typed-refusals`](shells/s3e-typed-refusals.json) | 21 | 0 | - | `cell-due`, `cell`, `fold-persisted`, `rust/proto`, `tx`, `wire`, `writer` |
 | [`saturating-adds`](shells/saturating-adds.json) | 19 | 0 | - | `adapter-server`, `tx`, `typed` |
-| [`scalar-trace`](shells/scalar-trace.json) | 14 | 1 | - | `cell-membership`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `query-operators`, `query-scan`, `query`, `sql-indexes`, `sql`, `text`, `value`, `verification/rtdb` |
+| [`scalar-list-reads`](shells/scalar-list-reads.json) | 12 | 0 | - | `value` |
+| [`scalar-trace`](shells/scalar-trace.json) | 33 | 1 | - | `cell-membership`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `plan`, `query-operators`, `query-scan`, `query`, `scalar`, `sql-indexes`, `sql`, `text`, `value`, `verification/rtdb` |
 | [`scan-page-window-proof`](shells/scan-page-window-proof.json) | 1 | 0 | - | `history` |
-| [`scan`](shells/scan.json) | 17 | 5 | - | `fold-core`, `fold-persisted`, `query-scan` |
+| [`scan`](shells/scan.json) | 21 | 5 | - | `fold-core`, `fold-persisted`, `query-scan` |
 | [`scope-mail-deleted`](shells/scope-mail-deleted.json) | 1 | 1 | - | `cell-due`, `rust/**` |
-| [`scoped-delivery`](shells/scoped-delivery.json) | 33 | 0 | - | `adapter-server`, `cell`, `effects`, `head-look`, `log`, `session`, `trust`, `writer` |
+| [`scoped-delivery`](shells/scoped-delivery.json) | 40 | 1 | - | `adapter-server`, `cell`, `database`, `effects`, `fold-persisted`, `head-look`, `log`, `session`, `trust`, `writer` |
 | [`scoped-erase-publication`](shells/scoped-erase-publication.json) | 1 | 0 | - | `erasure` |
 | [`scoped-erase`](shells/scoped-erase.json) | 5 | 0 | - | `erasure`, `tx`, `writer` |
 | [`scoped-feed-frontier`](shells/scoped-feed-frontier.json) | 7 | 0 | - | `adapter-server`, `host`, `native-api` |
-| [`scoped-head-cas`](shells/scoped-head-cas.json) | 3 | 0 | - | `log` |
+| [`scoped-head-cas`](shells/scoped-head-cas.json) | 5 | 0 | - | `log` |
 | [`scoped-progress`](shells/scoped-progress.json) | 6 | 0 | - | `adapter-server`, `native-api`, `session` |
-| [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 8 | 0 | - | `host`, `query`, `text-epochs`, `typed` |
-| [`seal-evidence`](shells/seal-evidence.json) | 162 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
-| [`sealed-changes`](shells/sealed-changes.json) | 67 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
+| [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 10 | 0 | - | `host`, `query`, `text-epochs`, `tx`, `typed` |
+| [`seal-evidence`](shells/seal-evidence.json) | 191 | 2 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx`, `typed`, `unit-store`, `value`, `writer`, every crate |
+| [`sealed-changes`](shells/sealed-changes.json) | 80 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
+| [`search-declaration`](shells/search-declaration.json) | 10 | 0 | - | `text` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
-| [`seat-roll`](shells/seat-roll.json) | 50 | 1 | - | `cell`, `host`, `log`, `writer` |
-| [`section-coverage`](shells/section-coverage.json) | 31 | 3 | - | `fold-persisted`, `index`, `maintenance`, `sql-indexes`, `tx`, `typed` |
-| [`segment-unit-filter`](shells/segment-unit-filter.json) | 20 | 1 | - | `catalog`, `erasure`, `fold-core`, `fold-persisted`, `format`, `maintenance`, `writer` |
-| [`series-slots`](shells/series-slots.json) | 3 | 0 | - | `fold-persisted`, `format` |
+| [`seat-roll`](shells/seat-roll.json) | 56 | 1 | - | `cell`, `host`, `log`, `writer` |
+| [`section-coverage`](shells/section-coverage.json) | 31 | 3 | - | `adapter-server`, `fold-persisted`, `index`, `maintenance`, `sql-indexes`, `tx`, `typed` |
+| [`segment-unit-filter`](shells/segment-unit-filter.json) | 23 | 1 | - | `catalog`, `erasure`, `fold-core`, `fold-persisted`, `format`, `maintenance`, `writer` |
+| [`series-slots`](shells/series-slots.json) | 12 | 0 | - | `fold-persisted`, `format` |
+| [`session-state`](shells/session-state.json) | 47 | 0 | - | `session` |
 | [`shard-arm-observations`](shells/shard-arm-observations.json) | 3 | 0 | - | `tx` |
 | [`shard-capacity`](shells/shard-capacity.json) | 1 | 0 | - | `log` |
 | [`shard-clock`](shells/shard-clock.json) | 0 | 1 | - | `writer` |
 | [`shard-completeness`](shells/shard-completeness.json) | 2 | 0 | - | `writer` |
-| [`shard-disposal`](shells/shard-disposal.json) | 8 | 0 | - | `cell`, `reclaim-ledger`, `writer` |
+| [`shard-disposal`](shells/shard-disposal.json) | 11 | 0 | - | `collection`, `reclaim-ledger`, `writer` |
 | [`shard-due-route`](shells/shard-due-route.json) | 9 | 1 | - | `cell-due`, `cell-records`, `cell`, `row-deadlines`, `typed`, `writer` |
 | [`shard-expiry`](shells/shard-expiry.json) | 2 | 0 | - | `tx` |
-| [`shard-flush-erasure`](shells/shard-flush-erasure.json) | 11 | 0 | - | `reclaim`, `tx`, `writer` |
+| [`shard-flush-erasure`](shells/shard-flush-erasure.json) | 13 | 0 | - | `reclaim`, `tx`, `writer` |
 | [`shard-holder-reads`](shells/shard-holder-reads.json) | 7 | 1 | - | `cell`, `tx`, `typed`, `value` |
 | [`shard-lifecycle-guard`](shells/shard-lifecycle-guard.json) | 6 | 1 | - | `cell`, `fold-persisted`, `writer` |
 | [`shard-placement`](shells/shard-placement.json) | 2 | 0 | - | `history` |
@@ -387,58 +411,64 @@ Every section after this one records what became of an earlier law at the commit
 | [`shard-total-clearance-transfer`](shells/shard-total-clearance-transfer.json) | 0 | 1 | - | `tx` |
 | [`sharded-serving`](shells/sharded-serving.json) | 3 | 0 | - | `fold-persisted`, `plan` |
 | [`share-row-addresses`](shells/share-row-addresses.json) | 3 | 0 | - | `tx` |
-| [`shared-reach`](shells/shared-reach.json) | 78 | 1 | - | `blob`, `erasure`, `reclaim-ledger`, `unit-store`, `writer` |
+| [`shared-reach`](shells/shared-reach.json) | 92 | 1 | - | `blob`, `erase-ledger`, `erasure`, `reclaim-ledger`, `unit-store`, `writer` |
 | [`signed-slice-replacement`](shells/signed-slice-replacement.json) | 6 | 0 | - | `index`, `maintenance` |
 | [`slice-handoff`](shells/slice-handoff.json) | 1 | 1 | - | `tx` |
-| [`sort-cutoff`](shells/sort-cutoff.json) | 12 | 1 | - | `query-operators`, `sql-indexes`, `text` |
+| [`sort-cutoff`](shells/sort-cutoff.json) | 13 | 1 | - | `query-operators`, `sql-indexes`, `text` |
 | [`span-admission`](shells/span-admission.json) | 1 | 0 | - | `adapter-server` |
+| [`span-recording`](shells/span-recording.json) | 8 | 0 | - | `observe` |
 | [`speculative-submit-settlement`](shells/speculative-submit-settlement.json) | 18 | 0 | - | `adapter-server`, `fold-persisted`, `typed-memory`, `value`, `writer` |
 | [`split-handoff`](shells/split-handoff.json) | 2 | 0 | - | `format`, `tx` |
-| [`sql-pinned-capture`](shells/sql-pinned-capture.json) | 28 | 1 | - | `cell`, `fold-persisted`, `host`, `query-scan`, `query`, `sql-indexes` |
-| [`sql-preparation-handoff`](shells/sql-preparation-handoff.json) | 2 | 0 | - | `pgwire`, `session` |
-| [`stage-leases`](shells/stage-leases.json) | 18 | 1 | - | `fold-persisted`, `tx`, `writer` |
-| [`staged-publication`](shells/staged-publication.json) | 147 | 4 | - | `adapter-api`, `adapter-server`, `database`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `typed`, `writer` |
+| [`sql-pinned-capture`](shells/sql-pinned-capture.json) | 31 | 1 | - | `cell`, `engine`, `fold-persisted`, `query-scan`, `query`, `sql-indexes` |
+| [`sql-preparation-handoff`](shells/sql-preparation-handoff.json) | 6 | 0 | - | `pgwire`, `session` |
+| [`stage-leases`](shells/stage-leases.json) | 21 | 1 | - | `fold-persisted`, `tx`, `typed`, `writer` |
+| [`staged-publication`](shells/staged-publication.json) | 143 | 4 | - | `adapter-api`, `adapter-server`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `typed`, `writer` |
 | [`staged-remote`](shells/staged-remote.json) | 1 | 0 | - | `writer` |
-| [`staging-disposal`](shells/staging-disposal.json) | 41 | 0 | - | `blob`, `cell`, `erasure`, `log`, `reclaim-ledger`, `s3`, `store`, `unit-store`, `writer` |
-| [`standing`](shells/standing.json) | 23 | 1 | - | `cell-records`, `cell`, `log`, `tx`, `writer` |
+| [`staging-disposal`](shells/staging-disposal.json) | 43 | 0 | - | `blob`, `cell`, `erasure`, `log`, `reclaim-ledger`, `s3`, `store`, `typed-memory`, `unit-store`, `writer` |
+| [`standing`](shells/standing.json) | 29 | 1 | - | `cell-records`, `cell`, `log`, `tx`, `writer` |
 | [`stated-lengths`](shells/stated-lengths.json) | 3 | 2 | - | `cell-membership`, `host`, `maintenance`, `net`, `pgwire`, `unit-store`, every crate |
 | [`stored-cover`](shells/stored-cover.json) | 2 | 0 | - | `geometry`, `index` |
 | [`stream-order`](shells/stream-order.json) | 1 | 0 | - | `history` |
-| [`strict-scan-producer`](shells/strict-scan-producer.json) | 4 | 0 | - | `adapter-api`, `adapter-server` |
+| [`strict-scan-producer`](shells/strict-scan-producer.json) | 6 | 0 | - | `adapter-api`, `adapter-server`, `database` |
 | [`sub-reader-common-to`](shells/sub-reader-common-to.json) | 3 | 0 | - | `adapter-server` |
 | [`sub-reader-pin-bound`](shells/sub-reader-pin-bound.json) | 3 | 0 | - | `adapter-server`, `database` |
-| [`submit-reader-scope`](shells/submit-reader-scope.json) | 12 | 0 | - | `adapter-server`, `auth`, `rust/proto`, `trust`, `wire`, `writer` |
-| [`suspension`](shells/suspension.json) | 133 | 3 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `lineage`, `log`, `tx`, `typed`, `writer` |
+| [`submit-reader-scope`](shells/submit-reader-scope.json) | 9 | 0 | - | `adapter-server`, `principal`, `rust/proto`, `trust`, `wire`, `writer` |
+| [`suspension`](shells/suspension.json) | 145 | 3 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `lineage`, `log`, `tx`, `typed`, `writer` |
 | [`synced-answers`](shells/synced-answers.json) | 13 | 1 | - | `store-fs` |
 | [`system-xact`](shells/system-xact.json) | 5 | 1 | - | `adapter-api`, `rust/proto`, `tx`, `typed` |
 | [`telemetry-network`](shells/telemetry-network.json) | 5 | 1 | - | `host`, `outbound` |
+| [`temporal-adapters`](shells/temporal-adapters.json) | 11 | 0 | - | `value` |
 | [`tenure-fences`](shells/tenure-fences.json) | 94 | 4 | - | `adapter-server`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `identity`, `log`, `rust/proto`, `tx`, `typed`, `writer` |
 | [`terminal-cut-time`](shells/terminal-cut-time.json) | 4 | 0 | - | `cell`, `writer` |
-| [`terminal-disposal`](shells/terminal-disposal.json) | 38 | 1 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage`, `log`, `reclaim`, `writer` |
-| [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 15 | 0 | - | `adapter-server`, `cell-records`, `deploy`, `domain`, `fold-persisted`, `identity` |
+| [`terminal-disposal`](shells/terminal-disposal.json) | 40 | 1 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage`, `log`, `reclaim`, `writer` |
+| [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 22 | 0 | - | `adapter-server`, `cell-records`, `deploy`, `domain`, `fold-persisted`, `identity` |
 | [`terminal-split`](shells/terminal-split.json) | 13 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `log` |
-| [`terminal-successor`](shells/terminal-successor.json) | 78 | 4 | - | `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `writer`, every crate |
+| [`terminal-successor`](shells/terminal-successor.json) | 80 | 4 | - | `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `writer`, every crate |
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |
 | [`text-labels`](shells/text-labels.json) | 5 | 0 | - | `tx` |
-| [`text-statistics-epoch`](shells/text-statistics-epoch.json) | 74 | 0 | - | `fold-persisted`, `query`, `text-epochs`, `tx`, `typed`, `writer` |
+| [`text-scoring`](shells/text-scoring.json) | 23 | 0 | - | `text` |
+| [`text-statistics-epoch`](shells/text-statistics-epoch.json) | 86 | 0 | - | `fold-persisted`, `query`, `text-epochs`, `tx`, `typed`, `writer` |
 | [`threshold-root`](shells/threshold-root.json) | 13 | 1 | - | `adapter-server`, `grpc`, `trust` |
 | [`time-window`](shells/time-window.json) | 5 | 0 | - | `tx`, `writer` |
 | [`timed-global`](shells/timed-global.json) | 5 | 0 | - | `tx`, `writer` |
 | [`top-page-salt`](shells/top-page-salt.json) | 6 | 0 | - | `fold-persisted` |
 | [`total-bound`](shells/total-bound.json) | 8 | 0 | - | `adapter-api`, `tx`, `typed` |
-| [`typed-busy`](shells/typed-busy.json) | 13 | 1 | - | `adapter-api`, `adapter-server`, `database`, `log`, `pgwire`, `wire` |
-| [`typed-place-hint`](shells/typed-place-hint.json) | 4 | 0 | - | `adapter-server`, `rust/proto`, `tx` |
+| [`typed-busy`](shells/typed-busy.json) | 19 | 1 | - | `adapter-api`, `adapter-server`, `database`, `log`, `pgwire`, `wire` |
+| [`typed-place-hint`](shells/typed-place-hint.json) | 9 | 0 | - | `adapter-server`, `rust/proto`, `tx` |
 | [`typed-place`](shells/typed-place.json) | 15 | 2 | - | `adapter-api`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `tx`, `typed`, `writer` |
 | [`typed-register-namespace`](shells/typed-register-namespace.json) | 8 | 0 | - | `blob`, `deploy`, `identity-aws`, `store` |
-| [`unit-binding-retirement`](shells/unit-binding-retirement.json) | 28 | 1 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `tx`, `typed-memory`, `typed`, `writer` |
-| [`unit-lineage-attach`](shells/unit-lineage-attach.json) | 7 | 0 | - | `database`, `tx`, `typed-memory`, `typed` |
+| [`unit-binding-retirement`](shells/unit-binding-retirement.json) | 33 | 1 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `tx`, `typed-memory`, `typed`, `writer` |
+| [`unit-lineage-attach`](shells/unit-lineage-attach.json) | 9 | 0 | - | `database`, `tx`, `typed-memory`, `typed` |
 | [`unknown-fields`](shells/unknown-fields.json) | 1 | 5 | - | `geometry`, `value`, every crate |
-| [`version-ceiling`](shells/version-ceiling.json) | 10 | 0 | - | `log` |
+| [`value-fields`](shells/value-fields.json) | 40 | 0 | - | `value` |
+| [`value-wide`](shells/value-wide.json) | 7 | 0 | - | `value` |
+| [`version-ceiling`](shells/version-ceiling.json) | 9 | 0 | - | `log` |
 | [`version-ordinal-index`](shells/version-ordinal-index.json) | 12 | 0 | - | `tx`, `typed-memory`, `typed` |
-| [`version-time`](shells/version-time.json) | 72 | 4 | - | `**`, `catalog`, `database`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `session`, `tx`, `value`, `writer` |
-| [`view-cache`](shells/view-cache.json) | 93 | 3 | - | `adapter-server`, `database`, `erase-ledger`, `fold-persisted`, `host`, `log`, `native-api`, `query`, `resolve`, `session`, `writer` |
-| [`whole-stream`](shells/whole-stream.json) | 6 | 2 | - | `adapter-api`, `adapter-server`, `grpc`, `native-api`, every crate |
-| [`window-pending`](shells/window-pending.json) | 45 | 0 | - | `log`, `native-api`, `session`, `tx`, `writer` |
+| [`version-time`](shells/version-time.json) | 87 | 4 | - | `**`, `catalog`, `database`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `session`, `tx`, `value`, `writer` |
+| [`view-cache`](shells/view-cache.json) | 101 | 3 | - | `adapter-server`, `database`, `erase-ledger`, `fold-persisted`, `host`, `log`, `native-api`, `query`, `resolve`, `session`, `writer` |
+| [`wakeup-debt`](shells/wakeup-debt.json) | 15 | 0 | - | `adapter-server`, `cell`, `row-deadlines`, `typed-memory`, `typed` |
+| [`whole-stream`](shells/whole-stream.json) | 7 | 2 | - | `adapter-api`, `adapter-server`, `grpc`, `native-api`, every crate |
+| [`window-pending`](shells/window-pending.json) | 50 | 0 | - | `log`, `native-api`, `session`, `tx`, `writer` |
 | [`witness-owners`](shells/witness-owners.json) | 2 | 0 | - | `tx` |
 | [`witnessed-assignment`](shells/witnessed-assignment.json) | 10 | 0 | - | `tx`, `writer` |
 | [`write-kinds`](shells/write-kinds.json) | 5 | 0 | - | `tx`, `writer` |
