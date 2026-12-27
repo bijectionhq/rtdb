@@ -14,6 +14,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::coercion::unsigned": "rust/crates/value/src/coercion.rs",
     "proof::coercion::a_cell_is_refused_where_its_cast_is": "rust/crates/value/src/coercion.rs",
     "proof::coercion::a_wider_type_admits_more": "rust/crates/value/src/coercion.rs",
     "proof::coercion::one_time_is_refused_in_every_unit": "rust/crates/value/src/coercion.rs",

@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::instant::Instant::whole": "rust/crates/value/src/instant_text/instant.rs",
+    "proof::instant::Instant::at_second": "rust/crates/value/src/instant_text/instant.rs",
     "proof::local_time::instants": "rust/crates/value/src/order/local_time.rs",
     "proof::local_time::day_instant": "rust/crates/value/src/order/local_time.rs",
     "proof::local_time::TimePlace::at": "rust/crates/value/src/order/local_time.rs",

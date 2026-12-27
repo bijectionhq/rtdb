@@ -23,6 +23,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::rows::climbs": "rust/crates/value/src/rows.rs",
     "proof::rows::first": "rust/crates/value/src/rows.rs",
     "proof::rows::gather": "rust/crates/value/src/rows.rs",
     "proof::rows::keep": "rust/crates/value/src/rows.rs",

@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::state::LinearSum::retained_bytes": "rust/crates/value/src/exact_sum/state.rs",
     "proof::coefficients::six": "rust/crates/value/src/exact_sum/coefficients.rs",
     "proof::coefficients::its_sign_is_repeated": "rust/crates/value/src/exact_sum/coefficients.rs",
     "proof::coefficients::one_writing": "rust/crates/value/src/exact_sum/coefficients.rs",
