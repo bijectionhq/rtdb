@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use aws_lc_rs::digest::{Context, SHA256, SHA256_OUTPUT_LEN};
 use logkeeper_contract::{Caller, CellId, IdentitySignature, KeeperId, SignKind, Zone};
-use logkeeper_net::CaIdentityVerifier;
+use logkeeper_net::{CaIdentityVerifier, TrustAnchors};
 use parking_lot::Mutex;
 use rtdb_value::error::Result;
 
@@ -60,7 +60,7 @@ struct Anchors {
 
 impl Anchors {
     fn new(trust: &Trust) -> Self {
-        Self { verifier: CaIdentityVerifier::new(trust.root_store()), certified: Mutex::default() }
+        Self { verifier: CaIdentityVerifier::new(TrustAnchors::from(&trust.root_store())), certified: Mutex::default() }
     }
 
     fn caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {

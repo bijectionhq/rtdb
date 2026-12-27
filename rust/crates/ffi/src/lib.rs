@@ -483,7 +483,7 @@ unsafe extern "C" fn cursor_next(
             if out_array.release.is_some() || out_schema.release.is_some() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
-            let accept = |(array, schema)| {
+            let mut accept = |(array, schema)| {
                 *out_array = array;
                 *out_schema = schema;
                 *has_batch = 1;
@@ -511,7 +511,7 @@ unsafe extern "C" fn cursor_next_array(cursor: u64, array: *mut FFI_ArrowArray, 
             if out_array.release.is_some() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
-            let accept = |array| {
+            let mut accept = |array| {
                 *out_array = array;
                 *has_batch = 1;
             };

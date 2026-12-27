@@ -164,7 +164,13 @@ impl Client {
         Ok(Stopwatch { from: self.clock()?.now, started, monotonic: self.monotonic.clone() })
     }
 
-    pub(crate) fn confirm_clock(&self, about: Timestamp) -> bool { self.log.confirm_clock(WallTime::from_micros(about.0)) }
+    pub(crate) fn confirm_clock(&self, about: Timestamp) -> bool {
+        let at = WallTime::from_micros(about.0);
+        self.run(move |log| async move { log.confirm_clock(at).await })
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(false)
+    }
 
     /// Closes the keeper's files, so that the next opening need not ask for them.
     pub(crate) fn close(&self) {
