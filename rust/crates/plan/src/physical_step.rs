@@ -113,6 +113,115 @@ pub(crate) fn label_step<
     }
 }
 
+/// A runtime schema reads zero, one or two inputs. Only the dependent input receives parameter bindings.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SchemaRule<S, M, U, P, D, G, A, B> {
+    Source(S),
+    Map(M),
+    Append(U),
+    Aggregate(G, A),
+    Pair(P),
+    Dependent(B, D),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SchemaSource<R, P, S, B, E, F> {
+    Declared, Values(R), Pages(P), Scan(S), Reference(B), Elements(E, F),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SchemaMap<P, E, O, I> {
+    Project(P, bool), Filter(E), Sort(O), Preserve, Patch(I),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SchemaAppend<W, O, F, A, E, N> {
+    Window(W, O), Ordinality(F), Effect(A, F), Unnest(E, F, N, bool),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SchemaPair<J, C> { Let, Join(J, C), Set }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SchemaDependent<C, E, F, A, N> { Mark(C, E, F), Apply(A, N) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match op {
+        Operator::ArrowLiteralPages { .. } => SchemaRule::Source(SchemaSource::Declared),
+        Operator::Values { rows } => SchemaRule::Source(SchemaSource::Values(rows)),
+        Operator::LiteralPages { pages } => SchemaRule::Source(SchemaSource::Pages(pages)),
+        Operator::Scan { scan, .. } => SchemaRule::Source(SchemaSource::Scan(scan)),
+        Operator::Reference { binding } => SchemaRule::Source(SchemaSource::Reference(binding)),
+        Operator::List { expr, element, .. } | Operator::ColumnTable { expr, element } =>
+            SchemaRule::Source(SchemaSource::Elements(expr, element)),
+        Operator::Project { expressions } | Operator::Rename { expressions, .. } =>
+            SchemaRule::Map(SchemaMap::Project(expressions, false)),
+        Operator::Extend { expressions } => SchemaRule::Map(SchemaMap::Project(expressions, true)),
+        Operator::Filter { predicate, .. } => SchemaRule::Map(SchemaMap::Filter(predicate)),
+        Operator::Sort { order_by } | Operator::SortLimit { order_by, .. } => SchemaRule::Map(SchemaMap::Sort(order_by)),
+        Operator::Limit { .. } | Operator::Distinct => SchemaRule::Map(SchemaMap::Preserve),
+        Operator::PatchGaps { document, .. } => SchemaRule::Map(SchemaMap::Patch(document)),
+        Operator::Window { expressions, order_by, .. } => SchemaRule::Append(SchemaAppend::Window(expressions, order_by)),
+        Operator::Ordinality { field, .. } => SchemaRule::Append(SchemaAppend::Ordinality(field)),
+        Operator::Effect { args, output, .. } => SchemaRule::Append(SchemaAppend::Effect(args, output)),
+        Operator::Unnest { expr, element, ordinality, outer } =>
+            SchemaRule::Append(SchemaAppend::Unnest(expr, element, ordinality, outer)),
+        Operator::Aggregate { groups, aggregates } => SchemaRule::Aggregate(groups, aggregates),
+        Operator::Let { .. } => SchemaRule::Pair(SchemaPair::Let),
+        Operator::Join { kind, condition, .. } => SchemaRule::Pair(SchemaPair::Join(kind, condition)),
+        Operator::Set { .. } => SchemaRule::Pair(SchemaPair::Set),
+        Operator::Mark { arguments, condition, comparison, output } =>
+            SchemaRule::Dependent(arguments, SchemaDependent::Mark(condition, comparison, output)),
+        Operator::Apply { arguments, kind, output } => SchemaRule::Dependent(arguments, SchemaDependent::Apply(kind, output)),
+    },
+))]
+pub fn schema_step<
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+    Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
+>(op: Operator<
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+    Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
+>) -> SchemaRule<
+    SchemaSource<Rows, Pages, ScanRef, Binding, ExprRef, FieldRef>,
+    SchemaMap<Projections, ExprRef, Order, Id>,
+    SchemaAppend<Windows, Order, FieldRef, Args, ExprRef, OptionalField>,
+    SchemaPair<Join, Bound>,
+    SchemaDependent<Bound, ExprRef, FieldRef, Apply, OptionalField>,
+    Projections, Aggregates, Arguments,
+> {
+    use SchemaRule::{Aggregate, Append, Dependent, Map, Pair, Source};
+    match op {
+        Operator::ArrowLiteralPages { .. } => Source(SchemaSource::Declared),
+        Operator::Values { rows } => Source(SchemaSource::Values(rows)),
+        Operator::LiteralPages { pages } => Source(SchemaSource::Pages(pages)),
+        Operator::Scan { scan, .. } => Source(SchemaSource::Scan(scan)),
+        Operator::Reference { binding } => Source(SchemaSource::Reference(binding)),
+        Operator::List { expr, element, .. } | Operator::ColumnTable { expr, element } =>
+            Source(SchemaSource::Elements(expr, element)),
+        Operator::Project { expressions } | Operator::Rename { expressions, .. } =>
+            Map(SchemaMap::Project(expressions, false)),
+        Operator::Extend { expressions } => Map(SchemaMap::Project(expressions, true)),
+        Operator::Filter { predicate, .. } => Map(SchemaMap::Filter(predicate)),
+        Operator::Sort { order_by } | Operator::SortLimit { order_by, .. } => Map(SchemaMap::Sort(order_by)),
+        Operator::Limit { .. } | Operator::Distinct => Map(SchemaMap::Preserve),
+        Operator::PatchGaps { document, .. } => Map(SchemaMap::Patch(document)),
+        Operator::Window { expressions, order_by, .. } => Append(SchemaAppend::Window(expressions, order_by)),
+        Operator::Ordinality { field, .. } => Append(SchemaAppend::Ordinality(field)),
+        Operator::Effect { args, output, .. } => Append(SchemaAppend::Effect(args, output)),
+        Operator::Unnest { expr, element, ordinality, outer } =>
+            Append(SchemaAppend::Unnest(expr, element, ordinality, outer)),
+        Operator::Aggregate { groups, aggregates } => Aggregate(groups, aggregates),
+        Operator::Let { .. } => Pair(SchemaPair::Let),
+        Operator::Join { kind, condition, .. } => Pair(SchemaPair::Join(kind, condition)),
+        Operator::Set { .. } => Pair(SchemaPair::Set),
+        Operator::Mark { arguments, condition, comparison, output } =>
+            Dependent(arguments, SchemaDependent::Mark(condition, comparison, output)),
+        Operator::Apply { arguments, kind, output } => Dependent(arguments, SchemaDependent::Apply(kind, output)),
+    }
+}
+
 /// A sort can supply an entire window only when it neither skips nor trims rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (!offset && !fetch),

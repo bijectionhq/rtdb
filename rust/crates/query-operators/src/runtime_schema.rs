@@ -2,9 +2,10 @@ use rtdb_plan::EmissionMode;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, PhysicalNode, PhysicalOperator as Op, Relation, RelationNode, Schema, UnaryOp};
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, PhysicalNode, Relation, RelationNode, Schema, UnaryOp};
 use rtdb_value::{logical::{LogicalType as L, ScalarType}, error::Result};
 
+use rtdb_plan::{SchemaAppend, SchemaDependent, SchemaMap, SchemaPair, SchemaRule, SchemaSource};
 use crate::invalid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -145,9 +146,8 @@ fn relation_types(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result
 }
 
 fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
-    let type_of = |expr: &Expr, input: &Schema| expression_type(expr, input, emitter);
     let mut children = Vec::new();
-    let mut aggregates = Vec::new();
+    let mut aggregates = None;
     let mut inputs = physical.children().iter();
     let mut child = || {
         let input = inputs.next().ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))?;
@@ -156,122 +156,156 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         children.push(runtime);
         Ok::<_, rtdb_value::error::Anomaly>(schema)
     };
-    let dependent = |input: &Schema, arguments: &[(usize, Expr)]| -> Result<Arc<EmittedRelation>> {
-        let mut bound = emitter.parameters.clone();
-        rtdb_value::walks::each(&mut bound, arguments.iter(), |bound, (index, expr)| -> Result<()> {
-            bound.insert(*index, type_of(expr, input)?);
-            Ok(())
-        })?;
-        let scopes = schema_step::dependent_scopes(emitter.outer.to_vec(), input.clone());
-        let second = physical.children().get(1)
-            .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))?;
-        relation_types(second, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })
-    };
-    let schema = match physical.operator() {
-        Op::ArrowLiteralPages { .. } => physical.schema().clone(),
-        Op::Values { rows } => literal_schema(physical.schema(), std::slice::from_ref(rows), emitter)?,
-        Op::LiteralPages { pages } => literal_schema(physical.schema(), pages, emitter)?,
-        Op::Scan { scan, .. } => scan_schema(scan, emitter)?,
-        Op::Project { expressions } | Op::Extend { expressions } | Op::Rename { expressions, .. } => {
+    let schema = match rtdb_plan::schema_step(physical.operator()) {
+        SchemaRule::Source(source) => source_schema(source, physical.schema(), emitter)?,
+        SchemaRule::Map(rule) => mapped_schema(rule, child()?, emitter)?,
+        SchemaRule::Append(rule) => appended_schema(rule, child()?, emitter)?,
+        SchemaRule::Aggregate(groups, expressions) => {
+            let (schema, types) = aggregate_schema(groups, expressions, &child()?, emitter)?;
+            aggregates = Some(types);
+            schema
+        }
+        SchemaRule::Pair(rule) => pair_schema(rule, child()?, child()?, physical.schema(), emitter)?,
+        SchemaRule::Dependent(arguments, rule) => {
             let input = child()?;
+            let runtime = dependent_relation(physical, emitter, &input, arguments)?;
+            let schema = dependent_schema(rule, &input, runtime.schema(), emitter)?;
+            children.push(runtime);
+            schema
+        }
+    };
+    let node = emitted_node(&children, aggregates)?;
+    Ok(Arc::new(EmittedRelation { physical: Arc::clone(physical), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
+        operators: Default::default() }))
+}
+
+fn dependent_relation(
+    physical: &PhysicalNode, emitter: &Emitter<'_>, input: &Schema, arguments: &[(usize, Expr)],
+) -> Result<Arc<EmittedRelation>> {
+    let mut bound = emitter.parameters.clone();
+    rtdb_value::walks::each(&mut bound, arguments.iter(), |bound, (index, expr)| -> Result<()> {
+        bound.insert(*index, expression_type(expr, input, emitter)?);
+        Ok(())
+    })?;
+    let scopes = schema_step::dependent_scopes(emitter.outer.to_vec(), input.clone());
+    let second = physical.children().get(1)
+        .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))?;
+    relation_types(second, &Emitter { parameters: &bound, outer: &scopes, ..*emitter })
+}
+
+fn source_schema(
+    source: SchemaSource<&Vec<Vec<Expr>>, &Vec<Vec<Vec<Expr>>>, &rtdb_plan::Scan, &Arc<rtdb_plan::MaterializedBinding>, &Expr, &Field>,
+    declared: &Schema, emitter: &Emitter<'_>,
+) -> Result<Schema> {
+    match source {
+        SchemaSource::Declared => Ok(declared.clone()),
+        SchemaSource::Values(rows) => literal_schema(declared, std::slice::from_ref(rows), emitter),
+        SchemaSource::Pages(pages) => literal_schema(declared, pages, emitter),
+        SchemaSource::Scan(scan) => scan_schema(scan, emitter),
+        SchemaSource::Reference(binding) => Ok(relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone()),
+        SchemaSource::Elements(expr, element) => {
+            let types = expression_type(expr, &Schema::default(), emitter)?.legs().into_iter().map(|ty| match ty.unencoded() {
+                L::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => *element,
+                _ => L::Null,
+            }).collect::<Vec<_>>();
+            Schema::new(vec![field_type(element, L::join_all(&types))])
+        }
+    }
+}
+
+fn mapped_schema(
+    rule: SchemaMap<&Vec<rtdb_plan::NamedExpr>, &Expr, &Vec<rtdb_plan::SortExpr>, ColumnId>,
+    input: Schema, emitter: &Emitter<'_>,
+) -> Result<Schema> {
+    match rule {
+        SchemaMap::Project(expressions, extend) => {
             let fields = expressions.iter().map(|expr| {
-                let ty = type_of(&expr.expr, &input)?;
+                let ty = expression_type(&expr.expr, &input, emitter)?;
                 let mut field = expr.field.clone();
                 field.data_type = schema_step::output_type(ty == expr.expr.data_type(), field.data_type, || ty);
                 Ok(field)
             }).collect::<Result<Vec<_>>>()?;
-            let extend = matches!(physical.operator(), Op::Extend { .. });
-            Schema::new(schema_step::projection_fields(extend, || input.fields().to_vec(), fields))?
+            Schema::new(schema_step::projection_fields(extend, || input.fields().to_vec(), fields))
         }
-        Op::Let { .. } => { child()?; child()? }
-        Op::Reference { binding } => relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone(),
-        Op::Filter { predicate, .. } => {
-            let input = child()?;
-            type_of(predicate, &input)?;
-            input
+        SchemaMap::Filter(predicate) => {
+            expression_type(predicate, &input, emitter)?;
+            Ok(input)
         }
-        Op::Sort { order_by } | Op::SortLimit { order_by, .. } => {
-            let input = child()?;
-            for order in order_by { type_of(&order.expr, &input)?; }
-            input
+        SchemaMap::Sort(order_by) => {
+            for order in order_by { expression_type(&order.expr, &input, emitter)?; }
+            Ok(input)
         }
-        Op::Limit { .. } | Op::Distinct => child()?,
-        Op::PatchGaps { document, .. } => {
-            let input = child()?;
-            Schema::new(input.fields().iter().cloned().map(|mut field| {
-                field.data_type = schema_step::null_extend(field.data_type, field.id == document, L::maybe);
-                field
-            }).collect())?
-        }
-        Op::Join { kind, condition, .. } => {
-            let (left, right) = (child()?, child()?);
-            if let Some(condition) = condition { type_of(condition, &left.concat(&right)?)?; }
-            kind.result_schema(&left, &right)?
-        }
-        Op::Set { .. } => {
-            let (left, right) = (child()?, child()?);
-            Schema::new(physical.schema().fields().iter().zip(left.fields().iter().zip(right.fields())).map(|(field, (left, right))| field_type(field, left.data_type.join(&right.data_type))).collect())?
-        }
-        Op::Aggregate { groups, aggregates: expressions } => {
-            let input = child()?;
-            let mut fields = groups.iter().map(|group| Ok(field_type(&group.field, type_of(&group.expr, &input)?))).collect::<Result<Vec<_>>>()?;
-            for expression in expressions {
-                let types = aggregate_types(expression, &input, groups.is_empty(), emitter)?;
-                fields.push(field_type(&expression.field, types.output_type().clone()));
-                aggregates.push(types);
-            }
-            Schema::new(fields)?
-        }
-        Op::Window { expressions, order_by, .. } => {
-            let input = child()?;
-            for order in order_by { type_of(&order.expr, &input)?; }
-            let mut fields = input.fields().to_vec();
+        SchemaMap::Preserve => Ok(input),
+        SchemaMap::Patch(document) => Schema::new(input.fields().iter().cloned().map(|mut field| {
+            field.data_type = schema_step::null_extend(field.data_type, field.id == document, L::maybe);
+            field
+        }).collect()),
+    }
+}
+
+fn appended_schema(
+    rule: SchemaAppend<&Vec<rtdb_plan::WindowExpr>, &Vec<rtdb_plan::SortExpr>, &Field, &Vec<Expr>, &Expr, &Option<Field>>,
+    input: Schema, emitter: &Emitter<'_>,
+) -> Result<Schema> {
+    let mut fields = input.fields().to_vec();
+    match rule {
+        SchemaAppend::Window(expressions, order_by) => {
+            for order in order_by { expression_type(&order.expr, &input, emitter)?; }
             for expr in expressions { fields.push(field_type(&expr.field, expr.function.result_type(&input)?)); }
-            Schema::new(fields)?
         }
-        Op::List { expr, element, .. } | Op::ColumnTable { expr, element } => {
-            let types = type_of(expr, &Schema::default())?.legs().into_iter().map(|ty| match ty.unencoded() {
-                L::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => *element,
-                _ => L::Null,
-            }).collect::<Vec<_>>();
-            Schema::new(vec![field_type(element, L::join_all(&types))])?
+        SchemaAppend::Ordinality(field) => fields.push(field.clone()),
+        SchemaAppend::Effect(args, output) => {
+            for arg in args { expression_type(arg, &input, emitter)?; }
+            fields.push(output.clone());
         }
-        Op::Ordinality { field, .. } => {
-            let input = child()?;
-            Schema::new(input.fields().iter().cloned().chain([field.clone()]).collect())?
-        }
-        Op::Effect { args, output, .. } => {
-            let input = child()?;
-            for arg in args { type_of(arg, &input)?; }
-            Schema::new(input.fields().iter().cloned().chain([output.clone()]).collect())?
-        }
-        Op::Unnest { expr, element, ordinality, outer: nullable } => {
-            let input = child()?;
-            let ty = rtdb_plan::unnest_element_type(&type_of(expr, &input)?);
-            let mut fields = input.fields().to_vec();
+        SchemaAppend::Unnest(expr, element, ordinality, nullable) => {
+            let ty = rtdb_plan::unnest_element_type(&expression_type(expr, &input, emitter)?);
             fields.push(field_type(element, schema_step::null_extend(ty, nullable, L::maybe)));
             fields.extend(ordinality.iter().cloned());
-            Schema::new(fields)?
         }
-        Op::Mark { arguments, condition, comparison, output } => {
-            let input = child()?;
-            let dependent_types = dependent(&input, arguments)?;
-            let comparison_schema = input.concat(dependent_types.schema())?;
-            for predicate in condition.iter().chain([comparison]) { type_of(predicate, &comparison_schema)?; }
-            children.push(dependent_types);
-            input.concat(&Schema::new(vec![field_type(output, L::Scalar(ScalarType::Bool).maybe())])?)?
+    }
+    Schema::new(fields)
+}
+
+fn aggregate_schema(
+    groups: &[rtdb_plan::NamedExpr], expressions: &[rtdb_plan::AggregateExpr], input: &Schema, emitter: &Emitter<'_>,
+) -> Result<(Schema, Vec<crate::AggregateTypes>)> {
+    let mut fields = groups.iter().map(|group| Ok(field_type(&group.field, expression_type(&group.expr, input, emitter)?))).collect::<Result<Vec<_>>>()?;
+    let mut aggregates = Vec::new();
+    for expression in expressions {
+        let types = aggregate_types(expression, input, groups.is_empty(), emitter)?;
+        fields.push(field_type(&expression.field, types.output_type().clone()));
+        aggregates.push(types);
+    }
+    Ok((Schema::new(fields)?, aggregates))
+}
+
+fn pair_schema(
+    rule: SchemaPair<rtdb_plan::JoinKind, &Option<Expr>>, left: Schema, right: Schema, declared: &Schema, emitter: &Emitter<'_>,
+) -> Result<Schema> {
+    match rule {
+        SchemaPair::Let => Ok(right),
+        SchemaPair::Join(kind, condition) => {
+            if let Some(condition) = condition { expression_type(condition, &left.concat(&right)?, emitter)?; }
+            kind.result_schema(&left, &right)
         }
-        Op::Apply { arguments, kind, output } => {
-            let input = child()?;
-            let dependent_types = dependent(&input, arguments)?;
-            let dependent = dependent_types.schema().clone();
-            children.push(dependent_types);
-            kind.result_schema(&input,&dependent,output.as_ref())?
+        SchemaPair::Set => Schema::new(declared.fields().iter().zip(left.fields().iter().zip(right.fields()))
+            .map(|(field, (left, right))| field_type(field, left.data_type.join(&right.data_type))).collect()),
+    }
+}
+
+fn dependent_schema(
+    rule: SchemaDependent<&Option<Expr>, &Expr, &Field, rtdb_plan::ApplyKind, &Option<Field>>,
+    input: &Schema, dependent: &Schema, emitter: &Emitter<'_>,
+) -> Result<Schema> {
+    match rule {
+        SchemaDependent::Mark(condition, comparison, output) => {
+            let comparison_schema = input.concat(dependent)?;
+            for predicate in condition.iter().chain([comparison]) { expression_type(predicate, &comparison_schema, emitter)?; }
+            input.concat(&Schema::new(vec![field_type(output, L::Scalar(ScalarType::Bool).maybe())])?)
         }
-    };
-    let node = emitted_node(&children, matches!(physical.operator(), Op::Aggregate { .. }).then_some(aggregates))?;
-    Ok(Arc::new(EmittedRelation { physical: Arc::clone(physical), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
-        operators: Default::default() }))
+        SchemaDependent::Apply(kind, output) => kind.result_schema(input, dependent, output.as_ref()),
+    }
 }
 
 /// The fields of rows that stand in the plan. A field keeps its declared type where every cell has the type it was planned with.

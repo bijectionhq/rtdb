@@ -62,6 +62,7 @@ pub use access_step::{PlaceDemand, ScanPath};
 pub use physical::{
     EmissionMode, PhysicalNode, PhysicalOperator, WindowInputOrder, WindowKeyLayout,
 };
+pub use physical_step::{SchemaAppend, SchemaDependent, SchemaMap, SchemaPair, SchemaRule, SchemaSource, schema_step};
 pub use physical_step::{WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit};
 pub use statement::*;
 pub use control::*;

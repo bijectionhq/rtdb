@@ -27644,8 +27644,10 @@ rust/crates/query-operators/src/row_batch_policy.rs	join_policy	shell	checks dir
 rust/crates/query-operators/src/row_batch_policy.rs	local	shell	dispatches each physical operator to its demand rule
 rust/crates/query-operators/src/row_batch_policy.rs	projection_policy	shell	collects expression and input properties for the projection rule
 rust/crates/query-operators/src/row_batch_policy.rs	sort_policy	shell	passes computed key presence and arity to the sort rule
+rust/crates/query-operators/src/runtime_schema.rs	aggregate_schema	shell	Collects group fields and aggregate_types together in their declared order
 rust/crates/query-operators/src/runtime_schema.rs	aggregate_types	shell	types the argument, the filter and the order; reduction::aggregate_types decides
 rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	gives the types of an aggregation, and refuses another node
+rust/crates/query-operators/src/runtime_schema.rs	appended_schema	shell	Validates arguments and appends the fields selected by schema_step, widening outer unnest elements with null_extend
 rust/crates/query-operators/src/runtime_schema.rs	binary_type	shell	binary_rule of the verified schema_step decides; one answer for each rule
 rust/crates/query-operators/src/runtime_schema.rs	bitwise_type	shell	validates the operator over the execution types of its operands
 rust/crates/query-operators/src/runtime_schema.rs	call_type	shell	names the functions with a rule of their own; select_scalar decides the others
@@ -27658,6 +27660,8 @@ rust/crates/query-operators/src/runtime_schema.rs	declare	shell	joins one more u
 rust/crates/query-operators/src/runtime_schema.rs	declared_field_types	shell	the declared type stands, else the type of the field in the mode
 rust/crates/query-operators/src/runtime_schema.rs	declared_parameter_types	shell	gathers what each use of a parameter declares
 rust/crates/query-operators/src/runtime_schema.rs	declared_value_types	shell	keeps_declared of the verified schema_step decides; else the type of the value stands
+rust/crates/query-operators/src/runtime_schema.rs	dependent_relation	shell	Binds arguments against the first input and types the second child in dependent_scopes
+rust/crates/query-operators/src/runtime_schema.rs	dependent_schema	shell	Checks mark predicates against combined fields or delegates to the apply result schema
 rust/crates/query-operators/src/runtime_schema.rs	derive	shell	Hands PhysicalNode::lower output to emit in execution mode
 rust/crates/query-operators/src/runtime_schema.rs	emit	shell	with_parameter of the verified schema_step counts the reservation; reserves once and emits the root
 rust/crates/query-operators/src/runtime_schema.rs	emitted_node	shell	node_shape of the verified schema_step decides; keeps the inputs of each shape
@@ -27665,12 +27669,15 @@ rust/crates/query-operators/src/runtime_schema.rs	expression_type	shell	Grows th
 rust/crates/query-operators/src/runtime_schema.rs	expression_type_at	shell	Walks expression children in argument order, using walks::each for both CASE forms. parameter_type, outer_scope and binary_plan supply the binding and plan choices. Delegates validation and result typing to the operator rules, plan, catalog and logical type joins.
 rust/crates/query-operators/src/runtime_schema.rs	fixed	shell	Reserves the plan schema bound and retains the schema clone with that reservation
 rust/crates/query-operators/src/runtime_schema.rs	literal_schema	shell	types each cell of a column; the declared field stands where the types are the planned ones
+rust/crates/query-operators/src/runtime_schema.rs	mapped_schema	shell	Applies projection_fields, output_type and null_extend or checks filter and sort expressions on the input
+rust/crates/query-operators/src/runtime_schema.rs	pair_schema	shell	Returns the body schema or combines both inputs through join or set typing
 rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
-rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Dispatches physical operators to their schema, expression and aggregate rules. output_type, projection_fields and null_extend decide field changes. MARK and APPLY bind arguments through walks::each over the enclosing input and push dependent_scopes. emitted_node checks child shape.
+rust/crates/query-operators/src/runtime_schema.rs	relation_types_at	shell	Follows the physical schema_step, preparing child schemas in order and binding dependent parameters in the outer scope
 rust/crates/query-operators/src/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan
 rust/crates/query-operators/src/runtime_schema.rs	runtime_scan_type	shell	scans_null of the verified schema_step decides
 rust/crates/query-operators/src/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
 rust/crates/query-operators/src/runtime_schema.rs	scan_schema	shell	runtime_scan_type gives the type of each column; types the bounds and the predicates
+rust/crates/query-operators/src/runtime_schema.rs	source_schema	shell	Reads the planned schema, literal rows, scan, binding or list elements selected by schema_step
 rust/crates/query-operators/src/runtime_schema.rs	unary_type	shell	unary_rule of the verified schema_step decides; one answer for each rule
 rust/crates/query-operators/src/scalar_key.rs	bind	shell	binds Arrow storage using scalar_key_step metadata and nullability checks
 rust/crates/query-operators/src/scalar_key.rs	bind_plain	shell	binds Arrow storage using scalar_key_step metadata and nullability checks

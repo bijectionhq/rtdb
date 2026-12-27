@@ -403,6 +403,16 @@ mod tests {
         assert_eq!(apply.name(), "apply-left-join");
     }
 
+    #[test]
+    fn only_extensions_keep_the_input_fields_of_a_projection() {
+        use physical_step::{SchemaMap, SchemaRule, schema_step};
+        let expressions = Vec::new();
+        let project = PhysicalOperator::Project { expressions: &expressions };
+        let extend = PhysicalOperator::Extend { expressions: &expressions };
+        assert!(matches!(schema_step(project), SchemaRule::Map(SchemaMap::Project(_, false))));
+        assert!(matches!(schema_step(extend), SchemaRule::Map(SchemaMap::Project(_, true))));
+    }
+
     fn i64_field(id: u32, name: &str) -> Field {
         Field {
             id: ColumnId(id),

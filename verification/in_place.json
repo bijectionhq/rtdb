@@ -83121,7 +83121,8 @@
         "rtdb_plan::relation::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::join_push::join_name_step": "rust/crates/plan/src/join_push.rs",
         "rtdb_plan::apply_push::apply_name_step": "rust/crates/plan/src/apply_push.rs",
-        "rtdb_plan::physical_step::label_step": "rust/crates/plan/src/physical_step.rs"
+        "rtdb_plan::physical_step::label_step": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::schema_step": "rust/crates/plan/src/physical_step.rs"
       },
       "controls": {
         "an_outer_unnest_loses_its_absent_row_witness": {
@@ -84899,6 +84900,12 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "Operator::SortLimit { .. } => Fixed(\"sort\"),",
           "replace": "Operator::SortLimit { .. } => Fixed(\"order-by\"),"
+        },
+        "schema_extend_loses_input_fields": {
+          "function": "rtdb_plan::physical_step::schema_step",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "Operator::Extend { expressions } => Map(SchemaMap::Project(expressions, true))",
+          "replace": "Operator::Extend { expressions } => Map(SchemaMap::Project(expressions, false))"
         }
       }
     },
