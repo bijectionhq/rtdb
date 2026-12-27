@@ -19,15 +19,15 @@ Start only if the release can finish well before the deadline of the earliest on
 . *Hold back drops, fork discards, database deletes and the disposal of census members* until the last step.
 . *Change the settings that the new build refuses*: `process.control.listen`, `healthz` and the principals ("Operator connections", "Authorization defaults and tenant cutover"), and `installationAdminPrincipals` and `installationCreatePrincipals` ("The admin service creates and deletes databases").
 Leave `retired_ca_pem` empty, and keep a former CA in `identity.ca_trust_pem`.
-. *Set the source of the cell module and of every pool module to this release.*
-Upgrade the two kinds of root together: a pool root of this release needs `grants.node_keys` in the contract of the cell root.
-Do not apply a pool root of an earlier release once the cell root is upgraded, because it does not attach the node's right to the key home.
+. *Set the source of the cell module to this release.*
+It runs the pools now, and no root of a pool or of a member network is applied any more ("One Terraform module deploys a cell").
+A cell that was deployed with roots of its own for its pools is made anew.
 . *List both builds in the store admission*, if the cell has such a record: a node that is not listed stops writing.
-. *Apply the cell root.*
+. *Apply the cell with the earlier image as the `image` of each pool.*
 It applies its policies first and then replaces Control.
 Wait until no Control process of the earlier build is left.
-. *Apply each pool root.*
-It applies its policies first. In a pool replace the nodes before the workers.
+. *Take that `image` away from one pool after the other, and apply.*
+In a pool replace the nodes before the workers.
 Wait until no node, follower or worker of the earlier build is left in any pool.
 . *Finish.*
 List only the new build in the store admission, if the cell has such a record, and repeat the call until `floor` equals `generation`.
@@ -292,6 +292,21 @@ The codes `rtdb/hold-issuer-ended`, `rtdb/lost-holds-full` and `rtdb/lost-holds-
 `rtdb_typed::duty` and `rtdb_adapter_api::typed::duty` are `wakeup`, and `DutyAddress` is `WakeupAddress`.
 The purpose of its deadline is `wakeup` in place of `duty`, so a pair that an earlier build enrolled is not found under the new purpose: reset a database that holds one.
 `rtdb_value::custody_observation` is `erase_observation`. Its values and the wire are the same.
+
+=== One Terraform module deploys a cell
+
+`rtdb-cell` runs the pools of its cell, and it is the only module that a deployer applies for a cell.
+`rtdb-pool` and its member network are internal. There is no migration of a state: make the cell anew.
+
+* `pools` names the pools in the home account, and `pool_classes` moved to the cell.
+* `member_accounts` names each member account with its network and its pools. The cell creates the account's ECS cluster. The module has the provider aliases `aws.member_1` to `aws.member_4`, so a cell has at most four member accounts.
+* `retired_pools` takes the position of each `PoolRetired`. A plan fails where a pool's entry goes without it, and where a retired pool comes back.
+* `region` is required, and an `aws` provider of another region is refused.
+* `capacity_tier` sizes the control, ingress and keeper services. `standard` is the size of before.
+* `keepers.max_q_ms` is the longest writer silence that the keepers admit. Raise it before `keepers.q_ms`.
+* The outputs `pool_contract`, `ingress_endpoint`, `identity`, `registers`, `log_registers`, `keepers`, `storage`, `security_groups`, `ingress_task_role_arn` and `declared_loss_reader_role_arn` are gone.
+Read `cell_endpoint`, `ca_bundle`, `pool_retirement_status`, `recovery_partner_source` (a partner's whole `recovery_source`) and `operator` (with `keeper_refreshes` and the `--config` document).
+* The capability `cell.pool-roots` is gone, and `cell.composed-pools` is new.
 
 === The admin service creates and deletes databases
 
@@ -1906,7 +1921,7 @@ Such a loss is refused now with `rtdb.multi/loss-uncovered`, and nothing is decl
 
 RTDB no longer knows the pool classes `cell` and `installation`.
 
-* `rtdb-pool` takes the deployment's classes in `pool_classes`, and refuses a `class` that the map does not name. The default is one class, `default`. A deployment with other classes passes the same map to every pool root; an empty entry, as in `{cell = {}, installation = {}}`, keeps the sizes of before.
+* `rtdb-cell` takes the deployment's classes in `pool_classes`, and refuses a `class` that the map does not name. The default is one class, `default`. A deployment with other classes passes the same map to every cell; an empty entry, as in `{cell = {}, installation = {}}`, keeps the sizes of before.
 * `rtdb-cell` `genesis_pools` maps each class to an object of `pool` and `namespace`, no longer to a pool name. The namespaces were `cell` for `cell` and `tenant` for `installation`. State those same ones for a cell that has genesis databases: another namespace allocates new UUIDs and commissions new databases.
 * The `pool_classes` of the release manifest has the one entry `default`, without `domain`.
 * The release manifest has `schema_version` 4. `logkeeper.contract` is the Logkeeper contract version that the node links, and `logkeeper.accepted` the range that its keepers may have.

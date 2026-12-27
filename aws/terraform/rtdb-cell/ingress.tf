@@ -275,8 +275,8 @@ resource "aws_ecs_task_definition" "ingress" {
   family                   = "${var.name}-ingress"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = var.ingress_tasks.cpu
-  memory                   = var.ingress_tasks.memory
+  cpu                      = local.ingress_tasks.cpu
+  memory                   = local.ingress_tasks.memory
   task_role_arn            = aws_iam_role.ingress.arn
   execution_role_arn       = aws_iam_role.execution["ingress"].arn
   runtime_platform {
@@ -312,7 +312,7 @@ resource "aws_ecs_service" "ingress" {
   name                               = "ingress"
   cluster                            = aws_ecs_cluster.cell.arn
   task_definition                    = aws_ecs_task_definition.ingress.arn
-  desired_count                      = var.ingress_tasks.min
+  desired_count                      = local.ingress_tasks.min
   launch_type                        = "FARGATE"
   platform_version                   = "1.4.0"
   deployment_minimum_healthy_percent = 100
@@ -351,9 +351,15 @@ resource "aws_appautoscaling_target" "ingress" {
   service_namespace  = "ecs"
   scalable_dimension = "ecs:service:DesiredCount"
   resource_id        = "service/${aws_ecs_cluster.cell.name}/${aws_ecs_service.ingress.name}"
-  min_capacity       = var.ingress_tasks.min
-  max_capacity       = var.ingress_tasks.max
+  min_capacity       = local.ingress_tasks.min
+  max_capacity       = local.ingress_tasks.max
   tags               = var.tags
+  lifecycle {
+    precondition {
+      condition     = local.ingress_tasks.max >= local.ingress_tasks.min
+      error_message = "Run the ingress with max >= min. The capacity tier gives each one that ingress_tasks does not state."
+    }
+  }
 }
 
 resource "aws_appautoscaling_policy" "ingress" {

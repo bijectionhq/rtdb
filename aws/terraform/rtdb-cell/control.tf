@@ -22,7 +22,7 @@ data "aws_kms_public_key" "assignment" {
 
 locals {
   # The cell's one access policy, in the node engine `authn` shape. Control records its digest and every pool's nodes
-  # enforce it, both rendered from this value (pool_contract.configured_access), so a rendered deployment cannot drift.
+  # enforce it, both rendered from this value (pools.tf, `pool_contract.configured_access`), so a rendered deployment cannot drift.
   configured_access = trimspace(coalesce(var.configured_access, "!UserList {users: {}, rules: [], grants: {}}"))
 
   # `configuredAccess` is a tagged YAML value, which yamlencode cannot emit, so it closes the control mapping as text.
@@ -126,8 +126,8 @@ resource "aws_ecs_task_definition" "control" {
   family                   = "${var.name}-control"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = var.control_tasks.cpu
-  memory                   = var.control_tasks.memory + (local.control_metrics == null ? 0 : 1024)
+  cpu                      = local.control_tasks.cpu
+  memory                   = local.control_tasks.memory + (local.control_metrics == null ? 0 : 1024)
   task_role_arn            = aws_iam_role.control.arn
   execution_role_arn       = aws_iam_role.execution["control"].arn
   runtime_platform {
@@ -159,7 +159,7 @@ resource "aws_ecs_task_definition" "control" {
     } }
     }, {
     # Beside an agent, the process keeps the memory that it has without one.
-    for name, value in { cpu = var.control_tasks.cpu - 64, memory = var.control_tasks.memory } :
+    for name, value in { cpu = local.control_tasks.cpu - 64, memory = local.control_tasks.memory } :
     name => value if local.control_metrics != null
     })], [for agent in local.control_metrics == null ? [] : [local.control_metrics] : {
     name       = "metrics"
@@ -197,7 +197,7 @@ resource "aws_ecs_service" "control" {
   name                               = "control"
   cluster                            = aws_ecs_cluster.cell.arn
   task_definition                    = aws_ecs_task_definition.control.arn
-  desired_count                      = var.control_tasks.count
+  desired_count                      = local.control_tasks.count
   launch_type                        = "FARGATE"
   platform_version                   = "1.4.0"
   deployment_minimum_healthy_percent = 100

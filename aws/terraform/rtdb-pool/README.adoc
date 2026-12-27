@@ -1,14 +1,14 @@
 = RTDB pool
 
-This AWS module is one pool of an RTDB cell (round 28 G2).
-One module instance is one pool, its own Terraform root, which Control applies over the cell's link:../rtdb-cell/README.adoc[`rtdb-cell`] root (`Root::StorePool`, from the pool's `store-pool` generation record).
-Adding a pool applies a new root and retiring one destroys its root; neither touches the cell root or any other pool.
+This AWS module is one pool of an RTDB cell, and internal to link:../rtdb-cell/README.adoc[`rtdb-cell`].
+No deployer applies it: the cell runs one instance for each pool that `pools` or `member_accounts` names, and what a caller can state is in link:../rtdb-cell/README.adoc#pools[the cell's section on pools].
+This page says what the module takes from the cell, what a pool runs and what it may do.
 
-Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role before deploying the pool.
+A pool is bound to its storage domain with `rtdb bind-pool-domain` before its entry is applied.
 The issuer checks that binding against the cell storage domain before issuing task certificates.
 Every task of the pool then carries that domain in its certificate.
 Tasks of one pool whose certificates name different domains, or of which only one names a domain, refuse each other.
-Only the break-glass input `allow_domain_rebind` of the cell lets an operator bind a pool anew. Stop every task of the pool before that: one that still runs under its old certificate reaches no task of the pool any more. If the name of a retired pool is given out again, stop every task of the old pool first: one that still runs under its old certificate reaches no task of the new one.
+Only the break-glass input `allow_domain_rebind` of the cell lets an operator bind a pool anew. Stop every task of the pool before that: one that still runs under its old certificate reaches no task of the pool any more. The name of a retired pool is not given out again.
 
 == Inputs
 
@@ -16,15 +16,15 @@ Only the break-glass input `allow_domain_rebind` of the cell lets an operator bi
 |===
 | Input | Meaning
 
-| `cell` | The cell root's `pool_contract` output, passed unchanged.
+| `cell` | The cell's `local.pool_contract`, passed unchanged. The type in `variables.tf` lists what a pool reads of it.
 Its `configured_access` is every node's engine `authn`, the policy Control records, so no pool input sets a node's access policy.
-| `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
-| `cell_account_cluster_arn` | The ECS cluster Control opens in the cell account and serving region. Control records the account as Open with the home cell before starting pool tasks. Omit for a home pool.
-| `cell_account_network` | The retained `network` output of the member network module, required alongside the member ECS cluster. Omit for a home pool.
+| `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control`, `ingress` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
+| `cell_account_cluster_arn` | The ECS cluster that the cell created in the member account. Null for a home pool.
+| `cell_account_network` | The `network` output of the member network module, required alongside the member ECS cluster. Null for a home pool.
 | `cell_account_node_configuration_secret`, `cell_account_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one. The secret states no `authn`.
 | `image` | The `rtdb` image the pool's nodes, workers and followers run, by digest, as the release manifest names it.
-| `class` | The pool's class, a key of `pool_classes`. It gives every limit and node and worker size the root is not given; see <<classes>>.
-| `pool_classes` | The deployment's pool classes by name, each with optional `limits`, `node` and `worker`. The default is one class, `default`, with RTDB's published defaults; see <<classes>>.
+| `class` | The pool's class, a key of `pool_classes`. It gives every limit and node and worker size the pool does not state; see link:../rtdb-cell/README.adoc#classes[pool classes].
+| `pool_classes` | The deployment's pool classes by name, each with optional `limits`, `node` and `worker`. The default is one class, `default`, with RTDB's published defaults; see link:../rtdb-cell/README.adoc#classes[pool classes].
 | `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
@@ -33,18 +33,17 @@ Use the same `diskCache.maxSizeBytes` when providing the engine configuration in
 | `tags` | Resource tags.
 |===
 
-For a member pool, use the admitted account's AWS provider in the cell's region and a pool named `m-<account>-<name>`.
-Use an image the member's execution roles can pull from its serving region.
+A member pool runs under its account's AWS provider in the cell's region and is named `m-<account>-<name>`.
 Member task definitions, including followers, use account-local execution roles and the cell's shared storage domain and issuer.
-Cell-owned pools use the serving subnets from `pool_contract`, which belong to a trusted member VPC once member transit is configured.
+Cell-owned pools use the serving subnets, which belong to a trusted member VPC once member transit is configured.
 Fargate ephemeral storage reserves room for the configured disk cache, the image and scratch I/O.
 The deployment translates node, worker and follower zone names to the home cell's names by Availability Zone ID.
 
 [[member-network]]
 == Member network
 
-Apply `rtdb-pool/modules/member-network` once per trusted member VPC using the member account's provider in the cell region.
-Pass the cell's `pool_contract` as `cell` and the member VPC, its selected gateway key and accepted attachment, private IPv6-enabled subnets keyed by physical AZ ID, and distinct private route tables as `network`.
+`rtdb-pool/modules/member-network` is the RTDB part of one trusted member VPC. The cell runs it once per member account, before the account's pools.
+It takes the `network` of the account's entry: the member VPC, its selected gateway key and accepted attachment, private IPv6-enabled subnets keyed by physical AZ ID, and distinct private route tables.
 The network owner associates each private route table with the supplied subnets and provides egress for AWS APIs.
 For task subnets with local IPv4, the IPv4 HTTPS egress rule supports AWS endpoints via the VPC's NAT path.
 IPv6-only tasks reach IPv4-only AWS endpoints through DNS64 and NAT64.
@@ -52,8 +51,6 @@ The home network owner associates the attachment on the selected Cell gateway's 
 Use one IPv6-enabled attachment subnet in each task AZ.
 The module routes the trusted home and member IPv6 ranges through the member's own gateway and owns the VPC's RTDB role groups.
 An overlapping IPv4 block stays local to the VPC.
-Retain its `network` output with the member account and pass it to every member pool before starting tasks.
-Drain and remove its pools before removing the member network.
 
 Member nodes admit the Cell's managed IPv6 prefix list on their TCP 6432 client listener and TCP 3001 peer listener.
 Home listeners reachable across transit use the same list.
@@ -61,33 +58,6 @@ Within the member VPC, node-to-follower reads, node-to-worker jobs and node and 
 The peer protocols authenticate the cell, pool and role; membership gossip authenticates the serving node.
 Run customer code in the member's separate sandbox VPC, outside the trusted list and transit.
 Adding a member requires no admission changes in home or other members.
-
-[[classes]]
-== Pool classes
-
-A deployment names its own pool classes in `pool_classes`, and RTDB gives no meaning to a name.
-A Create names a class, and Control places the database only on a pool of that class, so a pool keeps its class for life.
-Pass the same map to every pool root of the deployment:
-
-[source,hcl]
-----
-pool_classes = {
-  standard = {}
-  large    = { limits = { max_open_per_node = 768 }, node = { memory = 8192 } }
-}
-class = "large"
-----
-
-Each limit and each node or worker size is the first one stated of:
-
-. the root's own `limits`, `node` or `worker`, for this pool alone;
-. its class's entry in `pool_classes`;
-. the `default` class of link:pool-classes.json[`pool-classes.json`], RTDB's published defaults.
-
-The file states `quota_bytes`, `max_record_bytes`, `max_open_per_node`, the node and worker `min`, `max`, `cpu` and `memory`, and the read followers' `followers.min`, `followers.max`, `followers.target` and task `cpu` and `memory`, and its `sources` cite where each number comes from.
-The release manifest publishes it as `pool_classes`, so a first pool is sized from RTDB's published defaults before any running pool publishes its envelope, and no client invents a number.
-No input sets anything of the followers (see <<followers>>), and Terraform drops a `followers` field in a `pool_classes` entry without an error.
-`max_open_per_node` follows the node's memory (its memory limit over the 8 MiB awake idle footprint), so a class or root that changes `node.memory` changes it too.
 
 == Outputs
 
@@ -126,12 +96,12 @@ The agent may use 512 MiB, and at most about a thirtieth of a busy node's CPU.
 * An engine secret must state no `modules`, because the launcher adds that section.
 * The agent stops with the first `SIGTERM`, so what a node counts while it drains is in CloudWatch and in its log only.
 
-Load the cell's `alert_rules` output in the workspace.
+The deployer loads the cell's `alert_rules` output in the workspace.
 
 [[followers]]
 === Read followers scale on their pool's read demand
 
-RTDB alone sizes a pool's read followers from the read demand its nodes observe (R13, R13b); no client sends a demand signal and no root input sets their count.
+RTDB alone sizes a pool's read followers from the read demand its nodes observe (R13, R13b); no client sends a demand signal and no input sets their count.
 Only a read bounded by its own min cut or exact position reaches a follower (fd-linear); a linearizable read goes to the database's writer, so it never adds a follower.
 
 * *Metric.* Each node counts every client bounded read it routes, whether it relays the read to a follower or serves it from its own replica.

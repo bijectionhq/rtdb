@@ -9,7 +9,7 @@ terraform {
 }
 
 variable "cell" {
-  description = "The cell root's pool_contract output."
+  description = "`local.pool_contract` of `rtdb-cell`, passed unchanged."
   type = object({
     name         = string
     region       = string
@@ -179,7 +179,7 @@ resource "aws_vpc_security_group_ingress_rule" "trusted" {
 }
 
 output "network" {
-  description = "Retain this with the member account and pass it to each member pool as cell_account_network after the network is ready."
+  description = "What each pool of the account takes as cell_account_network, once the network is ready."
   value = {
     account                       = local.account
     region                        = var.cell.region

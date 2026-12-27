@@ -1,5 +1,5 @@
 variable "cell" {
-  description = "The cell this pool belongs to: the `pool_contract` output of the cell's `rtdb-cell` root, passed unchanged."
+  description = "The cell this pool belongs to: `local.pool_contract` of `rtdb-cell`, passed unchanged."
   type = object({
     name                       = string
     cell                       = string
@@ -37,13 +37,13 @@ variable "cell" {
 }
 
 variable "cell_account_cluster_arn" {
-  description = "The Control-provisioned ECS cluster in the member account and cell region. Omit for a home-account pool."
+  description = "The ECS cluster that the cell created in the member account and region. Omit for a home-account pool."
   type        = string
   default     = null
 }
 
 variable "cell_account_network" {
-  description = "The retained member network, passed from rtdb-pool/modules/member-network alongside the member ECS cluster."
+  description = "The `network` output of rtdb-pool/modules/member-network, passed alongside the member ECS cluster."
   type = object({
     account                       = string
     region                        = string
@@ -169,7 +169,7 @@ variable "pool_classes" {
 variable "class" {
   description = <<-EOT
     The pool's class, a key of `pool_classes`. A pool keeps its class for life. The class gives every limit and node and
-    worker size this root is not given.
+    worker size this pool does not state.
   EOT
   type        = string
   nullable    = false

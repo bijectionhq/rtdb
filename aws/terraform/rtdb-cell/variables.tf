@@ -10,8 +10,8 @@ variable "name" {
 variable "cell" {
   description = <<-EOT
     The cell's name. Its ingress task role is `rtdb.<cell>.ingress` and its control role `rtdb.<cell>.control`; every
-    pool root of the cell names its task roles `rtdb.<cell>.<pool>.node` and `.worker`, which the issuance function maps
-    to the certificate's `{cell, pool}`. Each pool's services are deployed by its own `rtdb-pool` root.
+    pool of the cell names its task roles `rtdb.<cell>.<pool>.node` and `.worker`, which the issuance function maps
+    to the certificate's `{cell, pool}`.
   EOT
   type        = string
   validation {
@@ -20,8 +20,17 @@ variable "cell" {
   }
 }
 
+variable "region" {
+  description = "The cell's serving region. The module refuses an `aws` provider of any other region."
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.region))
+    error_message = "Name the serving region as an AWS region code, such as eu-north-1."
+  }
+}
+
 variable "image" {
-  description = "Immutable Linux ARM64 `rtdb` image reference, built with the `aws` feature, that the ingress runs. The release manifest names it."
+  description = "Immutable Linux ARM64 `rtdb` image reference, built with the `aws` feature, that the control service, the ingress and every pool that names no image of its own run. The release manifest names it."
   type        = string
   validation {
     condition     = can(regex("@sha256:[0-9a-f]{64}$", var.image))
@@ -173,7 +182,8 @@ variable "keepers" {
     - `subnet_ids`: private IPv6-enabled subnets in `serving_network.vpc_id`, one per availability zone and at least three.
       Each regional AZ ID gets a keeper group and appears in the deployment's `keepers.zones`.
       Each keeper obtains its identity from the RTDB issuer and advertises its IPv6 address under its certified AZ ID in `hint/<cell>/`.
-    - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README).
+    - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README). The capacity tier
+      gives the first two where they are null.
     - `image_repository_name`, `image_digest`: the account's private ECR repository holding the Logkeeper keeper image
       and that image's digest, which must be the one the release manifest names.
     - `metrics`: the Prometheus workspace that receives the metrics of the keepers, the control replicas and every pool's processes, and
@@ -183,20 +193,22 @@ variable "keepers" {
       or a new keeper does not serve (README, "Keepers"). Null, the default, tells nobody.
     - `leave_max_segments`: the most segments that may go on with two copies when a keeper leaves. Null, the default,
       sets no limit (README, "Keepers").
-    - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs` and every keeper's `quiet_ms`.
-      To raise it, the keepers of all zones come first and then the nodes (README, "Changing the writer silence").
-      A node with a longer one than its keepers can start no segment. Lower it in any order.
-    - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · q.
+    - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs`. A node with a longer one than its keepers
+      can start no segment.
+    - `max_q_ms`: the longest `q` that the keepers admit, their `quiet_ms`. Null, the default, is `q_ms`. To raise `q_ms`,
+      raise this first and refresh the keepers of all zones (README, "Changing the writer silence").
+    - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · `max_q_ms`.
   EOT
   type = object({
     subnet_ids            = list(string)
-    per_zone              = optional(number, 2)
-    instance_type         = optional(string, "i8g.large")
+    per_zone              = optional(number)
+    instance_type         = optional(string)
     ami_id                = string
     packages_prebaked     = optional(bool, false)
     image_repository_name = string
     image_digest          = string
     q_ms                  = optional(number, 10000)
+    max_q_ms              = optional(number)
     segment_expiry_secs   = optional(number, 21600)
     metrics = optional(object({
       workspace_arn         = string
@@ -214,15 +226,19 @@ variable "keepers" {
     condition     = var.keepers.q_ms >= 1 && floor(var.keepers.q_ms) == var.keepers.q_ms
     error_message = "Give keepers.q_ms as whole positive milliseconds."
   }
+  validation {
+    condition     = var.keepers.max_q_ms == null ? true : floor(var.keepers.max_q_ms) == var.keepers.max_q_ms && var.keepers.max_q_ms >= var.keepers.q_ms
+    error_message = "Give keepers.max_q_ms as whole milliseconds of at least q_ms."
+  }
   # The keeper fleet module of Logkeeper refuses a longer window. A process admits up to 59699
   # (`rtdb_cell::decide::QuietWindow::admit`), because a declared loss waits the window out once.
   validation {
-    condition     = var.keepers.q_ms <= 29849
-    error_message = "Give keepers.q_ms as at most 29849, the longest window that the keeper fleet module admits."
+    condition     = coalesce(var.keepers.max_q_ms, var.keepers.q_ms) <= 29849
+    error_message = "Give keepers.q_ms and max_q_ms as at most 29849, the longest window that the keeper fleet module admits."
   }
   validation {
-    condition     = floor(var.keepers.segment_expiry_secs) == var.keepers.segment_expiry_secs && var.keepers.segment_expiry_secs * 1000 >= 60 * var.keepers.q_ms
-    error_message = "Give keepers.segment_expiry_secs as whole seconds of at least 60 · q_ms."
+    condition     = floor(var.keepers.segment_expiry_secs) == var.keepers.segment_expiry_secs && var.keepers.segment_expiry_secs * 1000 >= 60 * coalesce(var.keepers.max_q_ms, var.keepers.q_ms)
+    error_message = "Give keepers.segment_expiry_secs as whole seconds of at least 60 · the longer of q_ms and max_q_ms."
   }
 }
 
@@ -246,9 +262,9 @@ variable "assignment_root" {
 
 variable "genesis_pools" {
   description = <<-EOT
-    The initial data pool of each commissioned pool class, by the class's name. Use `pool` as rtdb-pool's pool input when
-    applying the class's initial pool. `namespace` names the class's genesis databases, `genesis.<namespace>.<role>`, and
-    keys their UUIDs in the Terraform state, so it never changes in the cell's life.
+    The initial data pool of each commissioned pool class, by the class's name. `pool` is a key of `pools` with that
+    class, added once the pool is bound to the storage domain. `namespace` names the class's genesis databases,
+    `genesis.<namespace>.<role>`, and keys their UUIDs in the Terraform state, so it never changes in the cell's life.
   EOT
   type = map(object({
     pool      = string
@@ -276,13 +292,17 @@ variable "genesis_pools" {
     ])
     error_message = "Each genesis pool class must name a different initial pool and a different namespace."
   }
+  validation {
+    condition     = alltrue([for class, genesis in var.genesis_pools : try(var.pools[genesis.pool].class == class, true)])
+    error_message = "The initial pool of a genesis pool class must run that class in pools."
+  }
 }
 
 variable "configured_access" {
   description = <<-EOT
     Optional: the cell's configured access policy in the exact shape of the node engine `authn` section, as YAML text such
     as `!UserList {users: {...}, grants: {...}}`. The control process records its digest as the cell's configured policy
-    revision, and every pool's nodes take the same value as their engine `authn` through the pool contract, so Control and
+    revision, and every pool's nodes take the same value as their engine `authn` from the cell, so Control and
     nodes cannot differ. Secrets do not enter the digest. Null is the empty `!UserList {users: {}, rules: [], grants: {}}`,
     which configures no account.
   EOT
@@ -391,19 +411,19 @@ variable "genesis_databases" {
 
 variable "control_tasks" {
   description = <<-EOT
-    The control service: how many control replicas run (`count`), their task size, and the security groups whose
-    members may reach its operator listener (`operator_security_group_ids`).
+    The control service: how many control replicas run (`count`) and their task size, each the capacity tier's where it
+    is null, and the security groups whose members may reach its operator listener (`operator_security_group_ids`).
   EOT
   type = object({
-    count                       = optional(number, 2)
-    cpu                         = optional(number, 512)
-    memory                      = optional(number, 1024)
+    count                       = optional(number)
+    cpu                         = optional(number)
+    memory                      = optional(number)
     operator_security_group_ids = optional(set(string), [])
   })
   default  = {}
   nullable = false
   validation {
-    condition     = var.control_tasks.count >= 1 && floor(var.control_tasks.count) == var.control_tasks.count
+    condition     = var.control_tasks.count == null ? true : var.control_tasks.count >= 1 && floor(var.control_tasks.count) == var.control_tasks.count
     error_message = "Run at least one control replica."
   }
 }
@@ -528,18 +548,18 @@ variable "ingress" {
 }
 
 variable "ingress_tasks" {
-  description = "The ingress service's CPU target tracking range and task size."
+  description = "The ingress service's CPU target tracking range and task size, each the capacity tier's where it is null."
   type = object({
-    min    = optional(number, 2)
-    max    = optional(number, 8)
-    cpu    = optional(number, 512)
-    memory = optional(number, 1024)
+    min    = optional(number)
+    max    = optional(number)
+    cpu    = optional(number)
+    memory = optional(number)
   })
   default  = {}
   nullable = false
   validation {
-    condition     = var.ingress_tasks.min >= 1 && var.ingress_tasks.max >= var.ingress_tasks.min && floor(var.ingress_tasks.min) == var.ingress_tasks.min && floor(var.ingress_tasks.max) == var.ingress_tasks.max
-    error_message = "Run at least one ingress task, with max >= min."
+    condition     = alltrue([for size in values(var.ingress_tasks) : size == null ? true : size >= 1 && floor(size) == size])
+    error_message = "Give whole positive ingress task counts and sizes."
   }
 }
 

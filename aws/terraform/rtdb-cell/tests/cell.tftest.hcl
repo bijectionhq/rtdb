@@ -108,6 +108,52 @@ mock_provider "aws" {
   }
 }
 
+# The first member account. The other three slots hold no account in this suite.
+mock_provider "aws" {
+  alias = "member_1"
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::234567890123:role/rtdb-test" }
+  }
+  mock_resource "aws_iam_policy" {
+    defaults = { arn = "arn:aws:iam::234567890123:policy/rtdb-test" }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "234567890123" }
+  }
+  mock_data "aws_region" {
+    defaults = { region = "eu-north-1" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
+  }
+  mock_data "aws_availability_zones" {
+    defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az2", "eun1-az1"] }
+  }
+  mock_data "aws_vpc" {
+    defaults = { owner_id = "234567890123" }
+  }
+  mock_data "aws_ec2_transit_gateway_vpc_attachment" {
+    defaults = {
+      transit_gateway_id = "tgw-11111111"
+      vpc_id             = "vpc-33333333"
+      vpc_owner_id       = "234567890123"
+      ipv6_support       = "enable"
+    }
+  }
+}
+
+mock_provider "aws" {
+  alias = "member_2"
+}
+
+mock_provider "aws" {
+  alias = "member_3"
+}
+
+mock_provider "aws" {
+  alias = "member_4"
+}
+
 # The grants name a key bucket by its bucket name, so its mock ARN carries the same name.
 override_resource {
   target = aws_s3_bucket.primary_keys
@@ -216,7 +262,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   }
   assert {
     condition = (
-      output.pool_contract.cell_account_pools_enabled &&
+      local.pool_contract.cell_account_pools_enabled &&
       one(aws_lambda_permission.member_url).principal == "*" &&
       one(aws_lambda_permission.member_url).principal_org_id == "o-abcdefghij" &&
       one(aws_lambda_permission.member_url).function_url_auth_type == "AWS_IAM" &&
@@ -227,7 +273,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       yamldecode(local.control_settings).process.control.legalErasureBound == var.storage.legal_erasure_bound &&
       aws_ram_resource_association.member_transit["home"].resource_arn == "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111" &&
       !one(aws_ram_resource_share.members).allow_external_principals &&
-      output.pool_contract.trusted_prefix_lists == var.trusted_prefix_lists &&
+      local.pool_contract.trusted_prefix_lists == var.trusted_prefix_lists &&
       toset(keys(aws_ram_resource_association.trusted_prefix_list)) == toset(["ipv6"])
     )
     error_message = "The dedicated member OU may attach to the cell gateway and the organization can reach the signed URL."
@@ -543,8 +589,8 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   assert {
     condition = (
       toset(keys(aws_ram_resource_association.member_transit)) == toset(["home", "next"]) &&
-      toset(output.pool_contract.member_transit.peer_cidrs) == toset(["fd00:1::/40", "fd00:2::/40"]) &&
-      output.pool_contract.member_transit.gateways.next.gateway_id == "tgw-22222222" &&
+      toset(local.pool_contract.member_transit.peer_cidrs) == toset(["fd00:1::/40", "fd00:2::/40"]) &&
+      local.pool_contract.member_transit.gateways.next.gateway_id == "tgw-22222222" &&
       toset([for route in values(aws_ec2_transit_gateway_route.peer) : "${route.transit_gateway_route_table_id}/${route.destination_cidr_block}"]) == toset([
         "tgw-rtb-11111111/fd00:2::/40",
         "tgw-rtb-22222222/fd00:1::/40",
@@ -555,7 +601,7 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   assert {
     condition = (
       aws_security_group.store_client.vpc_id == var.serving_network.vpc_id &&
-      aws_vpc_security_group_ingress_rule.nlb.referenced_security_group_id == output.ingress_endpoint.store_client_security_group_id &&
+      aws_vpc_security_group_ingress_rule.nlb.referenced_security_group_id == output.cell_endpoint.store_client_security_group_id &&
       aws_vpc_security_group_ingress_rule.nlb.prefix_list_id == null &&
       aws_lb.ingress.enforce_security_group_inbound_rules_on_private_link_traffic == "off" &&
       one(aws_vpc_endpoint_service.store).network_load_balancer_arns == toset([aws_lb.ingress.arn]) &&
@@ -570,14 +616,13 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   }
   assert {
     condition = (
-      output.ingress_endpoint.vpc_id == var.serving_network.vpc_id &&
+      output.cell_endpoint.vpc_id == var.serving_network.vpc_id &&
       aws_security_group.nlb.vpc_id == var.serving_network.vpc_id &&
       toset(aws_lb.ingress.subnets) == toset(var.serving_network.nlb_subnet_ids) &&
       one(aws_ecs_service.ingress.network_configuration).subnets == toset(var.serving_network.subnet_ids) &&
       one(one(aws_route53_record.ingress).alias).name == aws_lb.ingress.dns_name &&
       one(aws_route53_record.ingress).name == "*.cell-a.example.com" &&
-      output.pool_contract.subnet_ids == var.serving_network.subnet_ids &&
-      output.keepers.vpc_id == var.serving_network.vpc_id &&
+      local.pool_contract.subnet_ids == var.serving_network.subnet_ids &&
       aws_security_group.role["follower"].vpc_id == var.serving_network.vpc_id &&
       aws_security_group.role["control"].vpc_id == var.vpc_id
     )
@@ -860,6 +905,7 @@ override_module {
 variables {
   trusted_prefix_lists = { ipv6 = "pl-22222222" }
   name                 = "rtdb-test"
+  region               = "eu-north-1"
   cell                 = "cell-a"
   image                = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   vpc_id               = "vpc-11111111"
@@ -919,15 +965,15 @@ run "the_cell_pins_aws_api_origins_for_tasks_and_the_issuer" {
   command = apply
   assert {
     condition = (
-      strcontains(output.pool_contract.launcher, base64encode(var.aws_https_ca_pem)) &&
-      strcontains(output.pool_contract.launcher, "https://s3.eu-north-1.amazonaws.com") &&
-      strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.recovery_history.bucket}.s3.eu-west-1.amazonaws.com") &&
-      strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.log_registers.bucket}.s3.eu-north-1.amazonaws.com") &&
-      strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.primary_log_keys.bucket}.s3.eu-north-1.amazonaws.com") &&
-      strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.replica_log_keys.bucket}.s3.eu-west-1.amazonaws.com") &&
-      strcontains(output.pool_contract.launcher, "https://kms.eu-west-1.amazonaws.com") &&
-      strcontains(output.pool_contract.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
-      strcontains(output.pool_contract.launcher, "export RTDB_AWS_CREDENTIALS=ecs") &&
+      strcontains(local.pool_contract.launcher, base64encode(var.aws_https_ca_pem)) &&
+      strcontains(local.pool_contract.launcher, "https://s3.eu-north-1.amazonaws.com") &&
+      strcontains(local.pool_contract.launcher, "https://${aws_s3_bucket.recovery_history.bucket}.s3.eu-west-1.amazonaws.com") &&
+      strcontains(local.pool_contract.launcher, "https://${aws_s3_bucket.log_registers.bucket}.s3.eu-north-1.amazonaws.com") &&
+      strcontains(local.pool_contract.launcher, "https://${aws_s3_bucket.primary_log_keys.bucket}.s3.eu-north-1.amazonaws.com") &&
+      strcontains(local.pool_contract.launcher, "https://${aws_s3_bucket.replica_log_keys.bucket}.s3.eu-west-1.amazonaws.com") &&
+      strcontains(local.pool_contract.launcher, "https://kms.eu-west-1.amazonaws.com") &&
+      strcontains(local.pool_contract.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
+      strcontains(local.pool_contract.launcher, "export RTDB_AWS_CREDENTIALS=ecs") &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_CREDENTIALS == "supplied" &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_CA_PEM == var.aws_https_ca_pem &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_ISSUER_KEEPER_ROLE == "${var.name}-keeper" &&
@@ -950,8 +996,8 @@ run "the_cell_renders_node_metrics_beside_secret_engine_settings" {
   }
   assert {
     condition = (
-      output.pool_contract.node_configuration_secret == var.node_configuration_secret &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
+      local.pool_contract.node_configuration_secret == var.node_configuration_secret &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
     )
     error_message = "The cell renders the node's CloudWatch destination in the deployment document even when its engine settings come from a secret."
   }
@@ -964,8 +1010,8 @@ run "control_and_every_pool_take_the_one_configured_access_policy" {
   }
   assert {
     condition = (
-      output.pool_contract.configured_access == trimspace(var.configured_access) &&
-      endswith(local.control_process, "    configuredAccess: ${indent(6, output.pool_contract.configured_access)}\n") &&
+      local.pool_contract.configured_access == trimspace(var.configured_access) &&
+      endswith(local.control_process, "    configuredAccess: ${indent(6, local.pool_contract.configured_access)}\n") &&
       strcontains(aws_ecs_task_definition.control.container_definitions, "grants: {alice: {orders: [read]}}")
     )
     error_message = "Control records and every pool's nodes enforce the same configured access policy, taken from one input."
@@ -976,7 +1022,7 @@ run "a_cell_without_configured_access_states_the_empty_policy_once" {
   command = apply
   assert {
     condition = (
-      output.pool_contract.configured_access == "!UserList {users: {}, rules: [], grants: {}}" &&
+      local.pool_contract.configured_access == "!UserList {users: {}, rules: [], grants: {}}" &&
       endswith(local.control_process, "    configuredAccess: !UserList {users: {}, rules: [], grants: {}}\n")
     )
     error_message = "Without configured access, Control and nodes both state the empty policy."
@@ -986,7 +1032,7 @@ run "a_cell_without_configured_access_states_the_empty_policy_once" {
 run "the_cell_composes_logkeeper_by_zone" {
   command = apply
   assert {
-    condition     = strcontains(output.pool_contract.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
+    condition     = strcontains(local.pool_contract.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
     error_message = "Nodes read keeper hints in the zones of the composed keeper groups."
   }
   assert {
@@ -1005,7 +1051,7 @@ run "the_cell_composes_logkeeper_by_zone" {
         aws_s3_bucket.registers.bucket, aws_s3_bucket.log_registers.bucket, aws_s3_bucket.primary_keys.bucket, aws_s3_bucket.replica_keys.bucket,
         aws_s3_bucket.primary_log_keys.bucket, aws_s3_bucket.replica_log_keys.bucket,
       ])) == 6 &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.log == {
+      yamldecode(local.pool_contract.deployment).deployment.cloud.log == {
         registers = { bucket = aws_s3_bucket.log_registers.bucket }
         keys = {
           primaryBucket    = aws_s3_bucket.primary_log_keys.bucket
@@ -1031,9 +1077,9 @@ run "the_cell_composes_logkeeper_by_zone" {
   }
   assert {
     condition = (
-      output.keepers.zones == tolist(["eun1-az1", "eun1-az2", "eun1-az3"]) &&
-      output.keepers.security_group_id == "sg-33333333" &&
-      output.keepers.q_ms == 10000
+      local.keeper_zones == tolist(["eun1-az1", "eun1-az2", "eun1-az3"]) &&
+      toset(keys(output.operator.keeper_refreshes)) == toset(local.keeper_zones) &&
+      yamldecode(output.operator.deployment).deployment.cloud.keepers.quietMs == 10000
     )
     error_message = "The cell publishes its keepers' zones, security group and q."
   }
@@ -1050,8 +1096,8 @@ run "every_pool_takes_the_keepers_metrics_workspace" {
   }
   assert {
     condition = (
-      output.pool_contract.metrics.workspace_arn == var.keepers.metrics.workspace_arn &&
-      strcontains(output.pool_contract.metrics.remote_write_url, "/workspaces/ws-11111111/api/v1/remote_write")
+      local.pool_contract.metrics.workspace_arn == var.keepers.metrics.workspace_arn &&
+      strcontains(local.pool_contract.metrics.remote_write_url, "/workspaces/ws-11111111/api/v1/remote_write")
     )
     error_message = "The pools send to the keepers' workspace."
   }
@@ -1073,8 +1119,8 @@ run "control_sends_its_metrics_to_the_keepers_workspace" {
   assert {
     condition = (
       { for container in jsondecode(aws_ecs_task_definition.control.container_definitions) : container.name => [container.essential, container.memory] } ==
-      { rtdb = [true, var.control_tasks.memory], metrics = [false, 512] } &&
-      tonumber(aws_ecs_task_definition.control.memory) == var.control_tasks.memory + 1024
+      { rtdb = [true, local.control_tasks.memory], metrics = [false, 512] } &&
+      tonumber(aws_ecs_task_definition.control.memory) == local.control_tasks.memory + 1024
     )
     error_message = "The agent cannot stop the control process, and takes none of its memory."
   }
@@ -1126,8 +1172,8 @@ run "a_cold_tier_reaches_every_process_that_reads_the_storage_domain" {
   }
   assert {
     condition = (
-      yamldecode(output.pool_contract.domain_storage).domainStorage.coldTier == { enabled = true, warmWindowDays = 21 } &&
-      yamldecode(output.pool_contract.domain_storage).domainStorage.eraseLedgerBytes == 67108864
+      yamldecode(local.pool_contract.domain_storage).domainStorage.coldTier == { enabled = true, warmWindowDays = 21 } &&
+      yamldecode(local.pool_contract.domain_storage).domainStorage.eraseLedgerBytes == 67108864
     )
     error_message = "The cell gives the cold tier to its pools beside the other storage settings."
   }
@@ -1139,7 +1185,7 @@ run "a_cold_tier_without_a_window_keeps_two_weeks_warm" {
     storage = { domain = "rtdb-test", legal_erasure_bound = "P30D", cold_tier = {} }
   }
   assert {
-    condition     = yamldecode(output.pool_contract.domain_storage).domainStorage.coldTier.warmWindowDays == 14
+    condition     = yamldecode(local.pool_contract.domain_storage).domainStorage.coldTier.warmWindowDays == 14
     error_message = "An omitted warm window is fourteen days."
   }
 }
@@ -1158,10 +1204,10 @@ run "the_cell_provisions_its_storage_domain" {
     condition = (
       aws_kms_key.domain.multi_region &&
       aws_kms_replica_key.domain.primary_key_arn == aws_kms_key.domain.arn &&
-      output.storage.data_bucket_name == "rtdb-test-data-123456789012-eu-north-1" &&
-      output.storage.primary_key_bucket_name == "rtdb-test-keys-123456789012-eu-north-1" &&
-      output.storage.replica_key_bucket_name == "rtdb-test-keys-123456789012-eu-west-1" &&
-      output.storage.recovery_history_bucket_name == "rtdb-test-history-123456789012-eu-west-1"
+      aws_s3_bucket.data.bucket == "rtdb-test-data-123456789012-eu-north-1" &&
+      aws_s3_bucket.primary_keys.bucket == "rtdb-test-keys-123456789012-eu-north-1" &&
+      aws_s3_bucket.replica_keys.bucket == "rtdb-test-keys-123456789012-eu-west-1" &&
+      aws_s3_bucket.recovery_history.bucket == "rtdb-test-history-123456789012-eu-west-1"
     )
     error_message = "The cell provisions the data, key and recovery history buckets and the multi-Region KMS key pair."
   }
@@ -1283,9 +1329,9 @@ run "the_recovery_history_bucket_refuses_other_principals" {
   }
   assert {
     condition = (
-      contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "SettleRecoveryHistory") &&
-      !contains([for g in jsondecode(output.pool_contract.grants.worker) : g.Sid], "SettleRecoveryHistory") &&
-      !contains([for g in jsondecode(output.pool_contract.grants.follower) : g.Sid], "SettleRecoveryHistory")
+      contains([for g in jsondecode(local.pool_contract.grants.node) : g.Sid], "SettleRecoveryHistory") &&
+      !contains([for g in jsondecode(local.pool_contract.grants.worker) : g.Sid], "SettleRecoveryHistory") &&
+      !contains([for g in jsondecode(local.pool_contract.grants.follower) : g.Sid], "SettleRecoveryHistory")
     )
     error_message = "Only node grants carry access to recovery history objects."
   }
@@ -1451,6 +1497,20 @@ run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_re
   }
 
   assert {
+    condition = (
+      output.recovery_partner_source.cell == var.cell && output.recovery_partner_source.account == "123456789012" &&
+      output.recovery_partner_source.domain == var.storage.domain &&
+      output.recovery_partner_source.witness_table == aws_dynamodb_table.recovery_witness.name &&
+      output.recovery_partner_source.history_bucket == aws_s3_bucket.recovery_history.bucket &&
+      output.recovery_partner_source.replica_key_bucket == aws_s3_bucket.replica_keys.bucket &&
+      output.recovery_partner_source.replica_kms_key_arn == aws_kms_replica_key.domain.arn &&
+      output.recovery_partner_source.reader_role_arn == aws_iam_role.declared_loss_reader[0].arn &&
+      output.recovery_partner_source.trust_pem == output.ca_bundle
+    )
+    error_message = "A partner takes its recovery_source from the source cell's one output."
+  }
+
+  assert {
     condition = jsondecode(aws_iam_role.declared_loss_reader[0].assume_role_policy).Statement == [
       {
         Sid       = "PartnerDesignatedNode0"
@@ -1515,7 +1575,7 @@ run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_re
 run "a_cell_without_recovery_partners_has_no_declared_loss_reader" {
   command = apply
   assert {
-    condition     = length(aws_iam_role.declared_loss_reader) == 0 && length(aws_iam_role_policy.declared_loss_reader) == 0
+    condition     = length(aws_iam_role.declared_loss_reader) == 0 && length(aws_iam_role_policy.declared_loss_reader) == 0 && output.recovery_partner_source == null
     error_message = "With no commissioned partner no other Cell can assume a reader of this Cell's history."
   }
 }
@@ -1523,8 +1583,12 @@ run "a_cell_without_recovery_partners_has_no_declared_loss_reader" {
 run "the_cell_rejects_a_replica_in_the_primary_region" {
   command = plan
   providers = {
-    aws         = aws
-    aws.replica = aws
+    aws          = aws
+    aws.replica  = aws
+    aws.member_1 = aws.member_1
+    aws.member_2 = aws.member_2
+    aws.member_3 = aws.member_3
+    aws.member_4 = aws.member_4
   }
   variables {
     recovery_region = "eu-north-1"
@@ -1575,9 +1639,8 @@ run "a_supplied_identity_is_the_trust_anchor" {
   }
   assert {
     condition = (
-      output.identity.ca_certificate == "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----" &&
-      output.identity.signing_algorithm == "SHA256WITHECDSA" &&
-      output.pool_contract.trust == output.identity.ca_certificate &&
+      output.ca_bundle == "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----" &&
+      local.pool_contract.trust == output.ca_bundle &&
       length(aws_lambda_function.issuer) == 0
     )
     error_message = "A supplied identity's CA is every process's trust anchor, and the cell creates no issuer."
@@ -1617,9 +1680,9 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
       aws_lb_target_group.ingress.ip_address_type == "ipv6" &&
       aws_lb.ingress.ip_address_type == "dualstack" &&
       alltrue([for index, subnet in var.serving_network.nlb_subnet_ids : data.aws_subnet.serving["nlb/${index}"].id == subnet]) &&
-      output.ingress_endpoint.host == "cell-a.example.com" &&
-      output.ingress_endpoint.vpc_id == var.vpc_id &&
-      output.pool_contract.client_hostname == "cell-a.example.com"
+      output.cell_endpoint.host == "cell-a.example.com" &&
+      output.cell_endpoint.vpc_id == var.vpc_id &&
+      local.pool_contract.client_hostname == "cell-a.example.com"
     )
     error_message = "Every pool's client name resolves to the edge over IPv6."
   }
@@ -1640,11 +1703,10 @@ run "the_edge_admits_only_store_clients_on_one_client_port" {
       aws_lb.ingress.enforce_security_group_inbound_rules_on_private_link_traffic == "on" &&
       length(aws_vpc_endpoint_service.store) == 0 && output.store_endpoint_service == null &&
       toset(aws_lb.ingress.security_groups) == toset([aws_security_group.nlb.id]) &&
-      output.ingress_endpoint.nlb_security_group_id == aws_security_group.nlb.id &&
-      output.ingress_endpoint.store_client_security_group_id == aws_security_group.store_client.id &&
+      output.cell_endpoint.store_client_security_group_id == aws_security_group.store_client.id &&
       aws_security_group.store_client.vpc_id == var.serving_network.vpc_id &&
       one(aws_ecs_service.ingress.network_configuration).security_groups == toset([aws_security_group.role["ingress"].id]) &&
-      output.ingress_endpoint.port == 5432 &&
+      output.cell_endpoint.port == 5432 &&
       aws_lb_listener.ingress.port == 5432 && aws_lb_listener.ingress.protocol == "TCP" &&
       aws_lb_target_group.ingress.port == 5432 &&
       one(aws_ecs_service.ingress.load_balancer).container_port == 5432 &&
@@ -1923,11 +1985,11 @@ run "every_process_can_open_the_data_bucket" {
   command = apply
   assert {
     condition = alltrue([for role in ["node", "worker", "follower"] :
-      length([for statement in jsondecode(output.pool_contract.grants[role]) : statement
+      length([for statement in jsondecode(local.pool_contract.grants[role]) : statement
         if statement.Sid == "DataBucketPosture" && statement.Effect == "Allow" && !can(statement.Condition) &&
         toset(statement.Action) == toset(["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"])
       ]) == 1 &&
-      length([for statement in jsondecode(output.pool_contract.grants[role]) : statement
+      length([for statement in jsondecode(local.pool_contract.grants[role]) : statement
         if statement.Sid == "DataList" && statement.Effect == "Allow" && !can(statement.Condition)
       ]) == 1
     ])
@@ -1944,7 +2006,7 @@ run "every_process_can_open_the_data_bucket" {
 run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
   command = apply
   assert {
-    condition = alltrue([for statement in jsondecode(output.pool_contract.grants.follower) :
+    condition = alltrue([for statement in jsondecode(local.pool_contract.grants.follower) :
       statement.Effect == "Deny" || !anytrue([for action in flatten([statement.Action]) :
         contains(["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion", "kms:Encrypt", "kms:GenerateDataKey"], action)
       ])
@@ -1952,22 +2014,22 @@ run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
     error_message = "A read follower is allowed no write, delete or wrap in the data or key buckets."
   }
   assert {
-    condition = anytrue([for statement in jsondecode(output.pool_contract.grants.follower) :
+    condition = anytrue([for statement in jsondecode(local.pool_contract.grants.follower) :
       statement.Sid == "FollowersNeverWrite" && statement.Effect == "Deny"
     ])
     error_message = "A read follower's writes and deletes are denied whatever else grants them."
   }
   assert {
     condition = (
-      [for statement in jsondecode(output.pool_contract.grants.follower) : statement.Resource if statement.Sid == "KeyObjectsRead"] ==
-      [for statement in jsondecode(output.pool_contract.grants.node_keys) : statement.Resource if statement.Sid == "KeyObjectsRead"]
+      [for statement in jsondecode(local.pool_contract.grants.follower) : statement.Resource if statement.Sid == "KeyObjectsRead"] ==
+      [for statement in jsondecode(local.pool_contract.grants.node_keys) : statement.Resource if statement.Sid == "KeyObjectsRead"]
     )
     error_message = "A read follower reads the key objects a node reads, segment keys included."
   }
   assert {
     condition = (
-      output.pool_contract.security_groups.follower == aws_security_group.role["follower"].id &&
-      output.pool_contract.execution_roles.follower == aws_iam_role.execution["follower"].arn &&
+      local.pool_contract.security_groups.follower == aws_security_group.role["follower"].id &&
+      local.pool_contract.execution_roles.follower == aws_iam_role.execution["follower"].arn &&
       aws_vpc_security_group_ingress_rule.follower.referenced_security_group_id == aws_security_group.role["node"].id
     )
     error_message = "A pool's followers share the cell's follower security group and execution role, and only nodes reach their peer listener."
@@ -2213,11 +2275,11 @@ run "a_cell_without_a_designated_recovery_node_ships_nothing" {
   command = apply
   assert {
     condition = (
-      length(aws_s3_bucket.recovery_serving) == 0 && output.pool_contract.recovery_pool == null &&
-      jsondecode(output.pool_contract.grants.recovery_node) == [] &&
-      !anytrue([for g in jsondecode(output.pool_contract.grants.node) : startswith(g.Sid, "ServingRecovery")]) &&
-      !strcontains(output.pool_contract.deployment, "recoveryShipping") &&
-      !strcontains(output.pool_contract.deployment, "recoveryPartner") &&
+      length(aws_s3_bucket.recovery_serving) == 0 && local.pool_contract.recovery_pool == null &&
+      jsondecode(local.pool_contract.grants.recovery_node) == [] &&
+      !anytrue([for g in jsondecode(local.pool_contract.grants.node) : startswith(g.Sid, "ServingRecovery")]) &&
+      !strcontains(local.pool_contract.deployment, "recoveryShipping") &&
+      !strcontains(local.pool_contract.deployment, "recoveryPartner") &&
       length(aws_iam_role_policy.control_recovery_source) == 0
     )
     error_message = "With no recovery node a Cell renders no shipping, no serving recovery bucket and no recovery grants."
@@ -2234,14 +2296,14 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   }
   assert {
     condition = (
-      output.pool_contract.recovery_pool == "recovery" &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.class == "standard" &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.domain == "main" &&
-      !strcontains(output.pool_contract.deployment, "maxUncoveredCommits") &&
-      !strcontains(output.pool_contract.deployment, "recoveryPartner")
+      local.pool_contract.recovery_pool == "recovery" &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.class == "standard" &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.domain == "main" &&
+      !strcontains(local.pool_contract.deployment, "maxUncoveredCommits") &&
+      !strcontains(local.pool_contract.deployment, "recoveryPartner")
     )
     error_message = "Every process's document names recoveryShipping, its designated pool and its serving bucket."
   }
@@ -2307,10 +2369,10 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   }
   assert {
     condition = (
-      toset([for g in jsondecode(output.pool_contract.grants.node) : g.Sid if startswith(g.Sid, "ServingRecovery")]) ==
+      toset([for g in jsondecode(local.pool_contract.grants.node) : g.Sid if startswith(g.Sid, "ServingRecovery")]) ==
       toset(["ServingRecoveryList", "ServingRecoveryRead", "ServingRecoveryCreateOnly"]) &&
-      !anytrue([for g in jsondecode(output.pool_contract.grants.worker) : startswith(g.Sid, "ServingRecovery")]) &&
-      jsondecode(output.pool_contract.grants.recovery_node) == []
+      !anytrue([for g in jsondecode(local.pool_contract.grants.worker) : startswith(g.Sid, "ServingRecovery")]) &&
+      jsondecode(local.pool_contract.grants.recovery_node) == []
     )
     error_message = "Every node role, and no worker, seals the databases it holds into the serving recovery bucket; a Cell that is no partner grants its designated node nothing more."
   }
@@ -2337,22 +2399,22 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   }
   assert {
     condition = (
-      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
-      !can(yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.pool) &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.sourceCell == "cell-b" &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.readerRoleArn == var.recovery_source.reader_role_arn &&
-      yamldecode(output.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
+      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
+      !can(yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.pool) &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.sourceCell == "cell-b" &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.readerRoleArn == var.recovery_source.reader_role_arn &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
     )
     error_message = "Every process of a partner Cell names its source Cell and designated pool."
   }
   assert {
     condition = (
-      toset([for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement.Sid]) == toset([
+      toset([for statement in jsondecode(local.pool_contract.grants.recovery_node) : statement.Sid]) == toset([
         "ReadSourceWitnessReplica", "OpenSourceKeyBucket", "RegisterSourceRestoreExposures", "ReadSourceRecoveryKeys", "DecryptSourceKeyEnvelopes",
         "DecryptSourceKeyHome", "DecryptSourceKeyBucket", "AssumeSourceDeclaredLossReader",
       ]) &&
       alltrue([
-        for statement in jsondecode(output.pool_contract.grants.recovery_node) :
+        for statement in jsondecode(local.pool_contract.grants.recovery_node) :
         statement.Action != "*" && !contains(flatten([statement.Action]), "s3:PutObject") &&
         (!contains(flatten([statement.Action]), "dynamodb:PutItem") || statement.Sid == "RegisterSourceRestoreExposures")
       ])
@@ -2361,7 +2423,7 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   }
   assert {
     condition = one([
-      for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement
+      for statement in jsondecode(local.pool_contract.grants.recovery_node) : statement
       if statement.Sid == "RegisterSourceRestoreExposures"
       ]) == {
       Sid       = "RegisterSourceRestoreExposures"
@@ -2397,4 +2459,259 @@ run "a_recovery_source_names_another_cell" {
     }
   }
   expect_failures = [var.recovery_source]
+}
+
+# No run applies a pool: `terraform_data.commissioned_pool` would refuse the next run, which names none.
+run "one_cell_runs_its_home_pools" {
+  command = plan
+  variables {
+    pools = {
+      app   = { class = "standard" }
+      batch = { class = "large", image = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" }
+    }
+    pool_classes  = { standard = {}, large = { node = { memory = 8192 } } }
+    genesis_pools = { standard = { pool = "app", namespace = "core" } }
+  }
+  assert {
+    condition = (
+      toset(keys(module.pool)) == toset(["app", "batch"]) &&
+      module.pool["app"].pool.endpoint == "app.${output.cell_endpoint.host}" &&
+      module.pool["app"].pool.account == "123456789012" &&
+      module.pool["batch"].pool.services == { node = "batch-node", worker = "batch-worker", follower = "batch-follower" }
+    )
+    error_message = "Each entry of pools is one pool in the home account, served under the cell's name."
+  }
+  assert {
+    condition = output.pool_retirement_status == {
+      app   = { state = "serving", position = tonumber(null) }
+      batch = { state = "serving", position = tonumber(null) }
+    }
+    error_message = "A pool that runs has no receipt."
+  }
+}
+
+run "a_member_account_runs_its_pools_through_the_cell" {
+  command = plan
+  variables {
+    serving_network = {
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
+      member_attachment_id = "tgw-attach-22222222"
+    }
+    cell_accounts = {
+      organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      organization_management_account_id = "456789012345"
+    }
+    member_transit = {
+      home_gateway       = "home"
+      home_attachment_id = "tgw-attach-11111111"
+      gateways = {
+        home = {
+          gateway_id     = "tgw-11111111"
+          route_table_id = "tgw-rtb-11111111"
+          peer_cidrs     = ["fd00:1::/40"]
+        }
+      }
+      peerings = {}
+    }
+    member_accounts = {
+      member_1 = {
+        account = "234567890123"
+        network = {
+          gateway                       = "home"
+          vpc_id                        = "vpc-33333333"
+          transit_gateway_attachment_id = "tgw-attach-33333333"
+          private_subnet_ids            = { eun1-az1 = "subnet-77777777", eun1-az2 = "subnet-88888888" }
+          private_route_table_ids       = { tasks = "rtb-33333333" }
+        }
+        pools = { app = { class = "default" } }
+      }
+    }
+  }
+  override_data {
+    target = data.aws_ec2_transit_gateway_vpc_attachment.serving[0]
+    values = {
+      vpc_id             = "vpc-22222222"
+      vpc_owner_id       = "234567890123"
+      transit_gateway_id = "tgw-11111111"
+      ipv6_support       = "enable"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.serving
+    values = {
+      vpc_id                          = "vpc-22222222"
+      owner_id                        = "234567890123"
+      ipv6_cidr_block                 = "fd00:1:2::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
+  }
+  override_data {
+    target = module.member_1["member_1"].module.network.data.aws_subnet.private["eun1-az1"]
+    values = {
+      availability_zone_id            = "eun1-az1"
+      vpc_id                          = "vpc-33333333"
+      owner_id                        = "234567890123"
+      ipv6_cidr_block                 = "fd00:1:2::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
+  }
+  override_data {
+    target = module.member_1["member_1"].module.pool["app"].data.aws_subnet.member["eun1-az1"]
+    values = {
+      availability_zone_id            = "eun1-az1"
+      vpc_id                          = "vpc-33333333"
+      owner_id                        = "234567890123"
+      ipv6_cidr_block                 = "fd00:1:2::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
+  }
+  override_data {
+    target = module.member_1["member_1"].module.network.data.aws_subnet.private["eun1-az2"]
+    values = {
+      availability_zone_id            = "eun1-az2"
+      vpc_id                          = "vpc-33333333"
+      owner_id                        = "234567890123"
+      ipv6_cidr_block                 = "fd00:1:2::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
+  }
+  override_data {
+    target = module.member_1["member_1"].module.pool["app"].data.aws_subnet.member["eun1-az2"]
+    values = {
+      availability_zone_id            = "eun1-az2"
+      vpc_id                          = "vpc-33333333"
+      owner_id                        = "234567890123"
+      ipv6_cidr_block                 = "fd00:1:2::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
+  }
+  assert {
+    condition     = output.pool_retirement_status == { "m-234567890123-app" = { state = "serving", position = tonumber(null) } }
+    error_message = "The cell names a member account's pool after the account."
+  }
+  assert {
+    condition     = length(module.member_1) == 1 && length(module.member_2) == 0 && length(module.member_3) == 0 && length(module.member_4) == 0
+    error_message = "An account runs under the provider of its own slot alone."
+  }
+}
+
+run "a_retired_pool_keeps_its_receipt_and_runs_nothing" {
+  command = plan
+  variables {
+    pools         = { next = { class = "default" } }
+    retired_pools = { app = { position = 42 } }
+  }
+  assert {
+    condition = (
+      toset(keys(module.pool)) == toset(["next"]) &&
+      output.pool_retirement_status["app"] == { state = "retired", position = 42 } &&
+      toset(keys(terraform_data.commissioned_pool)) == toset(["app", "next"]) &&
+      toset(keys(terraform_data.retired_pool)) == toset(["app"])
+    )
+    error_message = "A receipt takes the pool's infrastructure away and keeps its name."
+  }
+}
+
+run "a_pool_cannot_run_beside_its_receipt" {
+  command = plan
+  variables {
+    pools         = { app = { class = "default" } }
+    retired_pools = { app = { position = 42 } }
+  }
+  expect_failures = [var.retired_pools]
+}
+
+run "a_home_pool_cannot_take_a_member_pools_name" {
+  command = plan
+  variables {
+    pools = { "m-234567890123-app" = { class = "default" } }
+  }
+  expect_failures = [var.pools]
+}
+
+run "a_member_account_needs_a_provider_slot_and_member_transit" {
+  command = plan
+  variables {
+    member_accounts = {
+      other = {
+        account = "234567890123"
+        network = {
+          gateway                       = "home"
+          vpc_id                        = "vpc-33333333"
+          transit_gateway_attachment_id = "tgw-attach-33333333"
+          private_subnet_ids            = {}
+          private_route_table_ids       = {}
+        }
+      }
+    }
+  }
+  expect_failures = [var.member_accounts]
+}
+
+run "a_genesis_class_starts_in_a_pool_of_that_class" {
+  command = plan
+  variables {
+    pools         = { app = { class = "default" } }
+    genesis_pools = { other = { pool = "app", namespace = "core" } }
+  }
+  expect_failures = [var.genesis_pools]
+}
+
+run "the_capacity_tier_sizes_what_no_input_states" {
+  command = plan
+  variables {
+    capacity_tier = "large"
+    ingress_tasks = { max = 16 }
+  }
+  assert {
+    condition = (
+      aws_ecs_service.control.desired_count == 3 &&
+      aws_appautoscaling_target.ingress.min_capacity == 4 &&
+      aws_appautoscaling_target.ingress.max_capacity == 16 &&
+      local.keeper_hosts == { per_zone = 3, instance_type = "i8g.xlarge" }
+    )
+    error_message = "A tier sizes the control, ingress and keeper services, and a stated size replaces the tier's."
+  }
+}
+
+run "an_unknown_capacity_tier_is_refused" {
+  command = plan
+  variables {
+    capacity_tier = "huge"
+  }
+  expect_failures = [var.capacity_tier]
+}
+
+run "the_cell_refuses_a_provider_of_another_region" {
+  command = plan
+  variables {
+    region = "eu-central-1"
+  }
+  expect_failures = [aws_ecs_cluster.cell]
+}
+
+run "the_keepers_can_admit_a_longer_silence_than_the_nodes_take" {
+  command = plan
+  variables {
+    keepers = merge(var.keepers, { max_q_ms = 20000 })
+  }
+  assert {
+    condition     = yamldecode(local.pool_contract.deployment).deployment.cloud.keepers.quietMs == 10000
+    error_message = "Raising what the keepers admit leaves the nodes' silence alone."
+  }
+}
+
+run "the_keepers_cannot_admit_less_than_the_nodes_take" {
+  command = plan
+  variables {
+    keepers = merge(var.keepers, { max_q_ms = 5000 })
+  }
+  expect_failures = [var.keepers]
 }

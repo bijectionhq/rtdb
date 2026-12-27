@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "aws/terraform/rtdb-cell/outputs.tf"
+        "aws/terraform/rtdb-cell/pools.tf"
       ],
       "require": {
         "the pool contract carries the same configured access policy": "configured_access\\s+= local\\.configured_access\\n"

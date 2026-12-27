@@ -1102,14 +1102,14 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-member-actor", law, original, (mutant,))
 
-    def test_terraform_cell_output_cannot_name_a_deleted_ram_association(self):
+    def test_terraform_cell_output_cannot_name_a_deleted_resource(self):
         manifest = RULES / "terraform-outputs.json"
         sources = {
             path.relative_to(ROOT): REPOSITORY.read(path)
             for path in REPOSITORY.paths(["aws/terraform/rtdb-cell/*.tf"])
         }
         outputs = Path("aws/terraform/rtdb-cell/outputs.tf")
-        members = Path("aws/terraform/rtdb-cell/members.tf")
+        ingress = Path("aws/terraform/rtdb-cell/ingress.tf")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / outputs.parent).mkdir(parents=True)
@@ -1117,17 +1117,17 @@ class SystemShellTests(ShellCase):
                 (root / path).write_text(source)
             self.assertEqual(check_shell(SourceTree(root), manifest), [])
             for path, original, replacement, undeclared in (
-                (outputs, "aws_ram_principal_association.member_ou,",
-                 "aws_ram_principal_association.member,", "aws_ram_principal_association.member"),
-                (members, 'resource "aws_ram_principal_association" "member_ou"',
-                 'resource "aws_ram_principal_association" "renamed"', "aws_ram_principal_association.member_ou"),
+                (outputs, "aws_vpc_security_group_egress_rule.store_client]",
+                 "aws_vpc_security_group_egress_rule.client]", "aws_vpc_security_group_egress_rule.client"),
+                (ingress, 'resource "aws_vpc_security_group_egress_rule" "store_client"',
+                 'resource "aws_vpc_security_group_egress_rule" "renamed"', "aws_vpc_security_group_egress_rule.store_client"),
             ):
                 with self.subTest(path=path):
                     self.assertIn(original, sources[path])
                     (root / path).write_text(sources[path].replace(original, replacement))
                     failures = check_shell(SourceTree(root), manifest)
                     self.assertEqual(len(failures), 1)
-                    self.assertTrue(failures[0].endswith(f"output pool_contract references undeclared {undeclared}"))
+                    self.assertTrue(failures[0].endswith(f"output cell_endpoint references undeclared {undeclared}"))
                     (root / path).write_text(sources[path])
 
     def test_terraform_output_checks_interpolation_in_its_own_module(self):

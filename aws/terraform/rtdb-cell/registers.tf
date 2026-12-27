@@ -7,11 +7,11 @@
 # Every RTDB register family is declared once in Rust via `rtdb_store::register::RegisterFamily`, whose constructor is
 # the sole key builder emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` relative to `registers/`.
 #
-# Terraform writes no statement of its own: `rtdb-deploy` renders the cell root's statements (ingress, control, the
+# Terraform writes no statement of its own: `rtdb-deploy` renders the cell's statements (ingress, control, the
 # control role's break-glass statement and the policies of the two buckets) into `registers-policy.generated.json.tftpl`
 # (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
 # rendering. The member head grants use the cell's one storage domain.
-# A pool's own role statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
+# A pool's own role statements are rtdb-pool's (`rtdb iam-policy pool`).
 
 locals {
   registers_arn             = aws_s3_bucket.registers.arn
@@ -28,7 +28,7 @@ locals {
   }
   registers_policy = jsondecode(templatefile(local.registers_policy_document, local.registers_facts))
   # The inline policies of each role. IAM limits their sum, without white space, and `jsonencode` writes none.
-  # `pool_contract` refuses a sum above the limit.
+  # `terraform_data.pool_prerequisites` refuses a sum above the limit.
   inline_policies = {
     control = concat(
       [aws_iam_role_policy.control_registers.policy, aws_iam_role_policy.control_issuance.policy, aws_iam_role_policy.control_due_signing.policy],

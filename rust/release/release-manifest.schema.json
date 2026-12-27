@@ -41,7 +41,7 @@
       }
     },
     "modules": {
-      "description": "The Terraform modules at the source revision: the cell root and the pool root, with each directory's git tree.",
+      "description": "The Terraform modules at the source revision: the cell module, which a deployer applies, and the pool module inside it, with each directory's git tree.",
       "type": "object",
       "additionalProperties": false,
       "required": ["source", "revision", "cell", "pool"],
@@ -53,7 +53,7 @@
       }
     },
     "pool_classes": {
-      "description": "RTDB's default limits and sizing, `aws/terraform/rtdb-pool/pool-classes.json` `classes` at the source revision: what `rtdb-pool` runs for a limit or size that neither its root nor its class states, so a first pool is sized from these before any pool publishes its envelope. A deployment names its own classes in `rtdb-pool`'s `pool_classes`; RTDB publishes none of their names.",
+      "description": "RTDB's default limits and sizing, `aws/terraform/rtdb-pool/pool-classes.json` `classes` at the source revision: what a pool runs for a limit or size that neither its entry nor its class states, so a first pool is sized from these before any pool publishes its envelope. A deployment names its own classes in `rtdb-cell`'s `pool_classes`; RTDB publishes none of their names.",
       "type": "object",
       "additionalProperties": false,
       "required": ["default"],

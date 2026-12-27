@@ -566,7 +566,7 @@ run "a_pool_overrides_the_defaults_field_by_field" {
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: 20") &&
       aws_appautoscaling_target.unit["node"].min_capacity == jsondecode(file("pool-classes.json")).classes.default.node.min
     )
-    error_message = "A limit or size the pool root is given replaces only that field of its class."
+    error_message = "A limit or size that the pool states replaces only that field of its class."
   }
 }
 
@@ -599,7 +599,7 @@ run "a_deployment_names_and_sizes_its_own_pool_classes" {
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: 2147483648") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: 20")
     )
-    error_message = "What the pool root is given replaces the class's field."
+    error_message = "What the pool states replaces the class's field."
   }
   assert {
     condition = (

@@ -16,8 +16,8 @@ module "keepers" {
   cluster               = var.cell
   vpc_id                = var.serving_network.vpc_id
   private_subnet_ids    = var.keepers.subnet_ids
-  keepers_per_zone      = var.keepers.per_zone
-  instance_type         = var.keepers.instance_type
+  keepers_per_zone      = local.keeper_hosts.per_zone
+  instance_type         = local.keeper_hosts.instance_type
   ami_id                = var.keepers.ami_id
   image_repository_name = var.keepers.image_repository_name
   image_digest          = var.keepers.image_digest
@@ -48,7 +48,7 @@ module "keepers" {
     cell_ca_pem  = local.trust
   }
   timings = {
-    quiet_ms            = var.keepers.q_ms
+    quiet_ms            = coalesce(var.keepers.max_q_ms, var.keepers.q_ms)
     segment_expiry_secs = var.keepers.segment_expiry_secs
   }
   depends_on = [data.aws_ec2_managed_prefix_list.trusted]

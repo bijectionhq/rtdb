@@ -1,10 +1,10 @@
 # The storage grants of every pool's node, worker and read follower task roles (OD-SP14, OD-SP10's split by privilege), rendered
-# once by the cell and attached by each pool root to its own roles (output `pool_contract.grants`). Every statement
-# here names the cell's storage domain, never a pool, so a pool root adds no statement of its own beyond what is
+# once by the cell and attached by each pool to its own roles (pools.tf, `pool_contract.grants`). Every statement
+# here names the cell's storage domain, never a pool, so a pool adds no statement of its own beyond what is
 # scoped to its own pool (its due signing keys, its retry receipts, its registers).
 #
 # Storage (data bucket, the two key homes, their KMS keys and replicas) is storage.tf's: one domain per cell, shared by
-# every pool. Register grants live in registers.tf and the pool root. Head grants are scoped to the registered
+# every pool. Register grants live in registers.tf and rtdb-pool. Head grants are scoped to the registered
 # storage domain, with conditional writes for nodes. The keepers'
 # role is the Logkeeper module's. This file grants the domain's `data/` and key home to nodes and workers (IDEAL §9:
 # "`data/` and the key home to the domain").
@@ -292,7 +292,7 @@ locals {
 
   grants = {
     # Node: reads and writes its domain's objects. Its use of the key home is in `node_keys`, its deletes are in
-    # `node_disposal`, its registers the pool root's. No Logkeeper archive access: draft 4 deletes the archive as a
+    # `node_disposal`, its registers rtdb-pool's. No Logkeeper archive access: draft 4 deletes the archive as a
     # tier (IDEAL §1 "What the laws remove").
     node = concat([
       local.issuance,
@@ -321,7 +321,7 @@ locals {
       local.log_key_list,
     ], local.log_encryption_write, local.recovery_serving_grants)
     # The node's use of the key home. It stands apart because a node's statements together are longer than IAM accepts
-    # inline for one role: the pool root attaches this part as a managed policy (rtdb-pool iam.tf).
+    # inline for one role: the pool attaches this part as a managed policy (rtdb-pool iam.tf).
     node_keys = concat([
       # Wrap and unwrap the token-key generations and those of the recovery buckets.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.domain_keys, Condition = local.key_context },

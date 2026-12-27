@@ -1,14 +1,14 @@
-# One RTDB cell's shared root (round 28 G2): one module instance is one cell. It holds what every pool shares, and it
-# provides the shared infrastructure:
+# One RTDB cell: one module instance is one cell, its shared infrastructure and its pools.
 #   identity.tf   the cell CA and the issuance function
 #   registers.tf  the registers bucket, its policy and the control role
 #   control.tf    the control process, which registers the deployment's assignment root at the cell's genesis
 #   storage.tf    the storage domain: data bucket, key buckets, domain KMS key and its replica
 #   keepers.tf    the cell's Logkeeper fleet, placed by regional AZ ID
 #   ingress.tf    the edge: the ingress service behind the internal network load balancer
+#   pools.tf      the pools, in the home account and in member accounts, and their retirement
+#   capacity.tf   the size of the control, ingress and keeper services
 #   main.tf       the ECS cluster, the per-role security groups and execution roles, and the deployment document
-# Each pool is its own `rtdb-pool` root over output `pool_contract`, applied by Control (`Root::StorePool`). Pool
-# scoping is structural: a pool's task roles are `rtdb.<cell>.<pool>.<process>`.
+# Pool scoping is structural: a pool's task roles are `rtdb.<cell>.<pool>.<process>`.
 # Cell-wide reads use wildcard prefixes, and member head writes use the pools' registered domain bindings.
 
 data "aws_region" "current" {}
@@ -176,6 +176,12 @@ locals {
 resource "aws_ecs_cluster" "cell" {
   name = var.name
   tags = var.tags
+  lifecycle {
+    precondition {
+      condition     = local.region == var.region
+      error_message = "Configure the cell's AWS provider for the region that `region` names."
+    }
+  }
 }
 
 # One home security group per process role. The rules between them name roles, never pools.

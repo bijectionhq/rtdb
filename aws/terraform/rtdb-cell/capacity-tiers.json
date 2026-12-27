@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "standard": "The sizes that rtdb-cell ran before it had tiers: two control replicas, 2 to 8 ingress tasks, two i8g.large keepers per zone.",
+    "large": "RTDB's own working values for a cell whose ingress or keepers are the limit of `standard`. No benchmark sizes them; E14 owes their measurement."
+  },
+  "tiers": {
+    "standard": {
+      "control": {"count": 2, "cpu": 512, "memory": 1024},
+      "ingress": {"min": 2, "max": 8, "cpu": 512, "memory": 1024},
+      "keepers": {"per_zone": 2, "instance_type": "i8g.large"}
+    },
+    "large": {
+      "control": {"count": 3, "cpu": 1024, "memory": 2048},
+      "ingress": {"min": 4, "max": 32, "cpu": 1024, "memory": 2048},
+      "keepers": {"per_zone": 3, "instance_type": "i8g.xlarge"}
+    }
+  }
+}

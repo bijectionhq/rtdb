@@ -195,7 +195,7 @@ The initial SNI selects the client DNS endpoint and contributes to member rankin
 The ingress authenticates the target member and reuses bounded upstream HTTP/2 channels across clients.
 Protected replies install the target's delivery cutoff on the client socket before forwarding the response.
 The public pgwire listener accepts only the PostgreSQL ALPN and uses the pool name from SNI.
-Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the `rtdb-pool` root's `pgwire` variable, wave 46 P4): off, the node runs no pgwire service, its engine settings name no `pgwire` section, its client front never negotiates ALPN `postgresql`, and a client offering both protocols speaks Flight SQL.
+Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the pool's `pgwire` field in `rtdb-cell`, wave 46 P4): off, the node runs no pgwire service, its engine settings name no `pgwire` section, its client front never negotiates ALPN `postgresql`, and a client offering both protocols speaks Flight SQL.
 
 The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.
 It retains the invitation while the head is suspended, wakes a Cold serving database, and settles an invitation for an ended database.
@@ -460,7 +460,7 @@ Placement accounts for each counted unreadable advertisement as a saturated node
 Absence, total pool headroom and member-derived balancing pressure require a complete view.
 
 A pool publishes its envelope (round 28 converged item 3), its limits and headroom in one record, through `rtdb.cell.v1` `Cell.PoolEnvelope`, for clients placing databases and for Control deciding when a class needs another pool.
-The limits (`PoolLimits`: the node bound `maxNodes`, the databases one node holds awake, a database's retained-byte quota and largest record) are the pool root's node configuration, which every node of the pool runs under.
+The limits (`PoolLimits`: the node bound `maxNodes`, the databases one node holds awake, a database's retained-byte quota and largest record) are the pool's node configuration, which every node of the pool runs under.
 Membership projects fresh placement capacity separately from observed load.
 An enumerated unreadable member counts as saturated when computing a safe weight.
 Insufficient headroom requires complete coverage.
@@ -558,7 +558,7 @@ The pool's IAM grant and alarms use the namespace from the same deployment docum
 A follower counts nothing and publishes nothing.
 
 Nodes always run, so the demand series exists while the pool has no follower, and the floor is zero (`pool-classes.json` `followers.min`, the release manifest's `pool_classes`).
-A deployment names and sizes its pool classes in `rtdb-pool`'s `pool_classes`, which states no follower sizing: `followers.min`, `followers.max` and `followers.target` are RTDB's for every class.
+A deployment names and sizes its pool classes in `rtdb-cell`'s `pool_classes`, which states no follower sizing: `followers.min`, `followers.max` and `followers.target` are RTDB's for every class.
 While the pool has no follower, `Mover::read_follower` finds none and the node serves every bounded read from its own followed replica.
 
 `rtdb-pool` scales the follower ECS service with two Application Auto Scaling step policies, each setting an exact capacity, on two CloudWatch alarms over that `Sum`:
@@ -889,7 +889,7 @@ The route slots, journal, bounds, closures and reference index are control-writt
 Pool readers can discover control replicas through a read grant on the reserved control pool's pool-mutable `control-members/roster` register.
 
 At cell genesis, the control process commissions the deployment's declared databases under its certified control tenure.
-The Terraform cell root keeps one UUID per declared role and pool class in its state and receives each class's name, initial pool and database namespace from the caller.
+The Terraform cell module keeps one UUID per declared role and pool class in its state and receives each class's name, initial pool and database namespace from the caller.
 Each name pins its exact deployment-supplied UUID, initial data pool, creator access and initial stale-work bound in a permanent cell-admin declaration.
 An authorized operator Create records the requested bound, or an explicit absence, in its exact founder birth reservation before dispatch.
 The pool's Admin `CreateDatabase` uses the same Control dispatcher as genesis and tenant Create.
@@ -1940,7 +1940,7 @@ Reservation limits use the dedicated database's immutable birth ceiling and an e
 ### Edge
 
 The ingress process binds one client-facing TLS socket at `process.ingress.listen`.
-The cell Terraform root publishes `ingress_endpoint.port` as TCP 5432, preserving the pgwire port through the NLB, its IPv6 target group and the task.
+The cell module publishes `cell_endpoint.port` as TCP 5432, preserving the pgwire port through the NLB, its IPv6 target group and the task.
 One `Listening` loop holds a connection permit from accept to close and gives each client an independent handshake deadline.
 `rtdb_net::tls::PendingTls` parses the ClientHello once with rustls and retains the original first flight until dispatch.
 The edge requires exactly one ALPN, either `postgresql` or `h2`, and closes missing, unknown or mixed offers before any server handshake bytes.
@@ -2011,7 +2011,14 @@ The sealed `Probe` routes return fixed HTTP responses and have no access to the 
 
 ## Deployment roots
 
-A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraform/rtdb-cell` holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge; each pool is its own `aws/terraform/rtdb-pool` root, applied by Control over the cell root's `pool_contract` output.
+A cell deploys as one Terraform module, `aws/terraform/rtdb-cell`, the only one that a deployer applies for it.
+It holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge, and it runs every pool as an instance of the internal module `aws/terraform/rtdb-pool`.
+`pools` names the pools in the home account and `member_accounts` those in each member account, with the account's network and its provider slot.
+`capacity_tier` sizes the control, ingress and keeper services, and a pool's class sizes the pool.
+What a pool takes from the cell is `local.pool_contract`, which no output carries.
+A pool leaves the deployment when its entry moves to `retired_pools` with the position of its `PoolRetired` receipt.
+Two resources that Terraform may not destroy keep each pool name and each receipt, so a plan fails where an entry goes without a receipt or a retired name comes back.
+The module takes the receipt from the caller and does not check it against the pool's journal.
 Before starting a pool, the home control role records its `PoolDomain` binding with `rtdb bind-pool-domain`.
 The binding names the storage domain, and one record of the domain names its object store and both key stores for all of its pools.
 Every node, worker and follower compares both with its own document before it opens any of them.
@@ -2020,7 +2027,7 @@ After five minutes, or at once where the binding differs or its access is refuse
 Its exporters and the watches over its certificate and its cell's store admission run while it waits.
 Only `rtdb move-domain-media` replaces the domain's record, after every process of every pool bound to the domain is observed to have ended.
 The issuer reads the binding on each issuance or renewal and requires the cell's configured storage domain.
-Both Terraform roots render head and annex access from that one domain.
+The cell and pool modules both render head and annex access from that one domain.
 The home bucket matches a member task role to its pool tag, account, organization and cell OU.
 Nodes and followers can read the heads and annexes in the cell's storage domain and the cell's keeper hints.
 A node's head and annex grants require `If-None-Match: *` for creation or `If-Match` for replacement.
@@ -2031,16 +2038,16 @@ The deployment compiler chooses the action and reach, including which statements
 The home issuer's point reads use the same physical register mount as these grants.
 Member-side role policies and home-side resource policies both apply to cross-account use.
 Control opens cell accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
-The home cell root shares the regional Transit Gateway set and the Cell-managed trusted IPv6 prefix list with the exact OU.
+The home cell shares the regional Transit Gateway set and the Cell-managed trusted IPv6 prefix list with the exact OU.
 Each member account retains its private VPC, IPv6-enabled attachment to its own selected regional gateway, private IPv6-enabled subnets by physical Availability Zone ID, and node, worker and follower security groups before placing pools there.
-Every member pool binds that network and its account-local ECS cluster in the cell region.
+The cell creates those security groups, the routes to the gateway and an ECS cluster in the account, and every member pool runs on them in the cell region.
 RTDB's AWS listeners use IPv6-only wildcard sockets for nodes, workers, followers, control and ingress.
 Advertised RTDB task addresses use the private subnet's IPv6 assignment.
 Member endpoints, including peer-cache endpoints, must use native IPv6 under the address contract shared with Logkeeper.
 Publication and membership reads refuse IPv4 literals and IPv4-mapped IPv6 with the typed `MemberIpv4` error.
 Member DNS lookups refuse a result containing an IPv4 address before dialing any address.
 Incoming peer TLS checks the address family before admitting the certificate.
-The cell root passes the trusted IPv6 prefix list and private IPv6-enabled subnets in the serving VPC to Logkeeper.
+The cell module passes the trusted IPv6 prefix list and private IPv6-enabled subnets in the serving VPC to Logkeeper.
 Each keeper zone supplies its own subnet.
 Each hosted keeper listens on `[::]:5448` and publishes its IPv6 endpoint in its signed hint.
 AWS requires dual-stack subnets for the IPv6-capable NLB.

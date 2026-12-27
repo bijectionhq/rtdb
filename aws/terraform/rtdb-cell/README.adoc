@@ -1,13 +1,39 @@
 = RTDB cell
 
-This module provides the shared infrastructure of one RTDB cell in the link:../README.adoc[AWS deployment].
+This module is one RTDB cell of the link:../README.adoc[AWS deployment], and the only module that a deployer applies for it.
 One module instance is one cell.
-It holds what every pool of the cell shares: the identity, the registers, the storage domain, the keepers and the edge.
-Each pool is its own root, link:../rtdb-pool/README.adoc[`rtdb-pool`], which Control applies over this root's `pool_contract` output (`Root::StorePool` on the provider-step chain).
-The cell root takes initial pool names when it commissions genesis databases.
+It holds what every pool shares, which is the identity, the registers, the storage domain, the keepers and the edge, and it runs the pools themselves (<<pools>>), in its home account and in member accounts.
+A caller names pools and their classes. It sees no load balancer and nothing that a pool takes from the cell. The output `operator` alone tells of keeper zones, for the person who refreshes the keepers.
 
-Pin `image` to an immutable Linux ARM64 `rtdb` image by digest; it runs the cell's ingress and control services.
-Every artifact this root deploys is named by the RTDB release manifest of its source revision (link:../../../rust/release/README.adoc#_release_manifest[release manifest]): the node image, the issuer zip, this module's revision, and the Logkeeper module and keeper image it composes.
+[source,hcl]
+----
+module "cell" {
+  source = "git::https://github.com/bijectionhq/rtdb.git//aws/terraform/rtdb-cell?ref=<revision>"
+  providers = {
+    aws          = aws
+    aws.replica  = aws.recovery
+    aws.member_1 = aws.member_1
+    aws.member_2 = aws # An empty slot takes any provider.
+    aws.member_3 = aws
+    aws.member_4 = aws
+  }
+
+  name            = "rtdb-prod"
+  cell            = "cell-a"
+  region          = "eu-north-1"
+  recovery_region = "eu-west-1"
+  witness_region  = "eu-central-1"
+  capacity_tier   = "standard"
+
+  pool_classes  = { standard = {}, large = { node = { memory = 8192 } } }
+  pools         = { app = { class = "standard" } }
+  retired_pools = { old = { position = 41 } }
+  # The image, network, keepers, storage, ingress and trust inputs follow.
+}
+----
+
+Pin `image` to an immutable Linux ARM64 `rtdb` image by digest; it runs the cell's ingress and control services and its pools.
+Every artifact this module deploys is named by the RTDB release manifest of its source revision (link:../../../rust/release/README.adoc#_release_manifest[release manifest]): the node image, the issuer zip, this module's revision, and the Logkeeper module and keeper image it composes.
 
 Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and a second AWS provider as `aws.replica`, configured for `recovery_region`.
 Control chooses the recovery region when it creates the cell, from the cell's residency terms, and it never changes for the cell's life.
@@ -22,10 +48,15 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 
 | `name` | Resource prefix, unique in the account and region.
 | `cell` | The cell's name; it scopes every role name (`rtdb.<cell>.…`) and certificate.
-| `image` | The `rtdb` image the ingress runs, by digest.
+| `region` | The cell's serving region. The module refuses an `aws` provider of another one.
+| `capacity_tier` | The size of the control, ingress and keeper services: `standard` (the default) or `large` (<<capacity>>).
+| `image` | The `rtdb` image that the control service, the ingress and the pools run, by digest.
+| `pools`, `pool_classes` | The pools in the home account by name, and the deployment's pool classes (<<pools>>).
+| `member_accounts` | The member accounts that run pools of the cell, by provider slot (<<member-accounts>>).
+| `retired_pools` | The retirement receipt of each pool that left (<<retire>>).
 | `vpc_id`, `private_subnet_ids` | The home VPC and private IPv6-enabled subnets for control.
 | `serving_network` | The serving VPC, its IPv6-enabled task `subnet_ids` for Store ingress and Cell-owned data pools, and its dual-stack `nlb_subnet_ids`. Use the home VPC for bootstrap and a shared member VPC with its accepted attachment once member transit is configured.
-| `recovery_region` | The storage domain's recovery region (`aws.replica`).
+| `recovery_region`, `witness_region` | The residency of the cell's data beside `region`: the storage domain's recovery region (`aws.replica`), and the third region that holds the recovery witness.
 | `cell_accounts` | Optional cell-specific Organizations OU path and the Organizations management account that owns it.
 | `trusted_prefix_lists` | Object with one `ipv6` ID, naming the Cell-managed list of trusted gateway aggregates and Home ranges with a capacity of 64 entries.
 | `member_transit` | Required with `cell_accounts`. Its Cell-owned gateway set has a route table and trusted IPv6 `peer_cidrs` per gateway, an accepted attachment per peering, and the home gateway key and attachment.
@@ -34,11 +65,11 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
 | `aws_https_ca_pem` | The pinned HTTPS trust anchors for S3, KMS, CloudWatch and the issuance function's ACM PCA connection.
-| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs` and the optional `metrics` (<<_keeper_metrics>>).
+| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `max_q_ms`, `segment_expiry_secs` and the optional `metrics` (<<_keeper_metrics>>).
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
-| `genesis_pools` | Map from each pool class named by `genesis_databases` to its initial data `pool` and the `namespace` of its genesis databases. Use those same pool names when applying the independent pool roots.
+| `genesis_pools` | Map from each pool class named by `genesis_databases` to its initial data `pool` and the `namespace` of its genesis databases. Each `pool` is a key of `pools` with that class.
 | `configured_access` | The cell's one access policy: optional YAML text in the exact shape of the node engine `authn` section.
-The control process records its digest as the cell's configured policy revision, and `pool_contract.configured_access` carries the same text to every pool, whose nodes in every account take it as their engine `authn`.
+The control process records its digest as the cell's configured policy revision, and every pool's nodes, in every account, take the same text as their engine `authn`.
 Control and nodes therefore cannot differ in a rendered deployment; a node that does differ refuses configured-grant reads and writes with the definite `rtdb.authz/configuration-drift` refusal.
 Each database grant of `!UserList` or `!OpenIdConnect` can set `erase: true` alongside `access` and `labels`.
 It defaults to false, including for `READ_WRITE` with all labels and for `control: true`.
@@ -49,18 +80,18 @@ A list in `labels.read`, or `all: true`, also gives the reading of the rows that
 A `TRUST` rule lets in whoever types a name, without a proof, so it states its `remoteAddress`. Under `!OpenIdConnect` it is refused.
 Null is the empty `!UserList {users: {}, rules: [], grants: {}}`, which configures no account.
 | `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a required `statement`, a `creator`, optional `tenant_grants`, optional `explicit_ceilings`, and optional `stale_work_bound_micros`.
-Each class must have an entry in `genesis_pools`, and the initial pool's root names the same class.
+Each class must have an entry in `genesis_pools`, and the initial pool's entry in `pools` names the same class.
 An omitted bound commissions a signed founder entry with an absent bound.
-| `control_tasks` | Control replica count, task size and `operator_security_group_ids` allowed to reach TCP 3006.
+| `control_tasks` | Control replica count and task size, each the capacity tier's where it is null, and `operator_security_group_ids` allowed to reach TCP 3006.
 | `operator_principals` | Operator names mapped to sets of IAM principal ARNs allowed to assume the corresponding home-account issuance roles.
 | `storage` | The storage domain, an optional object prefix and the `domainStorage` timings. `legal_erasure_bound` is required and is a legal-regime choice (how long after an erase every version of its units may remain in the database's files; the engine's own default of `P30D` is never inherited here). `erase_rewrite_bound` (`P28D`), `erase_window` (`P1D`), `erase_inflight` (`PT1H`) and `erase_rewrite_throughput` (64 MiB/s) are companion legal-regime choices; the engine refuses a set that does not fit inside the legal bound. `erase_ledger_bytes` is the node memory that the erases of one database may fill, at most half of the execution memory of a node. A new erase above it is refused, and the refusal names the bytes to set.
 `cold_tier` turns on the Parquet archive for every pool of the cell, so its nodes and workers always agree.
 A run goes to the archive once it is older than `warm_window_days` (14); unset leaves every run warm.
-| `ingress`, `ingress_tasks` | The Store DNS suffix and private zone, optional client CA anchors and edge task sizing.
+| `ingress`, `ingress_tasks` | The Store DNS suffix and private zone, optional client CA anchors and edge task sizing, each size the capacity tier's where it is null.
 `ingress.endpoint_service` creates the Store's PrivateLink service and is off by default.
 With it, `ingress.endpoint_principals` can name every exact IAM role ARN allowed to request an endpoint.
 Leave it null when client VPCs join and leave on their own: each `modules/store-endpoint` then adds its own `provisioning_role_arn`.
-Use one of the two, because the cell root removes any role its list does not name.
+Use one of the two, because the cell module removes any role its list does not name.
 A null `ingress.dns.zone_id` publishes no direct wildcard, for a cell whose clients all use endpoints.
 | `node_configuration_secret`, `secrets_kms_key_arns` | Optional node engine settings for every pool, read by the node execution role.
 They state no `authn`: the launcher appends the node's `authn` from `configured_access`, and a node whose secret repeats the key refuses to start.
@@ -77,21 +108,97 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 |===
 | Output | Meaning
 
-| `pool_contract` | Pass unchanged as `cell` to every pool and member network root. It includes the Cell cluster, serving subnets and role groups, the member transit contract, and the shared storage, deployment, grants and identity settings.
-| `genesis_databases` | Map keyed by `<role>/<pool_class>` whose values contain `database_id`, `pool`, and `name` strings. The UUID is available after the first apply, and `pool` is the initial route.
-| `ingress_endpoint` | The Store `host`, shared TLS `port` (5432), serving `vpc_id`, `nlb_security_group_id` and the `store_client_security_group_id` to attach to authorized clients in that VPC.
+| `cell_endpoint` | The Store `host`, shared TLS `port` (5432), serving `vpc_id` and the `store_client_security_group_id` to attach to authorized clients in that VPC. A client reaches pool `p` as `p.<host>`.
 | `store_endpoint_service` | The PrivateLink service ID, name, Store host and port for `modules/store-endpoint`, or null unless `ingress.endpoint_service` is set.
-| `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
-| `registers` | The registers bucket and the control role.
-| `log_registers` | Logkeeper's registers bucket, which holds the heads, the keepers' hints and the pool directories.
-| `role_patterns` | ARN patterns of the pool task roles for policies outside this module: `node` for every pool's node role, and `members` by process role for the member accounts' pools.
-| `member_metrics_policy` | The resource policy that admits the member accounts' pools to the workspace of `keepers.metrics`, as JSON, or null without `cell_accounts` or `keepers.metrics` (<<_keeper_metrics>>).
+| `ca_bundle` | The PEM trust anchors that clients and operators verify the cell with.
+| `genesis_databases` | Map keyed by `<role>/<pool_class>` whose values contain `database_id`, `pool`, and `name` strings. The UUID is available after the first apply, and `pool` is the initial route.
+| `pool_retirement_status` | Every pool by its full name, with its `state`, `serving` or `retired`, and the `position` of its receipt (<<retire>>).
 | `alert_rules` | The `rtdb` and `logkeeper` alert rules of this revision, as YAML text.
-| `keepers` | The keepers' serving VPC, zones, security group, role and timings.
-| `storage` | The data bucket, both key buckets, both domain keys, and the two buckets and two keys of the log's key home.
-| `security_groups` | The Cell-owned node, worker, follower and ingress groups in the serving VPC, and the control group in the home VPC.
-| `ingress_task_role_arn` | The edge's task role.
+| `member_metrics_policy` | The resource policy that admits the member accounts' pools to the workspace of `keepers.metrics`, as JSON, or null without `cell_accounts` or `keepers.metrics` (<<_keeper_metrics>>).
+| `role_patterns` | ARN patterns of the pool task roles for policies outside this module: `node` for every pool's node role, and `members` by process role for the member accounts' pools.
+| `recovery_partner_source` | What a commissioned partner cell takes unchanged as its `recovery_source`, or null without `recovery_partners`.
+| `operator` | What RTDB's operator commands need: the operator port and issuance roles, the issuer's URL, the `deployment` document for `--config`, and the instance refresh input of each keeper zone.
 |===
+
+[[capacity]]
+== Capacity
+
+`capacity_tier` sizes what every pool shares: the control replicas, the ingress tasks and the keepers of each zone.
+link:capacity-tiers.json[`capacity-tiers.json`] states each tier and where its numbers come from. No benchmark sizes `large` yet.
+A size that `control_tasks`, `ingress_tasks` or `keepers` states replaces the tier's.
+A change of the keepers' instance type changes their launch template, so refresh them one zone at a time after it (<<_keepers>>).
+A tier with fewer keepers per zone terminates none: every keeper is protected from scale-in, and an operator chooses the one that leaves.
+The tier does not size a pool. Its class does, and its own entry.
+
+[[pools]]
+== Pools
+
+Each entry of `pools` is one pool in the home account.
+
+[cols="1,3"]
+|===
+| Field | Meaning
+
+| the key | The pool's name: lowercase letters, digits or hyphens, neither `control`, `ingress` nor `keepers`, not of the form `m-<account>-…`, and short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
+| `class` | The pool's class, a key of `pool_classes`, for the pool's life.
+| `limits` | A node's `quota_bytes`, `max_record_bytes` and `max_open_per_node`; each one not given is the class's.
+| `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound.
+| `image` | The image of this pool alone, to replace the pools of a cell one at a time. Without it the pool runs the cell's `image`.
+| `pgwire` | `served` (the default) or `off`, for a pool that its clients reach by typed gRPC alone.
+| `node_disk_cache_max_size_bytes` | Node disk cache budget, 8 GiB by default. State the same `diskCache.maxSizeBytes` in an engine configuration secret.
+|===
+
+To add a pool:
+
+. Apply the cell without it. The first apply of a cell names no pool.
+. Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role, with `operator.deployment` as FILE and `ca_bundle` as `trust.pem` in the working directory, the name that the document gives it.
+. Add the entry and apply.
+
+The issuer checks the binding before it certifies a task. ECS gives a pool up whose tasks get no certificate, so do not swap the last two steps.
+To scale a pool, change its `node` or `worker`, or its class's.
+What a pool runs and may do is in link:../rtdb-pool/README.adoc[the pool's own page].
+
+[[classes]]
+=== Pool classes
+
+A deployment names its own pool classes in `pool_classes`, and RTDB gives no meaning to a name.
+A Create names a class, and Control places the database only on a pool of that class, so a pool keeps its class for life.
+Every pool of the cell, in every account, takes the one map. Give each cell of a deployment the same one:
+
+[source,hcl]
+----
+pool_classes = {
+  standard = {}
+  large    = { limits = { max_open_per_node = 768 }, node = { memory = 8192 } }
+}
+pools = { app = { class = "large" } }
+----
+
+Each limit and each node or worker size is the first one stated of:
+
+. the pool's own `limits`, `node` or `worker`;
+. its class's entry in `pool_classes`;
+. the `default` class of link:../rtdb-pool/pool-classes.json[`pool-classes.json`], RTDB's published defaults.
+
+The file states `quota_bytes`, `max_record_bytes`, `max_open_per_node`, the node and worker `min`, `max`, `cpu` and `memory`, and the read followers' `followers.min`, `followers.max`, `followers.target` and task `cpu` and `memory`, and its `sources` cite where each number comes from.
+The release manifest publishes it as `pool_classes`, so a first pool is sized from RTDB's published defaults before any running pool publishes its envelope, and no client invents a number.
+No input sets anything of the followers (link:../rtdb-pool/README.adoc#followers[read followers]), and Terraform drops a `followers` field in a `pool_classes` entry without an error.
+`max_open_per_node` follows the node's memory (its memory limit over the 8 MiB awake idle footprint), so a class or pool that changes `node.memory` changes it too.
+
+[[retire]]
+=== Retire a pool
+
+. Call `rtdb.operator.v1.Operator/RetirePool` with `BEGIN_DRAIN`, and move the pool's databases away. Leave its entry in `pools`: the pool has to run while it drains.
+. Call it with `RETIRE_IF_EMPTY`. The answer `PoolRetired` is the receipt, and a repeat with the same key returns it again.
+. Move the pool from `pools`, or from its account's `pools`, to `retired_pools`, with its full name as the key and the receipt's `position`, and apply. That destroys the pool's services, roles and alarms.
+. Keep the entry. RTDB never opens a retired pool again, so its name is never free.
+
+An entry that disappears without its receipt fails the plan with "Instance cannot be destroyed" for `terraform_data.commissioned_pool`.
+So does a receipt that disappears, that changes its position, or whose pool comes back.
+Terraform does not read RTDB's journal, so the module cannot tell a false receipt: never write one that `RetirePool` did not return.
+
+To destroy a whole cell, first take these two resources out of the state, because they protect single pools and also refuse this:
+`terraform state rm 'module.cell.terraform_data.commissioned_pool' 'module.cell.terraform_data.retired_pool'`.
 
 == Pool scoping
 
@@ -108,9 +215,7 @@ Head swaps use an explicit pool-to-storage-domain map:
 
 Terraform consumes the checked-in `registers-policy.generated.json.tftpl`.
 After changing the IAM owner, regenerate the template from the repository root with `rtdb iam-policy cell > aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl`.
-The member statements use the task role's `rtdb_pool` tag where the pool root would use its own pool name.
-Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role before deploying the pool.
-Use the cell's existing `pool_contract` for the pool root.
+The member statements use the task role's `rtdb_pool` tag where a pool of the home account uses its own name.
 The issuer verifies that each data pool has a durable binding to `storage.domain` before issuing its certificate.
 Head grants use that same cell domain and the member account and pool role conditions, so adding or retiring a pool leaves the cell policy and existing pool roles unchanged.
 The first pool of the domain also binds the names of the domain's object store, both key buckets, Logkeeper's registers bucket and the two buckets of the log's key home, and a process whose configuration names others does not start.
@@ -128,18 +233,55 @@ For a break-glass domain rebind, drain the pool and revoke grants using the old 
 
 Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 Configure `cell_accounts.organization_path` with the exact path of the dedicated leaf OU and `cell_accounts.organization_management_account_id` with the Organizations management account.
-Enable AWS RAM sharing within the organization so the cell root can share the gateway set and trusted IPv6 prefix list with the dedicated OU.
+Enable AWS RAM sharing within the organization so the cell can share the gateway set and trusted IPv6 prefix list with the dedicated OU.
 The network owner provisions the regional gateways, accepted peerings and IPv6-enabled home and member attachments.
 Give each gateway disjoint trusted ranges, including the home VPC ranges on its home gateway.
 The Cell's trusted IPv6 prefix list contains exactly the ranges named by the gateway set.
 The network owner associates each peering and VPC attachment with the receiving gateway's route table, installs a static IPv6 route to each attached VPC, and installs the home subnet IPv6 return routes.
 Leave route propagation disabled on every attachment.
-The cell root places the inter-gateway static routes to each peer's IPv6 aggregates and publishes the ready share and range set in `pool_contract`.
+The cell places the inter-gateway static routes to each peer's IPv6 aggregates before a member account joins.
 Allow security group quota for 64 entries per trusted IPv6 prefix-list reference.
 Keep the OU dedicated to accounts managed by this cell, since OU placement is the account-set test for direct S3 and KMS access.
 The direct resource grants also bind the pool tag to `m-<account>-*` and to its named process role.
 
-After provisioning a cell account in the OU, its private VPC, and the link:../rtdb-pool/README.adoc#member-network[member network], Control calls `rtdb.operator.v1.Operator/SetCellAccount` with the same twelve-digit AWS account id, state Open, and its expected revision (zero for a new account).
+[[member-accounts]]
+=== Pools in a member account
+
+`member_accounts` names each account that runs pools, under one of four provider slots, `member_1` to `member_4`.
+The provider alias of the same name is the account's own provider in the cell's region.
+Terraform fixes the providers of a module when it is written, so the number of slots is the number of accounts that one cell can use. A fifth account needs a fifth slot in `versions.tf` and `pools.tf`.
+An account keeps its slot for life, and an empty slot takes any provider.
+
+[source,hcl]
+----
+member_accounts = {
+  member_1 = {
+    account = "234567890123"
+    network = {
+      gateway                       = "home"
+      vpc_id                        = "vpc-33333333"
+      transit_gateway_attachment_id = "tgw-attach-33333333"
+      private_subnet_ids            = { eun1-az1 = "subnet-77777777", eun1-az2 = "subnet-88888888" }
+      private_route_table_ids       = { tasks = "rtb-33333333" }
+    }
+    pools = { app = { class = "standard" } }
+  }
+}
+----
+
+The cell creates the account's security groups, its routes to the gateway and its ECS cluster, and runs each pool there as `m-<account>-<name>`.
+That full name is what `bind-pool-domain`, `retired_pools`, `pool_retirement_status` and clients use.
+State a `node_configuration_secret` of the account, and `secrets_kms_key_arns` if reading it needs a key, where the cell states a secret of its own. It states no `authn`.
+The account's execution roles must be able to pull `image` from the serving region.
+What the network owner prepares in the member VPC is in link:../rtdb-pool/README.adoc#member-network[the member network's section].
+
+Join an account in this order: apply it without `pools`, publish it as Open as below, bind its pools, and then add them.
+To remove an account, retire its pools, publish it as Closed, and then remove its entry.
+Keep the slot's provider on that account until the apply that removes the entry is done, because it destroys the account's network and cluster.
+
+=== Admission of an account
+
+After provisioning a cell account in the OU and its private VPC, and applying its entry in `member_accounts`, Control calls `rtdb.operator.v1.Operator/SetCellAccount` with the same twelve-digit AWS account id, state Open, and its expected revision (zero for a new account).
 The executor presents a same-cell operator certificate on Control's operator listener.
 A repeated applied request returns its recorded revision while that state holds, and a conflicting request returns the current record to let Control reconcile.
 If the reply is lost, call `rtdb.operator.v1.Operator/GetCellAccount` with the account id over the same operator listener and reconcile the current revision and state with the intended edit.
@@ -147,7 +289,6 @@ Use `rtdb.operator.v1.Operator/ListCellAccounts` on that listener to recover the
 The list defaults to 100 accounts per page and allows at most 256.
 Pass the returned `next_after_account_id` as `after_account_id` to continue in strictly ascending account-id order.
 Revisions belong to each account, and the list can observe edits made during pagination.
-Pass the same `pool_contract` to pools in every account.
 Member tasks follow the current record at initial certificate issuance and renewal through the same issuer URL, so an account change requires no cell or issuer redeployment.
 Before replacing a Terraform-configured issuer, publish an Open record for every existing member through the updated control process.
 
@@ -159,13 +300,13 @@ A supplied issuer and its resource policy must honor the same home-account and d
 
 == Processes
 
-Every process runs `rtdb run --config` over one configuration document: the cell's `deployment` (identity, registers bucket, keepers, Logkeeper's own registers bucket and key home, storage domain media and key home), which this root renders once and every pool reuses, and the process's own `process` section, which the cell's launcher completes with the task's address and zone.
+Every process runs `rtdb run --config` over one configuration document: the cell's `deployment` (identity, registers bucket, keepers, Logkeeper's own registers bucket and key home, storage domain media and key home), which this module renders once and every pool reuses, and the process's own `process` section, which the cell's launcher completes with the task's address and zone.
 
-This root runs the cell's control service: `control_tasks.count` replicas of the control process (`rtdb.<cell>.control`, a certificate of the `control` pool), which host the lifecycle desk, write the cell's routes and administer its grant roots.
+This module runs the cell's control service: `control_tasks.count` replicas of the control process (`rtdb.<cell>.control`, a certificate of the `control` pool), which host the lifecycle desk, write the cell's routes and administer its grant roots.
 Nodes reach its peer listener (3001) to relay lifecycle requests, dispose of registers and rotate roots in-band; the control replicas reach the nodes' peer listener to dispatch acts.
 
-This root runs the edge behind an internal network load balancer with TCP passthrough on 5432.
-Use `<pool>.<host>` and `ingress_endpoint.port` for both protocols.
+This module runs the edge behind an internal network load balancer with TCP passthrough on 5432.
+Use `<pool>.<host>` and `cell_endpoint.port` for both protocols.
 The edge accepts one ALPN per TLS ClientHello and closes a connection that offers both or neither.
 
 * For pgwire, use direct TLS (`sslnegotiation=direct`, ALPN `postgresql`).
@@ -178,7 +319,7 @@ On every RPC send the database selector (16 id bytes, generation presence byte, 
 The edge finds the pool of a database that is named.
 The edge authorizes the target and relays the call over the member's peer listener.
 
-Clients trust the cell CA (`identity.ca_certificate`) or the regional root for a subordinate CA.
+Clients trust the cell CA (`ca_bundle`) or the regional root for a subordinate CA.
 The target member checks each protected call's capability chain against the key the client proved over TLS (link:../../../dev/architecture/trust.md[trust]).
 Grant roots are the cell's: registered once, every pool of the cell admits their chains, and no verb names a pool.
 
@@ -190,7 +331,7 @@ Deploying the cell needs no operator role.
 To administer other grant roots, assume `rtdb.<cell>.operator.<name>` from a principal in `operator_principals` and connect from an allowed operator security group.
 Use `rtdb grant-root show` to read the current version and `rtdb grant-root register --version <next> --root <id> --rule <file> --ceiling <file>` to add a root.
 Pass `--identity-url`, `--identity-ca`, `--trust` and `--control` for the issuance URL, pinned HTTPS CA file, cell CA file and Control replica's operator endpoint respectively.
-The `operator` output lists the port and issuance role ARNs.
+The `operator` output lists the port, the issuance role ARNs and the issuance URL.
 These roles carry only the invocation grant for the issuer.
 `rtdb grant-root widen` raises a root's ceiling and `rtdb grant-root remove` retires it; each names the set's next version, so concurrent edits are refused, and a root's own rule rotates it in-band.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`).
@@ -198,7 +339,7 @@ pgwire clients connect with direct TLS (`sslnegotiation=direct`).
 == Genesis databases
 
 Choose the initial pool names as part of commissioning the cell, and pass each with its class in `genesis_pools`.
-After applying the cell root, apply each corresponding pool root with that name as its `pool` input and the cell's unchanged `pool_contract` as its `cell` input.
+After the first apply of the cell, bind each of them and add it to `pools` with that name and class (<<pools>>).
 Choose an image with the release capability `cell.genesis-databases` when declaring databases.
 
 The module reports databases by `<role>/<pool_class>`, using the class names of `genesis_pools`.
@@ -313,8 +454,7 @@ It has no KMS permission, and a keeper that cannot read both answers keeps the s
 The fleet grants access to owner-feed directories under `dir/<cell>/<storage.domain>/`.
 At startup, each keeper discovers application pools from the durable `PoolDomain` records in that domain.
 The pinned Logkeeper release loads this list at startup, so a pool added after startup requires a rolling keeper refresh to enable its owner feed on the running fleet.
-Pool-set changes require no cell apply.
-For a pool-set or launch-template change, start an ASG instance refresh for one availability zone at a time with `aws autoscaling start-instance-refresh --cli-input-json`, and give it the entry of that zone in `keepers.refreshes` of the module's outputs.
+For a pool-set or launch-template change, start an ASG instance refresh for one availability zone at a time with `aws autoscaling start-instance-refresh --cli-input-json`, and give it the entry of that zone in the output `operator.keeper_refreshes`.
 Start none without that input: it names the alarm that stops the refresh.
 
 A new instance is in service only once its keeper serves, not when it runs.
@@ -419,17 +559,18 @@ Logkeeper authenticates the connecting pool certificate.
 
 === Updating RTDB
 
-Apply this root before the pool roots.
-It applies the register policies before it replaces Control and the ingress, and a pool root applies the policy of its roles before it replaces its services.
+One apply puts its parts in order: the register policies come before Control and the ingress, and all that a pool needs of the cell, and then the policy of its own roles, come before its services.
+To replace the cell's own services before the pools, state the earlier image as the `image` of each pool, apply, and then remove it from one pool after the other.
+A pool on an earlier image still gets the configuration of this module's revision, so do this only if the release notes say that the earlier image reads it.
 Do not start a new image under the policies of an earlier release: a write that they refuse is tried again once a minute until they allow it, and a process that may not read its storage domain does not start.
 Within a pool, replace the nodes before the workers.
 The release notes name what a release needs of the policies, and which releases need a reset of the cell.
 
 === Updating Logkeeper
 
-Refresh the keepers of every zone before the first pool process runs the new release.
+Change `keepers.image_digest` alone, apply, and refresh the keepers of every zone. Change `image` after that, because the keepers come before the first pool process of the new release.
 A node sends its fences, repairs and drops to a path of their own, and a keeper that is older than this path refuses them, so such a node could not take over from a lost writer.
-To go back, go back with the pools first.
+To go back, go back with `image` first.
 A keeper that stops leaves an entry under `hint/<cell>/` that says so, which Logkeeper builds before 42b38c20 cannot read.
 A release that resets the cell replaces every keeper and deletes these entries, so there the order does not matter.
 
@@ -442,15 +583,16 @@ In a cell that runs both, nodes still place segments, because they read the hint
 
 === Changing the writer silence
 
-`keepers.q_ms` sets the window of the nodes and of the keepers, but a running keeper keeps its value until its instance is replaced.
+`keepers.q_ms` is the window of the nodes, and `keepers.max_q_ms` the longest one that the keepers admit, which is `q_ms` where it is null.
+A running keeper keeps its value until its instance is replaced.
 A keeper refuses a segment of a node with a longer window, so a node that is ahead of its keepers can start no segment and its databases stop writing.
 The node then logs `its quiet_ms is` with both values.
 
 To raise `q_ms`:
 
-. Apply the cell alone. A node reads the new value only from the `deployment` output, so apply no pool yet. If one configuration holds the cell and its pools, keep the pools out of this apply.
+. Set `max_q_ms` to the new value and apply. The nodes keep the old one.
 . Refresh the keepers of every zone, one zone after the other, as described above.
-. Apply the pools, so that the nodes start with the new value.
+. Set `q_ms` to the new value and apply. `max_q_ms` can go then.
 
 Lower it in any order.
 No order lets two writers be live, because each segment names its window and everyone keeps to that.
@@ -488,7 +630,7 @@ A receiver must be configured, or nobody learns that a keeper runs out of space.
 Set `keepers.metrics` to the `workspace_arn` of an Amazon Managed Service for Prometheus workspace, and to the `image_repository_name` and `image_digest` of a Prometheus v3 image in the account's private ECR registry.
 Each keeper host then runs that image as an agent under `logkeeper-metrics.service`.
 The agent scrapes the keeper on loopback and sends the samples over HTTPS with the keeper role, which may write to that workspace and read nothing in it.
-The same workspace reaches every pool in `pool_contract.metrics`, and link:../rtdb-pool/README.adoc#metrics[each pool process] then has an agent beside it, from the RTDB image.
+The same workspace reaches every pool of the cell, and link:../rtdb-pool/README.adoc#metrics[each pool process] then has an agent beside it, from the RTDB image.
 The control replicas have the same agent, so what only a control process finds is alerted on too. Their task grows by 1 GiB, and Fargate must offer `control_tasks.memory` plus that at `control_tasks.cpu`.
 Without `keepers.metrics` a control process exports nothing, and its incidents stand in its log only.
 Changing `keepers.metrics` changes the launch template, so refresh the keepers one zone at a time, as for any launch-template change.
@@ -550,7 +692,7 @@ In the log's key buckets the nodes alone write.
 
 Every put must create the object or replace the version just read. No principal, a node included, may delete a key object, restore one, or change its tags, access list, annotations, encryption, retention or legal hold.
 Each role keeps the narrower limits of its own grants, because the policies only refuse.
-The policies name roles by pattern, so they need no role to exist. In one apply, Terraform creates the buckets, then their encryption and public access blocks, then the policies. `pool_contract` waits for the policies, so a pool's roles and tasks come last. A new pool or a new node role of the cell matches the same pattern and changes no policy. A role with another name form needs the policy that admits it before its first task starts.
+The policies name roles by pattern, so they need no role to exist. In one apply, Terraform creates the buckets, then their encryption and public access blocks, then the policies. The pools wait for the policies, so their roles and tasks come last. A new pool or a new node role of the cell matches the same pattern and changes no policy. A role with another name form needs the policy that admits it before its first task starts.
 Both policies also refuse lifecycle configuration, from every principal, because an expiry rule deletes keys. They do not remove a rule that already exists: look for one before you first apply this version. If a key bucket ever needs a lifecycle rule, the role that applies this module must remove the bucket's policy first.
 That role can still change or remove the policies, so whoever holds it, or takes over a node, can still destroy keys. To retire a cell for good, remove the policies before you empty the buckets.
 S3 accepts a bucket policy of at most 20 KiB. With member accounts, the longest names and three recovery partners the key bucket policies fit; each further partner adds up to 600 bytes to the replica's. A plan above the limit fails and says which inputs to shorten.
@@ -560,10 +702,10 @@ A key object holds a wrapped key, and anyone who holds a copy and may use the do
 The policies do not stop a principal who may read the objects and use the domain key, so this is a rule for the operators of the account.
 The same holds for the folder of a file key bucket: keep it out of file-system snapshots and backups, which nothing checks.
 The module replicates no key but the domain key and the log's key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
-`grants.tf` renders the node and worker storage statements once, for every pool (`pool_contract.grants`): object access to `data/` and the key home, use of both regions' domain keys, for nodes and followers the log's key home and its key, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
+`grants.tf` renders the node and worker storage statements once, for every pool: object access to `data/` and the key home, use of both regions' domain keys, for nodes and followers the log's key home and its key, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
 IAM accepts 10,240 characters of inline policy for one role, all its policies together, and a node's statements are longer.
-The pool root therefore attaches the node's key home (`grants.node_keys`) and registers as managed policies, of at most 6,144 characters each, and the rest inline.
-Both roots refuse a role whose policies are above a limit. On the first apply of a cell the ARNs are unknown while it plans, so the cell root can refuse only during that apply.
+A pool therefore attaches the node's key home (`grants.node_keys`) and registers as managed policies, of at most 6,144 characters each, and the rest inline.
+The module refuses a role whose policies are above a limit. On the first apply of a cell the ARNs are unknown while it plans, so it can refuse only during that apply.
 It renders the read follower's statements too: a node's reads, `kms:Decrypt` only, and an explicit deny of every write and delete in the data and key buckets.
 
 == Network
@@ -590,13 +732,13 @@ Jobs and the peer cache are ALPNs (`rtdb-jobs/1`, `rtdb-cache/1`) on the peer li
 [[store-clients]]
 === Store clients
 
-Attach `module.cell.ingress_endpoint.store_client_security_group_id` to each authorized client interface in the serving VPC.
+Attach `module.cell.cell_endpoint.store_client_security_group_id` to each authorized client interface in the serving VPC.
 The cell creates this dedicated group with egress to the NLB on TCP 5432.
 Reserve the NLB and ingress task groups for those resources alone.
 Keep guest-code sandboxes outside every Store client group.
 
 For clients in another VPC or account, use PrivateLink even when transit routes exist.
-In the cell root, enable the endpoint service and name the exact IAM roles that provision interface endpoints in those VPCs, or pass each role to its own endpoint module.
+In the cell module, enable the endpoint service and name the exact IAM roles that provision interface endpoints in those VPCs, or pass each role to its own endpoint module.
 For example, set this argument on the cell module.
 
 [source,hcl]
@@ -636,11 +778,6 @@ The local wildcard AAAA alias directs `<pool>.<host>` to the regional endpoint a
 PrivateLink traffic skips the NLB's source check, so restrict endpoint and group changes to trusted deployment roles and never accept other endpoints.
 To revoke access, destroy the endpoint module or reject the connection as well as removing the role from `endpoint_principals`.
 Destroying a module that was given `provisioning_role_arn` removes that role too.
-
-== Replacing an `rtdb-cluster` cell
-
-`aws/terraform/rtdb-cluster` is deleted: its default mode ran the Classic Kafka node, which the binary no longer has, and its multi mode is this root and one `rtdb-pool` root per pool.
-Preview cells are rebuilt at the cutover with no data carried over, so apply this root and its pool roots on a fresh state.
 
 == Key-home settlement incidents
 

@@ -163,7 +163,7 @@ class ReleaseSelectionTests(unittest.TestCase):
             self.assertEqual(git(cache, "rev-list", "--count", revision), "1")
 
     def test_multi_image_attests_its_revision_capabilities_and_configuration_fields(self):
-        capabilities = {"api": "rtdb.adapter.v1", "features": ["cell.pool-roots", "route.moved"]}
+        capabilities = {"api": "rtdb.adapter.v1", "features": ["cell.composed-pools", "route.moved"]}
         hosted_fields = {"query": {"spillLimitBytes": True}}
         labels = {"io.rtdb.capabilities": json.dumps(capabilities), "io.rtdb.hosted-config-fields": json.dumps(hosted_fields)}
         release.verify_source_labels({"Config": {"Labels": labels}}, capabilities, hosted_fields)

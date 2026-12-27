@@ -6,8 +6,8 @@
 //! [`grant`] is that decision, an exhaustive match under contract (`iam/right_step.rs`), and every statement here is derived from it.
 //! The bucket policy denies a node compare-and-set and delete on every class a node may read but never overwrite.
 //!
-//! A cell deploys as one cell root and one root per pool (round 28 G2), so the statements split by [`Root`]: the cell
-//! root also renders the ingress and control role policies, the control role's break-glass statement and the bucket
+//! A cell deploys as one module that runs a pool module for each pool, so the statements split by [`Root`]: the cell
+//! module also renders the ingress and control role policies, the control role's break-glass statement and the bucket
 //! policy. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
 //! Cell-wide reads use a wildcard pool prefix.
 //! Head reads and conditional writes are confined to the registered storage domain. They name Logkeeper's own registers
@@ -406,12 +406,12 @@ fn bucket_statements() -> Vec<Statement> {
     statements
 }
 
-/// The Terraform root a section is rendered in.
+/// The Terraform module a section is rendered in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Root {
-    /// The cell root, `aws/terraform/rtdb-cell`: the cell-wide roles and the bucket policies, over no pool.
+    /// The cell module, `aws/terraform/rtdb-cell`: the cell-wide roles and the bucket policies, over no pool.
     Cell,
-    /// A pool root, `aws/terraform/rtdb-pool`: that pool's node, worker and follower roles.
+    /// The pool module, `aws/terraform/rtdb-pool`: one pool's node, worker and follower roles.
     Pool,
 }
 

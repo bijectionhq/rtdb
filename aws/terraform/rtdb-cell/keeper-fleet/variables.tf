@@ -177,8 +177,8 @@ variable "issuer" {
 variable "timings" {
   description = <<-EOT
     Keeper time limits and live segment capacity.
-    - `quiet_ms`: the cluster's writer silence `q`, the nodes' `q` (the RTDB
-      cell's `keepers.q_ms` output). A keeper refuses new segments of a node
+    - `quiet_ms`: the cluster's longest writer silence `q` that a keeper admits (the
+      RTDB cell's `keepers.max_q_ms`, or its `q_ms`). A keeper refuses new segments of a node
       with a longer one, so raise it on the keepers of all zones before the
       nodes. Lower it in any order. At most 29849.
     - `segment_expiry_secs`: an empty segment with no append for this long

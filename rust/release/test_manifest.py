@@ -14,7 +14,7 @@ REVISION = "a" * 40
 LOGKEEPER = "b" * 40
 KEEPER = "7" * 40
 CONTRACT_VERSION = 34
-CAPABILITIES = {"api": "rtdb.adapter.v1", "features": ["cell.pool-roots", "route.moved"]}
+CAPABILITIES = {"api": "rtdb.adapter.v1", "features": ["cell.composed-pools", "route.moved"]}
 
 
 def node_config(**labels):
@@ -172,7 +172,7 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["modules"].update(revision="1" * 40),
             lambda m: m["node_image"].update(digest="sha256:" + "3" * 64),
             lambda m: m["issuer"].update(file="rtdb-identity-issuer-0.2.0-linux-arm64.zip"),
-            lambda m: m["node_image"]["capabilities"].update(features=["route.moved", "cell.pool-roots"]),
+            lambda m: m["node_image"]["capabilities"].update(features=["route.moved", "cell.composed-pools"]),
             lambda m: m["proof"]["assumptions"].reverse(),
             lambda m: m["proof"]["assumptions"].append(dict(m["proof"]["assumptions"][0], functions=["other"])),
         ]:

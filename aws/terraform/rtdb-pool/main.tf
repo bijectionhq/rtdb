@@ -1,6 +1,6 @@
-# One pool of an RTDB cell (round 28 G2): one module instance is one pool, its own root, applied by Control
-# (`Root::StorePool`) over the cell's `rtdb-cell` root, whose `pool_contract` output is this root's `cell` input. Adding
-# or retiring a pool applies or destroys only its own root; nothing of the cell root changes or lists the pool.
+# One pool of an RTDB cell, internal to rtdb-cell: the cell runs one instance for each pool that it names (rtdb-cell
+# pools.tf) and passes its `pool_contract` as `cell`. No caller applies this module. Adding or retiring a pool changes
+# nothing of the cell's policies or of another pool.
 #
 # Two ECS services from the one `rtdb` image, each with its own task role (OD-SP14, OD-SP16, R8):
 #   <pool>-node    a node (`rtdb run`): writers; terminates client TLS on its client port (6432) with its own renewed
@@ -64,7 +64,7 @@ locals {
     zone => var.cell.home_zones[id] if contains(keys(var.cell.home_zones), id)
   }
   # RTDB's defaults (pool-classes.json, published in the release manifest as `pool_classes`). The pool's class overrides
-  # their limits and node and worker sizing field by field, and what the root is given for this pool overrides both.
+  # their limits and node and worker sizing field by field, and what the cell states for this pool overrides both.
   # The followers' floor, ceiling, target and task size are RTDB's alone: it sizes followers from its pool's read demand,
   # and no input sets them (R13b).
   defaults = jsondecode(file("${path.module}/pool-classes.json")).classes.default
