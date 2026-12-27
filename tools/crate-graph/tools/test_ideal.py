@@ -267,7 +267,6 @@ class Architecture(unittest.TestCase):
         for name in ('host', 'cell', 'tx', 'typed-engine', 'log', 'keys', 'blob', 'adapter-server', 'history'):
             self.assertFalse(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
             self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'dev'), name)
-        for kind in ('normal', 'dev'):
         self.assertFalse(ideal.permits('rtdb-sim', 'rtdb-embedded', 'build'))
         for name in ('rtdb-cli', 'rtdb-ffi', 'rtdb-host'):
             self.assertFalse(ideal.permits(name, 'rtdb-sim', 'normal'), name)
