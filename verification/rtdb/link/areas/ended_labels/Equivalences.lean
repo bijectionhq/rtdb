@@ -24,8 +24,10 @@ theorem link_part_spec (taking : EndedLabels.Taking) (put : Bool)
     (content : EndedLabels.Content) (earlier named : Bool) :
     part_spec (takingOf taking) put (leftOf content) earlier named =
       partOf (EndedLabels.part taking put content earlier named) := by
-  cases taking <;> cases content <;> cases put <;> cases earlier <;> cases named <;>
-    simp [part_spec, takingOf, leftOf, partOf, EndedLabels.part]
+  unfold part_spec takingOf leftOf EndedLabels.part
+  cases content <;> cases taking <;> cases put <;> cases earlier <;> cases named <;>
+    simp only [partOf, Bool.false_eq_true, Bool.false_and, Bool.true_and,
+      and_self, and_true, and_false, or_self, or_true, or_false, ite_true, ite_false]
 
 theorem link_asks_history_spec (present : Bool) (unknown : Option Bool) :
     asks_history_spec present unknown ↔ EndedLabels.asksHistory present unknown := by

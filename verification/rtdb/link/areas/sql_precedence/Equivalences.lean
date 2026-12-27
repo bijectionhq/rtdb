@@ -24,11 +24,12 @@ theorem right_floor (level : RTDB.Query.Precedence.Level) :
 theorem link_operand_floor_spec (level : RTDB.Query.Precedence.Level) (floor : UInt8) :
     (operand_floor_spec level floor).map UInt8.toNat = RTDB.Query.Precedence.operandFloor level floor.toNat := by
   by_cases accepted : binds level floor
-  · rw [operand_floor_spec, if_pos accepted, RTDB.Query.Precedence.operandFloor,
-      if_pos ((link_binds level floor).mp accepted)]
+  · have h := (link_binds level floor).mp accepted
+    simp only [operand_floor_spec, accepted, ↓reduceIte, RTDB.Query.Precedence.operandFloor, h]
     cases level <;> rfl
-  · rw [operand_floor_spec, if_neg accepted, RTDB.Query.Precedence.operandFloor,
-      if_neg (mt (link_binds level floor).mpr accepted)] <;> rfl
+  · have h : ¬ RTDB.Query.Precedence.binds level floor.toNat = true := mt (link_binds level floor).mpr accepted
+    simp only [operand_floor_spec, accepted, ↓reduceIte, RTDB.Query.Precedence.operandFloor, h]
+    rfl
 
 /-- Compose two generated decisions without replacing the intermediate machine floor by a chosen level. -/
 theorem nested_operand (parent next : RTDB.Query.Precedence.Level) (floor : UInt8) (rhs : Nat) :

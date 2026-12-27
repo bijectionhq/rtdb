@@ -120,7 +120,7 @@ theorem recovery_exact (owner : Origin) (op : Attempt) (d : Destination)
     owner = op.owner ∧ (d = op.prior ∨ d = op.next) := by
   by_cases ok : owner = op.owner ∧ (d = op.prior ∨ d = op.next)
   · exact ok
-  · exact False.elim (resolved (by simp only [recover, if_neg ok]))
+  · exact False.elim (resolved (by simp [recover, ok]))
 
 theorem recovery_birth (owner : Origin) (op : Attempt) (d : Destination)
     (resolved : recover owner (some d) (.prepared op) ≠ .prepared op) :
@@ -146,11 +146,11 @@ theorem recovery_stable (owner : Origin) (seen : Option Destination) (state : Ph
     | some d =>
       by_cases admitted : owner = op.owner ∧ (d = op.prior ∨ d = op.next)
       · have resolved : recover owner (some d) (.prepared op) = settle d := by
-          simp only [recover, if_pos admitted]
+          simp [recover, admitted]
         rw [resolved]
         unfold settle
         split <;> rfl
-      · simp only [recover, if_neg admitted]
+      · simp [recover, admitted]
   | _ => cases seen <;> rfl
 
 /-- For a single atomic journal replacement, a durable prepare precedes the write. If publication loses its reply,

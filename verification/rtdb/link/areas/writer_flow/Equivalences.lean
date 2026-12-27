@@ -23,8 +23,8 @@ theorem link_bootstrap_size (room : Nat) :
 theorem link_group_window_spec (room each slots : Nat) :
     group_window_spec room each slots = Flow.window room each slots := by
   by_cases empty : room = 0
-  · simp [group_window_spec, Flow.window, empty, Flow.bootstrap, bootstrap_size]
-  · simp only [group_window_spec, link_bootstrap_size, Flow.window, if_neg empty]
+  · simp [group_window_spec, Flow.window, empty, Flow.bootstrap]
+  · simp only [group_window_spec, link_bootstrap_size, Flow.window, empty, ↓reduceIte]
     (repeat' split) <;> omega
 
 theorem link_cut_threshold_spec (normal incoming : Nat) :

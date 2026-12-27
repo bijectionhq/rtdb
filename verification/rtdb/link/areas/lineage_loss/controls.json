@@ -39,7 +39,8 @@
     "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "find": "0 < unread",
     "replace": "1 < unread",
-    "theorem": "link_overflows_spec"
+    "theorem": "link_overflows_spec",
+    "also_fails": ["link_retry_prefix_spec"]
   },
   {
     "name": "a_complete_prefix_is_split_again",

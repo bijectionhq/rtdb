@@ -25,7 +25,8 @@
     "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "find": "    cursor + 1 < floor\n",
     "replace": "    cursor + 1 <= floor\n",
-    "theorem": "link_expired_spec"
+    "theorem": "link_expired_spec",
+    "also_fails": ["link_starts_read_spec"]
   },
   {
     "name": "accept_a_jump_to_the_tip",

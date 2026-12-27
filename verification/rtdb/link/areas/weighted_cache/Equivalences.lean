@@ -27,8 +27,9 @@ theorem link_stores_spec (used requested capacity : Nat) :
 
 theorem link_compact_to (last live : Nat) (bounded : live < 2 ^ 64) :
     compact_to last live = WeightedCache.compact last live := by
-  simp [compact_to, WeightedCache.compact, WeightedCache.lastAge,
-    clipUnsigned_nat 128 live (by omega)]
+  by_cases h : last = 340282366920938463463374607431768211455 <;>
+    simp [compact_to, WeightedCache.compact, WeightedCache.lastAge,
+      clipUnsigned_nat 128 live (by omega), h]
 
 #print axioms link_charged
 #print axioms link_is_admissible

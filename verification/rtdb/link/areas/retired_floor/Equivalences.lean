@@ -16,8 +16,14 @@ def evidenceOf : TimingEvidence → RetirementEvidence
 
 theorem link_retirement_evidence_spec (bound : Option Nat) (witness : Option Int) :
     retirement_evidence_spec bound witness = evidenceOf (retirementEvidence bound witness) := by
-  cases bound <;> cases witness <;>
-    simp [retirement_evidence_spec, retirementEvidence, real, evidenceOf] <;> split <;> simp_all [evidenceOf]
+  cases bound with
+  | none => rfl
+  | some limit =>
+    cases witness with
+    | none => rfl
+    | some time =>
+      by_cases h : -9223372036854775808 < time ∧ time < 9223372036854775807 <;>
+        simp [retirement_evidence_spec, retirementEvidence, real, evidenceOf, h]
 
 #print axioms link_retirement_evidence_spec
 

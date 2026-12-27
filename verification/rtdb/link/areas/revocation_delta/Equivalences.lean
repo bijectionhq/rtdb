@@ -13,10 +13,10 @@ theorem link_preserves (observed : Option Bool) :
 An occupied principal must carry the same row or cause a refusal. -/
 theorem link_news {Key Row : Type} [DecidableEq Row]
     (held view : Key → Option Row) (k : Key) (row : Row) (seen : view k = some row) :
-    let answer := (held k).map fun prior => decide (prior = row)
-    (news answer = .New ↔ RTDB.Read.RevocationDelta.addition held view k = some row) ∧
-    (news answer = .Known ↔ held k = some row) ∧
-    (news answer = .Conflicting ↔ held k ≠ none ∧ held k ≠ some row) := by
+    news ((held k).map fun prior => decide (prior = row)) =
+      if RTDB.Read.RevocationDelta.addition held view k = some row then .New
+      else if held k = some row then .Known
+      else .Conflicting := by
   cases h : held k with
   | none => simp [news, RTDB.Read.RevocationDelta.addition, h, seen]
   | some prior =>
@@ -33,9 +33,19 @@ theorem coverage_by_news {Key Row : Type} [DecidableEq Row] (held view : Key →
   rw [covers_iff]
   constructor
   · intro known k row prior
-    exact (link_news view held k row prior).2.1.mp (known k row prior)
+    have h := link_news view held k row prior
+    rw [known k row prior] at h
+    cases hv : view k with
+    | none => simp [addition, hv, prior] at h
+    | some seen =>
+      by_cases same : seen = row
+      · subst same; rfl
+      · simp [addition, hv, same] at h
   · intro complete k row prior
-    exact (link_news view held k row prior).2.1.mpr (complete k row prior)
+    have h := link_news view held k row prior
+    have hv := complete k row prior
+    rw [hv] at h ⊢
+    simpa [addition, hv] using h
 
 /-- Two complete scans compose without issuing a second receipt.
 The union is by principal, even when a later principal sorts before an earlier one. -/

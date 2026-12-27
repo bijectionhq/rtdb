@@ -81,7 +81,7 @@ pub(super) fn plan_stands(
 
 /// Every planned item must have a disposition and every planned owner a predecessor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same_inventory && disposed && same_owners && installed),
+    ensures out == (same_inventory && disposed && same_owners && installed),
 ))]
 // lean-link: control_words = RTDB.Cell.PrincipalRevocations.closesPlan
 pub(super) fn closure_stands(same_inventory: bool, disposed: bool, same_owners: bool, installed: bool) -> bool {
@@ -90,7 +90,7 @@ pub(super) fn closure_stands(same_inventory: bool, disposed: bool, same_owners: 
 
 /// Restart may supply the closure itself only for the empty grant-root bootstrap.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (legacy_count == 0 && sole_grant_root && empty_scans),
+    ensures out == (legacy_count == 0 && sole_grant_root && empty_scans),
 ))]
 // lean-link: control_words = RTDB.Cell.PrincipalRevocations.bootstrap
 pub(super) fn can_bootstrap(legacy_count: usize, sole_grant_root: bool, empty_scans: bool) -> bool {

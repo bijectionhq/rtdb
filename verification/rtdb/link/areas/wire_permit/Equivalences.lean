@@ -20,7 +20,7 @@ theorem link_read_authority_spec (arm : AuthorityArm) (number : Int) (isLocal : 
 
 theorem link_read_position_spec (source incarnation : Nat) (version : Option Nat) :
     read_position_spec source incarnation version ↔ positionFrame source incarnation version := by
-  cases version <;> simp [read_position_spec, positionFrame, and_assoc]
+  cases version <;> simp [read_position_spec, positionFrame]
 
 theorem named_account_evidence {number : Int} {isLocal missing blank nul : Bool}
     {width source incarnation schema : Nat} {version : Option Nat}

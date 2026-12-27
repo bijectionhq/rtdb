@@ -4,7 +4,8 @@
     "file": "rust/crates/typed/src/interest/scan.rs",
     "find": "commit < position || (commit == position && !inside)",
     "replace": "commit <= position",
-    "theorem": "link_has_told"
+    "theorem": "link_has_told",
+    "also_fails": ["link_notice_admitted"]
   },
   {
     "name": "release_undelivered_invalidation",

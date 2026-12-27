@@ -32,8 +32,7 @@ theorem link_next_spec (prior : EraseHold) (seen : Seen) :
       | Open => rfl
       | UntilDecided => rfl
       | Held old =>
-        simp only [next_spec, memberOf, Hold.advance, waitOf]
-        split <;> simp only [waitOf] <;> apply congrArg Hold.Wait.dated <;> omega
+        by_cases h : proposed < old <;> simp [next_spec, memberOf, Hold.advance, waitOf, h] <;> omega
 
 theorem link_append_may_witness (allowed waits erases : Bool) :
     append_may_witness allowed waits erases ↔ Hold.MayAppend allowed waits erases := by

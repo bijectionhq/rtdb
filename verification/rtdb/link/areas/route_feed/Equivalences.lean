@@ -25,6 +25,10 @@ theorem link_archived (last tip : Nat) :
   unfold archived RouteFeed.isArchived
   omega
 
+theorem link_covered (position start : Nat) :
+    covered position start ↔ RouteFeed.coveredMark position start := by
+  rfl
+
 theorem link_delivery_spec (cursor expected position tip emitted limit : Nat) :
     deliveryOf (delivery_spec cursor expected position tip emitted limit) =
       RouteFeed.delivery cursor expected position tip emitted limit := by

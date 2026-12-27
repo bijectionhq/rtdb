@@ -108,7 +108,7 @@ theorem link_strict_scan_certificate_valid (strictScan hasWindow : Bool) :
 
 theorem link_exact_seal_required (asked : Bool) (position : Option Nat) (strictScan : Bool) :
     exact_seal_required asked position strictScan ↔ exactSealRequired asked position strictScan := by
-  cases strictScan <;> simp [exact_seal_required, exactSealRequired, and_assoc]
+  cases strictScan <;> simp [exact_seal_required, exactSealRequired]
 
 def sealOfferOf : SealForm → SealOffer
   | .Absent => .absent
@@ -153,7 +153,7 @@ theorem link_family_cursor_len_valid (bytes maximum : Nat) :
 
 theorem link_read_uses_family_resume (queries : Nat) (hasSection family : Bool) :
     read_uses_family_resume queries hasSection family ↔ familyResume queries hasSection family := by
-  cases hasSection <;> cases family <;> simp [read_uses_family_resume, familyResume, and_assoc]
+  cases hasSection <;> cases family <;> simp [read_uses_family_resume, familyResume]
 
 theorem oversized_family_read {queries token maximum frame field scanGrowth queryGrowth credit envelope allowance : Nat}
     {hasSection family : Bool}
@@ -220,7 +220,7 @@ theorem admitted_absence {database request : List UInt8} {position requested : N
 
 theorem link_read_envelope_spec (effect : Int) (recorded : Bool) (work : Nat) :
     read_envelope_spec effect recorded work ↔ refusedRead effect recorded work := by
-  cases recorded <;> simp [read_envelope_spec, refusedRead, and_assoc]
+  cases recorded <;> simp [read_envelope_spec, refusedRead]
 
 theorem link_single_log_owner (named placed : Bool) :
     single_log_owner named placed ↔ singleLogOwner named placed := by

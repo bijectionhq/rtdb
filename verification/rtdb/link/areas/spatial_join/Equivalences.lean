@@ -24,7 +24,9 @@ def faultOf : LeftFault → JoinPages.LeftFault
 
 theorem link_nearest_page_spec (rank : LeftRank) (limit : Nat) (embedded : Bool) :
     pageOf (nearest_page_spec rank limit embedded) = JoinPages.nearestPage (rankOf rank) limit embedded := by
-  cases rank <;> cases embedded <;> simp [nearest_page_spec, rankOf, pageOf, JoinPages.nearestPage]
+  unfold nearest_page_spec rankOf JoinPages.nearestPage
+  cases rank <;> cases embedded <;>
+    simp only [pageOf, Bool.false_eq_true, or_self, or_true, or_false, ite_true, ite_false]
 
 theorem link_left_issue (page : LeftPage) (rows : Nat) :
     (left_issue page rows).map faultOf = JoinPages.leftIssue (pageOf page) rows := by

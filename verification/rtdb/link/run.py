@@ -185,7 +185,8 @@ def check_control(lake, package, specs, proof, baseline, control, dependencies, 
                         error["data"].startswith(("unsolved goals", "Tactic ", "Type mismatch",
                                                    "Application type mismatch", "Function expected at",
                                                    "'change' tactic failed", "'show' tactic failed",
-                                                   "omega could not prove"))
+                                                   "omega could not prove", "`grind` failed",
+                                                   "Invalid rewrite argument"))
                         for error in errors)):
             raise ValueError(f"{control['name']}: expected proof failures in {expected}\n"
                              f"{result.stdout}{result.stderr}")

@@ -77,7 +77,8 @@ theorem link_ranked_successor (valid cut generation later : Bool) :
 
 theorem link_ordered_width_spec (width columns : Nat) (selected : Bool) :
     ordered_width_spec width columns selected ↔ PageLaws.orderedWidth width columns selected := by
-  rfl
+  simp [ordered_width_spec, PageLaws.orderedWidth]
+  omega
 
 theorem link_unit_room (count limit : Nat) (repeated : Bool) :
     unit_room count limit repeated ↔ PageLaws.unitRoom count limit repeated := by

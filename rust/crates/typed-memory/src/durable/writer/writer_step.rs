@@ -135,7 +135,6 @@ pub(super) fn turn_settled(stopped: bool, pending: bool) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (log && 0 < pos && ((pos == head && time == stamp) || (pos < head && time < stamp))),
-    out ==> pos <= head && time <= stamp,
 ))]
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.receiptOrigin
 pub(super) fn receipt_origin(log: bool, pos: u64, time: i64, head: u64, stamp: i64) -> bool {

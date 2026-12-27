@@ -140,18 +140,6 @@ theorem link_journal_generation (base sequence turns : Nat) :
     journal_generation base sequence turns ↔ EmbeddedWal.journalGeneration base sequence turns := by
   simp [journal_generation, EmbeddedWal.journalGeneration, and_assoc]
 
-theorem link_journal_lengths (checkpoint committed frame suffix : Nat) :
-    journal_lengths checkpoint committed frame suffix ↔ EmbeddedWal.journalLengths checkpoint committed frame suffix := by
-  simp [journal_lengths, EmbeddedWal.journalLengths, and_assoc]
-
-theorem link_file_covers (length committed limit : Nat) :
-    file_covers length committed limit ↔ EmbeddedWal.fileCovers length committed limit := by
-  simp [file_covers, EmbeddedWal.fileCovers]
-
-theorem link_sealed_size (size limit : Nat) :
-    sealed_size size limit ↔ EmbeddedWal.sealedSize size limit := by
-  simp [sealed_size, EmbeddedWal.sealedSize]
-
 theorem link_can_extend (rotating : Bool) (base sequence turns : Nat) :
     can_extend rotating base sequence turns ↔ EmbeddedWal.canExtend rotating base sequence turns := by
   cases rotating <;> simp [can_extend, EmbeddedWal.canExtend, EmbeddedWal.journalGeneration, and_assoc]
@@ -160,13 +148,19 @@ theorem link_record_fits (payload overhead room : Nat) :
     record_fits payload overhead room ↔ EmbeddedWal.recordFits payload overhead room := by
   simp [record_fits, EmbeddedWal.recordFits]
 
-theorem link_manifest_space_spec (room decoded : Nat) :
+theorem link_manifest_space_spec (room decoded : Nat) (bounded : room < 2 ^ 64) :
     manifest_space_spec room decoded = EmbeddedWal.manifestSpace room decoded := by
-  simp [manifest_space_spec, EmbeddedWal.manifestSpace]
+  by_cases fits : decoded + 29 ≤ room
+  · have eq : (↑room : Int) - 29 - (↑decoded : Int) = ↑(room - 29 - decoded) := by omega
+    simp [manifest_space_spec, EmbeddedWal.manifestSpace, fits, eq, clipUnsigned_nat 64 (room - 29 - decoded) (by omega)]
+  · simp [manifest_space_spec, EmbeddedWal.manifestSpace, fits]
 
-theorem link_manifest_extent_spec (low high ceiling : Nat) :
+theorem link_manifest_extent_spec (low high ceiling : Nat) (bounded : ceiling < 2 ^ 64) :
     manifest_extent_spec low high ceiling = EmbeddedWal.manifestExtent low high ceiling := by
-  simp only [manifest_extent_spec, EmbeddedWal.manifestExtent, Nat.min_def] <;> (repeat' split) <;> omega
+  by_cases fits : low + high ≤ ceiling
+  · have eq : (↑low : Int) + (↑high : Int) = ↑(low + high) := by omega
+    simp [manifest_extent_spec, EmbeddedWal.manifestExtent, Nat.min_def, fits, eq, clipUnsigned_nat 64 (low + high) (by omega)]
+  · simp [manifest_extent_spec, EmbeddedWal.manifestExtent, Nat.min_def, fits]
 
 theorem link_manifest_fits_spec (extent : Option Nat) (limit : Nat) :
     manifest_fits_spec extent limit ↔ EmbeddedWal.manifestFits extent limit := by
@@ -188,19 +182,6 @@ theorem link_drops_record (edit : Bool) (encoded : Nat) :
 #print axioms link_can_extend
 #print axioms link_record_fits
 #print axioms EmbeddedWal.extended_marker
-
-theorem link_checkpoint_end (committed remaining checkpoint : Nat) :
-    checkpoint_end committed remaining checkpoint ↔ EmbeddedWal.checkpointEnd committed remaining checkpoint := by
-  simp [checkpoint_end, EmbeddedWal.checkpointEnd]
-
-theorem link_replay_complete (remaining : Nat) (sameTail sameImage : Bool) :
-    replay_complete remaining sameTail sameImage ↔ EmbeddedWal.replayComplete remaining sameTail sameImage := by
-  simp [replay_complete, EmbeddedWal.replayComplete, and_assoc]
-
-#print axioms link_file_covers
-#print axioms link_sealed_size
-#print axioms link_checkpoint_end
-#print axioms link_replay_complete
 #print axioms EmbeddedWal.selected_prefix
 #print axioms EmbeddedWal.no_extra_committed_byte
 
@@ -227,7 +208,6 @@ theorem link_delta_source_spec (offset count prior remaining : Nat) :
 #print axioms EmbeddedWal.FamilyJournal.checked_span
 
 #print axioms link_journal_generation
-#print axioms link_journal_lengths
 #print axioms link_receipt_due
 #print axioms link_delta_extent
 #print axioms EmbeddedWal.journal_receipt_at_base

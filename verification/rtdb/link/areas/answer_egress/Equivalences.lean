@@ -43,7 +43,7 @@ theorem link_admits_cutoff_spec (closed : Bool) (prior : List Nat) (incoming now
   have earlier : (heldCutoff prior).all (fun cutoff => decide (now < cutoff)) = true ↔
       ∀ cutoff ∈ prior, now < cutoff := by
     simpa [heldAdmits, egressAllowed] using held_cutoff_exact false prior true now
-  cases closed <;> simp [admits_cutoff_spec, egressAllowed, List.forall_mem_cons, earlier]
+  cases closed <;> simp [admits_cutoff_spec, egressAllowed, earlier]
 
 theorem link_relay_allowed (windows : List Nat) (limited : Bool) :
     relay_allowed windows.length limited ↔ boundedRelay windows limited := by

@@ -87,7 +87,7 @@
     "name": "a_missing_word_matches_every_setting",
     "file": "rust/crates/session/src/settings/known_step.rs",
     "find": "out == (read == Some(wanted))",
-    "replace": "out == (read != Some(!wanted))",
+    "replace": "out == (read == None || read == Some(wanted))",
     "theorem": "link_says"
   }
 ]

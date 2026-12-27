@@ -2,22 +2,22 @@
   {
     "name": "the_stream_predecessor_is_published",
     "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
-    "find": "    version != 0\n",
-    "replace": "    version != 1\n",
+    "find": "ensures out == (1 <= version)",
+    "replace": "ensures out == (2 <= version)",
     "theorem": "link_is_published"
   },
   {
     "name": "the_predecessor_may_carry_roots",
     "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
-    "find": "valid && (is_published(version) || count == 0)",
-    "replace": "valid && (is_published(version) || count <= 1)",
+    "find": "version == 0 ==> count == 0",
+    "replace": "version == 0 ==> count <= 1",
     "theorem": "link_admits_snapshot"
   },
   {
     "name": "an_absent_stream_confirms_a_create",
     "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
-    "find": "        None => false,",
-    "replace": "        None => true,",
+    "find": "out == (held == Some(requested))",
+    "replace": "out == (held != Some(requested))",
     "theorem": "link_installed_epoch"
   },
   {
@@ -30,15 +30,15 @@
   {
     "name": "activation_installs_another_roster",
     "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "find": "same_inventory && same_owners && disposed && installed",
+    "find": "same_inventory && disposed && same_owners && installed",
     "replace": "same_inventory && disposed && installed",
     "theorem": "link_closure_stands"
   },
   {
     "name": "a_nonempty_scan_bootstraps",
     "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "find": "    legacy_count == 0 && sole_grant_root && empty_scans\n",
-    "replace": "    legacy_count == 0 && sole_grant_root\n",
+    "find": "out == (legacy_count == 0 && sole_grant_root && empty_scans)",
+    "replace": "out == (legacy_count == 0 && sole_grant_root)",
     "theorem": "link_can_bootstrap"
   },
   {

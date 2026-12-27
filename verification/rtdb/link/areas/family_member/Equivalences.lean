@@ -78,8 +78,8 @@ theorem link_permitted_cut (position : Option Nat) (inherited terminal restores 
     permitted_cut position inherited terminal restores hasDues ↔
       RTDB.Read.FamilyIntake.pendingEvidence position inherited terminal restores hasDues := by
   cases position with
-  | none => simp [permitted_cut, RTDB.Read.FamilyIntake.pendingEvidence, and_assoc]
-  | some pos => cases pos <;> simp [permitted_cut, RTDB.Read.FamilyIntake.pendingEvidence, and_assoc]
+  | none => simp [permitted_cut, RTDB.Read.FamilyIntake.pendingEvidence]
+  | some pos => cases pos <;> simp [permitted_cut, RTDB.Read.FamilyIntake.pendingEvidence]
 
 #print axioms link_permitted_cut
 #print axioms RTDB.Read.FamilyIntake.pending_evidence_boundaries

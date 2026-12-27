@@ -7,7 +7,7 @@ open RTDB.System.RegionReturn
 
 theorem link_base_contents_spec (root deadlines erases : Nat) :
     base_contents_spec root deadlines erases ↔ completeBase root deadlines erases := by
-  simp [base_contents_spec, completeBase]
+  simp [base_contents_spec, completeBase, and_assoc]
 
 #print axioms link_base_contents_spec
 
@@ -18,6 +18,7 @@ theorem link_found (search : Except Nat Nat) :
 theorem link_suffix_gap (before position : Nat) :
     suffix_gap before position ↔ suffixGap before position := by
   simp [suffix_gap, adjacent, suffixGap]
+  omega
 
 #print axioms link_found
 #print axioms link_suffix_gap

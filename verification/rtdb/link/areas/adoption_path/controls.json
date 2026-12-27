@@ -18,7 +18,8 @@
     "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
     "find": "required is None || child == Some(true)",
     "replace": "required is None || child != Some(false)",
-    "theorem": "link_admitted"
+    "theorem": "link_admitted",
+    "also_fails": ["link_advance_spec"]
   },
   {
     "name": "the_larger_cut_escapes_the_inherited_prefix",

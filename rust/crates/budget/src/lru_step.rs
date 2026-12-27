@@ -19,13 +19,13 @@ pub open spec fn stores_spec(used: nat, requested: nat, capacity: nat) -> bool {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == charge(weight)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if weight == 0 { 1usize } else { weight }))]
 // lean-link: weighted_cache = RTDB.System.WeightedCache.charge
 fn charged(weight: usize) -> usize {
     if weight == 0 { 1 } else { weight }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> weight <= capacity))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (weight <= capacity)))]
 // lean-link: weighted_cache = RTDB.System.WeightedCache.fits
 fn is_admissible(weight: usize, capacity: usize) -> bool {
     weight <= capacity
@@ -42,7 +42,7 @@ pub(super) fn admitted(weight: usize, capacity: usize) -> Option<usize> {
 }
 
 /// Whether an entry has to go before one of `weight` fits beside what is `used`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> used + weight > capacity))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (used + weight > capacity)))]
 // lean-link: weighted_cache = RTDB.System.WeightedCache.crowded
 pub(super) fn is_crowded(used: usize, weight: usize, capacity: usize) -> bool {
     weight > capacity || used > capacity - weight
@@ -91,8 +91,7 @@ pub(super) fn insertion(used: usize, requested: usize, capacity: usize) -> Inser
 /// At exhaustion the live entries take ages one through their count in recency order.
 /// The returned base leaves room for the next hit or insertion.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> last == u128::MAX,
-    out matches Some(base) ==> base == live && base < u128::MAX,
+    out == if last == u128::MAX { Some(live as u128) } else { None },
 ))]
 // lean-link: weighted_cache = RTDB.System.WeightedCache.compact
 pub(super) fn compact_to(last: u128, live: usize) -> Option<u128> {

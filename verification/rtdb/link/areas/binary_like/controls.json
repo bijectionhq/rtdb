@@ -27,7 +27,8 @@
     "name": "percent_must_skip_one_byte",
     "find": "pos ≤ stop ∧ stop ≤ input.length",
     "replace": "pos < stop ∧ stop ≤ input.length",
-    "theorem": "indexed_iff"
+    "theorem": "indexed_iff",
+    "also_fails": ["retry_after_mismatch"]
   },
   {
     "name": "ordinary_token_reuses_the_input_byte",

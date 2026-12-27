@@ -7,7 +7,7 @@
 use vstd::prelude::*;
 
 /// Whether a version of the stream is a published set. Version zero is the empty predecessor that opens the epoch.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> 1 <= version))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (1 <= version)))]
 // lean-link: control_words = RTDB.Cell.PrincipalRevocations.publishedRoots
 pub(super) fn is_published(version: u64) -> bool {
     version != 0
@@ -15,7 +15,7 @@ pub(super) fn is_published(version: u64) -> bool {
 
 /// A later revision can be empty again after the last removal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (incarnation > 0 && valid && (version == 0 ==> count == 0)),
+    ensures out == (incarnation > 0 && valid && (version == 0 ==> count == 0)),
 ))]
 // lean-link: control_words = RTDB.Cell.PrincipalRevocations.admittedSnapshot
 pub(super) fn admits_snapshot(incarnation: u128, valid: bool, version: u64, count: usize) -> bool {

@@ -25,6 +25,7 @@
     "file": "rust/crates/typed/src/filter/valid.rs",
     "find": "meets(valid.from, valid.to, interval.from, interval.to)",
     "replace": "meets(valid.from, valid.to, interval.from, None)",
-    "theorem": "link_admitted"
+    "theorem": "link_admitted",
+    "also_fails": ["link_takes_from"]
   }
 ]

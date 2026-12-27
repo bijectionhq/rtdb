@@ -46,13 +46,13 @@ theorem link_has_certificate_spec (unchanged absent : Nat) :
 
 theorem link_prefix_span_spec (since through head : Nat) (eligible : Bool) :
     prefix_span_spec since through head eligible = Predecessor.prefixSpan since through head eligible := by
-  cases eligible <;> simp [prefix_span_spec, Predecessor.prefixSpan, and_assoc]
+  cases eligible <;> simp [prefix_span_spec, Predecessor.prefixSpan]
 
 theorem link_absence_prefix_spec (through head : Nat) (eligible defined restored : Bool) :
     absence_prefix_spec through head eligible defined restored ↔
       Predecessor.absencePrefix through head eligible defined restored := by
   cases eligible <;> cases defined <;> cases restored <;>
-    simp [absence_prefix_spec, Predecessor.absencePrefix, and_assoc]
+    simp [absence_prefix_spec, Predecessor.absencePrefix]
 
 #print axioms link_prefix_span_spec
 #print axioms link_absence_prefix_spec

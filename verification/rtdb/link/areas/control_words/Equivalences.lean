@@ -55,13 +55,13 @@ theorem link_closure_stands {Item Owner : Type} [DecidableEq Item] [DecidableEq 
     (planned completed : List Item) (owners installed : List Owner) (disposed supplied : Bool) :
     closure_stands (decide (completed = planned)) disposed (decide (installed = owners)) supplied ↔
       PrincipalRevocations.closesPlan planned completed owners installed disposed supplied := by
-  simp [closure_stands, PrincipalRevocations.closesPlan, and_assoc]
+  simp [closure_stands, PrincipalRevocations.closesPlan, and_assoc, and_left_comm]
 
 theorem link_can_bootstrap {Item Owner : Type} [DecidableEq Owner] (legacy : List Item)
     (owners : List Owner) (grantRoot : Owner) (emptyScans : Bool) :
     can_bootstrap legacy.length (decide (owners = [grantRoot])) emptyScans ↔
       PrincipalRevocations.bootstrap legacy owners grantRoot emptyScans := by
-  cases legacy <;> simp [can_bootstrap, PrincipalRevocations.bootstrap, and_assoc]
+  cases legacy <;> simp [can_bootstrap, PrincipalRevocations.bootstrap]
 
 #print axioms link_plan_stands_spec
 #print axioms link_closure_stands
@@ -75,7 +75,7 @@ theorem link_is_published (version : Nat) :
 theorem link_admits_snapshot (incarnation : Nat) (valid : Bool) (version count : Nat) :
     admits_snapshot incarnation valid version count ↔
       PrincipalRevocations.admittedSnapshot incarnation valid version count := by
-  cases valid <;> simp [admits_snapshot, is_published, PrincipalRevocations.admittedSnapshot] <;> omega
+  cases valid <;> simp [admits_snapshot, PrincipalRevocations.admittedSnapshot] <;> omega
 
 theorem link_installed_epoch (held : Option Nat) (requested : Nat) :
     installed_epoch held requested ↔ PrincipalRevocations.installedEpoch held requested := by

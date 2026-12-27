@@ -150,7 +150,14 @@ theorem link_covers_column (picks cells : Nat) :
 
 theorem link_complete_keys (nulls : Nat) :
     complete_keys nulls ↔ noSelection nulls := by
-  exact link_omitted nulls
+  unfold complete_keys noSelection
+  constructor
+  · rintro h ⟨i, hi⟩
+    omega
+  · intro empty
+    cases nulls with
+    | zero => rfl
+    | succ n => exact (empty ⟨0, Nat.zero_lt_succ n⟩).elim
 
 theorem link_takes_absent (nullable nothing : Bool) :
     takes_absent nullable nothing ↔ allowsAbsent nullable nothing := by

@@ -156,6 +156,7 @@ theorem link_read_back_spec (writes swap : Bool) :
 theorem link_wait_before_retry (attempt limit : Nat) :
     wait_before_retry attempt limit ↔ RTDB.Erase.PageSuccessors.waitBeforeRetry attempt limit := by
   simp [wait_before_retry, RTDB.Erase.PageSuccessors.waitBeforeRetry]
+  omega
 
 #print axioms link_base_decision
 #print axioms link_swap_closed_spec
