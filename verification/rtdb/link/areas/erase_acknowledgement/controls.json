@@ -1,5 +1,12 @@
 [
  {
+  "name": "a_margin_longer_than_the_recorded_interval_is_allowed",
+  "file": "rust/crates/domain/src/lapse/deadline.rs",
+  "find": "reserve <= recorded && in_reserve(ceiling, recorded, reserve, upper)",
+  "replace": "in_reserve(ceiling, recorded, reserve, upper)",
+  "theorem": "link_before_reserve_spec"
+ },
+ {
   "name": "a_first_erase_needs_a_prior_cut",
   "file": "rust/crates/value/src/keyed_step.rs",
   "find": "out == (crossed != Some(true))",

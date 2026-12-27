@@ -45,6 +45,12 @@ pub open spec fn in_reserve(ceiling: int, recorded: nat, reserve: nat, upper: in
     ceiling + recorded as int <= i64::MAX && upper < ceiling + recorded as int - reserve as int
 }
 
+/// Delivery can reserve at most the interval originally recorded.
+// lean-link: erase_acknowledgement = RTDB.Erase.Inflight.acknowledgeable
+pub open spec fn before_reserve_spec(ceiling: int, recorded: nat, reserve: nat, upper: int) -> bool {
+    reserve <= recorded && in_reserve(ceiling, recorded, reserve, upper)
+}
+
 pub open spec fn due(ceiling: Timestamp, duration: (u64, u32), witnessed: Option<Timestamp>) -> Option<Timestamp> {
     let end = fence(ceiling, duration);
     match witnessed {
@@ -97,7 +103,7 @@ pub fn arm_less(ceiling: Timestamp, recorded: u64, reserve: u64) -> Option<Times
 /// Whether a witnessed upper bound leaves more than `reserve` before the deadline that is `recorded` after `ceiling`.
 /// A deadline that the range does not hold leaves nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (reserve <= recorded && in_reserve(ceiling.0 as int, recorded as nat, reserve as nat, witnessed_upper.0 as int)),
+    ensures out == before_reserve_spec(ceiling.0 as int, recorded as nat, reserve as nat, witnessed_upper.0 as int),
 ))]
 pub(super) fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, witnessed_upper: Timestamp) -> bool {
     match arm_less(ceiling, recorded, reserve) {

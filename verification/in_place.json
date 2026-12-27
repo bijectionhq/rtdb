@@ -26023,6 +26023,13 @@
         "rtdb_domain::endpoint_step::refusal_message": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_domain::endpoint_step::reserved": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_domain::lapse::WitnessedLower::as_timestamp": "rust/crates/domain/src/lapse.rs",
+        "rtdb_domain::lapse::WitnessedLower::as_micros": "rust/crates/domain/src/lapse.rs",
+        "rtdb_domain::lapse::WitnessedLower::from_persisted_widened": "rust/crates/domain/src/lapse.rs",
+        "rtdb_domain::lapse::WitnessedUpper::as_timestamp": "rust/crates/domain/src/lapse.rs",
+        "rtdb_domain::lapse::WitnessedUpper::from_decided": "rust/crates/domain/src/lapse.rs",
+        "rtdb_domain::lapse::WitnessedUpper::from_widened": "rust/crates/domain/src/lapse.rs",
+        "rtdb_domain::lapse::before": "rust/crates/domain/src/lapse.rs",
+        "rtdb_domain::lapse::before_reserve": "rust/crates/domain/src/lapse.rs",
         "rtdb_domain::lapse::clock_step::count_nanoseconds": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::lapse::clock_step::held_nanoseconds": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::lapse::clock_step::holder_terms": "rust/crates/domain/src/lapse/clock_step.rs",
@@ -27136,6 +27143,48 @@
           "file": "rust/crates/domain/src/pool/lifecycle.rs",
           "find": "    else if empty && may_request { Progress::Retire }",
           "replace": "    else if empty { Progress::Retire }"
+        },
+        "a_decided_bound_loses_its_time": {
+          "function": "rtdb_domain::lapse::WitnessedUpper::from_decided",
+          "file": "rust/crates/domain/src/lapse.rs",
+          "find": "pub const fn from_decided(decided: Timestamp) -> Self {\n        Self(decided)",
+          "replace": "pub const fn from_decided(decided: Timestamp) -> Self {\n        Self(Timestamp(0))"
+        },
+        "a_holder_spends_the_delivery_reserve": {
+          "function": "rtdb_domain::lapse::before_reserve",
+          "file": "rust/crates/domain/src/lapse.rs",
+          "find": "deadline::before_reserve(ceiling, recorded, reserve, witnessed_upper.0)",
+          "replace": "deadline::before_reserve(ceiling, recorded, 0, witnessed_upper.0)"
+        },
+        "a_persisted_widened_bound_loses_its_time": {
+          "function": "rtdb_domain::lapse::WitnessedLower::from_persisted_widened",
+          "file": "rust/crates/domain/src/lapse.rs",
+          "find": "pub const fn from_persisted_widened(widened: Timestamp) -> Self {\n        Self(widened)",
+          "replace": "pub const fn from_persisted_widened(widened: Timestamp) -> Self {\n        Self(Timestamp(0))"
+        },
+        "a_widened_bound_loses_its_time": {
+          "function": "rtdb_domain::lapse::WitnessedUpper::from_widened",
+          "file": "rust/crates/domain/src/lapse.rs",
+          "find": "pub const fn from_widened(widened: Timestamp) -> Self {\n        Self(widened)",
+          "replace": "pub const fn from_widened(widened: Timestamp) -> Self {\n        Self(Timestamp(0))"
+        },
+        "lower_microseconds_lose_the_floor": {
+          "function": "rtdb_domain::lapse::WitnessedLower::as_micros",
+          "file": "rust/crates/domain/src/lapse.rs",
+          "find": "pub const fn as_micros(self) -> i64 {\n        self.0.0",
+          "replace": "pub const fn as_micros(self) -> i64 {\n        0"
+        },
+        "the_holder_uses_the_deadline_as_its_witness": {
+          "function": "rtdb_domain::lapse::before",
+          "file": "rust/crates/domain/src/lapse.rs",
+          "find": "deadline::before(deadline, witnessed_upper.0)",
+          "replace": "deadline::before(deadline, deadline)"
+        },
+        "witnessed_upper_as_timestamp_answers_zero": {
+          "function": "rtdb_domain::lapse::WitnessedUpper::as_timestamp",
+          "file": "rust/crates/domain/src/lapse.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ceiling()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        self.0",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ceiling()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        Timestamp(0)"
         },
         "silence_ends_a_claim": {
           "function": "rtdb_domain::lapse::lapsed",

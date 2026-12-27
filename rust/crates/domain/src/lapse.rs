@@ -118,20 +118,22 @@ impl WitnessedLower {
     pub const fn from_durable_fact(fact: DurableTimeFact) -> Self {
         Self(Timestamp(fact.safe_lower_us()))
     }
-
-    /// Restores a lower bound that was ALREADY widened once before persistence
-    /// (for example `HeadWitness` or an `RTE\x05` or `RTZ\x05` folded witness).
-    pub const fn from_persisted_widened(widened: Timestamp) -> Self {
-        Self(widened)
-    }
-
-    pub const fn as_micros(self) -> i64 {
-        self.0.0
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WitnessedLower {
+    /// Restores a lower bound that was ALREADY widened once before persistence
+    /// (for example `HeadWitness` or an `RTE\x05` or `RTZ\x05` folded witness).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.at() == widened))]
+    pub const fn from_persisted_widened(widened: Timestamp) -> Self {
+        Self(widened)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at().0))]
+    pub const fn as_micros(self) -> i64 {
+        self.0.0
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
     pub const fn as_timestamp(self) -> Timestamp {
         self.0
@@ -141,20 +143,32 @@ impl WitnessedLower {
 /// A keeper-witnessed upper bound on the start of the round that gave it, already widened once: what is judged at it
 /// began no later. Only a fresh one lets a holder act, because the bound says nothing about a later instant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct WitnessedUpper(Timestamp);
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl WitnessedUpper {
+    pub closed spec fn ceiling(self) -> Timestamp { self.0 }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WitnessedUpper {
     /// The upper end of a round whose clock margin is already added.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ceiling() == widened))]
     pub const fn from_widened(widened: Timestamp) -> Self {
         Self(widened)
     }
 
     /// A decision time that its writer assigned at or after the upper bound of its round (`rtdb_writer`
     /// `grant_witnessed`), so it bounds the start of that round as well.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ceiling() == decided))]
     pub const fn from_decided(decided: Timestamp) -> Self {
         Self(decided)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ceiling()))]
     pub const fn as_timestamp(self) -> Timestamp {
         self.0
     }
@@ -212,6 +226,7 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<WitnessedLower>) -> bool
 /// ```
 ///
 /// The judgement is Logkeeper's "not yet" at the ceiling (`logkeeper_law::witness_before`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> witnessed_upper.ceiling().0 < deadline.0))]
 pub fn before(deadline: Timestamp, witnessed_upper: WitnessedUpper) -> bool {
     deadline::before(deadline, witnessed_upper.0)
 }
@@ -223,6 +238,9 @@ pub fn before(deadline: Timestamp, witnessed_upper: WitnessedUpper) -> bool {
 /// use {rtdb_domain::lapse::{WitnessedLower, before_reserve}, rtdb_value::timestamp::Timestamp};
 /// before_reserve(Timestamp(0), 100, 10, WitnessedLower::from_persisted_widened(Timestamp(50)));
 /// ```
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == deadline::before_reserve_spec(ceiling.0 as int, recorded as nat, reserve as nat, witnessed_upper.ceiling().0 as int),
+))]
 pub fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, witnessed_upper: WitnessedUpper) -> bool {
     deadline::before_reserve(ceiling, recorded, reserve, witnessed_upper.0)
 }
@@ -370,6 +388,16 @@ mod tests {
         assert!(before(Timestamp(10), upper(9)));
         assert!(!before(Timestamp(10), upper(10)));
         assert!(!before(Timestamp(10), upper(11)));
+    }
+
+    #[test]
+    fn the_whole_interval_must_fit_before_the_reserve_is_deducted() {
+        let start = Timestamp(i64::MAX - 10);
+        assert!(before_reserve(start, 10, 3, upper(i64::MAX - 4)));
+        assert!(!before_reserve(start, 10, 3, upper(i64::MAX - 3)));
+        assert!(!before_reserve(start, 11, 3, upper(i64::MAX - 4)));
+        assert!(before_reserve(start, 10, 10, upper(start.0 - 1)));
+        assert!(!before_reserve(start, 10, 11, upper(start.0 - 2)));
     }
 
     #[test]

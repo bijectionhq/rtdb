@@ -1,8 +1,9 @@
 import RTDB.Link.Generated
 import RTDB.Erase.Inflight
 
-/-! When an erase may be acknowledged. `value/src/lapse/deadline.rs` states `before_reserve` over `in_reserve`, and
-`EraseInflight::require_acknowledged` asks it with the bound that the erase recorded and the delivery margin. -/
+/-! When an erase may be acknowledged.
+`domain/src/lapse/deadline.rs` states the complete reserve check.
+`EraseInflight::require_acknowledged` supplies the recorded interval and the delivery margin. -/
 
 namespace RTDB.Link.erase_acknowledgement
 
@@ -50,6 +51,14 @@ theorem link_in_reserve (time upper : Int) (recorded margin : Nat) :
     unfold in_reserve
     exact ⟨fits, before⟩
 
+/-- A witness earlier than the start cannot rescue an interval shorter than the delivery margin. -/
+theorem link_before_reserve_spec (time upper : Int) (recorded margin : Nat) :
+    before_reserve_spec time recorded margin upper ↔
+      margin ≤ recorded ∧ time + (recorded : Int) ≤ Logkeeper.i64Max ∧
+        Inflight.acknowledgeable ⟨time, recorded⟩ margin (some upper) := by
+  simp only [before_reserve_spec, link_in_reserve]
+
+#print axioms link_before_reserve_spec
 #print axioms link_leaves_room
 #print axioms search_has_an_instant
 #print axioms link_in_reserve
