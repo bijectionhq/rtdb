@@ -1598,7 +1598,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == window_says(*wire)))]\n",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_says(*wire)))]\n",
           "replace": ""
         }
       ],
@@ -1620,7 +1620,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
           "replace": ""
         }
       ],
@@ -2200,6 +2200,40 @@
           "file": "rust/crates/adapter-api/src/carried.rs",
           "find": "Some(RestoredForm { cap: *cap, at: *at,",
           "replace": "Some(RestoredForm { cap: *at, at: *cap,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_swaps_places_and_families": {
+      "defect": "A feed treats each single place as a family and each family as a single place.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "let Selection { table: _, places, families, filter: _, ids_only: _, columns: _ } = wire;\n    SelectorForm { places, families }",
+          "replace": "let Selection { table: _, places, families, filter: _, ids_only: _, columns: _ } = wire;\n    SelectorForm { places: families, families: places }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_marker_loses_its_time": {
+      "defect": "The reader drops a known cap time even when both positions are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "at: *at, cap_time: *cap_time_micros",
+          "replace": "at: *at, cap_time: None"
         }
       ],
       "expect": [

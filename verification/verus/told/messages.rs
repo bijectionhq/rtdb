@@ -133,7 +133,7 @@ pub mod cell {
         use crate::messages::data::v1::{Cut, Empty, NamedCut};
         pub struct RestoreRequest {
             pub scope: u8, pub retry_key: Vec<u8>, pub to: Option<NamedCut>, pub keep_undone: u8, pub custody_edep: u8,
-            pub suspension_retry_key: Vec<u8>, pub fence_cut: Option<NamedCut>, pub holds: u8, pub mode: u8,
+            pub suspension_retry_key: Vec<u8>, pub fence_cut: Option<NamedCut>, pub mode: u8,
         }
         pub struct ForkRequest {
             pub retry_key: u8, pub mode: u8, pub parent_cut: Option<Cut>, pub parent_seal: u8, pub child_database_id: Vec<u8>,

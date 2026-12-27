@@ -32,7 +32,7 @@ mod unit;
 pub mod issued;
 
 pub mod messages;
-pub use messages::{cell, data, disposal, operator, submit, v1};
+pub use messages::{cell, data, disposal, submit, v1};
 /// The paths by which the readers below name the tables above.
 pub mod told { pub use crate::{drop_statement as disposal, holds, reach}; }
 pub mod fence { pub use crate::issued; }

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "commit_and_cap_exchange_places",
+    "file": "rust/crates/adapter-api/src/carried.rs",
+    "find": "Some(position) => Some((version, position, time)),",
+    "replace": "Some(position) => Some((position, version, time)),",
+    "theorem": "link_restored_spec"
+  },
+  {
+    "name": "absent_cap_becomes_genesis",
+    "file": "rust/crates/adapter-api/src/carried.rs",
+    "find": "None => None,\n        Some(version) => match at {",
+    "replace": "None => Some((0u64, 0u64, time)),\n        Some(version) => match at {",
+    "theorem": "link_restored_spec"
+  }
+]
