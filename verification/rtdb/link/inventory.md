@@ -421,7 +421,6 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`encounter_pairs`](areas/encounter_pairs/Equivalences.lean) | `link_pair_room_spec`, `link_closed_overlap`, `link_intersection_spec`, `link_offsets_spec`, `link_fresh_visit`, `link_record_pair_spec` |
 | [`ended_labels`](areas/ended_labels/Equivalences.lean) | `link_part_spec`, `link_asks_history_spec`, `link_takes_unnamed_spec` |
 | [`ended_slices`](areas/ended_slices/Equivalences.lean) | `link_takes` |
-| [`peer_order`](areas/peer_order/Equivalences.lean) | `link_image_check`, `link_observation`, `link_permitted` |
 | [`entry_step`](areas/entry_step/Equivalences.lean) | `link_entry` |
 | [`epoch_step`](areas/epoch_step/Equivalences.lean) | `link_advances_catalog`, `link_advances_erasure`, `link_advances_table`, `link_raise`, `link_change_of`, `link_unnamed`, `link_stages`, `link_ledger_of`, `link_entry_of` |
 | [`equal_columns`](areas/equal_columns/Equivalences.lean) | `link_relabel`, `link_implies` |
@@ -525,6 +524,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`page_summary`](areas/page_summary/Equivalences.lean) | `link_minimum_bound`, `link_maximum_bound`, `link_range_position_covers` |
 | [`parked_step`](areas/parked_step/Equivalences.lean) | `link_erasing`, `link_resuming`, `link_seat_priority`, `link_should_release`, `link_witnessed_spec`, `link_parked_revision_spec` |
 | [`peer_expiry`](areas/peer_expiry/Equivalences.lean) | `link_earlier_spec`, `link_wall_usable`, `link_can_bind`, `link_stands_at`, `link_tick_window`, `link_peer_window`, `link_live_peer`, `link_io_after_poll`, `link_carry_spec` |
+| [`peer_order`](areas/peer_order/Equivalences.lean) | `link_image_check`, `link_observation`, `link_permitted` |
 | [`percentile`](areas/percentile/Equivalences.lean) | `link_discrete_ranks`, `link_continuous_ranks` |
 | [`period_relation`](areas/period_relation/Equivalences.lean) | `link_holds`, `link_covers`, `link_spans` |
 | [`pin_charge`](areas/pin_charge/Equivalences.lean) | `link_charged_spec`, `link_count_step_spec`, `link_surviving_spec`, `link_default_slots_spec`, `link_count_admits_one_spec` |

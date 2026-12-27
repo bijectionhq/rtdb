@@ -1,19 +1,20 @@
 //! The embedded retained occupancy source for the shared place census.
 
-use std::{collections::BTreeSet, future::ready};
+use std::collections::BTreeSet;
 
 use rtdb_index::{guard_token::GuardToken, occupancy, read_token::{DerivedReadToken, TokenPayload}, section::{EraseMask, IndexRead, Section}};
 use rtdb_read_token::TokenSealer;
 use rtdb_index_witness::witness::{PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence};
-use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, ForbiddenKind, Kind}, id::TableRef, index_key::KeyRange, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
+use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, ForbiddenKind, Kind}, id::TableRef, index_key::KeyRange, key_id::KeyId, order_time::OrderTime}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
-use rtdb_typed_model::{filter::WitnessSelection, summary_witness::SummaryWitness};
+use rtdb_typed_model::{filter::WitnessSelection, model::TableName, summary_witness::SummaryWitness};
 use rtdb_typed_engine::{
-    place_census::{named_hold, Census, Cursor, Judgment, ObservedPage, PageToken, Predecessor, Request, Start},
+    place_census::{named_hold, Census, CensusWitness, Cursor, Judgment, ObservedPage, PageToken, Predecessor, Request, Start},
     read::{ReadRefusal, ReadReport},
+    storage::{CensusRead, TypedCensusSource, TypedStoragePort},
 };
 
-use super::{MemoryDatabase, PredecessorView, Result, State, erasure_fingerprint, retention_step};
+use super::{MemoryDatabase, MemoryStorage, PredecessorView, Result, State, erasure_fingerprint, retention_step};
 
 impl MemoryDatabase {
     /// Reads one authenticated retained occupancy page under the caller's effective read scope.
@@ -51,39 +52,59 @@ impl MemoryDatabase {
             report.observe_cover(family.mask_cover(id)?)?;
             family.closed_units(id)
         };
-        let census = Census {
-            table: &request.table,
-            generation: table.generation,
-            cut: self.timed_cut(at, state),
-            incarnation: self.state.incarnation,
-            scope,
-            erasure: erasure_fingerprint(&erased),
-        };
-        let page = if let Some(hold) = &hold {
-            let window = census.held_window(resume.as_ref(), hold, request.limit)?;
-            let mut frontier = window.frontier();
-            state.census_frontier(&request.table.table_ref(), window.range(), at, table.generation, &erased, &mut frontier)?;
-            window.finish(frontier.extents())?
-        } else {
-            // At a retained memory cut the occupancy section is immutable except for the witnessed erase mask.
-            let window = census.window(resume.as_ref(), self.retention.floor.to_be_bytes(), [0; 32], request.limit)?;
-            let occupancy = state.occupancy_at(&request.table.table_ref(), window.range(), at, &erased)?;
-            window.page(&occupancy.read())?
-        };
-        let page = page.seal(
-            |cursor| ready(sealer.seal::<PageToken>(0, &self.key, &cursor.encode()).map(|seal| seal.into_bytes())),
-            |evidence| ready(evidence.encode().and_then(|bytes| {
-                let bytes = bytes.ok_or_else(DerivedReadToken::invalid)?;
-                sealer.seal::<DerivedReadToken>(0, &self.key, &bytes).map(|seal| GuardToken::sealed(seal.into_bytes()).encode())
-            })),
-        ).await?;
-        Ok(ObservedPage { page, order_time: self.order_time(), custody_edep: report.evidence().cover })
+        let source = MemoryCensus { database: self, state, table: &request.table, generation: table.generation, at, scope, erased, sealer };
+        MemoryStorage::census(&source, CensusRead { hold: hold.as_ref(), resume: resume.as_ref(), limit: request.limit }, report).await
     }
 
     fn census_hold(&self, name: String) -> Result<PlaceCensusHold> {
         let pin = self.retention.live_pin(&name);
         named_hold(name, pin, Version(self.retention.floor))
     }
+}
+
+/// A table of a retained state that the reader has whole authority over.
+pub(super) struct MemoryCensus<'a> {
+    database: &'a MemoryDatabase,
+    state: &'a State,
+    table: &'a TableName,
+    generation: u64,
+    at: u64,
+    scope: &'a ScopeFilter,
+    erased: BTreeSet<KeyId>,
+    sealer: TokenSealer,
+}
+
+impl TypedCensusSource for MemoryCensus<'_> {
+    fn census(&self) -> Census<'_> {
+        Census {
+            table: self.table,
+            generation: self.generation,
+            cut: self.database.timed_cut(self.at, self.state),
+            incarnation: self.database.state.incarnation,
+            scope: self.scope,
+            erasure: erasure_fingerprint(&self.erased),
+        }
+    }
+
+    fn retained_floor(&self) -> [u8; 8] { self.database.retention.floor.to_be_bytes() }
+
+    /// The occupancy of a retained state changes only through the erase mask, which the census commits to.
+    fn inventory(&self) -> [u8; 32] { [0; 32] }
+
+    async fn offer_occupancy(&self, range: &KeyRange, generation: u64, frontier: &mut occupancy::Frontier) -> Result<()> {
+        self.state.census_frontier(&self.table.table_ref(), range, self.at, generation, &self.erased, frontier)
+    }
+
+    async fn seal_cursor(&self, cursor: Cursor) -> Result<Vec<u8>> {
+        self.sealer.seal::<PageToken>(0, &self.database.key, &cursor.encode()).map(|seal| seal.into_bytes())
+    }
+
+    async fn seal_witness(&self, witness: CensusWitness) -> Result<Vec<u8>> {
+        let bytes = witness.encode()?.ok_or_else(DerivedReadToken::invalid)?;
+        self.sealer.seal::<DerivedReadToken>(0, &self.database.key, &bytes).map(|seal| GuardToken::sealed(seal.into_bytes()).encode())
+    }
+
+    fn order_time(&self) -> Option<OrderTime> { self.database.order_time() }
 }
 
 fn require_whole_table(access: RowAccess<'_>) -> Result<()> {

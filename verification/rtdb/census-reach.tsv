@@ -71,7 +71,7 @@ rust/crates/database/src/held_read	rust/crates/database	kernel	reachable	typed r
 rust/crates/database/src/history	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	25	19	0	11	adapter-services data service
 rust/crates/database/src/lib.rs	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	376	276	84	11	adapter-services data service
 rust/crates/database/src/ordered_reads	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	276	222	100	0	adapter-services data service
-rust/crates/database/src/place_census	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	111	97	100	0	adapter-services data service
+rust/crates/adapter-feeds/src/place_census	rust/crates/adapter-feeds	kernel	reachable	typed reads, feeds, serving	1	111	97	100	0	adapter-services data service
 rust/crates/database/src/read	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	281	187	92	12	adapter-services data service
 rust/crates/database/src/read_capture	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	497	371	68	58	adapter-services data service
 rust/crates/database/src/read_files	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	296	231	96	0	adapter-services data service

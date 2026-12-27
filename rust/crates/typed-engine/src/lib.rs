@@ -27,6 +27,7 @@ pub mod pending;
 pub mod query;
 pub mod replication;
 pub mod seek;
+pub mod storage;
 pub mod text;
 pub mod temporal_join;
 pub mod total_basis;

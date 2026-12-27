@@ -1,5 +1,5 @@
 //! Typed read and page refusals.
-use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{Anomaly, Code, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
 
 pub const FOLLOWER_SOURCE: Code = Code::new("rtdb/follower-source", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const BASIS_UNRETAINED: Code = Code::new(
@@ -21,6 +21,10 @@ pub const CHANGE_RANGE: Code = Code::new(
 pub const CURSOR_EXPIRED: Code = Code::new(
     "rtdb/cursor-expired",
     Kind::NotFound(NotFoundKind::NotRetained),
+);
+pub const DATABASE_NOT_GRANTED: Code = Code::new(
+    "rtdb.session/database-not-granted",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
 );
 pub const NOT_A_TYPED_TABLE: Code = Code::new(
     "rtdb.adapter/not-a-typed-table",

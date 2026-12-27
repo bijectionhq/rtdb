@@ -11,6 +11,7 @@
 pub mod errors;
 pub mod feeds;
 pub mod ordered_reads;
+pub mod place_census;
 pub mod read;
 pub mod read_capture;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -20,3 +21,10 @@ pub mod read_progress;
 pub mod read_tokens;
 pub mod retained_batches;
 pub mod scope_filter;
+
+/// The persisted store of a hosted database, which serves the storage port of the typed engine.
+pub(crate) struct HostedStorage;
+
+impl rtdb_typed_engine::storage::TypedStoragePort for HostedStorage {
+    type Census<'a> = place_census::HostedCensus<'a>;
+}

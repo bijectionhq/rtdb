@@ -1,35 +1,35 @@
 [
   {
     "name": "an_absent_data_object_announces_a_hash",
-    "file": "rust/crates/database/src/place_census_step.rs",
+    "file": "rust/crates/adapter-feeds/src/place_census_step.rs",
     "find": "if present { 1 } else { 0 }",
     "replace": "if present { 1 } else { 1 }",
     "theorem": "link_object_tag"
   },
   {
     "name": "a_negative_time_loses_its_bits",
-    "file": "rust/crates/database/src/place_census_step.rs",
+    "file": "rust/crates/adapter-feeds/src/place_census_step.rs",
     "find": "spec fn stamp_time(time: i64) -> u64 {\n    time as u64",
     "replace": "spec fn stamp_time(time: i64) -> u64 {\n    if time < 0 { 0 } else { time as u64 }",
     "theorem": "link_stamp_time"
   },
   {
     "name": "a_cap_is_unstamped_without_valid_time",
-    "file": "rust/crates/database/src/place_census/hosted.rs",
+    "file": "rust/crates/adapter-feeds/src/place_census/hosted.rs",
     "find": "if dated { 2 } else { 1 }",
     "replace": "if dated { 2 } else { 0 }",
     "theorem": "link_cap_tag_spec"
   },
   {
     "name": "a_hold_expires_at_the_floor",
-    "file": "rust/crates/database/src/place_census/hosted.rs",
+    "file": "rust/crates/adapter-feeds/src/place_census/hosted.rs",
     "find": "if floor <= time { Some(held) }",
     "replace": "if floor < time { Some(held) }",
     "theorem": "link_retained_pin_spec"
   },
   {
     "name": "a_restricted_reader_sees_all_places",
-    "file": "rust/crates/database/src/place_census/hosted.rs",
+    "file": "rust/crates/adapter-feeds/src/place_census/hosted.rs",
     "find": "else if whole { Selection::Read(table) } else { Selection::Restricted },",
     "replace": "else { Selection::Read(table) },",
     "theorem": "link_select_table_spec"

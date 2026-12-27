@@ -17,7 +17,6 @@ pub mod replica;
 pub mod delivery;
 pub mod held_read;
 pub mod history;
-mod place_census;
 pub mod read_progress;
 pub mod resolution;
 pub mod transaction;

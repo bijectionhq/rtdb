@@ -470,6 +470,7 @@
 -- The retained file inventory binds the inherited position, system time and optional valid-time limit of each capped file.
 -- A change to the captured inventory or lineage mask requires a fresh census.
 -- The final page mints the whole selection's publication witness under the derived read-token key, even for an empty selection.
+-- Every store serves its census through one page of the storage port, so the order of the window, occupancy, cursor and witness is the same for each store.
 -- Hosted and embedded Data serving share capture and plaintext delivery admission.
 -- The C cursor re-admits the producing session and held statement after preparing each schema or row batch, before assigning the C output.
 -- Losing the producing attachment before that claim withholds both cached schema and prepared row buffers.

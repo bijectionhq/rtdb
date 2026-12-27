@@ -1,6 +1,6 @@
 //! Refusal and anomaly codes raised by a placed database and its catalog.
 
-use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
 
 pub const ANCHOR_UNPLACED: Code = Code::new("rtdb.place/anchor-unplaced", Kind::Fault(FaultKind::Internal));
 pub const CATALOG_ALLOCATION: Code = Code::new("rtdb.node/catalog-allocation", Kind::Incorrect(IncorrectKind::Invalid));
@@ -32,10 +32,6 @@ pub const REQUEST_CANCELLED: Code = Code::new(
 pub const OPERATION_CANCELLED: Code = Code::new(
     "rtdb.session/operation-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
-);
-pub const DATABASE_NOT_GRANTED: Code = Code::new(
-    "rtdb.session/database-not-granted",
-    Kind::Forbidden(ForbiddenKind::PermissionDenied),
 );
 pub const UNAVAILABLE: Code = Code::new(
     "rtdb/unavailable",

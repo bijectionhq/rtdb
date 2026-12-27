@@ -94,7 +94,7 @@
         "rust/crates/typed-memory/src/memory/place_census.rs"
       ],
       "require": {
-        "R103 embedded census pages and refusals use the same report": "(?s)\\.await\\.map_err\\(\\|reason\\| report\\.refusal\\(reason\\)\\).*?report\\.observe_cover\\(state\\.custody_edep\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;.*?Ok\\(ObservedPage \\{ page, order_time: self\\.order_time\\(\\), custody_edep: report\\.evidence\\(\\).cover \\}\\)"
+        "R103 embedded census pages and refusals use the same report": "(?s)\\.await\\.map_err\\(\\|reason\\|\\s+report\\.refusal\\(reason\\)\\).*?report\\.observe_cover\\(state\\.custody_edep\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;.*?MemoryStorage::census\\(\\&source,"
       }
     }
   ]

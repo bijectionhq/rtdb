@@ -299,7 +299,8 @@ The request does not read the binding, its unit or its erase state.
 The call requires Read and ReadFootprint under the exact database birth and checks its named writer epoch.
 The hosted and embedded Data service uses the captured `HostedDatabase` and its custody delivery gate.
 The in-process `rtdb_typed_memory::memory::MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
-Both pass their indexed occupancy to `rtdb_typed_engine::place_census` for keyset pagination, continuation validation and terminal witness construction.
+Both implement `TypedStoragePort` from `rtdb_typed_engine::storage`, whose one census page selects the window, asks the store for its indexed occupancy, and builds the cursor and witness.
+A store implements `TypedCensusSource` with its table at the cut, its history floor, its inventory commitment and its two token sealers.
 A fork contributes retained puts inherited through its birth cut under its filter, plus its own retained puts through the census cut.
 Each page reads the occupancy index at the opening page's cut and resumes strictly above the last place key.
 The unplaced hosted reader visits one persisted run at a time and merges them into a frontier of at most the page size plus one distinct place.

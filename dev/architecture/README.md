@@ -475,7 +475,7 @@ The writer takes a transaction that is already resolved.
 
 **Crates.** `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-typed-memory`, `rtdb-embedded`.
 
-**Owns.** `rtdb-adapter-feeds` owns captured reads, file access, typed reads and change pages.
+**Owns.** `rtdb-adapter-feeds` owns captured reads, file access, typed reads, place census pages and change pages.
 `rtdb-database` owns serving handles, followed replicas, recorded erase status, and the node-local attachment catalog, which publishes the `rtdb-attachment` identity of each placement.
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.

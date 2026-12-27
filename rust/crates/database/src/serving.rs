@@ -400,7 +400,7 @@ impl HostedDatabase {
             return Ok(());
         }
         Err(Anomaly::from_code(
-            crate::errors::DATABASE_NOT_GRANTED,
+            rtdb_adapter_feeds::errors::DATABASE_NOT_GRANTED,
             "The authenticated principal has no grant for this database",
         ))
     }
@@ -667,7 +667,7 @@ impl HostedDatabase {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                     admission.require_cut(cut.basis.position())?;
-                    crate::place_census::page(&head, &storage, &self.tokens, scope, request.table.clone(),
+                    rtdb_adapter_feeds::place_census::page(&head, &storage, &self.tokens, scope, request.table.clone(),
                         cut, cursor, request.limit, request.hold.clone(), report).await
                 }).await?;
             Ok((page, delivery as Arc<dyn crate::delivery::adapter::AdapterReadDelivery>))

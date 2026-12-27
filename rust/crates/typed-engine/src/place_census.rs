@@ -6,7 +6,7 @@ use rtdb_typed_model::{
 use std::{future::Future, num::NonZeroUsize};
 
 use rtdb_history::history_pin::HistoryPinState;
-use rtdb_index::{occupancy, read_token::TokenPayload, section::IndexRead};
+use rtdb_index::{occupancy, read_token::TokenPayload};
 use rtdb_index_witness::witness::{DerivedFootprint, PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence};
 use {rtdb_value::{codec::{CanonicalCodec, image}, coord::{Cut, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Result}, id::TableRef, index_key::KeyRange, order_time::OrderTime, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 use sha2::{Digest, Sha256};
@@ -209,10 +209,6 @@ impl Window<'_> {
 
     pub fn frontier(&self) -> occupancy::Frontier {
         occupancy::Frontier::for_page(self.limit)
-    }
-
-    pub fn page(&self, read: &IndexRead<'_>) -> Result<UnsealedPage> {
-        self.finish(occupancy::extents(read, &self.range, self.census.generation))
     }
 
     pub fn finish(&self, mut extents: impl Iterator<Item = Result<occupancy::Extent>>) -> Result<UnsealedPage> {

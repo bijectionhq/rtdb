@@ -10410,10 +10410,13 @@ rust/crates/database/src/lib.rs	view	shell	replays the log once and serves that 
 rust/crates/database/src/lib.rs	watch_applied	shell	watches the replica's head, or the writer handle's
 rust/crates/database/src/lib.rs	watch_restorable_floor	shell	gives a seat the writer handle's watch
 rust/crates/database/src/lib.rs	written_stream	shell	gives back the database id of a handle that writes
-rust/crates/database/src/place_census.rs	census_table	shell	Passes the declaration generation, dropped bit and whole-table access at the requested basis to select_table and translates its two refusals.
-rust/crates/database/src/place_census.rs	page	shell	Dispatches select_table, retained_pin and named_hold before opening the captured table. The chosen window owns range admission, generation filtering and evidence.
-rust/crates/database/src/place_census.rs	stamp_cap	shell	Writes cap_tag followed by the position, system time and optional valid time in the checked inventory order.
-rust/crates/database/src/place_census.rs	stamp_files	shell	Frames the ordered trie keys, optional data hashes and inherited fork caps under the hosted inventory rule.
+rust/crates/adapter-feeds/src/place_census.rs	census_table	shell	Passes the declaration generation, dropped bit and whole-table access at the requested basis to select_table and translates its two refusals.
+rust/crates/adapter-feeds/src/place_census.rs	open	shell	Dispatches select_table, retained_pin and named_hold before opening the captured table.
+rust/crates/adapter-feeds/src/place_census.rs	inventory	shell	Hashes the retained files of the opened snapshot through stamp_files.
+rust/crates/adapter-feeds/src/place_census.rs	offer_occupancy	shell	Offers each opened occupancy run through the census cut to the frontier.
+rust/crates/adapter-feeds/src/place_census.rs	page	shell	Opens the captured table and passes it to the shared census page of the storage port.
+rust/crates/adapter-feeds/src/place_census.rs	stamp_cap	shell	Writes cap_tag followed by the position, system time and optional valid time in the checked inventory order.
+rust/crates/adapter-feeds/src/place_census.rs	stamp_files	shell	Frames the ordered trie keys, optional data hashes and inherited fork caps under the hosted inventory rule.
 rust/crates/database/src/read.rs	admit_head	shell	reads the masks after the head was taken and pairs them with the floor
 rust/crates/database/src/read.rs	admit_owner	shell	opens the head as its owner under the committed masks
 rust/crates/database/src/read.rs	admit_replica_read	shell	reads the floor and then admits the head
@@ -37238,7 +37241,7 @@ rust/crates/typed-engine/src/place_census.rs	invalid	shell	constructs the fixed 
 rust/crates/typed-engine/src/place_census.rs	judge	shell	checks admission before calling the occupancy port and maps conflict to a Version
 rust/crates/typed-engine/src/place_census.rs	judge_range	shell	checks range admission before forwarding the range probe to judge
 rust/crates/typed-engine/src/place_census.rs	named_hold	shell	projects the pin into live_hold and maps absence or rejection to CutRetired
-rust/crates/typed-engine/src/place_census.rs	page	shell	passes the occupancy extents for the selected range and generation to finish
+rust/crates/typed-engine/src/storage/census.rs	page	shell	selects the window of the hold or the inventory, offers the occupancy of the store and seals the page that finish selects
 rust/crates/typed-engine/src/place_census.rs	retained_context	shell	hashes the selection, floor, scope, erasure and inventory into the continuation context
 rust/crates/typed-engine/src/place_census.rs	seal	shell	applies the supplied sealers to each evidence variant and propagates errors
 rust/crates/typed-engine/src/place_census.rs	stamp_selection	shell	streams length-prefixed table names, incarnation and occupancy identity into the digest
@@ -39693,7 +39696,7 @@ rust/crates/typed-memory/src/memory/pending.rs	stands	shell	compares the head, t
 rust/crates/typed-memory/src/memory/pending.rs	suspended_page	shell	projects the parked writer time through projected_lower before reading the page
 rust/crates/typed-memory/src/memory/place_census.rs	census_frontier	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_hold	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
-rust/crates/typed-memory/src/memory/place_census.rs	census_page	shell	census_scope_admitted and the shared census decide; reads one page at the cut under the place-census shell law
+rust/crates/typed-memory/src/memory/place_census.rs	census_page	shell	census_scope_admitted decides; opens the retained table at the cut and passes it to the shared census page of the storage port
 rust/crates/typed-memory/src/memory/place_census.rs	census_predecessor	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_start	shell	reads the cut that a request names; a held page reads the head under the place-census shell law
 rust/crates/typed-memory/src/memory/place_census.rs	judge_place_census	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step

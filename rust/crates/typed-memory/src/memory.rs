@@ -122,6 +122,13 @@ use rtdb_frame_evidence::certificate::CutEvidence;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
+/// The retained memory of an embedded database, which serves the storage port of the typed engine.
+struct MemoryStorage;
+
+impl rtdb_typed_engine::storage::TypedStoragePort for MemoryStorage {
+    type Census<'a> = place_census::MemoryCensus<'a>;
+}
+
 /// Infrequently edited registers shared with a frozen checkpoint.
 #[derive(Clone, Default)]
 struct Shared<T>(Arc<T>);
