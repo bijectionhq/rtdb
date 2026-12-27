@@ -15,6 +15,7 @@ test-support = []
 verus = ["rtdb-budget/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-typed/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-domain.workspace = true
 rtdb-lineage.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

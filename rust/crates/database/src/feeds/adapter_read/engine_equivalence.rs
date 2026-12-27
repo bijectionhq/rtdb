@@ -156,7 +156,7 @@ impl<R> InMemoryHostedHarness<R> {
             hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
         };
         let units = rtdb_unit_store::memory::units();
-        let domain = rtdb_keys::StorageDomain::new("domain").unwrap();
+        let domain = rtdb_domain::storage_domain::StorageDomain::new("domain").unwrap();
         let keepers = KeeperCell::simulated(
             CellLimits::TEST_DEFAULT.quiet(), rtdb_keys::memory::memory_segment_keys(domain.as_str()).unwrap(),
             effects.monotonic().clone(), effects.entropy().clone(),

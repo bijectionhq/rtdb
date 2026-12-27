@@ -32,7 +32,7 @@ use rtdb_unit_store::allocation::ObjectAllocator;
 use crate::key_tables::{SectionRuns, put_section_object, store_past_limit};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_unit_store::unit_store::UnitStore;

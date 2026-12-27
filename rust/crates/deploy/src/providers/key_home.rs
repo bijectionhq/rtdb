@@ -8,7 +8,8 @@ use logkeeper_net::S3Objects;
 use logkeeper_proto::{Bucket, Versioning};
 use rtdb_host::{KeyHomeMedia, LogKeyMedia};
 use rtdb_identity_aws::network::{Aws, AwsService};
-use rtdb_keys::{BucketKeyService, KeyBucket, StorageDomain, keyrings::HomeMedium};
+use rtdb_keys::{BucketKeyService, KeyBucket, keyrings::HomeMedium};
+use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::Bound;

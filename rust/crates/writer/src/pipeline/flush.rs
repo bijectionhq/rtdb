@@ -3555,7 +3555,7 @@ pub(super) mod publication_tests {
 
     #[async_trait::async_trait]
     impl rtdb_maintenance::jobs::JobWorkers for Local {
-        async fn workers(&self, _: &rtdb_keys::StorageDomain) -> Result<Vec<rtdb_domain::names::NodeId>> {
+        async fn workers(&self, _: &rtdb_domain::storage_domain::StorageDomain) -> Result<Vec<rtdb_domain::names::NodeId>> {
             Ok(Vec::new())
         }
 

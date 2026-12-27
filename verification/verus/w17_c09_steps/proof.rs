@@ -10,6 +10,8 @@ mod instant_step;
 mod cells_step;
 #[path = "../../../rust/crates/keys/src/bucket/bucket_step.rs"]
 mod bucket_step;
+#[path = "../../../rust/crates/domain/src/storage_domain/name_step.rs"]
+mod name_step;
 
 mod laws;
 

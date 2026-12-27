@@ -13,7 +13,8 @@ use rtdb_erase_ledger::erase_ledger;
 use rtdb_catalog::{Decision, Retirement, PublishRecord, derived_retirement};
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::{catalog::PageCache, derived_kinds::DerivedKinds, head::HeadState, index::{Maintained, unsectioned}};
-use rtdb_keys::{StorageDomain, lineage::LineageSecrets};
+use rtdb_domain::storage_domain::StorageDomain;
+use rtdb_keys::lineage::LineageSecrets;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{coord::Version, error::Result, id::TableRef};
 

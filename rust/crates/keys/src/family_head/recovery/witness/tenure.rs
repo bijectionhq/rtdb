@@ -23,11 +23,8 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::{RecoveryWitness, authority::WriterTenures, record_step};
-use crate::{
-    StorageDomain,
-    errors::KEY_HOME,
-    family_head::recovery::{Bucket, Tenure, fault},
-};
+use rtdb_domain::storage_domain::StorageDomain;
+use crate::{errors::KEY_HOME, family_head::recovery::{Bucket, Tenure, fault}};
 
 /// The production [`WriterTenures`]: tenure evidence recorded in the recovery witness, verified under the source
 /// Cell's trust anchors on every read.

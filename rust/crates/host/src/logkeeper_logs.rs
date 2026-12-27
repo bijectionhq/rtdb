@@ -389,7 +389,7 @@ impl LogkeeperLogs {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn over(
         identity: &NodeIdentity,
-        storage_domain: &rtdb_keys::StorageDomain,
+        storage_domain: &rtdb_domain::storage_domain::StorageDomain,
         keepers: KeeperBoundary,
         heads: Arc<dyn logkeeper::Objects>,
         feed_keys: rtdb_cell_records::records::ControlRecords,
@@ -463,7 +463,7 @@ impl LogkeeperLogs {
 }
 
 /// The cell and the pool that the certificate of a node names, in the storage domain of its pool.
-fn placement(identity: &NodeIdentity, storage_domain: &rtdb_keys::StorageDomain) -> Result<(CellName, PoolId)> {
+fn placement(identity: &NodeIdentity, storage_domain: &rtdb_domain::storage_domain::StorageDomain) -> Result<(CellName, PoolId)> {
     let scope = identity.scope();
     if !scope.is_data() {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL, "Only a data-pool certificate names a Logkeeper client"));

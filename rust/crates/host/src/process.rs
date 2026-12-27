@@ -357,7 +357,7 @@ struct OpenedDomain {
 #[expect(clippy::too_many_arguments, reason = "the domain's media, caches and incidents are each the caller's")]
 fn open_domain(
     configuration: &NodeConfiguration,
-    domain: &rtdb_keys::StorageDomain,
+    domain: &rtdb_domain::storage_domain::StorageDomain,
     opened: rtdb_blob::OpenedProvider,
     keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>,
     memory: &Arc<MemoryBudget>,

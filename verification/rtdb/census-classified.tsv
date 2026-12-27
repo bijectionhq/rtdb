@@ -9976,6 +9976,7 @@ rust/crates/domain/src/rendezvous.rs	score	shell	domain-rendezvous checks all si
 rust/crates/domain/src/revision.rs	contains	shell	operator-names checks exact BTreeSet membership with the caller's full input
 rust/crates/domain/src/revision.rs	new	shell	operator-names checks deduplication and the bounded prefix of is_full_commit results passed to revision_set_admits
 rust/crates/domain/src/revision.rs	try_from	shell	operator-names checks conversion only translates failed set admission to the decoding error
+rust/crates/domain/src/storage_domain.rs	new	shell	passes the name to name_step::names_domain and words the refusal
 rust/crates/domain/src/tenant.rs	actor_key	shell	member_in decides; hashes the bytes of put_identity for an account
 rust/crates/domain/src/tenant.rs	admits	shell	from_member names the selector, and the audience is asked for it or for an account whose actor_key it is
 rust/crates/domain/src/tenant.rs	cell	shell	gives the Cell that the selector names
@@ -20524,7 +20525,6 @@ rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwr
 rust/crates/keys/src/bucket.rs	master	shell	passes the call to unwrap_master; open callees: unwrap_master (this file)
 rust/crates/keys/src/bucket.rs	media_drifted	shell	builds one fixed refusal
 rust/crates/keys/src/bucket.rs	medium	shell	names the medium of a region
-rust/crates/keys/src/bucket.rs	new	shell	passes the name to bucket_step::names_domain and words the refusal
 rust/crates/keys/src/bucket.rs	object	shell	passes the domain and the generation to object_name
 rust/crates/keys/src/bucket.rs	object_name	shell	formats the name of one key object
 rust/crates/keys/src/bucket.rs	open	shell	passes its arguments to a constructor, or asks the keystore for one stored master

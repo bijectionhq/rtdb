@@ -12,7 +12,7 @@ use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::AvailabilityZoneId;
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 
 use crate::deployment::RetiredCa;
 use super::evidence::TrustedCas;

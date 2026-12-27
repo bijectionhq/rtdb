@@ -15,7 +15,8 @@ use crate::family_head::recovery::{
         verify_fenced_database_cut, verify_latest_cell_cut,
     },
 };
-use crate::{DataKey, StorageDomain, family_head::FamilyHeader};
+use crate::{DataKey, family_head::FamilyHeader};
+use rtdb_domain::storage_domain::StorageDomain;
 
 const SERVING: &str = "eu-west-1";
 const RECOVERY: &str = "eu-west-2";

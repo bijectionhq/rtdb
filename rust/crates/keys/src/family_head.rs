@@ -8,10 +8,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{
-    StorageDomain,
-    errors::{KEY_HOME, KEY_HOME_FAULT},
-};
+use rtdb_domain::storage_domain::StorageDomain;
+use crate::errors::{KEY_HOME, KEY_HOME_FAULT};
 
 pub mod erase_retirement;
 pub mod erase_seal;

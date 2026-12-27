@@ -39,7 +39,7 @@ pub mod session_state;
 pub mod tokens;
 
 pub use bucket::{
-    BucketKeyService, BucketPosture, KeyBucket, Medium, RegionalGenerations, StorageDomain,
+    BucketKeyService, BucketPosture, KeyBucket, Medium, RegionalGenerations,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use faulty::FaultyKeyService;

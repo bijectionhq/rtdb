@@ -1315,6 +1315,8 @@ rust/crates/domain/src/rendezvous.rs	rust/crates/domain	kernel+test	8	0	0	0	0	0	
 rust/crates/domain/src/rendezvous/prefix.rs	rust/crates/domain	kernel	1	1	0	0	0	0	0	0	0	0	1	0	byte_fields
 rust/crates/domain/src/rendezvous_step.rs	rust/crates/domain	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w26_c11_steps
 rust/crates/domain/src/revision.rs	rust/crates/domain	kernel+test	6	0	0	2	0	0	0	3	1	0	0	0	-
+rust/crates/domain/src/storage_domain.rs	rust/crates/domain	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
+rust/crates/domain/src/storage_domain/name_step.rs	rust/crates/domain	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w17_c09_steps
 rust/crates/domain/src/tenant.rs	rust/crates/domain	kernel+test	49	0	0	10	0	0	0	32	5	2	0	0	-
 rust/crates/domain/src/tenant/layout.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/domain/src/tenant/renaming.rs	rust/crates/domain	kernel	4	1	0	0	0	0	0	0	0	3	1	0	audience_renaming
@@ -2808,7 +2810,7 @@ rust/crates/index/src/total.rs	rust/crates/index	kernel+test	19	0	0	0	0	10	0	0	8
 rust/crates/index/src/zone_map.rs	rust/crates/index	kernel+test	6	0	0	0	0	4	0	0	2	0	0	0	-
 rust/crates/index/src/zone_rules.rs	rust/crates/index	kernel	3	3	0	0	0	0	0	0	0	0	3	0	index_zone
 rust/crates/keys/src/bucket.rs	rust/crates/keys	kernel+test	50	0	0	9	0	0	3	27	11	0	0	0	-
-rust/crates/keys/src/bucket/bucket_step.rs	rust/crates/keys	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w17_c09_steps
+rust/crates/keys/src/bucket/bucket_step.rs	rust/crates/keys	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w17_c09_steps
 rust/crates/keys/src/bucket/end_runs.rs	rust/crates/keys	kernel	8	4	0	0	0	0	0	0	0	4	2	0	end_runs
 rust/crates/keys/src/bucket/file.rs	rust/crates/keys	kernel+test	27	0	0	0	0	0	0	26	1	0	0	0	-
 rust/crates/keys/src/bucket/file_step.rs	rust/crates/keys	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w17_c01_steps

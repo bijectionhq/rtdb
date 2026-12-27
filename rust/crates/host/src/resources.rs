@@ -130,7 +130,7 @@ pub struct NodeKeyHome {
 #[derive(Clone)]
 struct KeyBuckets {
     runtime: keyhome::KeyRuntime,
-    domain: rtdb_keys::StorageDomain,
+    domain: rtdb_domain::storage_domain::StorageDomain,
     home: Arc<tokio::sync::OnceCell<Arc<rtdb_keys::keyrings::PublicationKeyHome>>>,
     primary: Arc<dyn logkeeper_proto::Bucket>,
     secondary: Arc<SecondKeyBucket>,
@@ -139,7 +139,7 @@ struct KeyBuckets {
 
 impl KeyBuckets {
     fn new(
-        domain: rtdb_keys::StorageDomain,
+        domain: rtdb_domain::storage_domain::StorageDomain,
         primary: Arc<dyn logkeeper_proto::Bucket>,
         secondary: Arc<dyn logkeeper_proto::Bucket>,
         medium: rtdb_keys::keyrings::HomeMedium,
@@ -181,7 +181,7 @@ pub struct LogKeyMedia {
 impl LogKeyMedia {
     /// The key home of `domain`'s log over its two key buckets, what `medium` says of them, and its KMS.
     pub fn new(
-        domain: rtdb_keys::StorageDomain,
+        domain: rtdb_domain::storage_domain::StorageDomain,
         primary: Arc<dyn logkeeper_proto::Bucket>,
         secondary: Arc<dyn logkeeper_proto::Bucket>,
         medium: rtdb_keys::keyrings::HomeMedium,
@@ -213,7 +213,7 @@ pub struct KeyHomeMedia {
 impl KeyHomeMedia {
     /// The key home of `domain` over its two key buckets, what `medium` says of them, and its KMS.
     pub fn new(
-        domain: rtdb_keys::StorageDomain,
+        domain: rtdb_domain::storage_domain::StorageDomain,
         primary: Arc<dyn logkeeper_proto::Bucket>,
         secondary: Arc<dyn logkeeper_proto::Bucket>,
         medium: rtdb_keys::keyrings::HomeMedium,
@@ -224,7 +224,7 @@ impl KeyHomeMedia {
     }
 
     /// The storage domain this key home keeps the keys of.
-    pub fn domain(&self) -> &rtdb_keys::StorageDomain { &self.buckets.domain }
+    pub fn domain(&self) -> &rtdb_domain::storage_domain::StorageDomain { &self.buckets.domain }
 
     /// The key home of a node, with what this process sees of its second bucket.
     pub async fn node_home(&self) -> Result<NodeKeyHome> { self.buckets.node_home().await }

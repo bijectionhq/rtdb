@@ -21,7 +21,7 @@ use rtdb_log::CellLimits;
 use rtdb_identity::UrnSubjectCodec;
 use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateDer;
 

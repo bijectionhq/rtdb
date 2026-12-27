@@ -13,10 +13,8 @@ use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
 use super::{DomainMaterial, bind};
 
-use super::{
-    BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext,
-    StorageDomain,
-};
+use crate::bucket::{BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext};
+use rtdb_domain::storage_domain::StorageDomain;
 use crate::{DataKey, KeyFailure, data_key, random_key};
 
 /// How a replace fails at a bucket that other writers and a network stand before.

@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{bucket_step, cells_step, instant_step, wire_ipc_step};
+use crate::{cells_step, instant_step, name_step, wire_ipc_step};
 use vstd::prelude::*;
 
 verus! {
@@ -105,19 +105,19 @@ proof fn a_side_changes_one_coordinate(corner: int)
 
 /// The name of a storage domain holds no `/` and no NUL, so it is one part of an object's path.
 proof fn a_domain_name_is_one_part_of_a_path(name: Seq<u8>, at: int)
-    requires bucket_step::domain_name(name), 0 <= at < name.len(),
+    requires name_step::domain_name(name), 0 <= at < name.len(),
     ensures name[at] != 47, name[at] != 0,
 {
-    assert(bucket_step::plain(name[at]));
+    assert(name_step::plain(name[at]));
 }
 
 /// Each beginning of a name is a name.
 proof fn a_shorter_name_stands_too(name: Seq<u8>, length: int)
-    requires bucket_step::domain_name(name), 1 <= length <= name.len(),
-    ensures bucket_step::domain_name(name.take(length)),
+    requires name_step::domain_name(name), 1 <= length <= name.len(),
+    ensures name_step::domain_name(name.take(length)),
 {
     let first = name.take(length);
-    assert forall|i: int| 0 <= i < first.len() implies bucket_step::plain(#[trigger] first[i]) by {
+    assert forall|i: int| 0 <= i < first.len() implies name_step::plain(#[trigger] first[i]) by {
         assert(first[i] == name[i]);
     }
 }

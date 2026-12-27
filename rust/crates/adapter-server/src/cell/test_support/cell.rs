@@ -57,7 +57,7 @@ use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_domain::placement::Scope;
 use rtdb_log::{DatabaseLog, PoolLog, log_address};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};

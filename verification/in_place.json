@@ -31489,6 +31489,9 @@
         "rtdb_domain::rendezvous::rendezvous_step::length_order": "rust/crates/domain/src/rendezvous_step.rs",
         "rtdb_domain::rendezvous::rendezvous_step::preference": "rust/crates/domain/src/rendezvous_step.rs",
         "rtdb_domain::rendezvous::rendezvous_step::score_order": "rust/crates/domain/src/rendezvous_step.rs",
+        "rtdb_domain::storage_domain::name_step::is_plain": "rust/crates/domain/src/storage_domain/name_step.rs",
+        "rtdb_domain::storage_domain::name_step::name_fits": "rust/crates/domain/src/storage_domain/name_step.rs",
+        "rtdb_domain::storage_domain::name_step::names_domain": "rust/crates/domain/src/storage_domain/name_step.rs",
         "rtdb_domain::tenant::layout::put_identity": "rust/crates/domain/src/tenant/layout.rs",
         "rtdb_domain::tenant::renaming::rename": "rust/crates/domain/src/tenant/renaming.rs",
         "rtdb_domain::tenant::renaming::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs",
@@ -32735,6 +32738,24 @@
           "file": "rust/crates/domain/src/pool/lifecycle.rs",
           "find": "    same_class && stage_serves(stage)",
           "replace": "    stage_serves(stage)"
+        },
+        "w17_c09_bucket_is_plain": {
+          "function": "rtdb_domain::storage_domain::name_step::is_plain",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
+          "find": " && byte <= 57) || byte == 45\n",
+          "replace": " && byte <= 57)\n"
+        },
+        "w17_c09_bucket_name_fits": {
+          "function": "rtdb_domain::storage_domain::name_step::name_fits",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
+          "find": "    length != 0 && length <= 63\n",
+          "replace": "    length <= 63\n"
+        },
+        "w17_c09_bucket_names_domain": {
+          "function": "rtdb_domain::storage_domain::name_step::names_domain",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
+          "find": "            return false;\n        }\n        at += 1;",
+          "replace": "            return true;\n        }\n        at += 1;"
         }
       }
     },
@@ -67653,9 +67674,6 @@
       },
       "required": {
         "rtdb_keys::bucket::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
-        "rtdb_keys::bucket::bucket_step::is_plain": "rust/crates/keys/src/bucket/bucket_step.rs",
-        "rtdb_keys::bucket::bucket_step::name_fits": "rust/crates/keys/src/bucket/bucket_step.rs",
-        "rtdb_keys::bucket::bucket_step::names_domain": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::end_runs::EndRun::step": "rust/crates/keys/src/bucket/end_runs.rs",
         "rtdb_keys::bucket::end_runs::StateRun::step": "rust/crates/keys/src/bucket/end_runs.rs",
         "rtdb_keys::bucket::end_runs::destroy": "rust/crates/keys/src/bucket/end_runs.rs",
@@ -69023,24 +69041,6 @@
           "file": "rust/crates/keys/src/bucket/bucket_step.rs",
           "find": "    ceiling && !drifted\n",
           "replace": "    ceiling\n"
-        },
-        "w17_c09_bucket_is_plain": {
-          "function": "rtdb_keys::bucket::bucket_step::is_plain",
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
-          "find": " && byte <= 57) || byte == 45\n",
-          "replace": " && byte <= 57)\n"
-        },
-        "w17_c09_bucket_name_fits": {
-          "function": "rtdb_keys::bucket::bucket_step::name_fits",
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
-          "find": "    length != 0 && length <= 63\n",
-          "replace": "    length <= 63\n"
-        },
-        "w17_c09_bucket_names_domain": {
-          "function": "rtdb_keys::bucket::bucket_step::names_domain",
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
-          "find": "            return false;\n        }\n        at += 1;",
-          "replace": "            return true;\n        }\n        at += 1;"
         },
         "w18_c02_cose_awaits_item": {
           "function": "rtdb_keys::family_head::recovery::cose::cose_step::awaits_item",

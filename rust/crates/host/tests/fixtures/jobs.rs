@@ -7,7 +7,7 @@ use rtdb_value::{error::Result};
 use rtdb_domain::{names::NodeId};
 use rtdb_maintenance::jobs::{JobDispatcher, JobWorkers};
 use rtdb_maintenance::jobs::DomainJobs;
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 
 struct NoWorkers;
 

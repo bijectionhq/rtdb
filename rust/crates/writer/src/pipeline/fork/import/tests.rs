@@ -1100,16 +1100,10 @@ impl RecoveryAuthority for PartnerEvidence {
 async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owes_it_from_birth() {
     use std::{collections::BTreeSet, time::Duration};
     use rtdb_erase_ledger::erase_ledger::entry;
-    use rtdb_keys::{
-        StorageDomain,
-        family_head::{
-            erase_seal::{SealPoint, activation_for_test},
-            recovery::{
-                RegionalFamilyRead, check_recovery_image_for_test,
-                family_state::{FamilyHeads, RegionalMedium},
-                witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable},
-            },
-        },
+    use rtdb_domain::storage_domain::StorageDomain;
+    use rtdb_keys::family_head::{
+        erase_seal::{SealPoint, activation_for_test},
+        recovery::{RegionalFamilyRead, check_recovery_image_for_test, family_state::{FamilyHeads, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable}},
     };
     use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
     use rtdb_value::{coord::{DatabaseId, LogId, WriterEpoch}, key_id::KeyId};

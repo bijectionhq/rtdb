@@ -54,9 +54,9 @@
     "proof::cells_step::holds_every_face": "rust/crates/geometry/src/cells/cells_step.rs",
     "proof::cells_step::cover_bytes": "rust/crates/geometry/src/cells/cells_step.rs",
     "proof::cells_step::arcs_meet": "rust/crates/geometry/src/cells/cells_step.rs",
-    "proof::bucket_step::is_plain": "rust/crates/keys/src/bucket/bucket_step.rs",
-    "proof::bucket_step::name_fits": "rust/crates/keys/src/bucket/bucket_step.rs",
-    "proof::bucket_step::names_domain": "rust/crates/keys/src/bucket/bucket_step.rs",
+    "proof::name_step::is_plain": "rust/crates/domain/src/storage_domain/name_step.rs",
+    "proof::name_step::name_fits": "rust/crates/domain/src/storage_domain/name_step.rs",
+    "proof::name_step::names_domain": "rust/crates/domain/src/storage_domain/name_step.rs",
     "proof::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
     "proof::laws::the_order_of_columns_changes_no_charge": "verification/verus/w17_c09_steps/laws.rs",
     "proof::laws::another_column_never_lowers_a_charge": "verification/verus/w17_c09_steps/laws.rs",
@@ -738,14 +738,14 @@
       "defect": "Refuses a hyphen in the name of a domain.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
           "find": " && byte <= 57) || byte == 45\n",
           "replace": " && byte <= 57)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
           "function": "is_plain",
           "category": "postcondition not satisfied"
         }
@@ -755,14 +755,14 @@
       "defect": "Admits an empty name.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
           "find": "    length != 0 && length <= 63\n",
           "replace": "    length <= 63\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
           "function": "name_fits",
           "category": "postcondition not satisfied"
         }
@@ -772,14 +772,14 @@
       "defect": "Admits a name that holds a separator.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
           "find": "            return false;\n        }\n        at += 1;",
           "replace": "            return true;\n        }\n        at += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "file": "rust/crates/domain/src/storage_domain/name_step.rs",
           "function": "names_domain",
           "category": "postcondition not satisfied"
         }

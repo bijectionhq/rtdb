@@ -113,7 +113,7 @@ mod tests {
         let store = crate::memory::writer();
         let domain = SpaceId([9; 32]);
         let kms = Arc::new(
-            rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("token-keys-cache").unwrap(), &rtdb_effects::system::effects())
+            rtdb_keys::BucketKeyService::memory(rtdb_domain::storage_domain::StorageDomain::new("token-keys-cache").unwrap(), &rtdb_effects::system::effects())
                 .await
                 .unwrap(),
         );

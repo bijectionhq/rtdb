@@ -13,7 +13,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{DataKey, StorageDomain, errors::{KEY_HOME, KEY_HOME_FAULT}, keyrings::LineageKey};
+use crate::{DataKey, errors::{KEY_HOME, KEY_HOME_FAULT}, keyrings::LineageKey};
+use rtdb_domain::storage_domain::StorageDomain;
 use bucket_step::Admission;
 use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyWitnessRead, HeadIdentity, open_checked};
 

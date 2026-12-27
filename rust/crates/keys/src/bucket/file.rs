@@ -32,10 +32,8 @@ use super::{DomainMaterial, bind};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod file_step;
 
-use super::{
-    BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext,
-    StorageDomain,
-};
+use crate::bucket::{BucketKeyService, BucketPosture, KeyBucket, KeyPosture, Keystore, Medium, WrapContext};
+use rtdb_domain::storage_domain::StorageDomain;
 use crate::{DataKey, KeyFailure, data_key, random_key, service::Qualification};
 use logkeeper_effects::{Entropy, Monotonic, run_offloaded};
 use logkeeper_durable::{Disk, SyncPolicy, Synced, sync_directory};

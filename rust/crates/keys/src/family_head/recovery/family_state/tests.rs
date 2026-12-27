@@ -9,15 +9,10 @@ use rtdb_effects::manual::SharedWall;
 use uuid::Uuid;
 
 use super::*;
-use crate::{
-    StorageDomain,
-    family_head::{
-        HeadIdentity,
-        recovery::{
-            RegionalFamilyRead, verify_issuer_interval,
-            witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable},
-        },
-    },
+use rtdb_domain::storage_domain::StorageDomain;
+use crate::family_head::{
+    HeadIdentity,
+    recovery::{RegionalFamilyRead, verify_issuer_interval, witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable}},
 };
 
 const SERVING: &str = "eu-west-1";

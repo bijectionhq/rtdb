@@ -19,7 +19,8 @@ use uuid::Uuid;
 
 pub use super::destroyed::{DestroyedBucket, ExpiredBucket};
 use super::{Bucket, Generation, RegionalKey, Window, bucket_step, fault};
-use crate::{KeyRetirement, KeyService, StorageDomain, names::{KeyName, KeySeries}};
+use crate::{KeyRetirement, KeyService, names::{KeyName, KeySeries}};
+use rtdb_domain::storage_domain::StorageDomain;
 
 const BUCKET_SPACE: &[u8] = b"rtdb.recovery-bucket-space/v1\0";
 

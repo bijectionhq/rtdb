@@ -196,7 +196,8 @@ pub struct RegionalKeyHome {
 
 #[cfg(feature = "test-support")]
 pub async fn regional_key_home(domain: &str, serving: &str, recovery: &str) -> Result<RegionalKeyHome> {
-    use crate::{BucketKeyService, Medium, StorageDomain, bucket::{MemoryBucket, MemoryKeystore}};
+    use crate::{BucketKeyService, Medium, bucket::{MemoryBucket, MemoryKeystore}};
+    use rtdb_domain::storage_domain::StorageDomain;
 
     let effects = rtdb_effects::system::effects();
     let storage = StorageDomain::new(domain)?;

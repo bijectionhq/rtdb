@@ -371,10 +371,8 @@ mod tests {
 
     #[test]
     fn rotation_refreshes_a_park_when_the_successor_becomes_current() {
-        use rtdb_keys::{
-            StorageDomain,
-            family_head::recovery::{Window, buckets::BucketSchedule, cell::{LiveBucket, WriterGeneration}},
-        };
+        use rtdb_domain::storage_domain::StorageDomain;
+        use rtdb_keys::family_head::recovery::{Window, buckets::BucketSchedule, cell::{LiveBucket, WriterGeneration}};
         use rtdb_value::coord::Version;
         use uuid::Uuid;
 

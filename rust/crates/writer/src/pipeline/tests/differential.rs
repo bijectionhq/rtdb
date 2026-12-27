@@ -34,7 +34,7 @@
 //! change interest, a pin or its release, a raised floor, a cold archive, a schema upgrade, a revocation, or anything of a fork.
 
 use rtdb_fold_persisted::sections::FOLD_ENCODER;
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_observe::recording::IncidentRecorder;
 use rtdb_keys::names::LineageId;
 use rtdb_unit_store::unit_store::UnitStore;

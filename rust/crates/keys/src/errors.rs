@@ -23,7 +23,6 @@ pub const KEY_SERVICE_ACK_LOST: Code =
 pub const ROUND_UNDETERMINED: Code =
     Code::new("rtdb.clock/round-undetermined", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const RANDOMNESS: Code = Code::new("rtdb.crypt/randomness", Kind::Fault(FaultKind::Internal));
-pub const STORAGE_DOMAIN: Code = Code::new("rtdb.crypt/storage-domain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TOKEN_KEY: Code = Code::new("rtdb.crypt/token-key", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_GENERATION: Code =
     Code::new("rtdb.crypt/unknown-generation", Kind::Unavailable(UnavailableKind::Unavailable));

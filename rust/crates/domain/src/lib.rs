@@ -25,5 +25,6 @@ pub mod publication;
 pub mod region_answer;
 pub mod rendezvous;
 pub mod revision;
+pub mod storage_domain;
 pub mod tenant;
 pub mod typed_tables;

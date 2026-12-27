@@ -50,8 +50,8 @@ use super::{
 };
 use exposure_slot::Naming;
 use record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, next_version, put_landed};
+use rtdb_domain::storage_domain::StorageDomain;
 use crate::{
-    StorageDomain,
     errors::KEY_HOME,
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity, retired_floor::{expired, raised}},
 };

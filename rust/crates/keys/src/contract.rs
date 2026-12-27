@@ -38,7 +38,8 @@ mod tests {
     use rtdb_value::coord::DatabaseId;
 
     use super::*;
-    use crate::{BucketKeyService, FaultyKeyService, StorageDomain, memory::LocalKeyService};
+    use crate::{BucketKeyService, FaultyKeyService, memory::LocalKeyService};
+    use rtdb_domain::storage_domain::StorageDomain;
 
     #[test]
     fn local_key_service_and_undecorated_faulty_pass_contract_suite() {

@@ -14,20 +14,11 @@ use super::{ExposureRecord, RecoveryWitness, authority_step};
 use keyhome::Key32;
 
 use crate::{
-    BucketKeyService, DataKey, Medium, RegionalGenerations, StorageDomain,
-    keyrings::{LineageKey, LineageSecrets, ReplicaLineageKeys},
-    names::LineageId,
-    errors::KEY_HOME,
-    family_head::{
-        FamilyAddress, FamilyHeader, FamilyWitnessRead,
-        recovery::{
-            family_state::RegionalFamilyMaterial,
-            Bucket, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
-            RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, canonical, check_live_bucket, fault,
-            invalid_bucket,
-        },
-    },
+    BucketKeyService, DataKey, Medium, RegionalGenerations, keyrings::{LineageKey, LineageSecrets, ReplicaLineageKeys},
+    names::LineageId, errors::KEY_HOME,
+    family_head::{FamilyAddress, FamilyHeader, FamilyWitnessRead, recovery::{family_state::RegionalFamilyMaterial, Bucket, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark, RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, canonical, check_live_bucket, fault, invalid_bucket}},
 };
+use rtdb_domain::storage_domain::StorageDomain;
 
 /// Opens recovery key material from the key home of the bucket's storage domain in this process's region, after the
 /// witness admitted the live bucket.

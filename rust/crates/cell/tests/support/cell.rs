@@ -58,7 +58,7 @@ pub(crate) use rtdb_catalog::Limits;
 pub(crate) use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 pub(crate) use rtdb_log::{DatabaseLog, PoolLog};
 pub(crate) use rtdb_store::register::{Cell, Db, NodeId, Pool};
-pub(crate) use rtdb_keys::StorageDomain;
+pub(crate) use rtdb_domain::storage_domain::StorageDomain;
 pub(crate) use rtdb_value::coord::DatabaseId;
 pub(crate) use rtdb_value::error::{Anomaly, Result};
 pub(crate) use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};

@@ -9,7 +9,7 @@ use rtdb_catalog::Limits;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::CellLimits;
 use {
-    rtdb_keys::StorageDomain,
+    rtdb_domain::storage_domain::StorageDomain,
     rtdb_keys::keyrings::L_KEY, rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}},
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};

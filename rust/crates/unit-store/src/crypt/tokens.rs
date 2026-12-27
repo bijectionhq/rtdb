@@ -533,7 +533,7 @@ mod tests {
 
     async fn service() -> Arc<dyn KeyService> {
         Arc::new(
-            rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("tokens").unwrap(), &rtdb_effects::system::effects())
+            rtdb_keys::BucketKeyService::memory(rtdb_domain::storage_domain::StorageDomain::new("tokens").unwrap(), &rtdb_effects::system::effects())
                 .await
                 .unwrap(),
         )

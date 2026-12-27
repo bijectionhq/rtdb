@@ -13,7 +13,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use futures::{StreamExt, stream::FuturesUnordered};
 
 use rtdb_catalog::Decision;
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_value::error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result};
 use rtdb_domain::names::NodeId;
 use sha2::{Digest, Sha256};

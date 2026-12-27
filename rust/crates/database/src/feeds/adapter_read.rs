@@ -8375,7 +8375,7 @@ mod covering_scan_tests {
         let db_uuid = uuid::Uuid::from_bytes(db_id);
         let held_prefix = rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(db_uuid).unwrap().into_key();
         let kms: Arc<dyn rtdb_keys::KeyService> = Arc::new(
-            rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("read-tokens-test").unwrap(), &rtdb_effects::system::effects())
+            rtdb_keys::BucketKeyService::memory(rtdb_domain::storage_domain::StorageDomain::new("read-tokens-test").unwrap(), &rtdb_effects::system::effects())
                 .await
                 .unwrap(),
         );

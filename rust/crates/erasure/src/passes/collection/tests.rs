@@ -1,5 +1,5 @@
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd, collection::FinalRetirement, collection::Retirement};
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_lineage::{lineage, lineage_secrets};
 
 use bytes::Bytes;

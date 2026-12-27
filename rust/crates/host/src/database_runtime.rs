@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_fold_persisted::HeadExtension;
 use rtdb_history::{admission::SchemaInventory, frame_facts::FrameFacts};
-use rtdb_keys::StorageDomain;
+use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_keys::keyrings::LeaseClock;
 use rtdb_value::error::Result;
