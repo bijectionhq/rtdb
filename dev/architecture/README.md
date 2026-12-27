@@ -200,8 +200,6 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-delivery -> rtdb-blob` for held-read authority.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
-  These components have no internal dependencies.
-  The typed and hosted engines take no dependency on the experimental store.
 - `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded`, `rtdb-typed-memory` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
   `rtdb-typed-memory` takes the checkpoint checksum and the `Stamp` type from it, and leaves the framing of its decisions to the log.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
@@ -358,7 +356,7 @@ The cell, session and protocols use `rtdb-database` for its serving and placemen
 It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
 It may use `rtdb-typed-memory`, Foundation's `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `bijection-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
-It takes the runtime and its randomness from `rtdb-effects::system`, never from Logkeeper's `Host`.
+It takes the runtime of its worker from `rtdb-effects::system`, and never names Logkeeper's `Host`.
 `rtdb-ffi` is the one production crate that depends on it, and Conformance drives it as well.
 The typed engine knows only the two ports, and uses the composition in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the shared judge and read models in `rtdb-typed` and the signed sections in `rtdb-index`.
@@ -484,7 +482,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   Virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind `sim` for deterministic simulation and tests.
   No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance` or `rtdb-sim`.
   `rtdb-embedded` declares `sim` and `test-support` for the tests of its consumers, and `tools/crate-graph/production_features.py` checks that nothing else in it reaches them.
-  Of the process roots, only `rtdb-ffi` may depend on `rtdb-embedded` and `rtdb-typed-memory`.
+  Of the two process roots `rtdb` and `rtdb-ffi`, only `rtdb-ffi` may depend on `rtdb-embedded` and `rtdb-typed-memory`.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads the create-only PoolDomain record from `rtdb-identity::issuer_records` for data-pool certificates.
 - `rtdb-sim` hosts the cluster simulation, a world of the engine `dst-engine` that `sim_tree` and `stack dst run rtdb-cluster` search, over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`). No production build links it.
 - `rtdb-host::metrics` installs concrete observers and exposes their measurements to process exporters.

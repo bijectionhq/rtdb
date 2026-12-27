@@ -1,8 +1,6 @@
 {
-  "summary": "Pure decisions for table reads, journal ends and the evidence of a cut.",
+  "summary": "Pure decisions for the evidence of a cut.",
   "caller_sources": [
-    "rust/crates/fact-store/src/tables.rs",
-    "rust/crates/fact-store/src/journal.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs"
   ],
   "flags": [
@@ -13,23 +11,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::tables_step::prunes_by_clearance": "rust/crates/fact-store/src/tables/tables_step.rs",
-    "proof::tables_step::has_candidates": "rust/crates/fact-store/src/tables/tables_step.rs",
-    "proof::tables_step::is_newer": "rust/crates/fact-store/src/tables/tables_step.rs",
-    "proof::tables_step::just_past": "rust/crates/fact-store/src/tables/tables_step.rs",
-    "proof::tables_step::writes_table": "rust/crates/fact-store/src/tables/tables_step.rs",
-    "proof::tables_step::keeps_row": "rust/crates/fact-store/src/tables/tables_step.rs",
-    "proof::tables_step::has_stated_length": "rust/crates/fact-store/src/tables/tables_step.rs",
-    "proof::journal_step::names_page": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::leaves_root": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::data_end": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::data_room": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::is_next": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::unread_tail": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::shows_group": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::chained_onto": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::is_torn": "rust/crates/fact-store/src/journal/journal_step.rs",
-    "proof::journal_step::cuts_tail": "rust/crates/fact-store/src/journal/journal_step.rs",
     "proof::cut_evidence_w30_step::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
     "proof::cut_evidence_w30_step::asks_parked_log": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
     "proof::cut_evidence_w30_step::fenced_after": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",

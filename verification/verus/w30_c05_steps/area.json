@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for checkpoint files, the family directory and keeper handovers.",
+  "summary": "Pure decisions for the family directory and keeper handovers.",
   "caller_sources": [
-    "rust/crates/fact-store/src/checkpoint.rs",
     "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/reclaim-ledger/src/collection/keeper_release.rs"
   ],
@@ -13,9 +12,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::checkpoint_step::is_private": "rust/crates/fact-store/src/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::retired": "rust/crates/fact-store/src/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::is_snapshot": "rust/crates/fact-store/src/checkpoint/checkpoint_step.rs",
     "proof::family_w30_step::standing": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::shown": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::began_in_range": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
@@ -33,7 +29,6 @@
     "proof::keeper_release_w30_step::is_entered": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w30_step.rs",
     "proof::keeper_release_w30_step::needs_prefix": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w30_step.rs",
     "proof::keeper_release_w30_step::turn": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w30_step.rs",
-    "proof::laws::only_a_clear_full_traversal_fences": "verification/verus/w30_c05_steps/laws.rs",
     "proof::laws::a_member_is_hidden_only_until_its_attach": "verification/verus/w30_c05_steps/laws.rs",
     "proof::laws::a_position_settles_whether_its_cut_is_timed": "verification/verus/w30_c05_steps/laws.rs",
     "proof::laws::a_stampable_start_holds_a_microsecond": "verification/verus/w30_c05_steps/laws.rs",

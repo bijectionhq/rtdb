@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for the embedded fact store, change pages, late reads and writer evidence.",
+  "summary": "Pure decisions for change pages, late reads and writer evidence.",
   "caller_sources": [
-    "rust/crates/fact-store/src/lib.rs",
     "rust/crates/typed/src/changes/page.rs",
     "rust/crates/database/src/feeds/adapter_read.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs"
@@ -14,19 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::engine_step::holds_rows": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::fits": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::is_loggable": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::names_subject": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::is_active": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::latest": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::next_sequence": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::is_filled": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::clears": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::is_shown": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::clock_holds": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::may_compact": "rust/crates/fact-store/src/engine_step.rs",
-    "proof::engine_step::replaced_tables": "rust/crates/fact-store/src/engine_step.rs",
     "proof::page_admit_step::group_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
     "proof::page_admit_step::end_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
     "proof::page_admit_step::is_of_cut": "rust/crates/typed/src/changes/page_admit_step.rs",
