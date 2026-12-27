@@ -298,8 +298,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count == 1 && contains_unit\n}",
-          "replace": "pub fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count <= 1 && contains_unit\n}"
+          "find": "fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count == 1 && contains_unit\n}",
+          "replace": "fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count <= 1 && contains_unit\n}"
         }
       ],
       "expect": [
@@ -315,8 +315,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => true,\n    }\n}",
-          "replace": "pub fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => false,\n    }\n}"
+          "find": "fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => true,\n    }\n}",
+          "replace": "fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
@@ -332,8 +332,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len <= bound\n}",
-          "replace": "pub fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len < bound\n}"
+          "find": "fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len <= bound\n}",
+          "replace": "fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len < bound\n}"
         }
       ],
       "expect": [
@@ -349,8 +349,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && !expires\n}",
-          "replace": "pub fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && expires\n}"
+          "find": "fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && !expires\n}",
+          "replace": "fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && expires\n}"
         }
       ],
       "expect": [
@@ -366,8 +366,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 32 && issued\n}",
-          "replace": "pub fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 16 && issued\n}"
+          "find": "fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 32 && issued\n}",
+          "replace": "fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 16 && issued\n}"
         }
       ],
       "expect": [
@@ -383,8 +383,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(16))\n}",
-          "replace": "pub fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(32))\n}"
+          "find": "fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(16))\n}",
+          "replace": "fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(32))\n}"
         }
       ],
       "expect": [
@@ -400,8 +400,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub fn issued_version(issued: i64) -> Option<u64> {\n    if issued < 0 { None } else { Some(issued as u64) }\n}",
-          "replace": "pub fn issued_version(issued: i64) -> Option<u64> {\n    if issued <= 0 { None } else { Some(issued as u64) }\n}"
+          "find": "fn issued_version(issued: i64) -> Option<u64> {\n    if issued < 0 { None } else { Some(issued as u64) }\n}",
+          "replace": "fn issued_version(issued: i64) -> Option<u64> {\n    if issued <= 0 { None } else { Some(issued as u64) }\n}"
         }
       ],
       "expect": [
