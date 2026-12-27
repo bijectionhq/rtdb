@@ -41707,8 +41707,8 @@ rust/crates/value/src/instant_text.rs	try_from	shell	hands both parts to Instant
 rust/crates/value/src/key_id.rs	attached	shell	reads the listed units; key_id_step::carried decides what the cell says of its row
 rust/crates/value/src/key_id.rs	intersects	shell	one library comparison of two sets
 rust/crates/value/src/key_id.rs	names_receipt_dependency	shell	one comparison with the reserved prefix
-rust/crates/value/src/key_id.rs	new	shell	refuses the empty set
-rust/crates/value/src/key_id.rs	of	shell	one digest of the unit under its domain, beside its prefix number
+rust/crates/value/src/key_id.rs	new	shell	Wraps the nonempty set returned by key_id_step::protected.
+rust/crates/value/src/key_id.rs	of	shell	Hashes the complete unit under the erased-unit domain.
 rust/crates/value/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
 rust/crates/value/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
 rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal

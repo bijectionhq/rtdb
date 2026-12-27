@@ -85,7 +85,7 @@ pub struct ProtectedUnits(BTreeSet<KeyId>);
 impl ProtectedUnits {
     /// `units` as protected units, `None` for the empty set.
     pub fn new(units: BTreeSet<KeyId>) -> Option<Self> {
-        if units.is_empty() { None } else { Some(Self(units)) }
+        key_id_step::protected(units).map(Self)
     }
 
     pub fn units(&self) -> &BTreeSet<KeyId> { &self.0 }

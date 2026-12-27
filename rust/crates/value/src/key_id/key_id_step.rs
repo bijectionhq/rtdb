@@ -38,10 +38,20 @@ pub(super) fn carried(absent: bool, listed: bool) -> Carried {
         Carried::Unreadable
     }
 }
-/// Whether a ledger of `protections` entries can answer for one at all. An empty one is asked no digest.
+
+/// A protected payload must name at least one unit, and keeps every unit it named.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (protections > 0),
+    ensures
+        out is Some <==> exists|key: K| #[trigger] units@.contains(key),
+        out matches Some(kept) ==> kept == units,
 ))]
-pub(super) fn can_answer(protections: usize) -> bool {
-    protections != 0
+pub(super) fn protected<K: Ord>(units: std::collections::BTreeSet<K>) -> Option<std::collections::BTreeSet<K>> {
+    if units.is_empty() { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if !(exists|key: K| units@.contains(key)) {
+            assert(units@ =~= Set::<K>::empty());
+        }
+    }
+    Some(units)
 }

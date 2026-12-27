@@ -11399,9 +11399,9 @@ rust/crates/value/src/interval_step.rs	row_span	verus	keep	r-w1-core	A write rea
 rust/crates/value/src/interval_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
 rust/crates/value/src/interval_step.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the intersection of two half-open intervals and the check of a fragment	inferred	active
 rust/crates/value/src/key_id.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
-rust/crates/value/src/key_id.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	inferred	active
+rust/crates/value/src/key_id.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for attachment cells and protected units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	inferred	active
 rust/crates/value/src/key_id.rs	w28_c01_steps	verus	keep	r-w1-core	W28-C01: Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value. (w28_c01_steps)	inferred	active
-rust/crates/value/src/key_id/key_id_step.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	design	active
+rust/crates/value/src/key_id/key_id_step.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for attachment cells and protected units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	design	active
 rust/crates/value/src/key_id/stored.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/key_id/stored.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/key_id/stored.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active

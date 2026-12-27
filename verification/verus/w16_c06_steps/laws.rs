@@ -5,23 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A copy under a hold has the anchor of the unit that it carries, so one cell answers for both.
-proof fn a_held_unit_keeps_its_anchor(unit: Seq<u8>, tag: Seq<u8>, digest: Seq<u8>)
-    requires unit.len() >= 8,
-    ensures key_id_step::anchored_form(unit, tag, digest).take(8) == unit.take(8),
+/// No custody can be constructed for a payload without any unit.
+fn no_empty_protection() -> (out: bool)
+    ensures !out,
 {
-    assert(key_id_step::anchored_form(unit, tag, digest).take(8) =~= unit.take(8));
+    key_id_step::protected(std::collections::BTreeSet::<u64>::new()).is_some()
 }
 
-/// Units with one anchor and different digests stay different units.
-proof fn held_units_differ_by_their_digests(unit: Seq<u8>, tag: Seq<u8>, one: Seq<u8>, other: Seq<u8>)
-    requires key_id_step::anchored_form(unit, tag, one) == key_id_step::anchored_form(unit, tag, other),
-    ensures one == other,
-{
-    let start = unit.take(key_id_step::routed(unit.len() as int)) + tag;
-    assert(key_id_step::anchored_form(unit, tag, one).skip(start.len() as int) =~= one);
-    assert(key_id_step::anchored_form(unit, tag, other).skip(start.len() as int) =~= other);
-}
+/// An unreadable attachment cannot stand for an absent cell or a list of zero units.
+proof fn only_a_present_nonlist_is_unreadable(absent: bool, listed: bool)
+    ensures key_id_step::cell_carries(absent, listed) is Unreadable <==> !absent && !listed,
+{}
 
 /// A name decides alone: the id of the connection does not make another name its user.
 proof fn a_named_user_is_not_found_by_its_id(id: Option<i32>, own: i32)

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages.",
+  "summary": "Pure decisions for attachment cells and protected units, session inquiries, process settings, hold gates, restore cuts and typed answer pages.",
   "caller_sources": [
     "rust/crates/value/src/key_id.rs",
     "rust/crates/lang/src/functions/session_info.rs",
@@ -20,7 +20,7 @@
     "proof::page_policy::region_cell": "rust/crates/typed-engine/src/read/page_policy.rs",
     "proof::page_policy::region_boundary": "rust/crates/typed-engine/src/read/page_policy.rs",
     "proof::key_id_step::carried": "rust/crates/value/src/key_id/key_id_step.rs",
-    "proof::key_id_step::can_answer": "rust/crates/value/src/key_id/key_id_step.rs",
+    "proof::key_id_step::protected": "rust/crates/value/src/key_id/key_id_step.rs",
     "proof::session_info_step::answers_null": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
     "proof::session_info_step::asks": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
     "proof::session_info_step::setting": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
@@ -75,8 +75,8 @@
     "proof::answer_step::window_loses": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::reported": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::may_order": "rust/crates/typed-engine/src/read/answer_step.rs",
-    "proof::laws::a_held_unit_keeps_its_anchor": "verification/verus/w16_c06_steps/laws.rs",
-    "proof::laws::held_units_differ_by_their_digests": "verification/verus/w16_c06_steps/laws.rs",
+    "proof::laws::no_empty_protection": "verification/verus/w16_c06_steps/laws.rs",
+    "proof::laws::only_a_present_nonlist_is_unreadable": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_named_user_is_not_found_by_its_id": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_served_listener_is_local": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::an_owed_mark_ignores_the_order": "verification/verus/w16_c06_steps/laws.rs",
@@ -172,19 +172,53 @@
         }
       ]
     },
-    "w16_c06_units_can_answer": {
-      "defect": "the only purged protection is not found",
+    "empty_protected_payload": {
+      "defect": "Allows a protected payload to name no units.",
       "mutate": [
         {
           "file": "rust/crates/value/src/key_id/key_id_step.rs",
-          "find": "protections != 0",
-          "replace": "protections > 1"
+          "find": "if units.is_empty() { return None; }",
+          "replace": "if units.is_empty() { return Some(units); }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/key_id/key_id_step.rs",
-          "function": "can_answer",
+          "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_protection_succeeds": {
+      "defect": "Reports success for a payload with no units.",
+      "mutate": [
+        {
+          "file": "verification/verus/w16_c06_steps/laws.rs",
+          "find": "BTreeSet::<u64>::new()).is_some()",
+          "replace": "BTreeSet::<u64>::new()).is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w16_c06_steps/laws.rs",
+          "function": "no_empty_protection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_attachment_is_unreadable": {
+      "defect": "Counts an absent cell as unreadable.",
+      "mutate": [
+        {
+          "file": "verification/verus/w16_c06_steps/laws.rs",
+          "find": "is Unreadable <==> !absent && !listed",
+          "replace": "is Unreadable <==> !listed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w16_c06_steps/laws.rs",
+          "function": "only_a_present_nonlist_is_unreadable",
           "category": "postcondition not satisfied"
         }
       ]

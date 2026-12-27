@@ -110569,8 +110569,8 @@
         "rtdb_value::instant_text::iso_step::year_in_cycle": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::interval_step::admit_fragment": "rust/crates/value/src/interval_step.rs",
         "rtdb_value::interval_step::intersect": "rust/crates/value/src/interval_step.rs",
-        "rtdb_value::key_id::key_id_step::can_answer": "rust/crates/value/src/key_id/key_id_step.rs",
         "rtdb_value::key_id::key_id_step::carried": "rust/crates/value/src/key_id/key_id_step.rs",
+        "rtdb_value::key_id::key_id_step::protected": "rust/crates/value/src/key_id/key_id_step.rs",
         "rtdb_value::key_id::stored::KeyId::cmp": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::key_id::stored::KeyId::eq": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::key_id::stored::KeyId::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
@@ -113770,11 +113770,12 @@
           "find": "Edge::Upto(through)",
           "replace": "Edge::Past(through)"
         },
-        "w16_c06_units_can_answer": {
-          "function": "rtdb_value::key_id::key_id_step::can_answer",
+        "empty_protected_payload": {
+          "function": "rtdb_value::key_id::key_id_step::protected",
           "file": "rust/crates/value/src/key_id/key_id_step.rs",
-          "find": "protections != 0",
-          "replace": "protections > 1"
+          "find": "if units.is_empty() { return None; }",
+          "replace": "if units.is_empty() { return Some(units); }",
+          "defect": "Allows a protected payload to name no units."
         },
         "w16_c06_units_carried": {
           "function": "rtdb_value::key_id::key_id_step::carried",
