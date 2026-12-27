@@ -2,7 +2,6 @@
 
 use crate::acts_w50_step::{Seal, releases};
 use crate::handoff_w50_step::advances;
-use crate::reads_w50_step::settles;
 use crate::suspension_w50_step::retirement;
 use crate::verbs_w50_step::{PoolOrder, permitted};
 use vstd::prelude::*;

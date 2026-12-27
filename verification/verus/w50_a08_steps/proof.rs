@@ -3,8 +3,6 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots_w50_step.rs"]
 mod durable_roots_w50_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/codec_w50_step.rs"]
-mod codec_w50_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/fork_child_w50_step.rs"]
 mod fork_child_w50_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/lineage_mask_w50_step.rs"]

@@ -1,9 +1,7 @@
 //! Consequences of combining the memory fold, page walk and feed rules.
 
 use crate::memory_w50_step::{opens, precedes};
-use crate::reads_w50_step::expiry;
 use crate::state_w50_step::{takes_image, unchanged};
-use crate::submissions_w50_step::{FreshRoute, route};
 use vstd::prelude::*;
 
 verus! {

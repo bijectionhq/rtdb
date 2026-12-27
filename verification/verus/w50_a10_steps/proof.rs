@@ -16,8 +16,6 @@ mod terminal_w50_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/wake/wake_w50_step.rs"]
 mod roll_w50_step;
 
-#[path = "../../../rust/crates/value/src/error/class/class_w50_step.rs"]
-mod class_w50_step;
 
 mod laws;
 

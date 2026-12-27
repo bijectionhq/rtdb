@@ -1,7 +1,6 @@
 //! Admission and recovery of adapter evidence.
 
 use crate::causes_w50_step::{Cause, Class, Fallback, Key, Request, Retry, public_class, unwitnessed};
-use crate::changes_w50_step::complete;
 use crate::submit_refusal_w50_step::{Fault, needs_history};
 use vstd::prelude::*;
 

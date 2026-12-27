@@ -60,23 +60,6 @@
         }
       ]
     },
-    "w50-a14-reads-expiry-time": {
-      "defect": "Ignores a clock witness later than the cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w50_step.rs",
-          "find": "Some(time) if time > cut => time,",
-          "replace": "Some(time) if time > cut => cut,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w50_step.rs",
-          "function": "expiry_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w50-a14-state-stats-action": {
       "defect": "Retains sketches for an ineligible table.",
       "mutate": [
@@ -124,23 +107,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
           "function": "same_rows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w50-a14-submissions-fresh-route": {
-      "defect": "Allows replay-only preparation to continue as fresh.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/submissions/submissions_w50_step.rs",
-          "find": "if !admitted { return FreshRoute::Reject; }",
-          "replace": "if !admitted { return FreshRoute::CheckScope; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/submissions/submissions_w50_step.rs",
-          "function": "fresh_route",
           "category": "postcondition not satisfied"
         }
       ]

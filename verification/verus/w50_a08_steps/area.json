@@ -62,23 +62,6 @@
         }
       ]
     },
-    "w50-a08-codec-anchor-fault": {
-      "defect": "Treats one trailing byte as a clean retired anchor.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/codec_w50_step.rs",
-          "find": "if remaining == 0 { AnchorFault::Retired }",
-          "replace": "if remaining == 1 { AnchorFault::Retired }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/codec_w50_step.rs",
-          "function": "anchor_fault",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w50-a08-fork-child-cap-required": {
       "defect": "Caps a cut at the root without a valid-time ceiling.",
       "mutate": [

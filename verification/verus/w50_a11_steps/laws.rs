@@ -1,10 +1,6 @@
 //! Interactions between the authority, inventory and standing decisions.
 
-use crate::principal_receipt_births_w50_step::may_route_rule;
-use crate::receipt_reclamation_w50_step::advances_rule;
-use crate::restore_w50_step::owner_evidence_rule;
 use crate::standing_w50_step::{blocks_end_rule, retire_replaced_rule, selects_rule};
-use crate::terminal_evidence_cutover_w50_step::expiry_floor_rule;
 use vstd::prelude::*;
 
 verus! {

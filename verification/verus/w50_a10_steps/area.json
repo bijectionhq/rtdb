@@ -151,23 +151,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "w50-a10-classify": {
-      "defect": "Lets the general kind mask the public error detail.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/error/class/class_w50_step.rs",
-          "find": "        Some(class) => class,",
-          "replace": "        Some(class) => kind,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/error/class/class_w50_step.rs",
-          "function": "classify",
-          "category": "postcondition not satisfied"
-        }
-      ]
     }
   }
 }

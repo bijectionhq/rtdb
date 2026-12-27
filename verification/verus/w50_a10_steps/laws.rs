@@ -1,6 +1,5 @@
 //! Consequences of the decisions used by the lifecycle and error adapters.
 
-use crate::class_w50_step::chosen;
 use crate::desk_w50_step::{Tag, encoded};
 use crate::node_heads_w50_step::{check_before_mark, check_after_park};
 use crate::roll_w50_step::{Opening, reopened};

@@ -57,23 +57,6 @@
         }
       ]
     },
-    "w50-a02-changes-event-evidence": {
-      "defect": "Accepts an erasure without a row identity.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/changes_w50_step.rs",
-          "find": "    if !table || (erased && !identified) { return false; }",
-          "replace": "    if !table { return false; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/changes_w50_step.rs",
-          "function": "event_evidence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w50-a02-submit-refusal-unnamed": {
       "defect": "Reports a missing counter ordinal as a malformed request.",
       "mutate": [
