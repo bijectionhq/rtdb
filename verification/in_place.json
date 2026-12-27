@@ -29087,7 +29087,8 @@
         "rtdb_erasure::storage::storage_step::silence": "rust/crates/erasure/src/storage_step.rs",
         "rtdb_erasure::storage::storage_step::silent_incident": "rust/crates/erasure/src/storage_step.rs",
         "rtdb_erasure::storage::storage_step::sweep_confirmed": "rust/crates/erasure/src/storage_step.rs",
-        "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs"
+        "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs",
+        "rtdb_erasure::passes::erasure::frames::frames_step::kept_segment": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs"
       },
       "controls": {
         "a_blocked_erase_is_finished": {
@@ -30784,6 +30785,12 @@
           "file": "rust/crates/erasure/src/domain_collection/collection_step.rs",
           "find": "        None => false,",
           "replace": "        None => true,"
+        },
+        "erase_misses_open_segment_at_its_base": {
+          "function": "rtdb_erasure::passes::erasure::frames::frames_step::kept_segment",
+          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
+          "find": "Some(base) if base <= at => Hold::OpenSegment,",
+          "replace": "Some(base) if base < at => Hold::OpenSegment,"
         }
       }
     },
@@ -48006,7 +48013,10 @@
         "rtdb_gc::withdrawal::released_by_custody": "rust/crates/gc/src/withdrawal.rs",
         "rtdb_gc::withdrawal::step": "rust/crates/gc/src/withdrawal.rs",
         "rtdb_gc::withdrawal::superseded": "rust/crates/gc/src/withdrawal.rs",
-        "rtdb_gc::withdrawal::withdrawable": "rust/crates/gc/src/withdrawal.rs"
+        "rtdb_gc::withdrawal::withdrawable": "rust/crates/gc/src/withdrawal.rs",
+        "rtdb_gc::history_floor_step::prune_log": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::root_objects_step::is_fenced": "rust/crates/gc/src/root_objects_step.rs",
+        "rtdb_gc::unrooted_step::asks_fence": "rust/crates/gc/src/unrooted_step.rs"
       },
       "controls": {
         "a_cached_gap_is_lost": {
@@ -49078,6 +49088,24 @@
           "file": "rust/crates/gc/src/root_objects_w41_step.rs",
           "find": "        Content::Empty | Content::Forked | Content::Imported => true,",
           "replace": "        Content::Empty | Content::Forked | Content::Imported => false,"
+        },
+        "parked_log_ignores_missing_name": {
+          "function": "rtdb_gc::history_floor_step::prune_log",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "LogCheck::Parked { accounted, named } => !accounted || !named,",
+          "replace": "LogCheck::Parked { accounted, named } => !accounted,"
+        },
+        "gc_fences_an_open_root": {
+          "function": "rtdb_gc::root_objects_step::is_fenced",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "find": "{ !open && recorded <= root }",
+          "replace": "{ recorded <= root }"
+        },
+        "gc_skips_the_registered_epoch": {
+          "function": "rtdb_gc::unrooted_step::asks_fence",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "find": "{ epoch != 0 && epoch >= registered }",
+          "replace": "{ epoch != 0 && epoch > registered }"
         }
       }
     },
@@ -66088,7 +66116,14 @@
         "rtdb_log::wall_gap::wall_gap_step::least_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
         "rtdb_log::wall_gap::wall_gap_step::most_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
         "rtdb_log::writer_seal::codec::decode": "rust/crates/log/src/writer_seal/codec.rs",
-        "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
+        "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs",
+        "rtdb_log::database_scope::retirement::retirement_step::head_is_public": "rust/crates/log/src/database_scope/retirement_step.rs",
+        "rtdb_log::database_scope::retirement::retirement_step::may_trim": "rust/crates/log/src/database_scope/retirement_step.rs",
+        "rtdb_log::database_scope::retirement::retirement_step::stands_here": "rust/crates/log/src/database_scope/retirement_step.rs",
+        "rtdb_log::database_scope::retirement::retirement_step::ended_as": "rust/crates/log/src/database_scope/retirement_step.rs",
+        "rtdb_log::database_scope::retirement::retirement_step::in_cut": "rust/crates/log/src/database_scope/retirement_step.rs",
+        "rtdb_log::database_scope::retirement::retirement_step::lease_end": "rust/crates/log/src/database_scope/retirement_step.rs",
+        "rtdb_log::unread::unread_step::is_held": "rust/crates/log/src/unread/unread_step.rs"
       },
       "controls": {
         "a_move_allows_an_unfenced_write": {
@@ -68295,6 +68330,48 @@
           "file": "rust/crates/log/src/time/time_step.rs",
           "find": "same_log && current && !withdrawn\n}",
           "replace": "same_log && current\n}"
+        },
+        "retirement_exposes_a_staged_restore": {
+          "function": "rtdb_log::database_scope::retirement::retirement_step::head_is_public",
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "{ !restoring }",
+          "replace": "{ restoring }"
+        },
+        "retirement_trims_without_archive_accounting": {
+          "function": "rtdb_log::database_scope::retirement::retirement_step::may_trim",
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "{ covered && accounted }",
+          "replace": "{ covered }"
+        },
+        "retirement_keeps_an_ended_pool": {
+          "function": "rtdb_log::database_scope::retirement::retirement_step::stands_here",
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "{ holds_pool && !ended }",
+          "replace": "{ holds_pool }"
+        },
+        "retirement_accepts_unsettled_successors": {
+          "function": "rtdb_log::database_scope::retirement::retirement_step::ended_as",
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "if end == recorded && settled { Ending::Same }",
+          "replace": "if end == recorded { Ending::Same }"
+        },
+        "retirement_omits_the_last_segment": {
+          "function": "rtdb_log::database_scope::retirement::retirement_step::in_cut",
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "above < end && end <= through",
+          "replace": "above < end && end < through"
+        },
+        "retirement_drops_the_key_lease": {
+          "function": "rtdb_log::database_scope::retirement::retirement_step::lease_end",
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "let at = at_ms as u128 * 1000 + lease_us as u128;",
+          "replace": "let at = at_ms as u128 * 1000;"
+        },
+        "unread_excludes_the_segment_end": {
+          "function": "rtdb_log::unread::unread_step::is_held",
+          "file": "rust/crates/log/src/unread/unread_step.rs",
+          "find": "{ base <= at && at <= end }",
+          "replace": "{ base <= at && at < end }"
         }
       }
     },
@@ -116608,7 +116685,10 @@
         "rtdb_writer::speculation::speculation_step::snapshot_is_live": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_w33_step::history_stands": "rust/crates/writer/src/speculation/speculation_w33_step.rs",
-        "rtdb_writer::speculation::speculation_w33_step::resident_stands": "rust/crates/writer/src/speculation/speculation_w33_step.rs"
+        "rtdb_writer::speculation::speculation_w33_step::resident_stands": "rust/crates/writer/src/speculation/speculation_w33_step.rs",
+        "rtdb_writer::pipeline::flush::drop_scope::owes_retirement": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+        "rtdb_writer::pipeline::flush::drop_scope::rests_on": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+        "rtdb_writer::recovery::recovery_step::is_kept": "rust/crates/writer/src/recovery/recovery_step.rs"
       },
       "controls": {
         "a_clean_replacement_clears_an_unknown_append": {
@@ -120366,6 +120446,24 @@
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
           "find": "    if room < requests { room } else { requests }\n}",
           "replace": "    requests\n}"
+        },
+        "flush_owes_a_released_end": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::owes_retirement",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "Some(end) => end > given_up, None => false",
+          "replace": "Some(end) => end >= given_up, None => false"
+        },
+        "flush_treats_a_published_root_as_a_seal": {
+          "function": "rtdb_writer::pipeline::flush::drop_scope::rests_on",
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "(Some(true), _) => Rest::Root,",
+          "replace": "(Some(true), _) => Rest::Seal,"
+        },
+        "recovery_keeps_the_given_up_end": {
+          "function": "rtdb_writer::recovery::recovery_step::is_kept",
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "{ end > given_up }",
+          "replace": "{ end >= given_up }"
         }
       }
     },
@@ -121322,7 +121420,8 @@
         "rtdb_cell_registers::timing::timing_step::lower_with": "rust/crates/cell-registers/src/timing_step.rs",
         "rtdb_cell_registers::timing::timing_step::margin": "rust/crates/cell-registers/src/timing_step.rs",
         "rtdb_cell_registers::timing::timing_step::since_epoch": "rust/crates/cell-registers/src/timing_step.rs",
-        "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs"
+        "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs",
+        "rtdb_cell_registers::records::pool_hold::hold_step::holds_any": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs"
       },
       "controls": {
         "recorded_source_excludes_its_database": {
@@ -123353,6 +123452,12 @@
           "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    dropped || loss_decided || ended_record\n}",
           "replace": "    dropped || ended_record\n}"
+        },
+        "pool_releases_the_last_segment": {
+          "function": "rtdb_cell_registers::records::pool_hold::hold_step::holds_any",
+          "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
+          "find": "    listed > 0\n}",
+          "replace": "    listed > 1\n}"
         }
       },
       "areas_only": [
