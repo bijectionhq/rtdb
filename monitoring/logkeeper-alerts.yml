@@ -1,5 +1,5 @@
 # Copied from the Logkeeper repository: deploy/prometheus/logkeeper-alerts.yml
-# at revision 15fea214543adae3437b9791caf69912ce20766d.
+# at revision 213af67df4b503df6f045a638afebaf90e895a3a.
 # Change the rules there, then copy the file and update this revision. Everything
 # below the next line is that file, byte for byte.
 # ---
