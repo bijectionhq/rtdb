@@ -139334,11 +139334,11 @@
           "find": "None => return Err(Malformed::InvalidEvent),",
           "replace": "None => return Err(Malformed::InvalidCommit),"
         },
-        "owner_uses_family_feature": {
+        "owner_feed_omits_required_feature": {
           "function": "rtdb_wire::pool_relay::route_step::pool_feature",
           "file": "rust/crates/wire/src/pool_relay/route_step.rs",
           "find": "PoolRpc::OwnerFeed => Some(owner),",
-          "replace": "PoolRpc::OwnerFeed => Some(family),"
+          "replace": "PoolRpc::OwnerFeed => None,"
         },
         "packed_body_free": {
           "function": "rtdb_wire::fields_rule::charge_skipped",
