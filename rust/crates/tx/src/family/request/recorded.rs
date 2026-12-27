@@ -96,7 +96,7 @@ impl RecordedSubmission {
     }
 
     pub fn applied_ops(&self) -> Option<&[Mutation]> {
-        (self.answered == Answered::Applied).then_some(self.submit.ops.as_slice())
+        kept_arm::applied(self.answered, &self.submit.ops)
     }
 
     /// The operations of the arm the record keeps, none where it keeps no arm.

@@ -109541,6 +109541,18 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_applied": {
+          "function": "rtdb_tx::family::request::kept_arm::applied",
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "        Answered::Applied => Some(ops),",
+          "replace": "        Answered::Applied => None,"
+        },
+        "tx_kept": {
+          "function": "rtdb_tx::family::request::kept_arm::Answered::kept",
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "!matches!(self, Self::Refused)",
+          "replace": "matches!(self, Self::Applied)"
+        },
         "candidate_step_column_name_valid_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::column_name_valid",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",

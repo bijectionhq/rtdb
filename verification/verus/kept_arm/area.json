@@ -13,6 +13,40 @@
     "proof::laws::only_an_applied_client_submission_is_an_append": "verification/verus/kept_arm/laws.rs"
   },
   "controls": {
+    "tx_applied": {
+      "defect": "An applied batch loses every operation on replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "        Answered::Applied => Some(ops),",
+          "replace": "        Answered::Applied => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "function": "applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_kept": {
+      "defect": "A capacity denial loses the operations it must retain.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "!matches!(self, Self::Refused)",
+          "replace": "matches!(self, Self::Applied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_publication_reads_as_an_append": {
       "defect": "The record of a publication reads as a caller's own append.",
       "mutate": [

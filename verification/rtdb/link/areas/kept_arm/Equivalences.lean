@@ -26,6 +26,11 @@ theorem link_kind (answered : KeptOutcome.Reply) (maintains publishes : Bool) :
   cases answered <;> cases maintains <;> cases publishes <;>
     simp [kind, answeredOf, KeptOutcome.kindOf, submissionKindOf]
 
+theorem link_was_applied (answered : KeptOutcome.Reply) :
+    was_applied (answeredOf answered) = KeptOutcome.wasApplied answered := by
+  cases answered <;> simp [was_applied, answeredOf, KeptOutcome.wasApplied]
+
 #print axioms link_kind
+#print axioms link_was_applied
 
 end RTDB.Link.kept_arm

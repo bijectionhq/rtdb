@@ -43,6 +43,15 @@ pub enum SubmissionKind {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: kept_arm = RTDB.System.KeptOutcome.wasApplied
+pub(crate) open spec fn was_applied(answered: Answered) -> bool {
+    match answered {
+        Answered::Applied => true,
+        Answered::Full => false,
+        Answered::Refused => false,
+    }
+}
+
 /// `maintains` says that the principal is the writer's own, `publishes` that the submission names a manifest.
 // lean-link: kept_arm = RTDB.System.KeptOutcome.kindOf
 pub(crate) open spec fn kind(answered: Answered, maintains: bool, publishes: bool) -> SubmissionKind {
@@ -66,6 +75,17 @@ impl Answered {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(self is Refused)))]
     pub(super) fn kept(self) -> bool {
         !matches!(self, Self::Refused)
+    }
+}
+
+/// A capacity refusal retains the operations for replay but does not apply them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if was_applied(answered) { Some(ops) } else { None },
+))]
+pub(super) fn applied<T>(answered: Answered, ops: &[T]) -> Option<&[T]> {
+    match answered {
+        Answered::Applied => Some(ops),
+        Answered::Full | Answered::Refused => None,
     }
 }
 

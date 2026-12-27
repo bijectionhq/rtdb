@@ -5,5 +5,12 @@
     "find": "        Answered::Applied => if maintains {\n            SubmissionKind::Maintenance",
     "replace": "        Answered::Applied => if maintains {\n            SubmissionKind::Append",
     "theorem": "link_kind"
+  },
+  {
+    "name": "a_full_batch_is_applied",
+    "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+    "find": "Answered::Full => false,",
+    "replace": "Answered::Full => true,",
+    "theorem": "link_was_applied"
   }
 ]

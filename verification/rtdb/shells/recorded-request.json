@@ -69,7 +69,7 @@
         "rust/crates/tx/src/family/request/recorded.rs"
       ],
       "require": {
-        "a record that keeps no arm has no blinding": "\\|\\|\\s+\\(submission\\.blinding\\.is_some\\(\\)\\s+&&\\s+answered\\s+==\\s+Answered::Refused\\)"
+        "a record that keeps no arm has no blinding": "let kept = answered\\.kept\\(\\);\\s+if !submission\\.fences_agree\\(\\) \\|\\| submission\\.primary\\.is_some\\(\\) == kept\\s+\\|\\| \\(!kept && submission\\.blinding\\.is_some\\(\\)\\)"
       }
     },
     {
@@ -79,8 +79,8 @@
       "require": {
         "only applied or capacity-denied batches retain mutations": "BatchOutcome::Writes \\{ \\.\\. \\} => Self::Applied,\\s+BatchOutcome::Refused\\(cause\\) => cause\\.bound_denial\\(\\)\\.map_or\\(Self::Refused, \\|_\\| Self::Full\\),",
         "the principal, the manifest and the answer of a record tell what kind it is": "pub\\s+fn\\s+kind\\(&self\\)\\s+->\\s+SubmissionKind\\s+\\{\\s+kept_arm::kind_of\\(self\\.answered,\\s+self\\.principal\\s+==\\s+SWEEP_PRINCIPAL,\\s+self\\.publication_manifest\\.is_some\\(\\)\\)\\s+\\}",
-        "only an applied order of the writer's own reads as maintenance": "pub\\s+fn\\s+maintenance\\(&self\\)\\s+->\\s+Option<&Submit>\\s+\\{\\s+matches!\\(self\\.kind\\(\\),\\s+SubmissionKind::Maintenance\\(_\\)\\)\\.then\\(\\|\\|\\s+self\\.sole\\(\\)\\)\\.flatten\\(\\)\\s+\\}",
-        "only an applied batch reads as applied": "pub fn applied_ops\\(&self\\) -> Option<&\\[Mutation\\]> \\{\\s+\\(self\\.answered == Answered::Applied\\)\\.then_some\\(self\\.submit\\.ops\\.as_slice\\(\\)\\)\\s+\\}",
+        "only an applied order of the writer's own reads as maintenance": "pub\\s+fn\\s+maintenance\\(&self\\)\\s+->\\s+Option<&Submit>\\s+\\{\\s+matches!\\(self\\.kind\\(\\),\\s+SubmissionKind::Maintenance\\)\\.then\\(\\|\\|\\s+self\\.sole\\(\\)\\)\\.flatten\\(\\)\\s+\\}",
+        "only an applied batch reads as applied": "pub fn applied_ops\\(&self\\) -> Option<&\\[Mutation\\]> \\{\\s+kept_arm::applied\\(self\\.answered, &self\\.submit\\.ops\\)\\s+\\}",
         "an ordinary request leaves its commitment alone": "None\\s+=>\\s+Body::Native\\(Sha256::new_with_prefix\\(NATIVE_COMMITMENT\\)\\.chain_update\\(canonical\\.as_bytes\\(\\)\\)\\.finalize\\(\\)\\.into\\(\\)\\),",
         "a recorded request that says more than its message has fields for does not open": "\\|\\|\\s+recorded\\.encode\\(\\)\\.as_bytes\\(\\)\\s+!=\\s+bytes\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);\\s+\\}"
       }

@@ -273,6 +273,16 @@ def kindOf (answered : Reply) (maintains publishes : Bool) : Kind :=
   | .full => .full
   | .refused => .refusal
 
+def wasApplied : Reply → Bool
+  | .applied => true
+  | .full | .refused => false
+
+/-- Only the three kinds of successful submission expose applied operations. -/
+theorem applied_iff_success (reply : Reply) (maintains publishes : Bool) :
+    wasApplied reply = true ↔
+      kindOf reply maintains publishes ∈ [Kind.append, Kind.maintenance, Kind.publication] := by
+  cases reply <;> cases maintains <;> cases publishes <;> simp [wasApplied, kindOf]
+
 /-- What a record of the log carries, and the stored field that tells it. -/
 inductive Carries (Op : Type)
   /-- No transaction batch: a beacon, a reservation or an extension by its header, a restore by its section. -/
