@@ -59,6 +59,7 @@
     "proof::set_step::name_charge": "rust/crates/session/src/connection/control/set_step.rs",
     "proof::set_step::parameter_status": "rust/crates/session/src/connection/control/set_step.rs",
     "proof::set_step::require_zone": "rust/crates/session/src/connection/control/set_step.rs",
+    "proof::set_step::inspection_target": "rust/crates/session/src/connection/control/set_step.rs",
     "proof::client_write_step::definition": "rust/crates/typed-engine/src/client_write_step.rs",
     "proof::client_write_step::drop_table": "rust/crates/typed-engine/src/client_write_step.rs",
     "proof::client_write_step::removal": "rust/crates/typed-engine/src/client_write_step.rs",
@@ -853,6 +854,23 @@
         {
           "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "required_inspection_skipped": {
+      "defect": "Skips inspection for a control that needs a catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/control/set_step.rs",
+          "find": "    if required { Some(database) } else { None }",
+          "replace": "    if !required { Some(database) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/control/set_step.rs",
+          "function": "inspection_target",
           "category": "postcondition not satisfied"
         }
       ]

@@ -27,6 +27,7 @@
     "proof::table_versions_w41_step::observed_erasure": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
     "proof::write_retry_w41_step::in_doubt_unasked": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
     "proof::write_retry_w41_step::after_receipt": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+    "proof::write_retry_w41_step::probe": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
     "proof::laws::votes_reach_every_earlier_batch": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_filtered_fork_leaves_its_parent_in_place": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_repeated_order_keeps_its_first_plan": "verification/verus/w41_c04_steps/laws.rs",
@@ -221,6 +222,23 @@
         {
           "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
           "function": "after_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_probe_skips_prior_doubt": {
+      "defect": "Reverses the distinction between the first and later resolution rounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "find": "in_doubt_unasked(resumable, round != 0)",
+          "replace": "in_doubt_unasked(resumable, round == 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "function": "probe",
           "category": "postcondition not satisfied"
         }
       ]

@@ -50,6 +50,7 @@
     "proof::attached_connection_step::submission_basis_checks_attachment": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::scheduled_placement_mode": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::log_sql_lost_placement": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+    "proof::attached_connection_step::reopen_completed": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::cache_step::is_partial_slice": "rust/crates/unit-store/src/cache/cache_step.rs",
     "proof::cache_step::subslice_bounds": "rust/crates/unit-store/src/cache/cache_step.rs",
     "proof::cache_step::checked_range_length": "rust/crates/unit-store/src/cache/cache_step.rs",
@@ -2408,6 +2409,23 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
           "function": "patch_original_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reopen_ignores_negative_answer": {
+      "defect": "Treats an unsuccessful reopen as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "find": "Some(Ok(settled)) => settled,",
+          "replace": "Some(Ok(settled)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
+          "function": "reopen_completed",
           "category": "postcondition not satisfied"
         }
       ]

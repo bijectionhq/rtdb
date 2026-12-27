@@ -57,6 +57,8 @@
     "proof::held_query_delivery_step::observe": "rust/crates/session/src/serving/held_query_delivery_step.rs",
     "proof::held_query_delivery_step::still_used": "rust/crates/session/src/serving/held_query_delivery_step.rs",
     "proof::held_query_delivery_step::report": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::delivery_candidate": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+    "proof::held_query_delivery_step::replacement": "rust/crates/session/src/serving/held_query_delivery_step.rs",
     "proof::laws::fixed_places_bound_padding": "verification/verus/w27_c12_steps/laws.rs",
     "proof::laws::other_kinds_require_restoration": "verification/verus/w27_c12_steps/laws.rs",
     "proof::laws::changed_digest_retires_root": "verification/verus/w27_c12_steps/laws.rs",
@@ -758,6 +760,40 @@
         {
           "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
           "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "current_producer_rejected": {
+      "defect": "Refuses delivery from the current producer.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "Some((attachment, true)) => Some(attachment),",
+          "replace": "Some((attachment, true)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "delivery_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continuing_reopen_rejected": {
+      "defect": "Discards a replacement that continues the producing placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "Ok(candidate) => delivery_candidate(Some(candidate))",
+          "replace": "Ok(candidate) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "function": "replacement",
           "category": "postcondition not satisfied"
         }
       ]

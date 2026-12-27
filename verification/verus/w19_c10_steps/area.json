@@ -62,6 +62,7 @@
     "proof::write_retry_step::definite_miss": "rust/crates/session/src/connection/write_retry_step.rs",
     "proof::write_retry_step::comparison": "rust/crates/session/src/connection/write_retry_step.rs",
     "proof::write_retry_step::public_reason": "rust/crates/session/src/connection/write_retry_step.rs",
+    "proof::write_retry_step::retry_status": "rust/crates/session/src/connection/write_retry_step.rs",
     "proof::lowering_step::parent_key": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
     "proof::lowering_step::balanced": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
     "proof::lowering_step::legal_owner": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
@@ -1212,6 +1213,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans_step.rs",
           "function": "place_extreme",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "occupied_slot_restores_standing": {
+      "defect": "Reports a matching receipt as a definite miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "find": "Ok(Some(true)) => RetryStatus::Occupied",
+          "replace": "Ok(Some(true)) => RetryStatus::Missed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "retry_status",
           "category": "postcondition not satisfied"
         }
       ]

@@ -45,6 +45,7 @@
     "proof::cut_step::WriteRead::into_read": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::cut_step::from_local": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::cut_step::micros": "rust/crates/session/src/serving/multi/cut_step.rs",
+    "proof::cut_step::tracked_cut": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::laws::local_reads_preserve_the_cut_and_refusal": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::a_cursor_hands_its_trailing_forks_on": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::the_first_of_three_failures_stands": "verification/verus/w21_c04_steps/laws.rs",
@@ -612,6 +613,23 @@
         {
           "file": "verification/verus/w21_c04_steps/laws.rs",
           "function": "an_empty_section_is_never_the_largest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tracked_read_loses_valid_time": {
+      "defect": "Drops the tracked cut even when the valid time is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "find": "Some(valid_at) => Some((cut, valid_at)),",
+          "replace": "Some(valid_at) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/serving/multi/cut_step.rs",
+          "function": "tracked_cut",
           "category": "postcondition not satisfied"
         }
       ]

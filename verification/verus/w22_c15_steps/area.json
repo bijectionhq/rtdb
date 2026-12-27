@@ -40,6 +40,7 @@
     "proof::statement_batch_step::single": "rust/crates/session/src/statement_batch_step.rs",
     "proof::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
     "proof::input_step::flight_page": "rust/crates/session/src/inputs/input_step.rs",
+    "proof::input_step::bound_page": "rust/crates/session/src/inputs/input_step.rs",
     "proof::statement_batch_step::sql_kind": "rust/crates/session/src/statement_batch_step.rs",
     "proof::statement_batch_step::control_kind": "rust/crates/session/src/statement_batch_step.rs",
     "proof::statement_batch_step::is_query": "rust/crates/session/src/statement_batch_step.rs",
@@ -851,6 +852,23 @@
         {
           "file": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
           "function": "validate_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "portal_denies_bound_page": {
+      "defect": "Claims the supplied argument page is absent after returning its contents.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "find": "ensures page == Some(out),",
+          "replace": "ensures page is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "function": "bound_page",
           "category": "postcondition not satisfied"
         }
       ]

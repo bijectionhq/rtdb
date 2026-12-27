@@ -12,6 +12,7 @@
   "required_functions": {
     "proof::placement_step::absent": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
     "proof::placement_step::takes": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+    "proof::placement_step::reopen_target": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
     "proof::rebind_step::rebinds": "rust/crates/session/src/statement/rebind_step.rs",
     "proof::rebind_step::plans_in_the_query": "rust/crates/session/src/statement/rebind_step.rs",
     "proof::arrow_step::arrow_opens": "rust/crates/session/src/statement_read/arrow_step.rs",
@@ -302,6 +303,23 @@
         {
           "file": "rust/crates/session/src/statement/prepared_result.rs",
           "function": "row_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dead_binding_is_undisclosed": {
+      "defect": "Hides a lost binding as though the request had never been admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "find": "(Absent::Follows, None) | (Absent::Lost, _) => Err(Refusal::Lost)",
+          "replace": "(Absent::Follows, None) | (Absent::Lost, _) => Err(Refusal::NotAdmitted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "function": "reopen_target",
           "category": "postcondition not satisfied"
         }
       ]
