@@ -3687,6 +3687,8 @@ entity ClientFront {
     -- Wave 46 P4: a hosted node selects pgwire with the typed `process.node.pgwire` switch, served or off.
     -- The engine binds no socket: the front, the peer relay, the cell ingress and a local deployment's developer listener hand its pgwire and gRPC services their connections.
     -- Flight SQL is mounted beside the other gRPC services unless the engine's `flightSql` is null.
+    -- Before decoding, Flight SQL reserves header memory and one of the listener's nameless places, capped at a quarter rounded up.
+    -- Authentication exchanges that place for a caller share and execution permit under the common gRPC limits.
     -- Only a local deployment's node serves a developer listener, `process.node.local`, and every address it binds is loopback.
     -- A node with pgwire off runs no pgwire service.
     -- Its front never negotiates ALPN `postgresql`, its local listener binds no pgwire address, and its front accepts h2.

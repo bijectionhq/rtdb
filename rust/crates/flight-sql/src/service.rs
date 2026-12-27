@@ -53,10 +53,7 @@ pub(crate) struct Inner {
     pub transactions: Registry<Bytes, Transaction>,
     pub prepared: Registry<Bytes, Prepared>,
     pub(crate) auth: Authentication,
-    permits: Arc<Semaphore>,
-    /// Where a caller that opens a session waits while it is not known, apart from `permits`.
-    logins: login::LoginPlaces,
-    shares: Arc<ActorShares>,
+    pub(crate) limits: rtdb_grpc::admission::CallLimits,
     leases: Arc<Semaphore>,
     lease_shares: Arc<ActorShares>,
     analytical_memory: Option<Arc<MemoryBudget>>,
@@ -238,10 +235,10 @@ impl Service {
             Arc::new(StaticAnalyticalRouter::new(transport.analytical_endpoints.clone()))
         });
         let analytical_memory = transport.analytical_memory_bytes().map(MemoryBudget::new);
-        let call_shares = actor_shares(transport.maximum_concurrent_calls, &auth, chains.is_some());
+        let limits = rtdb_grpc::admission::CallLimits::new(transport.maximum_concurrent_calls, &auth, chains.is_some());
         let lease_shares = actor_shares(transport.maximum_leases, &auth, chains.is_some());
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), auth: authentication, permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), logins: login::LoginPlaces::new(transport.maximum_concurrent_calls), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, calls: Calls::new(status) })))
+            sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), auth: authentication, limits, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, calls: Calls::new(status) })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -349,22 +346,13 @@ impl Service {
             return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));
         }
         let sessions = &self.0.sessions;
-        let full = || Status::resource_exhausted("Flight concurrent-call limit reached");
-        // Nobody is logged in for a call that could not run.
-        if self.0.permits.available_permits() == 0 { return Err(full()); }
         let memory = self.memory();
-        let header_bytes = request.metadata().iter().try_fold(4096usize, |bytes, entry| {
-            let size = match entry { tonic::metadata::KeyAndValueRef::Ascii(key, value) => wire::add(key.as_str().len(), value.as_encoded_bytes().len())?, tonic::metadata::KeyAndValueRef::Binary(key, value) => wire::add(key.as_str().len(), value.as_encoded_bytes().len())? };
-            wire::add(bytes, wire::mul(size, 16)?)
-        })?;
-        let unknown = memory.reserve(header_bytes).map_err(status)?;
-        // A known caller's place, its share of the places and the memory of its call. A caller that nobody knows yet
-        // has none of them.
-        let call_bytes = wire::add(header_bytes, wire::mul(body_bytes, 32)?)?;
+        let pending = request.extensions().get::<rtdb_grpc::admission::PendingCall>()
+            .ok_or_else(|| Status::internal("Flight request arrived without admission"))?;
+        let call_bytes = wire::add(pending.header_bytes, wire::mul(body_bytes, 32)?)?;
         let place = |principal: &rtdb_auth::Principal| {
-            let share = self.0.shares.take(principal.receipt_namespace().into_bytes())
-                .ok_or_else(|| Status::resource_exhausted("The caller's share of the concurrent Flight calls is in use"))?;
-            let permit = Arc::clone(&self.0.permits).try_acquire_owned().map_err(|_| full())?;
+            let share = self.0.limits.share(principal)?;
+            let permit = self.0.limits.place()?;
             let admission = Arc::new(Admission::new(self.clone(), permit)?);
             Ok::<_, Status>((share, admission, memory.reserve(call_bytes).map_err(status)?))
         };
@@ -439,7 +427,7 @@ impl Service {
                 }
             };
             let remote = transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr());
-            let caller = self.0.cancellation.run_until_cancelled(self.0.logins.run(remote, logging_in))
+            let caller = self.0.cancellation.run_until_cancelled(self.0.limits.logins().run(remote, logging_in))
                 .await.ok_or_else(cancelled)??;
             let place = place(&caller.principal)?;
             let (catalog_missing, stateless_port) = if self.is_stateless_analytical() && verified_attachment.is_none() {
@@ -490,7 +478,7 @@ impl Service {
             (session, true, Some(lease), place)
         };
         let (share, admission, reservation) = place;
-        drop(unknown);
+        pending.identified();
         // From here the caller's own memory pays for the message.
         if let Some(arrived) = request.extensions().get::<rtdb_grpc::request_body::DecodeMemory>() { arrived.release(); }
         let (database, attachment) = if route.session_close {

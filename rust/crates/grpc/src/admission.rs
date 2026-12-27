@@ -5,9 +5,7 @@
 //! the caller in once, reserves the call's memory and inserts the resulting [`Admitted`] into the request extensions.
 //! A [`Route::Public`] path answers public verification material: it reads no credential and logs no caller in, and its
 //! handler finds a [`PublicCall`] instead, which carries no principal.
-//! A service is reachable on the listener only as an [`AdmittedService`], which only [`AdmissionLayer::admit`] builds,
-//! so no gRPC service is served un-admitted. Flight SQL keeps its own session admission and is not wrapped;
-//! the router ends its calls at their deadline.
+//! Session protocols acquire a pending place before decoding, then exchange it for a caller's share after authentication.
 
 use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
@@ -184,17 +182,79 @@ enum Entered {
     Public(PublicCall),
 }
 
-struct Inner {
-    authenticator: Arc<Authenticator>,
-    chains: Option<ChainAdmission>,
-    memory: Arc<MemoryBudget>,
-    watch_memory: Arc<MemoryBudget>,
+/// One listener's limits from the first request headers through authenticated execution.
+pub struct CallLimits {
     permits: Arc<Semaphore>,
     /// The places of calls that need no credential: a quarter of all of them.
     nameless: Arc<Semaphore>,
     /// Where a caller waits while it is not known. It takes one of `permits` only once it is.
     logins: LoginPlaces,
     shares: Arc<ActorShares>,
+}
+
+impl CallLimits {
+    pub fn new(total: usize, auth: &Authenticator, chains: bool) -> Self {
+        Self {
+            permits: Arc::new(Semaphore::new(total)),
+            nameless: Arc::new(Semaphore::new(admission_step::nameless_places(total))),
+            logins: LoginPlaces::new(total),
+            shares: actor_shares(total, auth, chains),
+        }
+    }
+
+    pub fn logins(&self) -> &LoginPlaces { &self.logins }
+
+    pub fn check_capacity(&self) -> Result<(), Status> {
+        if self.permits.available_permits() == 0 { Err(full()) } else { Ok(()) }
+    }
+
+    pub fn place(&self) -> Result<OwnedSemaphorePermit, Status> {
+        Arc::clone(&self.permits).try_acquire_owned().map_err(|_| full())
+    }
+
+    pub fn share(&self, principal: &Principal) -> Result<ActorShare, Status> {
+        self.shares.take(principal.receipt_namespace().into_bytes()).ok_or_else(|| {
+            anomaly(Anomaly::overloaded(Overload::Connections, "The caller's share of the concurrent calls is in use"))
+        })
+    }
+
+    fn nameless(&self) -> Result<OwnedSemaphorePermit, Status> {
+        Arc::clone(&self.nameless).try_acquire_owned()
+            .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent calls without a caller are in use")))
+    }
+
+    /// A protocol that must decode before authenticating holds this place until it can identify the caller.
+    pub fn pending(&self, headers: &http::HeaderMap, memory: &Arc<MemoryBudget>) -> Result<PendingCall, Status> {
+        self.check_capacity()?;
+        let place = self.nameless()?;
+        let header_bytes = header_space(headers);
+        let reservation = memory.reserve(header_bytes).map_err(anomaly)?;
+        Ok(PendingCall { header_bytes, held: Arc::new(std::sync::Mutex::new(Some((place, reservation)))) })
+    }
+}
+
+fn full() -> Status { anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached")) }
+
+type PendingResources = (OwnedSemaphorePermit, Arc<MemoryReservation>);
+
+#[derive(Clone)]
+pub struct PendingCall {
+    pub header_bytes: usize,
+    held: Arc<std::sync::Mutex<Option<PendingResources>>>,
+}
+
+impl PendingCall {
+    pub fn identified(&self) {
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    }
+}
+
+struct Inner {
+    authenticator: Arc<Authenticator>,
+    chains: Option<ChainAdmission>,
+    memory: Arc<MemoryBudget>,
+    watch_memory: Arc<MemoryBudget>,
+    limits: CallLimits,
     /// Where the messages of public calls and family exchanges are charged while they arrive.
     unadmitted: RequestMemory,
     /// Tells when a call has reached its end.
@@ -221,16 +281,13 @@ impl AdmissionLayer {
         cancellation: CancellationToken,
         maximum_concurrent_calls: usize,
     ) -> Self {
-        let shares = actor_shares(maximum_concurrent_calls, &authenticator, trust_roots.is_some());
+        let limits = CallLimits::new(maximum_concurrent_calls, &authenticator, trust_roots.is_some());
         Self(Arc::new(Inner {
             chains: trust_roots.map(|roots| ChainAdmission::new(Arc::clone(&authenticator), roots)),
             authenticator,
             memory: Arc::clone(memory),
             watch_memory: memory.scope_with_limit(WATCH_MEMORY_BYTES),
-            permits: Arc::new(Semaphore::new(maximum_concurrent_calls)),
-            nameless: Arc::new(Semaphore::new(admission_step::nameless_places(maximum_concurrent_calls))),
-            logins: LoginPlaces::new(maximum_concurrent_calls),
-            shares,
+            limits,
             unadmitted: RequestMemory::unadmitted(memory, rtdb_wire::limits::MAX_MESSAGE_BYTES),
             clock,
             wall,
@@ -264,19 +321,17 @@ impl AdmissionLayer {
         let delivery_route = headers.get(DELEGATION_HEADER);
         // Neither names a caller here: a pool member carries its authority in the request itself.
         let public = matches!(route, Route::Public | Route::FamilyMember);
-        let full = || anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached"));
-        let place = || Arc::clone(&inner.permits).try_acquire_owned().map_err(|_| full());
+        let place = || inner.limits.place();
         let (memory, permit) = match admission_step::seat(route, public) {
             Seat::Watch if admission_step::watch_refused(origin.proof.is_keyed(), origin.relayed, delivery_route.is_some()) =>
                 return Err(Status::permission_denied("A watch session requires a direct TLS client certificate")),
             Seat::Watch => (&inner.watch_memory, None),
             Seat::Now => (&inner.memory, Some(place()?)),
             // Nobody is logged in for a call that could not run.
-            Seat::AfterLogin if inner.permits.available_permits() == 0 => return Err(full()),
-            Seat::AfterLogin => (&inner.memory, None),
+            Seat::AfterLogin => { inner.limits.check_capacity()?; (&inner.memory, None) }
         };
         let reservation = memory.reserve(header_space(headers)).map_err(|error| memory_refused(route, error))?;
-        let nameless = self.nameless_place(route)?;
+        let nameless = admission_step::is_stranger(route).then(|| inner.limits.nameless()).transpose()?;
         let scope = |permit| Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
             _reservation: reservation,
@@ -289,9 +344,9 @@ impl AdmissionLayer {
         let credentials = Credentials::parse(headers)?;
         let chain = login::capability_chain(headers)?;
         let logging_in = self.log_in(&origin, credentials, chain);
-        let principal = inner.cancellation.run_until_cancelled(inner.logins.run(origin.remote, logging_in)).await
+        let principal = inner.cancellation.run_until_cancelled(inner.limits.logins().run(origin.remote, logging_in)).await
             .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
-        let share = self.share_of(&principal, route)?;
+        let share = (!admission_step::is_watch(route)).then(|| inner.limits.share(&principal).map(Arc::new)).transpose()?;
         let permit = share.is_some().then(place).transpose()?;
         let scope = scope(permit);
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
@@ -314,22 +369,6 @@ impl AdmissionLayer {
             return Err(Status::permission_denied("The peer relay serves only data reads and writer calls"));
         }
         Ok(origin)
-    }
-
-    /// The place of a call that anyone may make. Nobody can be held to a share of what a stranger may call, so all of it
-    /// together leaves places to the callers who log in and to the pool members.
-    fn nameless_place(&self, route: Route) -> Result<Option<OwnedSemaphorePermit>, Status> {
-        admission_step::is_stranger(route).then(|| Arc::clone(&self.0.nameless).try_acquire_owned()).transpose()
-            .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent calls without a caller are in use")))
-    }
-
-    /// The caller's place among its own calls; a watch session has none.
-    fn share_of(&self, principal: &Principal, route: Route) -> Result<Option<Arc<ActorShare>>, Status> {
-        if admission_step::is_watch(route) { return Ok(None); }
-        let share = self.0.shares.take(principal.receipt_namespace().into_bytes()).ok_or_else(|| {
-            anomaly(Anomaly::overloaded(Overload::Connections, "The caller's share of the concurrent calls is in use"))
-        })?;
-        Ok(Some(Arc::new(share)))
     }
 
     async fn log_in(&self, origin: &RequestOrigin, credentials: Credentials<'_>, chain: Option<&[u8]>) -> Result<Arc<Principal>, Status> {
@@ -532,6 +571,17 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn pending_calls_leave_headroom_and_release_on_identification_or_drop() {
+        let limits = layer().await;
+        let pending = || limits.0.limits.pending(&http::HeaderMap::new(), &limits.0.memory);
+        let first = pending().unwrap();
+        assert!(pending().is_err());
+        first.identified();
+        drop(pending().unwrap());
+        assert!(pending().is_ok());
+    }
+
     async fn layer() -> AdmissionLayer {
         let memory = MemoryBudget::new(1 << 24);
         let authenticator = Authenticator::open(
@@ -720,7 +770,7 @@ mod tests {
         let relayed = service.call(request("/t.T/Public", true, ConnectionProof::Anonymous)).await.unwrap();
         assert!(relayed.headers().get("x-public").is_none(), "the peer relay needs a data read or writer call");
 
-        let held: Vec<_> = (0..4).map(|_| Arc::clone(&layer.0.permits).try_acquire_owned().unwrap()).collect();
+        let held: Vec<_> = (0..4).map(|_| Arc::clone(&layer.0.limits.permits).try_acquire_owned().unwrap()).collect();
         let exhausted = service.call(request("/t.T/Public", false, ConnectionProof::Anonymous)).await.unwrap();
         assert!(exhausted.headers().get("x-public").is_none());
         assert_eq!(exhausted.headers().get("grpc-status").unwrap(), &(tonic::Code::ResourceExhausted as i32).to_string());
@@ -742,7 +792,7 @@ mod tests {
         let layer = layer().await;
         let origin = RequestOrigin { proof: ConnectionProof::Keyed([7; 32]), ..RequestOrigin::default() };
         let headers = http::HeaderMap::new();
-        let permits: Vec<_> = (0..4).map(|_| Arc::clone(&layer.0.permits).try_acquire_owned().unwrap()).collect();
+        let permits: Vec<_> = (0..4).map(|_| Arc::clone(&layer.0.limits.permits).try_acquire_owned().unwrap()).collect();
         let refused = layer.admission(&headers, Some(&origin), Route::Ordinary).await.err().unwrap();
         assert_eq!(decode_status_anomaly(&refused).unwrap().overload(), Some(Overload::Connections));
         drop(permits);
@@ -768,11 +818,11 @@ mod tests {
         for _ in 0..3 { held.push(layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.ok().unwrap()); }
         let refused = layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.err().unwrap();
         assert_eq!(decode_status_anomaly(&refused).unwrap().overload(), Some(Overload::Connections));
-        assert_eq!(layer.0.permits.available_permits(), 1, "the refused call returned its place");
+        assert_eq!(layer.0.limits.permits.available_permits(), 1, "the refused call returned its place");
         held.pop();
         assert!(layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.is_ok());
         drop(held);
-        assert_eq!(layer.0.shares.holders(), 0);
+        assert_eq!(layer.0.limits.shares.holders(), 0);
     }
 
     #[tokio::test]
@@ -796,14 +846,14 @@ mod tests {
         let origin = call.extensions().get::<RequestOrigin>().cloned().unwrap();
         let elsewhere = Some(SocketAddr::from(([192, 0, 2, 1], 9)));
         let _waiting: Vec<_> = [origin.remote, origin.remote, origin.remote, elsewhere].map(|remote| {
-            let mut login = Box::pin(layer.0.logins.run(remote, std::future::pending::<Result<(), Status>>()));
+            let mut login = Box::pin(layer.0.limits.logins.run(remote, std::future::pending::<Result<(), Status>>()));
             assert!(login.as_mut().now_or_never().is_none());
             login
         }).into_iter().collect();
-        assert_eq!(layer.0.permits.available_permits(), 4);
+        assert_eq!(layer.0.limits.permits.available_permits(), 4);
         let admitted = layer.admission(call.headers(), Some(&origin), Route::Ordinary).await;
         assert!(admitted.is_ok(), "a caller that waits for nothing is admitted beside them");
-        assert_eq!(layer.0.permits.available_permits(), 3);
+        assert_eq!(layer.0.limits.permits.available_permits(), 3);
     }
 
     #[tokio::test]

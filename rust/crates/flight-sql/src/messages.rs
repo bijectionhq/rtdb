@@ -96,7 +96,12 @@ impl Serve<http::Request<Body>> for ChargedFlight {
 
     fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Infallible>> { Poll::Ready(Ok(())) }
 
-    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+    fn call(&mut self, mut request: http::Request<Body>) -> Self::Future {
+        let pending = match self.service.0.limits.pending(request.headers(), self.service.memory()) {
+            Ok(pending) => pending,
+            Err(status) => return Box::pin(async move { Ok(status.into_http()) }),
+        };
+        request.extensions_mut().insert(pending);
         let memory = self.unadmitted.decoding();
         let method = request.uri().path().rsplit_once('/').map(|(_, method)| method.to_owned());
         match method.as_deref() {
