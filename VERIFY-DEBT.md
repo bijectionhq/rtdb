@@ -896,6 +896,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(crypto,identity,trust,keys,flight-sql,tx,typed-memory)!: `rtdb-crypto` holds every signing key and every signing domain (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-crypto`, `rtdb-identity`, `rtdb-trust`, `rtdb-keys`, `rtdb-flight-sql`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-derivation` and `rtdb-typed`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
+  Owes the in-place proof of `cose_signature`, which moved from `identity/src/key_step.rs` to `crypto/src/sign_step.rs`, with its controls in `verification/in_place.json`.
+- refactor(effects,format,store-fs,azure,keys,deploy)!: identities, request dates and tasks come from the ports of `rtdb-effects` (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-effects`, `rtdb-format`, `rtdb-store-fs`, `rtdb-azure`, `rtdb-keys`, `rtdb-deploy`, `rtdb-blob`, `rtdb-cell`, `rtdb-database`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-identity`, `rtdb-pgwire`, `rtdb-read-tiers`, `rtdb-session`, `rtdb-writer` and `rtdb-adapter-server`.
+  Owes `cargo clippy --locked --all-targets` of the workspace, because `clippy.toml` bans three more calls, and `python3 verification/rtdb/shell_gate.py` with `--selftest`, because five patterns and two mutants name the new spawn.
 - feat(client-api,embedded,client,flight-sql)!: the embedded database answers every call of the client interface (2026-12-27, by reading). `EmbeddedDatabase::bind` replaces `Session`, `AnalyticalReader` moves to `rtdb-client-api`, the Arrow columns move to `rtdb-typed`, reads take a `Verify`, and `x-rtdb-read-filter` and `x-rtdb-delegation` replace two headers. Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-typed`, `rtdb-adapter-api`, `rtdb-client-api` (new: `analytics/tests.rs`), `rtdb-client`, `rtdb-embedded --test session --test archive`, `rtdb-sim --test facade`, `rtdb-typed-memory historical_birth`, `rtdb-budget`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-session`, `rtdb-native-api` and `rtdb-adapter-server`, and `rtdb-host --test flight`.
   Owes `cargo metadata --locked`, because `Cargo.lock` was edited by hand for `arrow-array` and `futures` in `rtdb-client-api` and `rtdb-embedded`.

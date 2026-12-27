@@ -92,7 +92,7 @@ impl PoolWatch {
             pages: 0,
         }));
         let subscription = FeedSubscription::new(feed, ranges.clone(), initial_position, SubscriptionConfig::default());
-        tokio::spawn(async move {
+        rtdb_effects::task::spawn(async move {
             let heads = HeadSweep {
                 node: Arc::clone(&node), principal: Arc::clone(&principal), capability: Arc::clone(&capability),
                 verifier: Arc::clone(&verifier), ranges: ranges.clone(), target_ranges: target_ranges.clone(),

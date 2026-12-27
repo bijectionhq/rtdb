@@ -16,7 +16,7 @@ use rtdb_blob::{IoRegion, ObjectKey, OpenedProvider, RetirementHandle, StorageRo
 use rtdb_outbound::{HttpClient, Infrastructure};
 use serde::{Deserialize, Serialize};
 
-pub use blob_store::AzureBlobStore;
+pub use blob_store::{AzureBlobStore, AzurePorts};
 
 /// Leaf-owned configuration schema for Azure Blob Storage (Pass L §3.1, I12-34).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,9 +74,10 @@ impl AzureConfig {
         http: HttpClient<Infrastructure>,
         credentials: Arc<dyn credential_port::AzureCredentialPort>,
         io: Arc<IoRegion>,
+        ports: AzurePorts,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        blob_store::open_provider(self, http, credentials, io, storage_root).await
+        blob_store::open_provider(self, http, credentials, io, ports, storage_root).await
     }
 
     /// Opens the retirement handle moved only to pass D's collector.
@@ -85,8 +86,9 @@ impl AzureConfig {
         http: HttpClient<Infrastructure>,
         credentials: Arc<dyn credential_port::AzureCredentialPort>,
         io: Arc<IoRegion>,
+        ports: AzurePorts,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        blob_store::open_retirement(self, http, credentials, io, storage_root).await
+        blob_store::open_retirement(self, http, credentials, io, ports, storage_root).await
     }
 }

@@ -519,7 +519,7 @@ impl IoRegion {
         work: impl std::future::Future<Output = Result<T>> + Send + 'static,
     ) -> Result<T> {
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        tokio::spawn(async move {
+        rtdb_effects::task::spawn(async move {
             let operation = operation;
             drop(sender.send(work.await));
             drop(operation);

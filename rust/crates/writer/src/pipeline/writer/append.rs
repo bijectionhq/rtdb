@@ -683,7 +683,7 @@ impl Drop for CancelUnknownGuard {
 fn drive_claim<T: Send + 'static>(
     work: impl std::future::Future<Output = T> + Send + 'static,
 ) -> impl std::future::Future<Output = std::result::Result<T, AppendFailure>> + Send {
-    let task = AbortOnDropHandle::new(tokio::spawn(work));
+    let task = AbortOnDropHandle::new(rtdb_effects::task::spawn(work));
     async move {
         task.await.map_err(|_| AppendFailure::Unknown(SegmentLogError::Unavailable))
     }

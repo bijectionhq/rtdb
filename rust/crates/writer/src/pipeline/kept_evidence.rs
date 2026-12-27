@@ -80,7 +80,7 @@ impl super::WriterCore {
         let (store, domain) = (Arc::clone(&self.store), self.options.domain.clone());
         let (database, replication) = (self.options.database, self.db_log.replication());
         let stock = Arc::clone(&self.kept_evidence.stock);
-        self.kept_evidence.measuring = Some(AbortOnDropHandle::new(tokio::spawn(async move {
+        self.kept_evidence.measuring = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
             let measure = async {
                 let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
                 let recorded = rtdb_log::restorable_floor::RestorableFloor::recorded_lsn(&observed.head).map_err(rtdb_log::log_error)?;

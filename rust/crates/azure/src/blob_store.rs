@@ -16,8 +16,8 @@ use std::{
 use async_trait::async_trait;
 use base64::Engine as _;
 use bytes::Bytes;
-use chrono::Utc;
 use http::{Method, Request, header::HeaderMap};
+use logkeeper_effects::{Entropy, WallClock, WallTime};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
@@ -83,6 +83,20 @@ pub struct AzureBlobStore {
     azure_namespace: ObjectNamespace,
     versioning: AzureVersioning,
     io: Arc<IoRegion>,
+    ports: AzurePorts,
+}
+
+/// The wall clock that dates a signed request, and the source of the names of uploads.
+#[derive(Clone)]
+pub struct AzurePorts {
+    pub wall: Arc<dyn WallClock>,
+    pub entropy: Arc<dyn Entropy>,
+}
+
+impl AzurePorts {
+    fn run_id(&self) -> Result<Uuid> {
+        Ok(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(self.entropy.as_ref()).map_err(rtdb_effects::entropy_failed)?))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -294,6 +308,7 @@ impl AzureBlobStore {
             })?;
         send_azure_request(
             &self.client,
+            self.ports.wall.now(),
             &cred.auth,
             key,
             method,
@@ -307,6 +322,7 @@ impl AzureBlobStore {
 
 async fn send_azure_request(
     client: &HttpClient<Infrastructure>,
+    dated_at: WallTime,
     auth: &AzureAuth,
     key: &ObjectKey,
     method: Method,
@@ -314,7 +330,9 @@ async fn send_azure_request(
     body: Bytes,
     extra_headers: &[(&str, &str)],
 ) -> Result<HttpStream> {
-    let x_ms_date = Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+    let x_ms_date = chrono::DateTime::from_timestamp(dated_at.as_secs(), 0)
+        .map(|at| at.format("%a, %d %b %Y %H:%M:%S GMT").to_string())
+        .ok_or_else(|| Error::Unsent("the wall clock is outside the dates of a request".into()))?;
     let content_len = body.len();
     let mut headers = HeaderMap::new();
     headers.insert("x-ms-date", x_ms_date.parse().map_err(|error| Error::Unsent(format!("invalid Azure request date: {error}")))?);
@@ -423,9 +441,10 @@ pub(crate) async fn open_provider(
     client: HttpClient<Infrastructure>,
     credentials: Arc<dyn AzureCredentialPort>,
     io: Arc<IoRegion>,
+    ports: AzurePorts,
     storage_root: &StorageRoot,
 ) -> Result<OpenedProvider> {
-    let (store, profile) = open_probed(config, client, credentials, io).await?;
+    let (store, profile) = open_probed(config, client, credentials, io, ports).await?;
     // The provider's one PUT carries no client barrier: the lease space mounts the leaf itself.
     OpenedProvider::from_probed(profile, store.clone(), store, storage_root)
 }
@@ -435,9 +454,10 @@ pub(crate) async fn open_retirement(
     client: HttpClient<Infrastructure>,
     credentials: Arc<dyn AzureCredentialPort>,
     io: Arc<IoRegion>,
+    ports: AzurePorts,
     storage_root: &StorageRoot,
 ) -> Result<RetirementHandle> {
-    let (store, _) = open_probed(config, client, credentials, io).await?;
+    let (store, _) = open_probed(config, client, credentials, io, ports).await?;
     RetirementHandle::new(store, storage_root)
 }
 
@@ -446,6 +466,7 @@ async fn open_probed(
     client: HttpClient<Infrastructure>,
     credentials: Arc<dyn AzureCredentialPort>,
     io: Arc<IoRegion>,
+    ports: AzurePorts,
 ) -> Result<(Arc<AzureBlobStore>, ProviderProfile)> {
     let resolved = resolve_endpoint(config)?;
     let prefix = config.object_prefix(&StorageRoot::root())?;
@@ -460,6 +481,7 @@ async fn open_probed(
 
     let probe_credentials = credentials.clone();
     let probe_client = client.clone();
+    let wall = Arc::clone(&ports.wall);
     let container = config.container.clone();
     let mut probe_url = container_url.clone();
     probe_url.query_pairs_mut().append_pair("restype", "container");
@@ -469,7 +491,7 @@ async fn open_probed(
             .await
             .map_err(|error| Error::probe_refused("azure", format!("credential probe failed: {error}")))?;
         let probe_key = ObjectKey::new("probe")?;
-        let response = send_azure_request(&probe_client, &cred.auth, &probe_key, Method::GET, &probe_url, Bytes::new(), &[])
+        let response = send_azure_request(&probe_client, wall.now(), &cred.auth, &probe_key, Method::GET, &probe_url, Bytes::new(), &[])
             .await
             .map_err(|error| Error::probe_refused("azure", format!("container probe failed: {error}")))?;
         if !response.status().is_success() {
@@ -516,6 +538,7 @@ async fn open_probed(
         azure_namespace,
         versioning: if versioned_header { AzureVersioning::Enabled } else { AzureVersioning::Unversioned },
         io,
+        ports,
     });
 
     let profile = ProviderProfile {
@@ -1050,7 +1073,7 @@ impl BlobStore for AzureBlobStore {
         self.io.run_async(&ReadContext::foreground(), async move {
             let key = &key;
             let physical = store.physical_key(key)?;
-            let run_id = Uuid::new_v4();
+            let run_id = store.ports.run_id()?;
             let (block_ids, digest, size) = match store.put_blocks(key, &physical, run_id, payload).await {
                 Ok(staged) => staged,
                 Err((upload_err, uploaded_any)) => {
@@ -1129,8 +1152,8 @@ impl BlobStore for AzureBlobStore {
         self.physical_key(key)?;
         let key = key.clone();
         let namespace = self.namespace.clone();
+        let run_id = self.ports.run_id()?;
         self.io.run_async(&ReadContext::foreground(), async move {
-            let run_id = Uuid::new_v4();
             Ok(ForkUploadToken::mint(id, namespace, key, FORK_UPLOAD, run_id.as_bytes()))
         }).await
     }
@@ -1746,6 +1769,10 @@ fn names_its_end(headers: &http::HeaderMap) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn system_ports() -> AzurePorts {
+        AzurePorts { wall: rtdb_effects::system::wall(), entropy: rtdb_effects::system::entropy() }
+    }
     use crate::credential_port::AzureCredential;
     use tokio::{
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -1865,7 +1892,7 @@ mod tests {
             let grant = Infrastructure::new(network, vec![origin], None).unwrap();
             let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
             cfg.storage_account_endpoint = Some(endpoint);
-            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), system_ports()).await.unwrap();
             let key = ObjectKey::new("fork").unwrap();
             let empty = store.allocate_fork(&key, ForkUploadId(Uuid::new_v4()), 4).await.unwrap();
             assert_eq!(store.cancel_fork(&empty).await.unwrap().open(&empty, ()).unwrap(), ForkCancellation::AllocationReleased);
@@ -1917,18 +1944,18 @@ mod tests {
         cfg.storage_account_endpoint = Some(endpoint);
         let mut unlisted = cfg.clone();
         unlisted.storage_account_endpoint = Some("http://unlisted.example:8080".into());
-        let error = unlisted.open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root())
+        let error = unlisted.open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), system_ports(), &StorageRoot::root())
             .await.err().unwrap();
         assert!(matches!(error, Error::ProbeRefused { .. }));
         let err = cfg
-            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root())
+            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), system_ports(), &StorageRoot::root())
             .await
             .err()
             .expect("expected probe refusal");
         assert!(matches!(err, Error::ProbeRefused { .. }));
 
         let opened = cfg
-            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root())
+            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), system_ports(), &StorageRoot::root())
             .await
             .unwrap();
         assert!(matches!(opened.profile.holds, Holds::Retention(_)));
@@ -1976,7 +2003,7 @@ mod tests {
             let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
             cfg.storage_account_endpoint = Some(endpoint);
             cfg.prefix = Some("base".into());
-            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), system_ports()).await.unwrap();
 
             let directory = ObjectKey::new("dir").unwrap();
             let key = ObjectKey::new("dir/key").unwrap();
@@ -2012,7 +2039,7 @@ mod tests {
             let grant = Infrastructure::new(network, vec![origin], None).unwrap();
             let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
             cfg.storage_account_endpoint = Some(endpoint);
-            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), system_ports()).await.unwrap();
 
             let key = ObjectKey::new("dir/key").unwrap();
             let refused = store.get_tagged(&key, &ReadContext::foreground()).await.unwrap_err();

@@ -156,9 +156,7 @@ impl fmt::Display for OwnerView {
 pub struct BuildId([u8; 16]);
 
 impl BuildId {
-    /// Mints a fresh unique build identity for one derived-object build attempt.
-    pub fn fresh() -> Self { Self(*uuid::Uuid::new_v4().as_bytes()) }
-
+    /// The job that builds draws the bytes for each attempt.
     pub const fn from_bytes(bytes: [u8; 16]) -> Self { Self(bytes) }
 
     pub const fn as_bytes(&self) -> &[u8; 16] { &self.0 }

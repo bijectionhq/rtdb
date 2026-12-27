@@ -136,7 +136,7 @@ impl ConnectionDriver {
         let reader_token = reader_stop.clone();
         let slot = Arc::clone(&registration.slot);
         let limit = self.config.maximum_message_bytes;
-        let reader_task = tokio::spawn(async move {
+        let reader_task = rtdb_effects::task::spawn(async move {
             let result = reader_token
                 .run_until_cancelled(async {
                     loop {

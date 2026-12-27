@@ -13,7 +13,9 @@ answers and replayed decisions. A lookup may stay hashed in a file that allows
 No crate below the roots may read an OS clock either, except the `CLOCK_READERS`:
 time arrives as data or through the runtime port (`WallClock`, `Monotonic`). Which
 clock a decision may use is enforced by types and is not checked here. A listed
-reader that no longer reads a clock is itself a violation. Test code (`#[test]`, `#[cfg(test)]`,
+reader that no longer reads a clock is itself a violation. The same crates draw every identity from the `Entropy` port
+and start every task with `rtdb_effects::task::spawn`: only `rtdb-effects` may name the source or the runtime's own
+`spawn`. Test code (`#[test]`, `#[cfg(test)]`,
 `tests/`/`benches/`/`examples/`, `build.rs`) and test-only features are exempt.
 
 usage:
@@ -52,11 +54,16 @@ HASH_ALLOWANCE = re.compile(
 # The crates below the roots that still read an OS clock in production, and what each one reads it for.
 CLOCK_READERS = {
     'rtdb-effects': 'implements the runtime port',
-    'rtdb-azure': 'dates a signed storage request',
 }
-CLOCKLESS = {name for name, band in ideal.MAP.items() if band not in ideal.ROOTS} - set(CLOCK_READERS)
+BELOW_ROOTS = {name for name, band in ideal.MAP.items() if band not in ideal.ROOTS}
+CLOCKLESS = BELOW_ROOTS - set(CLOCK_READERS)
+# The one crate below the roots that may reach the runtime's `spawn` and an ambient source of identities.
+PORTS = {'rtdb-effects'}
 
 EFFECTS = {
+    # Before `runtime`, which matches the same path.
+    'spawn': re.compile(r'\btokio\s*::\s*(?:task\s*::\s*)?spawn(?:_local)?\b|\buse\s+tokio\s*::[^;]*\bspawn\b'),
+    'identity': re.compile(r'\bUuid\s*::\s*(?:new_v[1467]|now_v[67])\b|\bSystemRandom\b'),
     'runtime': re.compile(
         r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'
     ),
@@ -86,7 +93,7 @@ ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items())
 HINT = re.compile(
     r'tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|'
     r'File\s*::|Tcp|Udp|sleep|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
-    r'::\s*now\b|UNIX_EPOCH|clock_gettime|Hash(?:Map|Set)'
+    r'::\s*now\b|UNIX_EPOCH|clock_gettime|Hash(?:Map|Set)|n[eo]w_v[1467]|SystemRandom'
 )
 
 
@@ -97,6 +104,8 @@ def is_test_region(region, feats):
 def forbidden(crate_name):
     """The kinds of effect that production code of `crate_name` may not reach."""
     kinds = set(EFFECTS) - {'clock', 'hash_order'} if crate_name in PURE else set()
+    if crate_name in BELOW_ROOTS - PORTS:
+        kinds |= {'spawn', 'identity'}
     if crate_name in DECIDING:
         kinds.add('hash_order')
     return kinds | {'clock'} if crate_name in CLOCKLESS else kinds
@@ -174,6 +183,27 @@ def _check_snippet(crate_name, rel_path, source, region=cg.PROD, features=()):
 def selftest():
     mutants = [
         (
+            'writer spawning outside the seam',
+            'rtdb-writer',
+            'rust/crates/writer/src/lib.rs',
+            'pub fn leak() { drop(tokio::task::spawn(async {})); }\n',
+            'spawn',
+        ),
+        (
+            'store naming an object by itself',
+            'rtdb-store-fs',
+            'rust/crates/store-fs/src/lib.rs',
+            'pub fn leak() -> uuid::Uuid { uuid::Uuid::new_v4() }\n',
+            'identity',
+        ),
+        (
+            'identity holding the source of the library',
+            'rtdb-identity',
+            'rust/crates/identity/src/key.rs',
+            'pub fn leak() { let _ = aws_lc_rs::rand::SystemRandom::new(); }\n',
+            'identity',
+        ),
+        (
             'pure crate reading std::env::var',
             'rtdb-value',
             'rust/crates/value/src/lib.rs',
@@ -206,7 +236,7 @@ def selftest():
             'rtdb-sql',
             'rust/crates/sql/src/lib.rs',
             'pub fn leak() { let _ = tokio::spawn(async {}); }\n',
-            'runtime',
+            'spawn',
         ),
         (
             'pure crate calling rand::thread_rng',
@@ -365,7 +395,7 @@ def selftest():
             'storage crate may use the async runtime',
             'rtdb-reclaim-ledger',
             'rust/crates/reclaim-ledger/src/lib.rs',
-            'pub fn ok() { let _ = tokio::spawn(async {}); }\n',
+            'pub fn ok() { let _ = tokio::sync::Notify::new(); }\n',
             cg.PROD,
             (),
         ),
@@ -378,9 +408,17 @@ def selftest():
             (),
         ),
         (
+            'the one place that starts a task',
+            'rtdb-effects',
+            'rust/crates/effects/src/task.rs',
+            'pub fn ok() { let _ = tokio::spawn(async {}); }\n',
+            cg.PROD,
+            (),
+        ),
+        (
             'listed clock reader',
-            'rtdb-azure',
-            'rust/crates/azure/src/lib.rs',
+            'rtdb-effects',
+            'rust/crates/effects/src/system.rs',
             'pub fn ok() { let _ = tokio::time::Instant::now(); }\n',
             cg.PROD,
             (),

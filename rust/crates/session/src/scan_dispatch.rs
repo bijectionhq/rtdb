@@ -24,7 +24,7 @@ impl ScanFragmenter for ScanDispatch {
 }
 
 fn start(work: FragmentDispatch) -> FragmentDispatch {
-    let dispatch = Dispatch(tokio::spawn(work));
+    let dispatch = Dispatch(rtdb_effects::task::spawn(work));
     Box::pin(dispatch.answer())
 }
 

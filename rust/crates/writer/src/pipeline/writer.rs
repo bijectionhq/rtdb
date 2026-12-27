@@ -607,7 +607,7 @@ impl WriterActor {
         Self::isolated(runtime, writer, |run| std::thread::Builder::new().name(name).spawn(run))
     }
 
-    fn shared(writer: Writer) -> Self { Self::Shared(AbortOnDropHandle::new(tokio::spawn(Self::run(writer)))) }
+    fn shared(writer: Writer) -> Self { Self::Shared(AbortOnDropHandle::new(rtdb_effects::task::spawn(Self::run(writer)))) }
 
     /// Runs the actor on the thread that `start` makes, or on its caller's runtime if the system refuses that thread.
     fn isolated(
@@ -2978,23 +2978,23 @@ impl CutTask {
         let task = match work {
             CutWork::Image(cut) => {
                 let checkpoint = database.settled_flush(epoch)?.prepare_cut(epoch, &cut).await?;
-                tokio::spawn(async move {
+                rtdb_effects::task::spawn(async move {
                     Ok(CutReady::Image(Box::new(checkpoint.prepare().await?), attempt))
                 })
             }
             CutWork::Retention(image) => {
                 let Some(plan) = database.settled_flush(epoch)?.prepare_retention(epoch, *image).await? else { return Ok(None) };
-                tokio::spawn(async move {
+                rtdb_effects::task::spawn(async move {
                     Ok(CutReady::Checkpoint(Box::new(plan.prepare().await?), attempt))
                 })
             }
             CutWork::Segments(scan) => {
                 let successor = if continuation == Continuation::IfDue && database.settled_prefix()?.bytes_due() {
                     database.settled_flush(epoch)?.begin_cut(epoch, super::flush::Trigger::Policy).await?
-                        .map(|upload| AbortOnDropHandle::new(tokio::spawn(upload.upload())))
+                        .map(|upload| AbortOnDropHandle::new(rtdb_effects::task::spawn(upload.upload())))
                 } else { None };
                 let sweep = database.deadline_page_beat();
-                tokio::spawn(async move {
+                rtdb_effects::task::spawn(async move {
                     if let Some(sweep) = sweep { sweep.run().await; }
                     Ok(CutReady::Segments(Box::new(scan.prepare().await?), successor))
                 })
@@ -3102,7 +3102,7 @@ async fn start_cut_for(database: &mut WriterCore, slot: IdleSlot<'_>, trigger: s
             let now = database.monotonic().now();
             let used = database.write_state.unpublished.unpublished();
             database.flush_cut.flow.begin(now, used);
-            slot.begin(epoch, AbortOnDropHandle::new(tokio::spawn(cut.upload())));
+            slot.begin(epoch, AbortOnDropHandle::new(rtdb_effects::task::spawn(cut.upload())));
         }
         Ok(None) => database.space_watch.stopped(SpaceAct::Cut),
         Err(error) => {
@@ -3132,7 +3132,7 @@ async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, 
     let (work, attempt) = match phase {
         CutReady::Files(uploaded) => {
             let Some(plan) = flush.plan_tables(uploaded).await? else { return Ok(CutStep::Retire) };
-            let task = tokio::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
+            let task = rtdb_effects::task::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
             return Ok(CutStep::Advance(CutTask::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake: CutIntake::Concurrent }));
         }
         CutReady::Tables(prepared) => {

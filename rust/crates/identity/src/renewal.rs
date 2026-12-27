@@ -149,7 +149,7 @@ impl Renewal {
         let (sender, standing) = watch::channel(initial);
         let (stop, stop_rx) = watch::channel(false);
         let hooks = Hooks::default();
-        let task = tokio::spawn(run(identity, port, policy, wall, monotonic, sender, hooks.clone(), stop_rx));
+        let task = rtdb_effects::task::spawn(run(identity, port, policy, wall, monotonic, sender, hooks.clone(), stop_rx));
         Self { standing, hooks, stop, task }
     }
 

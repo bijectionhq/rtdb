@@ -66,7 +66,7 @@ pub fn fenced(
         let body = Body::new(body);
         // A client that opens its stream without a window never pulls the first frame.
         let answer = Arc::new(Mutex::new(Answer { body: Some(body), unpulled: Some(HeldSince::now(&clock)) }));
-        let _watch = AbortOnDropHandle::new(tokio::spawn(drop_unread(Arc::clone(&answer), Arc::clone(&egress), connection, Arc::clone(&clock))));
+        let _watch = AbortOnDropHandle::new(rtdb_effects::task::spawn(drop_unread(Arc::clone(&answer), Arc::clone(&egress), connection, Arc::clone(&clock))));
         Body::new(EgressBody { answer, gate: EgressGate::new(egress), clock, _watch, ended: false })
     })
 }

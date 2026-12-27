@@ -321,7 +321,7 @@ where
         entry.lease = Some((value, until));
         state.deadlines.insert((until, self.key.clone()));
         if state.worker.as_ref().is_none_or(AbortHandle::is_finished) {
-            let task = tokio::spawn(expire(
+            let task = rtdb_effects::task::spawn(expire(
                 Arc::downgrade(&self.cache.state),
                 self.cache.changed.clone(),
                 self.cache.clock.clone(),

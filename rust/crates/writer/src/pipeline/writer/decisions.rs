@@ -1252,7 +1252,7 @@ pub(super) async fn resolve_prefetched(
 pub(super) async fn read_task<T: Send + 'static>(
     read: impl std::future::Future<Output = Result<T>> + Send + 'static,
 ) -> Result<T> {
-    AbortOnDropHandle::new(tokio::spawn(read)).await.map_err(|_| order_error("Decision read task stopped"))?
+    AbortOnDropHandle::new(rtdb_effects::task::spawn(read)).await.map_err(|_| order_error("Decision read task stopped"))?
 }
 
 /// No read in this set can be used until its missing keys have been replaced at the ordered cut.

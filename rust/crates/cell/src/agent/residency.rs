@@ -745,7 +745,7 @@ impl NodeServing {
         let hold = InUse { residency: self.me.clone(), db_id, attachment: hold_attachment };
         self.residency.rescheduled.notify_one();
         if residency_step::should_spawn_cover_rolled(rolled, transient_erase) && let Some(residency) = self.me.upgrade() {
-            tokio::spawn(async move { residency.cover_rolled(db, serving).await });
+            rtdb_effects::task::spawn(async move { residency.cover_rolled(db, serving).await });
         }
         Ok(hold)
     }
@@ -1252,7 +1252,7 @@ impl NodeServing {
         let unread = self.residency.holdings.lock().unread_since(before);
         for (db_id, seat) in unread {
             let serving = Arc::clone(self);
-            tokio::spawn(async move {
+            rtdb_effects::task::spawn(async move {
                 let budget = DispatchBudget::standard(&serving.monotonic);
                 match serving.acts.release_seat(Db(db_id.uuid()), &seat, &budget).await {
                     Ok(true) => tracing::warn!(%db_id, "Released a writer whose head could not be read for ten minutes"),
@@ -1274,7 +1274,7 @@ impl NodeServing {
         if self.presence.is_draining() { return }
         for db in self.residency.left() {
             let acts = Arc::clone(&self.acts);
-            tokio::spawn(async move {
+            rtdb_effects::task::spawn(async move {
                 let parking = Arc::clone(&acts);
                 if let Err(error) = acts.started().to_its_end(async move { parking.park_left(db).await }).await {
                     tracing::warn!(%db, code = %error.code.name, "A writer that an act left could not be parked");
@@ -1345,7 +1345,7 @@ impl NodeServing {
         }
         let Some(residency) = self.me.upgrade() else { return };
         let seat = Arc::clone(serving);
-        tokio::spawn(async move {
+        rtdb_effects::task::spawn(async move {
             let _pass = pass;
             let running = Arc::clone(&residency);
             let running_seat = Arc::clone(&seat);

@@ -922,7 +922,7 @@ impl ReplicaHandle {
             last_seen,
             shown: last_seen,
         };
-        let task = tokio::spawn(replica.run());
+        let task = rtdb_effects::task::spawn(replica.run());
         Ok(Self {
             commands: commands_tx,
             certified,

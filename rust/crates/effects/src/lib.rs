@@ -6,6 +6,7 @@
 //! [`act`] carries what the runner of a long act asks of it.
 //! [`actor`] owns the loop of an Active Object over a pure core.
 //! [`plan`] owns the loop of a decision that needs answers from I/O.
+//! [`task`] starts every task of a library.
 //! [`relay`] judges a relayed answer by the counted time of this host since it asked.
 //! This crate defines no clock, timer or randomness port of its own.
 #![allow(unexpected_cfgs)]
@@ -40,6 +41,7 @@ pub mod plaintext_hold;
 pub mod recent_counts;
 pub mod relay;
 pub mod system;
+pub mod task;
 pub mod errors;
 
 use std::{sync::Arc, time::Duration};

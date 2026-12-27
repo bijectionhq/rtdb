@@ -163,6 +163,7 @@ It adapts typed declarations and row images to the index model and executes cut-
 Foundation's value and decision code receives time as data or through the runtime port, and `rtdb-effects` supplies its implementations.
 No core crate reads an ambient runtime (`Handle::current`, `spawn_blocking`, `Instant::now`, `SystemTime::now`, `tokio::join!`): a monotonic reading reaches a safety decision only as an origin of `logkeeper_law`'s X-5 functions, and a wall reading reaches none.
 `tools/crate-graph/purity.py` refuses an OS clock read in the production code of every crate below the roots, except the readers its `CLOCK_READERS` names with their reasons.
+It also refuses there a fresh UUID, a system random source and a `tokio::spawn`: identities come from the `Entropy` port, and a task starts through `rtdb_effects::task::spawn`.
 It also refuses a hash map or hash set in the crates its `DECIDING` names, unless the file allows `clippy::disallowed_types` and says why no walk decides anything.
 Deciding crates also deny the methods in the root `clippy.toml`, which resolves types and so sees `Instant::elapsed`.
 A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `panic` and `unreachable` there may not panic: a state that should be impossible is a typed refusal, or a narrow allowance names what rules it out.

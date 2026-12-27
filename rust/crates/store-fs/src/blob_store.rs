@@ -17,6 +17,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use logkeeper_durable::{Disk, Media, Synced, Written};
+use logkeeper_effects::Entropy;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
     ChildTail, CreateOutcome, DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation,
@@ -67,9 +68,10 @@ impl FsConfig {
     pub async fn open(
         &self,
         io: Arc<IoRegion>,
+        entropy: Arc<dyn Entropy>,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        let (store, profile) = open_probed(self, io).await?;
+        let (store, profile) = open_probed(self, io, entropy).await?;
         let leases = store.ephemeral();
         OpenedProvider::from_probed(profile, store, leases, storage_root)
     }
@@ -78,9 +80,10 @@ impl FsConfig {
     pub async fn open_retirement(
         &self,
         io: Arc<IoRegion>,
+        entropy: Arc<dyn Entropy>,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        let store = open_store(self, io).await?;
+        let store = open_store(self, io, entropy).await?;
         let root = store.root.clone();
         let apple_sync = store.apple_sync;
         store.io.run(&ReadContext::foreground(), move || probe_full_sync(&root, apple_sync)).await?;
@@ -93,25 +96,26 @@ pub struct FsBlobStore {
     root: Arc<PathBuf>,
     namespace: NamespaceId,
     io: Arc<IoRegion>,
+    entropy: Arc<dyn Entropy>,
     apple_sync: AppleSync,
     cas_lock: Arc<RootLock>,
     custody: Custody,
 }
 
 /// A handle on `config`'s root that leaves its stage alone.
-async fn open_store(config: &FsConfig, io: Arc<IoRegion>) -> Result<Arc<FsBlobStore>> {
+async fn open_store(config: &FsConfig, io: Arc<IoRegion>, entropy: Arc<dyn Entropy>) -> Result<Arc<FsBlobStore>> {
     let root = canonical_root(config, &io).await?;
     let held = root.clone();
     let apple_sync = config.apple_sync;
     let lock = io.run(&ReadContext::foreground(), move || RootLock::open(&held, apple_sync)).await?;
-    Ok(FsBlobStore::held(config, io, root, lock))
+    Ok(FsBlobStore::held(config, io, entropy, root, lock))
 }
 
 impl FsBlobStore {
-    fn held(config: &FsConfig, io: Arc<IoRegion>, root: PathBuf, lock: RootLock) -> Arc<Self> {
+    fn held(config: &FsConfig, io: Arc<IoRegion>, entropy: Arc<dyn Entropy>, root: PathBuf, lock: RootLock) -> Arc<Self> {
         let namespace = NamespaceId::from_probe(format!("fs:{}", root.display()));
         Arc::new(Self {
-            root: Arc::new(root), namespace, io, apple_sync: config.apple_sync, cas_lock: Arc::new(lock),
+            root: Arc::new(root), namespace, io, entropy, apple_sync: config.apple_sync, cas_lock: Arc::new(lock),
             custody: Custody::Durable,
         })
     }
@@ -123,11 +127,17 @@ impl FsBlobStore {
             root: Arc::clone(&self.root),
             namespace: self.namespace.clone(),
             io: Arc::clone(&self.io),
+            entropy: Arc::clone(&self.entropy),
             apple_sync: self.apple_sync,
             cas_lock: Arc::clone(&self.cas_lock),
             custody: Custody::Ephemeral,
         })
     }
+}
+
+/// A name that no other object or stage has.
+fn drawn(entropy: &dyn Entropy) -> Result<Uuid> {
+    Ok(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?))
 }
 
 async fn canonical_root(config: &FsConfig, io: &IoRegion) -> Result<PathBuf> {
@@ -147,18 +157,20 @@ async fn canonical_root(config: &FsConfig, io: &IoRegion) -> Result<PathBuf> {
 async fn open_probed(
     config: &FsConfig,
     io: Arc<IoRegion>,
+    entropy: Arc<dyn Entropy>,
 ) -> Result<(Arc<FsBlobStore>, ProviderProfile)> {
     let root = canonical_root(config, &io).await?;
     let held = root.clone();
     let apple_sync = config.apple_sync;
+    let probe = drawn(entropy.as_ref())?;
     let (durability, lock) = io.run(&ReadContext::foreground(), move || {
         let durability = probe_full_sync(&held, apple_sync)?;
         let metadata_probe = tempfile::NamedTempFile::new_in(&held).map_err(|error| Error::io(&held, error))?;
-        object_metadata::write(metadata_probe.as_file(), metadata_probe.path(), Uuid::new_v4(), [0; 32])?;
+        object_metadata::write(metadata_probe.as_file(), metadata_probe.path(), probe, [0; 32])?;
         let lock = RootLock::open_sweeping(&held, apple_sync, || sweep_stage_dir(&held, apple_sync))?;
         Ok((durability, lock))
     }).await?;
-    let store = FsBlobStore::held(config, io, root, lock);
+    let store = FsBlobStore::held(config, io, entropy, root, lock);
     let namespace = store.namespace.clone();
     let profile = ProviderProfile {
         namespace,
@@ -604,10 +616,10 @@ impl BlobStore for FsBlobStore {
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         let custody = self.custody;
+        let generation = drawn(self.entropy.as_ref())?;
         self.io.run(&ReadContext::foreground(), move || {
             #[cfg(test)]
             let _barrier = (custody == Custody::Ephemeral).then(crate::durability::NoLeaseBarrier::start);
-            let generation = Uuid::new_v4();
             let dest = root.join(key.as_str());
             let created = match custody {
                 Custody::Durable => {
@@ -635,10 +647,10 @@ impl BlobStore for FsBlobStore {
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         let custody = self.custody;
+        let generation = drawn(self.entropy.as_ref())?;
         self.io.run(&ReadContext::foreground(), move || {
             #[cfg(test)]
             let _barrier = (custody == Custody::Ephemeral).then(crate::durability::NoLeaseBarrier::start);
-            let generation = Uuid::new_v4();
             let dest = root.join(key.as_str());
             let durable = match custody {
                 Custody::Durable => {
@@ -833,8 +845,8 @@ impl BlobStore for FsBlobStore {
         if rtdb_effects::buggify!("store_fs::delay_stage_flush") {
             rtdb_effects::yield_now().await;
         }
+        let generation = drawn(self.entropy.as_ref())?;
         self.io.run(&ReadContext::foreground(), move || {
-            let generation = Uuid::new_v4();
             let path = stage_path(&root, generation);
             let staged = prepare_stage(Disk(apple_sync.into()), &path, &root, generation, payload)?;
             let _guard = lock.lock(Custody::Durable)?;
@@ -930,7 +942,7 @@ impl BlobStore for FsBlobStore {
     }
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
-        let stage_id = Uuid::new_v4();
+        let stage_id = drawn(self.entropy.as_ref())?;
         let root = self.root.clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
@@ -1068,7 +1080,7 @@ mod tests {
         let effects = DeterministicEffects::new(Seed(33), FaultPlan::empty()).unwrap();
         let io = IoRegion::new(Arc::clone(effects.effects().monotonic()));
         effects.block_on(async {
-            let (store, _) = open_probed(&FsConfig::new(directory.path()), io).await.unwrap();
+            let (store, _) = open_probed(&FsConfig::new(directory.path()), io, Arc::clone(effects.effects().entropy())).await.unwrap();
             let key = ObjectKey::new("objects/split").unwrap();
             let ctx = ReadContext::foreground();
             let bytes = Bytes::from_static(b"012345678");
@@ -1099,7 +1111,7 @@ mod tests {
     #[tokio::test]
     async fn filesystem_blob_store_passes_contract_suite() {
         let directory = tempfile::tempdir().unwrap();
-        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()))
+        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy())
             .await
             .unwrap();
         contract::exercise(store.as_ref(), "plain").await;
@@ -1110,7 +1122,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let effects = DeterministicEffects::new(Seed(10), FaultPlan::empty()).unwrap();
         effects.block_on(async {
-            let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()))
+            let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy())
                 .await
                 .unwrap();
             let faulty = Faulty::new(store, effects.consultation(), ProcessIdentity::new("n1"));
@@ -1123,14 +1135,14 @@ mod tests {
     async fn open_refuses_missing_directory_and_sweeps_stale_stages() {
         let dir = tempfile::tempdir().unwrap();
         let missing = FsConfig::new(dir.path().join("does-not-exist"));
-        let err = missing.open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.err().unwrap();
+        let err = missing.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.err().unwrap();
         assert!(matches!(err, Error::ProbeRefused { .. }));
 
         let stale = dir.path().join(STAGE_DIR);
         fs::create_dir_all(&stale).unwrap();
         fs::write(stale.join("orphan"), b"uncommitted").unwrap();
 
-        let opened = FsConfig::new(dir.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(dir.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap();
         assert!(!stale.join("orphan").exists());
         assert!(matches!(opened.profile.locality, Locality::LocalFiles(_)));
         assert!(matches!(opened.profile.versioning, Versioning::Unversioned { .. }));
@@ -1141,24 +1153,24 @@ mod tests {
     async fn a_handle_opening_beside_a_holder_in_another_process_leaves_its_staged_uploads() {
         let dir = tempfile::tempdir().unwrap();
         let config = FsConfig::new(dir.path());
-        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap());
+        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap());
         let in_flight = dir.path().join(STAGE_DIR).join("in-flight");
         let other_process = File::open(dir.path().join(HOLDERS_LOCK)).unwrap();
         other_process.lock_shared().unwrap();
         fs::write(&in_flight, b"staged by the other process").unwrap();
 
-        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap());
+        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap());
         assert!(in_flight.exists());
 
         drop(other_process);
-        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap());
+        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap());
         assert!(!in_flight.exists(), "a handle opening alone sweeps");
     }
 
     #[tokio::test]
     async fn child_probe_reports_truncation_and_ignores_nested_and_unrelated_paths() {
         let directory = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap();
         let registers = opened.registers;
         for name in ["members/a", "members/keys", "members/nested/c", "outside/d"] {
             registers.create(&ObjectKey::new(name).unwrap(), Bytes::from_static(b"record")).await.unwrap();
@@ -1182,7 +1194,7 @@ mod tests {
     #[tokio::test]
     async fn a_regular_file_at_the_member_prefix_cannot_supply_a_complete_listing() {
         let directory = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap();
         let registers = directory.path().join("registers");
         fs::create_dir_all(&registers).unwrap();
         fs::write(registers.join("members"), b"malformed").unwrap();
@@ -1196,7 +1208,7 @@ mod tests {
     #[tokio::test]
     async fn a_dangling_member_path_is_unreadable_in_listing_and_exact_reads() {
         let directory = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap();
         let members = directory.path().join("registers/members");
         fs::create_dir_all(&members).unwrap();
         std::os::unix::fs::symlink(members.join("missing"), members.join("member")).unwrap();
@@ -1213,7 +1225,7 @@ mod tests {
     #[tokio::test]
     async fn a_rebound_directory_cannot_certify_complete_membership() {
         let disk = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(disk.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(disk.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap();
         let directory = disk.path().join("registers/members");
         fs::create_dir_all(&directory).unwrap();
         for name in ["a", "b"] {
@@ -1239,7 +1251,7 @@ mod tests {
     #[tokio::test]
     async fn child_listing_resumes_the_owned_directory_cursor() {
         let directory = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap();
         let path = directory.path().join("registers/members");
         fs::create_dir_all(&path).unwrap();
         let limit = rtdb_blob::DEFAULT_LIST_PAGE_LIMIT;
@@ -1265,7 +1277,7 @@ mod tests {
     #[tokio::test]
     async fn a_directory_cursor_holds_the_windows_directory_until_exhaustion() {
         let disk = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(disk.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(disk.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await.unwrap();
         let directory = disk.path().join("registers/members");
         fs::create_dir_all(&directory).unwrap();
         for name in ["a", "b"] {
@@ -1291,8 +1303,8 @@ mod tests {
     async fn replacement_and_recreation_never_reuse_the_same_generation() {
         let directory = tempfile::tempdir().unwrap();
         let config = FsConfig::new(directory.path());
-        let (one, _) = open_probed(&config, IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
-        let two = open_store(&config, IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+        let (one, _) = open_probed(&config, IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy()).await.unwrap();
+        let two = open_store(&config, IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy()).await.unwrap();
         {
             let _held = one.cas_lock.lock(Custody::Durable).unwrap();
             let elsewhere = File::open(directory.path().join(CAS_LOCK)).unwrap();
@@ -1311,7 +1323,7 @@ mod tests {
         let CreateOutcome::Created(current) = one.create(&key, bytes).await.unwrap() else { panic!() };
         assert_ne!(current, old);
         drop((one, two));
-        let (reopened, _) = open_probed(&config, IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+        let (reopened, _) = open_probed(&config, IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy()).await.unwrap();
         assert_eq!(reopened.head(&key, &ReadContext::foreground()).await.unwrap().tag, current);
     }
 
@@ -1320,15 +1332,15 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let config = FsConfig::new(directory.path());
         let storage_root = StorageRoot::root();
-        let opened = config.open(IoRegion::new(rtdb_effects::system::monotonic()), &storage_root).await.unwrap();
+        let opened = config.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &storage_root).await.unwrap();
         let key = ObjectKey::new("upload").unwrap();
         let bytes = Bytes::from_static(b"same");
         let aborted = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
         assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
         assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
         let active = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
-        let _retirement = config.open_retirement(IoRegion::new(rtdb_effects::system::monotonic()), &storage_root).await.unwrap();
-        let other_writer = config.open(IoRegion::new(rtdb_effects::system::monotonic()), &storage_root).await.unwrap();
+        let _retirement = config.open_retirement(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &storage_root).await.unwrap();
+        let other_writer = config.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &storage_root).await.unwrap();
         let published = other_writer.immutable.complete_staged(&active, sha256(&bytes), 4).await.unwrap();
         let completed = opened.immutable.completed(&active).await.unwrap().unwrap();
         assert_eq!(completed.tag, published.tag);
@@ -1348,7 +1360,7 @@ mod tests {
     #[tokio::test]
     async fn inventory_refuses_in_scope_bad_entries_and_never_opens_siblings() {
         let directory = tempfile::tempdir().unwrap();
-        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy()).await.unwrap();
         let prefix = ObjectKey::new("inventory").unwrap();
         let ctx = ReadContext::foreground();
         fs::create_dir(directory.path().join("unrelated")).unwrap();
@@ -1370,7 +1382,7 @@ mod tests {
         use std::{io::ErrorKind, os::unix::fs::PermissionsExt};
 
         let directory = tempfile::tempdir().unwrap();
-        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy()).await.unwrap();
         let key = ObjectKey::new("protected/object").unwrap();
         store.create(&key, Bytes::from_static(b"x")).await.unwrap();
         let path = directory.path().join(key.as_str());
@@ -1391,9 +1403,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cfg = FsConfig::new(dir.path());
         let root = StorageRoot::parse("cell-a").unwrap();
-        let opened = cfg.open(IoRegion::new(rtdb_effects::system::monotonic()), &root).await.unwrap();
+        let opened = cfg.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &root).await.unwrap();
         let ((units, leases), spaces) = opened.open_units(|units, _, _, leases| Ok::<_, Error>((units, leases))).unwrap();
-        let retirement = cfg.open_retirement(IoRegion::new(rtdb_effects::system::monotonic()), &root).await.unwrap();
+        let retirement = cfg.open_retirement(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &root).await.unwrap();
 
         // The reservation grants a single conditional fill on the lease mount.
         let held = ObjectKey::new("held-answers/db/0000000000000001/digest").unwrap();

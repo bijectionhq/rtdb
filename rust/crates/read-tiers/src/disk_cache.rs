@@ -304,7 +304,7 @@ impl DiskWriter {
         if tokio::runtime::Handle::try_current()
             .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread)
         {
-            tokio::spawn(async move {
+            rtdb_effects::task::spawn(async move {
                 Self::run_async(shared, rx).await;
                 let _ = done.send(());
             });

@@ -290,7 +290,7 @@ impl PageCache {
     /// a runtime that ends takes the task with it.
     pub fn ageing(self: Arc<Self>, monotonic: Arc<dyn logkeeper_effects::Monotonic>) -> Arc<Self> {
         let cache = Arc::downgrade(&self);
-        tokio::spawn(async move {
+        rtdb_effects::task::spawn(async move {
             loop {
                 monotonic.sleep(PAGE_AGE / 2).await;
                 let Some(cache) = cache.upgrade() else { return };

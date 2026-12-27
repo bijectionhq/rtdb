@@ -117,7 +117,7 @@ def item_end(code, i):
     return len(code) - 1
 
 
-REGION_ATTR = re.compile(r'#\s*\[\s*(?:(?P<cfg>cfg\s*\()|test\s*\])')
+REGION_ATTR = re.compile(r'#\s*\[\s*(?:(?P<cfg>cfg\s*\()|(?:tokio\s*::\s*)?test\s*(?:\([^\]]*\)\s*)?\])')
 INNER_CFG = re.compile(r'#!\s*\[\s*cfg\s*\(')
 MOD_DECL = re.compile(rf'((?:#\s*\[[^\]]*\]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+({IDENT})\s*;')
 HAS_MOD_DECL = re.compile(rf'\bmod\s+{IDENT}\s*;')

@@ -67,7 +67,7 @@ impl EvidenceArchiver {
 
     fn enqueue(&mut self, work: super::super::cut_evidence::FullEvidenceWork) {
         if self.active.is_none() {
-            self.active = Some(AbortOnDropHandle::new(tokio::spawn(work.run())));
+            self.active = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(work.run())));
         } else {
             let (has_pending, queued_through) = match self.pending.as_ref() {
                 Some(queued) => (true, queued.through().0),
@@ -88,7 +88,7 @@ impl EvidenceArchiver {
         });
         self.active = None;
         if let Some(next) = self.pending.take() {
-            self.active = Some(AbortOnDropHandle::new(tokio::spawn(next.run())));
+            self.active = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(next.run())));
         }
         outcome
     }
@@ -333,7 +333,7 @@ async fn drive(
                     let preparing_at = clock.now();
                     if !flight.is_empty() {
                         let lent = stage.start_preparing(|mut auth| {
-                            let task = AbortOnDropHandle::new(tokio::spawn(async move {
+                            let task = AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
                                 let prepared = auth.prepare(writes).await;
                                 (auth, prepared)
                             }));
@@ -1172,7 +1172,7 @@ impl SideRefresh {
         let remaining = members.get();
         let cohort = RefreshCohort::new(seat, members);
         let (send, batches) = mpsc::channel(remaining);
-        let task = AbortOnDropHandle::new(tokio::spawn(async move {
+        let task = AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
             use futures::StreamExt;
             let mut prepared = futures::stream::iter(deferred.into_iter().map(|(mut work, partial)| {
                 let (snapshot, cohort, wall, buffers, memory) = (&snapshot, &cohort, &wall, &buffers, &memory);

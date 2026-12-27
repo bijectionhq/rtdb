@@ -101,7 +101,7 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
             Opened::Kept => {
                 cache.opening.remove(&db_id);
                 cache.ready.insert(db_id, Arc::clone(&slot), 1);
-                tokio::spawn(Self::release_at_end(Arc::downgrade(&self.followed), db_id, Arc::downgrade(&slot), pair.0.follower_end()));
+                rtdb_effects::task::spawn(Self::release_at_end(Arc::downgrade(&self.followed), db_id, Arc::downgrade(&slot), pair.0.follower_end()));
             }
         }
         Ok(pair.clone())

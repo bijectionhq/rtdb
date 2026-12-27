@@ -18,6 +18,7 @@ rtdb-effects.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
 logkeeper-durable.workspace = true
+logkeeper-effects.workspace = true
 bytes.workspace = true
 parking_lot.workspace = true
 serde.workspace = true

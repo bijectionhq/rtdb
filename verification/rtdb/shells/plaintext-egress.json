@@ -150,7 +150,7 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "the unread writers are found by the time of their last read and released on their own tasks": "checked_sub\\(SEAT_UNREAD_FOR\\)[\\s\\S]*?unread_since\\(before\\);\\s*for \\(db_id, seat\\) in unread \\{\\s*let serving = Arc::clone\\(self\\);\\s*tokio::spawn\\(async move \\{[\\s\\S]*?release_seat\\(Db\\(db_id\\.uuid\\(\\)\\), &seat, &budget\\)\\.await"
+        "the unread writers are found by the time of their last read and released on their own tasks": "checked_sub\\(SEAT_UNREAD_FOR\\)[\\s\\S]*?unread_since\\(before\\);\\s*for \\(db_id, seat\\) in unread \\{\\s*let serving = Arc::clone\\(self\\);\\s*rtdb_effects::task::spawn\\(async move \\{[\\s\\S]*?release_seat\\(Db\\(db_id\\.uuid\\(\\)\\), &seat, &budget\\)\\.await"
       }
     },
     {

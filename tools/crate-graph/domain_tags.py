@@ -45,9 +45,7 @@ NESTED = {
     ("rtdb/place/v1", "rtdb/place/v1\\0"): "the first derives the key from the lineage secret, and the second is taken under that key",
 }
 # A tag that more than one crate states: the one message that all of them compute.
-SHARED = {
-    "rtdb/zone-map-label/v1\\0": "a section and a unit give a label the same bit",
-}
+SHARED = {}
 
 
 def unescaped(text):

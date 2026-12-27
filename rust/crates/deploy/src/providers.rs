@@ -417,7 +417,10 @@ pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpac
             })?;
             let opened = rtdb_store_fs::FsConfig::new(dir)
                 .with_apple_sync(apple_sync()?)
-                .open(rtdb_blob::IoRegion::new(Arc::clone(bound.effects().monotonic())), &rtdb_blob::StorageRoot::root())
+                .open(
+                    rtdb_blob::IoRegion::new(Arc::clone(bound.effects().monotonic())), Arc::clone(bound.effects().entropy()),
+                    &rtdb_blob::StorageRoot::root(),
+                )
                 .await?;
             Ok(opened.registers)
         }
@@ -515,8 +518,8 @@ async fn local_objects(
     })?;
     let io = rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic()));
     let config = rtdb_store_fs::FsConfig::new(dir).with_apple_sync(apple_sync()?);
-    let opened = config.open(Arc::clone(&io), root).await?;
-    let retirement = if with_retirement { Some(Arc::new(config.open_retirement(io, root).await?)) } else { None };
+    let opened = config.open(Arc::clone(&io), Arc::clone(effects.entropy()), root).await?;
+    let retirement = if with_retirement { Some(Arc::new(config.open_retirement(io, Arc::clone(effects.entropy()), root).await?)) } else { None };
     Ok(OpenedObjects { opened, retirement })
 }
 
@@ -545,8 +548,9 @@ async fn cloud_objects(
             config.prefix = prefix.clone();
             let http = object_http(config.endpoint()?.as_str(), ca_certificate, effects)?;
             let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> = Arc::new(object_token::ObjectToken(token_file.clone()));
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
+            let ports = rtdb_azure::AzurePorts { wall, entropy: Arc::clone(effects.entropy()) };
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), ports.clone(), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, ports, root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })
         }
         CloudObjects::Gcs { project_id, bucket, prefix, token_file, ca_certificate } => {

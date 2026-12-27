@@ -60,7 +60,7 @@ impl BucketKeyService {
             let key = root.join(KEY_FILE);
             let medium = |directory: &str, region: &str| -> Result<Medium> {
                 Ok(Medium {
-                    bucket: Arc::new(FileBucket::open(root.join(directory), region, runtime.clone())?),
+                    bucket: Arc::new(FileBucket::open(root.join(directory), region, runtime.clone(), entropy.clone())?),
                     keystore: Arc::new(FileKeystore::open(&key, region, entropy.clone())?),
                 })
             };
@@ -74,18 +74,22 @@ impl BucketKeyService {
 /// A key bucket on a local directory.
 pub struct FileBucket {
     runtime: Arc<dyn Monotonic>,
+    entropy: Arc<dyn Entropy>,
     root: PathBuf,
     region: String,
 }
 
 impl FileBucket {
     /// Creates `root` if it does not exist.
-    pub fn open(root: impl Into<PathBuf>, region: impl Into<String>, runtime: Arc<dyn Monotonic>) -> Result<Self> {
+    pub fn open(
+        root: impl Into<PathBuf>, region: impl Into<String>, runtime: Arc<dyn Monotonic>, entropy: Arc<dyn Entropy>,
+    ) -> Result<Self> {
         let root = root.into();
         ensure_directory(&root, &root).map_err(|error| io_failure("create the key directory", &error))?;
         Ok(Self {
             root,
             runtime,
+            entropy,
             region: region.into(),
         })
     }
@@ -125,13 +129,13 @@ impl KeyBucket for FileBucket {
     }
 
     async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> {
-        let (root, path, bytes) = (self.root.clone(), self.path(name)?, bytes.to_vec());
-        blocking(self.runtime.as_ref(), "create a key object", move || create_file(&root, &path, &bytes)).await
+        let (root, path, bytes, entropy) = (self.root.clone(), self.path(name)?, bytes.to_vec(), Arc::clone(&self.entropy));
+        blocking(self.runtime.as_ref(), "create a key object", move || create_file(&root, &path, &bytes, entropy.as_ref())).await
     }
 
     async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let (root, path, bytes) = (self.root.clone(), self.path(name)?, bytes.to_vec());
-        blocking(self.runtime.as_ref(), "replace a key object", move || replace_file(&root, &path, &bytes)).await
+        let (root, path, bytes, entropy) = (self.root.clone(), self.path(name)?, bytes.to_vec(), Arc::clone(&self.entropy));
+        blocking(self.runtime.as_ref(), "replace a key object", move || replace_file(&root, &path, &bytes, entropy.as_ref())).await
     }
 }
 
@@ -195,7 +199,7 @@ fn absence<T>(done: &io::Result<T>) -> Option<bool> {
 /// A new key at `path`, or the one that another opener created there first.
 fn create_key(path: &Path, entropy: &dyn Entropy) -> Result<DataKey> {
     let created = random_key(entropy)?;
-    let bound = parent(path).and_then(|directory| create_file(directory, path, &*created))
+    let bound = parent(path).and_then(|directory| create_file(directory, path, &*created, entropy))
         .map_err(|error| io_failure("create the domain key", &error))?;
     if file_step::adopts_other(bound) {
         read_key(path).map_err(|error| io_failure("read the domain key", &error))
@@ -227,10 +231,10 @@ fn read_key(path: &Path) -> io::Result<DataKey> {
 }
 
 /// Binds `bytes` at `path` only if nothing is bound there. `false` if taken.
-fn create_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<bool> {
+fn create_file(root: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy) -> io::Result<bool> {
     let directory = parent(path)?;
     ensure_directory(root, directory)?;
-    let (temp, staged) = write_temp(directory, path, bytes)?;
+    let (temp, staged) = write_temp(directory, path, bytes, entropy)?;
     let published = staged.publish_new();
     let removed = fs::remove_file(&temp);
     let bound = published?;
@@ -244,11 +248,11 @@ fn create_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<bool> {
 
 /// Replaces whatever is bound at `path`; the previous file is unlinked. A create that stopped before it removed its temp
 /// file left the old bytes under a second name, so that name goes first. A writer that still uses it fails.
-fn replace_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn replace_file(root: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy) -> io::Result<()> {
     let directory = parent(path)?;
     ensure_directory(root, directory)?;
     remove_left_overs(directory, &temp_prefix(path)?)?;
-    let (temp, staged) = write_temp(directory, path, bytes)?;
+    let (temp, staged) = write_temp(directory, path, bytes, entropy)?;
     let published = staged.publish().inspect_err(|_| {
         let _ = fs::remove_file(&temp);
     })?;
@@ -275,8 +279,9 @@ fn temp_prefix(path: &Path) -> io::Result<String> {
 }
 
 /// A synced file of `bytes` for the name `path`, and the temporary name that its caller removes.
-fn write_temp(directory: &Path, path: &Path, bytes: &[u8]) -> io::Result<(PathBuf, Synced<Disk>)> {
-    let temp = directory.join(format!("{}{}", temp_prefix(path)?, uuid::Uuid::new_v4()));
+fn write_temp(directory: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy) -> io::Result<(PathBuf, Synced<Disk>)> {
+    let unique = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|error| io::Error::other(error.to_string()))?);
+    let temp = directory.join(format!("{}{unique}", temp_prefix(path)?));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -356,7 +361,7 @@ mod tests {
     #[tokio::test]
     async fn a_replace_removes_the_copy_that_a_stopped_create_left() {
         let directory = tempfile::tempdir().unwrap();
-        let bucket = FileBucket::open(directory.path(), PRIMARY_REGION, rtdb_effects::system::effects().monotonic().clone()).unwrap();
+        let bucket = FileBucket::open(directory.path(), PRIMARY_REGION, rtdb_effects::system::monotonic(), rtdb_effects::system::entropy()).unwrap();
         for name in ["keys/d/1", "keys/d/2"] {
             assert!(bucket.create(name, b"live").await.unwrap());
         }
