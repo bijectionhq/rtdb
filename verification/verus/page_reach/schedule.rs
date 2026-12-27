@@ -44,7 +44,7 @@ pub(super) proof fn placement<P>(d: &TopDependencies<P>, sketches: bool, job: Ta
         Task::Top => false,
         Task::Table => d.tables@.contains(p),
         Task::Census(left) => left == tasks::KEY_BYTES && d.census == Some(p),
-        Task::Page => d.meta@.contains(p) || d.schema@.contains(p) || d.stats == Some(p)
+        Task::Page => d.meta@.contains(p) || d.schema@.contains(p) || d.series@.contains(p) || d.stats == Some(p)
             || (sketches && d.sketches@.contains(p)),
     },
 {

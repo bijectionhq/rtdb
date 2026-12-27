@@ -48,7 +48,7 @@ pub(super) struct TopPage {
     pub(super) head: TopMeta,
     pub(super) census: Option<PageRef>,
     pub(super) schema: Vec<PageRef>,
-    pub(super) series: super::series::Directory,
+    pub(super) series: Option<PageRef>,
     pub(super) stats: Option<PageRef>,
     /// Each sketch page by table oid, committed to by its digest alone.
     pub(super) sketches: Vec<TopSketch>,
@@ -73,7 +73,7 @@ impl TopPage {
             TopMeta::Paged(pages) => pages,
         };
         let mut children = registers.iter().chain(self.census.iter()).chain(self.schema.iter())
-            .chain(self.series.iter().flat_map(|(_, _, pages)| pages)).chain(self.stats.iter())
+            .chain(self.series.iter()).chain(self.stats.iter())
             .chain(self.sketches.iter().map(|sketch| &sketch.page))
             .chain(self.tables.iter().map(|table| &table.page));
         if children.any(|page| !readback::child(
@@ -102,7 +102,7 @@ impl TopPage {
             meta,
             census: self.census,
             schema: self.schema,
-            series: self.series.into_iter().flat_map(|(_, _, pages)| pages).collect(),
+            series: self.series.into_iter().collect(),
             stats: self.stats,
             sketches: self.sketches.into_iter().map(|sketch| sketch.page).collect(),
             tables: self.tables.into_iter().map(|table| table.page).collect(),

@@ -394,9 +394,7 @@ impl IndexHead {
         InstantSeriesManifest::NAME,
     ];
 
-    /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
-    /// names of kept forks): a root image keeps them on its schema page, the one catalog page that holds names, and
-    /// every other snapshot on its top page.
+    /// The register snapshots kept with the schema. The series register has its own subtree.
     pub(crate) const NAMED_SNAPSHOTS: &[&str] = &[
         Lineage::NAME,
         Definitions::NAME,
@@ -404,7 +402,6 @@ impl IndexHead {
         RowAddressHistory::NAME,
         GroupedExpiryCarries::NAME,
         ColdArchiveIndex::NAME,
-        InstantSeriesManifest::NAME,
     ];
 
     /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.

@@ -18,7 +18,7 @@
 //! is punctured. Only the writer that stores a page learns its digest, so every replica takes it from the root that
 //! names the page ([`BoundedCatalog::for_publication`]).
 //! Each schema slice keeps its name until its bytes change, independently of statistics.
-//! The top also authenticates the instant-series value directory. Its child pages open on demand.
+//! The top authenticates one series subtree for the manifest and value directory. Value pages open on demand.
 //!
 //! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.
 //! Leaf and table pages use `LEAF_PAGE_SEQ`'s subspace of the database id's names and top pages `TOP_PAGE_SEQ`'s, keyed
@@ -79,6 +79,7 @@ mod walk;
 mod extension;
 mod census_pages;
 mod series;
+mod series_catalog;
 pub(crate) use series::SeriesPages;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -110,7 +111,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 pub use super::readback::LEAF_PAGE_SEQ;
 #[cfg(test)]
 use super::readback::TOP_PAGE_SEQ;
-const PAGE_FORMAT: u32 = 35;
+const PAGE_FORMAT: u32 = 36;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
@@ -283,7 +284,7 @@ fn collect_delta_aux_edges(
         edges.insert(page.name, Vec::new());
     }
     for &page in &dependencies.series {
-        if delta_bytes(pages, page)?.is_some() { edges.insert(page.name, Vec::new()); }
+        series_catalog::SeriesCatalog::life_edges(page, pages, edges)?;
     }
     for &page in &dependencies.sketches {
         if delta_page::<SketchPage>(pages, page)?.is_some() {

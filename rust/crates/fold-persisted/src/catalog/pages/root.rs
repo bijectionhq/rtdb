@@ -30,7 +30,10 @@ use rtdb_history::admission::SchemaInventory;
 use rtdb_catalog::{TableCatalog, TableMeta};
 use super::extension::{missing_admission, required_extension, retired_layout};
 use rtdb_value::coord::Lsn;
-use crate::history::{DbHead, IndexHead};
+use crate::history::{DbHead, IndexHead, InstantSeriesManifest};
+use super::series_catalog::SeriesCatalog;
+
+const SERIES: &[&str] = &[InstantSeriesManifest::NAME];
 
 /// The head's value-free register snapshots, one encoded entry: inline in the top page while it is small, otherwise
 /// split over pages the top page names.
@@ -85,6 +88,7 @@ pub(super) struct RootImage {
     pub(super) head: HeadImage,
     pub(super) census: CensusPages,
     pub(super) series: super::SeriesPages,
+    series_catalog: SeriesCatalog,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
     /// What the head's register snapshots take, by section. It is stored nowhere, and an opener counts it again.
@@ -99,7 +103,7 @@ impl RootImage {
         let salt = TopSalt::MISSING;
         Self {
             database_id, salt, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
-            head: HeadImage::default(), series: super::SeriesPages::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
+            head: HeadImage::default(), series_catalog: SeriesCatalog::default(), series: super::SeriesPages::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             registers: SectionSizes::default(),
         }
     }
@@ -107,7 +111,7 @@ impl RootImage {
     /// The bytes that a head opened from this image keeps in memory: its registers, its schema page and its statistics page.
     fn held_bytes(&self) -> usize {
         root_step::held_root_bytes(self.head.bytes.len(), self.schema_page.bytes.len(), self.stats_page.bytes.len())
-            .saturating_add(self.series.held_bytes())
+            .saturating_add(self.series.held_bytes()).saturating_add(self.series_catalog.held_bytes())
     }
 
     fn section_sizes(&self) -> SectionSizes {
@@ -121,7 +125,7 @@ impl RootImage {
     }
 
     fn register_pages(&self) -> impl Iterator<Item = PageRef> + '_ {
-        self.head.pages.iter().copied().chain(self.schema_page.pages.iter().copied()).chain(self.stats_page.page)
+        self.head.pages.iter().copied().chain(self.schema_page.pages.iter().copied()).chain(self.stats_page.page).chain(self.series_catalog.pages())
     }
 
 
@@ -222,10 +226,14 @@ impl RootImage {
 
     fn record_head_snapshots(&mut self, head: &DbHead, schema: &TableCatalog, snapshots: Entry) -> Result<()> {
         let sizes = SectionSizes::of(snapshots.sections());
+        let (snapshots, register) = snapshots.split(SERIES);
         let (valueless, named) = snapshots.split(IndexHead::NAMED_SNAPSHOTS);
         if valueless.is_empty() {
             return Err(corrupt("A head checkpoint requires top-page registers"));
         }
+        let register = register.encode()?;
+        let values = self.series.clone();
+        self.series_catalog = self.series_catalog.clone().revised(self, &register, &values)?;
         let named = named.encode()?;
         self.registers = sizes;
         if *self.schema_page.registers != named {
@@ -247,7 +255,7 @@ impl RootImage {
 
     /// The authenticated register sections on the top and schema pages.
     fn head_sections(&self) -> Result<Option<Entry>> {
-        head_sections(&self.head, &self.schema_page)
+        head_sections(&self.head, &self.schema_page, &self.series_catalog)
     }
 
     fn staging_image(&self) -> Result<crate::history::StagingRoot> {
@@ -271,8 +279,8 @@ impl RootImage {
     }
 }
 
-fn head_sections(head: &HeadImage, schema: &SchemaImage) -> Result<Option<Entry>> {
-    match root_step::head_sections_state(head.bytes.is_empty(), schema.registers.is_empty()) {
+fn head_sections(head: &HeadImage, schema: &SchemaImage, series: &SeriesCatalog) -> Result<Option<Entry>> {
+    match root_step::head_sections_state(head.bytes.is_empty(), schema.registers.is_empty() && series.root().is_none()) {
         root_step::HeadSectionsState::Empty => return Ok(None),
         root_step::HeadSectionsState::MissingHead => {
             return Err(corrupt("Schema registers have no top-page head"));
@@ -281,13 +289,16 @@ fn head_sections(head: &HeadImage, schema: &SchemaImage) -> Result<Option<Entry>
     }
     let valueless = Entry::try_decode(&head.bytes)?;
     let named = Entry::try_decode(&schema.registers)?;
-    valueless.join(named, IndexHead::NAMED_SNAPSHOTS).map(Some)
+    let register = series.register()?;
+    valueless.join(named, IndexHead::NAMED_SNAPSHOTS).and_then(|entry| entry.join(register, SERIES)).map(Some)
         .ok_or_else(|| corrupt("A root image keeps a register snapshot on the wrong page"))
 }
 
 
 pub(super) struct CheckedTop {
     pub(super) top: TopPage,
+    pub(super) series_catalog: SeriesCatalog,
+    pub(super) series: super::SeriesPages,
     page: SchemaPage,
     schema_page: SchemaImage,
     head: HeadImage,
@@ -311,7 +322,12 @@ impl PageStore {
         self.require_memory(registers_within, None)?;
         let (page, schema_page) = self.load_schema_page(&top.schema, registers_within).await?;
         let head = self.load_head_image(&top.head, &mut weight).await?;
-        let sections = head_sections(&head, &schema_page)?;
+        let held = head.bytes.len().saturating_add(schema_page.bytes.len());
+        let (series_catalog, series) = SeriesCatalog::read(self, top.series, held).await?;
+        let series_bytes = series_catalog.held_bytes().saturating_add(series.held_bytes());
+        self.require_memory(held.saturating_add(series_bytes), None)?;
+        weight = weight.saturating_add(series_bytes);
+        let sections = head_sections(&head, &schema_page, &series_catalog)?;
         if let Some(sections) = &sections {
             let admission: rtdb_history::admission::SchemaAdmitted = sections.decode_section()?
                 .ok_or_else(|| corrupt("The catalog checkpoint lacks schema admission"))?;
@@ -320,7 +336,7 @@ impl PageStore {
             }
             IndexHead::checkpoint_admissions(sections, &self.codec.inventory()?)?;
         }
-        finish_checked_top(top, page, schema_page, head, sections, weight)
+        finish_checked_top(top, page, schema_page, head, sections, weight, series_catalog, series)
     }
 
     async fn load_schema_page(&self, pages: &[PageRef], registers_within: usize) -> Result<(SchemaPage, SchemaImage)> {
@@ -377,6 +393,8 @@ fn finish_checked_top(
     head: HeadImage,
     sections: Option<Entry>,
     weight: usize,
+    series_catalog: SeriesCatalog,
+    series: super::SeriesPages,
 ) -> Result<CheckedTop> {
     if top.extension_refs.is_some() {
         return Err(missing_admission());
@@ -384,7 +402,7 @@ fn finish_checked_top(
     top.require_distinct_table_oids()?;
     let weight = root_step::saturating_add_usize(weight, schema_page.bytes.len());
     let registers = SectionSizes::of(sections.iter().flat_map(Entry::sections));
-    Ok(CheckedTop { top, page, schema_page, head, registers, weight })
+    Ok(CheckedTop { top, page, schema_page, head, registers, weight, series_catalog, series })
 }
 
 fn index_stats_tables(counted: StatsPage) -> Result<BTreeMap<u32, StatsTable>> {
@@ -454,14 +472,14 @@ impl InstalledImage {
     }
 
     pub(super) async fn read(store: &PageStore, root: PageRef) -> Result<(Self, usize)> {
-        let CheckedTop { top, page, schema_page, head, registers, mut weight } = store.checked_top(root).await?;
+        let CheckedTop { top, page, schema_page, head, registers, mut weight, series_catalog, series } = store.checked_top(root).await?;
         let frontier = top.tail.frontier.map(Version);
         let stats_ref = top.stats;
         let (stats_bytes, counted) = match stats_ref {
             Some(reference) => {
                 let bytes = store.fetch(reference).await?;
                 let held = root_step::held_root_bytes(head.bytes.len(), schema_page.bytes.len(), bytes.len());
-                store.require_memory(held, registers.largest())?;
+                store.require_memory(held.saturating_add(series_catalog.held_bytes()).saturating_add(series.held_bytes()), registers.largest())?;
                 let page: StatsPage = decode(&bytes)?;
                 (bytes, page)
             }
@@ -483,7 +501,7 @@ impl InstalledImage {
         let census = CensusPages::read(store, top.census, &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), salt: top.salt, version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            series: super::SeriesPages::installed(top.series)?,
+            series, series_catalog,
             head, census, schema_page, stats_page, registers,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
@@ -590,6 +608,9 @@ impl BoundedCatalog {
         let own = ObjectSpace::from(next.root.database_id);
         self.localize_table_pages(&mut next, own).await?;
         next.root.series = self.root.series.localized(&mut next.root).await?;
+        let register = self.root.series_catalog.register()?.encode()?;
+        let values = next.root.series.clone();
+        next.root.series_catalog = self.root.series_catalog.revised(&mut next.root, &register, &values)?;
         localize_root_pages(&mut next.root, &mut next.sketches, own)?;
         Ok(next)
     }
@@ -648,6 +669,7 @@ impl BoundedCatalog {
         }
         next.root.head.pages = head_pages.into();
         next.root.series = self.root.series.shifted(shift_ref)?;
+        next.root.series_catalog = self.root.series_catalog.shifted(shift_ref)?;
         next.root.census = next.root.census.shift_fresh(&is_fresh, &shift_name)?;
         next.sketches = next.sketches.shift_fresh(&is_fresh, &shift_name)?;
         next.root.next_page = next_page;
@@ -848,6 +870,7 @@ impl BoundedCatalog {
         self.tables.write_pages(&since.tables, &fresh, &mut pages)?;
         self.root.census.write(&fresh, &mut pages);
         self.root.series.write(&fresh, &mut pages)?;
+        self.root.series_catalog.write(&fresh, &mut pages);
         for (slot, page) in self.root.head.pages.iter().enumerate().filter(|(_, page)| fresh(page)) {
             pages.push((page.name, Bytes::from(register_page(&self.root.head.bytes, slot)?)));
         }
@@ -885,7 +908,7 @@ impl BoundedCatalog {
                 else { TopMeta::Paged(self.root.head.pages.to_vec()) },
             census: self.root.census.page(),
             schema: self.root.schema_page.pages.to_vec(),
-            series: self.root.series.directory(),
+            series: self.root.series_catalog.root(),
             stats: self.root.stats_page.page,
             sketches: self.sketches.top()?,
             tables: self.tables.top(&self.schema)?,

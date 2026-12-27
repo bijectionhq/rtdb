@@ -7,6 +7,9 @@
 -- The live catalog supplies all scalars, successors, registry entries and page allocation state.
 -- A page miss requires fresh preparation before ordering.
 -- A fork records the predecessor catalog space, the version it inherits, and the root evidence.
+-- One optional series root commits to the register chunks and the ordered value directory, independently of schema pages.
+-- Series metadata pages hold at most 256 KiB, with up to 1024 children per branch.
+-- Rebasing or copying children updates every enclosing commitment and reachability includes the metadata and every value page.
 -- Catalog pages and roots are named in the database's catalog space.
 -- A checkpoint may write immutable pages before its RootPublish commits.
 -- At each physical cut the additive register keeps the first promoted catalog while pending competitors remain protected from collection.

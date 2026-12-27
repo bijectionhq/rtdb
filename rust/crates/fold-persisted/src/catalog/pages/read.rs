@@ -132,7 +132,11 @@ impl PageStore {
     ) -> Result<Option<Arc<BTreeSet<PageRef>>>> {
         match task {
             Task::Top => {
-                let edges = self.checked_top(page).await?.top.dependencies();
+                let checked = self.checked_top(page).await?;
+                let mut edges = checked.top.dependencies();
+                // Metadata was authenticated during register admission. Emit its full
+                // closure without issuing a second fetch or opening any value leaf.
+                edges.series = checked.series_catalog.pages().chain(checked.series.pages()).collect();
                 *pending = edges.schedule(sketches);
                 return Ok(Some(Arc::new(edges.sketches.into_iter().collect())));
             }

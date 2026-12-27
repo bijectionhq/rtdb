@@ -1164,7 +1164,8 @@ invariant ReadVerifiesDigestAndKey {
 -- One block decode supplies history evidence and directory membership checks at install.
 -- A cut identifies which slots carry commitments, including packed slots whose original commit precedes the cut.
 -- Keep labels, erasure membership, deadlines, acceptance time, signed starts and retraction masks in the visibility index.
--- Every value extent is a direct authenticated child of the root and contains at most 256 KiB.
+-- The top page authenticates one series subtree containing the paged block manifest and ordered directory.
+-- Each value extent is authenticated through that directory and contains at most 256 KiB.
 -- Installing a root and replaying evidence require no sample value reads.
 -- Rewriting an installed root against an older base resolves precisely the value pages in the publication interval.
 -- Delivery checks page digests, the exact length and the complete value commitment.

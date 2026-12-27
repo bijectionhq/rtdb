@@ -569,7 +569,18 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     let edges = delta.life_edges()?;
     let pages = image.root.series.pages().collect::<Vec<_>>();
     assert_eq!(pages.len(), 3);
-    for page in &pages { assert!(edges[&delta.root().unwrap().name].contains(&page.edge())); }
+    let top = decode_top(&delta.pages.last().unwrap().1)?;
+    let parent = top.series.unwrap();
+    assert!(edges[&delta.root().unwrap().name].contains(&parent.edge()));
+    for page in &pages {
+        assert!(!edges[&delta.root().unwrap().name].contains(&page.edge()));
+        assert!(edges.values().any(|children| children.contains(&page.edge())));
+    }
+    let shifted = image.with_shifted_fresh_pages(0, 7)?;
+    let moved = shifted.write_delta(&empty, Lsn(1))?.life_edges()?;
+    for page in shifted.root.series.pages() {
+        assert!(moved.values().any(|children| children.contains(&page.edge())));
+    }
     let root = written(&image, &empty, &store).await;
     let mut rewritten = installed(root, &store).await;
     rewritten.prepare_series_delta(&empty).await?;
@@ -1466,7 +1477,7 @@ fn a_catalog_tail_round_trips_the_frontier_independently_of_pruning() {
             let page = TopPage {
                 format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: [3; 32], version_line: [3; 32],
                 at: through, next_page: 0, tail: TopTail::with_frontier(fold.frontier.map(|version| version.0)), fold,
-                head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: Vec::new(), stats: None,
+                head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: None, stats: None,
                 sketches: Vec::new(), tables: Vec::new(), pruning_frontiers: pruning, extension_refs: None,
             };
             let bytes = encode_top(&page).unwrap();
@@ -1609,7 +1620,7 @@ fn the_top_page_checks_its_own_cursor_and_the_subspace_of_every_child() -> Resul
     let reference = |space: SpaceId, seq| PageRef { name: ObjectName { space: space.into(), seq }, digest: [1; 32] };
     let mut top = TopPage {
         format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: database_id().0, version_line: database_id().0, at: 1, next_page: full,
-        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: Vec::new(), stats: None,
+        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: None, stats: None,
         sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
         extension_refs: None,
     };
@@ -1663,7 +1674,7 @@ fn delta_rejects_a_table_at_the_unissued_cursor_even_with_the_new_digest() -> Re
 fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     let page = TopPage {
         format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: [3; 32], version_line: [3; 32], at: 1, next_page: 0,
-        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: Vec::new(), stats: None,
+        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), series: None, stats: None,
         sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
         extension_refs: None,
     };
@@ -1673,6 +1684,11 @@ fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     let anchor = PageRef { name: ObjectName { space: database_id().into(), seq: 5 }, digest: [1; 32] };
     bincode::serialize_into(&mut bytes, &anchor).unwrap();
     assert_eq!(decode_top(&bytes).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
+}
+
+#[test]
+fn catalog_refuses_flat_series_directories() {
+    refuses_retired_page_format(35);
 }
 
 #[test]

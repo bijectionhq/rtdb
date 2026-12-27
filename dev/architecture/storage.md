@@ -1346,13 +1346,16 @@ Settlement never releases a logical reply.
 
 ## Instant-series value pages
 
-Catalog format 35 separates the binary column of native series from the checkpoint visibility index.
+Catalog format 36 separates the binary column of native series from the checkpoint visibility index.
 The register retains signed starts, origins, acceptance and expiry, labels, units, zone maps and cut-stamped retractions.
 A committed put through the checkpoint cut names its value by SHA-256 digest and unsigned length.
 Later log puts and staged values carry their original binary bytes, including values that happen to look like references.
 Slots retain the origin of their put when a floor packs them into a newer block.
 
-The top page authenticates an ordered directory of distinct values.
+One optional reference on the top page authenticates a tree of register chunks and directory pages.
+The series register includes block lists and retained feed edits, separately from schema pages.
+Metadata pages take at most 256 KiB and branches name at most 1024 children.
+Opening verifies the tree and traces the ordered directory of distinct values.
 Each entry names immutable pages of at most 256 KiB and a value shared by a feed edit and a slot has one entry.
 Publication reuses unchanged pages, rebases newly allocated names with the catalog and records every child in the reachability walk.
 A filtered fork and a checkpoint after erasure emit only entries referenced by the retained slots and feed.

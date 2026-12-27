@@ -42,10 +42,10 @@ verus! {
 
 pub open spec fn page_of(section: RootSection) -> RootPage {
     match section {
-        RootSection::RowAddresses | RootSection::InstantSeries | RootSection::Definitions | RootSection::Retention
+        RootSection::RowAddresses | RootSection::Definitions | RootSection::Retention
         | RootSection::Tables => RootPage::Schema,
         RootSection::Statistics => RootPage::Statistics,
-        RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases
+        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases
         | RootSection::Other => RootPage::Registers,
     }
 }
@@ -60,10 +60,10 @@ pub open spec fn sum(held: usize, bytes: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == page_of(section)))]
 pub(crate) fn section_page(section: RootSection) -> RootPage {
     match section {
-        RootSection::RowAddresses | RootSection::InstantSeries | RootSection::Definitions | RootSection::Retention
+        RootSection::RowAddresses | RootSection::Definitions | RootSection::Retention
         | RootSection::Tables => RootPage::Schema,
         RootSection::Statistics => RootPage::Statistics,
-        RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases
+        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases
         | RootSection::Other => RootPage::Registers,
     }
 }
