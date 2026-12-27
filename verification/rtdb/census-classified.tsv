@@ -23268,8 +23268,7 @@ rust/crates/log/src/append_capacity.rs	estimate	shell	wraps the sample window es
 rust/crates/log/src/append_capacity.rs	new	shell	assembles the clock origin, default counts and empty window with the limits from Pace::new
 rust/crates/log/src/append_capacity.rs	now	shell	reads the monotonic duration since the origin and passes its seconds and subsecond nanoseconds to pacing_time
 rust/crates/log/src/append_capacity.rs	of	shell	copies totals, estimates and grouping into their public structs and uses reported_duration for each clock field
-rust/crates/log/src/append_capacity.rs	ready	shell	Arms the release notification before rechecking has_room and waits for occupancy to change.
-rust/crates/log/src/append_capacity.rs	ready	shell	Enables the release notification before checking has_room and awaits it while the seat is full.
+rust/crates/log/src/append_capacity.rs	ready	shell	Enables the release notification before rechecking has_room and awaits it while the seat is full.
 rust/crates/log/src/append_capacity.rs	reported_duration	shell	constructs a standard Duration from the whole seconds and normalized fraction returned by duration_parts
 rust/crates/log/src/append_capacity.rs	try_totals	shell	copies the totals if the lock is free
 rust/crates/log/src/contract.rs	exercise_registers	shell	the fixed script of puts and reads of the register contract suite, which only tests call
@@ -23281,8 +23280,6 @@ rust/crates/log/src/database_scope.rs	adopt_move_at	shell	end_step::takes decide
 rust/crates/log/src/database_scope.rs	ask_read_end_or_missing	shell	history_step::beyond, history_step::read_refused decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	assemble	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	authenticated_clock_bounds	shell	Reads authenticated observations from the current pool envelope.
-rust/crates/log/src/database_scope.rs	authorize_pre_barrier_retirement	shell	Collects the checked walk, purged barrier and protected reachability before asking Logkeeper for coverage.
-rust/crates/log/src/database_scope.rs	barrier_link	shell	Borrows the predecessor keeper set and projects the segment or checkpoint fields consumed by older_keys::barrier.
 rust/crates/log/src/database_scope.rs	begin_resume	shell	end_step::takes decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	cancel_empty	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	cancel_empty_restore	shell	Obtains the private fence and cancels only on its empty settlement.
@@ -23294,7 +23291,6 @@ rust/crates/log/src/database_scope.rs	check_park_predecessor	shell	Runs the exac
 rust/crates/log/src/database_scope.rs	checked_quorum_fence	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	checkpoint_genesis	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	classify_read_refusal	shell	Routes uncommitted reads to uncommitted_read and dispatches history_step::read_refused for gone or trimmed segments.
-rust/crates/log/src/database_scope.rs	classify_read_refusal	shell	history_step::beyond and read_refused decide after a Query::committed cut or known segment end
 rust/crates/log/src/database_scope.rs	classify_segment_read_refusal	shell	terminal_segments::undescribed decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	clock_bounds	shell	Forwards the fleet clock bounds.
 rust/crates/log/src/database_scope.rs	clock_envelope	shell	Loads the pool envelope with this handle's configured bounds.
@@ -23303,7 +23299,6 @@ rust/crates/log/src/database_scope.rs	complete_resume	shell	end_step::takes deci
 rust/crates/log/src/database_scope.rs	control_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	coverage	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	create	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	create_with_feed_key	shell	Encodes the standing control and submits the birth with its root digest and supplied feed key.
 rust/crates/log/src/database_scope.rs	create_with_standing	shell	Converts the birth annex, obtains the feed key and forwards both with the root to create_with_feed_key.
 rust/crates/log/src/database_scope.rs	database	shell	copies each role of the pool; the node's own keepers go along only where they serve this pool
 rust/crates/log/src/database_scope.rs	end_unrecorded_restore	shell	Reads and checks both restore heads then carries out the standing verdict and optional fence.
@@ -23313,7 +23308,6 @@ rust/crates/log/src/database_scope.rs	expose_restore	shell	thin async I/O shell 
 rust/crates/log/src/database_scope.rs	facts	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	fence	shell	fence_request decides; maintenance asks the keepers
 rust/crates/log/src/database_scope.rs	fence_parked_for_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	fence_requiring_holders	shell	Passes only an admitted segment and the current verifier to the holder fence port.
 rust/crates/log/src/database_scope.rs	fence_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	fenced_end	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	finish_giving_up	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23364,25 +23358,18 @@ rust/crates/log/src/database_scope.rs	new	shell	thin adapter delegating to log c
 rust/crates/log/src/database_scope.rs	observe_clock_bounds	shell	Updates the pool with ClockEnvelope::observe and returns its fleet bounds.
 rust/crates/log/src/database_scope.rs	observe_head	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	observe_key_state	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	observed_drop	shell	Maps key_step::done to the segment receipt, a pending answer or the unread key failure.
 rust/crates/log/src/database_scope.rs	open	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	open_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	over	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	owns	shell	Asks Logkeeper for same_log on the segment and the bound database across placements.
 rust/crates/log/src/database_scope.rs	park_exact	shell	Translates end_step::parks into a refusal or the required predecessor check.
-rust/crates/log/src/database_scope.rs	park_route	shell	Routes scoped parks carrying a kept checkpoint to the fenced park port.
 rust/crates/log/src/database_scope.rs	policy_floor	shell	Projects the required floor of the pool clock envelope.
 rust/crates/log/src/database_scope.rs	pool	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	predecessor_evidence	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	prepare_park	shell	Reads the annex, carries forward the masking position and stages the selected control and cut for scoped heads.
 rust/crates/log/src/database_scope.rs	prepare_seal_over_annex	shell	end_step::needs_its_control decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	prepare_terminal_at	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	probe_described_key	shell	Translates key_step::described into keeper evidence before querying the exact segment key.
 rust/crates/log/src/database_scope.rs	probe_keys	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	probe_parked_retirement_past	shell	Reads the parked genesis, probes the sealed segment for live keys and rechecks the key home with key_step::undecided.
-rust/crates/log/src/database_scope.rs	probe_sealed_segment	shell	Obtains a named checkpoint and translates a sealed read into missing evidence or a deferred probe.
-rust/crates/log/src/database_scope.rs	protected_walk	shell	Collects birth, restore and held segment identities for LiveSegmentReachability::from_walked.
-rust/crates/log/src/database_scope.rs	purged_predecessor	shell	Reads tombstones and purge evidence around older_keys::barrier and key_step::opens.
 rust/crates/log/src/database_scope.rs	quarantine_resume	shell	end_step::is_this_wake decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	quarantined	shell	end_step::takes, scope_step::lineage_stamp_admitted decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	quorum_fence	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23415,8 +23402,6 @@ rust/crates/log/src/database_scope.rs	restore_turn	shell	lends the turn of the v
 rust/crates/log/src/database_scope.rs	resume_control	shell	Reads the selected Resume from the annex and validates its predecessor with resume_basis.
 rust/crates/log/src/database_scope.rs	resume_seat_at	shell	Checks the source, sends the resume envelope and resolves an ambiguous send against the prepared resume.
 rust/crates/log/src/database_scope.rs	retire_unborn	shell	Checks the order's database through same_database before forwarding to the scoped register.
-rust/crates/log/src/database_scope.rs	retirement_after_description	shell	Projects keeper descriptions and writer bindings into key_step::Description before probing the key home.
-rust/crates/log/src/database_scope.rs	retirement_walk_stands	shell	Projects the checkpoint, publication and walk evidence for older_keys::stands.
 rust/crates/log/src/database_scope.rs	revise_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	routed_to	shell	rerouted decides; a move drops the keepers and the append capacity of the old pool
 rust/crates/log/src/database_scope.rs	scope	shell	thin adapter delegating to log contract or runtime primitives
@@ -23507,7 +23492,6 @@ rust/crates/log/src/ended.rs	dropped	shell	Copies the judged cut and retention i
 rust/crates/log/src/ended.rs	feed_end	shell	maps the log error from head_end to the pool feed result
 rust/crates/log/src/ended.rs	from_unborn_receipt	shell	maps the receipt child's Logkeeper same_database check to an unborn cut at zero without retention or a typed refusal
 rust/crates/log/src/ended.rs	head_end	shell	projects the end of a read head
-rust/crates/log/src/ended.rs	heirs	shell	names the heirs of each succession, one for one
 rust/crates/log/src/ended.rs	held_tail_segment	shell	Checks the terminal cut with tail_step::basis and rereads the exact head before extracting its segment.
 rust/crates/log/src/ended.rs	names_no_other	shell	projects the terminal predecessor and checkpoint database ids into drop_read::names_only
 rust/crates/log/src/ended.rs	not_ended	shell	Attaches the database identifier to the existing not-ended anomaly.
@@ -23533,8 +23517,7 @@ rust/crates/log/src/fence_backed.rs	checkpoint_for	shell	packs the requested dat
 rust/crates/log/src/fence_backed.rs	verify	shell	passes the bound checkpoint to keeper evidence verification and propagates both failures before returning it
 rust/crates/log/src/fresh.rs	cut	shell	Checks settled heads and translates the cut admission verdicts to log anomalies.
 rust/crates/log/src/fresh.rs	drop	shell	Clears only registrations that still hold this landing identity.
-rust/crates/log/src/fresh.rs	join	shell	Shares, queues or sends the round chosen by joining::join and registers its weak handle until landing.
-rust/crates/log/src/fresh.rs	join	shell	Wires shared read futures and queue slots according to the join step under the rounds lock.
+rust/crates/log/src/fresh.rs	join	shell	Wires shared read futures and queue slots under the rounds lock according to joining::join.
 rust/crates/log/src/fresh.rs	new	shell	Creates the monitor with the database log and an empty rounds mutex.
 rust/crates/log/src/fresh.rs	position	shell	Wraps the selected head position in Lsn.
 rust/crates/log/src/fresh.rs	quorum_head	shell	Wraps the two positions of the selected cut for the mirror.
@@ -23552,9 +23535,7 @@ rust/crates/log/src/head_annex.rs	digest	shell	hashes the domain, the kind and t
 rust/crates/log/src/head_annex.rs	encode	shell	Emits the selected layout and its counted fields with control::valid_order, append_tag, put_optional and collection::append.
 rust/crates/log/src/head_annex.rs	kind	shell	names the kind of each control
 rust/crates/log/src/head_annex.rs	moving	shell	puts the id before the body of a Move
-rust/crates/log/src/head_annex.rs	put_append	shell	append_tag gives the tag; writes the fields of the append in one order
 rust/crates/log/src/head_annex.rs	put_control	shell	told_length decides; writes the kind, the length and the body
-rust/crates/log/src/head_annex.rs	read_append	shell	read_tag decides; reads the fields of the append in one order
 rust/crates/log/src/head_annex.rs	read_control	shell	control::decode decides the kind; reads its counted body
 rust/crates/log/src/head_annex.rs	read_namespaces	shell	namespace_bytes and namespace_before decide over the counted namespaces
 rust/crates/log/src/head_annex.rs	read_word	shell	reads eight big-endian bytes
@@ -23563,13 +23544,10 @@ rust/crates/log/src/head_annex.rs	stamp_lineage	shell	stamp decides; inserts the
 rust/crates/log/src/head_annex.rs	standing	shell	leaves an empty body out as the default standing
 rust/crates/log/src/head_annex/standing.rs	quarantined	shell	Decodes the tagged Standing payload and projects the mandatory live mark under head-annex-budget.
 rust/crates/log/src/head_annex/standing.rs	suspension_fence	shell	Projects the cut or selected suspension fence after standing_payload. The head-annex-budget rule checks every service case and coordinate.
-rust/crates/log/src/head_annex/succession.rs	admissible	shell	counts the children of a split and those that differ; may_split decides
 rust/crates/log/src/head_annex/succession.rs	put	shell	writes the tag_of a succession and its fields
-rust/crates/log/src/head_annex/succession.rs	put_children	shell	writes each child of a split behind their count_byte
 rust/crates/log/src/head_annex/succession.rs	put_name	shell	writes a name behind its count_byte
 rust/crates/log/src/head_annex/succession.rs	put_successor	shell	writes the pool and the id of a successor
 rust/crates/log/src/head_annex/succession.rs	read	shell	reads the fields that told_by names and refuses what is not admissible
-rust/crates/log/src/head_annex/succession.rs	read_children	shell	reads as many children as the count says
 rust/crates/log/src/head_annex/succession.rs	read_name	shell	reads a name behind its length
 rust/crates/log/src/head_annex/succession.rs	read_successor	shell	reads the pool and the id of a successor
 rust/crates/log/src/held_votes.rs	collect_votes	shell	For a configured register, forwards a keeper response with its own last position to store_votes.
@@ -23595,8 +23573,7 @@ rust/crates/log/src/keeper/read_keys.rs	observe_retirement	shell	passes the obse
 rust/crates/log/src/keeper/read_keys.rs	operation	shell	act_of decides; maps each act to the operation of the provider
 rust/crates/log/src/keeper/read_keys.rs	retirement	shell	one call of the key port
 rust/crates/log/src/keeper/read_keys.rs	retirement_candidates	shell	act_of decides; answers the refusal
-rust/crates/log/src/keeper/read_keys.rs	retirement_log	shell	Delegates the reader-only port denial to no_repair for OwingDatabase.
-rust/crates/log/src/keeper/read_keys.rs	retirement_log	shell	Denies the reader's retirement inventory request via no_repair for OwingDatabase.
+rust/crates/log/src/keeper/read_keys.rs	retirement_log	shell	Delegates the reader's retirement inventory refusal to no_repair for OwingDatabase.
 rust/crates/log/src/keeper/read_only.rs	call	shell	sends only a read to the inner port and refuses the rest; certificate-role holds this text
 rust/crates/log/src/keeper/read_only.rs	call_member	shell	sends only a read to the member and refuses the rest; certificate-role holds this text
 rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner port
@@ -23609,24 +23586,19 @@ rust/crates/log/src/keeper/read_only.rs	sign	shell	refuses every signature; cert
 rust/crates/log/src/keeper/tier.rs	client	shell	builds a Logkeeper client over a register from fixed parts
 rust/crates/log/src/keeper/tier.rs	default	shell	packages the node and burst defaults without a depth override
 rust/crates/log/src/keeper/tier.rs	directory	shell	projects the hint directory of a keeper boundary
-rust/crates/log/src/keeper/tier.rs	fmt	shell	formats typed keeper configuration refusals
-rust/crates/log/src/keeper/tier.rs	fmt	shell	renders the typed configuration refusal
+rust/crates/log/src/keeper/tier.rs	fmt	shell	Formats typed keeper configuration refusals.
 rust/crates/log/src/keeper/tier.rs	keeper_inspection	shell	hands out the inspection where the step takes the scope
-rust/crates/log/src/keeper/tier.rs	key	shell	projects the caller key from the configured transport or local identity
-rust/crates/log/src/keeper/tier.rs	key	shell	projects the key from the configured boundary
+rust/crates/log/src/keeper/tier.rs	key	shell	Projects the caller key from the configured transport or local identity.
 rust/crates/log/src/keeper/tier.rs	log	shell	locks the client slot and binds the new keeper client once
 rust/crates/log/src/keeper/tier.rs	log_config	shell	installs the tier budgets and selected pipeline depth
 rust/crates/log/src/keeper/tier.rs	monotonic	shell	hands out the clock of its ports
 rust/crates/log/src/keeper/tier.rs	new	shell	checks the zones or the configuration and builds the value
-rust/crates/log/src/keeper/tier.rs	new_client	shell	builds the client of the boundary that the tier holds; initial_members of tier_step gives the first keepers
-rust/crates/log/src/keeper/tier.rs	port	shell	clones the configured keeper port or connects the local identity over loopback
-rust/crates/log/src/keeper/tier.rs	port	shell	returns the configured port or constructs the local loopback port
+rust/crates/log/src/keeper/tier.rs	port	shell	Clones the configured keeper port or connects the local identity over loopback.
 rust/crates/log/src/keeper/tier.rs	refresh_keepers	shell	maps the placement to discovery and asks the directory for a refresh
 rust/crates/log/src/keeper/tier.rs	replication_in	shell	names the replication of the boundary once the step takes its scope
 rust/crates/log/src/keeper/tier.rs	staged	shell	builds the client of one restore and refreshes its keepers from the hints
 rust/crates/log/src/keeper/tier.rs	verifier	shell	selects the evidence verifier for the configured boundary
-rust/crates/log/src/keeper/tier.rs	with_frame_facts	shell	installs frame facts before sharing the head registers
-rust/crates/log/src/keeper/tier.rs	with_frame_facts	shell	installs frame facts on the unshared register during construction
+rust/crates/log/src/keeper/tier.rs	with_frame_facts	shell	Installs frame facts on the unshared register during construction.
 rust/crates/log/src/keeper/tier.rs	with_framed_records	shell	marks the records of the tier as frames while it is built
 rust/crates/log/src/limits.rs	backstop	shell	turns covers_escrow refusal into the quota anomaly and diagnostic
 rust/crates/log/src/limits.rs	roll_lead	shell	passes the margin and the lifetime to roll_lead_step and rebuilds the span
@@ -23671,13 +23643,12 @@ rust/crates/log/src/node_heads.rs	require	shell	projects address and lifetime ev
 rust/crates/log/src/node_heads.rs	running	shell	wraps the supplied ownership row in Life::Runs and forwards to of
 rust/crates/log/src/node_heads.rs	seal	shell	passes the successor kind through seal_act and require before forwarding the same envelope
 rust/crates/log/src/node_heads.rs	set_annex	shell	returns the fixed InvalidBasis reply for logs without an annex
-rust/crates/log/src/parked_root.rs	assumed	shell	Builds the fixture comparison and parked root from the supplied positions, chain and root digest.
 rust/crates/log/src/parked_root.rs	assumed	shell	Constructs fixture endpoints and uses Logkeeper to digest the fixture root.
 rust/crates/log/src/parked_root.rs	bytes	shell	hands on the bytes of the kept checkpoint
-rust/crates/log/src/parked_root.rs	compared	shell	admits_end decides whether the end is named; open callees: admits_end (log/src/segment_log/consumed.rs)
+rust/crates/log/src/parked_root.rs	compared	shell	Builds a ComparedEnd from the recovered position and chain when ImageEnd::admits_end accepts them.
 rust/crates/log/src/parked_root.rs	cut	shell	keeps a root for which closing::ends_there stands
 rust/crates/log/src/parked_root.rs	keep_end	shell	has Logkeeper verify the fence now; KeptEnd::of decides
-rust/crates/log/src/parked_root.rs	kept_end	shell	KeptEnd::of decides over the decoded checkpoint; open callees: of (this file)
+rust/crates/log/src/parked_root.rs	kept_end	shell	Decodes the checkpoint, checks its recovered fence position and chain, verifies its evidence and passes it to KeptEnd::of.
 rust/crates/log/src/parked_root.rs	matches_rewind	shell	compares the two ends; rewind_step::ends_rewind decides
 rust/crates/log/src/parked_root.rs	of	shell	matches the kept evidence of a fence; closing::closes decides
 rust/crates/log/src/parked_root.rs	restored_end	shell	reads the seal that holds the record; closing::is_the_packet decides
@@ -23753,7 +23724,6 @@ rust/crates/log/src/refusal.rs	unread_evidence	shell	puts evidence that did not 
 rust/crates/log/src/refusal.rs	weighed	shell	gives the code of an anomaly and its gone database to the step
 rust/crates/log/src/refusal.rs	write_anomaly	shell	puts the anomaly of a write into its row
 rust/crates/log/src/refusal.rs	write_error	shell	puts a write failure into its row
-rust/crates/log/src/release_evidence.rs	covers	shell	compares the database and passes both bounds to listed_retirement_step::covers
 rust/crates/log/src/release_evidence/account.rs	covers	shell	delegates archive coverage check to verified account_step::covers
 rust/crates/log/src/restorable_floor.rs	attempt_floor	shell	Returns the existing head, sends an annex update or propagates a refusal according to raise::judge.
 rust/crates/log/src/restorable_floor.rs	compare_hot_retention	shell	Checks the observed open head, uses reached before and after the annex update and records the floor with its physical position.
@@ -23761,7 +23731,7 @@ rust/crates/log/src/restorable_floor.rs	decode	shell	projects the floor from Hea
 rust/crates/log/src/restorable_floor.rs	decoded_snapshot	shell	Decodes one head annex and passes its coordinates to restorable_floor_step::snapshot.
 rust/crates/log/src/restorable_floor.rs	floor_evidence	shell	Projects version, writer epoch, seal and image evidence for raise::same_authority and direct_park.
 rust/crates/log/src/restorable_floor.rs	from_head	shell	projects floor and retention fields from the annex and maps decode failure to Corrupted
-rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	Passes failures to SealSends::conclude. The install_restorable_floor_over retry remains open.
+rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	Tracks seal sends across install_restorable_floor_over and passes failures to SealSends::conclude.
 rust/crates/log/src/restorable_floor.rs	install_restorable_floor_over	shell	Reobserves a competing head and returns or sends the floor selected by raise::judge and reached.
 rust/crates/log/src/restorable_floor.rs	raise_restorable_floor	shell	passes the call to install_restorable_floor with its own cut as the archive boundary
 rust/crates/log/src/restorable_floor.rs	record_collection	shell	Reads keeper time and commits the annex only when record_release advances it.
@@ -23774,7 +23744,6 @@ rust/crates/log/src/root_basis.rs	cut	shell	projects the position and chain of a
 rust/crates/log/src/root_basis.rs	origin	shell	names each origin with the checkpoint that it holds
 rust/crates/log/src/root_basis.rs	own_checkpoint	shell	root_basis_step::own decides
 rust/crates/log/src/root_basis.rs	parent	shell	root_basis_step::parent decides
-rust/crates/log/src/scoped_head.rs	admit_move	shell	Applies judges_move before inspecting the predecessor and checking consumption of the selected Move.
 rust/crates/log/src/scoped_head.rs	after_seal	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	annex	shell	Attempts to decode the annex of the damaged head.
 rust/crates/log/src/scoped_head.rs	bad_opening	shell	the anomaly of a bad record under a fenced cut
@@ -23789,7 +23758,6 @@ rust/crates/log/src/scoped_head.rs	check_birth_annex	shell	compares the annex wi
 rust/crates/log/src/scoped_head.rs	check_control_edit	shell	Maps selects and control_refusal to the corresponding Logkeeper refusal, retaining the observed head.
 rust/crates/log/src/scoped_head.rs	check_seal_predecessor	shell	head_step::seal_over decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	commit_exact_control	shell	Binds the observed public record to the requested control edit and prepares the checked annex with its original evidence.
-rust/crates/log/src/scoped_head.rs	consumes	shell	Compares the supplied Move digest to the selected control digest.
 rust/crates/log/src/scoped_head.rs	control_basis	shell	Extracts the typed basis of the stored control and decodes the identity of a Move.
 rust/crates/log/src/scoped_head.rs	control_conflict	shell	Converts the control_refusal verdict to the corresponding refusal with the move identity or observed head.
 rust/crates/log/src/scoped_head.rs	cut	shell	refusal::judge_code decides; thin async I/O shell over log ports
@@ -23807,27 +23775,18 @@ rust/crates/log/src/scoped_head.rs	decode_head_record	shell	head_step::held_pred
 rust/crates/log/src/scoped_head.rs	decode_public_head	shell	Selects the public bytes from the logical birth slot and returns the decoded head record.
 rust/crates/log/src/scoped_head.rs	decode_restores	shell	refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	decode_written_birth	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
-rust/crates/log/src/scoped_head.rs	encode	shell	head_step::seal_over decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	encode_restores	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	encode_with_birth	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	epoch_predecessor	shell	head_step::told_predecessor decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	eq	shell	thin predicate/accessor over log state
 rust/crates/log/src/scoped_head.rs	evidence	shell	selects the visible object and splits its birth evidence
-rust/crates/log/src/scoped_head.rs	expose_restore	shell	Reads the marked object and protects the selected restore before publishing the checked epoch and retiring preparations.
-rust/crates/log/src/scoped_head.rs	exposure_base	shell	Opens the marked bytes and the checked restore base for this log.
-rust/crates/log/src/scoped_head.rs	exposure_bytes	shell	Re-encodes the prior birth and optional rewind chain at the selected epoch.
-rust/crates/log/src/scoped_head.rs	exposure_epoch	shell	Projects the two parked cuts and any authenticated rewind into serving_epoch after checking the recorded cut.
-rust/crates/log/src/scoped_head.rs	feed_key	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	fenced_page	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	fmt	shell	Formats the projected head, epoch, seal, cut and optional register key for diagnostics.
 rust/crates/log/src/scoped_head.rs	fork_birth	shell	thin log engine shell
 rust/crates/log/src/scoped_head.rs	get	shell	reads the head this seal selected, or the head slot
-rust/crates/log/src/scoped_head.rs	get_public	shell	Reads the public head slot with neither a seal nor a private turn.
 rust/crates/log/src/scoped_head.rs	head_birth	shell	Selects the public birth evidence from the logical stored head and forwards it to judged_birth.
 rust/crates/log/src/scoped_head.rs	head_to_read	shell	Checks the bound cluster and owner scope through serves_scope before looking up the head object.
-rust/crates/log/src/scoped_head.rs	identity	shell	thin log engine shell
 rust/crates/log/src/scoped_head.rs	is_hidden	shell	Checks the observed register bytes for a private restore marker.
-rust/crates/log/src/scoped_head.rs	judge_refusal	shell	Constructs the register conflict refusal with the caller's detail.
 rust/crates/log/src/scoped_head.rs	judged_birth	shell	Decodes nonempty birth evidence under the supplied replication policy and checks that the genesis names this log.
 rust/crates/log/src/scoped_head.rs	keys	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	last_restore	shell	thin adapter delegating to log contract or runtime primitives
@@ -23845,7 +23804,6 @@ rust/crates/log/src/scoped_head.rs	observe	shell	thin adapter delegating to log 
 rust/crates/log/src/scoped_head.rs	observe_restore_basis	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	observe_under	shell	head_step::parked_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	opened_by	shell	thin predicate/accessor over log state
-rust/crates/log/src/scoped_head.rs	order_time	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	original_time	shell	reads and verifies the pending original of a terminal record
 rust/crates/log/src/scoped_head.rs	public_record	shell	annex_step::observes, head_step::told_predecessor decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	publish_birth	shell	Reads a fresh proposal on the lost comparison selected by publication_reply_step.
@@ -23859,9 +23817,7 @@ rust/crates/log/src/scoped_head.rs	read_seal	shell	Runs the segment seal read un
 rust/crates/log/src/scoped_head.rs	record_of	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	recorded_tenure	shell	Reads the selected register image or unregistered projection and projects an open segment into ownership::HotHead.
 rust/crates/log/src/scoped_head.rs	recovered_cut	shell	cut_walk::Down walks; scoped_head_w30_step::lies_in_segment and standing_pending decide
-rust/crates/log/src/scoped_head.rs	register_input	shell	Wraps the restore turn in RegisterInput and invokes its encoder.
 rust/crates/log/src/scoped_head.rs	require_database	shell	Uses same_log to check a registered observation against the requested database.
-rust/crates/log/src/scoped_head.rs	require_exposure	shell	Checks both headers under the configured policy and delegates ownership and retry matching to restore.
 rust/crates/log/src/scoped_head.rs	require_served	shell	Supplies the bound cluster and owner scope to serves_scope and reports a mismatch as malformed.
 rust/crates/log/src/scoped_head.rs	require_source	shell	Supplies observed register identity and head key to source_matches after checking the database.
 rust/crates/log/src/scoped_head.rs	require_unfenced_annex	shell	Decodes the annex and translates control::write_fence into a Resume refusal, a Move refusal or the open annex.
@@ -23869,13 +23825,10 @@ rust/crates/log/src/scoped_head.rs	restore_read_error	shell	refusal::read_elsewh
 rust/crates/log/src/scoped_head.rs	resume_certification	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	resume_refusal	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	retire_unborn	shell	Takes the head from retirement_read_step and compares the stored retirement with the requested receipt.
-rust/crates/log/src/scoped_head.rs	retired_unborn	shell	Validates the receipt child against the physical key before formatting the retired-unborn refusal.
 rust/crates/log/src/scoped_head.rs	selected	shell	Borrows the public, restore base or staged bytes named by the observation.
-rust/crates/log/src/scoped_head.rs	selected_move	shell	Decodes the annex and resolves its selected Move control, distinguishing damaged bytes from a missing control.
 rust/crates/log/src/scoped_head.rs	served_database	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	settle_ended_node	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	shows_restore	shell	refusal::read_elsewhere decides; thin structural adapter
-rust/crates/log/src/scoped_head.rs	splits	shell	Projects the split variant of the checked head_end result.
 rust/crates/log/src/scoped_head.rs	unborn_receipt	shell	Loads and decodes the receipt under the child head key and checks its log reference.
 rust/crates/log/src/scoped_head.rs	undone_restore	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	verify_move_boundary	shell	Authenticates the exact home cut, propagates policy errors and calls floor_boundary_bounds.
@@ -23884,7 +23837,6 @@ rust/crates/log/src/scoped_head.rs	verify_move_floor	shell	Dispatches check_floo
 rust/crates/log/src/scoped_head.rs	verify_move_lineage	shell	Decodes carried birth and restore evidence and compares the signed version and positions to the inherited cut.
 rust/crates/log/src/scoped_head.rs	verify_move_origin	shell	Reads the branch or loss parent of the authenticated fork and checks the named origin for an empty floor.
 rust/crates/log/src/scoped_head.rs	with_seal_read	shell	Scopes the supplied read to the observed register when one is present.
-rust/crates/log/src/scoped_head.rs	withdraw_genesis	shell	Boxes the installation withdrawal for Logkeeper's register port.
 rust/crates/log/src/scoped_head.rs	write_control	shell	Performs the exact register comparison and resolves an ambiguous outcome by settle_annex_outcome on public readback.
 rust/crates/log/src/scoped_head.rs	write_head	shell	Checks the public write fence and applies exposes and carried_annex on a changed public record before committing.
 rust/crates/log/src/scoped_head.rs	write_last_restore	shell	Writes one restore over the head that it read; head_step::restored_past decides whether it is still due.
@@ -24007,7 +23959,7 @@ rust/crates/log/src/scoped_head/seal_preparations.rs	tagged_json	shell	writes th
 rust/crates/log/src/scoped_head/seal_preparations.rs	told	shell	names the answer of a put for the step
 rust/crates/log/src/scoped_head/seal_preparations.rs	update_preparations	shell	swapped decides after each put; at most 16 turns
 rust/crates/log/src/seal_pack.rs	decode	shell	dispatches a typed frame range to its decoder or maps Header::matched refusal to malformed
-rust/crates/log/src/seal_pack.rs	encode	shell	checks and writes a pack; seal_pack_step::pack_admitted decides; open callees: verify_batches, write_pack (this file)
+rust/crates/log/src/seal_pack.rs	encode	shell	Checks replication and pack_admitted, verifies the batches and serializes the header, offsets and openings with write_pack.
 rust/crates/log/src/seal_pack.rs	evidence	shell	Checks the genesis with pack_source_step, bounds candidates with requested_prefix and authenticates them with Window::collect.
 rust/crates/log/src/seal_pack.rs	malformed	shell	names the refusal of a pack
 rust/crates/log/src/seal_pack.rs	opening_offsets	shell	scales the interior cuts of Header::opening_cuts to bytes
@@ -24201,7 +24153,7 @@ rust/crates/log/src/segment_log.rs	aligned	shell	thin adapter delegating to log 
 rust/crates/log/src/segment_log.rs	ambiguous_served	shell	prepared::digest, authority::route decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	anomaly	shell	refusal::unopened decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	answered_head	shell	Projects a committed answer of the seat's own segment to a fresh end.
-rust/crates/log/src/segment_log.rs	append	shell	append_witnessed appends and require_settlement decides whether the append settled; open callees: append_witnessed (this file), require_settlement (this file)
+rust/crates/log/src/segment_log.rs	append	shell	Requires settlement of the packets from append_witnessed before returning the observed head.
 rust/crates/log/src/segment_log.rs	append_group	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	append_group_ranges	shell	groups::split, refusal::proves, refusal::may_tell decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	append_witnessed	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -24235,7 +24187,7 @@ rust/crates/log/src/segment_log.rs	fmt	shell	cover::advance_cover decides; thin 
 rust/crates/log/src/segment_log.rs	folded_witness_through_in	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	following	shell	authority::answered decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	follows	shell	authority::goes_on, prepared::bind decides; thin structural adapter
-rust/crates/log/src/segment_log.rs	frame	shell	seated_on decides the stand; then seal_plain seals the prepared text; open callees: prepare_plain (this file), seal_plain (this file)
+rust/crates/log/src/segment_log.rs	frame	shell	Prepares the plaintext, obtains the current stand from seated_on and passes both to seal_plain.
 rust/crates/log/src/segment_log.rs	frame_idle_beacon	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	frame_place	shell	Asks the installed interpreter for required coordinates and maps the extension_place verdict to frame admission.
 rust/crates/log/src/segment_log.rs	fresh_head	shell	Repeats fresh_round while it asks for another one; round_step::judged ends the rounds.
@@ -24255,7 +24207,7 @@ rust/crates/log/src/segment_log.rs	hot_answer	shell	Projects the open segment of
 rust/crates/log/src/segment_log.rs	idle_intervals	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	invalid_entry	shell	thin log engine shell
 rust/crates/log/src/segment_log.rs	lapse_time	shell	authority::seated decides; thin structural adapter
-rust/crates/log/src/segment_log.rs	leased_head	shell	has_head_lease decides; judged_head records its answer; open callees: has_head_lease (this file)
+rust/crates/log/src/segment_log.rs	leased_head	shell	Passes the lease verdict from has_head_lease to judged_head.
 rust/crates/log/src/segment_log.rs	local_changed	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	log_error	shell	refusal::proves, refusal::may_tell decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	log_exhausted	shell	thin log engine shell
@@ -24283,7 +24235,7 @@ rust/crates/log/src/segment_log.rs	open_restore_opening	shell	thin async I/O she
 rust/crates/log/src/segment_log.rs	open_restore_row	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	open_verified	shell	refuses a Beacon whose witness does not hold and hands the frame to open_protected
 rust/crates/log/src/segment_log.rs	opening_tail	shell	Uses the page opening for an initial read or a bridge validated by continues_across_empty and otherwise keeps the supplied tail.
-rust/crates/log/src/segment_log.rs	owned_head	shell	head_epoch decides; judged_head records its answer; open callees: head_epoch (this file)
+rust/crates/log/src/segment_log.rs	owned_head	shell	Passes the ownership verdict from head_epoch to judged_head.
 rust/crates/log/src/segment_log.rs	page	shell	Reads the selected segment, hands off trim and puncture handling, then advances the checked tail before opening rows.
 rust/crates/log/src/segment_log.rs	page_row	shell	Projects the frame result into the four input variants of page_step::release.
 rust/crates/log/src/segment_log.rs	payload_size	shell	groups::split, refusal::proves, refusal::may_tell decides; thin structural adapter
@@ -24296,7 +24248,7 @@ rust/crates/log/src/segment_log.rs	puncture_frame	shell	thin async I/O shell del
 rust/crates/log/src/segment_log.rs	puncture_row	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	push	shell	cover::extend decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	quiet_micros	shell	thin adapter delegating to log contract or runtime primitives
-rust/crates/log/src/segment_log.rs	ready	shell	waits for the writer of the seat, if there is a seat; open callees: ready (log/src/append_capacity.rs)
+rust/crates/log/src/segment_log.rs	ready	shell	Waits on the seat writer when one is attached.
 rust/crates/log/src/segment_log.rs	record_excess	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/segment_log.rs	record_send_error	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/segment_log.rs	release_page	shell	Drives page_step::release over authenticated rows, carries each packet end and publishes only a complete_tail.
@@ -24311,7 +24263,7 @@ rust/crates/log/src/segment_log.rs	require_sending_authority	shell	authority::sp
 rust/crates/log/src/segment_log.rs	require_settlement	shell	authority::speaks decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	same_seat	shell	thin log engine shell
 rust/crates/log/src/segment_log.rs	sample_idle_time	shell	segment_step::idle_sample_matches decides; thin async I/O shell over log ports
-rust/crates/log/src/segment_log.rs	seal	shell	prepares the plain text and passes it to seal_plain; open callees: seal_plain (this file)
+rust/crates/log/src/segment_log.rs	seal	shell	Prepares the record with the captured witnesses and calls seal_plain on the captured stand and coordinates.
 rust/crates/log/src/segment_log.rs	seal_plain	shell	Passes the address and the header-specific encoder to record protection before assembling the prepared frame.
 rust/crates/log/src/segment_log.rs	seated	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	seated_on	shell	thin log engine shell
@@ -24321,9 +24273,9 @@ rust/crates/log/src/segment_log.rs	segment_error_history_code	shell	refusal::jud
 rust/crates/log/src/segment_log.rs	segment_error_integrity_code	shell	refusal::judge_anomaly decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	segment_log_error	shell	refusal::judge_anomaly decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	send	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/segment_log.rs	send_group	shell	bind_origin decides the log; then the writer sends the group once; open callees: bind_origin (log/src/seat.rs)
-rust/crates/log/src/segment_log.rs	send_group_on	shell	bind_origin decides the log; then the writer sends the group once; open callees: bind_origin (log/src/seat.rs)
-rust/crates/log/src/segment_log.rs	send_shared	shell	takes the ceiling of bounded_append and passes it to send_shared_with_ceiling; open callees: bounded_append (log/src/database_scope.rs), send_shared_with_ceiling (this file)
+rust/crates/log/src/segment_log.rs	send_group	shell	Binds the origin, submits the group and keeps the sending stand and group digest with the pending reply.
+rust/crates/log/src/segment_log.rs	send_group_on	shell	Binds the origin and passes the expected segment to send_group_for_segment before attaching the stand and group digest.
+rust/crates/log/src/segment_log.rs	send_shared	shell	Calls send_shared_until with a stop future that never completes.
 rust/crates/log/src/segment_log.rs	sending_authority	shell	thin predicate/accessor over log state
 rust/crates/log/src/segment_log.rs	serve	shell	prepared::digest decides; thin async I/O shell over log ports
 rust/crates/log/src/segment_log.rs	settle_prepared	shell	authority::speaks decides; thin structural adapter
@@ -24360,7 +24312,6 @@ rust/crates/log/src/segment_log/commitment.rs	encode	shell	calls the record enco
 rust/crates/log/src/segment_log/commitment.rs	encode_as	shell	passes the encoded opening to the bounded packer
 rust/crates/log/src/segment_log/commitment.rs	encode_pair	shell	checks canonical decoding and calls the paired packer
 rust/crates/log/src/segment_log/commitment.rs	first_segment	shell	Follows step_predecessor_for_birth until the empty predecessor or a released segment.
-rust/crates/log/src/segment_log/commitment.rs	fork_birth_ciphertext	shell	reads the exact witnessed genesis page under birth_page and checks the signed opening and commitment under fork-filter-opening
 rust/crates/log/src/segment_log/commitment.rs	fork_birth_evidence	shell	opens the first batch of the segment that first_segment finds and keeps it when is_forked says so, or uses the scoped register
 rust/crates/log/src/segment_log/commitment.rs	frame_batch	shell	passes the call to open_frame_batch and translates its error
 rust/crates/log/src/segment_log/commitment.rs	frame_digest	shell	StoredFrame::opening decides what the bytes hold
@@ -24429,8 +24380,7 @@ rust/crates/log/src/signed_time.rs	durable_fact	shell	projects the durable fact 
 rust/crates/log/src/signed_time.rs	folded_under	shell	returns the cached fold or requests one under the joined policy
 rust/crates/log/src/signed_time.rs	from_idle_lower	shell	packages an idle floor with no upper
 rust/crates/log/src/signed_time.rs	from_persisted	shell	validates the interval and restores a durable fact
-rust/crates/log/src/signed_time.rs	from_stamps_with_bounds	shell	Collects signed bounds for the keeper quorum and folds witness_step::raised above the authenticated lower_or_min floor.
-rust/crates/log/src/signed_time.rs	from_stamps_with_bounds	shell	collects the signed bounds for the keeper quorum and folds witness_step::raised from the safe lower bound
+rust/crates/log/src/signed_time.rs	from_stamps_with_bounds	shell	Collects signed bounds for the keeper quorum and folds witness_step::raised above the signed_time_step::lower_or_min floor.
 rust/crates/log/src/signed_time.rs	is_online	shell	tests the witness variant
 rust/crates/log/src/signed_time.rs	latest_pending_under	shell	pairs the latest pending floor with online raw readings
 rust/crates/log/src/signed_time.rs	latest_safe_lower	shell	takes the safe lower bound of the latest witness
@@ -24531,24 +24481,17 @@ rust/crates/log/src/terminal.rs	into_ending	shell	gives each end what Logkeeper 
 rust/crates/log/src/terminal.rs	settle_unknown	shell	passes the end to the settlement of Logkeeper
 rust/crates/log/src/terminal_memo.rs	decode	shell	read_image consumes a whole canonical memo and the shell converts only the successor bytes to a UUID
 rust/crates/log/src/terminal_memo.rs	encode	shell	projects the UUID bytes and capture digest into the tagged Memo checked by terminal_memo_layout
-rust/crates/log/src/terminal_register.rs	cas	shell	passes the call to cas_at with the format of the register
-rust/crates/log/src/terminal_register.rs	cas_at	shell	one compare-and-set of the encoded value
 rust/crates/log/src/terminal_register.rs	check_retention	shell	maps the deadline check to the register anomaly
-rust/crates/log/src/terminal_register.rs	component	shell	checks path separation before calling the store component validator
 rust/crates/log/src/terminal_register.rs	dropped	shell	clones a dropped decision and its recorded retention deadline
 rust/crates/log/src/terminal_register.rs	fixture_decisions	shell	opens the removable terminal decision register for test fixtures
 rust/crates/log/src/terminal_register.rs	forget_decision	shell	one delete of the key
 rust/crates/log/src/terminal_register.rs	forget_seal	shell	one delete of the key
-rust/crates/log/src/terminal_register.rs	in_memory	shell	constructs the memory register port
 rust/crates/log/src/terminal_register.rs	matches_head	shell	Projects a decoded Decided end into its position, successor and capture digest for matches_decision. Other ends and failed reads supply no decision.
 rust/crates/log/src/terminal_register.rs	memo	shell	projects successor evidence into a terminal memo
 rust/crates/log/src/terminal_register.rs	new	shell	wraps the register store for the supplied space
-rust/crates/log/src/terminal_register.rs	read	shell	passes the call to read_at with the format of the register; open callees: read_at (this file)
-rust/crates/log/src/terminal_register.rs	read_at	shell	one tagged read; decode_envelope decides what the bytes hold
-rust/crates/log/src/terminal_register.rs	register_key	shell	formats the selected terminal namespace with a validated cell and database
 rust/crates/log/src/terminal_register.rs	replay	shell	borrows the decision of a sealed or dropped record
-rust/crates/log/src/terminal_register.rs	terminal	shell	reads the record; check_retention decides; open callees: read_at (this file), check_retention (this file)
-rust/crates/log/src/terminal_register.rs	terminal_dropped	shell	takes the drop of the record that terminal gives; open callees: terminal (this file), dropped (this file)
+rust/crates/log/src/terminal_register.rs	terminal	shell	Reads the keyed terminal register and passes the record and retention result to checked_record.
+rust/crates/log/src/terminal_register.rs	terminal_dropped	shell	Projects the drop from the checked terminal record through drop_witness.
 rust/crates/log/src/terminal_register.rs	terminal_key	shell	formats the terminal decision key
 rust/crates/log/src/terminal_register.rs	terminal_seal_key	shell	formats the terminal seal key
 rust/crates/log/src/time.rs	advance_online	shell	advance_retained decides the interval
@@ -24589,11 +24532,9 @@ rust/crates/log/src/time.rs	witness_scope	shell	passes the policy floor of the l
 rust/crates/log/src/time.rs	witness_scope_for_policy	shell	takes one round and passes it to advance_online
 rust/crates/log/src/time.rs	witness_settle_round	shell	checks the segment and nonce before verifying and advancing a settlement round
 rust/crates/log/src/time.rs	witnessed_lower	shell	wraps the safe lower bound
-rust/crates/log/src/trim_basis.rs	checkpoint	shell	Borrows the checkpoint from Logkeeper's NamedCheckpoint without changing it.
-rust/crates/log/src/trim_basis.rs	checkpoint	shell	Borrows the checkpoint from Logkeeper's durable name.
+rust/crates/log/src/trim_basis.rs	checkpoint	shell	Borrows the checkpoint from Logkeeper's NamedCheckpoint.
 rust/crates/log/src/trim_basis.rs	confirm_trim	shell	name_checkpoint_past decides and its name goes with the cut.
-rust/crates/log/src/trim_basis.rs	release	shell	Asks for a released record only for a consistent segment.
-rust/crates/log/src/trim_basis.rs	release	shell	Passes the same segment's consistency and database with the requested position to ReleasedRecord::of. The restorable-floor shell binds the projections.
+rust/crates/log/src/trim_basis.rs	release	shell	Passes the segment's consistency, log reference and requested position to ReleasedRecord::of.
 rust/crates/log/src/unborn.rs	retired_head	shell	Builds the fixed ended head and retirement memo for an unborn log.
 rust/crates/log/src/unread.rs	account_replaced	shell	asks the members of the replaced segment; unread_step::is_below refuses an older position
 rust/crates/log/src/unread.rs	account_segment	shell	drives the verified plan of segment_read::begin over batch reads
