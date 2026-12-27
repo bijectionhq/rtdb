@@ -25,7 +25,10 @@ use crate::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prepared_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prepared_w35_step;
 use prepared_step::DistanceRoute;
+use prepared_w35_step::ExactRoute;
 
 pub use super::operation::operation_step::Preparation;
 
@@ -211,7 +214,7 @@ impl PreparedGeometry {
             let arc = arcs::angle(a, b);
             // The bound also holds the angles to the edge's ends, which
             // stand no more than the edge's length above the true angle.
-            let rounding = edges + arcs::nearest_rounding(arc).min(arc);
+            let rounding = prepared_w35_step::edge_rounding(edges, arcs::nearest_rounding(arc), arc);
             if answers::may_be_within(cell.angle_to_arc(a, b), rounding, limit) {
                 return Ok(true);
             }
@@ -269,13 +272,14 @@ impl PreparedGeometry {
     }
 
     pub fn exact_distance_from(&self, left: &Geometry, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
-        let Some(right) = self.reference_segments.as_deref() else {
-            return super::distance(left, &self.geometry, work);
+        let right = match prepared_w35_step::exact_route(self.reference_segments.as_deref(), both_points(left, &self.geometry)) {
+            ExactRoute::Unretained => return super::distance(left, &self.geometry, work),
+            ExactRoute::Points => {
+                work.charge(1)?;
+                return super::geometry_point_distance(left, &self.geometry);
+            }
+            ExactRoute::Edges(segments) => segments,
         };
-        if both_points(left, &self.geometry) {
-            work.charge(1)?;
-            return super::geometry_point_distance(left, &self.geometry);
-        }
         if self.topology_from(left, super::TopologyPredicate::Intersects, work)? {
             return Ok(0.0);
         }
@@ -385,11 +389,11 @@ fn both_points(left: &Geometry, right: &Geometry) -> bool {
 /// the box's poleward edge. That the sine and its inverse are off by less than
 /// these margins is a premise on libm.
 fn widened(bounds: [f64; 4], angle: f64) -> [f64; 4] {
-    let pad = angle.to_degrees() * 1.01 + 1e-9;
+    let pad = prepared_w35_step::padded(angle.to_degrees());
     let edge = (bounds[1] - pad).abs().max((bounds[3] + pad).abs()).to_radians();
     let sine = libm::sin(angle) / libm::cos(edge);
     // An angle that reaches over the pole has no arc sine.
-    let spread = libm::asin(sine).to_degrees() * 1.01 + 1e-9;
+    let spread = prepared_w35_step::padded(libm::asin(sine).to_degrees());
     answers::widened(bounds, pad, spread)
 }
 

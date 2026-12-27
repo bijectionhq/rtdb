@@ -13,6 +13,7 @@ use crate::{Error, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod manifest_step;
+mod manifest_w35_step;
 use manifest_step::Standing;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -35,7 +36,7 @@ pub struct FileMeta {
 
 impl FileMeta {
     pub fn contains(&self, key: &[u8]) -> bool {
-        self.smallest.as_slice() <= key && key <= self.largest.as_slice()
+        manifest_w35_step::holds_key(self.smallest.as_slice().cmp(key), key.cmp(self.largest.as_slice()))
     }
 }
 
@@ -143,7 +144,7 @@ impl Version {
         );
         ranges.sort_unstable_by(|a, b| a.smallest.cmp(&b.smallest));
         for (left, right) in ranges.iter().zip(ranges.iter().skip(1)) {
-            if left.largest >= right.smallest {
+            if !manifest_w35_step::ends_before(left.largest.cmp(&right.smallest)) {
                 return Err(Error::InvalidEdit("overlapping files below L0"));
             }
         }
@@ -386,9 +387,9 @@ impl<S: ManifestStorage> ManifestLog<S> {
             recovery_required: false,
         };
         let mut offset = 0;
-        while offset < end {
+        while let Some(remaining) = manifest_w35_step::unread(offset, end) {
             let Some((batch, digest)) =
-                read_record(&mut log.storage, &log.head, offset, end - offset)?
+                read_record(&mut log.storage, &log.head, offset, remaining)?
             else {
                 log.storage.truncate(offset)?;
                 log.storage.seek(SeekFrom::Start(offset))?;
@@ -419,10 +420,9 @@ impl<S: ManifestStorage> ManifestLog<S> {
         }
         let next = self.version.validate(&batch)?;
         let payload = serde_json::to_vec(&batch)?;
-        if !manifest_step::is_payload_length(payload.len(), MAX_PAYLOAD) {
-            return Err(Error::EditTooLarge);
-        }
-        let length = (payload.len() as u32).to_le_bytes();
+        let length = manifest_w35_step::stated_length(payload.len(), MAX_PAYLOAD)
+            .ok_or(Error::EditTooLarge)?
+            .to_le_bytes();
         let header = header_hash(&self.head, length);
         let digest = record_hash(&header, &payload);
 

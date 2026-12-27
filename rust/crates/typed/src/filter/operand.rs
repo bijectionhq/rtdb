@@ -92,8 +92,12 @@ impl Kind {
 
     /// The kind of `value`; a null has none.
     fn of_value(value: &Value) -> Option<Self> {
+        Self::of_plain(value).or_else(|| Self::of_composed(value))
+    }
+
+    /// The kind of a value that is one number, one instant or one run of bytes.
+    fn of_plain(value: &Value) -> Option<Self> {
         Some(match value {
-            Value::Null => return None,
             Value::Bool(_) => Self::Bool,
             Value::Int64(_) => Self::Int64,
             Value::Float64(_) => Self::Float64,
@@ -101,12 +105,20 @@ impl Kind {
             Value::Binary(_) => Self::Binary,
             Value::Timestamp(_) => Self::Timestamp,
             Value::Id(_) => Self::Id,
+            Value::Null | Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Decimal { .. } | Value::Geometry(_) => return None,
+        })
+    }
+
+    /// The kind of a value that is made of parts.
+    fn of_composed(value: &Value) -> Option<Self> {
+        Some(match value {
             Value::Vector(_) => Self::Vector,
             Value::Point { .. } => Self::Point,
             Value::List(_) => Self::List,
             Value::Struct(_) => Self::Struct,
             Value::Decimal { .. } => Self::Decimal,
             Value::Geometry(_) => Self::Geometry,
+            Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_) | Value::Timestamp(_) | Value::Id(_) => return None,
         })
     }
 }

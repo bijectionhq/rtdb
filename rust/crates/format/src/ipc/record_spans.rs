@@ -15,6 +15,10 @@ use super::{STREAM_ALIGNMENT, addressable, allocation_add, allocation_mul, buffe
     record_spans_step as step,
     slice_rules::{moved_offset, span_bitmap_matches}, zeros};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_spans_w35_step;
+use record_spans_w35_step::{column_offsets, value_width};
+
 /// One uncompressed IPC record whose value buffers still belong to the input pages.
 pub struct RecordSpans {
     alignment: step::Alignment,
@@ -87,6 +91,23 @@ impl RecordSpans {
     fn column(&mut self, sources: &[ArrayData]) -> Result<bool> {
         let data_type = sources.first().ok_or_else(|| invalid("Arrow span planning has no page"))?.data_type();
         let rows = sources.iter().try_fold(0usize, |rows, source| allocation_add(rows, source.len()))?;
+        let nulls = self.node(sources, data_type, rows)?;
+        if matches!(data_type, DataType::Null) {
+            return Ok(true);
+        }
+        self.validity(sources, rows, nulls);
+        match data_type {
+            DataType::Boolean => self.bits(sources, rows),
+            DataType::Utf8 | DataType::Binary | DataType::List(_) | DataType::Map(_, _) => self.offset_column::<i32>(sources, rows),
+            DataType::LargeUtf8 | DataType::LargeBinary | DataType::LargeList(_) => self.offset_column::<i64>(sources, rows),
+            DataType::Struct(fields) => self.fields(sources, fields.len()),
+            DataType::FixedSizeList(_, width) => self.fixed_list(sources, *width),
+            _ => self.fixed_values(sources, data_type),
+        }
+    }
+
+    /// Pays for a column and appends its node. Answers how many of its rows are null.
+    fn node(&mut self, sources: &[ArrayData], data_type: &DataType, rows: usize) -> Result<usize> {
         let nulls = match ColumnShape::of(data_type)?.nulls_without_bitmap(rows) {
             Some(nulls) => nulls,
             None => sources.iter().try_fold(0usize, |count, source| allocation_add(count, source.null_count()))?,
@@ -97,9 +118,11 @@ impl RecordSpans {
         self.nodes.push(arrow_ipc::FieldNode::new(
             i64::try_from(rows).map_err(invalid)?, i64::try_from(nulls).map_err(invalid)?,
         ));
-        if matches!(data_type, DataType::Null) {
-            return Ok(true);
-        }
+        Ok(nulls)
+    }
+
+    /// Appends the validity marks of every source, or an empty buffer for a column without a null.
+    fn validity(&mut self, sources: &[ArrayData], rows: usize, nulls: usize) {
         if !step::needs_validity(nulls) {
             self.buffers.push(Vec::new());
         } else {
@@ -112,52 +135,72 @@ impl RecordSpans {
             }
             self.buffers.push(vec![validity.finish().into_inner()]);
         }
-        match data_type {
-            DataType::Boolean => {
-                let mut bits = BooleanBufferBuilder::new(rows);
-                for source in sources {
-                    bits.append_buffer(&BooleanBuffer::new(
-                        buffer_of(source, 0)?.clone(), source.offset(), source.len(),
-                    ));
-                }
-                self.buffers.push(vec![bits.finish().into_inner()]);
-            }
-            DataType::Utf8 | DataType::Binary | DataType::List(_) | DataType::Map(_, _) =>
-                return self.offset_column::<i32>(sources, rows),
-            DataType::LargeUtf8 | DataType::LargeBinary | DataType::LargeList(_) =>
-                return self.offset_column::<i64>(sources, rows),
-            DataType::Struct(fields) => {
-                for index in 0..fields.len() {
-                    let children = sources.iter().map(|source| child_of(source, index).cloned()).collect::<Result<Vec<_>>>()?;
-                    if !self.column(&children)? { return Ok(false); }
-                }
-            }
-            DataType::FixedSizeList(_, width) => {
-                let width = usize::try_from(*width).map_err(invalid)?;
-                let children = sources.iter().map(|source| {
-                    let child = child_of(source, 0)?;
-                    let (start, length) = addressable(step::fixed_span(source.offset(), source.len(), width))?;
-                    Ok(child.slice(start, length))
-                }).collect::<Result<Vec<_>>>()?;
-                return self.column(&children);
-            }
-            _ => {
-                let width = match data_type {
-                    DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(invalid)?,
-                    _ => data_type.primitive_width().ok_or_else(|| invalid("Arrow span planning has no width for this type"))?,
-                };
-                let values = sources.iter().map(|source| {
-                    let buffer = buffer_of(source, 0)?;
-                    let (start, length) = addressable(step::fixed_span(source.offset(), source.len(), width))?;
-                    Ok(buffer.slice_with_length(start, length))
-                }).collect::<Result<Vec<_>>>()?;
-                self.buffers.push(values);
-            }
+    }
+
+    fn bits(&mut self, sources: &[ArrayData], rows: usize) -> Result<bool> {
+        let mut bits = BooleanBufferBuilder::new(rows);
+        for source in sources {
+            bits.append_buffer(&BooleanBuffer::new(
+                buffer_of(source, 0)?.clone(), source.offset(), source.len(),
+            ));
+        }
+        self.buffers.push(vec![bits.finish().into_inner()]);
+        Ok(true)
+    }
+
+    fn fields(&mut self, sources: &[ArrayData], count: usize) -> Result<bool> {
+        for index in 0..count {
+            let children = sources.iter().map(|source| child_of(source, index).cloned()).collect::<Result<Vec<_>>>()?;
+            if !self.column(&children)? { return Ok(false); }
         }
         Ok(true)
     }
 
+    fn fixed_list(&mut self, sources: &[ArrayData], width: i32) -> Result<bool> {
+        let width = usize::try_from(width).map_err(invalid)?;
+        let children = sources.iter().map(|source| {
+            let child = child_of(source, 0)?;
+            let (start, length) = addressable(step::fixed_span(source.offset(), source.len(), width))?;
+            Ok(child.slice(start, length))
+        }).collect::<Result<Vec<_>>>()?;
+        self.column(&children)
+    }
+
+    fn fixed_values(&mut self, sources: &[ArrayData], data_type: &DataType) -> Result<bool> {
+        let stated = match data_type {
+            DataType::FixedSizeBinary(width) => Some(usize::try_from(*width).map_err(invalid)?),
+            _ => None,
+        };
+        let width = value_width(stated, data_type.primitive_width())
+            .ok_or_else(|| invalid("Arrow span planning has no width for this type"))?;
+        let values = sources.iter().map(|source| {
+            let buffer = buffer_of(source, 0)?;
+            let (start, length) = addressable(step::fixed_span(source.offset(), source.len(), width))?;
+            Ok(buffer.slice_with_length(start, length))
+        }).collect::<Result<Vec<_>>>()?;
+        self.buffers.push(values);
+        Ok(true)
+    }
+
     fn offset_column<O: OffsetSizeTrait>(&mut self, sources: &[ArrayData], rows: usize) -> Result<bool> {
+        let (shared, mut offsets) = self.lent_offsets::<O>(sources, rows)?;
+        let has_child = sources.first()
+            .is_some_and(|source| matches!(source.data_type(), DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _)));
+        let mut values = Vec::with_capacity(sources.len());
+        let mut children = Vec::new();
+        if !selected_spans(sources, &shared, &mut offsets, has_child, &mut children, &mut values)? {
+            return Ok(false);
+        }
+        self.buffers.push(vec![column_offsets(shared, Buffer::from_vec(offsets))]);
+        if has_child {
+            return self.column(&children);
+        }
+        self.buffers.push(values);
+        Ok(true)
+    }
+
+    /// The offsets that a single source lends, or else a paid vector that holds the first offset alone.
+    fn lent_offsets<O: OffsetSizeTrait>(&mut self, sources: &[ArrayData], rows: usize) -> Result<(Option<Buffer>, Vec<O>)> {
         let (count, bytes) = addressable(step::offset_storage(rows, size_of::<O>()))?;
         let shared = match sources {
             [source] if step::share_offsets(source.len(), source.buffer::<O>(0).first().map(|first| first.as_usize())) => Some(
@@ -171,36 +214,7 @@ impl RecordSpans {
             offsets.reserve_exact(count);
             offsets.push(O::usize_as(0));
         }
-        let falls = || invalid("Arrow offsets fall or exceed their width");
-        let mut length = 0;
-        let has_child = sources.first()
-            .is_some_and(|source| matches!(source.data_type(), DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _)));
-        let mut values = Vec::with_capacity(sources.len());
-        let mut children = Vec::new();
-        for source in sources {
-            let (source_offsets, start, end) = row_offsets::<O>(source)?;
-            if shared.is_none() {
-                for offset in source_offsets.iter().skip(1) {
-                    let rebased = moved_offset(offset.as_usize(), start, length).ok_or_else(falls)?;
-                    let Some(rebased) = O::from_usize(rebased) else { return Ok(false) };
-                    offsets.push(rebased);
-                }
-            }
-            let size = moved_offset(end, start, 0).ok_or_else(falls)?;
-            length = allocation_add(length, size)?;
-            if has_child {
-                children.push(child_of(source, 0)?.slice(start, size));
-            } else {
-                values.push(buffer_of(source, 1)?.slice_with_length(start, size));
-            }
-        }
-        self.buffers.push(vec![shared.unwrap_or_else(|| Buffer::from_vec(offsets))]);
-        if has_child {
-            self.column(&children)
-        } else {
-            self.buffers.push(values);
-            Ok(true)
-        }
+        Ok((shared, offsets))
     }
 
     pub fn metadata(&self) -> Result<(Vec<u8>, usize)> {
@@ -274,6 +288,34 @@ impl RecordSpans {
         sink.flush().map_err(invalid)?;
         Ok(())
     }
+}
+
+/// Takes from every source the values or the child rows that its offsets select, and moves the offsets behind those of the
+/// sources before it unless they are lent. False says that an offset does not fit in the width of the column.
+fn selected_spans<O: OffsetSizeTrait>(
+    sources: &[ArrayData], shared: &Option<Buffer>, offsets: &mut Vec<O>, has_child: bool,
+    children: &mut Vec<ArrayData>, values: &mut Vec<Buffer>,
+) -> Result<bool> {
+    let falls = || invalid("Arrow offsets fall or exceed their width");
+    let mut length = 0;
+    for source in sources {
+        let (source_offsets, start, end) = row_offsets::<O>(source)?;
+        if shared.is_none() {
+            for offset in source_offsets.iter().skip(1) {
+                let rebased = moved_offset(offset.as_usize(), start, length).ok_or_else(falls)?;
+                let Some(rebased) = O::from_usize(rebased) else { return Ok(false) };
+                offsets.push(rebased);
+            }
+        }
+        let size = moved_offset(end, start, 0).ok_or_else(falls)?;
+        length = allocation_add(length, size)?;
+        if has_child {
+            children.push(child_of(source, 0)?.slice(start, size));
+        } else {
+            values.push(buffer_of(source, 1)?.slice_with_length(start, size));
+        }
+    }
+    Ok(true)
 }
 
 /// The offsets of a column's rows, with the first and the last of them.

@@ -839,8 +839,16 @@ impl ReceiptKeyDefinition {
             _ => shown.as_slice(),
         };
         let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
-        let keyed: BTreeSet<String> = self.keys.iter().map(|column| column.column().to_owned()).collect();
         if read.lacks.contains(rtdb_typed::model::PLACE) { return Ok(BTreeMap::new()); }
+        self.agreed_coordinates(base.snapshot().lineage_keys(), generation, table, key, images, read)
+    }
+
+    /// The coordinates that all of `images` agree on, without the columns that some version of the row lacks. None at all if an
+    /// image is no put of the table's `generation`, or if nobody can read it.
+    fn agreed_coordinates(
+        &self, lineage: &LineageKeys, generation: u64, table: &TableRef, key: &[u8], images: &[StoredEvent], read: &Shown,
+    ) -> Result<BTreeMap<String, u32>> {
+        let keyed: BTreeSet<String> = self.keys.iter().map(|column| column.column().to_owned()).collect();
         let mut signed: Option<BTreeMap<String, u32>> = None;
         for event in images {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(BTreeMap::new()); };
@@ -848,7 +856,7 @@ impl ReceiptKeyDefinition {
                 return Ok(BTreeMap::new());
             }
             let row = crate::typed::cells::projected_row(&self.definition, key, event.valid_time, cells, Some(&keyed), |_| Ok(()));
-            let Ok(held) = row.and_then(|row| self.row_coordinates(base.snapshot().lineage_keys(), table, &row)) else {
+            let Ok(held) = row.and_then(|row| self.row_coordinates(lineage, table, &row)) else {
                 return Ok(BTreeMap::new());
             };
             match &mut signed {
@@ -856,9 +864,14 @@ impl ReceiptKeyDefinition {
                 None => signed = Some(held),
             }
         }
+        Ok(Self::readable(signed, read))
+    }
+
+    /// The columns of `signed` that every version of the row holds readably.
+    fn readable(signed: Option<BTreeMap<String, u32>>, read: &Shown) -> BTreeMap<String, u32> {
         let mut signed = signed.unwrap_or_default();
         signed.retain(|column, _| !read.lacks.contains(column));
-        Ok(signed)
+        signed
     }
 }
 

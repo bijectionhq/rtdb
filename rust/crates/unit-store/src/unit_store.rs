@@ -59,6 +59,9 @@ use crate::{
 use rtdb_read_tiers::ReadTiers;
 use rtdb_value::algebra::cut;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unit_store_w35_step;
+
 /// A unit sealed under a publication keyring leased for it, ready to store. Only a [`Sealer`] builds one, and
 /// [`UnitStore`] writes a unit's family to its inner store from nothing else.
 struct SealedUnit<'a> {
@@ -902,12 +905,16 @@ impl UnitStore {
     /// `range` of `view`, and the header of its base where no page of the base opened under it.
     async fn compose_view(&self, view: &PageView, range: Option<Range<u64>>, fresh: bool) -> Result<(Bytes, Option<UnitHeader>)> {
         let base = self.prepare_unit(view.base(), fresh).await?;
+        let (range, most) = composed_range(view.base(), range, base.header.plaintext_length())?;
+        let (bytes, base_opened) = self.compose_pages(&base, view, range, most, fresh).await?;
+        Ok((Bytes::from_owner(bytes), view_needs_header_check(base_opened).then_some(base.header)))
+    }
+
+    /// The bytes of `range` over the pages of `view`, which are `most`, and whether a page of `base` opened among them.
+    async fn compose_pages(
+        &self, base: &UnitReader<'_>, view: &PageView, range: Range<u64>, most: usize, fresh: bool,
+    ) -> Result<(zeroize::Zeroizing<Vec<u8>>, bool)> {
         let mut base_opened = false;
-        let length = base.header.plaintext_length();
-        let range = range.unwrap_or(0..length);
-        let invalid = || Error::InvalidRange { key: view.base().to_string(), start: range.start, end: range.end, length };
-        if !valid_byte_range(range.start, range.end, length) { return Err(invalid()); }
-        let most = usize::try_from(range.end - range.start).map_err(|_| invalid())?;
         let mut bytes = zeroize::Zeroizing::new(Vec::new());
         let mut patches = HashMap::new();
         let mut at = range.start;
@@ -916,7 +923,7 @@ impl UnitStore {
             let pages = page_range(&base.header, view.base(), page)?;
             match view.pages().get(&page) {
                 None => {
-                    let mut end = range.end.min(pages.end);
+                    let mut end = unit_store_w35_step::part_end(range.end, pages.end);
                     let mut next = page + 1;
                     while end < range.end && !view.pages().contains_key(&next) {
                         end = range.end.min(page_range(&base.header, view.base(), next)?.end);
@@ -927,11 +934,8 @@ impl UnitStore {
                     at = end;
                 }
                 Some(patch) => {
-                    let end = range.end.min(pages.end);
-                    let patched = match patches.entry(&patch.patch) {
-                        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                        std::collections::hash_map::Entry::Vacant(entry) => entry.insert(self.prepare_unit(&patch.patch, fresh).await?),
-                    };
+                    let end = unit_store_w35_step::part_end(range.end, pages.end);
+                    let patched = self.prepared_patch(&mut patches, &patch.patch, fresh).await?;
                     let replaced = page_range(&patched.header, &patch.patch, patch.page)?;
                     if replaced.end - replaced.start != pages.end - pages.start {
                         return Err(Error::CorruptUnit { key: patch.patch.to_string(), reason: format!("patch page {} differs in length from page {page} of {}", patch.page, view.base()) });
@@ -942,7 +946,17 @@ impl UnitStore {
                 }
             }
         }
-        Ok((Bytes::from_owner(bytes), view_needs_header_check(base_opened).then_some(base.header)))
+        Ok((bytes, base_opened))
+    }
+
+    /// The reader of the patch unit `key`, which a view prepares once however many of its pages it takes.
+    async fn prepared_patch<'a, 'p>(
+        &'a self, patches: &'p mut HashMap<&'a ObjectKey, UnitReader<'a>>, key: &'a ObjectKey, fresh: bool,
+    ) -> Result<&'p UnitReader<'a>> {
+        Ok(match patches.entry(key) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(self.prepare_unit(key, fresh).await?),
+        })
     }
 
     /// The length of a view's base unit, with the limit that [`Self::head`] names.
@@ -1037,26 +1051,40 @@ impl UnitStore {
     /// The tiered read [`ObjectRead::Sealed`] describes.
     async fn open_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Leased> {
         let matches = |sealed: &Bytes| digest_is(&expected.sha256, &sha256(sealed));
-        let tiers = self.tiers(key);
-        if let Some(tiers) = tiers {
+        let Some(tiers) = self.tiers(key) else { return self.open_sealed_provider(None, key, matches).await };
+        if let Some(sealed) = tiers.local(key).await {
+            if matches(&sealed) { return self.open_leased(key, &sealed).await; }
+            tiers.forget(key).await;
+        }
+        self.open_sealed_beyond(tiers, key, expected, matches).await
+    }
+
+    /// [`Self::open_expecting_sealed`] past the copy of this node: a fetch of the stated length into its cache, or the copy
+    /// of a zone peer, and then the provider.
+    async fn open_sealed_beyond(
+        &self, tiers: &Arc<ReadTiers>, key: &ObjectKey, expected: &ExpectedObject,
+        matches: impl Fn(&Bytes) -> bool + Copy + Send + Sync,
+    ) -> Result<Leased> {
+        if expected.length.is_some() {
+            self.prefetch_sealed(key, expected).await?;
             if let Some(sealed) = tiers.local(key).await {
                 if matches(&sealed) { return self.open_leased(key, &sealed).await; }
                 tiers.forget(key).await;
             }
-            if expected.length.is_some() {
-                self.prefetch_sealed(key, expected).await?;
-                if let Some(sealed) = tiers.local(key).await {
-                    if matches(&sealed) { return self.open_leased(key, &sealed).await; }
-                    tiers.forget(key).await;
-                }
-            } else if let Some(sealed) = tiers.peer(key).await {
-                if matches(&sealed) {
-                    tiers.keep(key, &sealed);
-                    return self.open_leased(key, &sealed).await;
-                }
-                tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
+        } else if let Some(sealed) = tiers.peer(key).await {
+            if matches(&sealed) {
+                tiers.keep(key, &sealed);
+                return self.open_leased(key, &sealed).await;
             }
+            tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
         }
+        self.open_sealed_provider(Some(tiers), key, matches).await
+    }
+
+    /// [`Self::open_expecting_sealed`] from the provider, whose bytes `tiers` keep once they match.
+    async fn open_sealed_provider(
+        &self, tiers: Option<&Arc<ReadTiers>>, key: &ObjectKey, matches: impl Fn(&Bytes) -> bool + Copy + Send + Sync,
+    ) -> Result<Leased> {
         let ctx = self.read_ctx.current();
         let sealed = self.inner.read_object(key, ObjectRead::Whole, &ctx).await?;
         if !matches(&sealed) { return Err(digest_mismatch(key)); }
@@ -1780,6 +1808,15 @@ fn verify_provider_read(key: &ObjectKey, read: ObjectRead<'_>, bytes: Bytes) -> 
             reason: format!("expected {expected_len} bytes, got {}", bytes.len()),
         }),
     }
+}
+
+/// The range that a read of a view of `length` bytes names, all of it by default, and how many bytes that is.
+fn composed_range(base: &ObjectKey, range: Option<Range<u64>>, length: u64) -> Result<(Range<u64>, usize)> {
+    let range = range.unwrap_or(0..length);
+    let invalid = || Error::InvalidRange { key: base.to_string(), start: range.start, end: range.end, length };
+    if !valid_byte_range(range.start, range.end, length) { return Err(invalid()); }
+    let most = usize::try_from(range.end - range.start).map_err(|_| invalid())?;
+    Ok((range, most))
 }
 
 /// The page of `header` that holds byte `offset` of its plaintext.

@@ -15,8 +15,8 @@ use rtdb_fold_persisted::durable_roots::cold_root_time;
 use rtdb_fold_persisted::durable_roots::{ParentLogs, ParentRoots};
 use logkeeper::LogConfig;
 use logkeeper_contract::{
-    AdvanceReplayPoint, AdvanceStream, AdvanceVector, CellId, DbRef, DomainId, FeedKey, FeedKeyRange, HeadReads,
-    EvidenceVerifier, KeeperId, OwnerAdvance, OwnerCursor, OwnerPage, PoolFeed, PoolId, Refusal, RootFetch, Scope,
+    AdvanceReplayPage, AdvanceReplayPoint, AdvanceStream, AdvanceVector, CellId, DbRef, DomainId, FeedKey, FeedKeyRange,
+    HeadReads, EvidenceVerifier, KeeperId, OwnerAdvance, OwnerCursor, OwnerPage, PoolFeed, PoolId, Refusal, RootFetch, Scope,
     SegmentKeys,
 };
 use rtdb_store::register::Pool;
@@ -698,6 +698,18 @@ fn checked_replay_bounds(
             detail: "Keeper replay ceiling contains a continuation".into(),
         });
     }
+    require_ascending(&after, &after_vec, &through, &through_vec)?;
+    let point = replay.map(|replay| {
+        let (keeper, generation, seq) = replay.point;
+        AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)
+    });
+    Ok(KeeperReplayBounds { after, after_vec, through, through_vec, point })
+}
+
+/// Refuses a ceiling that lies before the start of its replay, in any source or in the order of one owner.
+fn require_ascending(
+    after: &OwnerCursor, after_vec: &AdvanceVector, through: &OwnerCursor, through_vec: &AdvanceVector,
+) -> std::result::Result<(), ReadRangeError> {
     if after_vec.iter().any(|(source, &after)| through_vec.get(source).copied().unwrap_or(0) < after)
         || after.owner == through.owner && after.generation == through.generation && after.seq > through.seq
     {
@@ -705,11 +717,7 @@ fn checked_replay_bounds(
             detail: "Keeper replay ceiling precedes its start".into(),
         });
     }
-    let point = replay.map(|replay| {
-        let (keeper, generation, seq) = replay.point;
-        AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)
-    });
-    Ok(KeeperReplayBounds { after, after_vec, through, through_vec, point })
+    Ok(())
 }
 
 /// The smallest interval that holds `first` and each of `rest`.
@@ -908,90 +916,8 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 },
             });
         }
-        let KeeperReplayBounds { after: after_cursor, after_vec, through: through_cursor, through_vec, point } =
-            checked_replay_bounds(&scope, &cursor.range_id, &cursor.at, to_bytes)?;
-        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
-        let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
-            detail: "Invalid feed key interval".into(),
-        })?;
-        let routing = log
-            .advance_routes(&range, std::slice::from_ref(&after_cursor.stream))
-            .await
-            .map_err(ReadRangeError::KeeperRefused)?;
-        let Some(route) = routing.routes.into_iter().find(|r| r.stream == after_cursor.stream) else {
-            return Ok(ReplayOutcome::ReplayRefused {
-                gap: ReplayGap {
-                    range: cursor.range_id.clone(),
-                    from: cursor.at.clone(),
-                    to: to_bytes.to_vec(),
-                },
-            });
-        };
-        let page = match log
-            .replay_advances(
-                &route.stream,
-                routing.view,
-                &route.owners,
-                &range,
-                &after_vec,
-                &through_vec,
-                point,
-                span.limit,
-            )
-            .await
-        {
-            Ok(page) => page,
-            Err(Refusal::CursorExpired { .. } | Refusal::NotFound) => {
-                return Ok(ReplayOutcome::ReplayRefused {
-                    gap: ReplayGap {
-                        range: cursor.range_id.clone(),
-                        from: cursor.at.clone(),
-                        to: to_bytes.to_vec(),
-                    },
-                });
-            }
-            Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
-        };
-
-        // A replay coordinate names a historical commit but carries neither the head selected at
-        // publication nor its seal. The current head register cannot supply that opening.
-        if page.changes.iter().any(|change| {
-            span.selection.iter().any(|interval| interval.contains(change.feed_key.as_bytes()))
-        }) {
-            return Ok(ReplayOutcome::ReplayRefused {
-                gap: ReplayGap {
-                    range: cursor.range_id.clone(),
-                    from: cursor.at.clone(),
-                    to: to_bytes.to_vec(),
-                },
-            });
-        }
-
-        let next = if page.more {
-            let last = page.changes.last().ok_or_else(|| ReadRangeError::MalformedFrame {
-                detail: "Keeper repair returned a continuation without any change".into(),
-            })?.point;
-            let replay = KeeperReplayContinuation {
-                through: to_bytes.to_vec(),
-                point: (last.source.keeper.0, last.source.generation(), last.sequence),
-            };
-            encode_keeper_cursor(&after_cursor, &after_vec, Some(replay))
-        } else {
-            encode_cursor_token(&through_cursor, &through_vec)
-        };
-        Ok(ReplayOutcome::Page {
-            examined: page.changes.len(),
-            page: RangePage {
-                entries: Vec::new(),
-                complete_through_us: None,
-                end: RangePageEnd::More {
-                    next_cursor: RangeCursor {
-                        range_id: cursor.range_id.clone(),
-                        at: next,
-                    },
-                },
-            },
-        })
+        let bounds = checked_replay_bounds(&scope, &cursor.range_id, &cursor.at, to_bytes)?;
+        self.replay_between(cursor, span, to_bytes, bounds).await
     }
 
     /// One held read at `cursor`'s owner, shared with every subscriber on this node waiting at the same cursor, and
@@ -1017,6 +943,90 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             }
         }
     }
+}
+
+impl LogkeeperLogs {
+    /// What the keepers still hold between the checked bounds of a replay. A stream that they no longer route, and a start
+    /// below their floor, leave a gap.
+    async fn replay_between(
+        &self, cursor: &RangeCursor, span: &ReplaySpan<'_>, to_bytes: &[u8], bounds: KeeperReplayBounds,
+    ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
+        let KeeperReplayBounds { after: after_cursor, after_vec, through: through_cursor, through_vec, point } = bounds;
+        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
+        let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
+            detail: "Invalid feed key interval".into(),
+        })?;
+        let routing = log
+            .advance_routes(&range, std::slice::from_ref(&after_cursor.stream))
+            .await
+            .map_err(ReadRangeError::KeeperRefused)?;
+        let Some(route) = routing.routes.into_iter().find(|r| r.stream == after_cursor.stream) else {
+            return Ok(ReplayOutcome::ReplayRefused {
+                gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: to_bytes.to_vec() },
+            });
+        };
+        let page = match log
+            .replay_advances(
+                &route.stream, routing.view, &route.owners, &range, &after_vec, &through_vec, point, span.limit,
+            )
+            .await
+        {
+            Ok(page) => page,
+            Err(Refusal::CursorExpired { .. } | Refusal::NotFound) => {
+                return Ok(ReplayOutcome::ReplayRefused {
+                    gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: to_bytes.to_vec() },
+                });
+            }
+            Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
+        };
+        replayed_page(cursor, span, to_bytes, &page, (after_cursor, after_vec), (through_cursor, through_vec))
+    }
+}
+
+/// The page of a replay from `after` to `through`. It holds no advance of the selection, so it only moves the cursor.
+fn replayed_page(
+    cursor: &RangeCursor, span: &ReplaySpan<'_>, to_bytes: &[u8], page: &AdvanceReplayPage,
+    (after_cursor, after_vec): (OwnerCursor, AdvanceVector), (through_cursor, through_vec): (OwnerCursor, AdvanceVector),
+) -> std::result::Result<ReplayOutcome, ReadRangeError> {
+    // A replay coordinate names a historical commit but carries neither the head selected at
+    // publication nor its seal. The current head register cannot supply that opening.
+    if page.changes.iter().any(|change| {
+        span.selection.iter().any(|interval| interval.contains(change.feed_key.as_bytes()))
+    }) {
+        return Ok(ReplayOutcome::ReplayRefused {
+            gap: ReplayGap {
+                range: cursor.range_id.clone(),
+                from: cursor.at.clone(),
+                to: to_bytes.to_vec(),
+            },
+        });
+    }
+
+    let next = if page.more {
+        let last = page.changes.last().ok_or_else(|| ReadRangeError::MalformedFrame {
+            detail: "Keeper repair returned a continuation without any change".into(),
+        })?.point;
+        let replay = KeeperReplayContinuation {
+            through: to_bytes.to_vec(),
+            point: (last.source.keeper.0, last.source.generation(), last.sequence),
+        };
+        encode_keeper_cursor(&after_cursor, &after_vec, Some(replay))
+    } else {
+        encode_cursor_token(&through_cursor, &through_vec)
+    };
+    Ok(ReplayOutcome::Page {
+        examined: page.changes.len(),
+        page: RangePage {
+            entries: Vec::new(),
+            complete_through_us: None,
+            end: RangePageEnd::More {
+                next_cursor: RangeCursor {
+                    range_id: cursor.range_id.clone(),
+                    at: next,
+                },
+            },
+        },
+    })
 }
 
 fn tier_error(error: std::io::Error) -> Anomaly {

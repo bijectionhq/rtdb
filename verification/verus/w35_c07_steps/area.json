@@ -1,0 +1,238 @@
+{
+  "summary": "Pure decisions for claimed appends, closed deadline logs, statement snapshots, receipt retention, range access and ordered record entries.",
+  "caller_sources": [
+    "rust/crates/history/src/decision_log.rs",
+    "rust/crates/log/src/deadline.rs",
+    "rust/crates/session/src/session.rs",
+    "rust/crates/tx/src/transact/adapter_resolve.rs",
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/value/src/record_reader.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::decision_log_w35_step::is_claimable": "rust/crates/history/src/decision_log_w35_step.rs",
+    "proof::decision_log_w35_step::sequence_after": "rust/crates/history/src/decision_log_w35_step.rs",
+    "proof::decision_log_w35_step::positions_to": "rust/crates/history/src/decision_log_w35_step.rs",
+    "proof::decision_log_w35_step::shows_tip": "rust/crates/history/src/decision_log_w35_step.rs",
+    "proof::deadline_w35_step::is_closed": "rust/crates/log/src/deadline/deadline_w35_step.rs",
+    "proof::session_w35_step::selects_snapshot": "rust/crates/session/src/session/session_w35_step.rs",
+    "proof::adapter_resolve_w35_step::shortest": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
+    "proof::adapter_resolve_w35_step::missed": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
+    "proof::seek_w35_step::course": "rust/crates/typed/src/seek/seek_w35_step.rs",
+    "proof::seek_w35_step::range_rank": "rust/crates/typed/src/seek/seek_w35_step.rs",
+    "proof::seek_w35_step::leading_fields": "rust/crates/typed/src/seek/seek_w35_step.rs",
+    "proof::record_reader_w35_step::is_ordered": "rust/crates/value/src/record_reader_w35_step.rs"
+  },
+  "controls": {
+    "w35_c07_decision_log_is_claimable": {
+      "defect": "Claims an append whose last frame is no decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/decision_log_w35_step.rs",
+          "find": "    at > base && same_segment && decides\n",
+          "replace": "    at > base && same_segment\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/decision_log_w35_step.rs",
+          "function": "is_claimable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_decision_log_sequence_after": {
+      "defect": "Leaves the decisions of an append out of its sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/decision_log_w35_step.rs",
+          "find": "{ Some(sequence + more) } else",
+          "replace": "{ Some(sequence) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/decision_log_w35_step.rs",
+          "function": "sequence_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_decision_log_positions_to": {
+      "defect": "Counts nothing where a position is before the genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/decision_log_w35_step.rs",
+          "find": "{ Some(last - base) } else { None }\n}",
+          "replace": "{ Some(last - base) } else { Some(0) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/decision_log_w35_step.rs",
+          "function": "positions_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_decision_log_shows_tip": {
+      "defect": "Takes a batch with another decision for the claimed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/decision_log_w35_step.rs",
+          "find": "=> same_commitment && reached == claimed,",
+          "replace": "=> reached == claimed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/decision_log_w35_step.rs",
+          "function": "shows_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_deadline_is_closed": {
+      "defect": "Gives a segment that still grows an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/deadline_w35_step.rs",
+          "find": "    !hot\n",
+          "replace": "    hot\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/deadline_w35_step.rs",
+          "function": "is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_session_selects_snapshot": {
+      "defect": "Drops the snapshot time of a statement without a token.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/session_w35_step.rs",
+          "find": "    names_token || names_time\n",
+          "replace": "    names_token\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/session_w35_step.rs",
+          "function": "selects_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_adapter_resolve_shortest": {
+      "defect": "Keeps a receipt for longer than the history of its database.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
+          "find": "    } else if standard <= window {\n        Retention::Standard\n    } else {\n        Retention::Window\n",
+          "replace": "    } else if standard <= window {\n        Retention::Standard\n    } else {\n        Retention::Standard\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
+          "function": "shortest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_adapter_resolve_missed": {
+      "defect": "Puts an unknown erase in the place of a read of the write itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
+          "find": "    } else if held {\n        Miss::Passed\n",
+          "replace": "    } else if held {\n        Miss::Kept\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
+          "function": "missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_seek_course": {
+      "defect": "Asks the indexes although the predicate narrows the primary keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "find": "    } else if restricted {\n        Course::PrimaryKeys\n",
+          "replace": "    } else if restricted {\n        Course::Indexes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "function": "course",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_seek_range_rank": {
+      "defect": "Ranks a longer key before a shorter one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "find": "    (pinned, bounded, usize::MAX - columns)\n",
+          "replace": "    (pinned, bounded, columns)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "function": "range_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_seek_leading_fields": {
+      "defect": "Leaves no field to the order of a key that is fixed whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "find": "        Some(columns - 1)\n",
+          "replace": "        Some(columns)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "function": "leading_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c07_record_reader_is_ordered": {
+      "defect": "Takes entries out of order for ordered ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_reader_w35_step.rs",
+          "find": "    !needs_order || ascends\n",
+          "replace": "    !needs_order || !ascends\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_reader_w35_step.rs",
+          "function": "is_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

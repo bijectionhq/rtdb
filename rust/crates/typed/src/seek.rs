@@ -190,6 +190,8 @@ mod reach;
 mod row_postings;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod seek_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seek_w35_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod term;
@@ -933,32 +935,37 @@ pub enum RangeAccess {
 /// suffix order. Prefer more pinned fields, a bound on the next field, then a shorter key.
 /// Return the actual admitted index even when a different declaration suggested the order.
 pub fn range_access(def: &TableDef, predicate: &Predicate) -> RangeAccess {
-    if def.table != predicate.table || !crate::read::primary_order(predicate, &[]) {
-        return RangeAccess::Scan;
+    let served = def.table == predicate.table && crate::read::primary_order(predicate, &[]);
+    let restricted = served && crate::read::primary_is_restricted(predicate, def.place_by.is_some());
+    match seek_w35_step::course(served, restricted) {
+        seek_w35_step::Course::Scan => RangeAccess::Scan,
+        seek_w35_step::Course::PrimaryKeys => RangeAccess::PrimaryKeys,
+        seek_w35_step::Course::Indexes => index_access(def, predicate),
     }
-    if crate::read::primary_is_restricted(predicate, def.place_by.is_some()) {
-        return RangeAccess::PrimaryKeys;
-    }
+}
+
+/// The first index in the order of [`seek_w35_step::range_rank`] that admits a restricted page.
+fn index_access(def: &TableDef, predicate: &Predicate) -> RangeAccess {
     let Some(filter) = predicate.row_filter() else { return RangeAccess::Scan };
-    let mut candidates: Vec<_> = ordered_indexes(def).filter_map(|(_, columns)| {
-        let (sets, _, bounded) = restricted_columns(columns, filter)?;
-        let score = (sets.len(), bounded, std::cmp::Reverse(columns.len()));
-        // A nonempty suffix keeps a fully fixed key on the ordered path.
-        let leading = sets.len().min(columns.len().checked_sub(1)?);
-        Some((score, columns.get(leading..)?))
+    let mut candidates: Vec<_> = ordered_indexes(def).filter_map(|(_, columns)| ranked_suffix(columns, filter)).collect();
+    candidates.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    candidates.into_iter().find_map(|(_, suffix)| suffix_access(def, predicate, suffix)).unwrap_or(RangeAccess::Scan)
+}
+
+/// The fields of an index that `filter` restricts which an order has to name, with the rank of the index.
+fn ranked_suffix<'a>(columns: &'a [String], filter: &Filter) -> Option<((usize, bool, usize), &'a [String])> {
+    let (sets, _, bounded) = restricted_columns(columns, filter)?;
+    let leading = seek_w35_step::leading_fields(sets.len(), columns.len())?;
+    Some((seek_w35_step::range_rank(sets.len(), bounded, columns.len()), columns.get(leading..)?))
+}
+
+/// The access in the ascending order of `suffix`, where the planner admits a restricted page for it.
+fn suffix_access(def: &TableDef, predicate: &Predicate, suffix: &[String]) -> Option<RangeAccess> {
+    let order: Vec<_> = suffix.iter().map(|name| OrderKey {
+        column: Column::Field(name.clone()), descending: false,
     }).collect();
-    candidates.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-    for (_, suffix) in candidates {
-        let order: Vec<_> = suffix.iter().map(|name| OrderKey {
-            column: Column::Field(name.clone()), descending: false,
-        }).collect();
-        if let Some(page) = ordered_page(def, predicate, &order, None)
-            && page.window.is_restricted()
-        {
-            return RangeAccess::Ordered { order, index: page.index, predicate_in_ranges: page.predicate_in_ranges };
-        }
-    }
-    RangeAccess::Scan
+    let page = ordered_page(def, predicate, &order, None).filter(|page| page.window.is_restricted())?;
+    Some(RangeAccess::Ordered { order, index: page.index, predicate_in_ranges: page.predicate_in_ranges })
 }
 
 /// Chooses the longest equality prefix, followed by a range on the next indexed column when the filter supplies one.

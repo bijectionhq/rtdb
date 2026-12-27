@@ -1,0 +1,204 @@
+{
+  "summary": "Pure decisions for lower bounds of a distance, MANIFEST files and records, and the walk over ended bounds.",
+  "caller_sources": [
+    "rust/crates/geometry/src/predicates.rs",
+    "rust/crates/lsm-compactor/src/manifest.rs",
+    "rust/crates/writer/src/pipeline/bound_reclaim.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::predicates_w35_step::apart": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::widest_parallel": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::at_least_nothing": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::measured_on": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::predicates_w35_step::is_one_position": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+    "proof::manifest_w35_step::holds_key": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+    "proof::manifest_w35_step::ends_before": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+    "proof::manifest_w35_step::unread": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+    "proof::manifest_w35_step::stated_length": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+    "proof::bound_reclaim_w35_step::first_live": "rust/crates/writer/src/pipeline/bound_reclaim/bound_reclaim_w35_step.rs",
+    "proof::laws::a_lifted_bound_passes_no_distance": "verification/verus/w35_c05_steps/laws.rs",
+    "proof::laws::a_greater_gap_spans_as_well": "verification/verus/w35_c05_steps/laws.rs",
+    "proof::laws::a_replay_comes_to_its_end": "verification/verus/w35_c05_steps/laws.rs",
+    "proof::laws::a_page_has_one_first_live_key": "verification/verus/w35_c05_steps/laws.rs",
+    "proof::laws::what_is_passed_over_holds_no_work": "verification/verus/w35_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w35_c05_predicates_apart": {
+      "defect": "A box that lies on the other side is not apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "find": "    }\n    out\n}",
+          "replace": "    }\n    first\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "function": "apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_predicates_widest_parallel": {
+      "defect": "A box across the equator is measured on a narrower parallel.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "find": "{ 0.0 } else { least(south, north) }",
+          "replace": "{ south } else { least(south, north) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "function": "widest_parallel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_predicates_at_least_nothing": {
+      "defect": "A bound that rounding took below 0 stays below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "find": "    greatest(0.0, bound)\n",
+          "replace": "    bound\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "function": "at_least_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_predicates_measured_on": {
+      "defect": "The ellipsoid is measured at the scale of a sphere.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "find": "        None => (scale, body),\n",
+          "replace": "        None => (whole, body),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "function": "measured_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_predicates_is_one_position": {
+      "defect": "A piece with a length counts as one position.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "find": "    at_most(length, 0.0)\n",
+          "replace": "    !at_most(length, 0.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/predicates_w35_step.rs",
+          "function": "is_one_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_manifest_holds_key": {
+      "defect": "A key past one end of a file is in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+          "find": "&& !matches!(to_largest",
+          "replace": "|| !matches!(to_largest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+          "function": "holds_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_manifest_ends_before": {
+      "defect": "Two files that share a key count as apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+          "find": "    matches!(to_next, Ordering::Less)\n",
+          "replace": "    !matches!(to_next, Ordering::Greater)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+          "function": "ends_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_manifest_unread": {
+      "defect": "A replay that read everything reads on.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+          "find": "{ Some(end - offset) } else { None }",
+          "replace": "{ Some(end - offset) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+          "function": "unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_manifest_stated_length": {
+      "defect": "A payload that no reader takes is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+          "find": "if 0 < length && length <= most && length",
+          "replace": "if 0 < length && length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/manifest/manifest_w35_step.rs",
+          "function": "stated_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c05_bound_reclaim_first_live": {
+      "defect": "A page of tombstones names its first key as work.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/bound_reclaim_w35_step.rs",
+          "find": "    None\n}",
+          "replace": "    Some(0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/bound_reclaim_w35_step.rs",
+          "function": "first_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

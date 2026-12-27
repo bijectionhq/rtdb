@@ -7,6 +7,9 @@
 #[path = "aligned_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aligned_step;
+#[path = "aligned_w35_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod aligned_w35_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
@@ -87,11 +90,11 @@ impl AlignedFrameBuilder {
                 .try_reserve(extra)
                 .map_err(|_| FrameError::Capacity)?;
             let start = self.storage.as_ptr().align_offset(8);
-            let len = self.storage.len() - self.start;
-            self.storage.resize(self.storage.len().max(start + len), 0);
-            self.storage
-                .copy_within(self.start..self.start + len, start);
-            self.storage.truncate(start + len);
+            let held = self.storage.len();
+            let moved = aligned_w35_step::relocation(held, self.start, start).ok_or(FrameError::Capacity)?;
+            self.storage.resize(moved.grown, 0);
+            self.storage.copy_within(self.start..held, start);
+            self.storage.truncate(moved.end);
             self.start = start;
         }
         Ok(())
@@ -124,8 +127,7 @@ impl AlignedFrameBuilder {
         self.reserve(cursor)?;
         self.storage.extend_from_slice(MAGIC);
         self.storage.extend_from_slice(&1u32.to_le_bytes());
-        self.storage
-            .extend_from_slice(&(count as u32).to_le_bytes());
+        self.storage.extend_from_slice(&aligned_w35_step::wire_offset(count).ok_or(FrameError::Bounds)?.to_le_bytes());
         self.storage.resize(self.start + cursor, 0);
         let mut written = 0;
         for row in rows {
@@ -133,12 +135,12 @@ impl AlignedFrameBuilder {
             if !aligned_step::has_entry(written, count) {
                 return Err(FrameError::Directory);
             }
-            let mut offsets = [cursor as u32; 4];
+            let mut offsets = [aligned_w35_step::wire_offset(cursor).ok_or(FrameError::Bounds)?; 4];
             for (offset, field) in offsets.iter_mut().skip(1).zip([row.key, row.value, row.label]) {
                 let end = aligned_step::field_limit(cursor, field.len()).ok_or(FrameError::Bounds)?;
                 cursor = aligned(end).ok_or(FrameError::Bounds)?;
                 self.reserve(cursor)?;
-                *offset = end as u32;
+                *offset = aligned_w35_step::wire_offset(end).ok_or(FrameError::Bounds)?;
                 self.storage.extend_from_slice(field);
                 self.storage.resize(self.start + cursor, 0);
             }

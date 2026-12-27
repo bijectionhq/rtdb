@@ -3,6 +3,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipts_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipts_w35_step;
 
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
@@ -224,22 +226,14 @@ impl ResolvedTransact {
     /// its answer or by a guess tested against its digests, so it is withheld from every retry, which learns the position
     /// and reads the erase's status there.
     pub(super) fn bind_receipt_units(&mut self, set: &ReadSet) -> Result<()> {
-        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let mut entries = set.dependencies();
         entries.append(&mut self.receipt_units);
         entries.extend(self.metadata.instant_units().cloned());
-        for effect in &self.effects {
-            match effect {
-                Effect::Put { table, cells, .. } if *table != receipts =>
-                    entries.extend(crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS))),
-                Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => entries.extend(units.iter().cloned()),
-                _ => {}
-            }
-        }
+        extend_with_written_units(&mut entries, &self.effects);
         if self.effects.iter().any(Effect::records_erasure) {
             if self.acknowledges_only()? {
                 let closed: BTreeSet<UnitDigest> = crate::record_effect::closed_by(&self.effects).into_iter().collect();
-                entries.retain(|entry| !closed.contains(&UnitDigest::of(entry)));
+                entries.retain(|entry| receipts_w35_step::keeps_unit(closed.contains(&UnitDigest::of(entry))));
             } else {
                 entries.insert(rtdb_fold_core::erasure::dependency::withheld());
             }
@@ -260,6 +254,19 @@ impl ResolvedTransact {
             (Some(submit), Some(evidence)) => evidence.acknowledges_only(submit),
             _ => false,
         })
+    }
+}
+
+/// Adds the units of every row that `effects` write or delete.
+fn extend_with_written_units(entries: &mut BTreeSet<Vec<u8>>, effects: &[Effect]) {
+    let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+    for effect in effects {
+        match effect {
+            Effect::Put { table, cells, .. } if receipts_w35_step::attaches_put(*table == receipts) =>
+                entries.extend(crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS))),
+            Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => entries.extend(units.iter().cloned()),
+            _ => {}
+        }
     }
 }
 

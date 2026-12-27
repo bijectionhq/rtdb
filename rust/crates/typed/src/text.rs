@@ -4,6 +4,8 @@
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod text_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_w35_step;
 
 use crate::query::{RankedPosition, RankedWindow};
 use crate::summary_witness::SummaryWitness;
@@ -22,7 +24,6 @@ use rtdb_text::{
     score::{Scorer, stability::{TextCandidate, TextStability, TextStatistics}},
 };
 use rtdb_value::error::Result;
-#[cfg(test)]
 use rtdb_index::section::IndexRead;
 
 use rtdb_text_epochs::{corrupt_document, corrupt_posting, epochs};
@@ -43,6 +44,9 @@ pub struct Hit<'r> {
     pub score: F64,
     candidate: TextCandidate,
 }
+
+/// The score of each stored slice, by its row, its version and its valid time.
+type StoredScores = BTreeMap<(Vec<u8>, Vec<u8>, VersionId, ValidSlice), (f64, TextCandidate)>;
 
 struct StagedDocument<'r> {
     row: &'r Row,
@@ -401,7 +405,7 @@ impl<'a> TextRead<'a> {
         let range = prefix_range(prefix);
         for entry in source.sections().scan_valid(&range, self.window, self.now) {
             // Fund the key, point-range endpoints and set storage before retaining the lookup.
-            charge(entry.key.len().saturating_mul(3).saturating_add(128) as u64)?;
+            charge(text_w35_step::lookup_charge(entry.key.len()))?;
             let (place, id) = document_key(entry)?;
             keys.insert(row_key(&place, &id));
         }
@@ -458,24 +462,32 @@ impl<'a> TextRead<'a> {
                 frequencies.push(0);
                 continue;
             }
-            let (mut df, mode) = scored.next().ok_or_else(corrupt_posting)?;
-            if mode.needs_postings() {
-                let range = prefix_range([place.as_slice(), term.prefix.as_slice()].concat());
-                match mode {
-                    epochs::RareTerm::Exact => df += index.summary_valid(&range, self.window, self.now).rows,
-                    epochs::RareTerm::Except(_) => {
-                        for entry in index.scan_valid(&range, self.window, self.now) {
-                            let label = labels.get(&entry.version).copied().ok_or_else(corrupt_posting)?;
-                            if mode.admits(label) { df += 1; }
-                        }
-                    }
-                    // The page summaries alone count such a term.
-                    epochs::RareTerm::Published => {}
-                }
-            }
-            frequencies.push(df);
+            let (df, mode) = scored.next().ok_or_else(corrupt_posting)?;
+            frequencies.push(self.complete_frequency(index, &place, term, df, &mode, labels)?);
         }
         Ok(TextStatistics { frequencies, ..statistics })
+    }
+
+    /// The documents that hold `term`: the `published` ones, and those that the page summaries leave to its postings.
+    fn complete_frequency(
+        &self, index: &IndexRead<'_>, place: &[u8], term: &Term, published: i128, mode: &epochs::RareTerm,
+        labels: &BTreeMap<VersionId, epochs::TextLabel>,
+    ) -> Result<i128> {
+        let mut df = published;
+        if !mode.needs_postings() { return Ok(df); }
+        let range = prefix_range([place, term.prefix.as_slice()].concat());
+        match mode {
+            epochs::RareTerm::Exact => df += index.summary_valid(&range, self.window, self.now).rows,
+            epochs::RareTerm::Except(_) => {
+                for entry in index.scan_valid(&range, self.window, self.now) {
+                    let label = labels.get(&entry.version).copied().ok_or_else(corrupt_posting)?;
+                    if mode.admits(label) { df += 1; }
+                }
+            }
+            // The page summaries alone count such a term.
+            epochs::RareTerm::Published => {}
+        }
+        Ok(df)
     }
 
     /// The exact signed corpus for one admitted place, after retractions and before the row filter.
@@ -507,39 +519,53 @@ impl<'a> TextRead<'a> {
         TextCorpus { statistics, scorer, added }
     }
 
+    /// Every admitted stored document of the place, where the query can match one without a term of it.
+    fn score_documents(&self, read: &IndexRead<'_>, prefix: &[u8], staged: &Staged, scores: &mut StoredScores) -> Result<()> {
+        if !self.include_documents { return Ok(()); }
+        let range = prefix_range([prefix, &[TEXT_DOCUMENT]].concat());
+        for entry in read.scan_valid_slices(&range, self.window, self.now) {
+            let (place, id) = document_key(entry)?;
+            if with_row_key(&place, &id, |key| staged.edits(key)) { continue; }
+            if !self.covered.matches(&id, &entry.payload).ok_or_else(corrupt_document)? { continue; }
+            let length = text_w35_step::document_length(entry.summary.length).ok_or_else(corrupt_document)?;
+            let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
+            scores.insert((id, place, entry.version, slice), (0.0, TextCandidate { length, frequencies: Vec::new() }));
+        }
+        Ok(())
+    }
+
+    /// Adds what the term at `index` scores in each admitted stored posting of the place.
+    fn score_postings(
+        &self, read: &IndexRead<'_>, prefix: &[u8], staged: &Staged, corpus: &TextCorpus<'_>, (index, term): (usize, &Term),
+        scores: &mut StoredScores,
+    ) -> Result<()> {
+        let scored = text_step::score_term(corpus.statistics.documents, term.scoring);
+        let range = prefix_range([prefix, term.prefix.as_slice()].concat());
+        for entry in read.scan_valid_slices(&range, self.window, self.now) {
+            let Posting { place, id, frequency, length, fields } = posting(entry)?;
+            if !staged.is_empty() && with_row_key(&place, &id, |key| staged.edits(key)) { continue; }
+            if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
+            let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_posting)?;
+            let (score, candidate) = scores.entry((id, place, entry.version, slice))
+                .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
+            if scored {
+                *score += corpus.scorer.term_score(index, frequency, length);
+                candidate.frequencies.push((index, frequency));
+            }
+        }
+        Ok(())
+    }
+
     /// Score stored postings from the same pinned place against the combined corpus.
     pub fn score<'r>(
         &self, source: &impl RankedSectionSource, corpus: &TextCorpus<'r>, staged: &Staged, partition: usize,
     ) -> Result<Vec<Hit<'r>>> {
-        let has_documents = corpus.statistics.documents > 0;
         let prefix = ordered_place(source.place());
         let read = source.sections();
-        let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId, ValidSlice), (f64, TextCandidate)>::new();
-        if self.include_documents {
-            let range = prefix_range([prefix.as_slice(), &[TEXT_DOCUMENT]].concat());
-            for entry in read.scan_valid_slices(&range, self.window, self.now) {
-                let (place, id) = document_key(entry)?;
-                if with_row_key(&place, &id, |key| staged.edits(key)) { continue; }
-                if !self.covered.matches(&id, &entry.payload).ok_or_else(corrupt_document)? { continue; }
-                let length = u32::try_from(entry.summary.length).map_err(|_| corrupt_document())?;
-                let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
-                scores.insert((id, place, entry.version, slice), (0.0, TextCandidate { length, frequencies: Vec::new() }));
-            }
-        }
-        for (index, term) in self.terms.iter().enumerate() {
-            let range = prefix_range([prefix.as_slice(), term.prefix.as_slice()].concat());
-            for entry in read.scan_valid_slices(&range, self.window, self.now) {
-                let Posting { place, id, frequency, length, fields } = posting(entry)?;
-                if !staged.is_empty() && with_row_key(&place, &id, |key| staged.edits(key)) { continue; }
-                if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
-                let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_posting)?;
-                let (score, candidate) = scores.entry((id, place, entry.version, slice))
-                    .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
-                if has_documents && term.scoring {
-                    *score += corpus.scorer.term_score(index, frequency, length);
-                    candidate.frequencies.push((index, frequency));
-                }
-            }
+        let mut scores = StoredScores::new();
+        self.score_documents(read, &prefix, staged, &mut scores)?;
+        for term in self.terms.iter().enumerate() {
+            self.score_postings(read, &prefix, staged, corpus, term, &mut scores)?;
         }
         Ok(scores.into_iter().map(|((id, place, version, slice), (score, candidate))| {
             Hit { document: Document::Stored { version, partition, slice }, id, place, score: F64(score), candidate }

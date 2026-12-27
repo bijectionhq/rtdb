@@ -1,0 +1,114 @@
+{
+  "summary": "Pure decisions for the rows, recencies and unread cells of a merge, and for the lanes that a fork inherits.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/merge.rs",
+    "rust/crates/row-deadlines/src/reaction_cuts.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::merge_w35_step::tells_outside_bounds": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+    "proof::merge_w35_step::job_path_leads": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+    "proof::merge_w35_step::met_cell": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+    "proof::merge_w35_step::told_recency": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+    "proof::reaction_cuts_w35_step::lacks_progress": "rust/crates/row-deadlines/src/reaction_cuts_w35_step.rs",
+    "proof::laws::a_dated_row_never_takes_the_date_of_its_input": "verification/verus/w35_c03_steps/laws.rs",
+    "proof::laws::only_a_recorded_recency_is_told": "verification/verus/w35_c03_steps/laws.rs",
+    "proof::laws::a_told_file_is_not_told_again": "verification/verus/w35_c03_steps/laws.rs",
+    "proof::laws::an_indexed_output_takes_no_unread_cell": "verification/verus/w35_c03_steps/laws.rs",
+    "proof::laws::one_path_leads_at_most": "verification/verus/w35_c03_steps/laws.rs",
+    "proof::laws::a_fork_needs_places_only_for_waking_lanes": "verification/verus/w35_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w35_c03_merge_tells_outside_bounds": {
+      "defect": "Passes over one row outside the bounds of its leaf in silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+          "find": "    rows > 0\n",
+          "replace": "    rows > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+          "function": "tells_outside_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c03_merge_job_path_leads": {
+      "defect": "Chooses the rows of a task by the shorter path.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+          "find": "    job > task\n",
+          "replace": "    job < task\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+          "function": "job_path_leads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c03_merge_met_cell": {
+      "defect": "Goes on over a second unread cell in an indexed output, so a search misses its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+          "find": "    if indexed {\n",
+          "replace": "    if indexed && !told {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+          "function": "met_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c03_merge_told_recency": {
+      "defect": "Gives a row of a dated output the recency that its input recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+          "find": "    } else if dated {\n",
+          "replace": "    } else if !dated {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/merge_w35_step.rs",
+          "function": "told_recency",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c03_reaction_lacks_progress": {
+      "defect": "Refuses a fork over a lane that owes no wake.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_w35_step.rs",
+          "find": "        Some(started) => wakes && !started,\n",
+          "replace": "        Some(started) => !started,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/reaction_cuts_w35_step.rs",
+          "function": "lacks_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

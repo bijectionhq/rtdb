@@ -3,6 +3,8 @@
 #[path = "derive_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derive_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derive_w35_step;
 
 use rtdb_value::{error::Result, id::TableRef, index_key::KeyRange};
 
@@ -185,30 +187,38 @@ fn write_changes<I: ProjectableImage>(
     };
     let projection = &target.projection;
     if carries_valid_slices(projection) {
-        let derived = projection.derive(&projected, routing);
-        let version = projected.version();
-        let folded = holding(projection) == Holding::Present;
-        let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };
-        for &Change { asserts, slice: (from, to) } in changes {
-            if from >= to { continue; }
-            entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
-                let mut key = key.clone();
-                version.encode(&mut key);
-                ValidSlice { from, to }.append(&mut key);
-                let mut payload = payload.clone();
-                payload.extend_from_slice(&expiry.to_be_bytes());
-                SignedEntry {
-                    key, version, at: stamp.0, time: stamp.1, sign: if asserts { Sign::Plus } else { Sign::Minus }, payload,
-                    summary: summary.clone(),
-                }
-            }));
-        }
+        write_slices(projection, stamp, image, &projected, routing, changes, entries);
     } else {
         for change in changes {
-            let row = Some(&projected as &dyn RowImage);
-            let (before, after) = if change.asserts { (None, row) } else { (row, None) };
+            let (before, after) = derive_w35_step::delta_sides(change.asserts, &projected as &dyn RowImage);
             entries.extend(projection.delta(stamp, before, after, routing));
         }
+    }
+}
+
+/// The signed entries of the changes to one version whose index keeps the valid time in its keys. `projected` is `image`
+/// under the projection.
+fn write_slices<I: ProjectableImage>(
+    projection: &Projection, stamp: (u64, i64), image: &I, projected: &dyn RowImage, routing: &dyn VectorRouting,
+    changes: &[Change], entries: &mut Vec<SignedEntry>,
+) {
+    let derived = projection.derive(projected, routing);
+    let version = projected.version();
+    let folded = holding(projection) == Holding::Present;
+    let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };
+    for &Change { asserts, slice: (from, to) } in changes {
+        if !derive_w35_step::holds_instant(from, to) { continue; }
+        entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
+            let mut key = key.clone();
+            version.encode(&mut key);
+            ValidSlice { from, to }.append(&mut key);
+            let mut payload = payload.clone();
+            payload.extend_from_slice(&expiry.to_be_bytes());
+            SignedEntry {
+                key, version, at: stamp.0, time: stamp.1, sign: if asserts { Sign::Plus } else { Sign::Minus }, payload,
+                summary: summary.clone(),
+            }
+        }));
     }
 }
 
@@ -245,6 +255,15 @@ pub fn derive_event<I: ProjectableImage>(
         remaining.splice(ended.start..ended.end, ended.surviving());
         !remaining.is_empty()
     });
+    assert_put(held, replaced, put, stamp, indexes, delta);
+}
+
+/// Shows the version that an event puts over `replaced`, which no version of `held` holds any more.
+fn assert_put<I: ProjectableImage>(
+    held: &mut Vec<Asserted<I>>, replaced: (i64, i64), put: Option<I>, stamp: Option<(u64, i64)>,
+    indexes: &[IndexTarget<'_, I::Backfill>], delta: &mut IndexDelta,
+) {
+    let (lo, hi) = replaced;
     // A put over no instant shows no row, so nothing would ever retract what it asserted.
     if let Some(image) = put.filter(|_| lo < hi) {
         if let Some(stamp) = stamp {

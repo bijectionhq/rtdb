@@ -5,6 +5,8 @@
 mod commit_result;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod option_update;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod session_w35_step;
 mod state;
 pub use commit_result::CommitResult;
 pub use option_update::OptionUpdate;
@@ -16,7 +18,7 @@ use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, position::TransactionKey, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{QueryCapture, statement_settings::token_step::{Asks, Stands, at_admission}};
+use crate::{QueryCapture, node_runtime::Database, statement_settings::token_step::{Asks, Stands, at_admission}};
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_value::timestamp::Timestamp;
@@ -79,23 +81,7 @@ impl Session {
         let mut basis = self.state.read_basis().await?;
         let parsed = crate::statement::one_statement(sql, self.state.service.memory())?;
         let selector = parsed.snapshot_selector()?;
-        if selector.snapshot_token.is_some() || selector.snapshot_time.is_some() {
-            let selected = crate::statement_settings::resolve_settings(
-                &selector, rtdb_eval::Parameters::Values(&arguments), &basis.timezone, basis.current_time,
-            )?;
-            let asks = Asks::of(selected.snapshot_token.as_ref().map(Option::is_some));
-            match at_admission(asks, basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some()) {
-                Stands::Admitted => {}
-                Stands::Asked => {
-                    basis.capture = None;
-                    basis.snapshot = Default::default();
-                    basis.resume_token = selected.snapshot_token.flatten();
-                }
-                Stands::Refused => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN,
-                    "A SQL snapshot token cannot replace a read-write transaction's capture")),
-            }
-            basis.snapshot_time = rtdb_value::tighter_limit::tighter_limit(basis.snapshot_time, selected.snapshot_time);
-        }
+        select_snapshot(&selector, &arguments, &mut basis)?;
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
         let admission = self.state.query_admission(None, &basis, None, &cancellation).await?;
         let binding = admission.binding();
@@ -123,6 +109,31 @@ impl Session {
         }
         query.execute_column_rows(context, arguments).await
     }
+}
+
+/// Puts the snapshot that the statement asks for in the place of the one that its session reads at.
+fn select_snapshot(
+    selector: &rtdb_plan::QuerySettings, arguments: &[Value], basis: &mut QueryBasis<QueryCapture<Database>>,
+) -> Result<()> {
+    if !session_w35_step::selects_snapshot(selector.snapshot_token.is_some(), selector.snapshot_time.is_some()) {
+        return Ok(());
+    }
+    let selected = crate::statement_settings::resolve_settings(
+        selector, rtdb_eval::Parameters::Values(arguments), &basis.timezone, basis.current_time,
+    )?;
+    let asks = Asks::of(selected.snapshot_token.as_ref().map(Option::is_some));
+    match at_admission(asks, basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some()) {
+        Stands::Admitted => {}
+        Stands::Asked => {
+            basis.capture = None;
+            basis.snapshot = Default::default();
+            basis.resume_token = selected.snapshot_token.flatten();
+        }
+        Stands::Refused => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN,
+            "A SQL snapshot token cannot replace a read-write transaction's capture")),
+    }
+    basis.snapshot_time = rtdb_value::tighter_limit::tighter_limit(basis.snapshot_time, selected.snapshot_time);
+    Ok(())
 }
 
 #[derive(Clone, Debug, Default)]

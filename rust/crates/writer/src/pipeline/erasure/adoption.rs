@@ -1,6 +1,8 @@
 #[path = "adoption_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adoption_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adoption_w35_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -11,7 +13,7 @@ use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, D
 use rtdb_lineage::lineage;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, OutcomeEffect, Result}};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, OutcomeEffect, Result}, timestamp::Timestamp};
 
 use super::ErasureView;
 
@@ -68,37 +70,15 @@ impl ErasureView<'_> {
     pub(super) fn admit_unit_bindings(&self, request: GuardedWrite)
         -> impl std::future::Future<Output = Result<GuardedWrite>> + Send
     {
-        let descendants = request.adapter_submit().and_then(|(_, submit)| {
-            let mut descendants = None::<BTreeSet<DatabaseId>>;
-            for operation in submit.all_ops() {
-                if matches!(operation, Mutation::PutBound { .. }) || !operation.binding_refs().is_empty() {
-                    descendants.get_or_insert_with(BTreeSet::new)
-                        .extend(operation.binding_refs().iter().filter_map(|binding| binding.intent.descendant()));
-                }
-            }
-            descendants
-        });
+        let descendants = bound_descendants(&request);
         async move {
             let Some(descendants) = descendants else { return Ok(request); };
-            let options = &self.database.options;
-            let database = DatabaseId::from_uuid(options.database);
-            let store = options.domain_objects.as_ref();
-            let descent = self.database.require_prefix()?.transactions.head().meta.descent();
-            let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
-            let mut retired_through = None;
-            let mut adoption = AdoptionEvidence::default();
-            for issuer in self.database.chain_of(descent).await? {
-                if let Some(frontier) = retirement::admission_frontier(store, &options.domain, issuer).await? {
-                    windows = Some(windows.map_or(frontier.windows, |current| current.join(frontier.windows)));
-                    retired_through = retired_through.max(frontier.retired_through);
-                    adoption.frontiers.insert(DatabaseId::from_uuid(issuer), Version(frontier.record.through));
-                }
-            }
-            let request = request.with_binding_retirement(windows.map(|windows| BindingRetirement { windows, retired_through }));
+            let (retirement, mut adoption) = self.binding_frontiers().await?;
+            let request = request.with_binding_retirement(retirement);
             if descendants.is_empty() { return Ok(request); }
-            if let Some(previous) = request.binding_adoption() {
-                adoption.probes.clone_from(&previous.probes);
-            }
+            keep_probes(&mut adoption, &request);
+            let options = &self.database.options;
+            let (store, database) = (options.domain_objects.as_ref(), DatabaseId::from_uuid(options.database));
             let issuers: Vec<_> = adoption.frontiers.keys().copied().collect();
             for descendant in descendants {
                 match adoption_birth(store, database, descendant, &issuers).await {
@@ -109,6 +89,45 @@ impl ErasureView<'_> {
             }
             Ok(request.with_binding_adoption(Arc::new(adoption)))
         }
+    }
+
+    /// What the issuers of this database's chain have retired, and how far the frontier of each reaches.
+    async fn binding_frontiers(&self) -> Result<(Option<BindingRetirement>, AdoptionEvidence)> {
+        let options = &self.database.options;
+        let store = options.domain_objects.as_ref();
+        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+        let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
+        let mut retired_through = None;
+        let mut adoption = AdoptionEvidence::default();
+        for issuer in self.database.chain_of(descent).await? {
+            if let Some(frontier) = retirement::admission_frontier(store, &options.domain, issuer).await? {
+                windows = Some(windows.map_or(frontier.windows, |current| current.join(frontier.windows)));
+                retired_through = adoption_w35_step::later_retirement(retired_through, frontier.retired_through.map(|at| at.0));
+                adoption.frontiers.insert(DatabaseId::from_uuid(issuer), Version(frontier.record.through));
+            }
+        }
+        let retired_through = retired_through.map(Timestamp);
+        Ok((windows.map(|windows| BindingRetirement { windows, retired_through }), adoption))
+    }
+}
+
+/// The descendants that the bindings of `request` name, or `None` where it binds nothing.
+fn bound_descendants(request: &GuardedWrite) -> Option<BTreeSet<DatabaseId>> {
+    let (_, submit) = request.adapter_submit()?;
+    let mut descendants = None::<BTreeSet<DatabaseId>>;
+    for operation in submit.all_ops() {
+        if adoption_w35_step::is_binding(matches!(operation, Mutation::PutBound { .. }), !operation.binding_refs().is_empty()) {
+            descendants.get_or_insert_with(BTreeSet::new)
+                .extend(operation.binding_refs().iter().filter_map(|binding| binding.intent.descendant()));
+        }
+    }
+    descendants
+}
+
+/// Takes over the answers that an earlier attempt of `request` already has.
+fn keep_probes(adoption: &mut AdoptionEvidence, request: &GuardedWrite) {
+    if let Some(previous) = request.binding_adoption() {
+        adoption.probes.clone_from(&previous.probes);
     }
 }
 
@@ -125,20 +144,32 @@ async fn adoption_birth(
     if disposition.is_disposed(descendant.uuid()).await? || disposition.disposal_settled(descendant.uuid()).await?.is_some() {
         return Ok(None);
     }
+    let basis = issuer_basis(store, &path, issuers).await?;
+    Ok(Some(AdoptionBirth { through, t_birth_hi: parent.t_birth_hi, basis }))
+}
+
+/// How much of the history of each issuer lies on `path`. An issuer beside the path counts up to the latest cut that both share.
+async fn issuer_basis(
+    store: &UnitStore, path: &BTreeMap<DatabaseId, Version>, issuers: &[DatabaseId],
+) -> Result<BTreeMap<DatabaseId, Version>> {
     let mut basis = BTreeMap::new();
     for &issuer in issuers {
         let mark = match path.get(&issuer) {
             Some(&mark) => Some(mark),
-            None => {
-                let source = source_path(store, issuer, Version(u64::MAX), None).await?.ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::FORK_PARENT, "The lineage of a binding's issuer has no path")
-                })?;
-                source.iter().filter_map(|(ancestor, cut)| path.get(ancestor).map(|bound| (*cut).min(*bound))).max()
-            }
+            None => shared_cut(store, path, issuer).await?,
         };
         if let Some(mark) = mark { basis.insert(issuer, mark); }
     }
-    Ok(Some(AdoptionBirth { through, t_birth_hi: parent.t_birth_hi, basis }))
+    Ok(basis)
+}
+
+async fn shared_cut(store: &UnitStore, path: &BTreeMap<DatabaseId, Version>, issuer: DatabaseId) -> Result<Option<Version>> {
+    let source = source_path(store, issuer, Version(u64::MAX), None).await?.ok_or_else(|| {
+        Anomaly::from_code(crate::errors::FORK_PARENT, "The lineage of a binding's issuer has no path")
+    })?;
+    Ok(source.iter()
+        .filter_map(|(ancestor, cut)| path.get(ancestor).map(|bound| adoption_step::project_cut(bound.0, cut.0)))
+        .fold(None, adoption_w35_step::later_cut).map(Version))
 }
 
 /// Projects a cut through the manifest's inherited prefixes.

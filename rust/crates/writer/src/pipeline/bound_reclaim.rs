@@ -14,6 +14,10 @@ use super::{Role, WriterCore, expiry::CLOCK_RETRY};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod walk_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_reclaim_w35_step;
+use bound_reclaim_w35_step::first_live;
 use walk_step::{Page, Walked, after, may_walk, reads_on, resume, walked};
 
 /// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
@@ -125,7 +129,7 @@ impl WriterCore {
     async fn next_ended_bound(&mut self) -> Result<()> {
         let from = self.bound_reclaim.ends.clone();
         let keys = self.ledger_keys(&bound::bound_ends_table().table, &from, &[], SWEEP_PAGE_SIZE).await?;
-        if let Some((end, _)) = keys.iter().find(|(_, live)| *live) {
+        if let Some((end, _)) = first_live(&keys).and_then(|at| keys.get(at)) {
             let generation = bound::ended_generation(end)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::BOUND_RECLAIM, "A bound's end names no generation"))?;
             self.bound_reclaim.ends = after(end);

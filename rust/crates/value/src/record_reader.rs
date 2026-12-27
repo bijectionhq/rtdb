@@ -3,6 +3,9 @@
 #[path = "record_reader_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_reader_step;
+#[path = "record_reader_w35_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_reader_w35_step;
 
 use record_reader_step::{self as step, Failure};
 use std::collections::BTreeSet;
@@ -46,7 +49,7 @@ impl RecordReader {
 
     /// Refuses `entries` of which one may not stand after the one before it.
     pub fn ascending<T>(&self, entries: &[T], before: impl Fn(&T, &T) -> bool, what: &str) -> Result<()> {
-        let ordered = !step::needs_order(entries.len()) || record_field::ascends(entries, before);
+        let ordered = record_reader_w35_step::is_ordered(step::needs_order(entries.len()), record_field::ascends(entries, before));
         step::ascending(ordered).map_err(|failure| self.refused(failure, what))
     }
 

@@ -68,6 +68,8 @@ mod boundary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_w35_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edit;
@@ -1887,7 +1889,7 @@ impl<'a> CollectionRecords<'a> {
     /// Retires only the exact local extents reached from a checked dropped ending.
     pub async fn retire_terminal_segments(&self, log: &DatabaseLog, ending: &Tombstone) -> Result<()> {
         let Some(given_up) = ending::given_up(ending) else { return Ok(()) };
-        if ending.database != log.database() {
+        if !collection_w35_step::names_log(ending.database.as_u128(), log.database().as_u128()) {
             return Err(malformed_retirement());
         }
         self.retire_local_segments(log, &given_up).await
@@ -1917,7 +1919,7 @@ impl<'a> CollectionRecords<'a> {
     /// listing would find.
     pub async fn retire_below_lost(&self, log: &DatabaseLog, released: &HistoryGivenUp, lost: LostEnd) -> Result<()> {
         let end = loss_holds::end_at(lost)?;
-        if lost.db() != log.database() { return Err(malformed_retirement()); }
+        if !collection_w35_step::names_log(lost.db().as_u128(), log.database().as_u128()) { return Err(malformed_retirement()); }
         self.recover_segment_leases(log).await?;
         let (local, ended) = match log.terminal_segments(released).await.map_err(rtdb_log::log_error)? {
             TerminalSegments::Unconfirmed => return Ok(()),
@@ -2277,7 +2279,7 @@ impl<'a> CollectionRecords<'a> {
 
     pub async fn journal_listed(&self, log: &DatabaseLog, registration: RegisteredSegment) -> Result<rtdb_log::ListedRetirement> {
         let RegisteredSegment { database, segment, barrier_base, drop_limit } = registration;
-        if database != log.database() { return Err(malformed_retirement()); }
+        if !collection_w35_step::names_log(database.as_u128(), log.database().as_u128()) { return Err(malformed_retirement()); }
         self.owe_listed(log, segment).await?;
         Ok(rtdb_log_release::listed_retirement(log.db.clone(), segment, barrier_base, drop_limit))
     }

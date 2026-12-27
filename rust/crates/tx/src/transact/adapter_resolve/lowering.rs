@@ -3,7 +3,10 @@
 #[path = "lowering_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lowering_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lowering_w35_step;
 use lowering_step as step;
+use lowering_w35_step::{named_source, names_place, valid_end};
 
 use super::*;
 use rtdb_typed::bound;
@@ -152,7 +155,7 @@ pub(super) fn lower_onto<'a>(
                     }
                 }
                 if def.place_by.is_some() { defined_placed.insert(table.clone()); }
-                let places_entries = def.place_by.is_some() || placed(&table);
+                let places_entries = names_place(placed(&table), def.place_by.is_some());
                 batch = batch.other(EngineOp::TypedStorage { table: table.clone(), columns: system_schema(), domain: def.domain.clone() });
                 if let Some(visibility) = visibility {
                     batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare {
@@ -173,7 +176,7 @@ pub(super) fn lower_onto<'a>(
                 batch = batch.other(EngineOp::Undefine { id: cells::definition_id(table) });
             }
             adapter::Write::Put { table, row } => {
-                let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
+                let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
                 let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
                 let stored = cells::cells(row)?;
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
@@ -181,18 +184,18 @@ pub(super) fn lower_onto<'a>(
                 batch = if let Some(bound) = BoundRow::of(table, &row.key()) {
                     batch.other(EngineOp::Bound { row: bound, edit: edit(from_commit()?, stored), placed: is_placed })
                 } else {
-                    let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?);
+                    let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
                     let note = Placing { placed: is_placed, permit: None, held: table.is_legal_hold().then_some(row) };
                     index::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
                 };
             }
             adapter::Write::Delete { table, key, valid, units } => {
-                let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
+                let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
                 let valid = match valid {
                     adapter::DeleteValidTime::FromCommit => Some(from_commit()?),
                     adapter::DeleteValidTime::All => Some(ValidTime::Literal(Interval::ALL)),
                     adapter::DeleteValidTime::Interval(valid) =>
-                        Some(ValidTime::Literal(Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?)),
+                        Some(ValidTime::Literal(Interval::from_micros(valid.from, valid_end(valid.to))?)),
                 };
                 let edit = RowEdit::Delete { valid, units: units.clone() };
                 // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
@@ -204,12 +207,12 @@ pub(super) fn lower_onto<'a>(
                 };
             }
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries } => {
-                let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
+                let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
                 batch = erase_row(batch, table, key, units, versions, expiries, Some(*permit), *ends_visible, is_placed)?;
             }
             adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
             adapter::Write::EndExpiries { table, key, expiries } => {
-                let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
+                let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
                 for entry in index::expiry_ends(table, key, expiries) {
                     batch = batch.entry(entry, Placing { placed: is_placed, ..Placing::default() });
                 }
@@ -290,15 +293,7 @@ fn entry_op(entry: index::Entry, note: Placing<'_>) -> Result<LoweredOp> {
     let put_entry = |index, key: Vec<u8>, row, place| {
         let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
         if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
-        if let Some(held) = held.filter(|_| index::is_held_units(&index)) {
-            for column in ["source_table", "source_place", "source_id"] {
-                if let Some(value) = held.columns.get(column) {
-                    cells.insert(column.to_owned(), cells::stored(value)?);
-                }
-            }
-            cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
-                Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
-        }
+        if let Some(held) = named_source(held, index::is_held_units(&index)) { name_source(&mut cells, held)?; }
         Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })
     };
     let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
@@ -316,6 +311,18 @@ fn entry_op(entry: index::Entry, note: Placing<'_>) -> Result<LoweredOp> {
         })
     };
     entry.lower(put_entry, erase, end)
+}
+
+/// Names in the `cells` of an entry the row that the legal-hold copy `held` was made of, and the units that it carries.
+fn name_source(cells: &mut StructFields<Value>, held: &typed::Row) -> Result<()> {
+    for column in ["source_table", "source_place", "source_id"] {
+        if let Some(value) = held.columns.get(column) {
+            cells.insert(column.to_owned(), cells::stored(value)?);
+        }
+    }
+    cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
+        Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
+    Ok(())
 }
 
 /// Whether the record of a refusal may hold `write`: a move in the ledger of a bound, and no change that an operation of the

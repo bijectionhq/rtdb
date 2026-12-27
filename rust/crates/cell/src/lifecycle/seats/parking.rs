@@ -15,14 +15,14 @@ use crate::lifecycle::{OwnWrite, pool_heads::only_ends};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parking_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parking_w35_step;
 
 use parking_step::{Certifier, Uncut, certifier, ends_erase, has_batch, is_selected, is_still_cut};
+use parking_w35_step::{arms_pass, is_spent, pause_millis};
 
 /// How often a Park seals the root it cut when the head has no version left for another writer.
 const LAST_SEAL_ATTEMPTS: u32 = 5;
-
-/// The pause after the first of those attempts. Each later pause grows by as much again.
-const LAST_SEAL_PAUSE: Duration = Duration::from_millis(200);
 
 /// The head a park sealed, and the epoch of the writer that parked it.
 pub(in crate::lifecycle) struct ParkedHead {
@@ -94,12 +94,31 @@ impl Seats {
     pub(in crate::lifecycle) async fn park_suspended(&self, db: Db, expected_version: u64, identity: SuspensionId) -> Result<ParkedHead> {
         let log = self.log(db);
         let before = self.observe(db).await?.ok_or_else(no_head)?;
+        let standing = self.suspendable(db, &log, &before, expected_version, &identity).await?;
+        if matches!(&before.head.value, Head::Cold(_)) {
+            let writer_epoch = before.writer_epoch.0;
+            return Ok(ParkedHead { head: self.suspend_parked(db, &log, &before, identity, standing).await?, writer_epoch });
+        }
+        self.park_for(db, ParkPurpose::Suspend { identity, writer_epoch: before.writer_epoch.0, standing }).await
+    }
+
+    /// The Standing of `before`, if that is still the head to suspend under `identity`.
+    async fn suspendable(
+        &self, db: Db, log: &DatabaseLog, before: &HeadObservation, expected_version: u64, identity: &SuspensionId,
+    ) -> Result<Standing> {
         if before.head.version.0 != expected_version || before.head.pool != log.db.pool || identity.database_id != db.0 {
             return Err(head_moved(db, "the head to suspend has changed"));
         }
         if log.scoped_heads().is_none() { return Err(log_error(Refusal::InvalidBasis)); }
         log.require_not_moving(&before.head).await.map_err(log_error)?;
-        let standing = Standing::read_live(&log, &before.head).await?;
+        let standing = Standing::read_live(log, &before.head).await?;
+        self.require_suspendable_writer(db, before, identity, standing)
+    }
+
+    /// `standing`, if it serves under a writer that the suspension of `identity` freezes.
+    fn require_suspendable_writer(
+        &self, db: Db, before: &HeadObservation, identity: &SuspensionId, standing: Standing,
+    ) -> Result<Standing> {
         standing.require_unquarantined(db)?;
         let Standing::Live { service: Service::Serving { retired_through, .. }, .. } = &standing else {
             return Err(Anomaly::from_code(STANDING_STATE, "The selected writer is not serving"));
@@ -112,11 +131,7 @@ impl Seats {
                 db, identity.writer_epoch, before.writer_epoch.0, self.pool.as_str(), self.cell.as_str(),
             )),
         }
-        if matches!(&before.head.value, Head::Cold(_)) {
-            let writer_epoch = before.writer_epoch.0;
-            return Ok(ParkedHead { head: self.suspend_parked(db, &log, &before, identity, standing).await?, writer_epoch });
-        }
-        self.park_for(db, ParkPurpose::Suspend { identity, writer_epoch: before.writer_epoch.0, standing }).await
+        Ok(standing)
     }
 
     async fn suspend_parked(
@@ -175,8 +190,7 @@ impl Seats {
             Ok(Parked { head, cut, .. }) => Ok(ParkedHead { head, writer_epoch: cut.ready.seated_epoch }),
             Err(Unfinished::NotHeld) => Err(not_held(db)),
             Err(Unfinished::Failed(error)) => Err(error),
-            Err(Unfinished::Unsettled) =>
-                Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s park answered another one"))),
+            Err(Unfinished::Unsettled) => Err(unsettled(db)),
         }
     }
 
@@ -185,19 +199,9 @@ impl Seats {
         &self, db: Db, purpose: &ParkPurpose, act: Act<Ready, CutRoot, Parked>,
     ) -> Result<Told<Ready, CutRoot, Parked, Anomaly>> {
         Ok(match act {
-            Act::Roll => Told::Rolled(match self.roll(db, no_reopening()).await {
-                Ok(Rolled::Released) => park_run::Rolled::Gone,
-                Ok(Rolled::Reseated(_)) => park_run::Rolled::Reseated,
-                Ok(Rolled::InPlace) => park_run::Rolled::InPlace,
-                Ok(Rolled::Kept) => park_run::Rolled::Kept,
-                Err(error) if error.code == rtdb_log::errors::LOG_EXHAUSTED && self.held(db).is_some() => return Ok(Told::Spent(error)),
-                Err(error) => return Err(error),
-            }),
+            Act::Roll => self.roll_to_park(db).await?,
             Act::Prepare(before) => self.ready_to_park(db, purpose, before).await?,
-            Act::Cut(ready) => match ready.serving.park_cold(ready.certify.clone()).await {
-                Ok(parked) => Told::Cut(CutRoot { ready, parked }),
-                Err(error) => refused_cut(ready, error),
-            },
+            Act::Cut(ready) => stop_writer(ready).await,
             Act::Seal(cut) => match self.seal_cut_root(db, &cut).await {
                 Ok((head, settled)) => Told::Sealed(Parked { head, settled, cut }),
                 Err(why) => {
@@ -205,30 +209,34 @@ impl Seats {
                     Told::Unsealed { passing: why.retry() != Retry::Never, cut, why }
                 }
             },
+            Act::Pause(attempt) => self.pause_seals(db, attempt).await,
+            later => self.settle_act(db, later).await?,
+        })
+    }
+
+    /// Carries out an act of a park whose root is cut, up to the report of what its database owes.
+    async fn settle_act(&self, db: Db, act: Act<Ready, CutRoot, Parked>) -> Result<Told<Ready, CutRoot, Parked, Anomaly>> {
+        Ok(match act {
             Act::Last(cut) => Told::Last { last: self.holds_last_root(db, &cut.ready).await, cut },
-            Act::Pause(attempt) => {
-                tracing::info!(target: "rtdb_multi::cell", %db, attempt, "The last Park seals its cut root again");
-                self.own.monotonic().sleep(LAST_SEAL_PAUSE * attempt).await;
-                Told::Paused
-            }
             Act::Release => {
                 self.release(db).await;
                 Told::Released
             }
             Act::Report(sealed) => {
-                let Parked { head, cut: CutRoot { ready, parked }, .. } = &sealed;
-                if matches!(&ready.purpose, ParkPurpose::Suspend { .. } | ParkPurpose::Erase { .. }) { self.arm_suspended_pass(db).await; }
-                let through = rtdb_value::coord::Lsn(head.value.recorded().0);
-                self.report_due(db, ReportPosition::sealed(head.version.0, through), &parked.due).await?;
+                self.report_parked(db, &sealed).await?;
                 Told::Reported(sealed)
             }
+            later => self.leave_act(db, later).await?,
+        })
+    }
+
+    /// Puts the end of the segment that a parked writer left on record, and drops the segment behind it.
+    async fn leave_act(&self, db: Db, act: Act<Ready, CutRoot, Parked>) -> Result<Told<Ready, CutRoot, Parked, Anomaly>> {
+        Ok(match act {
             Act::Keep(sealed) => {
                 let Parked { head, settled, cut } = &sealed;
                 if let Some(segment) = &cut.ready.segment {
-                    let through = head.value.recorded().0;
-                    let kept = settled.as_ref().map(|frame| frame.witness.clone()).filter(|seal| {
-                        parking_step::is_own_end(seal.genesis.id() == segment.id, seal.seal.as_ref().map(|batch| batch.last.0), through)
-                    });
+                    let kept = own_end(segment, settled.as_ref(), head.value.recorded().0);
                     match kept.or_else(|| sealed_at_park(segment, &head.value)) {
                         Some(exact) => self.keep_parked_exact(db, head.version.0, &exact).await?,
                         None => keep_parked_fence(&self.registers, &self.cell, &self.log(db), head, head.version.0).await?,
@@ -240,7 +248,38 @@ impl Seats {
                 if let Some(segment) = &sealed.cut.ready.segment { self.drop_parked_segment(segment, &sealed.head).await?; }
                 Told::Dropped(sealed)
             }
+            Act::Roll | Act::Prepare(_) | Act::Cut(_) | Act::Seal(_) | Act::Last(_) | Act::Pause(_) | Act::Release
+            | Act::Report(_) => return Err(unsettled(db)),
         })
+    }
+
+    /// Rolls a segment that is due before its park.
+    async fn roll_to_park(&self, db: Db) -> Result<Told<Ready, CutRoot, Parked, Anomaly>> {
+        Ok(Told::Rolled(match self.roll(db, no_reopening()).await {
+            Ok(Rolled::Released) => park_run::Rolled::Gone,
+            Ok(Rolled::Reseated(_)) => park_run::Rolled::Reseated,
+            Ok(Rolled::InPlace) => park_run::Rolled::InPlace,
+            Ok(Rolled::Kept) => park_run::Rolled::Kept,
+            Err(error) => {
+                let exhausted = error.code == rtdb_log::errors::LOG_EXHAUSTED;
+                return if is_spent(exhausted, self.held(db).is_some()) { Ok(Told::Spent(error)) } else { Err(error) };
+            }
+        }))
+    }
+
+    async fn pause_seals(&self, db: Db, attempt: u32) -> Told<Ready, CutRoot, Parked, Anomaly> {
+        tracing::info!(target: "rtdb_multi::cell", %db, attempt, "The last Park seals its cut root again");
+        self.own.monotonic().sleep(Duration::from_millis(pause_millis(attempt))).await;
+        Told::Paused
+    }
+
+    /// Reports what a parked database owes. A suspended one also gets the pass that comes back.
+    async fn report_parked(&self, db: Db, sealed: &Parked) -> Result<()> {
+        let Parked { head, cut: CutRoot { ready, parked }, .. } = sealed;
+        let suspends = matches!(&ready.purpose, ParkPurpose::Suspend { .. });
+        if arms_pass(suspends, matches!(&ready.purpose, ParkPurpose::Erase { .. })) { self.arm_suspended_pass(db).await; }
+        let through = rtdb_value::coord::Lsn(head.value.recorded().0);
+        self.report_due(db, ReportPosition::sealed(head.version.0, through), &parked.due).await
     }
 
     /// Reads the head, and whether the writer that is held here may park for `asked`. After a segment expired under the park,
@@ -427,6 +466,25 @@ impl Seats {
         let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
         reader.drop_parked_history(&log, segment, coverage).await
     }
+}
+
+fn unsettled(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s park answered another one"))
+}
+
+/// Stops the writer of `ready` and cuts its root under a fence.
+async fn stop_writer(ready: Ready) -> Told<Ready, CutRoot, Parked, Anomaly> {
+    match ready.serving.park_cold(ready.certify.clone()).await {
+        Ok(parked) => Told::Cut(CutRoot { ready, parked }),
+        Err(error) => refused_cut(ready, error),
+    }
+}
+
+/// The seal that a writer `settled` of `segment`, if its batch ends `through` there.
+fn own_end(segment: &SegmentRef, settled: Option<&SealedFrame>, through: u64) -> Option<WriterSeal> {
+    settled.map(|frame| frame.witness.clone()).filter(|seal| {
+        parking_step::is_own_end(seal.genesis.id() == segment.id, seal.seal.as_ref().map(|batch| batch.last.0), through)
+    })
 }
 
 /// What a park is told of a writer that `ready` stopped and that cut no root.

@@ -1,6 +1,8 @@
 //! Automatic expiry for the unsharded writer, and the arming clock a shard's sweep timer reads (SHARD-v2 R69: every owner
 //! nominates from its own ordered deadline index; no owner walks a head's expiry index to serve).
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod expiry_w35_step;
 mod invitation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod invitation_step;
@@ -21,14 +23,19 @@ impl WriterCore {
 pub(super) const CLOCK_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub fn expiry_indexes(head: &HeadState) -> impl Iterator<Item = &TableRef> {
-    let snapshot = head.snapshot();
     head.meta.tables(head.cut().basis)
         .map(|(table, _)| table)
-        .filter(move |table| index::expiry_table(table).is_some() && (
-            snapshot.iter_segments(table).next().is_some()
-                || head.catalog().flushed(table).is_some()
-                || snapshot.trie_catalog().has_current_tries(table)
-        ))
+        .filter(move |table| index::expiry_table(table).is_some() && holds_rows(head, table))
+}
+
+/// Whether `head` holds rows of `table` in memory or in its catalog.
+fn holds_rows(head: &HeadState, table: &TableRef) -> bool {
+    let snapshot = head.snapshot();
+    expiry_w35_step::holds_rows(
+        snapshot.iter_segments(table).next().is_some(),
+        head.catalog().flushed(table).is_some(),
+        snapshot.trie_catalog().has_current_tries(table),
+    )
 }
 
 pub(super) fn has_expiry_indexes(head: &HeadState, cut: rtdb_value::coord::TimedCut) -> bool {

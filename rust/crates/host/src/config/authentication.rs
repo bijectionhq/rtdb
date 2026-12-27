@@ -2,12 +2,15 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod authentication_step;
 use authentication_step as step;
+#[path = "authentication_w35_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod authentication_w35_step;
 
 use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 use rtdb_auth::{AccountIncarnation, AddressBlock, AuthConfig, Grants, LocalAccount, Method, MethodRule, OidcConfig, PasswordHash, PolicyGrant, Secret};
 use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use rtdb_value::labels::LabelScope;
 use super::{invalid, stated_grant::{self, Access, Stated}};
 
@@ -20,92 +23,122 @@ pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> Aut
 pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>) -> Result<AuthConfig> {
     let (tag, mut fields) = YamlFields::tagged(value, "authn")?;
     let config = match tag.as_str() {
-        "!SingleRootUser" => {
-            let insecure_local = fields.boolean("insecureLocal")?.unwrap_or(false);
-            let password = match fields.take("password") {
-                None => environment("RTDB_PASSWORD").filter(|password| !password.is_empty()),
-                Some(Yaml::Null) => None,
-                Some(value) => Some(scalar_string(&value, "password")?),
-            };
-            match (insecure_local, password) {
-                (true, None) => AuthConfig::InsecureLocalRoot,
-                (false, Some(password)) if !password.is_empty() => AuthConfig::SingleRootUser { password: Secret::new(password) },
-                (true, Some(_)) => return Err(invalid("SingleRootUser insecureLocal and password are mutually exclusive")),
-                (false, _) => return Err(invalid("SingleRootUser requires a nonempty password or insecureLocal: true")),
-            }
-        }
-        "!UserList" => {
-            let mut users = BTreeMap::new();
-            for (name, value) in YamlFields::new(fields.require("users")?, "users")?.into_entries() {
-                let account = local_account(YamlFields::new(value, format!("users.{name}"))?)?;
-                users.insert(name, account);
-            }
-            let grants = configured_roles(&mut fields, &users)?;
-            let config = AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants };
-            names_only_accounts(&config)?;
-            config
-        }
-        "!OpenIdConnect" => {
-            let issuer_url = fields.required_string("issuerUrl")?;
-            let parsed_issuer: url::Url = issuer_url.parse()
-                .map_err(|_| invalid("issuerUrl must be an absolute HTTPS URL"))?;
-            if parsed_issuer.scheme() != "https" || parsed_issuer.host_str().is_none()
-                || !parsed_issuer.username().is_empty() || parsed_issuer.password().is_some()
-                || parsed_issuer.query().is_some() || parsed_issuer.fragment().is_some()
-            {
-                return Err(invalid("issuerUrl must be an HTTPS URL without credentials, query, or fragment"));
-            }
-            let pem = fields.required_string("issuerCaCertificate")?;
-            if pem.len() > 64 * 1024 {
-                return Err(invalid("issuerCaCertificate must be a PEM bundle up to 64 KiB"));
-            }
-            let issuer_anchors = rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())
-                .map_err(|_| invalid("issuerCaCertificate must contain valid pinned trust anchors"))?;
-            let endpoint_hosts = fields.sequence("endpointHosts")?.unwrap_or_default().into_iter()
-                .map(|value| {
-                    let host = scalar_string(&value, "endpointHosts")?;
-                    let host = url::Host::parse(&host).map_err(|_| invalid("endpointHosts must contain exact hostnames or IP literals"))?;
-                    Ok(host.to_string().trim_start_matches('[').trim_end_matches(']').to_owned())
-                }).collect::<Result<_>>()?;
-            let audience = fields.required_string("audience")?;
-            if audience.trim().is_empty() {
-                return Err(invalid("OIDC requires a nonempty audience"));
-            }
-            let max_proof_age = fields.integer("maxProofAgeSeconds")?
-                .filter(|seconds| (1..=86_400).contains(seconds)).map(|seconds| Duration::from_secs(seconds as u64))
-                .ok_or_else(|| invalid("OIDC maxProofAgeSeconds must be in 1 through 86400"))?;
-            let mut accepted_client_credentials = BTreeSet::new();
-            if let Some(clients) = fields.sequence("acceptedClientCredentialIds")? {
-                if clients.is_empty() {
-                    return Err(invalid("OIDC acceptedClientCredentialIds needs at least one client"));
-                }
-                for id in clients {
-                    let id = scalar_string(&id, "acceptedClientCredentialIds")?;
-                    if id.trim().is_empty() || !accepted_client_credentials.insert(id) {
-                        return Err(invalid("OIDC acceptedClientCredentialIds requires distinct nonempty client ids"));
-                    }
-                }
-            }
-            let config = OidcConfig {
-                issuer_url, issuer_anchors, endpoint_hosts,
-                allow_private: false,
-                audience: Some(audience),
-                client_id: fields.required_string("clientId")?,
-                client_secret: Secret::new(fields.required_string("clientSecret")?),
-                max_proof_age,
-                accepted_client_credentials,
-                rules: rules(fields.sequence("rules")?)?,
-                grants: decode_grants(fields.take("grants"))?,
-            };
-            if config.rules.iter().any(|rule| rule.method == Method::Trust) {
-                return Err(invalid("OpenIdConnect cannot have a TRUST rule, because its grants belong to subjects that the issuer proved"));
-            }
-            AuthConfig::OpenIdConnect(config)
-        }
+        "!SingleRootUser" => single_root(&mut fields, environment)?,
+        "!UserList" => user_list(&mut fields)?,
+        "!OpenIdConnect" => open_id_connect(&mut fields)?,
         _ => return Err(invalid(format!("Unknown authentication configuration tag '{tag}'"))),
     };
     fields.finish()?;
     Ok(config)
+}
+
+fn single_root(fields: &mut YamlFields, environment: &impl Fn(&str) -> Option<String>) -> Result<AuthConfig> {
+    let insecure_local = fields.boolean("insecureLocal")?.unwrap_or(false);
+    let password = root_password(fields, environment)?;
+    Ok(match (insecure_local, password) {
+        (true, None) => AuthConfig::InsecureLocalRoot,
+        (false, Some(password)) if !password.is_empty() => AuthConfig::SingleRootUser { password: Secret::new(password) },
+        (true, Some(_)) => return Err(invalid("SingleRootUser insecureLocal and password are mutually exclusive")),
+        (false, _) => return Err(invalid("SingleRootUser requires a nonempty password or insecureLocal: true")),
+    })
+}
+
+/// The environment gives the password only where the configuration does not mention one: an explicit null is no password.
+fn root_password(fields: &mut YamlFields, environment: &impl Fn(&str) -> Option<String>) -> Result<Option<String>> {
+    match fields.take("password") {
+        None => Ok(environment("RTDB_PASSWORD").filter(|password| !password.is_empty())),
+        Some(Yaml::Null) => Ok(None),
+        Some(value) => scalar_string(&value, "password").map(Some),
+    }
+}
+
+fn user_list(fields: &mut YamlFields) -> Result<AuthConfig> {
+    let mut users = BTreeMap::new();
+    for (name, value) in YamlFields::new(fields.require("users")?, "users")?.into_entries() {
+        let account = local_account(YamlFields::new(value, format!("users.{name}"))?)?;
+        users.insert(name, account);
+    }
+    let grants = configured_roles(fields, &users)?;
+    let config = AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants };
+    names_only_accounts(&config)?;
+    Ok(config)
+}
+
+fn open_id_connect(fields: &mut YamlFields) -> Result<AuthConfig> {
+    let issuer_url = issuer_url(fields)?;
+    let issuer_anchors = issuer_anchors(fields)?;
+    let endpoint_hosts = fields.sequence("endpointHosts")?.unwrap_or_default().into_iter().map(endpoint_host).collect::<Result<_>>()?;
+    let audience = required_audience(fields)?;
+    let max_proof_age = authentication_w35_step::proof_age(fields.integer("maxProofAgeSeconds")?).map(Duration::from_secs)
+        .ok_or_else(|| invalid("OIDC maxProofAgeSeconds must be in 1 through 86400"))?;
+    let accepted_client_credentials = accepted_clients(fields)?;
+    let config = OidcConfig {
+        issuer_url, issuer_anchors, endpoint_hosts,
+        allow_private: false,
+        audience: Some(audience),
+        client_id: fields.required_string("clientId")?,
+        client_secret: Secret::new(fields.required_string("clientSecret")?),
+        max_proof_age,
+        accepted_client_credentials,
+        rules: rules(fields.sequence("rules")?)?,
+        grants: decode_grants(fields.take("grants"))?,
+    };
+    if config.rules.iter().any(|rule| rule.method == Method::Trust) {
+        return Err(invalid("OpenIdConnect cannot have a TRUST rule, because its grants belong to subjects that the issuer proved"));
+    }
+    Ok(AuthConfig::OpenIdConnect(config))
+}
+
+fn issuer_url(fields: &mut YamlFields) -> Result<String> {
+    let issuer_url = fields.required_string("issuerUrl")?;
+    let parsed: url::Url = issuer_url.parse()
+        .map_err(|_| invalid("issuerUrl must be an absolute HTTPS URL"))?;
+    let credentials = !parsed.username().is_empty() || parsed.password().is_some();
+    if !authentication_w35_step::issuer_admitted(
+        parsed.scheme() == "https", parsed.host_str().is_some(), credentials, parsed.query().is_some(), parsed.fragment().is_some(),
+    ) {
+        return Err(invalid("issuerUrl must be an HTTPS URL without credentials, query, or fragment"));
+    }
+    Ok(issuer_url)
+}
+
+fn issuer_anchors(fields: &mut YamlFields) -> Result<rtdb_outbound::TrustAnchors> {
+    let pem = fields.required_string("issuerCaCertificate")?;
+    if !authentication_w35_step::bundle_fits(pem.len()) {
+        return Err(invalid("issuerCaCertificate must be a PEM bundle up to 64 KiB"));
+    }
+    rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())
+        .map_err(|_| invalid("issuerCaCertificate must contain valid pinned trust anchors"))
+}
+
+fn endpoint_host(value: Yaml) -> Result<String> {
+    let host = scalar_string(&value, "endpointHosts")?;
+    let host = url::Host::parse(&host).map_err(|_| invalid("endpointHosts must contain exact hostnames or IP literals"))?;
+    Ok(host.to_string().trim_start_matches('[').trim_end_matches(']').to_owned())
+}
+
+fn required_audience(fields: &mut YamlFields) -> Result<String> {
+    let audience = fields.required_string("audience")?;
+    if audience.trim().is_empty() {
+        return Err(invalid("OIDC requires a nonempty audience"));
+    }
+    Ok(audience)
+}
+
+fn accepted_clients(fields: &mut YamlFields) -> Result<BTreeSet<String>> {
+    let mut accepted = BTreeSet::new();
+    let Some(clients) = fields.sequence("acceptedClientCredentialIds")? else { return Ok(accepted); };
+    if clients.is_empty() {
+        return Err(invalid("OIDC acceptedClientCredentialIds needs at least one client"));
+    }
+    for id in clients {
+        let id = scalar_string(&id, "acceptedClientCredentialIds")?;
+        let blank = id.trim().is_empty();
+        if !authentication_w35_step::names_a_client(blank, accepted.insert(id)) {
+            return Err(invalid("OIDC acceptedClientCredentialIds requires distinct nonempty client ids"));
+        }
+    }
+    Ok(accepted)
 }
 
 /// Refuses a grant or a login rule for a name that is no account of the list. The grant would belong to nobody, or to
@@ -258,26 +291,31 @@ fn grant_scope(mut labels: YamlFields, all_labels: bool) -> Result<LabelScope> {
 }
 
 fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
-    values.unwrap_or_default().into_iter().map(|value| {
-        let mut fields = YamlFields::new(value, "authentication rule")?;
-        let method = match fields.required_string("method")?.as_str() {
-            "TRUST" => Method::Trust,
-            "PASSWORD" => Method::Password,
-            "DEVICE_AUTH" => Method::DeviceAuth,
-            "CLIENT_CREDENTIALS" => Method::ClientCredentials,
-            _ => return Err(invalid("Unknown authentication method")),
-        };
-        let rule = MethodRule {
-            method,
-            user: fields.nullable_string("user")?,
-            remote_address: fields.nullable_string("remoteAddress")?.as_deref().map(AddressBlock::parse).transpose()?,
-        };
-        fields.finish()?;
-        if rule.method == Method::Trust && rule.remote_address.is_none() {
-            return Err(invalid("A TRUST rule requires remoteAddress. To let in a name from everywhere without a proof, write 0.0.0.0/0 or ::/0"));
-        }
-        Ok::<_, Anomaly>(rule)
-    }).collect()
+    values.unwrap_or_default().into_iter().map(login_rule).collect()
+}
+
+fn login_rule(value: Yaml) -> Result<MethodRule> {
+    let mut fields = YamlFields::new(value, "authentication rule")?;
+    let rule = MethodRule {
+        method: login_method(&fields.required_string("method")?)?,
+        user: fields.nullable_string("user")?,
+        remote_address: fields.nullable_string("remoteAddress")?.as_deref().map(AddressBlock::parse).transpose()?,
+    };
+    fields.finish()?;
+    if !authentication_w35_step::trust_is_bounded(rule.method == Method::Trust, rule.remote_address.is_some()) {
+        return Err(invalid("A TRUST rule requires remoteAddress. To let in a name from everywhere without a proof, write 0.0.0.0/0 or ::/0"));
+    }
+    Ok(rule)
+}
+
+fn login_method(name: &str) -> Result<Method> {
+    match name {
+        "TRUST" => Ok(Method::Trust),
+        "PASSWORD" => Ok(Method::Password),
+        "DEVICE_AUTH" => Ok(Method::DeviceAuth),
+        "CLIENT_CREDENTIALS" => Ok(Method::ClientCredentials),
+        _ => Err(invalid("Unknown authentication method")),
+    }
 }
 
 #[cfg(feature = "servers")]
@@ -297,7 +335,7 @@ impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for In
         {
             return Ok(());
         }
-        Err(Anomaly::from_code(crate::errors::INSTALLATION_ADMIN_PRINCIPAL, "The authenticated principal has no installation administration grant"))
+        Err(rtdb_value::error::Anomaly::from_code(crate::errors::INSTALLATION_ADMIN_PRINCIPAL, "The authenticated principal has no installation administration grant"))
     }
 }
 

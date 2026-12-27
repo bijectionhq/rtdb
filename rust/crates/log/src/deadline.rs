@@ -6,6 +6,8 @@ use crate::{DatabaseLog, head_annex::HeadAnnex, staged::Staged};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadline_w35_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pending;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
@@ -290,7 +292,7 @@ impl DatabaseLog {
     pub async fn read_row_deadline_head(&self, observed: &Versioned<Head>) -> ReadResult<RowDeadlineHead> {
         self.check_head(&observed.value)?;
         let annex = self.read_annex(observed).await?;
-        let roots = self.decided_row_deadline_roots(&observed.value, &annex).await?;
+        let roots = self.roots_decided_at(&observed.value, &annex).await?;
         Ok(RowDeadlineHead::at_head(&observed.value, roots))
     }
 
@@ -319,7 +321,7 @@ impl DatabaseLog {
         if let Some(slots) = annex.retained_deadline_slots {
             return Ok(Some(slots));
         }
-        Ok(self.decided_row_deadline_roots(&observed.value, &annex).await?.slots)
+        Ok(self.roots_decided_at(&observed.value, &annex).await?.slots)
     }
 
     /// The slots that the successor of a declared loss takes, where `durable` is the last position of this database's own
@@ -362,7 +364,7 @@ impl DatabaseLog {
     async fn settled_roots(&self, head: &Head, annex: &HeadAnnex, acknowledged: bool) -> ReadResult<RowDeadlineRoots> {
         let mut backoff = crate::retry::Backoff::new();
         loop {
-            let decided = self.decided_row_deadline_roots(head, annex).await;
+            let decided = self.roots_decided_at(head, annex).await;
             let uncommitted = matches!(decided, Err(Refusal::NotFound));
             if !append_step::awaits_commit(uncommitted, acknowledged) || !backoff.pause(self.monotonic.as_ref()).await {
                 return decided;
@@ -370,11 +372,9 @@ impl DatabaseLog {
         }
     }
 
-    async fn decided_row_deadline_roots(&self, head: &Head, annex: &HeadAnnex) -> ReadResult<RowDeadlineRoots> {
-        let through = match head {
-            Head::Cold(_) | Head::End { .. } => Some(head.recorded()),
-            Head::Hot { .. } => None,
-        };
+    /// The deadline roots of `head`, whose pending append is decided against the end of its log.
+    async fn roots_decided_at(&self, head: &Head, annex: &HeadAnnex) -> ReadResult<RowDeadlineRoots> {
+        let through = deadline_w35_step::is_closed(matches!(head, Head::Hot { .. })).then(|| head.recorded());
         decided_row_deadline_roots(
             self.segments().as_ref(), &self.db, head, through, annex, self.verifier.now().replication(),
         ).await

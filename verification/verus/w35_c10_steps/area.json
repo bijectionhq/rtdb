@@ -1,0 +1,115 @@
+{
+  "summary": "Pure decisions for the entries of a change, the cuts that an answer is recorded at and the parts of a composed view.",
+  "caller_sources": [
+    "rust/crates/index/src/derive.rs",
+    "rust/crates/unit-store/src/ephemeral.rs",
+    "rust/crates/unit-store/src/unit_store.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::derive_w35_step::holds_instant": "rust/crates/index/src/derive/derive_w35_step.rs",
+    "proof::derive_w35_step::delta_sides": "rust/crates/index/src/derive/derive_w35_step.rs",
+    "proof::ephemeral_w35_step::names_cut": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+    "proof::ephemeral_w35_step::has_ended": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+    "proof::unit_store_w35_step::part_end": "rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs",
+    "proof::laws::slices_that_meet_partition_the_whole": "verification/verus/w35_c10_steps/laws.rs",
+    "proof::laws::a_retraction_takes_back_what_was_asserted": "verification/verus/w35_c10_steps/laws.rs",
+    "proof::laws::a_passed_cut_stays_passed": "verification/verus/w35_c10_steps/laws.rs",
+    "proof::laws::the_least_position_decides": "verification/verus/w35_c10_steps/laws.rs",
+    "proof::laws::each_part_moves_on": "verification/verus/w35_c10_steps/laws.rs",
+    "proof::laws::a_part_leaves_no_byte_of_its_page": "verification/verus/w35_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w35_c10_derive_holds_instant": {
+      "defect": "Writes an entry for a slice that holds no instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/derive_w35_step.rs",
+          "find": "    from < to\n",
+          "replace": "    from <= to\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/derive_w35_step.rs",
+          "function": "holds_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c10_derive_delta_sides": {
+      "defect": "Retracts the version that a change asserts.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/derive_w35_step.rs",
+          "find": "pub(super) fn delta_sides<T>(asserts: bool, row: T) -> (Option<T>, Option<T>) {\n    if asserts {",
+          "replace": "pub(super) fn delta_sides<T>(asserts: bool, row: T) -> (Option<T>, Option<T>) {\n    if !asserts {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/derive_w35_step.rs",
+          "function": "delta_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c10_ephemeral_names_cut": {
+      "defect": "Records an answer at the greatest signed number, which names no cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+          "find": "    position < i64::MAX as u64\n",
+          "replace": "    position <= i64::MAX as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+          "function": "names_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c10_ephemeral_has_ended": {
+      "defect": "Refuses the first cut that the fence still admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+          "find": "    position < floor\n",
+          "replace": "    position <= floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+          "function": "has_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c10_unit_store_part_end": {
+      "defect": "Reads a part past the end of its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs",
+          "find": "    if page_end < range_end { page_end }",
+          "replace": "    if page_end > range_end { page_end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs",
+          "function": "part_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

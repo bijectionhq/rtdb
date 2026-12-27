@@ -5,10 +5,13 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod historical_cut_step;
 use historical_cut_step as step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod historical_cut_w35_step;
+use historical_cut_w35_step as receipt_step;
 
 use crate::{
     certificate::{Invalid, OpenedFrame},
-    frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderCommitment},
+    frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderCommitment},
     lineage::{Birth, ForkOrigin, ForkedBirth},
     writer_evidence::{VerifiedBatch, WriterSegment, genesis_chain},
 };
@@ -66,54 +69,62 @@ impl Frame<'_> {
     /// path, logical coordinates and kind of control record must agree.
     pub fn receipt(&self, requested: ReceiptAt) -> Result<OpenedFrame, Invalid> {
         let frame = self.placed()?;
-        let singleton = step::is_birth_batch(
-            self.segment.starts_with(self.batch), self.batch.end(), self.segment.first_position(),
-        ) && self.index == 0;
+        let alone = receipt_step::stands_alone(
+            step::is_birth_batch(self.segment.starts_with(self.batch), self.batch.end(), self.segment.first_position()),
+            self.index,
+        );
         let address = frame.header.coordinates().map_err(|_| Invalid::Malformed)?;
-        let restore = match &frame.header {
-            FrameHeader::Genesis { birth, .. } => {
-                if !singleton || birth.database().0 != frame.database || frame.database == [0; 16] {
-                    return Err(Invalid::Identity);
-                }
-                match birth {
-                    Birth::Created { writer_epoch, .. } => {
-                        if !self.segment.is_create() || writer_epoch.0 == 0 || address != FrameCoordinates::default() {
-                            return Err(Invalid::Identity);
-                        }
-                    }
-                    Birth::Forked(_) => {
-                        let fork = recorded_fork(&frame, self.segment.is_create())?;
-                        let parent = match fork.origin() {
-                            ForkOrigin::Branch { from } => from.cut.basis.database_id(),
-                            ForkOrigin::SucceedsLoss { lost, .. } => lost.0,
-                        };
-                        if parent == [0; 16] || parent == frame.database
-                            || fork.point().is_some_and(|point| point.cut.basis.database_id() == frame.database)
-                        {
-                            return Err(Invalid::Identity);
-                        }
-                    }
-                }
-                false
-            }
-            FrameHeader::Continuing(next) => {
-                let restore = matches!(next.commitment, Some(HeaderCommitment::Restore(_)));
-                if restore && (!matches!(next.time, ContinuingTime::Untimed) || address.stream != FrameStream::Home) {
-                    return Err(Invalid::Malformed);
-                }
-                restore
-            }
-            FrameHeader::Local(_) => return Err(Invalid::Downgrade),
-            FrameHeader::Extension { .. } => return Err(Invalid::Malformed),
-        };
+        let restore = self.marks_restore(&frame, address, alone)?;
         let matches = match requested {
-            ReceiptAt::Version(version) => version > 0 && frame.version == version,
-            ReceiptAt::Position(at) => frame.at == at,
-            ReceiptAt::IssuedRestore(at) => restore && singleton && frame.at == at,
+            ReceiptAt::Version(version) => receipt_step::version_is_asked(version, frame.version),
+            ReceiptAt::Position(at) => receipt_step::position_is_asked(at, frame.at),
+            ReceiptAt::IssuedRestore(at) => receipt_step::restore_is_asked(restore, alone, at, frame.at),
         };
         if !matches { return Err(Invalid::Seal); }
         Ok(frame)
     }
+
+    /// Whether the frame is a restore marker. A frame that no receipt may stand on is refused.
+    fn marks_restore(&self, frame: &OpenedFrame, address: FrameCoordinates, alone: bool) -> Result<bool, Invalid> {
+        match &frame.header {
+            FrameHeader::Genesis { birth, .. } => self.admit_birth(frame, birth, address, alone).map(|()| false),
+            FrameHeader::Continuing(next) => continuing_restore(next, address),
+            FrameHeader::Local(_) => Err(Invalid::Downgrade),
+            FrameHeader::Extension { .. } => Err(Invalid::Malformed),
+        }
+    }
+
+    /// A birth stands alone, at the coordinates that its kind takes.
+    fn admit_birth(&self, frame: &OpenedFrame, birth: &Birth, address: FrameCoordinates, alone: bool) -> Result<(), Invalid> {
+        if !receipt_step::genesis_is_bound(alone, birth.database().0 == frame.database, frame.database == [0; 16]) {
+            return Err(Invalid::Identity);
+        }
+        let created = self.segment.is_create();
+        let placed = match birth {
+            Birth::Created { writer_epoch, .. } =>
+                receipt_step::created_is_placed(created, writer_epoch.0, address == FrameCoordinates::default()),
+            Birth::Forked(_) => fork_leaves_parent(&recorded_fork(frame, created)?, frame.database),
+        };
+        if placed { Ok(()) } else { Err(Invalid::Identity) }
+    }
+}
+
+/// Whether a fork of `database` comes from another one.
+fn fork_leaves_parent(fork: &ForkedBirth, database: [u8; 16]) -> bool {
+    let parent = match fork.origin() {
+        ForkOrigin::Branch { from } => from.cut.basis.database_id(),
+        ForkOrigin::SucceedsLoss { lost, .. } => lost.0,
+    };
+    let source_is_own = fork.point().map(|point| point.cut.basis.database_id() == database);
+    receipt_step::leaves_parent(parent == [0; 16], parent == database, source_is_own)
+}
+
+/// Whether a continuing frame commits to a restore. A marker of another form is refused.
+fn continuing_restore(next: &ContinuingHeader, address: FrameCoordinates) -> Result<bool, Invalid> {
+    let restore = matches!(next.commitment, Some(HeaderCommitment::Restore(_)));
+    let untimed = matches!(next.time, ContinuingTime::Untimed);
+    if !receipt_step::marker_is_formed(restore, untimed, address.stream == FrameStream::Home) { return Err(Invalid::Malformed); }
+    Ok(restore)
 }
 
 pub enum Floor<'a> {

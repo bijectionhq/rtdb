@@ -49,6 +49,8 @@ pub mod part;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod section_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod section_w35_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection;
 
 pub use clock::clock_at_valid_boundary;
@@ -1439,13 +1441,13 @@ impl<'a> IndexRead<'a> {
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
     /// contribution, with no netting needed.
     pub fn summary(&self, range: &KeyRange, sums: usize) -> WideSummary {
-        self.summarize(range, sums, None).values
+        self.summarize_sections(range, sums, None).values
     }
 
     /// Exact signed totals for ranked entries at the same system cut and valid instant as `scan_valid`.
     pub fn summary_valid(&self, range: &KeyRange, window: ValidSlice, now: i64) -> WideSummary {
-        if window.width() == 1 {
-            return self.summarize(range, 0, Some((window, now))).values;
+        if section_w35_step::sums_answer(window.width()) {
+            return self.summarize_sections(range, 0, Some((window, now))).values;
         }
         self.scan_valid(range, window, now).fold(WideSummary::default(), |total, entry| total.add(&entry.summary.widen()))
     }
@@ -1453,7 +1455,7 @@ impl<'a> IndexRead<'a> {
     /// Totals whose retractions name the whole asserted slice.
     /// At any valid window a retraction removes exactly the contribution of the slice it names.
     pub fn summary_slices(&self, range: &KeyRange, window: ValidSlice, now: i64, sums: usize) -> WideSummary {
-        self.summarize(range, sums, Some((window, now))).values
+        self.summarize_sections(range, sums, Some((window, now))).values
     }
 
     /// Count and contributor evidence use the same cut, validity and erase admission.
@@ -1464,11 +1466,11 @@ impl<'a> IndexRead<'a> {
 
     /// The value and occurrences from a single admitted signed fold.
     pub fn summary_evidence(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>, sums: usize) -> (WideSummary, ContributorDigest) {
-        let summary = self.summarize(range, sums, window);
+        let summary = self.summarize_sections(range, sums, window);
         (summary.values, summary.contributors)
     }
 
-    fn summarize(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> SectionSummary {
+    fn summarize_sections(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> SectionSummary {
         let mut total = SectionSummary { values: WideSummary::zero(sums), ..SectionSummary::default() };
         for section in self.active_sections() {
             section.summarize(range, self, window, &mut total);

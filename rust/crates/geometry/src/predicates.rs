@@ -19,6 +19,8 @@ mod latitudes;
 pub(crate) mod reach;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod predicates_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod predicates_w35_step;
 pub(crate) use predicates_step::valid_measure;
 #[cfg(verus_keep_ghost)]
 pub(crate) use predicates_step::valid_measure_spec;
@@ -508,29 +510,23 @@ fn representable(distance: f64) -> Result<f64, GeometryRefusal> {
 /// Spherical chord balls and latitude gaps both hold lon/lat-linear pieces;
 /// the ellipsoid's smallest curvature radius scales them to WGS84.
 fn distance_lower_bound(space: &crate::GeometrySpace, a: [f64; 4], b: [f64; 4]) -> f64 {
-    let horizontal = 0.0_f64.max(a[0] - b[2]).max(b[0] - a[2]);
-    let vertical = 0.0_f64.max(a[1] - b[3]).max(b[1] - a[3]);
+    let horizontal = predicates_w35_step::apart((a[0], a[2]), (b[0], b[2]));
+    let vertical = predicates_w35_step::apart((a[1], a[3]), (b[1], b[3]));
     match &space.frame {
         crate::CoordinateFrame::Cartesian { unit, .. } => {
             // Below the computed distance. The foot of a point on a segment is
             // rounded to a few ulps of its coordinates, whatever the distance.
             let largest = a.iter().chain(&b).fold(0.0_f64, |largest, side| largest.max(side.abs()));
             let nearest = libm::hypot(horizontal, vertical) * (1.0 - 1e-12) - 16.0 * f64::EPSILON * largest;
-            nearest.max(0.0) * unit.metres_per_unit.get()
+            predicates_w35_step::at_least_nothing(nearest) * unit.metres_per_unit.get()
         },
         frame @ (crate::CoordinateFrame::Wgs84 | crate::CoordinateFrame::Wgs84Sphere { .. }) => {
             // A sphere frame measures on the unit sphere these balls live on.
-            let (scale, body) = match frame.sphere_radius_m() {
-                Some(radius) => (1.0, radius),
-                None => (LOWER_SCALE, R),
-            };
+            let (scale, body) = predicates_w35_step::measured_on(frame.sphere_radius_m(), 1.0, LOWER_SCALE, R);
             let ball = |bounds: [f64; 4]| {
                 let center = [(bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0];
-                let near = if bounds[1] * bounds[3] <= 0.0 {
-                    0.0
-                } else {
-                    bounds[1].abs().min(bounds[3].abs()).to_radians()
-                };
+                let near = predicates_w35_step::widest_parallel(bounds[1] * bounds[3], bounds[1].abs(), bounds[3].abs())
+                    .to_radians();
                 let radius = libm::hypot(
                     ((bounds[3] - bounds[1]) / 2.0).to_radians(),
                     ((bounds[2] - bounds[0]) / 2.0).to_radians() * libm::cos(near),
@@ -548,7 +544,7 @@ fn distance_lower_bound(space: &crate::GeometrySpace, a: [f64; 4], b: [f64; 4]) 
             let (a, ar) = ball(a);
             let (b, br) = ball(b);
             let chord = libm::hypot(libm::hypot(a[0] - b[0], a[1] - b[1]), a[2] - b[2]);
-            (scale * body * vertical.to_radians().max(chord - ar - br) - body * 1e-12).max(0.0)
+            predicates_w35_step::at_least_nothing(scale * body * vertical.to_radians().max(chord - ar - br) - body * 1e-12)
         },
     }
 }
@@ -679,7 +675,7 @@ fn end_distance(space: &crate::GeometrySpace, p: Pos, edge: (Pos, Pos)) -> Resul
     }
     let d = [edge.1[0] - edge.0[0], edge.1[1] - edge.0[1]];
     let length = libm::hypot(d[0], d[1]);
-    if length == 0.0 {
+    if predicates_w35_step::is_one_position(length) {
         return space_point_distance(space, p, edge.0);
     }
     let unit = [d[0] / length, d[1] / length];

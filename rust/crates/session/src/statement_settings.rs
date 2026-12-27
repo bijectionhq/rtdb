@@ -6,6 +6,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod token_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod statement_settings_w35_step;
 
 #[cfg(test)]
 use std::sync::Arc;
@@ -21,6 +23,7 @@ use rtdb_value::{
     value::Value,
 };
 
+use statement_settings_w35_step as settings_step;
 use token_step::clears_token;
 
 /// Typed statement settings resolved by the session before opening execution.
@@ -45,37 +48,17 @@ pub fn resolve_settings(
     timezone: &str,
     clock_fallback: Instant,
 ) -> Result<ResolvedSettings> {
-    let clock_time = match settings.clock_time.as_ref() {
-        None | Some(SettingValue::Literal(Value::Null | Value::Undefined)) => None,
-        Some(SettingValue::TimestampLiteral(text)) => {
-            Some((rtdb_value::sql_time::parse_sql_timestamp_instant(text, timezone)?, true))
-        }
-        Some(expression) => match setting_value(expression, parameters)? {
-            Value::Null | Value::Undefined => Some((clock_fallback, false)),
-            value => Some((rtdb_lang::query_clock_instant(value, timezone)?, true)),
-        },
+    let clock_time = match stated(settings.clock_time.as_ref()) {
+        None => None,
+        Some(expression) => Some(settings_step::clock_pin(setting_instant(expression, parameters, timezone)?, clock_fallback)),
     };
-
-    let snapshot_time = match settings.snapshot_time.as_ref() {
-        None | Some(SettingValue::Literal(Value::Null | Value::Undefined)) => None,
-        Some(SettingValue::TimestampLiteral(text)) => {
-            Some(rtdb_value::sql_time::parse_sql_timestamp_instant(text, timezone)?.as_micros()?)
-        }
-        Some(expression) => match setting_value(expression, parameters)? {
-            Value::Null | Value::Undefined => None,
-            value => Some(rtdb_lang::query_clock_instant(value, timezone)?.as_micros()?),
-        },
+    let snapshot_time = match stated(settings.snapshot_time.as_ref()) {
+        None => None,
+        Some(expression) => setting_instant(expression, parameters, timezone)?.map(Instant::as_micros).transpose()?,
     };
-
     let snapshot_token = match settings.snapshot_token.as_ref() {
         None => None,
-        Some(expression) => match setting_value(expression, parameters)? {
-            Value::Null | Value::Undefined => Some(None),
-            Value::Utf8(token) => Some(Some(token.clone())),
-            _ => {
-                return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN requires a string or null"));
-            }
-        },
+        Some(expression) => Some(setting_token(expression, parameters)?),
     };
 
     Ok(ResolvedSettings {
@@ -110,6 +93,37 @@ pub(crate) fn execution_settings(
     let clears_snapshot_token = clears_token(named.map(|token| token.is_some()), named == Some(snapshot_token))
         .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN must be redeemed through the session before execution"))?;
     Ok(StatementSettings { clock: resolved.clock_time, system_time_cap: resolved.snapshot_time, clears_snapshot_token })
+}
+
+fn is_null(value: &Value) -> bool { matches!(value, Value::Null | Value::Undefined) }
+
+/// A time setting that says something. A literal null reads as no setting.
+fn stated(setting: Option<&SettingValue>) -> Option<&SettingValue> {
+    setting.filter(|expression| settings_step::is_stated(match expression {
+        SettingValue::Literal(value) => Some(is_null(value)),
+        SettingValue::TimestampLiteral(_) | SettingValue::Parameter { .. } | SettingValue::Unevaluated { .. } => None,
+    }))
+}
+
+/// The instant that a time setting names, or none where its value is null.
+fn setting_instant(expression: &SettingValue, parameters: rtdb_eval::Parameters<'_>, timezone: &str) -> Result<Option<Instant>> {
+    if let SettingValue::TimestampLiteral(text) = expression {
+        return rtdb_value::sql_time::parse_sql_timestamp_instant(text, timezone).map(Some);
+    }
+    let value = setting_value(expression, parameters)?;
+    if is_null(value) { return Ok(None); }
+    rtdb_lang::query_clock_instant(value, timezone).map(Some)
+}
+
+/// The token that a setting names, or none where its value is null.
+fn setting_token(expression: &SettingValue, parameters: rtdb_eval::Parameters<'_>) -> Result<Option<String>> {
+    let value = setting_value(expression, parameters)?;
+    let text = match value {
+        Value::Utf8(token) => Some(token.clone()),
+        _ => None,
+    };
+    settings_step::token_request(is_null(value), text)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN requires a string or null"))
 }
 
 fn setting_value<'a>(

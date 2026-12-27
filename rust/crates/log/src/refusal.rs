@@ -18,7 +18,10 @@ mod word;
 mod refusal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refusal_w35_step;
 use refusal_step::{self as step, Judged, Naming};
+use refusal_w35_step::Ground;
 
 /// What `refusal` says for good, as Logkeeper describes each of them. No wildcard, so a new one is read here first.
 /// A refusal that a register or RTDB made itself says what its code says.
@@ -125,10 +128,11 @@ pub fn read_elsewhere(error: &Anomaly) -> bool {
 /// A failed read of an archived genesis or a destruction record. Absence is
 /// reported by the reader as Ok(None). An error must never certify absence.
 pub fn evidence_read_error(error: Anomaly) -> Refusal {
-    if let Some(denial) = register_denial(&error, ObjectOperation::Get) {
-        return crate::scoped_head::read_error(denial);
+    match refusal_w35_step::ground(register_denial(&error, ObjectOperation::Get), read_elsewhere(&error)) {
+        Ground::Denied(denial) => return crate::scoped_head::read_error(denial),
+        Ground::Elsewhere => return unread_evidence(error),
+        Ground::Category => {}
     }
-    if read_elsewhere(&error) { return unread_evidence(error); }
     match error.category() {
         AnomalyCategory::Forbidden => Refusal::NotInScope,
         AnomalyCategory::Busy | AnomalyCategory::Conflict => Refusal::Busy,
@@ -189,7 +193,7 @@ pub fn register_denial(error: &Anomaly, operation: ObjectOperation) -> Option<Re
         return None;
     }
     let text = |name: &str| error.context.get(name).and_then(serde_json::Value::as_str);
-    let operation = text("operation").and_then(named_operation).unwrap_or(operation);
+    let operation = refusal_w35_step::denied_operation(text("operation").and_then(named_operation), operation);
     let object = match step::naming(text("object").is_some(), text("key").is_some()) {
         Naming::Object => text("object"),
         Naming::Key => text("key"),

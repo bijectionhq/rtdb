@@ -14,6 +14,8 @@ mod yearly;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod zone_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod zone_w35_step;
 #[cfg(verus_keep_ghost)]
 pub use offsets::{Zone, a_later_reading_never_resolves_earlier, changes, in_gap, resolves, steady, unchanged, whole};
 
@@ -95,7 +97,7 @@ impl Spelling {
             *units.get_mut(length)? = unit;
             length += 1;
         }
-        if length == 2 {
+        if zone_w35_step::lacks_a_digit(length) {
             units[2] = units[1];
             units[1] = u16::from(b'0');
             length = 3;
@@ -157,7 +159,7 @@ impl ZoneId {
         for (text, prefix) in [("UTC", Prefix::Utc), ("GMT", Prefix::Gmt), ("UT", Prefix::Ut)] {
             if let Some(zone) = Self::prefixed(name, text, prefix)? { return Ok(zone); }
         }
-        if name.encode_utf16().nth(1).is_none() || name.starts_with(['+', '-']) {
+        if zone_w35_step::names_offset(name.encode_utf16().nth(1).is_some(), name.starts_with(['+', '-'])) {
             return Ok(Self { kind: ZoneKind::Fixed { offset: FixedOffset::parse(name)?, prefix: Prefix::None } });
         }
         Self::region(name)

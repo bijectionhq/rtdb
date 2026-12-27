@@ -20,6 +20,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_sweep_step;
 use page_sweep_step as step;
+#[path = "page_sweep_w35_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_sweep_w35_step;
+use page_sweep_w35_step::{AfterListing, after_listing, delete_from, is_full};
 
 use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
@@ -119,11 +123,11 @@ impl State {
         deleted
     }
 
-    async fn list(
-        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic, from: Option<ListContinuation>,
-    ) -> Result<Round> {
-        let head = log.observe_head().await.map_err(rtdb_log::log_error)?.head;
-        let Some(named) = self.named(index, log, &head, from.is_none()).await? else { return Ok(Round::List { from, after: None }) };
+    /// The objects that the next pages of the listing hold and that neither `named` nor a checkpoint names, and where the listing
+    /// goes on.
+    async fn scan(
+        &self, index: &RowDeadlineIndex<'_>, named: &Named, from: Option<ListContinuation>,
+    ) -> Result<(Vec<(Stored, Tag)>, Option<ListContinuation>)> {
         let prefix = format!("{}/", index.pages.prefix);
         let mut objects = Vec::new();
         let mut walk = register::resume(from)?;
@@ -132,18 +136,26 @@ impl State {
             let (page, more) = index.pages.objects.scan_page(&prefix, after, LIST_PAGE).await?;
             register::advance(&mut walk, more, &prefix)?;
             objects.extend(page.into_iter().filter_map(|tag| Some((index.pages.stored(tag.key())?, tag)))
-                .filter(|(object, _)| !self.names(&named, *object)));
-            if objects.len() >= ROUND { break; }
+                .filter(|(object, _)| !self.names(named, *object)));
+            if is_full(objects.len(), ROUND) { break; }
         }
-        let next = walk.asks().flatten().cloned();
+        Ok((objects, walk.asks().flatten().cloned()))
+    }
+
+    async fn list(
+        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic, from: Option<ListContinuation>,
+    ) -> Result<Round> {
+        let head = log.observe_head().await.map_err(rtdb_log::log_error)?.head;
+        let Some(named) = self.named(index, log, &head, from.is_none()).await? else { return Ok(Round::List { from, after: None }) };
+        let (objects, next) = self.scan(index, &named, from).await?;
         // The head is read after the listing, so everything listed was staged over it or over an older one.
         let seen = log.observe_head().await.map_err(rtdb_log::log_error)?.head.version;
         let at = clock.now();
-        if objects.is_empty() {
-            let after = next.is_none().then(|| at.saturating_add(IDLE));
-            return Ok(Round::List { from: next, after });
-        }
-        Ok(Round::Delete(Listed { objects, seen, at, next }))
+        Ok(match after_listing(objects.len(), next.is_some()) {
+            AfterListing::Rest => Round::List { from: None, after: Some(at.saturating_add(IDLE)) },
+            AfterListing::Continue => Round::List { from: next, after: None },
+            AfterListing::Delete => Round::Delete(Listed { objects, seen, at, next }),
+        })
     }
 
     /// Deletes some of `listed` and takes them from it, once the head moved since the listing ([`sweep_run`]).
@@ -175,29 +187,24 @@ impl State {
                 let at = head.version.0;
                 Told::Head(head, at)
             }
-            Act::Move(head) => {
-                let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
-                if annex.has_pending_row_deadline_append() { return Ok(Told::NotNow); }
-                match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?).await {
-                    Ok(moved) => {
-                        let at = moved.version.0;
-                        Told::Head(moved, at)
-                    }
-                    Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. } | Refusal::Busy)) => Told::NotNow,
-                    Err(error) => return Err(rtdb_log::write_error(error)),
-                }
-            }
+            Act::Move(head) => moved_head(log, head).await?
+                .map_or(Told::NotNow, |moved| { let at = moved.version.0; Told::Head(moved, at) }),
             Act::Names(head) => match self.named(index, log, &head, false).await? {
                 Some(named) => Told::Named(named),
                 None => Told::NotNow,
             },
             Act::Delete(named) => {
-                let rest = listed.objects.len().saturating_sub(DELETES);
-                let objects = listed.objects.split_off(rest);
-                index.delete_stored(objects, &|object| self.names(&named, object)).await?;
+                self.delete_unnamed(index, listed, named).await?;
                 Told::Deleted
             }
         })
+    }
+
+    /// Takes the objects of one beat from `listed`, and deletes those that neither `named` nor a checkpoint names.
+    async fn delete_unnamed(&self, index: &RowDeadlineIndex<'_>, listed: &mut Listed, named: Named) -> Result<()> {
+        let objects = listed.objects.split_off(delete_from(listed.objects.len(), DELETES));
+        index.delete_stored(objects, &|object| self.names(&named, object)).await?;
+        Ok(())
     }
 
     fn names(&self, named: &Named, object: Stored) -> bool {
@@ -237,6 +244,18 @@ impl State {
         if !whole { return Ok(None); }
         let pages = index.pages_of(roots.iter().copied(), &self.checkpoints.pages).await?;
         Ok(Some(Named { roots, pages }))
+    }
+}
+
+/// Moves the head over `head` without a change of what it names. `None` while an append is not decided, and if another writer
+/// moved or ended the head.
+async fn moved_head(log: &DatabaseLog, head: Versioned<Head>) -> Result<Option<Versioned<Head>>> {
+    let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
+    if annex.has_pending_row_deadline_append() { return Ok(None); }
+    match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?).await {
+        Ok(moved) => Ok(Some(moved)),
+        Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. } | Refusal::Busy)) => Ok(None),
+        Err(error) => Err(rtdb_log::write_error(error)),
     }
 }
 

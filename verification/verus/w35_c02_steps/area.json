@@ -1,0 +1,190 @@
+{
+  "summary": "Pure decisions for the acts of a park, the listing of the page sweep, the cuts of a family manifest and the expiry indexes of a writer.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/parking.rs",
+    "rust/crates/row-deadlines/src/page_sweep.rs",
+    "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
+    "rust/crates/writer/src/pipeline/expiry.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::parking_w35_step::is_spent": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+    "proof::parking_w35_step::pause_millis": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+    "proof::parking_w35_step::arms_pass": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+    "proof::page_sweep_w35_step::is_full": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+    "proof::page_sweep_w35_step::after_listing": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+    "proof::page_sweep_w35_step::delete_from": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+    "proof::manifest_w35_step::source_of": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
+    "proof::manifest_w35_step::image_bytes": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
+    "proof::expiry_w35_step::holds_rows": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+    "proof::laws::each_pause_is_longer": "verification/verus/w35_c02_steps/laws.rs",
+    "proof::laws::a_lost_writer_is_not_spent": "verification/verus/w35_c02_steps/laws.rs",
+    "proof::laws::a_full_round_is_deleted": "verification/verus/w35_c02_steps/laws.rs",
+    "proof::laws::a_rest_follows_the_end": "verification/verus/w35_c02_steps/laws.rs",
+    "proof::laws::a_beat_leaves_less": "verification/verus/w35_c02_steps/laws.rs",
+    "proof::laws::an_unknown_member_is_put_whole": "verification/verus/w35_c02_steps/laws.rs",
+    "proof::laws::a_copy_goes_by_its_entries": "verification/verus/w35_c02_steps/laws.rs",
+    "proof::laws::a_flush_hides_no_index": "verification/verus/w35_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w35_c02_park_is_spent": {
+      "defect": "Parks on after a refused roll although this node lost the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+          "find": "    held && exhausted\n",
+          "replace": "    exhausted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+          "function": "is_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c02_park_pause_millis": {
+      "defect": "Waits equally long before every attempt to seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+          "find": "    200 * attempt as u64\n",
+          "replace": "    200\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+          "function": "pause_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c02_park_arms_pass": {
+      "defect": "Leaves a suspended database without the pass that comes back.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+          "find": "    suspends || erases\n",
+          "replace": "    erases\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
+          "function": "arms_pass",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c02_sweep_is_full": {
+      "defect": "Lists on past the size of a round.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+          "find": "    round <= found\n",
+          "replace": "    round < found\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c02_sweep_after_listing": {
+      "defect": "Rests although the listing goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+          "find": "        AfterListing::Continue\n",
+          "replace": "        AfterListing::Rest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+          "function": "after_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c02_sweep_delete_from": {
+      "defect": "Deletes nothing of a listing that is longer than one beat.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+          "find": "{ listed - most }",
+          "replace": "{ listed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
+          "function": "delete_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c02_manifest_source_of": {
+      "defect": "Takes the edits of a member that no image holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
+          "find": "        None => Source::Retained,\n",
+          "replace": "        None => Source::Edited,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
+          "function": "source_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c02_manifest_image_bytes": {
+      "defect": "Charges an image without a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
+          "function": "image_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c02_expiry_holds_rows": {
+      "defect": "Forgets the rows that no flush has written yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+          "find": "    tries || flushed || live\n",
+          "replace": "    tries || flushed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
+          "function": "holds_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

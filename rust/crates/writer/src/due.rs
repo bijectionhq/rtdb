@@ -10,6 +10,8 @@
 mod due_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod due_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_w35_step;
 
 use rtdb_value::coord::HOME_OWNER;
 use std::collections::{BTreeMap, BTreeSet};
@@ -654,7 +656,7 @@ pub fn derive_from_reclaim(
                 input.needs_collect = true;
             }
             rtdb_reclaim::DueItem::Dispose { due, .. } => {
-                let at = due.map_or(0, |ts| ts.0);
+                let at = due_w35_step::disposal_time(due.map(|time| time.0));
                 input.dispose_at_micros = Some(due_w33_step::sooner(input.dispose_at_micros, at));
             }
         }

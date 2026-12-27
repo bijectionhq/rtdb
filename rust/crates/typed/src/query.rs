@@ -48,6 +48,8 @@ pub(crate) mod binding;
 mod premise;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod query_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod query_w35_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod names;
@@ -925,8 +927,9 @@ static NULL: Value = Value::Null;
 /// The bytes of one group beyond its key's values: its map entry, its accumulators, and the finished [`Group`] they
 /// become, so finishing a fold charges nothing.
 fn group_bytes(measures: usize) -> usize {
-    workspace::entry_bytes::<tuple_expr::GroupKey, OpenGroup>().saturating_add(size_of::<Group>())
-        .saturating_add(measures.saturating_mul(size_of::<MeasureFold>() + size_of::<Value>()))
+    query_w35_step::group_size(
+        workspace::entry_bytes::<tuple_expr::GroupKey, OpenGroup>(), size_of::<Group>(), measures, size_of::<MeasureFold>() + size_of::<Value>(),
+    )
 }
 
 /// A group while its rows are folded.
@@ -982,7 +985,7 @@ fn admit_group<'g, 'v>(
     use std::collections::btree_map::Entry;
 
     let shown_bytes = key.clone().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
-    let key_bytes = shown_bytes.saturating_mul(2);
+    let key_bytes = query_w35_step::key_charge(shown_bytes);
     budget.charge(key_bytes)?;
     let held = groups.len();
     let Some(name) = tuple_expr::group_key(key.clone().cloned().collect()) else {
@@ -1077,7 +1080,7 @@ impl MeasureFold {
             return Err(crate::workspace::exhausted());
         };
         if seen.insert(name) {
-            *bytes = bytes.saturating_add(entry_bytes);
+            *bytes = query_w35_step::distinct_charge(*bytes, entry_bytes);
         } else {
             budget.release(entry_bytes);
         }

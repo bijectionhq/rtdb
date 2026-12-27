@@ -1,6 +1,9 @@
 #[path = "reaction_cuts_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reaction_cuts_step;
+#[path = "reaction_cuts_w35_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reaction_cuts_w35_step;
 
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range};
 
@@ -10,7 +13,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{InheritedDeadlines, InheritedReaction, KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, strictly_after};
+use super::{enrollments::ReactionEnrollment, InheritedDeadlines, InheritedReaction, KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, strictly_after};
 
 const FORMAT: u32 = 8;
 
@@ -98,33 +101,43 @@ impl RowDeadlineIndex<'_> {
         let position = parent.at;
         let mut child = RowDeadlineRoots::default();
         let mut slots = BTreeMap::new();
-        for InheritedReaction { enrollment, slots: inherited, places } in &parent.reactions {
-            let started: BTreeSet<_> = places.iter().map(|(place, _)| place).collect();
+        for reaction in &parent.reactions {
+            let InheritedReaction { enrollment, places, .. } = reaction;
             let mut entry = enrollment.clone();
             entry.reopen(position);
             child = self.stage_admitted_reaction(child, entry).await?;
             child = self.stage_inherited_places(child, places, position).await?;
-            for (row, archived) in inherited {
-                if let Some((place, _)) = enrollment.layout().and_then(|layout| ReactionAddress::waiting_lane(row, layout))
-                    && archived.get(REACTION_PURPOSE).is_some() && !started.contains(&place)
-                {
-                    return Err(invalid("An inherited keyed wake has no place progress"));
-                }
-                // The lane keeps its wake under the layout that the birth opens. One of an older layout is converted there.
-                let row = &ReactionAddress::reopened_lane(row, enrollment.layout(), position).unwrap_or_else(|| row.clone());
-                let forked = archived.fork_reaction(birth);
-                if forked.arming_events().count() != usize::from(forked.get(REACTION_PURPOSE).is_some()) {
-                    return Err(invalid("The fork reaction projection contains another deadline purpose"));
-                }
-                if !self.slots(child, row).await?.is_empty() || slots.insert(row.clone(), forked).is_some() {
-                    return Err(invalid("The fork reaction address is already present in the child"));
-                }
-            }
+            self.project_inherited_slots(child, reaction, (birth, position), &mut slots).await?;
         }
         if child.slots.is_none() { return Ok(child); }
         let child = self.stage_rows(child, slots).await?;
         let child = self.fork_reaction_origin(child, position).await?;
         self.record_reaction_cut(child, position).await
+    }
+
+    /// Adds the slots of one inherited reaction to those that the child `birth` opens at `position`.
+    async fn project_inherited_slots(
+        &self, child: RowDeadlineRoots, reaction: &InheritedReaction, (birth, position): ([u8; 32], Version),
+        slots: &mut BTreeMap<RowAddress, Slots>,
+    ) -> Result<()> {
+        let InheritedReaction { enrollment, slots: inherited, places } = reaction;
+        let started: BTreeSet<_> = places.iter().map(|(place, _)| place).collect();
+        for (row, archived) in inherited {
+            let lane = enrollment.layout().and_then(|layout| ReactionAddress::waiting_lane(row, layout));
+            if reaction_cuts_w35_step::lacks_progress(lane.map(|(place, _)| started.contains(&place)), archived.get(REACTION_PURPOSE).is_some()) {
+                return Err(invalid("An inherited keyed wake has no place progress"));
+            }
+            // The lane keeps its wake under the layout that the birth opens. One of an older layout is converted there.
+            let row = &ReactionAddress::reopened_lane(row, enrollment.layout(), position).unwrap_or_else(|| row.clone());
+            let forked = archived.fork_reaction(birth);
+            if forked.arming_events().count() != usize::from(forked.get(REACTION_PURPOSE).is_some()) {
+                return Err(invalid("The fork reaction projection contains another deadline purpose"));
+            }
+            if !self.slots(child, row).await?.is_empty() || slots.insert(row.clone(), forked).is_some() {
+                return Err(invalid("The fork reaction address is already present in the child"));
+            }
+        }
+        Ok(())
     }
 
     /// True if the selected restore has durable reaction history and its marker has yet to reclaim it.
@@ -143,14 +156,24 @@ impl RowDeadlineIndex<'_> {
             changes.extend(self.reaction_slots(roots, &entry).await?.into_keys().map(|row| (row, Slots::default())));
         }
         for entry in self.reaction_enrollments(historical).await? {
-            for (row, archived) in self.reaction_slots(historical, &entry).await? {
-                let current = self.slots(roots, &row).await?;
-                let state = archived.rewind_reaction(Some(&current), cap, marker.0, at.0);
-                let reopened = ReactionAddress::reopened_lane(&row, entry.layout(), marker).unwrap_or_else(|| row.clone());
-                changes.insert(reopened, state);
-            }
+            changes.extend(self.rewound_slots((roots, historical), entry, (at, cap, marker)).await?);
         }
         Ok(Some(ReactionRewind { historical, rows: changes }))
+    }
+
+    /// The slots of `entry` at the `historical` checkpoint as the rewind `marker` leaves them, each at its reopened address.
+    async fn rewound_slots(
+        &self, (roots, historical): (RowDeadlineRoots, RowDeadlineRoots), entry: ReactionEnrollment,
+        (at, cap, marker): (Version, Timestamp, Version),
+    ) -> Result<BTreeMap<RowAddress, Slots>> {
+        let mut changes = BTreeMap::new();
+        for (row, archived) in self.reaction_slots(historical, &entry).await? {
+            let current = self.slots(roots, &row).await?;
+            let state = archived.rewind_reaction(Some(&current), cap, marker.0, at.0);
+            let reopened = ReactionAddress::reopened_lane(&row, entry.layout(), marker).unwrap_or_else(|| row.clone());
+            changes.insert(reopened, state);
+        }
+        Ok(changes)
     }
 
     pub(super) async fn edit_reaction_rewind(

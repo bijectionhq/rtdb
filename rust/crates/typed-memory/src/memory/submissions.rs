@@ -36,6 +36,38 @@ fn literal_footprint(predicate: &Predicate) -> Option<reservation::Footprint> {
         .then(|| reservation::Footprint::Predicate(resolved.unwrap_or_else(|| predicate.clone())))
 }
 
+/// What the judge says of a fresh request, before anything of it is installed.
+enum Fresh<'s> {
+    /// It takes no position.
+    Validated(Evidence),
+    Append {
+        decided: Box<DecidedSubmit>,
+        advance: rtdb_value::epochs::StructuralMask,
+        reflected: Cow<'s, CarryBook>,
+        erased: BTreeSet<UnitDigest>,
+    },
+}
+
+/// The answer of the judge, what its fingerprint was taken over, and what it read.
+struct Verdict {
+    resolution: Resolution,
+    identity: Option<decided::Identity>,
+    read_units: BTreeSet<UnitDigest>,
+    folded: Folded,
+}
+
+/// Reads into `view` what the judge names as unread, or gives its answer.
+fn read_unread<'a>(
+    verdict: Result<Resolution, Refusal>, view: &mut PredecessorView<'a>, request: &'a Submit, visibility: &DecisionVisibility,
+) -> Result<Option<Resolution>, Refusal> {
+    match verdict {
+        Err(Refusal::ArmObservationsUnread(branch)) => view.observe_arm(request, branch),
+        Err(Refusal::DescendantBindingUnread { bindings, .. }) => view.prove_bindings(&bindings, visibility)?,
+        verdict => return verdict.map(Some),
+    }
+    Ok(None)
+}
+
 impl MemoryDatabase {
     /// Applies the hosted binding proposal horizon at each local commit.
     /// Forks inherit the window, and restoring a retained cut leaves the window in force.
@@ -327,33 +359,89 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
         turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
+        self.require_admission(request, visibility)?;
+        let normalized = Self::normalized_submit(request);
+        let request = normalized.as_ref().unwrap_or(request);
+        let family = Arc::clone(&self.erasures);
+        let mut family = family.lock().expect("memory erase ledger");
+        let (decided, advance, reflected, erased) = match self.judge_fresh(request, principal, visibility, at, cover, lease, &family)? {
+            Fresh::Validated(evidence) => return Ok(OrderedDecision::Settled(evidence)),
+            Fresh::Append { decided, advance, reflected, erased } => (decided, advance, reflected, erased),
+        };
+        let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;
+        let check = self.reservations.check(turn);
+        let mut occupied = BTreeSet::new();
+        for probe in check.occupancy_probes(&effects.delta) {
+            if self.state.retains_occupancy(probe, self.head, &erased).map_err(|_| Refusal::EvidenceUnavailable)? {
+                occupied.insert(probe);
+            }
+        }
+        if let Some(until) = check.defer_with_occupancy(&effects.changes, &effects.delta, &occupied) {
+            return Ok(OrderedDecision::Deferred { until });
+        }
+        self.commit(&decided, state, effects, &mut family, &erased)?;
+        Ok(OrderedDecision::Decided(decided))
+    }
+
+    /// Refuses a request that this engine takes from nobody, or not from this caller. No row is read before that.
+    fn require_admission(&self, request: &Submit, visibility: &DecisionVisibility) -> Result<(), Refusal> {
         self.require_submit_scope(request)?;
-        let time = at.stamp;
         request.require_reaction_admission(false).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         // The right comes before any row is read, so a refusal for it tells nothing of one.
         if request.has_reaction_edits() {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         if !submissions_step::unlabelled_write_admitted(request.admits_unlabelled_writes(visibility)) { return Err(Refusal::Unauthorized); }
-        let normalized = Self::normalized_submit(request);
-        let request = normalized.as_ref().unwrap_or(request);
-        let family = Arc::clone(&self.erasures);
-        let mut family = family.lock().expect("memory erase ledger");
+        Ok(())
+    }
+
+    /// Judges an admitted request over the erases that `family` holds now. Nothing of this member changes.
+    #[allow(clippy::too_many_arguments)]
+    fn judge_fresh(
+        &self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
+        cover: Option<u64>, lease: Option<&GenerationLease>, family: &purge::Family,
+    ) -> Result<Fresh<'_>, Refusal> {
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
         // `resolve_before_write` ran under an earlier hold of this ledger, so an erase may have been issued since.
-        self.require_erase_turn(&family, time)?;
+        self.require_erase_turn(family, at.stamp)?;
+        let erased = family.closed_units(id);
+        let reflected = self.reflected_carries(family)?;
+        let Verdict { resolution, identity, read_units, folded } =
+            self.judge_over(request, principal, visibility, at, cover, lease, (family, &erased, &reflected))?;
+        let prepared = match resolution {
+            // Occupied keys returned before the turn. No other task can fill this slot.
+            Resolution::Replay(_) => return Err(Refusal::EvidenceUnavailable),
+            Resolution::Validated { head, branch } => return Ok(Fresh::Validated(Evidence::Validated { head, branch, fences: None })),
+            Resolution::Append(prepared) => prepared,
+        };
+        let head = self.head_at(prepared.position().0, Some(prepared.time()));
+        let identity = identity.ok_or(Refusal::EvidenceUnavailable)?;
+        let decided = DecidedSubmit::of(self.state.ancestry, principal, request, identity, cover, head, prepared, read_units, folded)?;
+        let advance = self.admitted_advance(request, &decided, &erased)?;
+        Ok(Fresh::Append { decided: Box::new(decided), advance, reflected, erased })
+    }
+
+    /// The carries of this member with the erases of its lineage taken into account.
+    fn reflected_carries(&self, family: &purge::Family) -> Result<Cow<'_, CarryBook>, Refusal> {
+        let force_reflect = rtdb_effects::buggify!("typed_memory.submissions.force_reflect_carries", 150_000);
+        let reflected = family.reflect(DatabaseId(self.id), &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
+        Ok(if force_reflect { Cow::Owned(reflected.into_owned()) } else { reflected })
+    }
+
+    /// Asks the judge until it has read what its answer needs.
+    #[allow(clippy::too_many_arguments)]
+    fn judge_over(
+        &self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
+        cover: Option<u64>, lease: Option<&GenerationLease>,
+        (family, erased, reflected): (&purge::Family, &BTreeSet<UnitDigest>, &CarryBook),
+    ) -> Result<Verdict, Refusal> {
+        let time = at.stamp;
         let binding_time = rtdb_typed::erase::binding::BindingTime::new(
             self.retention.witnessed_lower(),
             self.binding_proposal_window.map(|(window, skew)| (time, window, skew)),
         );
-        let erased = family.closed_units(id);
-        let reflected = if rtdb_effects::buggify!("typed_memory.submissions.force_reflect_carries", 150_000) {
-            Cow::Owned(family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?.into_owned())
-        } else {
-            family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?
-        };
-        let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time, principal, time)?;
+        let mut view = PredecessorView::new(self, reflected, request, erased, family, visibility, binding_time, principal, time)?;
         let admitted = rtdb_typed::client_write::admit(principal, request)?;
         // The judge takes the fingerprint before it decides, and the record keeps what it was taken over.
         let identity = std::cell::OnceCell::new();
@@ -371,41 +459,22 @@ impl MemoryDatabase {
                 },
                 None, None, lease.and_then(|lease| lease.at(time)), || Ok(()),
             );
-            match verdict {
-                Err(Refusal::ArmObservationsUnread(branch)) => view.observe_arm(request, branch),
-                Err(Refusal::DescendantBindingUnread { bindings, .. }) => view.prove_bindings(&bindings, visibility)?,
-                verdict => break verdict?,
-            }
+            if let Some(resolution) = read_unread(verdict, &mut view, request, visibility)? { break resolution; }
         };
         let (read_units, folded) = view.into_dependencies();
-        let prepared = match resolution {
-            // Occupied keys returned before the turn. No other task can fill this slot.
-            Resolution::Replay(_) => return Err(Refusal::EvidenceUnavailable),
-            Resolution::Validated { head, branch } => return Ok(OrderedDecision::Settled(Evidence::Validated { head, branch, fences: None })),
-            Resolution::Append(prepared) => prepared,
-        };
-        let head = self.head_at(prepared.position().0, Some(prepared.time()));
-        let identity = identity.into_inner().ok_or(Refusal::EvidenceUnavailable)?;
-        let decided = DecidedSubmit::of(self.state.ancestry, principal, request, identity, cover, head, prepared, read_units, folded)?;
+        Ok(Verdict { resolution, identity: identity.into_inner(), read_units, folded })
+    }
+
+    /// Admits the lanes and the definitions of a decision, and says which epochs it advances.
+    fn admitted_advance(
+        &self, request: &Submit, decided: &DecidedSubmit, erased: &BTreeSet<UnitDigest>,
+    ) -> Result<rtdb_value::epochs::StructuralMask, Refusal> {
         let incompatible = |table: TableName| {
             decided.branch().and_then(|branch| request.incompatible_definition(branch, &table)).expect("a refused definition was submitted")
         };
         self.require_retained_lanes(&decided.arm.reactions).map_err(|error| Refusal::Reaction(Box::new(error)))?;
-        self.state.admit_declarations(decided.applied_writes(), &erased).map_err(&incompatible)?;
-        let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(&incompatible)?;
-        let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;
-        let check = self.reservations.check(turn);
-        let mut occupied = BTreeSet::new();
-        for probe in check.occupancy_probes(&effects.delta) {
-            if self.state.retains_occupancy(probe, self.head, &erased).map_err(|_| Refusal::EvidenceUnavailable)? {
-                occupied.insert(probe);
-            }
-        }
-        if let Some(until) = check.defer_with_occupancy(&effects.changes, &effects.delta, &occupied) {
-            return Ok(OrderedDecision::Deferred { until });
-        }
-        self.commit(&decided, state, effects, &mut family, &erased)?;
-        Ok(OrderedDecision::Decided(Box::new(decided)))
+        self.state.admit_declarations(decided.applied_writes(), erased).map_err(&incompatible)?;
+        self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(&incompatible)
     }
 
     /// Refuses a write with no room after the erases this member owes.

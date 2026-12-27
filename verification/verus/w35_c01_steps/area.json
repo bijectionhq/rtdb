@@ -1,0 +1,134 @@
+{
+  "summary": "Pure decisions for zone spellings, the log that a ledger record names, the units of a receipt and the record of an equivocation.",
+  "caller_sources": [
+    "rust/crates/value/src/zone.rs",
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/writer/src/pipeline/grant.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::zone_w35_step::lacks_a_digit": "rust/crates/value/src/zone/zone_w35_step.rs",
+    "proof::zone_w35_step::names_offset": "rust/crates/value/src/zone/zone_w35_step.rs",
+    "proof::collection_w35_step::names_log": "rust/crates/reclaim-ledger/src/collection/collection_w35_step.rs",
+    "proof::receipts_w35_step::attaches_put": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+    "proof::receipts_w35_step::keeps_unit": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+    "proof::grant_w35_step::owes_record": "rust/crates/writer/src/pipeline/grant/grant_w35_step.rs",
+    "proof::laws::a_padded_hour_is_whole": "verification/verus/w35_c01_steps/laws.rs",
+    "proof::laws::a_region_has_several_units_and_no_sign": "verification/verus/w35_c01_steps/laws.rs",
+    "proof::laws::a_signed_id_is_an_offset": "verification/verus/w35_c01_steps/laws.rs",
+    "proof::laws::a_log_takes_records_of_one_database": "verification/verus/w35_c01_steps/laws.rs",
+    "proof::laws::a_receipt_holds_the_open_units_of_its_rows": "verification/verus/w35_c01_steps/laws.rs",
+    "proof::laws::a_recorded_incident_is_settled": "verification/verus/w35_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w35_c01_zone_lacks_a_digit": {
+      "defect": "Pads a spelling that holds a sign alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_w35_step.rs",
+          "find": "    length == 2\n}",
+          "replace": "    length <= 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_w35_step.rs",
+          "function": "lacks_a_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c01_zone_names_offset": {
+      "defect": "Looks an id of one unit up as a region.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/zone_w35_step.rs",
+          "find": "    !several || signed\n",
+          "replace": "    signed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/zone_w35_step.rs",
+          "function": "names_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c01_collection_names_log": {
+      "defect": "Retires segments of a log for the record of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/collection_w35_step.rs",
+          "find": "    named == log\n}",
+          "replace": "    named <= log\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/collection_w35_step.rs",
+          "function": "names_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c01_receipts_attaches_put": {
+      "defect": "Attaches a receipt to the units of receipt rows alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+          "find": "    !of_receipts\n",
+          "replace": "    of_receipts\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+          "function": "attaches_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c01_receipts_keeps_unit": {
+      "defect": "Leaves the receipt of an erase attached to what the erase closes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+          "find": "    !closed\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
+          "function": "keeps_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c01_grant_owes_record": {
+      "defect": "Records an incident again that an operator may have resolved.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/grant_w35_step.rs",
+          "find": "    !recorded\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/grant_w35_step.rs",
+          "function": "owes_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

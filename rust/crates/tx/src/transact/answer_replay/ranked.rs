@@ -3,13 +3,13 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, derive::version_of, ordered_fronts_at, repaired_sections_at}, persisted::{ReadKey, prefetch}, read::published_text_statistics_at_clock};
-use rtdb_format::event::StoredOperation;
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{SectionKey, front::{RangeFront, Reading}}};
 use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
 use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::{KeyRange, KeyRanges}, labels::{ReaderScope, RowAccess},
+    coord::{TimedCut, Version}, error::Result, id::{Iid, TableRef}, index_key::{KeyRange, KeyRanges}, labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
 };
 
@@ -19,6 +19,9 @@ use super::Observation;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ranked_w35_step;
+use ranked_w35_step as step;
 
 pub(super) async fn compare(
     observation: Observation, head: &HeadState, time: Timestamp, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, admission: &mut Admission,
@@ -58,6 +61,26 @@ impl read::Admission for Budget<'_> {
     fn ceiling(&mut self) -> &mut Option<u64> { read::Admission::ceiling(&mut *self.0) }
 }
 
+/// The position at which the version that `event` put was written.
+fn committed_position(event: &StoredEvent) -> Result<u64> {
+    let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
+    step::row_position(cells::written_position(stored), event.position.map(|at| at.transaction.0)).ok_or_else(crate::errors::invalid_record)
+}
+
+impl SignedRanks<'_> {
+    /// The row that each range asks for, by its iid and its key.
+    fn points(&self, table: &TableRef, ranges: Vec<KeyRange>) -> Result<Vec<(Iid, Vec<u8>)>> {
+        let (keys, class) = (self.head.snapshot().lineage_keys(), self.head.snapshot().placement(table));
+        ranges.into_iter().map(|point| {
+            let (id, _) = &point;
+            if !step::names_row(rtdb_value::place::split_key(id).is_some(), rtdb_typed::seek::row_point(id) == point) {
+                return Err(crate::errors::invalid_record());
+            }
+            Ok((row_iid(keys, class, table, id)?, point.0))
+        }).collect()
+    }
+}
+
 impl<'a> RankedPageSource for SignedRanks<'a> {
     type Budget = Budget<'a>;
     type Sections = IndexSections;
@@ -83,16 +106,11 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
         let access = self.scope.for_table(self.visibility.is_some());
         let generation = self.generation(&table);
         let admitted = |stored: &rtdb_value::ordered::StructFields<rtdb_value::value::Value>| {
-            !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))
-                && access.admits_cell(self.visibility.and_then(|column| stored.get(column)))
+            let predates = rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
+            step::is_admitted(predates, access.admits_cell(self.visibility.and_then(|column| stored.get(column))))
         };
         if ranges.is_empty() { return Ok(Vec::new()); }
-        let (keys, class) = (self.head.snapshot().lineage_keys(), self.head.snapshot().placement(&table));
-        let points = ranges.into_iter().map(|point| {
-            let (id, _) = &point;
-            if rtdb_value::place::split_key(id).is_none() || rtdb_typed::seek::row_point(id) != point { return Err(crate::errors::invalid_record()); }
-            Ok((row_iid(keys, class, &table, id)?, point.0))
-        }).collect::<Result<Vec<_>>>()?;
+        let points = self.points(&table, ranges)?;
         // Of a row that is written again and again, only the versions that stand are read.
         let asked = points.iter().map(|(iid, _)| ReadKey::Believed { table: table.clone(), iid: *iid, from: Timestamp::MIN }).collect();
         let rows = prefetch(&self.head, self.buffers, &asked, self.head.cut(), budget.0).await?;
@@ -100,9 +118,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
             let mut found = Vec::new();
             for (event, row) in cells::visible_versions(def, &id, rows.believed(&table, iid, Timestamp::MIN)?.iter(), admitted)? {
                 if !row.live_at(self.clock.0) { continue; }
-                let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
-                let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
-                    .ok_or_else(crate::errors::invalid_record)?;
+                let position = committed_position(event)?;
                 budget.0.charge(row.charged_bytes() as u64)?;
                 found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
             }

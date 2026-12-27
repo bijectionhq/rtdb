@@ -45,7 +45,11 @@ pub use rtdb_value::retry_identity::RECEIPT_RETENTION as ADAPTER_RECEIPT_RETENTI
 /// window, past which the guards a retry was judged under are no longer readable, and by [`ADAPTER_RECEIPT_RETENTION`],
 /// past which the archive no longer keeps the frame a retry returns.
 pub fn adapter_receipt_retention(configured: std::time::Duration, history_window: std::time::Duration) -> std::time::Duration {
-    configured.min(ADAPTER_RECEIPT_RETENTION).min(history_window)
+    match shortest(configured.as_nanos(), ADAPTER_RECEIPT_RETENTION.as_nanos(), history_window.as_nanos()) {
+        Retention::Configured => configured,
+        Retention::Standard => ADAPTER_RECEIPT_RETENTION,
+        Retention::Window => history_window,
+    }
 }
 
 pub(super) use rtdb_value::lapse::expired_deadline;
@@ -54,6 +58,8 @@ fn entity_id(id: &[u8]) -> EntityId {
     EntityId::Binary(id.to_vec())
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_resolve_w35_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod basis_held;
 mod binding;
@@ -85,6 +91,7 @@ pub(super) use predecessor::{definitions, definitions_arc, erased_unit, read_key
 pub(super) use licence::Occasion;
 pub(super) use replay::check_record;
 
+use adapter_resolve_w35_step::{Miss, Retention, missed, shortest};
 use binding::{binding_unit_state, unit_binding_state};
 use predecessor_step::BindingUnitStatus;
 pub(super) use judgment::recorded_refusal;
@@ -136,13 +143,21 @@ pub(super) fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<
     for read in reads {
         match read {
             Ok(value) => found.push(value),
-            Err(error) if db_writer::needs_reads(&error) => missing = Some(error),
-            // Every unit is asked for at once. The reads of the write itself come first.
-            Err(error) if error.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN => { missing.get_or_insert(error); }
-            Err(error) => return Err(error),
+            Err(error) => note_miss(&mut missing, error)?,
         }
     }
     missing.map_or(Ok(found), Err)
+}
+
+/// Every unit is asked for at once. The reads of the write itself come first.
+fn note_miss(missing: &mut Option<Anomaly>, error: Anomaly) -> Result<()> {
+    let erases_unknown = error.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN;
+    match missed(db_writer::needs_reads(&error), erases_unknown, missing.is_some()) {
+        Miss::Kept => *missing = Some(error),
+        Miss::Passed => {}
+        Miss::Ends => return Err(error),
+    }
+    Ok(())
 }
 
 #[cfg(test)]

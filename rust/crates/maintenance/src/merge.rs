@@ -7,6 +7,8 @@ pub(crate) mod layout;
 mod merge_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod merge_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod merge_w35_step;
 mod planner;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -34,6 +36,7 @@ use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
 use dealt::Dealt;
+use merge_w35_step::{MetCell, ToldRecency};
 use input_io::{InputMetadata, InputSegment, page_events_bound};
 use schema::{OutputSchema, merged_put_schema};
 
@@ -244,6 +247,39 @@ struct MergePlan {
     source_precedence: Vec<usize>,
 }
 
+/// What a merge carries from one task to the next.
+struct MergeRun {
+    job: Arc<CompactionJob>,
+    positions: EventPositionLayout,
+    /// The date that no kept date of a historical output may pass.
+    historical_ceiling: Option<Timestamp>,
+    outputs: Vec<MergeOutput>,
+    /// What became of the rows of each input.
+    tallies: Vec<Tally>,
+    /// Whether an input holds an erase.
+    marker: bool,
+}
+
+/// The rows of one page, after the input that holds it and its place there.
+type PageOfRows = (usize, usize, Vec<PageEvent>);
+
+/// How many events share the time of each erase, with the charge of the entry.
+type EraseTimes = BTreeMap<(rtdb_value::id::Iid, Timestamp), (Arc<MemoryReservation>, usize)>;
+
+/// The rows of one task.
+struct TaskRows {
+    rows: Vec<planner::PageRows>,
+    /// The input and the page of each entry of `rows`.
+    sources: Vec<(usize, usize)>,
+    erase_times: EraseTimes,
+}
+
+/// The rows of a task that a run outside the merge keeps whole, and what such runs hold of each other row ([`keep_rows_held_outside`]).
+type OutsideRows = (rtdb_fold_persisted::persisted::SectionRows, BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>);
+
+/// A row that does not show every cell, and what its read gave.
+type UnreadRow = (rtdb_value::id::Iid, RowRead<String, Anomaly>);
+
 const RETAINED_MERGE_BYTES: usize = 2 * 1024 * 1024;
 const RETAINED_MERGE_TASKS: usize = 16;
 
@@ -334,6 +370,71 @@ fn derived_keys<'a>(projections: &'a Maintained, job: &CompactionJob) -> std::co
 /// A merge names its inputs, pages and outputs by place. A row whose place is unknown stops the merge, since it would be lost.
 fn unplaced() -> rtdb_value::error::Anomaly {
     crate::invalid("A merge names an input, a page or an output that its job does not hold")
+}
+
+/// Whether a row stays by what was found of it, counted by the one decision of its fate.
+fn row_stays(tally: &mut Tally, found: &Found) -> bool {
+    let (counted, fate) = judge(*tally, found);
+    *tally = counted;
+    fate == Fate::Stays
+}
+
+/// A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
+/// its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
+/// capped event.
+fn rows_under_cap(input: &InputSegment, mut events: Vec<PageEvent>, tally: &mut Tally) -> Vec<PageEvent> {
+    let mut stays = |found: Found| row_stays(tally, &found);
+    if let Some(cap) = input.cap {
+        events = events.into_iter().filter_map(|event| {
+            let erase = event.op == EventOp::Erase;
+            let clipped = cap.clip_page_event(event);
+            stays(Found::Cap { erase, shown: clipped.is_some() }).then_some(clipped).flatten()
+        }).collect();
+    }
+    events
+}
+
+/// Leaves out the receipts whose retry horizon has passed, and records that of each other one.
+fn unexpired_rows(job: &CompactionJob, mut events: Vec<PageEvent>, tally: &mut Tally) -> Result<Vec<PageEvent>> {
+    if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) {
+        let retry_floor = job.retry_floor.map(|floor| floor.0);
+        for event in &mut events {
+            event.retry_horizon = rtdb_fold_persisted::live::receipt_horizon(event)?;
+            row_stays(tally, &Found::Retry { expired: rtdb_value::retry_identity::expired(event.retry_horizon, retry_floor) });
+        }
+        rtdb_value::retry_identity::retain_unexpired(&mut events, retry_floor, |event| event.retry_horizon);
+    }
+    Ok(events)
+}
+
+/// Why rows of `input` may be missing from the outputs of the job.
+fn granted_losses(job: &CompactionJob, input: &InputSegment, marker: bool) -> Grants {
+    let grants = Grants {
+        cap: input.cap.is_some(), level_zero: input.key.level() == 0,
+        retry_floor: job.retry_floor.is_some(), mask: job.mask.is_some(), marker, horizon: job.horizon.is_some(),
+        generation: job.dropped_below.is_some(),
+    };
+    if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) { grants.of_receipts() } else { grants }
+}
+
+/// The row as `output` holds it: with the recency that the output tells, and named among its events. The row is of the input at
+/// the place given beside `inputs`.
+fn kept_row(event: &PageEvent, recency: Timestamp, (inputs, segment): (&[InputSegment], usize), mode: RecencyMode,
+    historical_ceiling: Option<Timestamp>, output: &mut MergeOutput) -> Result<PageEvent> {
+    let mut event = event.clone();
+    event.recency = match merge_w35_step::told_recency(output.schema.recency, mode == RecencyMode::Partition) {
+        ToldRecency::Nothing => None,
+        ToldRecency::Own => Some(recency),
+        ToldRecency::Kept => {
+            let ceiling = historical_ceiling.ok_or_else(|| crate::invalid("Historical output has no recency ceiling"))?;
+            let source = inputs.get(segment).ok_or_else(unplaced)?;
+            Some(preserved_recency(source.cap.is_some(), event.recency, source.key.recency(), ceiling)?)
+        }
+    };
+    if let Some(written) = &mut output.written {
+        written.insert(&event)?;
+    }
+    Ok(event)
 }
 
 impl SegmentCompactor {
@@ -500,10 +601,10 @@ impl SegmentCompactor {
         }
     }
 
-    #[expect(clippy::too_many_arguments, reason = "one page of one input, and what the merge asks of its rows")]
-    fn masked_page(
-        &self, job: &CompactionJob, input: &mut InputSegment, place: planner::Page, path: &[u8],
-        positions: EventPositionLayout, indexed: bool, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
+    /// The rows of one page that the task of `path` takes.
+    fn read_rows(
+        &self, job: &CompactionJob, input: &mut InputSegment, place: &planner::Page, path: &[u8],
+        charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let page = place.page;
         let damaged = |error| data_told(&self.store, &input.data_key, error);
@@ -515,38 +616,35 @@ impl SegmentCompactor {
         *tally = tally.reading(events.len() as u64);
         // The output gets bounds of its own, so the rewrite repairs what it tells here, and it goes on.
         let passed_over = place.passed_over(&events);
-        if passed_over > 0 {
+        if merge_w35_step::tells_outside_bounds(passed_over) {
             self.observer.outside_bounds(&crate::OutsideBounds {
                 database: self.database.uuid(), table: job.table.clone(), file: rtdb_value::object::published_object_key(input.name)?,
                 page, rows: passed_over,
             });
         }
-        // An erase searches the files whose filter and set name its unit. The output gets both from its own rows, so the rewrite
-        // repairs them too, and the mask below judges each row by its own units.
-        for event in &events {
+        Ok(events)
+    }
+
+    /// An erase searches the files whose filter and set name its unit. The output gets both from its own rows, so the rewrite
+    /// repairs them too, and the mask judges each row later by its own units.
+    fn note_units(&self, job: &CompactionJob, input: &mut InputSegment, page: usize, events: &[PageEvent]) -> Result<()> {
+        for event in events {
             let Some(units) = rtdb_catalog::readable(rtdb_catalog::erasure_units_of(&job.table, event, &self.memory))? else {
                 // No mask can judge the row. The file is refused by name, so that the table's other files are merged without it.
                 return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, UnjudgedRow::new(page, event.iid, None)));
             };
             input.units.hold_to(units, |unit| job.mask.as_deref().is_some_and(|mask| mask.closes_in_memory(&unit.0)));
         }
-        // Whether a row stays by what was found of it, counted by the one decision of its fate.
-        let mut stays = |found: Found| {
-            let (counted, fate) = judge(*tally, &found);
-            *tally = counted;
-            fate == Fate::Stays
-        };
-        // A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
-        // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
-        // capped event.
-        if let Some(cap) = input.cap {
-            events = events.into_iter().filter_map(|event| {
-                let erase = event.op == EventOp::Erase;
-                let clipped = cap.clip_page_event(event);
-                stays(Found::Cap { erase, shown: clipped.is_some() }).then_some(clipped).flatten()
-            }).collect();
-        }
-        // Rows that a drop of the table hides. A row without a recorded transaction has no version to judge it by.
+        Ok(())
+    }
+
+    /// Leaves out the rows that a drop of the table hides, and what the newer rows of one time cover in a level-0 file.
+    fn living_rows(
+        &self, job: &CompactionJob, input: &InputSegment, mut events: Vec<PageEvent>,
+        charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
+    ) -> Result<Vec<PageEvent>> {
+        let mut stays = |found: Found| row_stays(tally, &found);
+        // A row without a recorded transaction has no version to judge it by.
         if let Some(DroppedBelow(below)) = job.dropped_below {
             events.retain(|event| {
                 let header = event.header();
@@ -558,14 +656,16 @@ impl SegmentCompactor {
             events = resolved;
             charges.extend(reservations);
         }
-        if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) {
-            let retry_floor = job.retry_floor.map(|floor| floor.0);
-            for event in &mut events {
-                event.retry_horizon = rtdb_fold_persisted::live::receipt_horizon(event)?;
-                stays(Found::Retry { expired: rtdb_value::retry_identity::expired(event.retry_horizon, retry_floor) });
-            }
-            rtdb_value::retry_identity::retain_unexpired(&mut events, retry_floor, |event| event.retry_horizon);
-        }
+        Ok(events)
+    }
+
+    /// The rows that the mask of the job leaves, each redacted as it says, and what the read of each one's cells gave where that
+    /// is not the whole row. A row that the mask took is gone by then, so its erase makes the file whole again.
+    fn unmasked_rows(
+        &self, job: &CompactionJob, input: &InputSegment, page: usize, mut events: Vec<PageEvent>, tally: &mut Tally,
+    ) -> Result<(Vec<PageEvent>, Vec<UnreadRow>)> {
+        let mut stays = |found: Found| row_stays(tally, &found);
+        let mut unread = Vec::new();
         if let Some(mask) = &job.mask {
             let (mut row, mut retained) = (0, 0);
             while let Some(event) = events.get_mut(row) {
@@ -581,29 +681,54 @@ impl SegmentCompactor {
             }
             events.truncate(retained);
         }
-        // A row that the mask took is gone by now, so its erase makes the file whole again.
         for event in &events {
             let read = match event.unread_column(&self.memory) {
-                Ok(None) => RowRead::Whole,
+                Ok(None) => continue,
                 Ok(Some(column)) => RowRead::Unread(column.to_owned()),
                 Err(error) => RowRead::NoAnswer(error),
             };
-            match row_fate(read, true) {
-                RowFate::Taken | RowFate::Hidden => {}
-                RowFate::Refused(column) => {
-                    let row = UnjudgedRow::new(page, event.iid, Some(column));
-                    // The entries of an indexed output are derived from its rows, and a row without its cell would have no entry
-                    // there: a search would pass over it in silence.
-                    if indexed { return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, row)); }
-                    // Without entries the cell is copied as it is stored, or an erase of another row of the file would never end.
-                    if input.unread.is_none() {
-                        let file = UnaccountedFile::holding(input.name, &input.key, input.rows, row)?;
-                        self.observer.unread_cell(&crate::RefusedFile { database: self.database.uuid(), table: job.table.clone(), file: file.clone() });
-                        input.unread = Some(file);
-                    }
-                }
-                RowFate::Again(error) => return Err(error),
+            unread.push((event.iid, read));
+        }
+        Ok((events, unread))
+    }
+
+    /// Goes on over a cell that no reader decodes, or refuses its file by the row that holds it.
+    fn judge_unread(&self, job: &CompactionJob, input: &mut InputSegment, page: usize, (iid, read): UnreadRow, indexed: bool) -> Result<()> {
+        let column = match row_fate(read, true) {
+            RowFate::Taken | RowFate::Hidden => return Ok(()),
+            RowFate::Refused(column) => column,
+            RowFate::Again(error) => return Err(error),
+        };
+        let row = UnjudgedRow::new(page, iid, Some(column));
+        match merge_w35_step::met_cell(indexed, input.unread.is_some()) {
+            // The entries of an indexed output are derived from its rows, and a row without its cell would have no entry
+            // there: a search would pass over it in silence.
+            MetCell::Refused => return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, row)),
+            // Without entries the cell is copied as it is stored, or an erase of another row of the file would never end.
+            MetCell::First => {
+                let file = UnaccountedFile::holding(input.name, &input.key, input.rows, row)?;
+                self.observer.unread_cell(&crate::RefusedFile { database: self.database.uuid(), table: job.table.clone(), file: file.clone() });
+                input.unread = Some(file);
             }
+            MetCell::Known => {}
+        }
+        Ok(())
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "one page of one input, and what the merge asks of its rows")]
+    fn masked_page(
+        &self, job: &CompactionJob, input: &mut InputSegment, place: planner::Page, path: &[u8],
+        positions: EventPositionLayout, indexed: bool, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
+    ) -> Result<Vec<PageEvent>> {
+        let page = place.page;
+        let events = self.read_rows(job, input, &place, path, charges, tally)?;
+        self.note_units(job, input, page, &events)?;
+        let events = rows_under_cap(input, events, tally);
+        let events = self.living_rows(job, input, events, charges, tally)?;
+        let events = unexpired_rows(job, events, tally)?;
+        let (mut events, unread) = self.unmasked_rows(job, input, page, events, tally)?;
+        for row in unread {
+            self.judge_unread(job, input, page, row, indexed)?;
         }
         if positions == EventPositionLayout::Mixed {
             for event in &mut events {
@@ -619,174 +744,213 @@ impl SegmentCompactor {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
         let positions = initial.schema.positions;
-        let mut outputs = vec![initial];
-        let mut tallies = vec![Tally::default(); inputs.len()];
-        let mut marker = false;
-        let indexed = rebuild.is_some();
-        let read_job = Arc::new(job.clone());
+        let mut run = MergeRun {
+            job: Arc::new(job.clone()), positions, historical_ceiling, outputs: vec![initial],
+            tallies: vec![Tally::default(); inputs.len()], marker: false,
+        };
         for input in inputs.iter_mut() { input.units.restart(); }
         for task in &plan.tasks {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let mut rows = Vec::new();
-            let mut erase_times = BTreeMap::new();
-            // The synchronous reader can wait for a ranged fetch. Move it off the executor,
-            // then return every cursor even on a budget refusal so the spill retry can reuse it.
-            let mut readers = std::mem::take(inputs);
-            let executor = self.clone();
-            let read_job = Arc::clone(&read_job);
-            let path = if job.part.len() > task.path.len() { job.part.clone() } else { task.path.clone() };
-            let requests = task.pages.clone();
-            let token = cancellation.clone();
-            let (returned, result) = run_offloaded(self.monotonic.as_ref(), move || {
-                let mut charges = Vec::new();
-                let mut tallies = tallies;
-                let pages = requests.into_iter().map(|page| {
-                    if token.is_cancelled() { return Err(crate::closed()); }
-                    let input = readers.get_mut(page.segment).ok_or_else(unplaced)?;
-                    let tally = tallies.get_mut(page.segment).ok_or_else(unplaced)?;
-                    let events = executor.masked_page(&read_job, input, page, &path, positions, indexed, &mut charges, tally)?;
-                    Ok((page.segment, page.page, events))
-                }).collect::<Result<Vec<_>>>();
-                (readers, pages.map(|pages| (pages, charges, tallies)))
-            }).await;
-            *inputs = returned;
-            let (pages, _charges, read) = result?;
-            tallies = read;
-            let mut sources = Vec::with_capacity(pages.len());
-            for (segment, page, events) in pages {
-                sources.push((segment, page));
-                marker |= events.iter().any(|event| event.header().op == EventOp::Erase);
-                if merge_w33_step::notes_erase_times(job.recency_mode == RecencyMode::Partition, job.horizon.is_some()) {
-                    for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
-                        if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
-                            entry.insert((self.memory.reserve(512)?, 0usize));
-                        }
-                    }
-                }
-                let source_precedence = *plan.source_precedence.get(segment).ok_or_else(unplaced)?;
-                rows.push(planner::PageRows { source_precedence, events });
+            self.merge_task(inputs, plan, task, &mut run, rebuild, cancellation).await?;
+        }
+        self.tell_missed_units(job, inputs);
+        let accounted = self.settle_rows(job, inputs, run.tallies, run.marker)?;
+        Ok(Merged { outputs: run.outputs, accounted, unread: unread_files(inputs) })
+    }
+
+    /// Reads the pages of a task, each with its input and its place there.
+    /// The synchronous reader can wait for a ranged fetch. Move it off the executor,
+    /// then return every cursor even on a budget refusal so the spill retry can reuse it.
+    async fn read_pages(&self, inputs: &mut Vec<InputSegment>, task: &planner::Task, run: &mut MergeRun, indexed: bool,
+        cancellation: &CancellationToken) -> Result<(Vec<PageOfRows>, Vec<Arc<MemoryReservation>>)> {
+        let mut readers = std::mem::take(inputs);
+        let mut tallies = std::mem::take(&mut run.tallies);
+        let executor = self.clone();
+        let read_job = Arc::clone(&run.job);
+        let positions = run.positions;
+        let path = if merge_w35_step::job_path_leads(read_job.part.len(), task.path.len()) { read_job.part.clone() } else { task.path.clone() };
+        let requests = task.pages.clone();
+        let token = cancellation.clone();
+        let (returned, result) = run_offloaded(self.monotonic.as_ref(), move || {
+            let mut charges = Vec::new();
+            let pages = requests.into_iter().map(|page| {
+                if token.is_cancelled() { return Err(crate::closed()); }
+                let input = readers.get_mut(page.segment).ok_or_else(unplaced)?;
+                let tally = tallies.get_mut(page.segment).ok_or_else(unplaced)?;
+                let events = executor.masked_page(&read_job, input, page, &path, positions, indexed, &mut charges, tally)?;
+                Ok((page.segment, page.page, events))
+            }).collect::<Result<Vec<_>>>();
+            (readers, pages.map(|pages| (pages, charges, tallies)))
+        }).await;
+        *inputs = returned;
+        let (pages, charges, read) = result?;
+        run.tallies = read;
+        Ok((pages, charges))
+    }
+
+    /// The rows of the pages in the order of the task, and the erases that share their time.
+    fn take_rows(&self, job: &CompactionJob, plan: &MergePlan, pages: Vec<PageOfRows>, marker: &mut bool) -> Result<TaskRows> {
+        let mut taken = TaskRows { rows: Vec::new(), sources: Vec::with_capacity(pages.len()), erase_times: BTreeMap::new() };
+        for (segment, page, events) in pages {
+            taken.sources.push((segment, page));
+            *marker |= events.iter().any(|event| event.header().op == EventOp::Erase);
+            if merge_w33_step::notes_erase_times(job.recency_mode == RecencyMode::Partition, job.horizon.is_some()) {
+                self.note_erase_times(&events, &mut taken.erase_times)?;
             }
-            for event in rows.iter().flat_map(|page| &page.events) {
-                if let Some((_, events)) = erase_times.get_mut(&same_time_key(event)) { *events += 1; }
+            let source_precedence = *plan.source_precedence.get(segment).ok_or_else(unplaced)?;
+            taken.rows.push(planner::PageRows { source_precedence, events });
+        }
+        for event in taken.rows.iter().flat_map(|page| &page.events) {
+            if let Some((_, events)) = taken.erase_times.get_mut(&same_time_key(event)) { *events += 1; }
+        }
+        taken.erase_times.retain(|_, (_, events)| merge_w33_step::is_shared_time(*events));
+        Ok(taken)
+    }
+
+    fn note_erase_times(&self, events: &[PageEvent], erase_times: &mut EraseTimes) -> Result<()> {
+        for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
+            if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
+                entry.insert((self.memory.reserve(512)?, 0usize));
             }
-            erase_times.retain(|_, (_, events)| merge_w33_step::is_shared_time(*events));
-            // An archived section from before the horizon can assert or retract any version of a row it shares with this
-            // task. The merge cannot drop such a version with both of its entries, so the horizon leaves out none of that
-            // row. What an erase it read covers still goes: the erase masks both entries, in every section.
-            let mut outside = match rebuild.and_then(|projections| projections.archived).zip(job.horizon) {
-                Some(((basis, storage), horizon)) => {
-                    let events = || rows.iter().flat_map(|page| &page.events);
-                    let iids = events().map(|event| event.iid).collect();
-                    let read = events().map(|event| (event.header().version(), event.valid_time.lower())).collect();
-                    let mut held = rtdb_fold_persisted::persisted::retained_histories(
-                        basis, storage, &self.memory, &job.table, &iids, cancellation,
-                    ).await.map_err(|error| names_its_input(error, inputs, &rows, &sources))?;
-                    let later = keep_rows_held_outside(&mut held.histories, &read, horizon);
-                    Some((held, later))
-                }
-                None => None,
-            };
-            let mut heap = planner::RowHeap::new(&rows)?;
-            let mut step = MergeStep::new(job.horizon);
-            let mut whole = MergeStep::new(None);
-            let mut dealt = Dealt::none();
-            let mut row_charges = Vec::new();
-            while let Some((stream, row)) = heap.next() {
-                let event = rows.get(stream).and_then(|page| page.events.get(row)).ok_or_else(unplaced)?;
-                let segment = task.pages.get(stream).ok_or_else(unplaced)?.segment;
-                let tally = tallies.get_mut(segment).ok_or_else(unplaced)?;
-                let step = if outside.as_ref().is_some_and(|(held, _)| held.histories.contains_key(&event.iid)) { &mut whole } else { &mut step };
-                let found = step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)?;
-                let (counted, fate) = judge(*tally, &found);
-                *tally = counted;
-                let Fate::Kept(until) = fate else { continue };
-                let recency = Timestamp(until);
-                let date = if job.recency_mode == RecencyMode::Partition {
-                    historical_partition(recency, self.config.recency_partition)?
-                } else {
-                    None
-                };
-                let target = if let Some(date) = date {
-                    // An output grows only at the end of a task, so the rows that a task has for one date go to one output, and no
-                    // row's history is cut in two.
-                    let last = outputs.iter().rposition(|output| output.recency == Some(date));
-                    let ended = last.and_then(|index| outputs.get_mut(index));
-                    if let Some(index) = last && ended.as_ref().is_some_and(|output| {
-                        crate::compact::neighbour_step::takes_another_task(output.bytes, self.config.dated_output_target())
-                    }) { index }
-                    else {
-                        let nth = match ended {
-                            Some(ended) => {
-                                ended.close()?;
-                                ended.nth + 1
-                            }
-                            None => 0,
-                        };
-                        let index = outputs.len();
-                        let first = outputs.first_mut().ok_or_else(unplaced)?;
-                        if matches!(first.pages, MergePages::Retained(_)) {
-                            first.start_spill(&self.memory, cancellation)?;
-                        }
-                        let schema = first.schema.clone().with_recency_layout(Some(date));
-                        let mut output = MergeOutput::pending(first.spill.clone(), Some(date), job.output.part(), schema);
-                        output.nth = nth;
-                        output.label_column = first.label_column.clone();
-                        output.unit_salt = first.unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
-                        if first.written.is_some() {
-                            output.written = Some(crate::key_tables::Written::new(&self.memory));
-                        }
-                        if first.sections.is_some() {
-                            output.sections = Some(crate::key_tables::SectionRuns::derived(&self.memory));
-                        }
-                        output.start_spill(&self.memory, cancellation)?;
-                        outputs.push(output);
-                        index
-                    }
-                } else { 0 };
-                row_charges.push(self.memory.reserve(KEPT_ROW_BYTES)?);
-                let mut event = event.clone();
-                let output = outputs.get_mut(target).ok_or_else(unplaced)?;
-                event.recency = match (output.schema.recency, job.recency_mode) {
-                    (false, _) => None,
-                    (true, RecencyMode::Partition) => Some(recency),
-                    (true, RecencyMode::Preserve) => {
-                        let ceiling = historical_ceiling.ok_or_else(|| crate::invalid("Historical output has no recency ceiling"))?;
-                        let source = inputs.get(segment).ok_or_else(unplaced)?;
-                        Some(preserved_recency(source.cap.is_some(), event.recency, source.key.recency(), ceiling)?)
-                    }
-                };
-                if let Some(written) = &mut output.written {
-                    written.insert(&event)?;
-                }
-                dealt = dealt.with(target, event);
+        }
+        Ok(())
+    }
+
+    /// An archived section from before the horizon can assert or retract any version of a row it shares with this
+    /// task. The merge cannot drop such a version with both of its entries, so the horizon leaves out none of that
+    /// row. What an erase it read covers still goes: the erase masks both entries, in every section.
+    async fn rows_outside(&self, job: &CompactionJob, rebuild: Option<&OutputProjections<'_>>, taken: &TaskRows,
+        cancellation: &CancellationToken) -> Result<Option<OutsideRows>> {
+        match rebuild.and_then(|projections| projections.archived).zip(job.horizon) {
+            Some(((basis, storage), horizon)) => {
+                let events = || taken.rows.iter().flat_map(|page| &page.events);
+                let iids = events().map(|event| event.iid).collect();
+                let read = events().map(|event| (event.header().version(), event.valid_time.lower())).collect();
+                let mut held = rtdb_fold_persisted::persisted::retained_histories(
+                    basis, storage, &self.memory, &job.table, &iids, cancellation,
+                ).await?;
+                let later = keep_rows_held_outside(&mut held.histories, &read, horizon);
+                Ok(Some((held, later)))
             }
-            drop(step);
-            drop(whole);
-            if let Some(projections) = rebuild {
+            None => Ok(None),
+        }
+    }
+
+    /// Deals each row that the merge keeps to one output, and returns them with the charges that hold them.
+    fn deal_rows(&self, inputs: &[InputSegment], task: &planner::Task, taken: &TaskRows, outside: Option<&OutsideRows>,
+        run: &mut MergeRun, cancellation: &CancellationToken) -> Result<(Dealt<PageEvent>, Vec<Arc<MemoryReservation>>)> {
+        let job = Arc::clone(&run.job);
+        let mut heap = planner::RowHeap::new(&taken.rows)?;
+        let mut step = MergeStep::new(job.horizon);
+        let mut whole = MergeStep::new(None);
+        let mut dealt = Dealt::none();
+        let mut row_charges = Vec::new();
+        while let Some((stream, row)) = heap.next() {
+            let event = taken.rows.get(stream).and_then(|page| page.events.get(row)).ok_or_else(unplaced)?;
+            let segment = task.pages.get(stream).ok_or_else(unplaced)?.segment;
+            let tally = run.tallies.get_mut(segment).ok_or_else(unplaced)?;
+            let step = if outside.is_some_and(|(held, _)| held.histories.contains_key(&event.iid)) { &mut whole } else { &mut step };
+            let found = step.visit(event, || taken.erase_times.contains_key(&same_time_key(event)), &self.memory)?;
+            let (counted, fate) = judge(*tally, &found);
+            *tally = counted;
+            let Fate::Kept(until) = fate else { continue };
+            let recency = Timestamp(until);
+            let target = self.output_of(&job, recency, &mut run.outputs, cancellation)?;
+            row_charges.push(self.memory.reserve(KEPT_ROW_BYTES)?);
+            let output = run.outputs.get_mut(target).ok_or_else(unplaced)?;
+            let event = kept_row(event, recency, (inputs, segment), job.recency_mode, run.historical_ceiling, output)?;
+            dealt = dealt.with(target, event);
+        }
+        Ok((dealt, row_charges))
+    }
+
+    /// The output for a row that stays current until `recency`, opened if no output of its date takes another task.
+    fn output_of(&self, job: &CompactionJob, recency: Timestamp, outputs: &mut Vec<MergeOutput>, cancellation: &CancellationToken) -> Result<usize> {
+        if job.recency_mode != RecencyMode::Partition { return Ok(0); }
+        let Some(date) = historical_partition(recency, self.config.recency_partition)? else { return Ok(0) };
+        // An output grows only at the end of a task, so the rows that a task has for one date go to one output, and no
+        // row's history is cut in two.
+        let last = outputs.iter().rposition(|output| output.recency == Some(date));
+        let ended = last.and_then(|index| outputs.get_mut(index));
+        if let Some(index) = last && ended.as_ref().is_some_and(|output| {
+            crate::compact::neighbour_step::takes_another_task(output.bytes, self.config.dated_output_target())
+        }) { return Ok(index); }
+        let nth = match ended {
+            Some(ended) => {
+                ended.close()?;
+                ended.nth + 1
+            }
+            None => 0,
+        };
+        let index = outputs.len();
+        let first = outputs.first_mut().ok_or_else(unplaced)?;
+        let output = self.dated_output(job, first, date, nth, cancellation)?;
+        outputs.push(output);
+        Ok(index)
+    }
+
+    /// Opens the `nth` output of `date` beside the `first` one, which spills its pages before that.
+    fn dated_output(&self, job: &CompactionJob, first: &mut MergeOutput, date: CivilDate, nth: u64,
+        cancellation: &CancellationToken) -> Result<MergeOutput> {
+        if matches!(first.pages, MergePages::Retained(_)) {
+            first.start_spill(&self.memory, cancellation)?;
+        }
+        let schema = first.schema.clone().with_recency_layout(Some(date));
+        let mut output = MergeOutput::pending(first.spill.clone(), Some(date), job.output.part(), schema);
+        output.nth = nth;
+        output.label_column = first.label_column.clone();
+        output.unit_salt = first.unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
+        if first.written.is_some() {
+            output.written = Some(crate::key_tables::Written::new(&self.memory));
+        }
+        if first.sections.is_some() {
+            output.sections = Some(crate::key_tables::SectionRuns::derived(&self.memory));
+        }
+        output.start_spill(&self.memory, cancellation)?;
+        Ok(output)
+    }
+
+    /// Merges the pages of one path into the outputs of the run. Its rows stay charged until they are written.
+    async fn merge_task(&self, inputs: &mut Vec<InputSegment>, plan: &MergePlan, task: &planner::Task, run: &mut MergeRun,
+        rebuild: Option<&OutputProjections<'_>>, cancellation: &CancellationToken) -> Result<()> {
+        let job = Arc::clone(&run.job);
+        let (pages, _charges) = self.read_pages(inputs, task, run, rebuild.is_some(), cancellation).await?;
+        let taken = self.take_rows(&job, plan, pages, &mut run.marker)?;
+        let mut outside = self.rows_outside(&job, rebuild, &taken, cancellation).await
+            .map_err(|error| names_its_input(error, inputs, &taken.rows, &taken.sources))?;
+        let (dealt, _row_charges) = self.deal_rows(inputs, task, &taken, outside.as_ref(), run, cancellation)?;
+        match rebuild {
+            Some(projections) => {
                 let (outside, later) = outside.as_mut()
                     .map(|(held, later)| (std::mem::take(&mut held.histories), std::mem::take(later))).unwrap_or_default();
-                self.write_indexed_pages(projections, &job.table, &mut outputs, dealt, outside, later, &task.path, cancellation).await
-                    .map_err(|error| names_its_input(error, inputs, &rows, &sources))?;
-            } else {
+                self.write_indexed_pages(projections, &job.table, &mut run.outputs, dealt, outside, later, &task.path, cancellation).await
+                    .map_err(|error| names_its_input(error, inputs, &taken.rows, &taken.sources))?;
+            }
+            None => {
+                let outputs = &mut run.outputs;
                 for (index, events) in dealt.into_outputs() {
                     outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, task.path.clone(), &self.config, &self.memory, cancellation)
                         .map_err(|error| UnaccountedFile::blamed(error, &unread_files(inputs)))?;
                 }
             }
-            self.monotonic.yield_now().await;
         }
-        for input in inputs.iter() {
+        self.monotonic.yield_now().await;
+        Ok(())
+    }
+
+    fn tell_missed_units(&self, job: &CompactionJob, inputs: &[InputSegment]) {
+        for input in inputs {
             if let Some(missed) = input.units.missed(self.database.uuid(), &job.table, &input.data_key, EvidenceRewrite::Merge) { self.observer.units_missed(&missed); }
         }
-        // Every input is judged, so that one refusal names each file the next plan must leave out.
+    }
+
+    /// Accounts for the rows of every input.
+    /// Every input is judged, so that one refusal names each file the next plan must leave out.
+    fn settle_rows(&self, job: &CompactionJob, inputs: &[InputSegment], tallies: Vec<Tally>, marker: bool,
+    ) -> Result<Accounted<rtdb_value::object::ObjectName>> {
         let (mut accounted, mut refused, mut found) = (Accounted::none(self.database), Vec::new(), Vec::new());
         for (input, tally) in inputs.iter().zip(tallies) {
-            let grants = Grants {
-                cap: input.cap.is_some(), level_zero: input.key.level() == 0,
-                retry_floor: job.retry_floor.is_some(), mask: job.mask.is_some(), marker, horizon: job.horizon.is_some(),
-                generation: job.dropped_below.is_some(),
-            };
-            let grants = if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) { grants.of_receipts() } else { grants };
+            let grants = granted_losses(job, input, marker);
             accounted = match accounted.settle(input.name, tally, grants, input.rows) {
                 Some(next) => next,
                 None => {
@@ -799,7 +963,7 @@ impl SegmentCompactor {
         if !refused.is_empty() {
             return Err(UnaccountedFile::refuse(format!("A rewrite does not account for the rows of {}", found.join("; ")), &refused));
         }
-        Ok(Merged { outputs, accounted, unread: unread_files(inputs) })
+        Ok(accounted)
     }
 
     /// Pruning establishes a new history across the task's recency outputs. A row of `outside` keeps its whole one, and a row

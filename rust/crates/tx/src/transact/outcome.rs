@@ -616,13 +616,21 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             units_count: Some(units.len() as u64),
         }),
         Effect::Erase { table, id } => Kind::Erase(message::Erase { table: Some(table_ref(table)), id: Some(entity_id(id)) }),
-        Effect::CountGroup { group, count } => Kind::CountGroup(message::CountGroup {
-            group: Some(proto::CountedGroup {
-                table: Some(table_ref(&group.table)), constraint: Some(group.constraint.clone()), epoch: Some(group.epoch),
-                group: Some(group.group.to_vec()),
-            }),
-            count: count.steps().iter().map(|(time, step)| proto::CountStep { time: Some(time.0), step: Some(*step) }).collect(),
+        Effect::CountGroup { group, count } => Kind::CountGroup(count_group_message(group, count)),
+        Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
+        Effect::DeletePlaced { table, id, iid: placed, valid, units } => Kind::DeletePlaced(message::DeletePlaced {
+            table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)), units: family::typed::set(units),
+            units_count: Some(units.len() as u64),
         }),
+        effect => return proto::Effect { kind: erase_kind(effect) },
+    };
+    proto::Effect { kind: Some(kind) }
+}
+
+/// An effect of an erase, or one that [`bound_kind`] writes.
+fn erase_kind(effect: &Effect) -> Option<proto::effect::Kind> {
+    use proto::effect::{self as message, Kind};
+    Some(match effect {
         Effect::EraseIid { table, id, iid: erased } => Kind::EraseIid(message::EraseIid {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
         }),
@@ -631,30 +639,23 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             versions: versions.iter().map(|mark| proto::EraseMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal), version: Some(mark.version) }).collect(),
             versions_count: Some(versions.len() as u64),
             ends_visible: Some(*ends_visible),
-            kept_counts: kept_counts.iter().map(|count| message::erase_versions::KeptCount {
-                index: Some(count.index.clone()), projection: Some(count.projection.to_vec()),
-                event: count.event.as_ref().map(kept_event),
-                group: count.group.as_ref().map(family::typed::kept_group),
-            }).collect(),
-        }),
-        Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
-        Effect::DeletePlaced { table, id, iid: placed, valid, units } => Kind::DeletePlaced(message::DeletePlaced {
-            table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)), units: family::typed::set(units),
-            units_count: Some(units.len() as u64),
+            kept_counts: kept_counts.iter().map(kept_count_message).collect(),
         }),
         Effect::FamilyErase { issuer, position, units, part, more } => Kind::FamilyErase(message::FamilyErase {
             issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
             units_count: Some(units.len() as u64), part: Some(*part), more: Some(*more),
         }),
         Effect::RowsOwed { subjects } => Kind::RowsOwed(message::RowsOwed { subjects: Some(*subjects) }),
-        Effect::HeldCopies { unit, step } => {
-            use message::held_copies::{Removed, Step};
-            Kind::HeldCopies(message::HeldCopies { unit: Some(unit.to_vec()), step: Some(match *step {
-                HeldCopiesStep::Written { copies } => Step::Written(copies),
-                HeldCopiesStep::Finished { copies } => Step::Finished(copies),
-                HeldCopiesStep::Removed { part, more } => Step::Removed(Removed { part: Some(part), more: Some(more) }),
-            }) })
-        }
+        Effect::HeldCopies { unit, step } => Kind::HeldCopies(held_copies_message(unit, *step)),
+        effect => return bound_kind(effect),
+    })
+}
+
+/// An effect on what binds units, folds and census rows. [`effect`] and [`erase_kind`] write every other one, so none of them
+/// is asked for here.
+fn bound_kind(effect: &Effect) -> Option<proto::effect::Kind> {
+    use proto::effect::{self as message, Kind};
+    Some(match effect {
         Effect::BindingPremise { carrier, point, decision, adopted_from } => Kind::BindingPremise(message::BindingPremise {
             binding_cell: Some(point.cell),
             subject: Some(point.subject.to_vec()),
@@ -663,25 +664,7 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             carrier_cell: match carrier { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
             adopted_from: adopted_from.map(|id| id.0.to_vec()),
         }),
-        Effect::LineageAttach(attach) => {
-            use message::lineage_attach::{LedgerMark, Route};
-            use rtdb_typed::erase::binding::AdoptionWitness;
-
-            let (route, basis) = match &attach.witness {
-                AdoptionWitness::Birth(basis) => (Route::Birth, basis),
-                AdoptionWitness::Probe(basis) => (Route::Probe, basis),
-            };
-            Kind::LineageAttach(message::LineageAttach {
-                unit: Some(attach.unit.bytes()),
-                descendant: Some(attach.descendant.0.to_vec()),
-                route: route.into(),
-                marks: basis.iter().map(|(issuer, mark)| LedgerMark {
-                    ledger: Some(issuer.0.to_vec()),
-                    partition: Some(0),
-                    mark: Some(mark.0),
-                }).collect(),
-            })
-        }
+        Effect::LineageAttach(attach) => Kind::LineageAttach(lineage_attach_message(attach)),
         Effect::FoldExpired { table, place, projection, events } =>
             Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, events)),
         Effect::CensusIndex { table, rows } => Kind::CensusIndex(message::CensusIndex {
@@ -691,8 +674,59 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
                 slices: slices.iter().map(|(valid, bytes)| proto::CensusSlice { valid: Some(interval(*valid)), bytes: Some(*bytes) }).collect(),
             }).collect(),
         }),
+        Effect::Put { .. } | Effect::Delete { .. } | Effect::Erase { .. } | Effect::CountGroup { .. } | Effect::Place { .. }
+        | Effect::DeletePlaced { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }
+        | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } => return None,
+    })
+}
+
+fn count_group_message(
+    group: &rtdb_fold_persisted::history::CountedGroup, count: &rtdb_fold_persisted::history::GroupCount,
+) -> proto::effect::CountGroup {
+    proto::effect::CountGroup {
+        group: Some(proto::CountedGroup {
+            table: Some(table_ref(&group.table)), constraint: Some(group.constraint.clone()), epoch: Some(group.epoch),
+            group: Some(group.group.to_vec()),
+        }),
+        count: count.steps().iter().map(|(time, step)| proto::CountStep { time: Some(time.0), step: Some(*step) }).collect(),
+    }
+}
+
+fn kept_count_message(count: &crate::record_effect::KeptCount) -> proto::effect::erase_versions::KeptCount {
+    proto::effect::erase_versions::KeptCount {
+        index: Some(count.index.clone()), projection: Some(count.projection.to_vec()),
+        event: count.event.as_ref().map(kept_event),
+        group: count.group.as_ref().map(family::typed::kept_group),
+    }
+}
+
+fn held_copies_message(unit: &[u8; 32], step: HeldCopiesStep) -> proto::effect::HeldCopies {
+    use proto::effect::held_copies::{Removed, Step};
+    proto::effect::HeldCopies { unit: Some(unit.to_vec()), step: Some(match step {
+        HeldCopiesStep::Written { copies } => Step::Written(copies),
+        HeldCopiesStep::Finished { copies } => Step::Finished(copies),
+        HeldCopiesStep::Removed { part, more } => Step::Removed(Removed { part: Some(part), more: Some(more) }),
+    }) }
+}
+
+fn lineage_attach_message(attach: &rtdb_typed::erase::binding::LineageAttach) -> proto::effect::LineageAttach {
+    use proto::effect::lineage_attach::{LedgerMark, Route};
+    use rtdb_typed::erase::binding::AdoptionWitness;
+
+    let (route, basis) = match &attach.witness {
+        AdoptionWitness::Birth(basis) => (Route::Birth, basis),
+        AdoptionWitness::Probe(basis) => (Route::Probe, basis),
     };
-    proto::Effect { kind: Some(kind) }
+    proto::effect::LineageAttach {
+        unit: Some(attach.unit.bytes()),
+        descendant: Some(attach.descendant.0.to_vec()),
+        route: route.into(),
+        marks: basis.iter().map(|(issuer, mark)| LedgerMark {
+            ledger: Some(issuer.0.to_vec()),
+            partition: Some(0),
+            mark: Some(mark.0),
+        }).collect(),
+    }
 }
 
 /// The mark of each issuer that a lineage attachment stands on.

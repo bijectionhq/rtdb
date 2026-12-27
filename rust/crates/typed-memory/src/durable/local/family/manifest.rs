@@ -12,8 +12,11 @@ use super::{FamilySet, FamilyWriters, FamilyMetadata, FamilyState, Id, Members, 
 #[path = "manifest_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod manifest_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod manifest_w35_step;
 mod tree;
 use manifest_step::{CONTROL, CUT, Edit, HOST, Role, Turn};
+use manifest_w35_step::{Source, image_bytes, source_of};
 use tree::Node;
 
 type Digest = [u8; 32];
@@ -144,26 +147,30 @@ impl Image {
         Ok(())
     }
 
+    /// Puts the cuts of `db` again that `source` says.
+    fn recut(&mut self, db: &MemoryDatabase, id: Id, source: Source<&SnapshotEntries>) -> io::Result<()> {
+        match source {
+            Source::Detached(entries) => for (at, present) in entries.edits(db) {
+                if present { self.cut(db, at)?; } else { self.edit(key(CUT, id, at), None); }
+            },
+            Source::Edited => {
+                let dirty = db.journal_edits().map_err(io::Error::other)?
+                    .ok_or_else(|| invalid("family member lacks a publication baseline"))?;
+                for &at in &dirty { self.cut(db, at)?; }
+            }
+            Source::Retained => for at in db.retained_positions() { self.cut(db, at)?; },
+        }
+        Ok(())
+    }
+
     fn history(&mut self, db: &MemoryDatabase, previous: Option<&Self>, detached: Option<&SnapshotEntries>) -> io::Result<()> {
         let cut = db.cut();
         let id = cut.basis.database_id();
         let floor = db.retained_floor().0;
         let head = cut.basis.position();
         let expected = db.retained_count();
-        // Only a member in the installed roster has a reusable baseline.
-        // An unsuccessful first installation can leave a private candidate
-        // with tracked positions but no predecessor in this directory.
-        if let Some(entries) = detached {
-            for (at, present) in entries.edits(db) {
-                if present { self.cut(db, at)?; } else { self.edit(key(CUT, id, at), None); }
-            }
-        } else if previous.is_some_and(|old| old.get(&key(CONTROL, id, 0)).is_some()) {
-            let dirty = db.journal_edits().map_err(io::Error::other)?
-                .ok_or_else(|| invalid("family member lacks a publication baseline"))?;
-            for &at in &dirty { self.cut(db, at)?; }
-        } else {
-            for at in db.retained_positions() { self.cut(db, at)?; }
-        }
+        let known = previous.is_some_and(|old| old.get(&key(CONTROL, id, 0)).is_some());
+        self.recut(db, id, source_of(detached, known))?;
         let root = self.root.as_ref().ok_or_else(|| invalid("empty family manifest"))?;
         let spanned = root.count(&key(CUT, id, floor), &key(CUT, id, head));
         let held = root.count(&key(CUT, id, 0), &key(CUT, id, u64::MAX));
@@ -273,7 +280,7 @@ impl Image {
     }
 
     pub(super) fn checkpoint_len(&self) -> usize {
-        self.root.as_ref().map_or(0, |root| root.extent)
+        image_bytes(self.root.as_ref().map(|root| root.extent))
     }
 
     pub(super) fn checkpoint(&self) -> Vec<u8> {

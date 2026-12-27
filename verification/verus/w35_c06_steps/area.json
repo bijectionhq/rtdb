@@ -1,0 +1,262 @@
+{
+  "summary": "Pure decisions for exact distances and search margins, failed reads of evidence, placed rows and their valid times, group charges and undated disposals.",
+  "caller_sources": [
+    "rust/crates/geometry/src/predicates/prepared.rs",
+    "rust/crates/log/src/refusal.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
+    "rust/crates/typed/src/query.rs",
+    "rust/crates/writer/src/due.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::prepared_w35_step::exact_route": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+    "proof::prepared_w35_step::padded": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+    "proof::prepared_w35_step::edge_rounding": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+    "proof::refusal_w35_step::ground": "rust/crates/log/src/refusal/refusal_w35_step.rs",
+    "proof::refusal_w35_step::denied_operation": "rust/crates/log/src/refusal/refusal_w35_step.rs",
+    "proof::lowering_w35_step::names_place": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+    "proof::lowering_w35_step::valid_end": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+    "proof::lowering_w35_step::named_source": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+    "proof::query_w35_step::joined_size": "rust/crates/typed/src/query/query_w35_step.rs",
+    "proof::query_w35_step::group_size": "rust/crates/typed/src/query/query_w35_step.rs",
+    "proof::query_w35_step::key_charge": "rust/crates/typed/src/query/query_w35_step.rs",
+    "proof::query_w35_step::distinct_charge": "rust/crates/typed/src/query/query_w35_step.rs",
+    "proof::due_w35_step::disposal_time": "rust/crates/writer/src/due/due_w35_step.rs",
+    "proof::laws::a_denial_is_always_told": "verification/verus/w35_c06_steps/laws.rs",
+    "proof::laws::sound_evidence_is_never_judged_by_category": "verification/verus/w35_c06_steps/laws.rs",
+    "proof::laws::a_placed_table_stays_placed": "verification/verus/w35_c06_steps/laws.rs",
+    "proof::laws::an_open_row_ends_last": "verification/verus/w35_c06_steps/laws.rs",
+    "proof::laws::a_charged_key_covers_its_shown_form": "verification/verus/w35_c06_steps/laws.rs",
+    "proof::laws::the_order_of_values_charges_the_same": "verification/verus/w35_c06_steps/laws.rs",
+    "proof::laws::an_undated_disposal_waits_for_none": "verification/verus/w35_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w35_c06_prepared_exact_route": {
+      "defect": "Reads two points by the edges of the prepared one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+          "find": "if points { ExactRoute::Points } else { ExactRoute::Edges(segments) }",
+          "replace": "ExactRoute::Edges(segments)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+          "function": "exact_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_prepared_padded": {
+      "defect": "Leaves out the margin that a search has beside its angle.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+          "find": "    raised(grown, LEAST)\n",
+          "replace": "    grown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+          "function": "padded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_prepared_edge_rounding": {
+      "defect": "Allows more than the arc for the angles to the ends of an edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+          "find": "    let by = least(nearest, arc);\n",
+          "replace": "    let by = nearest;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_w35_step.rs",
+          "function": "edge_rounding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_refusal_ground": {
+      "defect": "Tells sound evidence by the category of its error.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w35_step.rs",
+          "find": "if elsewhere { Ground::Elsewhere } else { Ground::Category },\n    }\n}\n\n/// The operation",
+          "replace": "Ground::Category,\n    }\n}\n\n/// The operation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w35_step.rs",
+          "function": "ground",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_refusal_denied_operation": {
+      "defect": "Names the operation of the port in place of the stated one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w35_step.rs",
+          "find": "        Some(operation) => operation,\n",
+          "replace": "        Some(_) => making,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w35_step.rs",
+          "function": "denied_operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_lowering_names_place": {
+      "defect": "Forgets the tables that the batch itself places.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "find": "    head || defined\n}\n\n#[",
+          "replace": "    head\n}\n\n#["
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "function": "names_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_lowering_valid_end": {
+      "defect": "Ends a row without an end at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "find": "        None => i64::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "function": "valid_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_lowering_named_source": {
+      "defect": "Names the source of a hold in every entry of the copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "find": "    if of_units { held } else { None }\n",
+          "replace": "    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
+          "function": "named_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_query_joined_size": {
+      "defect": "Charges nothing for a size that leaves its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/query_w35_step.rs",
+          "find": "{ left + right } else { usize::MAX }",
+          "replace": "{ left + right } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/query_w35_step.rs",
+          "function": "joined_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_query_group_size": {
+      "defect": "Leaves the measures of a group out of its charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/query_w35_step.rs",
+          "find": "joined_size(joined_size(entry, group), bytes)",
+          "replace": "joined_size(entry, group)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/query_w35_step.rs",
+          "function": "group_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_query_key_charge": {
+      "defect": "Charges a key once for the two forms that a group can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/query_w35_step.rs",
+          "find": "{ shown + shown } else",
+          "replace": "{ shown } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/query_w35_step.rs",
+          "function": "key_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_query_distinct_charge": {
+      "defect": "Forgets what the set of distinct values held.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/query_w35_step.rs",
+          "find": "{ held + entry } else",
+          "replace": "{ entry } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/query_w35_step.rs",
+          "function": "distinct_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c06_due_disposal_time": {
+      "defect": "Puts an undated disposal off for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/due_w35_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => i64::MAX,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/due_w35_step.rs",
+          "function": "disposal_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,242 @@
+{
+  "summary": "Pure decisions for the receipts of a historical cut, the settings of a statement and the rounding of a decimal.",
+  "caller_sources": [
+    "rust/crates/history/src/historical_cut.rs",
+    "rust/crates/session/src/statement_settings.rs",
+    "rust/crates/value/src/decimal_float.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::historical_cut_w35_step::stands_alone": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+    "proof::historical_cut_w35_step::genesis_is_bound": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+    "proof::historical_cut_w35_step::created_is_placed": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+    "proof::historical_cut_w35_step::leaves_parent": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+    "proof::historical_cut_w35_step::marker_is_formed": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+    "proof::historical_cut_w35_step::version_is_asked": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+    "proof::historical_cut_w35_step::position_is_asked": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+    "proof::historical_cut_w35_step::restore_is_asked": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+    "proof::statement_settings_w35_step::is_stated": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+    "proof::statement_settings_w35_step::clock_pin": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+    "proof::statement_settings_w35_step::token_request": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+    "proof::decimal_float_w35_step::rounding": "rust/crates/value/src/decimal_float_w35_step.rs",
+    "proof::laws::one_frame_answers_for_one_version": "verification/verus/w35_c08_steps/laws.rs",
+    "proof::laws::an_issued_restore_opens_its_segment": "verification/verus/w35_c08_steps/laws.rs",
+    "proof::laws::a_birth_is_no_issued_restore": "verification/verus/w35_c08_steps/laws.rs",
+    "proof::laws::a_pinned_clock_ignores_the_fallback": "verification/verus/w35_c08_steps/laws.rs",
+    "proof::laws::a_dropped_token_is_no_named_one": "verification/verus/w35_c08_steps/laws.rs",
+    "proof::laws::the_scale_bounds_the_power": "verification/verus/w35_c08_steps/laws.rs",
+    "proof::laws::a_decimal_rounds_one_way": "verification/verus/w35_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w35_c08_receipt_stands_alone": {
+      "defect": "Lets a birth share its batch with other frames.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    birth_batch && index == 0\n",
+          "replace": "    birth_batch\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "function": "stands_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_receipt_genesis_is_bound": {
+      "defect": "Admits a birth of a database that the segment does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    alone && same_database && !unnamed\n",
+          "replace": "    alone && !unnamed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "function": "genesis_is_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_receipt_created_is_placed": {
+      "defect": "Admits a creation under no writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    created && writer_epoch != 0 && at_origin\n",
+          "replace": "    created && at_origin\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "function": "created_is_placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_receipt_leaves_parent": {
+      "defect": "Lets a fork begin at a point of its own database.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "        Some(own) => own,\n",
+          "replace": "        Some(_) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "function": "leaves_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_receipt_marker_is_formed": {
+      "defect": "Admits a restore marker outside the stream of Home.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    !restore || (untimed && home)\n",
+          "replace": "    !restore || untimed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "function": "marker_is_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_receipt_version_is_asked": {
+      "defect": "Answers for version zero, at which nothing was committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    asked > 0 && version == asked\n",
+          "replace": "    version == asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "function": "version_is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_receipt_position_is_asked": {
+      "defect": "Takes a later frame for the one at the position asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    at == asked\n",
+          "replace": "    at >= asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "function": "position_is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_receipt_restore_is_asked": {
+      "defect": "Takes a marker inside a batch for a newly issued restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    restore && alone && at == asked\n",
+          "replace": "    restore && at == asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
+          "function": "restore_is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_settings_is_stated": {
+      "defect": "Reads a literal null as a setting.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+          "find": "        Some(null) => !null,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+          "function": "is_stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_settings_clock_pin": {
+      "defect": "Pins a clock that the statement only observed.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+          "find": "        None => (fallback, false),\n",
+          "replace": "        None => (fallback, true),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+          "function": "clock_pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_settings_token_request": {
+      "defect": "Drops the token where the statement must be refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+          "find": "        (false, None) => None,\n",
+          "replace": "        (false, None) => Some(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
+          "function": "token_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w35_c08_decimal_rounding": {
+      "defect": "Divides a magnitude that rounds to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_float_w35_step.rs",
+          "find": "    } else if underflows {\n        Rounding::Vanishing\n",
+          "replace": "    } else if underflows {\n        Rounding::Quotient\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_float_w35_step.rs",
+          "function": "rounding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

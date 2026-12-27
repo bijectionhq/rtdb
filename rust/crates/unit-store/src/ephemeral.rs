@@ -47,6 +47,8 @@ use rtdb_value::{codec::{image, read_image}, error::Anomaly};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ephemeral_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ephemeral_w35_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold_run;
@@ -209,6 +211,23 @@ fn passed_cut() -> Anomaly {
         "No answer can be recorded at this cut any more: read at a newer cut, or without `record_answers`")
 }
 
+/// Refuses handles of which one names no cut, or a cut below `floor`, whose answers have ended.
+fn require_recordable(floor: u64, handles: &BTreeSet<AnswerHandle>) -> rtdb_value::error::Result<()> {
+    if handles.iter().any(|handle| !ephemeral_w35_step::names_cut(handle.position)) { return Err(AnswerReadToken::invalid()); }
+    if handles.iter().any(|handle| ephemeral_w35_step::has_ended(handle.position, floor)) {
+        return Err(passed_cut().with_answer_floor(floor));
+    }
+    Ok(())
+}
+
+/// What a comparison learns where the lease does not hold the very answer.
+fn told_unlike(read: Result<Bytes>) -> hold_run::Told<Error> {
+    match read {
+        Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => hold_run::Told::Other,
+        Err(error) => hold_run::Told::Failed(error),
+    }
+}
+
 /// What a reader is told where its run ended without a fence.
 fn ended_read(refusal: reserve_run::Refusal<Anomaly>) -> Anomaly {
     match refusal {
@@ -261,13 +280,10 @@ impl EphemeralCustody {
         &self, admission: WitnessAdmission, home: &AnswerHome, handles: BTreeSet<AnswerHandle>,
     ) -> rtdb_value::error::Result<WitnessBatch> {
         let database = home.database;
-        if admission.database != database || !admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
-            || handles.iter().any(|handle| handle.position >= i64::MAX as u64)
-        {
+        if admission.database != database || !admission.provider.ptr_eq(&Arc::downgrade(&self.inner)) {
             return Err(AnswerReadToken::invalid());
         }
-        let floor = admission.fence.floor;
-        if handles.iter().any(|handle| handle.position < floor) { return Err(passed_cut().with_answer_floor(floor)); }
+        require_recordable(admission.fence.floor, &handles)?;
         let minimum = handles.iter().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
         let wanted = reserve_run::Wanted { admitted: admission.fence, minimum, total: handles.len() };
         let handles = &handles.into_iter().collect::<Vec<_>>();
@@ -346,7 +362,13 @@ impl EphemeralCustody {
             WitnessSlot::Reserved(tag) => Some(tag),
             WitnessSlot::Compare | WitnessSlot::Held => None,
         };
-        let (name, answer) = (&key, &sealed);
+        self.hold_in(slot, tag, &key, &sealed).await
+    }
+
+    /// Stores `answer` under `name` with the `tag` that `slot` gave up, or finds that it stands there. Then `slot` holds it.
+    async fn hold_in(
+        &self, slot: &mut WitnessSlot, tag: Option<rtdb_blob::Tag>, name: &ObjectKey, answer: &Bytes,
+    ) -> rtdb_value::error::Result<()> {
         let port = |ask: hold_run::Ask<rtdb_blob::Tag>| async move {
             Ok::<_, Infallible>(match ask {
                 hold_run::Ask::Fill(tag) => match self.inner.leases.fill(name, &tag, answer.clone()).await {
@@ -356,8 +378,7 @@ impl EphemeralCustody {
                 },
                 hold_run::Ask::Compare => match self.read_exact(name, answer.len()).await {
                     Ok(found) if found == *answer => hold_run::Told::Same,
-                    Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => hold_run::Told::Other,
-                    Err(error) => hold_run::Told::Failed(error),
+                    unlike => told_unlike(unlike),
                 },
             })
         };

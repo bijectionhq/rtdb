@@ -45,7 +45,7 @@ impl SettlePort<'_> {
     fn observed(&self) -> Result<&HeadObservation> { self.observed.as_ref().ok_or_else(astray) }
 
     async fn answer(&mut self, ask: Ask) -> Result<Told<Anomaly>> {
-        let Self { seats, db, .. } = *self;
+        let db = self.db;
         Ok(match ask {
             Ask::Pending => {
                 let log = &self.log;
@@ -57,12 +57,6 @@ impl SettlePort<'_> {
                 self.observed = Some(base);
                 Told::Pending(true)
             }
-            Ask::Head => {
-                let observed = seats.observe(db).await?.ok_or_else(no_head)?;
-                let (version, parked) = (observed.head.version.0, matches!(observed.head.value, Head::Cold(..)));
-                self.observed = Some(observed);
-                Told::Head { version, parked }
-            }
             Ask::Standing => {
                 let base = self.observed()?;
                 let standing = restored_standing(&self.log, &base.head, base.writer_epoch).await?;
@@ -70,6 +64,16 @@ impl SettlePort<'_> {
                 self.standing = Some(standing);
                 Told::Standing { same_database: self.order.as_ref().is_none_or(|order| order.admitted.database() == db.0.as_u128()), ends }
             }
+            behind => self.answer_behind_standing(behind).await?,
+        })
+    }
+
+    /// Reads the head and carries out what [`settle_run`] asks once it knows the standing.
+    async fn answer_behind_standing(&mut self, ask: Ask) -> Result<Told<Anomaly>> {
+        let Self { seats, db, .. } = *self;
+        Ok(match ask {
+            Ask::Pending | Ask::Standing => return Err(astray()),
+            Ask::Head => self.read_head().await?,
             Ask::Commits => {
                 let Ordered { version, admitted, .. } = *self.order()?;
                 let ends = self.standing.as_ref().ok_or_else(astray)?.next.is_some();
@@ -77,12 +81,7 @@ impl SettlePort<'_> {
                 self.last_commit = seats.restore_frontier(db, HeadVersion(version)).await?.last_commit;
                 Told::Commits { covered: admitted.covers(db.0.as_u128(), ends, self.last_commit.0), last: self.last_commit.0 }
             }
-            Ask::Time => {
-                let position = self.order()?.target.position;
-                let time_micros = seats.cut_time(db, Version(position)).await?;
-                self.order.as_mut().ok_or_else(astray)?.target.time_micros = time_micros;
-                Told::Done
-            }
+            Ask::Time => self.read_time().await?,
             Ask::Write => Told::Shown(self.write().await?),
             Ask::Timers => {
                 seats.reconcile_restored_row_deadlines(db).await?;
@@ -94,6 +93,20 @@ impl SettlePort<'_> {
                 Told::Done
             }
         })
+    }
+
+    async fn read_head(&mut self) -> Result<Told<Anomaly>> {
+        let observed = self.seats.observe(self.db).await?.ok_or_else(no_head)?;
+        let (version, parked) = (observed.head.version.0, matches!(observed.head.value, Head::Cold(..)));
+        self.observed = Some(observed);
+        Ok(Told::Head { version, parked })
+    }
+
+    async fn read_time(&mut self) -> Result<Told<Anomaly>> {
+        let position = self.order()?.target.position;
+        let time_micros = self.seats.cut_time(self.db, Version(position)).await?;
+        self.order.as_mut().ok_or_else(astray)?.target.time_micros = time_micros;
+        Ok(Told::Done)
     }
 
     /// Whether the writer shows a restored head now.
@@ -143,19 +156,11 @@ impl AnswerPort<'_> {
     async fn answer(&mut self, ask: answer_run::Ask) -> Result<answer_run::Told<Anomaly>> {
         use answer_run::{Ask, Told};
 
-        let Self { seats, db, retry_digest, .. } = *self;
+        let Self { seats, db, .. } = *self;
         let log = seats.log(db);
         Ok(match ask {
-            Ask::Stamp => {
-                let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
-                self.stamp = reader.recorded_stamped_head(log, retry_digest).await?;
-                Told::Yes(self.stamp.is_some())
-            }
-            Ask::Rewind => {
-                let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
-                self.rewind = reader.recorded_restore(log, retry_digest).await?;
-                Told::Yes(self.rewind.is_some())
-            }
+            Ask::Stamp => Told::Yes(self.read_stamp(log).await?),
+            Ask::Rewind => Told::Yes(self.read_rewind(log).await?),
             // A head that cannot be read now says nothing of the timers. Only an ended, removed or moved database owes none here.
             Ask::Keeps => Told::Yes(match log.head().await {
                 Ok(head) => head.pool == log.db.pool && !matches!(head.value, Head::End { .. }),
@@ -167,6 +172,22 @@ impl AnswerPort<'_> {
                 Told::Done
             }
         })
+    }
+}
+
+impl AnswerPort<'_> {
+    async fn read_stamp(&mut self, log: DatabaseLog) -> Result<bool> {
+        let Self { seats, db, retry_digest, .. } = *self;
+        let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
+        self.stamp = reader.recorded_stamped_head(log, retry_digest).await?;
+        Ok(self.stamp.is_some())
+    }
+
+    async fn read_rewind(&mut self, log: DatabaseLog) -> Result<bool> {
+        let Self { seats, db, retry_digest, .. } = *self;
+        let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
+        self.rewind = reader.recorded_restore(log, retry_digest).await?;
+        Ok(self.rewind.is_some())
     }
 }
 

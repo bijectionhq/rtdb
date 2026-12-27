@@ -8,11 +8,14 @@ use std::{fmt, io, sync::Arc};
 use logkeeper_contract::{AppendExpectation, LossCertificate, LostClaim, Lsn, PlainBatch, Record, SegmentRef};
 use rtdb_value::coord::Version;
 
-use crate::{certificate::SealedFrame, frame_header::{DecisionKind, FrameHeader, FrameOpening, LocalPlace}};
+use crate::{certificate::SealedFrame, frame_header::{DecisionKind, FrameHeader, FrameOpening, LocalHeader, LocalPlace}};
 
 #[path = "decision_log_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_log_step;
+#[path = "decision_log_w35_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision_log_w35_step;
 
 /// The last decision of a log. `sequence` counts every decision, and `ordinal` those that left `version` as it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,19 +102,29 @@ impl Claim {
         origin: SegmentRef, at: Lsn, prior: Tip, records: &[Record], last: &FrameOpening,
     ) -> Option<Self> {
         let FrameHeader::Local(header) = &last.header else { return None };
-        if at <= origin.genesis.base || header.segment() != origin.id ||
-            !matches!(header.place(), LocalPlace::Decision(_)) {
+        let decides = matches!(header.place(), LocalPlace::Decision(_));
+        if !decision_log_w35_step::is_claimable(at.0, origin.genesis.base.0, header.segment() == origin.id, decides) {
             return None;
         }
-        let last_commitment = last.commitment().ok()?;
-        if records.last()?.plain_commit != last_commitment { return None; }
+        let last_commitment = Self::signed_commitment(records, last)?;
         let expectation = AppendExpectation::for_records(origin.id, at, records, None)?;
-        let tip = Tip {
-            sequence: prior.sequence.checked_add(u64::try_from(records.len()).ok()?)?,
-            version: header.coordinates().version(expectation.last()).ok()?,
-            ordinal: header.ordinal(),
-        };
+        let tip = Self::proposed_tip(prior, header, expectation.last(), records.len())?;
         Some(Self { origin, expectation, tip, last_commitment })
+    }
+
+    /// The commitment of the last record, where `last` opens that record.
+    fn signed_commitment(records: &[Record], last: &FrameOpening) -> Option<[u8; 32]> {
+        let signed = last.commitment().ok()?;
+        (records.last()?.plain_commit == signed).then_some(signed)
+    }
+
+    /// The tip behind `count` decisions, of which the one at `position` is the last and has `header`.
+    fn proposed_tip(prior: Tip, header: &LocalHeader, position: Lsn, count: usize) -> Option<Tip> {
+        Some(Tip {
+            sequence: decision_log_w35_step::sequence_after(prior.sequence, u64::try_from(count).ok()?)?,
+            version: header.coordinates().version(position).ok()?,
+            ordinal: header.ordinal(),
+        })
     }
 
     pub fn origin(&self) -> &SegmentRef { &self.origin }
@@ -123,11 +136,9 @@ impl Claim {
     /// authenticated opening and the position fix the absolute sequence.
     pub fn admitted_tip(&self, batch: &PlainBatch, opening: Tip) -> Option<Tip> {
         let last = self.expectation.last();
-        let count = last.0.checked_sub(self.origin.genesis.base.0)?;
-        if batch.commit(last)? != self.last_commitment || opening.sequence.checked_add(count)? != self.tip.sequence {
-            return None;
-        }
-        Some(self.tip)
+        let count = decision_log_w35_step::positions_to(last.0, self.origin.genesis.base.0)?;
+        let same = batch.commit(last)? == self.last_commitment;
+        decision_log_w35_step::shows_tip(same, opening.sequence, count, self.tip.sequence).then_some(self.tip)
     }
 }
 

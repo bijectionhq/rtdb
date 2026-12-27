@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 pub(super) mod scope_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seat_grant;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod grant_w35_step;
 use scope_step::{ScopeVerdict, scope_verdict};
 pub use seat_grant::{Narrowing, SeatGrant, WriterAdmission};
 
@@ -118,7 +120,7 @@ impl ReportedEquivocation {
     pub(crate) fn report(&self, report: EquivocationReport) { *self.slot() = Some(report); }
 
     /// The report, unless the recorder made its incident durable.
-    pub(crate) fn unrecorded(&self) -> Option<EquivocationReport> { self.slot().clone().filter(|report| !report.recorded) }
+    pub(crate) fn unrecorded(&self) -> Option<EquivocationReport> { self.slot().clone().filter(|report| grant_w35_step::owes_record(report.recorded)) }
 
     pub(crate) fn recorded(&self) {
         if let Some(report) = self.slot().as_mut() { report.recorded = true; }
