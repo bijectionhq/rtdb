@@ -107,8 +107,8 @@ Compare only figures of one rule.
   Not zeroed: `ring`'s and `rcgen`'s own keys, the SDK's response buffers and the environment map of `SecretRef::Env`.
   A refused `ALTER USER .. WITH PASSWORD` printed its password in the refusal, by reading; the statement no longer keeps it. The capability chain of a PostgreSQL start is a `Zeroizing`.
   Run the tests of `rtdb-sql-syntax`, `rtdb-sql` and `rtdb-pgwire`; both lockfiles got `zeroize` for `rtdb-pgwire` by hand.
-  Bijection's `verification/gate/credential_fields.py --rtdb PATH` reads this repository's sources and lockfiles.
-  By hand: `credential_fields.py` is Bijection's, and runs there.
+  `verification/credential_fields.py` refuses a printed or serialized credential in the sources, and a lockfile whose `Zeroizing` prints or serializes its value. `dev/check-static.sh` runs it, and `verification/credential_fields.tsv` names the fields that hold no credential.
+  The check and its 9 rows were written by reading and never ran: `python3 -B verification/credential_fields.py --self-test`, then `python3 -B verification/credential_fields.py`.
 
 - [ ] **A regional replacement of a source with signed row addresses opens.** Before `fix(history, database)!: a line says from which version its row addresses are signed`, `imported_birth` kept addresses that name the source, and the opening of the image refused them, so a lost region could not come back. Nothing below was compiled or run.
   `cargo test --locked -p rtdb-writer pipeline::fork::import` (new: `a_replacement_opens_with_the_addresses_its_source_signed`; every other test there opens a replacement of a source that signs, `a_replacement_reopens_from_its_first_root_over_its_whole_log` first).

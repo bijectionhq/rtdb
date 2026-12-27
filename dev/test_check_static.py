@@ -75,6 +75,8 @@ class StaticChecks(unittest.TestCase):
         cls.write("tools/crate-graph/root-entrypoints.allow", "")
         # It reads the whole Terraform text, and its own planted errors are in verification/storage_rights_selftest.py.
         cls.write("verification/storage_rights.py", "")
+        # It lists the sources with git, and `--self-test` runs its controls.
+        cls.write("verification/credential_fields.py", "")
         cls.write("tools/crate-graph/persisted-names.json", json.dumps({
             "names": {"error.code": ["rtdb.format/invalid-artefact-scope"]},
         }))

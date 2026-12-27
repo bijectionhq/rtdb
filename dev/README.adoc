@@ -31,6 +31,7 @@ It reads the source and reports mistakes that your branch can have caused: a con
 It is advice and no landing gate, it compiles nothing, and a clean result proves nothing.
 
 `dev/check-static.sh` checks for missing shell laws, crate-layer violations, crate cycles, stale or missing root-entrypoint allowances, references to retired sharding interfaces, unexpected persisted-name disappearances, and any Logkeeper pin site (lock files, keeper fleet `UPSTREAM`, Lean dependency, persisted-name ledger) that names another commit than `Cargo.toml`.
+It also refuses a type that prints or serializes a credential held as plain text or bytes; `verification/credential_fields.tsv` names the fields that only sound like one.
 The runner reads the working tree and derives crate metadata from the manifests without invoking Cargo.
 Run it directly with `dev/check-static.sh`.
 

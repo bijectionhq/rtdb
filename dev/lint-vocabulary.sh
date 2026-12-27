@@ -111,6 +111,7 @@ fi
 
 # The crate-graph checks enforce the layer and module-path policy in dev/architecture/README.md.
 dev/check-static.sh --full || failed=1
+python3 -I -B verification/credential_fields.py --self-test || failed=1
 python3 -I -B tools/crate-graph/tools/test_persisted.py || failed=1
 python3 -I -B tools/crate-graph/tools/test_production_features.py || failed=1
 python3 -I -B tools/crate-graph/purity.py --selftest || failed=1

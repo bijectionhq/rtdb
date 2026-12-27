@@ -10,6 +10,7 @@ esac
 
 failed=0
 python3 -I -B verification/storage_rights.py || failed=1
+python3 -I -B verification/credential_fields.py || failed=1
 python3 -I -B dev/check-s3e-boundary.py || failed=1
 python3 -I -B dev/check-logkeeper-pin.py || failed=1
 python3 -I -B tools/crate-graph/check.py ${graph_mode:+"$graph_mode"} || failed=1
