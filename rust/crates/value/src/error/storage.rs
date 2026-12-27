@@ -158,6 +158,7 @@ impl super::Code {
             Some(public::KEY_CONFLICT | public::RETRY_BIRTH_REBOUND | public::RESTORE_GIVEN_UP) => Refused(KeyExhausted),
             Some(public::CAPACITY_EXCEEDED | public::STAGING_EXHAUSTED | public::FLUSH_PRESSURE | public::LOG_FULL) => Refused(QuotaExceeded),
             Some(public::SUSPENDED | public::QUARANTINED | public::STANDING_STATE | public::GENERATION_ENDED
+                | public::POOL_CLOSED | public::FORK_ID_SPENT | public::BIRTH_ENDED_UNBORN) => Refused(Closed),
             Some(public::BASIS_AHEAD) => Refused(BasisAhead),
             _ => self.kind.unapplied_class(),
         }
@@ -257,6 +258,16 @@ mod tests {
             (Kind::Fault(FaultKind::UnrecordableDecision).code(), OutcomeClass::Failed(Failure::Permanent)),
         ] {
             assert_eq!(Anomaly::from_code(kind.clone(), "refused").outcome_class(), class, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn closed_causes_refine_the_underlying_conflict() {
+        for detail in [
+            public::SUSPENDED, public::QUARANTINED, public::STANDING_STATE, public::GENERATION_ENDED,
+            public::POOL_CLOSED, public::FORK_ID_SPENT, public::BIRTH_ENDED_UNBORN,
+        ] {
+            assert_eq!(detail.code().unapplied_class(), OutcomeClass::Refused(StorageRefusal::Closed));
         }
     }
 
