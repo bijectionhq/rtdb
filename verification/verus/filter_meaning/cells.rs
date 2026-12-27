@@ -321,13 +321,64 @@ pub fn bytes(cells: &Vec<Option<Vec<u8>>>, at: usize) -> (out: Option<&[u8]>)
     match &cells[at] { Some(own) => Some(own.as_slice()), None => None }
 }
 
-#[verifier::external_body]
+fn numeric_order(a: i128, b: i128) -> (out: Ordering)
+    ensures out == by_number(a as int, b as int),
+{
+    if a < b { Ordering::Less } else if a == b { Ordering::Equal } else { Ordering::Greater }
+}
+
+/// Arrow masks out a null even for an inequality.
+fn compared_at(op: Compare, cells: &Cells<'_>, value: &Value, at: usize) -> (out: bool)
+    requires pairs(*cells, *value), at < cells.count(),
+    ensures out == (!null(cells.at(at as int)) && admits(op, by_library(cells.at(at as int), *value))),
+{
+    let order = match (cells, value) {
+        (Cells::Flags(own), Value::Bool(b)) => match read(*own, at) {
+            Some(a) => numeric_order(if a { 1 } else { 0 }, if *b { 1 } else { 0 }),
+            None => return false,
+        },
+        (Cells::Integers(own), Value::Int64(b)) | (Cells::Instants(own), Value::Timestamp(b)) => match read(*own, at) {
+            Some(a) => numeric_order(a as i128, *b as i128),
+            None => return false,
+        },
+        (Cells::Decimals { own, .. }, Value::Decimal { unscaled: b, .. }) => match read(*own, at) {
+            Some(a) => numeric_order(a, *b),
+            None => return false,
+        },
+        (Cells::Texts(own), Value::Utf8(b)) => match text(*own, at) {
+            Some(a) => lex::compare(a.as_bytes(), b.as_str().as_bytes()),
+            None => return false,
+        },
+        (Cells::Bytes(own), Value::Binary(b)) | (Cells::Ids(own), Value::Id(b)) => match bytes(*own, at) {
+            Some(a) => lex::compare(a, b.as_slice()),
+            None => return false,
+        },
+        _ => return false,
+    };
+    crate::term::holds(op, order)
+}
+
+/// Model the successful comparison. The caller must still handle a refusal from the library.
 pub fn compared(op: Compare, cells: &Cells<'_>, value: &Value) -> (out: Result<Mask>)
     requires pairs(*cells, *value),
     ensures out matches Ok(mask) ==> mask.bits() == Seq::new(cells.count(), |i: int|
         !null(cells.at(i)) && admits(op, by_library(cells.at(i), *value))),
 {
-    unimplemented!()
+    let count = match cells {
+        Cells::Flags(own) => own.len(),
+        Cells::Integers(own) | Cells::Instants(own) => own.len(),
+        Cells::Decimals { own, .. } => own.len(),
+        Cells::Texts(own) => own.len(),
+        Cells::Bytes(own) | Cells::Ids(own) => own.len(),
+        Cells::Floats(_) | Cells::Starts(_) => return Err(unsupported()),
+    };
+    assert(count == cells.count());
+    let held = collect(count, |at: usize| -> (bit: bool)
+        requires at < cells.count(), pairs(*cells, *value),
+        ensures bit == (!null(cells.at(at as int)) && admits(op, by_library(cells.at(at as int), *value))),
+    { compared_at(op, cells, value, at) });
+    assert(held@ =~= Seq::new(cells.count(), |i: int| !null(cells.at(i)) && admits(op, by_library(cells.at(i), *value))));
+    Ok(Mask { held })
 }
 
 #[verifier::external_body]

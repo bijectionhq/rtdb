@@ -40,6 +40,9 @@
   ],
   "required_functions": {
     "proof::leaf::text_begins": "verification/verus/filter_meaning/leaf.rs",
+    "proof::cells::numeric_order": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::compared_at": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::compared": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::collect": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::filled": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::both": "verification/verus/filter_meaning/cells.rs",
@@ -119,6 +122,21 @@
       "defect": "A text fails to match itself as a prefix.",
       "mutate": [{"file": "verification/verus/filter_meaning/leaf.rs", "find": "if end > text.unicode_len()", "replace": "if end >= text.unicode_len()"}],
       "expect": [{"file": "verification/verus/filter_meaning/leaf.rs", "function": "text_begins", "category": "postcondition not satisfied"}]
+    },
+    "numeric_order_wrong_result": {
+      "defect": "Treats equal numbers as ordered strictly.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "if a < b { Ordering::Less }", "replace": "if a <= b { Ordering::Less }"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "numeric_order", "category": "postcondition not satisfied"}]
+    },
+    "compared_at_wrong_result": {
+      "defect": "Admits a row precisely where the comparison is false.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    crate::term::holds(op, order)", "replace": "    !crate::term::holds(op, order)"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "compared_at", "category": "postcondition not satisfied"}]
+    },
+    "compared_wrong_result": {
+      "defect": "Returns an empty mask after comparing the rows.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    Ok(Mask { held })", "replace": "    Ok(Mask { held: Vec::new() })"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "compared", "category": "postcondition not satisfied"}]
     },
     "collect_wrong_result": {
       "defect": "Discards every result of the per-row predicate.",
