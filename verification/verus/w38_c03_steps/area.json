@@ -132,12 +132,12 @@
       ]
     },
     "w38_c03_ancestry_tag": {
-      "defect": "Gives both arms of a decision one byte.",
+      "defect": "Gives an applied decision the byte of a refusal.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/ancestry/ancestry_step.rs",
-          "find": "if alternative { 2 } else { 1 }",
-          "replace": "if alternative { 1 } else { 1 }"
+          "find": "pub(super) fn tag(taken: Taken) -> u8 {\n    match taken {\n        Taken::Decided { applied } => if applied { 1 } else { 0 },",
+          "replace": "pub(super) fn tag(taken: Taken) -> u8 {\n    match taken {\n        Taken::Decided { applied } => if applied { 0 } else { 0 },"
         }
       ],
       "expect": [

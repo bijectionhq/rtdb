@@ -36600,8 +36600,8 @@ rust/crates/typed-memory/src/memory/deadlines.rs	stage_due_armed_slot	shell	thin
 rust/crates/typed-memory/src/memory/decided.rs	add_fed_series	shell	Adds the table of each put of a sample in a feed that is_erased finds closed.
 rust/crates/typed-memory/src/memory/decided.rs	add_held_series	shell	Adds the table of each held series with a sample that is_erased finds closed.
 rust/crates/typed-memory/src/memory/decided.rs	answer	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
+rust/crates/typed-memory/src/memory/decided.rs	applied	shell	Projects the Applied variant of the recorded outcome after fallback branches were removed.
 rust/crates/typed-memory/src/memory/decided.rs	applied_writes	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
-rust/crates/typed-memory/src/memory/decided.rs	branch	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	check_pin_fence	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	coherent	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	commit	shell	decides_interests and custody_edep_next decide; joins the interests, the erase and the receipt, and publishes last.
