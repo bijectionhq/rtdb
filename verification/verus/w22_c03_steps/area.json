@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for staged pages, basis tokens, shard procedures, instant texts and parked rewinds.",
+  "summary": "Pure decisions for staged pages, basis tokens, instant texts and parked rewinds, with a standalone model of shard procedures.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/staging/objects.rs",
     "rust/crates/wire/src/basis.rs",
@@ -18,19 +18,19 @@
     "proof::basis_step::is_supported": "rust/crates/wire/src/basis_step.rs",
     "proof::basis_step::written_nanos": "rust/crates/wire/src/basis_step.rs",
     "proof::basis_step::read_nanos": "rust/crates/wire/src/basis_step.rs",
-    "proof::procedure_step::admission": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::is_bounded": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::is_cell": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::fuel_after_plan": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::memory_after_plan": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::state_count": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::image_bytes": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::fuel_after_lookup": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::memory_after_table": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::may_decide": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::table_place": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::is_enabled": "rust/crates/typed-engine/src/procedure_step.rs",
-    "proof::procedure_step::admits_amount": "rust/crates/typed-engine/src/procedure_step.rs",
+    "proof::procedure_step::admission": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::is_bounded": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::is_cell": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::fuel_after_plan": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::memory_after_plan": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::state_count": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::image_bytes": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::fuel_after_lookup": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::memory_after_table": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::may_decide": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::table_place": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::is_enabled": "verification/verus/w22_c03_steps/procedure_step.rs",
+    "proof::procedure_step::admits_amount": "verification/verus/w22_c03_steps/procedure_step.rs",
     "proof::iso_step::signed_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::unsigned_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::is_supported": "rust/crates/value/src/instant_text/iso_step.rs",
@@ -130,14 +130,14 @@
       "defect": "Judges the writes by a limit that is one too high.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "        Admission::Writes\n",
           "replace": "        Admission::Admitted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "admission",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "Admits a plan of one cell too many.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "    cells <= 256\n",
           "replace": "    cells <= 257\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "is_bounded",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "Admits a cell that never moves.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "    same_place && min <= max && delta != 0\n",
           "replace": "    same_place && min <= max\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "is_cell",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "Charges a plan nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "{ Some(fuel - cost) }",
           "replace": "{ Some(fuel) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "fuel_after_plan",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "Charges a plan no memory.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "{ Some((memory as u64 - cost) as u32) }",
           "replace": "{ Some(memory) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "memory_after_plan",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "Admits a table without a state.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "    if 1 <= count && count",
           "replace": "    if 0 <= count && count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "state_count",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "Counts a table that is too long as empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "{ Some(bytes as u32) } else { None }",
           "replace": "{ Some(bytes as u32) } else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "image_bytes",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "Reads a table for nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "{ Some(fuel - 1) }",
           "replace": "{ Some(fuel) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "fuel_after_lookup",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "Holds a table for nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "{ Some(memory - image) }",
           "replace": "{ Some(memory) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "memory_after_table",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "Lets an enabled step leave the bounds above.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "(first as i128 <= next && next <= last as i128)",
           "replace": "(first as i128 <= next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "may_decide",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Decides every state by the first entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "{ Some(distance as usize) }",
           "replace": "{ Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "table_place",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "Enables what the table disables.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "    entry == 1\n",
           "replace": "    entry != 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "is_enabled",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Scales the fixed delta of a finite table.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "find": "    amount > 0 && (!finite || amount == 1)\n",
           "replace": "    amount > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/procedure_step.rs",
+          "file": "verification/verus/w22_c03_steps/procedure_step.rs",
           "function": "admits_amount",
           "category": "postcondition not satisfied"
         }

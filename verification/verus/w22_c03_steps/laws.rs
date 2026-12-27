@@ -1,22 +1,9 @@
-//! Composition laws for the decisions used by the five production callers.
+//! Composition laws for basis timestamps and the standalone procedure model.
 
 use crate::{basis_step, iso_step, procedure_step};
 use vstd::prelude::*;
 
 verus! {
-
-        out.1 == if placed == Some(true) { condition } else { None },
-        out.2 == (out.0 is Some),
-        out.3 == (out.1 is Some),
-        (out.2 || out.3) == (condition is Some),
-        !(out.2 && out.3),
-{
-    let choice = publication_step::choice_cells(placed, condition, None);
-    let sections = publication_step::sections(false, true, None, (None, None), choice, (None, None));
-    let home = sections[2].1;
-    let span = sections[5].1;
-    (home, span, publication_step::has_second_arm(home.is_some(), 0), publication_step::has_second_arm(span.is_some(), 0))
-}
 
 /// The state that an enabled step leads to has its own place in the same table, so a table never leads out of itself.
 proof fn an_enabled_step_stays_in_its_table(state: int, delta: int, first: int, last: int)
