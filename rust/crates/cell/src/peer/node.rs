@@ -20,6 +20,10 @@ pub use super::relay_admission::RelayAdmission;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_w42_step;
+
+use node_w42_step::{AnalyticalRefusal, FollowerAction};
 
 pub trait AdapterIngress: Send + Sync {
     fn peer(
@@ -391,26 +395,18 @@ impl Handler for FollowerHandler {
     }
 
     async fn handle(&self, request: Request, mut channel: CellChannel) {
-        let answer = match request {
-            Request::RootsRotated { version } => match self.controls.require(channel.peer(), Seen::Kept).await {
+        let answer = match node_w42_step::follower_action(super::asks(&request, channel.peer())) {
+            FollowerAction::CheckRoots(version) => match self.controls.require(channel.peer(), Seen::Kept).await {
                 Ok(()) => {
                     (self.roots_rotated)(version);
                     Answer::Done
                 }
                 Err(error) => Answer::refused(&error),
             },
-            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers
-            | Request::Act(_) | Request::Read(_) | Request::PartnerRecovery(_)
-            | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. }
-            | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) | Request::PoolKek(_) => {
+            FollowerAction::ReadsOnly => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
-            Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
-            | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreateDatabase { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-            | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
-                Answer::refused(&for_control())
-            }
+            FollowerAction::Control => Answer::refused(&for_control()),
         };
         let _ = peer::write_frame(&mut channel, &answer).await;
     }
@@ -424,22 +420,15 @@ pub struct AnalyticalReaderHandler;
 #[async_trait::async_trait]
 impl Handler for AnalyticalReaderHandler {
     async fn handle(&self, request: Request, mut channel: CellChannel) {
-        let answer = match request {
-            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Act(_) | Request::Read(_)
-            | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
-            | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. }
-            | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) | Request::PoolKek(_) => {
+        let action = node_w42_step::follower_action(super::asks(&request, channel.peer()));
+        let answer = match node_w42_step::analytical_refusal(action) {
+            AnalyticalRefusal::ReadsOnly => {
                 Answer::refused(&Anomaly::from_code(
                     rtdb_cell_records::errors::FOLLOWER_READS,
                     "A stateless analytical reader serves only Flight SQL reads at pinned cuts",
                 ))
             }
-            Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
-            | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreateDatabase { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-            | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
-                Answer::refused(&for_control())
-            }
+            AnalyticalRefusal::Control => Answer::refused(&for_control()),
         };
         let _ = peer::write_frame(&mut channel, &answer).await;
     }

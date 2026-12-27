@@ -23,6 +23,10 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod image_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod image_w42_step;
+
+pub use image_w42_step::ImageLineage;
 
 use std::{collections::BTreeMap, num::NonZeroU64};
 
@@ -96,13 +100,6 @@ pub struct ImageUnit {
     /// Digest of the source unit's stored ciphertext, paired with the plaintext opened from that ciphertext.
     pub sealed_digest: [u8; 32],
     pub bytes: Zeroizing<Vec<u8>>,
-}
-
-/// The lineage policy the source database was born with. An immutable lineage is never succeeded from surviving history.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ImageLineage {
-    Mutable,
-    Immutable,
 }
 
 /// The source database's tenant access as its birth decided it.
@@ -337,8 +334,6 @@ impl ImageBase {
     }
 }
 
-const LINEAGE_MUTABLE: u8 = 0;
-const LINEAGE_IMMUTABLE: u8 = 1;
 const ACCESS_CLOSED: u8 = 0;
 const ACCESS_HIDDEN: u8 = 1;
 const ACCESS_OPEN: u8 = 2;
@@ -348,10 +343,7 @@ const SELECTOR_OIDC: u8 = 1;
 const SELECTOR_KEY: u8 = 2;
 
 fn write_birth(out: &mut Writer, birth: &ImageBirth) {
-    let lineage_policy = match birth.lineage_policy {
-        ImageLineage::Mutable => LINEAGE_MUTABLE,
-        ImageLineage::Immutable => LINEAGE_IMMUTABLE,
-    };
+    let lineage_policy = image_w42_step::lineage_tag(birth.lineage_policy);
     out.array(6).str(birth.realm.as_str()).u8(lineage_policy).bool(birth.custody == rtdb_history::disposal::Custody::Managed)
         .bytes(&birth.statement.bytes()).bytes(&birth.audience_seed.bytes());
     match &birth.access {
@@ -383,18 +375,10 @@ fn write_selector(out: &mut Writer, selector: &TenantSelector) {
     };
 }
 
-fn read_lineage_policy(input: &mut Reader<'_>) -> Option<ImageLineage> {
-    Some(match input.u8()? {
-        LINEAGE_MUTABLE => ImageLineage::Mutable,
-        LINEAGE_IMMUTABLE => ImageLineage::Immutable,
-        _ => return None,
-    })
-}
-
 fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
     array(input, 6)?;
     let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
-    let lineage_policy = read_lineage_policy(input)?;
+    let lineage_policy = image_w42_step::lineage_from_tag(input.u8()?)?;
     let custody = if input.bool()? { rtdb_history::disposal::Custody::Managed } else { rtdb_history::disposal::Custody::Standalone };
     let statement = BirthStatement::from_slice(input.bytes()?)?;
     let audience_seed = AudienceSeed::new(input.bytes()?.try_into().ok()?);

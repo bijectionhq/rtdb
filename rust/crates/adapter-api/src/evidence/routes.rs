@@ -137,40 +137,64 @@ fn movement(database: [u8; 16], generation: u64, from: String, to: String, pool:
 }
 
 impl wire::RouteChange {
-    fn event(self, pool: &str) -> Result<Event> {
+    fn event(mut self, pool: &str) -> Result<Event> {
+        let change = self.change.take().ok_or_else(|| Invalid::Malformed.anomaly())?;
+        if step::route_assigned(self.route_generation) {
+            self.route_event(change, pool)
+        } else {
+            self.unassigned_event(change, pool)
+        }
+    }
+
+    fn unassigned_event(&self, change: wire::route_change::Change, pool: &str) -> Result<Event> {
         use wire::route_change::Change;
-        let generation = self.route_generation;
-        let database = || {
-            if !step::route_assigned(generation) { return Err(Invalid::Malformed.anomaly()); }
-            identity(&self.database_id)
-        };
-        let pool_event = |named: String, event| {
-            if !step::pool_event(self.database_id.is_empty(), generation, named == pool) {
-                return Err(Invalid::Identity.anomaly());
-            }
-            Ok(event)
-        };
-        match self.change.ok_or_else(|| Invalid::Malformed.anomaly())? {
-            Change::PoolClosed(m) => pool_event(m.pool, Event::Closed),
-            Change::PoolDraining(m) => pool_event(m.pool, Event::Draining),
-            Change::BirthReserved(m) => pool_event(m.pool, Event::BirthReserved),
-            Change::Claimed(m) => {
-                if !step::claim_valid(generation, m.to_pool == pool) { return Err(Invalid::Identity.anomaly()); }
-                Ok(Event::Claimed { database: database()? })
-            }
-            Change::Gone(m) => {
-                // A replacement may announce the old route in the admitting pool.
-                if !PoolName::accepts(&m.from_pool) { return Err(Invalid::Identity.anomaly()); }
-                Ok(Event::Gone { database: database()?, generation, from: m.from_pool })
-            }
-            Change::Moved(m) => {
-                if !step::move_generation(generation) { return Err(Invalid::Malformed.anomaly()); }
-                movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Moved).map(Event::Moved)
-            }
-            Change::MoveReserved(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Reserved).map(Event::Reserved),
-            Change::MoveAdmitted(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Admitted).map(Event::Admitted),
-            Change::MoveCancelled(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Cancelled).map(Event::Cancelled),
-            Change::MoveAborted(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Aborted).map(Event::Aborted),
+        match change {
+            Change::PoolClosed(m) => self.pool_event(&m.pool, pool, Event::Closed),
+            Change::PoolDraining(m) => self.pool_event(&m.pool, pool, Event::Draining),
+            Change::BirthReserved(m) => self.pool_event(&m.pool, pool, Event::BirthReserved),
+            Change::Claimed(_) => Err(Invalid::Identity.anomaly()),
+            Change::Gone(m) => self.gone(m.from_pool),
+            Change::Moved(_) | Change::MoveReserved(_) | Change::MoveAdmitted(_)
+            | Change::MoveCancelled(_) | Change::MoveAborted(_) => Err(Invalid::Malformed.anomaly()),
+        }
+    }
+
+    fn pool_event(&self, named: &str, pool: &str, event: Event) -> Result<Event> {
+        if !step::pool_event(self.database_id.is_empty(), self.route_generation, named == pool) {
+            return Err(Invalid::Identity.anomaly());
+        }
+        Ok(event)
+    }
+
+    fn claimed(&self, to: &str, pool: &str) -> Result<Event> {
+        if !step::claim_valid(self.route_generation, to == pool) { return Err(Invalid::Identity.anomaly()); }
+        Ok(Event::Claimed { database: identity(&self.database_id)? })
+    }
+
+    fn gone(&self, from: String) -> Result<Event> {
+        // A replacement may announce the old route in the admitting pool.
+        if !PoolName::accepts(&from) { return Err(Invalid::Identity.anomaly()); }
+        if !step::route_assigned(self.route_generation) { return Err(Invalid::Malformed.anomaly()); }
+        Ok(Event::Gone { database: identity(&self.database_id)?, generation: self.route_generation, from })
+    }
+
+    fn moved(&self, from: String, to: String, pool: &str) -> Result<Event> {
+        if !step::move_generation(self.route_generation) { return Err(Invalid::Malformed.anomaly()); }
+        movement(identity(&self.database_id)?, self.route_generation, from, to, pool, MoveStep::Moved).map(Event::Moved)
+    }
+
+    fn route_event(&self, change: wire::route_change::Change, pool: &str) -> Result<Event> {
+        use wire::route_change::Change;
+        let moved = |from, to, told| movement(identity(&self.database_id)?, self.route_generation, from, to, pool, told);
+        match change {
+            Change::PoolClosed(_) | Change::PoolDraining(_) | Change::BirthReserved(_) => Err(Invalid::Identity.anomaly()),
+            Change::Claimed(m) => self.claimed(&m.to_pool, pool),
+            Change::Gone(m) => self.gone(m.from_pool),
+            Change::Moved(m) => self.moved(m.from_pool, m.to_pool, pool),
+            Change::MoveReserved(m) => moved(m.from_pool, m.to_pool, MoveStep::Reserved).map(Event::Reserved),
+            Change::MoveAdmitted(m) => moved(m.from_pool, m.to_pool, MoveStep::Admitted).map(Event::Admitted),
+            Change::MoveCancelled(m) => moved(m.from_pool, m.to_pool, MoveStep::Cancelled).map(Event::Cancelled),
+            Change::MoveAborted(m) => moved(m.from_pool, m.to_pool, MoveStep::Aborted).map(Event::Aborted),
         }
     }
 }

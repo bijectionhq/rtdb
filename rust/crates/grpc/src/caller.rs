@@ -2,9 +2,13 @@
 //!
 //! The Data and the native service answer the same message, so that a host can compare it with its needs before it serves.
 
-use rtdb_auth::{AccessVerb, AdmittedCapability, Coverage, Holdings, PolicyGrant, Principal, Right, RightSet};
+use rtdb_auth::{AccessVerb, AdmittedCapability, Coverage, Holdings, PolicyGrant, Principal, RightSet};
 use {rtdb_value::error::Result, rtdb_domain::scope::ScopeFilter};
 use rtdb_wire::session::v1::{self as wire, effective_capabilities::Reach};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod caller_w42_step;
+use caller_w42_step::told;
 
 pub fn effective_capabilities(principal: &Principal) -> Result<wire::EffectiveCapabilities> {
     Ok(match principal.holdings()? {
@@ -47,20 +51,6 @@ fn of_capability(capability: &AdmittedCapability) -> wire::DatabaseGrant {
 
 fn rights(held: RightSet) -> Vec<i32> { held.iter().map(told).collect() }
 
-fn told(right: Right) -> i32 {
-    match right {
-        Right::Read => wire::Right::Read,
-        Right::Write => wire::Right::Write,
-        Right::HandoffWriter => wire::Right::HandoffWriter,
-        Right::ReadFootprint => wire::Right::ReadFootprint,
-        Right::ReadProtected => wire::Right::ReadProtected,
-        Right::Span => wire::Right::Span,
-        Right::RetirePool => wire::Right::RetirePool,
-        Right::Erase => wire::Right::Erase,
-        Right::Export => wire::Right::Export,
-    }.into()
-}
-
 /// The orders of the lifecycle. The other verbs of a chain are told as rights.
 const ORDERS: [(AccessVerb, wire::DatabaseOrder); 9] = [
     (AccessVerb::Create, wire::DatabaseOrder::Create),
@@ -76,9 +66,27 @@ const ORDERS: [(AccessVerb, wire::DatabaseOrder); 9] = [
 
 #[cfg(test)]
 mod tests {
+    use rtdb_auth::Right;
     use rtdb_domain::scope::ScopeGrant;
 
     use super::*;
+
+    #[test]
+    fn grant_bits_report_their_session_rights() {
+        for (right, expected) in [
+            (Right::Read, wire::Right::Read),
+            (Right::Write, wire::Right::Write),
+            (Right::HandoffWriter, wire::Right::HandoffWriter),
+            (Right::ReadFootprint, wire::Right::ReadFootprint),
+            (Right::ReadProtected, wire::Right::ReadProtected),
+            (Right::Span, wire::Right::Span),
+            (Right::RetirePool, wire::Right::RetirePool),
+            (Right::Erase, wire::Right::Erase),
+            (Right::Export, wire::Right::Export),
+        ] {
+            assert_eq!(told(right), expected as i32);
+        }
+    }
 
     #[test]
     fn an_account_sees_every_place_only_with_all_labels_and_the_right_to_protected_rows() {

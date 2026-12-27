@@ -7,6 +7,9 @@ mod publish_step;
 mod publish_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publish_w34_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publish_w42_step;
+use publish_w42_step::{FileFault, HistoryFault, Report};
 
 use std::sync::Arc;
 
@@ -278,21 +281,32 @@ impl TableCat {
 
     /// The decision that `verdict` on a record with this `witness` states. The erase of a refusal is this table's latest.
     fn told(&self, verdict: Verdict<ObjectName>, witness: Option<Version>) -> Decision {
-        let erase = self.last_erase.unwrap_or_default();
-        match verdict {
-            Verdict::Applied => Decision::Applied,
-            Verdict::AlreadyApplied => Decision::AlreadyApplied,
-            Verdict::Empty => Decision::Empty,
-            Verdict::NotAfterPlan => Decision::BaseNotBeforePublication,
-            Verdict::InputNotLive(name) => Decision::InputNotLive(name),
-            Verdict::OutputNotFresh(name) => Decision::OutputNotFresh(name),
-            Verdict::TailMismatch => Decision::TailMismatch,
-            Verdict::FalseWitness => Decision::InvalidErasureWitness(witness.unwrap_or_default()),
-            Verdict::ErasedSincePlan => Decision::ErasedSincePlan(erase),
-            Verdict::Tainted(name) => Decision::TaintedInput { name, erase },
-            Verdict::WrongHeldEvidence(name) => Decision::InvalidHeldEvidence(name),
-            Verdict::PlanForgotten => Decision::PlannedBelowForgotten(self.forgotten),
-            Verdict::Unread(name) => Decision::HorizonInputMissing(name),
+        match publish_w42_step::report(verdict, witness, self.last_erase, self.forgotten) {
+            Report::Applied => Decision::Applied,
+            Report::AlreadyApplied => Decision::AlreadyApplied,
+            Report::Empty => Decision::Empty,
+            Report::NotAfterPlan => Decision::BaseNotBeforePublication,
+            Report::TailMismatch => Decision::TailMismatch,
+            Report::File(fault) => Self::file_refusal(fault),
+            Report::History(fault) => Self::history_refusal(fault),
+        }
+    }
+
+    fn file_refusal(fault: FileFault<ObjectName>) -> Decision {
+        match fault {
+            FileFault::InputNotLive(name) => Decision::InputNotLive(name),
+            FileFault::OutputNotFresh(name) => Decision::OutputNotFresh(name),
+            FileFault::Tainted(name, erase) => Decision::TaintedInput { name, erase },
+            FileFault::WrongHeldEvidence(name) => Decision::InvalidHeldEvidence(name),
+            FileFault::Unread(name) => Decision::HorizonInputMissing(name),
+        }
+    }
+
+    fn history_refusal(fault: HistoryFault) -> Decision {
+        match fault {
+            HistoryFault::FalseWitness(at) => Decision::InvalidErasureWitness(at),
+            HistoryFault::ErasedSincePlan(erase) => Decision::ErasedSincePlan(erase),
+            HistoryFault::PlanForgotten(forgotten) => Decision::PlannedBelowForgotten(forgotten),
         }
     }
 

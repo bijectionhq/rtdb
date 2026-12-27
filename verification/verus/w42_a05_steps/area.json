@@ -1,0 +1,161 @@
+{
+  "summary": "Checkpoint image capacity, keeper publication read-back and answer epoch validity.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/checkpoint.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::checkpoint_w42_step::image_room": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+    "proof::checkpoint_w42_step::fits_object": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+    "proof::checkpoint_w42_step::publication_matches": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+    "proof::checkpoint_w42_step::accepts_epoch": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+    "proof::laws::preflight_agrees_with_publication": "verification/verus/w42_a05_steps/laws.rs",
+    "proof::laws::the_last_byte_fits": "verification/verus/w42_a05_steps/laws.rs",
+    "proof::laws::a_changed_end_cannot_confirm_the_same_publication": "verification/verus/w42_a05_steps/laws.rs",
+    "proof::laws::revocation_survives_either_change": "verification/verus/w42_a05_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a05-checkpoint-image-room": {
+      "defect": "Refuses a host projection that leaves exactly zero bytes for the image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+          "find": "if host > left { None } else { Some(left - host) }",
+          "replace": "if host >= left { None } else { Some(left - host) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+          "function": "image_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a05-checkpoint-fits-object": {
+      "defect": "Refuses a checkpoint exactly as large as the keeper limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+          "find": "fn fits_object(bytes: usize, limit: usize) -> bool {\n    bytes <= limit\n}",
+          "replace": "fn fits_object(bytes: usize, limit: usize) -> bool {\n    bytes < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+          "function": "fits_object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a05-checkpoint-publication-matches": {
+      "defect": "Confirms a replacement even though the keeper suffix advanced.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+          "find": "Some(actual) => actual == end,",
+          "replace": "Some(actual) => actual >= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+          "function": "publication_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a05-checkpoint-accepts-epoch": {
+      "defect": "Answers from a stopped writer or an obsolete epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+          "find": "fn accepts_epoch(stopped: bool, same_epoch: bool) -> bool {\n    !stopped && same_epoch\n}",
+          "replace": "fn accepts_epoch(stopped: bool, same_epoch: bool) -> bool {\n    !stopped || same_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w42_step.rs",
+          "function": "accepts_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a05-laws-preflight-agrees-with-publication": {
+      "defect": "Omits host metadata from the encoded size.",
+      "mutate": [
+        {
+          "file": "verification/verus/w42_a05_steps/laws.rs",
+          "find": "== fits(envelope as int + host as int + image as int, limit as int),",
+          "replace": "== fits(envelope as int + image as int, limit as int),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w42_a05_steps/laws.rs",
+          "function": "preflight_agrees_with_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a05-laws-the-last-byte-fits": {
+      "defect": "Refuses the final byte of an admitted image.",
+      "mutate": [
+        {
+          "file": "verification/verus/w42_a05_steps/laws.rs",
+          "find": "room as int + 1, limit as int),",
+          "replace": "room as int, limit as int),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w42_a05_steps/laws.rs",
+          "function": "the_last_byte_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a05-laws-a-changed-end-cannot-confirm-the-same-publication": {
+      "defect": "Accepts the same observation at two different ends.",
+      "mutate": [
+        {
+          "file": "verification/verus/w42_a05_steps/laws.rs",
+          "find": "ensures !published(observed, later),",
+          "replace": "ensures published(observed, later),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w42_a05_steps/laws.rs",
+          "function": "a_changed_end_cannot_confirm_the_same_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a05-laws-revocation-survives-either-change": {
+      "defect": "Revokes an answer even if the epoch is current and the writer is running.",
+      "mutate": [
+        {
+          "file": "verification/verus/w42_a05_steps/laws.rs",
+          "find": "!answerable(stopped, false),",
+          "replace": "!answerable(stopped, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w42_a05_steps/laws.rs",
+          "function": "revocation_survives_either_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

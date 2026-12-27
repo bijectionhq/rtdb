@@ -1,6 +1,8 @@
 #[path = "address_history_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod address_history_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod address_history_w42_step;
 
 use std::{ops::{Bound, RangeBounds, RangeInclusive}, sync::Arc};
 
@@ -110,8 +112,12 @@ impl RowAddressHistory {
             let places = self.keyed.get_mut(table).expect("the commit registered its keyed table");
             let postings = places.get_mut(&row.place_digest).expect("the commit registered its keyed place");
             postings.remove(row.row_hash, (version, row.writer_receipt));
-            if postings.is_empty() { places.remove(&row.place_digest); }
-            if places.is_empty() { self.keyed.remove(table); }
+            let empty = postings.is_empty();
+            match address_history_w42_step::prune(empty, places.len()) {
+                address_history_w42_step::Prune::Nothing => {}
+                address_history_w42_step::Prune::Place => { places.remove(&row.place_digest); }
+                address_history_w42_step::Prune::Table => { self.keyed.remove(table); }
+            }
         }
     }
 

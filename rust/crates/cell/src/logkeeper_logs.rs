@@ -39,6 +39,9 @@ mod give_up;
 mod leaving;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod logkeeper_logs_step;
+#[path = "logkeeper_logs_w42_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod logkeeper_logs_w42_step;
 mod served_watch;
 mod writer_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -853,7 +856,9 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
             loop {
                 match self.advances.wait(log.clone(), range.clone(), owner_cursor.clone()).await {
-                    Ok(AdvanceWait::Elapsed) if clock.now() < deadline => clock.yield_now().await,
+                    Ok(AdvanceWait::Elapsed) if logkeeper_logs_w42_step::rejoin(
+                        deadline.saturating_duration_since(clock.now()).as_nanos(),
+                    ) => clock.yield_now().await,
                     answer => return answer,
                 }
             }

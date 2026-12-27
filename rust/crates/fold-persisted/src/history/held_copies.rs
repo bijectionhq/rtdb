@@ -8,6 +8,9 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use crate::{meta::Map, proto::erasure_snapshot::{self as wire, held_copies::State}};
 use super::{DbHead, folded_fields::{copies_span, CopiesSpan}, held_copies_step::{HeldCopies, HeldCopiesStep, final_later, followed, fork_span, over_below, stored_span}, snapshots::{invalid, SNAPSHOT}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_copies_w42_step;
+
 /// One preparation of held copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldPreparation {
@@ -106,7 +109,7 @@ impl DbHead {
     /// The last position whose reader has seen all of `rtdb.held` that it will ever show there: below it no copy was hidden.
     pub fn held_copies_settled(&self) -> u64 {
         let head = self.head().basis.position();
-        self.open_held_copies().map_or(head, |open| open.first - 1)
+        held_copies_w42_step::settled(head, self.open_held_copies().map(|open| open.first))
     }
 
     /// The record that showed copies which a reader at `since` was not shown, although they were stored at or below it.
@@ -145,6 +148,14 @@ mod tests {
         let mut register = HeldCopiesRegister::default();
         for (at, unit, next) in steps { register.step(*at, [*unit; 32], *next)?; }
         Ok(register)
+    }
+
+    #[test]
+    fn visibility_stops_before_the_first_open_record_until_it_closes() {
+        let mut register = folded(&[(1, 1, written(1))]).unwrap();
+        assert_eq!(held_copies_w42_step::settled(1, register.open().map(|open| open.first)), 0);
+        register.step(2, [1; 32], HeldCopiesStep::Finished { copies: 1 }).unwrap();
+        assert_eq!(held_copies_w42_step::settled(2, register.open().map(|open| open.first)), 2);
     }
 
     #[test]

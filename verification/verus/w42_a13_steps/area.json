@@ -1,0 +1,126 @@
+{
+  "summary": "Publication refusals carry the recorded file and version evidence, and session rights follow grant order across reserved bits.",
+  "caller_sources": [
+    "rust/crates/catalog/src/publish.rs",
+    "rust/crates/grpc/src/caller.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::publish_w42_step::version_or_zero": "rust/crates/catalog/src/publish/publish_w42_step.rs",
+    "proof::publish_w42_step::report": "rust/crates/catalog/src/publish/publish_w42_step.rs",
+    "proof::caller_w42_step::told": "rust/crates/grpc/src/caller/caller_w42_step.rs",
+    "proof::laws::erase_refusals_share_the_table_cut": "verification/verus/w42_a13_steps/laws.rs",
+    "proof::laws::a_false_witness_never_substitutes_the_erase": "verification/verus/w42_a13_steps/laws.rs",
+    "proof::laws::wire_numbers_preserve_grant_order": "verification/verus/w42_a13_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a13-publish-version-or-zero": {
+      "defect": "Invents version one when no version was recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w42_step.rs",
+          "find": "        None => Version(0),",
+          "replace": "        None => Version(1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w42_step.rs",
+          "function": "version_or_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a13-publish-report": {
+      "defect": "Reports the plan witness as the erase that tainted the input.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w42_step.rs",
+          "find": "FileFault::Tainted(name, version_or_zero(erase))",
+          "replace": "FileFault::Tainted(name, version_or_zero(witness))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w42_step.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a13-caller-told": {
+      "defect": "Reports Erase as Export.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
+          "find": "        Right::Erase => 8,",
+          "replace": "        Right::Erase => 9,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a13-laws-erase-refusals-share-the-table-cut": {
+      "defect": "Makes a tainted input report the witness instead of the table cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/w42_a13_steps/laws.rs",
+          "find": "FileFault::Tainted(name, recorded(erase))",
+          "replace": "FileFault::Tainted(name, recorded(witness))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w42_a13_steps/laws.rs",
+          "function": "erase_refusals_share_the_table_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a13-laws-a-false-witness-never-substitutes-the-erase": {
+      "defect": "Rejects the reported witness itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/w42_a13_steps/laws.rs",
+          "find": "!= Report::History(HistoryFault::FalseWitness(erase))",
+          "replace": "!= Report::History(HistoryFault::FalseWitness(witness))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w42_a13_steps/laws.rs",
+          "function": "a_false_witness_never_substitutes_the_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a13-laws-wire-numbers-preserve-grant-order": {
+      "defect": "Reverses the order of the reported rights.",
+      "mutate": [
+        {
+          "file": "verification/verus/w42_a13_steps/laws.rs",
+          "find": "ensures wire_number(first) < wire_number(second),",
+          "replace": "ensures wire_number(first) > wire_number(second),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w42_a13_steps/laws.rs",
+          "function": "wire_numbers_preserve_grant_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

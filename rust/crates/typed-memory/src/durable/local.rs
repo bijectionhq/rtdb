@@ -25,6 +25,9 @@ mod local_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_w29_step;
 use local_w29_step::PageEnd;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_w42_step;
+use local_w42_step::Failure;
 
 const FORMAT: &[u8; 8] = b"RTDBKPR1";
 
@@ -59,31 +62,33 @@ impl KeeperMedium {
         &mut self, through: u64, records: &[Vec<u8>], delivered: impl Fn(Held) -> Result<Held, CommitError>,
     ) -> io::Result<()> {
         let start = self.0.end();
-        require!(start.checked_add(records.len() as u64) == Some(through), "unexpected decision ordinal");
+        require!(local_w42_step::ends_at(start, records.len() as u64, through), "unexpected decision ordinal");
         let mut decisions = Vec::with_capacity(records.len());
         for (index, bytes) in records.iter().enumerate() {
-            let at = start + index as u64 + 1;
+            let at = local_w42_step::ordinal(start, index as u64);
             let position = Position::Decision(at);
             match self.0.commit(Write { position, bytes }).and_then(&delivered) {
                 Ok(Held(expected)) => {
                     require!(expected.position == position && self.0.end() == at, "wrong keeper receipt");
                     decisions.push(DecisionOutcome::Held(expected));
                 }
-                Err(source) => {
-                    decisions.push(match &source {
-                        CommitError::Unknown(expected, _) => {
-                            require!(expected.position == position, "wrong keeper expectation");
-                            DecisionOutcome::Unknown(*expected)
-                        }
-                        CommitError::Refused(_) => DecisionOutcome::Refused(at),
-                    });
-                    decisions.extend((at..through).map(|previous| DecisionOutcome::Unattempted(previous + 1)));
-                    return Err(io::Error::other(AppendFailure { decisions, source }));
-                }
+                Err(source) => return failed_append(decisions, source, at, through),
             }
         }
         Ok(())
     }
+}
+
+fn failed_append(mut decisions: Vec<DecisionOutcome>, source: CommitError, at: u64, through: u64) -> io::Result<()> {
+    decisions.push(match &source {
+        CommitError::Unknown(expected, _) => {
+            require!(expected.position == Position::Decision(at), "wrong keeper expectation");
+            DecisionOutcome::Unknown(*expected)
+        }
+        CommitError::Refused(_) => DecisionOutcome::Refused(at),
+    });
+    decisions.extend((at..through).map(|previous| DecisionOutcome::Unattempted(local_w42_step::ordinal(previous, 0))));
+    Err(io::Error::other(AppendFailure { decisions, source }))
 }
 
 /// The physical outcome of a submission that could not deliver a live reply.
@@ -164,14 +169,14 @@ impl LogMedium {
 
     /// Whether the log holds every decision up to `sequence`, and none after it.
     pub(super) fn holds(&self, sequence: u64) -> bool {
-        self.tip == self.log.tip() && self.tip.sequence == sequence
+        local_w42_step::holds(self.tip == self.log.tip(), self.tip.sequence, sequence)
     }
 
     fn answer_guard(&self) -> io::Result<AnswerGuard> {
         Ok(AnswerGuard::new((self.log.answer_guard()?, Arc::clone(&self.answers))))
     }
 
-    pub(super) fn answering(&self) -> bool { Arc::strong_count(&self.answers) > 1 }
+    pub(super) fn answering(&self) -> bool { local_w42_step::answering(Arc::strong_count(&self.answers)) }
 }
 
 /// The first byte of a journal entry says what it decided. Its frame names the version that it leaves behind.
@@ -285,7 +290,9 @@ fn recover(
             let stated = Decision::new(tip, decision_kind(entry)?, Version(stamp.position), raw);
             require!(
                 stated.is_some_and(|stated| {
-                    stated.kind() == decision.kind() && stated.prior() == decision.prior() && stated.next() == decision.next()
+                    local_w42_step::bound_frame(
+                        stated.kind() == decision.kind(), stated.prior() == decision.prior(), stated.next() == decision.next(),
+                    )
                 }),
                 "misbound keeper decision"
             );
@@ -373,7 +380,7 @@ impl LocalDatabase {
     /// decision that adds to the database is refused as [`SubmissionFailure::TooLarge`] where the next image would be larger,
     /// and the writer goes on. What only removes is admitted up to the largest limit.
     pub fn limit_image(&mut self, limit: usize) -> io::Result<()> {
-        require!(limit <= MAX_IMAGE_LIMIT, "image limit above the largest");
+        require!(local_w42_step::image_fits(limit, MAX_IMAGE_LIMIT), "image limit above the largest");
         let _delivery = self.answer_guard()?;
         match &mut self.storage {
             Storage::Memory(_) => Err(io::ErrorKind::Unsupported.into()),
@@ -612,10 +619,10 @@ impl LocalDatabase {
             if error.get_ref().is_some_and(|cause| cause.is::<Capacity>()) {
                 return SubmissionFailure::TooLarge;
             }
-            match error.downcast::<SubmissionFailure>() {
-                Ok(failure) => failure,
-                Err(delivery) if held.is_some() => SubmissionFailure::Withheld { held, delivery },
-                Err(error) => SubmissionFailure::Storage(error),
+            match local_w42_step::classify(error.downcast::<SubmissionFailure>(), held) {
+                Failure::Reported(failure) => failure,
+                Failure::Withheld(tip, delivery) => SubmissionFailure::Withheld { held: Some(tip), delivery },
+                Failure::Storage(error) => SubmissionFailure::Storage(error),
             }
         })?;
         let _delivery = self.answer_guard().map_err(|delivery| SubmissionFailure::Withheld { held, delivery })?;
@@ -795,6 +802,16 @@ mod tests {
 
     const ID: [u8; 16] = [1; 16];
     const KEY: [u8; 32] = [9; 32];
+
+    #[test]
+    fn the_last_batch_can_end_at_the_largest_ordinal_but_never_wrap() {
+        let start = u64::MAX - 2;
+        assert!(local_w42_step::ends_at(start, 2, u64::MAX));
+        assert_eq!(local_w42_step::ordinal(start, 1), u64::MAX);
+        assert!(!local_w42_step::ends_at(start, 3, 0));
+        assert!(local_w42_step::ends_at(u64::MAX, 0, u64::MAX));
+        assert!(!local_w42_step::holds(false, u64::MAX, u64::MAX));
+    }
 
     #[test]
     fn exact_decisions_settle_across_reopen_and_expire_only_through_the_checkpoint() -> io::Result<()> {

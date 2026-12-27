@@ -1,0 +1,20 @@
+{
+  "summary": "A join is the only question of a committed, unwitnessed read and takes no work report or page limit.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/decode/data.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::data_w42_step::join_alone": "rust/crates/adapter-server/src/protocol/decode/data_w42_step.rs",
+    "proof::data_w42_step::join_allowed": "rust/crates/adapter-server/src/protocol/decode/data_w42_step.rs",
+    "proof::laws::query_options_exclude_a_join": "verification/verus/w42_a18_steps/laws.rs",
+    "proof::laws::a_lone_join_needs_a_committed_unwitnessed_read": "verification/verus/w42_a18_steps/laws.rs"
+  },
+  "controls": {}
+}

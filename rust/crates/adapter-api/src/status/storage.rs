@@ -9,6 +9,8 @@ use crate::data::v1::{Refusal, refusal::{self, Effect, Reason}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod storage_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod storage_w42_step;
 
 /// What became of the request that `reply` refuses. Any effect but `NOT_APPLIED` leaves it unknown.
 pub fn outcome_class(reply: &Refusal) -> OutcomeClass {
@@ -16,73 +18,6 @@ pub fn outcome_class(reply: &Refusal) -> OutcomeClass {
         Some(reason) if storage_step::is_unapplied(reply.effect, Effect::NotApplied as i32) => unapplied_class(reason),
         _ => OutcomeClass::Unknown,
     }
-}
-
-/// The class if nothing was applied, as for every read. Every reason is listed, so a new one is judged here. It is never
-/// `Done` or `Unknown`.
-pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
-    use StorageRefusal as Because;
-
-    const PASSES: OutcomeClass = OutcomeClass::Failed(Failure::Transient);
-    const STAYS: OutcomeClass = OutcomeClass::Failed(Failure::Permanent);
-    OutcomeClass::Refused(match reason {
-        Reason::Busy(busy) => return stated(busy.class).map_or(PASSES, OutcomeClass::Refused),
-        Reason::InvalidRequest(request) => stated(request.class).unwrap_or(Because::InvalidRequest),
-
-        Reason::RetryUnverifiable(_) | Reason::KeyConflict(_) | Reason::KeyExpired(_) | Reason::RetryBirthRebound(_)
-        | Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::RestoreGivenUp(_) => Because::KeyExhausted,
-
-        Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::HistoryTruncated(_)
-        | Reason::CutRetired(_) | Reason::Undone(_) | Reason::EraseRetired(_) => Because::HistoryTrimmed,
-
-        Reason::BasisAfterPredecessor(_) | Reason::LogRegressed(_) => Because::BasisAhead,
-
-        Reason::Overloaded(_) | Reason::LimitExceeded(_) | Reason::AppendEnvelopeExceeded(_) | Reason::StagingExhausted(_)
-        | Reason::CapacityExceeded(_) | Reason::VectorWork(_) | Reason::ReservationStockExhausted(_)
-        | Reason::RowPageUnbounded(_) => Because::QuotaExceeded,
-
-        Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::Withheld(_) | Reason::ImmutableLineage(_)
-        | Reason::GrantRootRotationNotAuthorized(_) | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_)
-        | Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
-        | Reason::LifecycleCapabilityRequired(_) | Reason::BirthPoolUncovered(_) => Because::ScopeDenied,
-
-        Reason::Gone(_) | Reason::UnknownTable(_) | Reason::NoDecision(_) | Reason::CutUnsealable(_)
-        | Reason::ForkReservationMissing(_) | Reason::FounderUndeclared(_) | Reason::FeedPinLapsed(_)
-        | Reason::ErasureIssuedByAncestor(_) => Because::NotFound,
-
-        Reason::Terminal(_) | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::PoolClosed(_)
-        | Reason::GenerationEnded(_) | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_)
-        | Reason::BirthEndedUnborn(_) => Because::Closed,
-
-        Reason::Cancelled(_) | Reason::Withdrawn(_) => Because::Cancelled,
-
-        Reason::Unindexed(_) | Reason::CounterType(_) | Reason::OutOfWindow(_) | Reason::NotErasable(_)
-        | Reason::InvalidPredicate(_) | Reason::Unsupported(_) | Reason::InvalidMutation(_)
-        | Reason::IncompatibleDefinition(_) | Reason::InvalidReadWitness(_) | Reason::ErasedAggregateField(_)
-        | Reason::UnitIdTooShort(_) | Reason::CertificateRequired(_) | Reason::ReservationDisabled(_) | Reason::MemberIpv4(_)
-        | Reason::PublicationWrongDatabase(_) | Reason::ClientAdmissionTagInvalid(_)
-        | Reason::ClientAdmissionTagTooLarge(_) | Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_)
-        | Reason::SplitChildRejected(_) | Reason::ZeroVector(_) => Because::InvalidRequest,
-
-        Reason::Conflict(_) | Reason::Fenced(_) | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_)
-        | Reason::CounterBound(_) | Reason::PinConflict(_) | Reason::NameTaken(_) | Reason::HeadMoved(_)
-        | Reason::NotForkedAt(_) | Reason::WriterEpochStale(_) | Reason::ForkAttachSelected(_) | Reason::OutsideWindow(_)
-        | Reason::Erased(_) | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::PoolNotEmpty(_)
-        | Reason::Duplicate(_)
-        | Reason::UnitErasedSinceDecision(_) | Reason::GenerationBelowFloor(_)
-        | Reason::IncarnationChanged(_) | Reason::RankedContinuationStale(_)
-        | Reason::FusionImageConflict(_)
-        | Reason::VersionMismatch(_)
-        | Reason::DatabaseIdTaken(_) | Reason::NothingLost(_) => Because::GuardConflict,
-
-        Reason::Unavailable(_) | Reason::IncompleteHistory(_) | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_)
-        | Reason::SealUnavailable(_) | Reason::NotResident(_) | Reason::IndexBuilding(_) | Reason::VectorUncalibrated(_)
-        | Reason::NotSeat(_) | Reason::ErasureBehind(_) | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_)
-        | Reason::SpanBusy(_) | Reason::NoBirthPool(_) | Reason::ReadOvertaken(_) | Reason::PinFloorUntaken(_) => return PASSES,
-
-        Reason::Internal(_) | Reason::UnrecordableDecision(_) | Reason::ReplicationDiffers(_) | Reason::KeyMissing(_)
-        | Reason::ConfigurationDrift(_) | Reason::ClockExhausted(_) => return STAYS,
-    })
 }
 
 /// A reason has one name, here and on the wire. A name that only one side has does not compile.
@@ -102,6 +37,50 @@ macro_rules! renamed {
             $from::Cancelled => $to::Cancelled,
         }
     };
+}
+
+/// Project payload-free causes by name, so that a new wire reason must have a corresponding cause.
+macro_rules! cause {
+    ($reason:expr, $($name:ident),+ $(,)?) => {
+        match $reason {
+            Reason::Busy(busy) => Cause::Busy(stated(busy.class).map(|c| renamed!(c, StorageRefusal => Class))),
+            Reason::InvalidRequest(request) => Cause::InvalidRequest(stated(request.class).map(|c| renamed!(c, StorageRefusal => Class))),
+            $(Reason::$name(_) => Cause::$name,)+
+        }
+    };
+}
+
+/// The class if nothing was applied, as for every read. It is never `Done` or `Unknown`.
+pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
+    use storage_w42_step::{Cause, Class, Outcome};
+
+    let cause = cause!(reason,
+        AppendEnvelopeExceeded, AssertFailed, BackupErased, BasisAfterPredecessor, BasisRetired, BirthEndedUnborn,
+        BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired, ClientAdmissionTagInvalid,
+        ClientAdmissionTagTooLarge, ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
+        CounterType, CursorExpired, CutRetired, CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired,
+        EraseStagingHeld, Erased, ErasedAggregateField, ErasureBehind, ErasureFenced, ErasureIssuedByAncestor,
+        Expired, FeedPinLapsed, FenceEnrolledCellMove, Fenced, Forbidden, ForkAttachSelected, ForkDiscardSelected,
+        ForkIdSpent, ForkReservationMissing, FounderAuthorityIntegrity, FounderUndeclared, FusionImageConflict,
+        GenerationBelowFloor, GenerationEnded, Gone, GrantRootRotationNotAuthorized, HeadMoved, HistoryTruncated,
+        ImmutableLineage, IncarnationChanged, IncompatibleDefinition, IncompleteHistory, IndexBuilding, Internal,
+        InvalidMutation, InvalidPredicate, InvalidReadWitness, KeyConflict, KeyExpired, KeyMissing, LeadsTooFar,
+        LifecycleCapabilityRequired, LimitExceeded, LogRegressed, MemberIpv4, Moved, NameTaken, NoBirthPool,
+        NoDecision, NoStableActor, NotAFounder, NotAfterPredecessor, NotErasable, NotForkedAt, NotResident, NotSeat,
+        NotWriter, NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PinFloorUntaken, PoolClosed,
+        PoolNotEmpty, ProtectedRowUnreadable, PublicationWrongDatabase, RankedContinuationStale, ReadOvertaken,
+        Redirect, ReplicationDiffers, ReservationDisabled, ReservationStockExhausted, RestoreGivenUp,
+        RetryAnotherPlace, RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowAbsent, RowPageUnbounded,
+        SealUnavailable, SpanBusy, SplitChildRejected, StagingExhausted, Suspended, Terminal, Unauthorized,
+        Unavailable, Undone, Unindexed, UnitErasedSinceDecision, UnitIdTooShort, UnknownTable, UnrecordableDecision,
+        Unsupported, VectorUncalibrated, VectorWork, VersionMismatch, Withdrawn, Withheld, WriterEpochStale,
+        WriterQuarantined, ZeroVector,
+    );
+    match storage_w42_step::classify(cause) {
+        Outcome::Refused(class) => OutcomeClass::Refused(renamed!(class, Class => StorageRefusal)),
+        Outcome::Transient => OutcomeClass::Failed(Failure::Transient),
+        Outcome::Permanent => OutcomeClass::Failed(Failure::Permanent),
+    }
 }
 
 /// The reason that a sender stated beside `Busy` or `InvalidRequest`. `None` if it stated none that this build knows.

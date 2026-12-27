@@ -13,6 +13,8 @@ use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, R
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_rule_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod authority_cut_w42_step;
 
 const SCAN_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-scan/v1\0";
 const GRANT_ROOT_OWNER_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-owner/grant-roots/v1\0";
@@ -57,26 +59,24 @@ impl Family {
     /// is issuance material with no use: nothing it signs can reach a database before a routed birth.
     fn evidence(self) -> &'static [ControlFamily] {
         use ControlFamily as C;
-        const BORN: &[ControlFamily] = &[C::Route, C::NameBinding, C::GenesisDatabase];
-        match self {
-            Self::Issuance => &[C::GrantRoots, C::Route, C::NameBinding],
-            Self::Grants => &[C::GrantRoots, C::FounderAuthority, C::FounderTrust],
-            Self::Births => &[C::GenesisDatabase, C::Name, C::NameBinding, C::NameIndex, C::RouteName],
-            Self::Publications => &[C::ForkDisposition],
-            Self::Revocations => &[C::TerminalPrincipalRevocation],
-            Self::Receipts => &[
+        const SCANS: authority_cut_w42_step::Scans<&[ControlFamily]> = authority_cut_w42_step::Scans {
+            issuance: &[C::GrantRoots, C::Route, C::NameBinding],
+            grants: &[C::GrantRoots, C::FounderAuthority, C::FounderTrust],
+            births: &[C::GenesisDatabase, C::Name, C::NameBinding, C::NameIndex, C::RouteName],
+            publications: &[C::ForkDisposition],
+            revocations: &[C::TerminalPrincipalRevocation],
+            receipts: &[
                 C::Receipt, C::ReceiptWatermark, C::ReceiptSweep, C::PrincipalReceiptBirth,
                 C::PrincipalReceiptBirthFloor, C::LifecycleRetry,
             ],
-            Self::RevocationFolds | Self::Staging | Self::Pins | Self::Tickets | Self::HeldAnswers | Self::Logs
-            | Self::Checkpoints | Self::Backups => BORN,
-            Self::Ingress | Self::Egress | Self::Relays => &[C::GrantRoots, C::Route, C::NameBinding],
-            Self::Writers | Self::Homes => &[C::Route, C::RoutePoolReference, C::Quarantine],
-            Self::Lifecycle => &[
+            born: &[C::Route, C::NameBinding, C::GenesisDatabase],
+            hosts: &[C::Route, C::RoutePoolReference, C::Quarantine],
+            lifecycle: &[
                 C::RouteJournal, C::RoutePoolClosure, C::RoutePoolDrain, C::PoolSegmentHold, C::DropEvidence, C::TerminalSealEvidence,
                 C::QuarantineEvidence, C::ParkedSeal,
             ],
-        }
+        };
+        authority_cut_w42_step::scan_for(self, SCANS)
     }
 }
 

@@ -16,6 +16,8 @@ use super::{*, fork_fence::{FenceIdentity, FenceInstance, FencePhase, HoldRecord
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unconfirmed_holds_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unconfirmed_holds_w42_step;
 
 const RECORD_FORMAT: u8 = 1;
 
@@ -142,18 +144,30 @@ impl UnconfirmedHolds {
         loop {
             backoff.wait().await;
             let (mut record, tag) = Self::read(store, database).await?.ok_or_else(|| missing(database))?;
-            let waits = !record.is_final();
             let before = record.holds.len();
             for instance in instances.clone() {
-                if record.holds.iter().any(|hold| hold.identity == instance.identity) { continue; }
-                record.holds.push(UnconfirmedHold {
-                    identity: instance.identity,
-                    units: if waits { instance.hold_units() } else { BTreeSet::new() },
-                    published: match instance.phase { FencePhase::Publishing { mark } => Some(mark), _ => None },
-                });
+                record.receive(instance);
             }
             if !unconfirmed_holds_step::grew(before, record.holds.len()) || record.stored(store, Some(&tag)).await? { return Ok(record); }
         }
+    }
+
+    fn receive(&mut self, instance: &FenceInstance) {
+        use unconfirmed_holds_w42_step::Handoff;
+        let known = self.holds.iter().any(|hold| hold.identity == instance.identity);
+        let units = match unconfirmed_holds_w42_step::handoff(known, self.is_final()) {
+            Handoff::Known => return,
+            Handoff::Released => BTreeSet::new(),
+            Handoff::KeepUnits => instance.hold_units(),
+        };
+        self.holds.push(UnconfirmedHold {
+            identity: instance.identity,
+            units,
+            published: match instance.phase {
+                FencePhase::Publishing { mark } => Some(mark),
+                FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured | FencePhase::Granted { .. } => None,
+            },
+        });
     }
 
     /// Reads the record of `database` for a decision about it.

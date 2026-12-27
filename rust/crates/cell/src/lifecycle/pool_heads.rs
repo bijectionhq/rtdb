@@ -1741,11 +1741,7 @@ impl PoolHeads {
         match log.retire_unborn(retirement).await {
             Ok(RetireUnbornOutcome::RetiredUnborn(_)) => Ok(super::acts::AbandonedUnborn::Retired),
             Ok(RetireUnbornOutcome::Occupied(_)) => Ok(super::acts::AbandonedUnborn::Occupied),
-            // Another decision may have fenced the slot since the look above.
-            Err(error) => match log.unborn_receipt().await {
-                Ok(Some(_)) => Ok(super::acts::AbandonedUnborn::Retired),
-                Ok(None) | Err(_) => Err(rtdb_log::write_error(error)),
-            },
+            Err(error) => reconcile_unborn_retirement(&log, error).await,
         }
     }
 
@@ -1767,6 +1763,14 @@ impl PoolHeads {
             Err(refusal) if is_retired_unborn(&refusal) => Ok(super::acts::LossSuccessorStatus::Superseded),
             Err(error) => Err(log_error(error)),
         }
+    }
+}
+
+/// Another decision may have fenced the slot since the initial head read.
+async fn reconcile_unborn_retirement(log: &DatabaseLog, error: WriteError) -> Result<super::acts::AbandonedUnborn> {
+    match log.unborn_receipt().await {
+        Ok(Some(_)) => Ok(super::acts::AbandonedUnborn::Retired),
+        Ok(None) | Err(_) => Err(rtdb_log::write_error(error)),
     }
 }
 

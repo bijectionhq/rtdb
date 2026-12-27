@@ -81,28 +81,50 @@ fn row(row: wire::Row) -> tx::Row {
 }
 
 fn declaration(change: wire::Declaration) -> tx::Declaration {
+    use wire::Declaration as D;
     match change {
-        wire::Declaration::Schema(columns) => tx::Declaration::Schema(columns),
-        wire::Declaration::Index { name, column, additional_columns } => {
-            tx::Declaration::Index(meta::IndexDefinition { name, column, additional_columns })
-        }
-        wire::Declaration::SideIndex { name, kind, columns, partition_columns, spec } => {
-            tx::Declaration::SideIndex(tx::SideIndexDeclaration { name, kind, columns, partition_columns, spec, prepare: None })
-        }
-        wire::Declaration::Ttl(ttl) => tx::Declaration::Ttl(ttl),
-        wire::Declaration::Constraint { name, range } => tx::Declaration::Constraint { name, range: range.map(count_range) },
-        wire::Declaration::GroupedConstraint { name, rule } => {
+        D::Schema(columns) => tx::Declaration::Schema(columns),
+        D::Index { name, column, additional_columns } =>
+            tx::Declaration::Index(meta::IndexDefinition { name, column, additional_columns }),
+        D::SideIndex { name, kind, columns, partition_columns, spec } =>
+            tx::Declaration::SideIndex(tx::SideIndexDeclaration { name, kind, columns, partition_columns, spec, prepare: None }),
+        D::Constraint { name, range } => tx::Declaration::Constraint { name, range: range.map(count_range) },
+        D::GroupedConstraint { name, rule } => {
             let wire::GroupedCount { column, prefix_bytes, equals, valid_at, n } = rule;
             tx::Declaration::GroupedConstraint { name, rule: meta::GroupedCount { column, prefix_bytes, equals, valid_at, n } }
         }
-        wire::Declaration::Drop => tx::Declaration::Drop,
-        wire::Declaration::Visibility { column } => tx::Declaration::Visibility(rtdb_domain::scope::ScopeTagColumn { column }),
-        wire::Declaration::SingleScopePerTx => tx::Declaration::SingleScopePerTx,
-        wire::Declaration::Erasable => tx::Declaration::Erasable,
-        wire::Declaration::History(access) => tx::Declaration::History(match access {
-            wire::HistoryAccess::Current => meta::HistoryAccess::Current,
-            wire::HistoryAccess::Archive => meta::HistoryAccess::Archive,
-        }),
+        D::Visibility { column } => tx::Declaration::Visibility(rtdb_domain::scope::ScopeTagColumn { column }),
+        D::Ttl(_) | D::Drop | D::SingleScopePerTx | D::Erasable | D::History(_) => {
+            fn table_policy(change: wire::Declaration) -> tx::Declaration {
+                if let D::Ttl(ttl) = change {
+                    tx::Declaration::Ttl(ttl)
+                } else if let D::History(access) = change {
+                    tx::Declaration::History(match access {
+                        wire::HistoryAccess::Current => meta::HistoryAccess::Current,
+                        wire::HistoryAccess::Archive => meta::HistoryAccess::Archive,
+                    })
+                } else if let D::Drop = change {
+                    tx::Declaration::Drop
+                } else if let D::SingleScopePerTx = change {
+                    tx::Declaration::SingleScopePerTx
+                } else {
+                    tx::Declaration::Erasable
+                }
+            }
+            table_policy(change)
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn native_table_policies_keep_their_kind_and_ttl() {
+    use wire::Declaration as D;
+    assert!(matches!(declaration(D::Drop), tx::Declaration::Drop));
+    assert!(matches!(declaration(D::SingleScopePerTx), tx::Declaration::SingleScopePerTx));
+    assert!(matches!(declaration(D::Erasable), tx::Declaration::Erasable));
+    for ttl in [None, Some(0), Some(u64::MAX)] {
+        assert!(matches!(declaration(D::Ttl(ttl)), tx::Declaration::Ttl(value) if value == ttl));
     }
 }
 

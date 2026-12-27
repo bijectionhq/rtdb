@@ -161,6 +161,8 @@ mod roll_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seat_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seat_w42_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod serving;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tenure_step;
@@ -695,19 +697,21 @@ impl SeatLifecycle<'_> {
         database.hold_birth_erases(opening.root.root())?;
         database.seat.opening_root = Some(OpeningRoot { looked: true, ..opening });
         database.install_committed(state, observed).await?;
+        Self::catch_up_look(database, below, through).await?;
+        Ok(way)
+    }
+
+    async fn catch_up_look(database: &mut WriterCore, below: Lsn, through: Lsn) -> Result<()> {
         if seat_step::look_needs_catch_up(database.require_prefix()?.head.0, below.0) {
             database.catch_up(below).await?;
         }
         if seat_step::look_needs_catch_up(database.require_prefix()?.head.0, through.0) {
-            match database.catch_up(through).await {
-                Ok(()) => {}
-                // Logkeeper refuses page reads on a fenced segment until a successor head records its fenced end;
-                // let the seal proceed so `open_writer` replays the certified suffix immediately after.
-                Err(error) if error.code == rtdb_log::errors::WRITER_FENCED => {}
-                Err(error) => return Err(error),
-            }
+            // A fenced segment can be read again after its successor records the end.
+            // Let the seal proceed so open_writer can replay that certified suffix.
+            let read = database.catch_up(through).await.map_err(|error| (error.code == rtdb_log::errors::WRITER_FENCED, error));
+            seat_w42_step::settle_suffix(read)?;
         }
-        Ok(way)
+        Ok(())
     }
 
     /// A retained closing image is authoritative, including its owed birth erases.

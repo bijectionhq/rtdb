@@ -1,0 +1,123 @@
+{
+  "summary": "Source and Move checks for scoped heads, writer suffix replay, evidence of hidden drops, archive refusals and pruning of signed row addresses.",
+  "caller_sources": [
+    "rust/crates/log/src/scoped_head.rs",
+    "rust/crates/writer/src/pipeline/seat.rs",
+    "rust/crates/cell-records/src/records/ended.rs",
+    "rust/crates/client-api/src/archive.rs",
+    "rust/crates/fold-persisted/src/history/address_history.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::scoped_head_w42_step::same_database": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
+    "proof::scoped_head_w42_step::same_source": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
+    "proof::scoped_head_w42_step::move_check": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
+    "proof::scoped_head_w42_step::same_control": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
+    "proof::ended_w42_step::dropped_child": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+    "proof::ended_w42_step::hidden_birth": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+    "proof::archive_w42_step::archive_error": "rust/crates/client-api/src/archive/archive_w42_step.rs",
+    "proof::address_history_w42_step::prune": "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs",
+    "proof::laws::stored_observation_is_bound": "verification/verus/w42_a04_steps/laws.rs",
+    "proof::laws::no_register_for_a_local_head": "verification/verus/w42_a04_steps/laws.rs",
+    "proof::laws::control_requires_parked_predecessor": "verification/verus/w42_a04_steps/laws.rs",
+    "proof::laws::selected_control_is_unique": "verification/verus/w42_a04_steps/laws.rs",
+    "proof::laws::hidden_drop_identifies_the_reservation": "verification/verus/w42_a04_steps/laws.rs",
+    "proof::laws::siblings_survive_pruning": "verification/verus/w42_a04_steps/laws.rs",
+    "proof::laws::archive_errors_distinguish_refusals": "verification/verus/w42_a04_steps/laws.rs",
+    "proof::seat_w42_step::settle_suffix": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
+    "proof::laws::only_fences_defer_replay": "verification/verus/w42_a04_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a04-ended-dropped-child": {
+      "defect": "Accepts a dropped child of a different parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+          "find": "fn dropped_child(dropped: bool, same_parent: bool) -> bool {\n    dropped && same_parent",
+          "replace": "fn dropped_child(dropped: bool, same_parent: bool) -> bool {\n    dropped"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+          "function": "dropped_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a04-ended-hidden-birth": {
+      "defect": "Counts a birth with an audience as hidden.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+          "find": "Some((same_pool, closed)) => same_birth && same_pool && closed,",
+          "replace": "Some((same_pool, closed)) => same_birth && same_pool,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+          "function": "hidden_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a04-archive-archive-error": {
+      "defect": "Reports an unavailable observation as a revoked grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/archive/archive_w42_step.rs",
+          "find": "Refusal::ProviderUnavailable => ArchiveError::Unavailable,",
+          "replace": "Refusal::ProviderUnavailable => ArchiveError::GrantRevoked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/archive/archive_w42_step.rs",
+          "function": "archive_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a04-address-history-prune": {
+      "defect": "Removes a table while another place still has postings.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs",
+          "find": "if places == 1 { Prune::Table } else { Prune::Place }",
+          "replace": "if places > 1 { Prune::Table } else { Prune::Place }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs",
+          "function": "prune",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a04-seat-settle-suffix": {
+      "defect": "Lets the seal proceed after a suffix failure other than fencing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, error)) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
+          "function": "settle_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

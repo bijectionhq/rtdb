@@ -5,6 +5,8 @@
 #[path = "partner_node_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod partner_node_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod partner_node_w42_step;
 use partner_node_step as step;
 
 use async_trait::async_trait;
@@ -89,7 +91,7 @@ impl PartnerNode for PeerPartnerNode {
 
     async fn arm_import(&self, replacement: uuid::Uuid, attempt: uuid::Uuid, at: i64) -> Result<()> {
         let db = Db(replacement);
-        let mut marker = DueMarker::of_db(self.pool.clone(), at.div_euclid(1_000), DueKind::LateBirth, db);
+        let mut marker = DueMarker::of_db(self.pool.clone(), partner_node_w42_step::import_millis(at), DueKind::LateBirth, db);
         marker.id = format!("{db}.{}", attempt.simple());
         self.plane.registers.timers().arm_named(&marker, "control", Some(&format!("{attempt}:{at}:import"))).await
     }

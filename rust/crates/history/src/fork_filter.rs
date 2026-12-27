@@ -418,9 +418,7 @@ impl ForkScopeFilter {
     }
 
     pub(crate) fn from_ordered(entries: Vec<ForkFilterEntry>) -> Result<Self> {
-        let filter = Self { entries };
-        filter.check()?;
-        Ok(filter)
+        Self::try_from(RawForkFilter { entries })
     }
 
     /// The filter of every row of `table` at a member place of `family`.

@@ -16,7 +16,10 @@ use super::stored::{InvalidDecision, checked_kind};
 mod writer_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod writer_w42_step;
 use writer_step::{Judged, Owed, ReplyPath};
+use writer_w42_step::Publication;
 
 type Collection = RaisedFloor<TimedCut>;
 
@@ -235,7 +238,8 @@ impl Root {
         let removes = operations.all(|operation| matches!(operation,
             Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)));
-        if removes || decision.kind() == (SubmissionKind::Applied { erased: true }) { Self::Keeps } else { Self::Grows }
+        let erased = decision.kind() == (SubmissionKind::Applied { erased: true });
+        if writer_w42_step::keeps_root(removes, erased) { Self::Keeps } else { Self::Grows }
     }
 }
 
@@ -409,8 +413,9 @@ impl GroupFailure {
         require!(Arc::ptr_eq(group, &pending.group), "reply outside its failed WAL group");
         let failure = self.source.get_ref().and_then(|error| error.downcast_ref::<super::local::AppendFailure>())
             .ok_or_else(|| invalid("no keeper append evidence"))?;
-        let begin = usize::try_from(pending.before - group.start).map_err(io::Error::other)?;
-        let end = usize::try_from(pending.required - group.start).map_err(io::Error::other)?;
+        let (begin, end) = writer_w42_step::turn_offsets(group.start, pending.before, pending.required);
+        let begin = usize::try_from(begin).map_err(io::Error::other)?;
+        let end = usize::try_from(end).map_err(io::Error::other)?;
         failure.decisions.get(begin..end).map(<[_]>::to_vec).ok_or_else(|| invalid("missing keeper decision"))
     }
 
@@ -607,7 +612,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// A concurrent detached checkpoint can preserve observation authority.
     /// A provisional group or unsent clock never does.
     pub(super) fn committed(&self) -> bool { self.log.between_turns(&self.pending) }
-    pub fn idle(&self) -> bool { self.rotation.is_none() && self.committed() }
+    pub fn idle(&self) -> bool { writer_w42_step::session_idle(self.copying(), self.committed()) }
     pub fn copying(&self) -> bool { self.rotation.is_some() }
     /// A stopped writer refuses admission before the caller runs a turn.
     /// No arbitrary answer can pass as a refusal after a failed barrier.
@@ -673,7 +678,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
 
     fn admit(&mut self, next: &MemoryDatabase, host_bytes: usize, sealed_bytes: usize, root: Root) -> io::Result<()> {
         let limit = self.log.file.record_limit();
-        if sealed_bytes.checked_add(super::STAMP_BYTES).is_none_or(|length| length > limit) {
+        if !writer_w42_step::record_fits(sealed_bytes, super::STAMP_BYTES, limit) {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         let limit = match root {
@@ -722,14 +727,19 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             self.pending = None;
             Ok((transition, installed))
         })();
-        if declined {
-            // Keep the earlier witnessed clock durable even when its
-            // proposed companion effect cannot fit a future checkpoint.
-            self.flush()?;
-            return Err(io::Error::new(io::ErrorKind::FileTooLarge, Capacity));
+        match writer_w42_step::publication(declined, result.is_err()) {
+            Publication::Installed => result,
+            Publication::Declined => {
+                // Keep the earlier witnessed clock durable even when its
+                // proposed companion effect cannot fit a future checkpoint.
+                self.flush()?;
+                Err(io::Error::new(io::ErrorKind::FileTooLarge, Capacity))
+            }
+            Publication::Failed => {
+                self.stop();
+                result
+            }
         }
-        if result.is_err() { self.stop(); }
-        result
     }
 
     pub fn witness(&mut self, lower: WitnessedLower) -> io::Result<bool> {

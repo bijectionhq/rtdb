@@ -9,6 +9,7 @@ use quote::{format_ident, quote};
 use syn::{Attribute, Data, DataEnum, DataStruct, DeriveInput, Fields, Ident, LitInt, Member, Type, Visibility, parse_macro_input};
 
 mod codec_step;
+mod lib_w42_step;
 use codec_step::{EnumForm, RecordForm};
 mod derive_step;
 use derive_step::{VariantTag, variant_tag};
@@ -316,51 +317,34 @@ fn implies() -> Tokens {
         .map(|(sign, spacing)| TokenTree::Punct(Punct::new(sign, spacing))).collect()
 }
 
-/// An enum, or a struct with a tag, has its tag in front of the bytes of its pack.
-fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens {
-    let Openness { image, inherent } = openness;
-    // The compiler refuses a last arm that nothing reaches.
-    let several = arms.len() > 1;
-    let otherwise = |body: Tokens| if several { quote! { _ => #body, } } else { quote! {} };
-    let arbitrary = otherwise(quote! { ::vstd::prelude::arbitrary() });
-    let differs = otherwise(quote! { false });
-    let nothing = otherwise(quote! { {} });
-    let then = implies();
+/// Parallel match arms in the same declaration order for every generated method.
+#[derive(Default)]
+struct TaggedArms {
+    tags: Vec<Tokens>,
+    firsts: Vec<Tokens>,
+    sames: Vec<Tokens>,
+    fits: Vec<Tokens>,
+    aheads: Vec<Tokens>,
+    exacts: Vec<Tokens>,
+    writes: Vec<Tokens>,
+    reads: Vec<Tokens>,
+    ghosts: Vec<Tokens>,
+    execs: Vec<Tokens>,
+}
 
-    let (mut ghosts, mut execs) = (Vec::new(), Vec::new());
-    let (mut tags, mut firsts, mut sames, mut fits, mut aheads, mut exacts, mut writes, mut reads) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for (at, (tag, shape)) in arms.iter().enumerate() {
-        let path = &shape.path;
-        let any = quote! { #path { .. } };
-        let Packs { fields, value, borrowed, owned, lifetime, receiver } = Packs::of(shape);
-        let pack = format_ident!("__codec_pack_{at}");
-        let own = format_ident!("__codec_owned_{at}");
-        let alike = format_ident!("__codec_alike_{at}");
-        let write = format_ident!("__codec_write_{at}");
-        let read = format_ident!("__codec_read_{at}");
-        let ahead = quote! { ::rtdb_value::codec::Image::ahead(&self.#pack(), rest) };
+struct VariantMethods {
+    pack: Ident,
+    own: Ident,
+    alike: Ident,
+    write: Ident,
+    read: Ident,
+}
 
-        tags.push(quote! { #any => #tag });
-        firsts.push(quote! { #any => { ::rtdb_value::codec::tagged_first(#tag, #ahead); } });
-        sames.push(quote! {
-            #any => match other {
-                #any => ::rtdb_value::codec::Image::same(&self.#pack(), &other.#pack()),
-                #differs
-            }
-        });
-        fits.push(quote! { #any => ::rtdb_value::codec::Image::fits(&self.#pack()) });
-        aheads.push(quote! { #any => ::rtdb_value::codec::tagged(#tag, #ahead) });
-        exacts.push(quote! {
-            #any => match other {
-                #any => { ::rtdb_value::codec::tagged_exact(#tag, &self.#pack(), &other.#pack(), rest, tail); }
-                #nothing
-            }
-        });
-        writes.push(quote! { #any => self.#write(out) });
-        reads.push(quote! { #tag => Self::#read(__body) });
-
-        ghosts.push(quote! {
+impl VariantMethods {
+    fn proofs(&self, name: &Ident, tag: u8, packs: &Packs, inherent: &Tokens, arbitrary: &Tokens) -> Tokens {
+        let Self { pack, own, alike, .. } = self;
+        let Packs { fields, value, borrowed, owned, lifetime, receiver } = packs;
+        quote! {
             #[verifier::opaque]
             #inherent spec fn #pack #lifetime (#receiver) -> #borrowed {
                 match self { #fields => #value, #arbitrary }
@@ -383,8 +367,13 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
                 reveal(::rtdb_value::codec::Pair::__fits);
                 reveal(::rtdb_value::codec::Pair::__ahead);
             }
-        });
-        execs.push(quote! {
+        }
+    }
+
+    fn writer(&self, name: &Ident, tag: u8, packs: &Packs, nothing: &Tokens) -> Tokens {
+        let Self { pack, write, .. } = self;
+        let Packs { fields, value, .. } = packs;
+        quote! {
             #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(
                 requires self.__codec_tag() == #tag,
                 ensures
@@ -406,7 +395,14 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
                     #nothing
                 }
             }
+        }
+    }
 
+    fn reader(&self, name: &Ident, tag: u8, packs: &Packs) -> Tokens {
+        let Self { own, alike, read, .. } = self;
+        let Packs { fields, value, owned, .. } = packs;
+        let then = implies();
+        quote! {
             #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(out => ensures
                 out matches ::core::result::Result::Ok(read) #then ::rtdb_value::codec::Image::fits(&read.0)
                     && ::rtdb_value::codec::tagged(#tag, ::vstd::prelude::View::view(bytes)) == ::rtdb_value::codec::Image::ahead(&read.0, ::vstd::prelude::View::view(read.1)),
@@ -442,10 +438,65 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
                 ::vstd::prelude::proof! { __value.#alike(::vstd::prelude::View::view(__rest)); }
                 ::core::result::Result::Ok((__value, __rest))
             }
-        });
+        }
     }
+}
+
+impl TaggedArms {
+    fn push_variant(&mut self, name: &Ident, inherent: &Tokens, tag: u8, shape: &Shape<'_>, several: bool) {
+        let at = self.tags.len();
+        let methods = VariantMethods {
+            pack: format_ident!("__codec_pack_{at}"),
+            own: format_ident!("__codec_owned_{at}"),
+            alike: format_ident!("__codec_alike_{at}"),
+            write: format_ident!("__codec_write_{at}"),
+            read: format_ident!("__codec_read_{at}"),
+        };
+        let VariantMethods { pack, write, read, .. } = &methods;
+        let packs = Packs::of(shape);
+        let otherwise = |body: Tokens| if several { quote! { _ => #body, } } else { quote! {} };
+        let arbitrary = otherwise(quote! { ::vstd::prelude::arbitrary() });
+        let differs = otherwise(quote! { false });
+        let nothing = otherwise(quote! { {} });
+        let path = &shape.path;
+        let any = quote! { #path { .. } };
+        let ahead = quote! { ::rtdb_value::codec::Image::ahead(&self.#pack(), rest) };
+
+        self.tags.push(quote! { #any => #tag });
+        self.firsts.push(quote! { #any => { ::rtdb_value::codec::tagged_first(#tag, #ahead); } });
+        self.sames.push(quote! {
+            #any => match other {
+                #any => ::rtdb_value::codec::Image::same(&self.#pack(), &other.#pack()),
+                #differs
+            }
+        });
+        self.fits.push(quote! { #any => ::rtdb_value::codec::Image::fits(&self.#pack()) });
+        self.aheads.push(quote! { #any => ::rtdb_value::codec::tagged(#tag, #ahead) });
+        self.exacts.push(quote! {
+            #any => match other {
+                #any => { ::rtdb_value::codec::tagged_exact(#tag, &self.#pack(), &other.#pack(), rest, tail); }
+                #nothing
+            }
+        });
+        self.writes.push(quote! { #any => self.#write(out) });
+        self.reads.push(quote! { #tag => Self::#read(__body) });
+        self.ghosts.push(methods.proofs(name, tag, &packs, inherent, &arbitrary));
+        self.execs.push(methods.writer(name, tag, &packs, &nothing));
+        self.execs.push(methods.reader(name, tag, &packs));
+    }
+}
+
+/// An enum, or a struct with a tag, has its tag in front of the bytes of its pack.
+fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens {
+    let Openness { image, inherent } = openness;
+    let several = lib_w42_step::needs_other_variant(arms.len());
+    let mut generated = TaggedArms::default();
+    for (tag, shape) in arms {
+        generated.push_variant(name, inherent, *tag, shape, several);
+    }
+    let TaggedArms { tags, firsts, sames, fits, aheads, exacts, writes, reads, ghosts, execs } = generated;
     // An enum with a variant for each byte needs no last arm.
-    let unknown = (arms.len() < 256).then(|| quote! {
+    let unknown = lib_w42_step::needs_unknown_tag(arms.len()).then(|| quote! {
         __other => ::core::result::Result::Err(::rtdb_value::codec::ImageError::Tag(__other)),
     });
     quote! {

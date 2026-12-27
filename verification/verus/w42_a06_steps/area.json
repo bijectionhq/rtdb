@@ -1,0 +1,93 @@
+{
+  "summary": "Spatial traversal and planner visibility at a recorded cut, and the authenticated scans for authority families.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/authority_cut.rs",
+    "rust/crates/typed/src/read.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::authority_cut_w42_step::scan_for": "rust/crates/cell-records/src/records/authority_cut/authority_cut_w42_step.rs",
+    "proof::read_w42_step::access_flags": "rust/crates/typed/src/read/read_w42_step.rs",
+    "proof::read_w42_step::empty_replay": "rust/crates/typed/src/read/read_w42_step.rs",
+    "proof::read_w42_step::spatial_scan": "rust/crates/typed/src/read/read_w42_step.rs",
+    "proof::laws::replay_respects_admission": "verification/verus/w42_a06_steps/laws.rs",
+    "proof::laws::replay_with_sections": "verification/verus/w42_a06_steps/laws.rs",
+    "proof::laws::carried_terminals_use_their_own_scans": "verification/verus/w42_a06_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a06-scan-for": {
+      "defect": "Uses the routed birth scan for a terminal revocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/authority_cut_w42_step.rs",
+          "find": "        Family::Revocations => scans.revocations,\n        Family::Receipts => scans.receipts,\n        Family::RevocationFolds",
+          "replace": "        Family::Revocations => scans.born,\n        Family::Receipts => scans.receipts,\n        Family::RevocationFolds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/authority_cut/authority_cut_w42_step.rs",
+          "function": "scan_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a06-access-flags": {
+      "defect": "Lets a labelled reader bypass row filtering.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "find": "        ScopeReach::Labelled => (true, true),",
+          "replace": "        ScopeReach::Labelled => (false, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "function": "access_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a06-empty-replay": {
+      "defect": "Opens a hidden recorded read instead of returning its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "find": "        ScopeReach::Nothing => recorded,",
+          "replace": "        ScopeReach::Nothing => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "function": "empty_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a06-spatial-scan": {
+      "defect": "Walks a nonempty region in distance order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "find": "    } else if region {\n        Some(Scan::Region)",
+          "replace": "    } else if region {\n        Some(Scan::Distance)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "function": "spatial_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

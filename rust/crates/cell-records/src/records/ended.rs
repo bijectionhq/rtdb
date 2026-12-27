@@ -10,6 +10,8 @@ use rtdb_head_look::told_end::AudienceRead;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ended_w42_step;
 use ended_step::{DropFacts, Hearing, MemberForm};
 
 /// How a database ended.
@@ -146,10 +148,12 @@ impl EndedDatabase {
     /// Whether disposal saw this reservation dropped while it still had no audience.
     /// This corroborates a disposition. It cannot identify the preparation on its own.
     pub fn dropped_while_hidden(&self, db: Db, parent: Db, pool: &Pool, feed_key: &[u8]) -> bool {
-        matches!(self.end, DatabaseEnd::Dropped)
-            && self.forked_from == Some(parent)
-            && self.was_born_with(db, &rtdb_log::feed_key::at_birth(feed_key, db.0))
-            && self.access.as_ref().is_some_and(|access| &access.pool == pool && matches!(access.audience, EndedAudience::Closed))
+        if !ended_w42_step::dropped_child(matches!(self.end, DatabaseEnd::Dropped), self.forked_from == Some(parent)) {
+            return false;
+        }
+        let same_birth = self.was_born_with(db, &rtdb_log::feed_key::at_birth(feed_key, db.0));
+        let access = self.access.as_ref().map(|access| (&access.pool == pool, matches!(access.audience, EndedAudience::Closed)));
+        ended_w42_step::hidden_birth(same_birth, access)
     }
 
     /// Whether the birth of `db` in `realm` admitted `member`, as far as this record tells.

@@ -8,6 +8,8 @@ use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod values_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod values_w42_step;
 
 type Directory = BTreeMap<[u8; 32], ValueDelta>;
 
@@ -56,10 +58,12 @@ impl Values for InstantSeriesManifest {
         keep: impl FnOnce(&[u8]) -> Result<usize> + Send,
     ) -> Result<Bytes> {
         let width = crate::catalog::SeriesPages::WIDTH as u64;
-        scratch.charge(length.min(width))?;
+        scratch.charge(values_w42_step::first_charge(length, width))?;
         self.pages.load_prefix(id, length, |first| {
             let prefix = keep(first)?;
-            if length > width { scratch.charge(prefix as u64)?; }
+            if let Some(bytes) = values_w42_step::copy_charge(length, width, prefix as u64) {
+                scratch.charge(bytes)?;
+            }
             Ok(prefix)
         }).await
     }

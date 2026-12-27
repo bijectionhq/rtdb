@@ -109,6 +109,8 @@ mod read_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_w32_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_w42_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod select_step;
@@ -2287,9 +2289,10 @@ fn table_allow_cost_alternatives(def: &TableDef, has_visibility: bool, access: R
 }
 
 fn table_admission(def: &TableDef, access: RowAccess<'_>) -> crate::algebra::AccessPredicate {
+    let (row_filtered, clear_fields_only) = read_w42_step::access_flags(scope_reach(access));
     crate::algebra::AccessPredicate {
-        row_filtered: access != RowAccess::All,
-        clear_fields_only: access != RowAccess::Hidden,
+        row_filtered,
+        clear_fields_only,
         row_exclusion_sensitive: false,
         expiry_enforced: def.expires,
     }
@@ -2847,7 +2850,7 @@ async fn spatial_answer<S: RankedPageSource>(
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Spatial { index, .. } = &query.shape else { return Err(crate::query::other_shape()) };
     if let Some(work) = &mut work { work.path(AccessPath::Spatial, Some(index)); }
-    if let RankBoundary::Recorded(cut) = boundary && access == RowAccess::Hidden {
+    if let Some(cut) = read_w42_step::empty_replay(boundary.recorded_cut(), scope_reach(access)) {
         return Ok(Answer::Ranked(query.spatial_replay_window(cut.basis, &defined.def)?.finish()?));
     }
     let table = defined.def.table.table_ref();
@@ -2855,118 +2858,184 @@ async fn spatial_answer<S: RankedPageSource>(
     let places = &places;
     let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
     let now = boundary.cut().system_time.0;
-    let mut window = match boundary {
+    let mut window = spatial_window_at(boundary, query, &defined.def, &key)?.with_max_page_bytes(max_page_bytes);
+    let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
+    if let Some(work) = &mut work {
+        spatial_plan(work, defined, captured.visibility_column(&table).is_some(), access, probe.is_region(), places.is_empty());
+    }
+    probe.cover();
+    let spans = spatial_ranges(places.iter().flat_map(|place| probe.span(place)), budget)?;
+    rank_spatial_additions(additions, &probe, &mut window, &mut work, budget)?;
+    let mut sought = Vec::new();
+    let ended = spatial_entries(
+        captured, defined, query, places, budget, &key, &spans, now, &mut probe, &mut window, &mut work, &mut sought,
+    ).await?;
+    let left = ended.as_ref().map(|(_, left)| *left);
+    settle_spatial(&mut probe, &window, left, places, &mut sought, budget)?;
+    let sought_bytes = ranked_range_bytes(&sought, max_page_bytes)?;
+    let meta = spatial_meta(defined, query, &key, access, captured.visibility_column(&table).is_none());
+    let footprint = range_footprint(&query.predicate, key, sought);
+    let page = window.finish_bounded(ended.map(|(cut, _)| cut), Some(footprint), meta, sought_bytes)?;
+    if let Some(work) = work { work.section(bound_step::read_entries(0, work.index_entries)); }
+    Ok(Answer::Ranked(page))
+}
+
+fn settle_spatial(
+    probe: &mut SpatialProbe<'_>, window: &RankedWindow<'_, AdapterOrigin>, left: Option<u64>,
+    places: &BTreeSet<Vec<u8>>, sought: &mut Vec<KeyRange>, budget: &mut impl Admission,
+) -> Result<()> {
+    if probe.settle(window, left) {
+        let mut settled = Vec::new();
+        for range in places.iter().flat_map(|place| probe.settled_ranges(place)) {
+            budget.charge(held_range_bytes(&range))?;
+            settled.push(range);
+        }
+        budget.release(std::mem::replace(sought, settled).iter().map(held_range_bytes).sum());
+    }
+    sought.sort_unstable();
+    Ok(())
+}
+
+fn spatial_window_at<'q>(
+    boundary: RankBoundary<'_>, query: &'q Query, def: &TableDef, key: &SectionKey,
+) -> Result<RankedWindow<'q, AdapterOrigin>> {
+    match boundary {
         RankBoundary::Captured(at) => {
             let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
                 .chain_update(joined(&key.identity, &key.generation.to_be_bytes())).finalize().into();
-            query.spatial_window(at.cut, at.ranked_generation(generation))?
+            query.spatial_window(at.cut, at.ranked_generation(generation))
         }
-        RankBoundary::Recorded(cut) => query.spatial_replay_window(cut.basis, &defined.def)?,
-    }.with_max_page_bytes(max_page_bytes);
-    let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
-    if let Some(work) = &mut work {
-        let allow_cost = table_allow_cost_alternatives(
-            &defined.def,
-            captured.visibility_column(&table).is_some(),
-            access.rows(),
-        );
-        let props = table_scan_properties(&defined.def, access.rows(), false);
-        let rank_plan = plan_rank(RankPlanInputs {
-            kind: if probe.is_region() { RankKind::SpatialRegion } else { RankKind::SpatialDistance },
-            properties: &props,
-            allow_cost_alternatives: allow_cost,
-            exact_requested: true,
-            empty_places: places.is_empty(),
-            has_active_router: false,
-            router_forced_exact: false,
-        });
-        work.set_plan(rank_plan.receipt);
+        RankBoundary::Recorded(cut) => query.spatial_replay_window(cut.basis, def),
     }
-    probe.cover();
+}
+
+fn spatial_plan(work: &mut QueryWork, defined: &Defined, governed: bool, access: RankedAccess<'_>, region: bool, empty_places: bool) {
+    let allow_cost = table_allow_cost_alternatives(&defined.def, governed, access.rows());
+    let props = table_scan_properties(&defined.def, access.rows(), false);
+    let rank_plan = plan_rank(RankPlanInputs {
+        kind: if region { RankKind::SpatialRegion } else { RankKind::SpatialDistance },
+        properties: &props,
+        allow_cost_alternatives: allow_cost,
+        exact_requested: true,
+        empty_places,
+        has_active_router: false,
+        router_forced_exact: false,
+    });
+    work.set_plan(rank_plan.receipt);
+}
+
+fn spatial_ranges(ranges: impl Iterator<Item = KeyRange>, budget: &mut impl Admission) -> Result<Vec<KeyRange>> {
     let mut spans = Vec::new();
-    for range in places.iter().flat_map(|place| probe.span(place)) {
+    for range in ranges {
         budget.charge(held_range_bytes(&range))?;
         spans.push(range);
     }
     spans.sort_unstable();
+    Ok(spans)
+}
+
+fn rank_spatial_additions(
+    additions: &[&Row], probe: &SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    work: &mut Option<&mut QueryWork>, budget: &mut impl Admission,
+) -> Result<()> {
     for row in additions {
         if let Some(rank) = probe.row_score(row)? {
-            if let Some(work) = &mut work {
+            if let Some(work) = work.as_deref_mut() {
                 work.examined(1, false);
                 work.ranked_candidates = bound_step::raised_by(work.ranked_candidates, 1);
             }
             window.add(row, &AdapterOrigin::Staged, rank, budget)?;
         }
     }
-    let mut sought = Vec::new();
-    let mut ended = None;
-    if !spans.is_empty() {
-        let ranges = KeyRanges::of(&spans);
-        let sections = captured.sections(&key, &ranges, &[], budget).await?;
-        let held = Sought::new(ranges, sections)?;
-        let reads = held.reads();
-        if probe.is_region() {
-            ended = region_entries(
-                captured, defined, query, places, budget, (&reads, now), &mut probe, &mut window,
-                &mut work, &mut sought,
-            ).await?;
-        } else {
-            // One row can post to several leaves and rings. Keep the exact
-            // top-k window across batches until the entire ring is certified.
-            let mut held_rows = SpatialTimelines::new();
-            loop {
-                let mut ranges = Vec::new();
-                for range in places.iter().flat_map(|place| probe.ranges(place)) {
-                    budget.charge(held_range_bytes(&range))?;
-                    ranges.push(range);
-                }
-                ranges.sort_unstable();
-                for range in &ranges {
-                    let mut entries = probe.entries(reads.at(range)?, range, now).peekable();
-                    while entries.peek().is_some() {
-                        let mut candidates = BTreeSet::new();
-                        for entry in entries.by_ref().take(128) {
-                            let (leaf, id, place) = probe.leaf_order(entry, 0)?;
-                            if !probe.meets_ring(entry, &id, leaf)? { continue; }
-                            let key = rtdb_value::place::row_key(&place, &id);
-                            if !query.staged.edits(&key) { candidates.insert((key, entry.version)); }
-                        }
-                        if candidates.is_empty() { continue; }
-                        let keys = candidates.iter().map(|(key, _)| key.as_slice()).collect();
-                        spatial_rows(captured, defined, query.predicate.valid, keys, &mut held_rows, budget).await?;
-                        for identity in candidates {
-                            let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
-                            probe.charge_candidate()?;
-                            for (row, origin) in pieces {
-                                if let Some(work) = &mut work {
-                                    work.examined(1, true);
-                                    work.ranked_candidates = bound_step::raised_by(work.ranked_candidates, 1);
-                                }
-                                if let Some(rank) = probe.competitive_score(&row, &window)? {
-                                    window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
-                                }
-                            }
-                        }
-                    }
-                }
-                sought.extend(ranges);
-                if !probe.widen(&window) { break; }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn spatial_entries<S: RankedPageSource>(
+    captured: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+    key: &SectionKey, spans: &[KeyRange], now: i64, probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
+) -> Result<Option<(RankedPosition, u64)>> {
+    use read_w42_step::Scan;
+    let Some(scan) = read_w42_step::spatial_scan(spans.len(), probe.is_region()) else { return Ok(None); };
+    let ranges = KeyRanges::of(spans);
+    let sections = captured.sections(key, &ranges, &[], budget).await?;
+    let held = Sought::new(ranges, sections)?;
+    let reads = held.reads();
+    match scan {
+        Scan::Region => region_entries(captured, defined, query, places, budget, (&reads, now), probe, window, work, sought).await,
+        Scan::Distance => {
+            distance_entries(captured, defined, query, places, budget, (&reads, now), probe, window, work, sought).await?;
+            Ok(None)
+        }
+    }
+}
+
+/// Keep one top-k window across batches until the entire ring is certified.
+#[allow(clippy::too_many_arguments)]
+async fn distance_entries<S: RankedPageSource>(
+    captured: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+    (reads, now): (&Reads<'_>, i64), probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
+) -> Result<()> {
+    let mut held_rows = SpatialTimelines::new();
+    loop {
+        let ranges = spatial_ranges(places.iter().flat_map(|place| probe.ranges(place)), budget)?;
+        for range in &ranges {
+            let mut entries = probe.entries(reads.at(range)?, range, now).peekable();
+            while entries.peek().is_some() {
+                let candidates = ring_candidates(probe, query, entries.by_ref().take(128))?;
+                if candidates.is_empty() { continue; }
+                let keys = candidates.iter().map(|(key, _)| key.as_slice()).collect();
+                spatial_rows(captured, defined, query.predicate.valid, keys, &mut held_rows, budget).await?;
+                rank_ring(candidates, &mut held_rows, probe, window, work, budget)?;
+            }
+        }
+        sought.extend(ranges);
+        if !probe.widen(window) { break; }
+    }
+    Ok(())
+}
+
+fn ring_candidates<'a>(
+    probe: &SpatialProbe<'_>, query: &Query, entries: impl Iterator<Item = &'a SignedEntry>,
+) -> Result<BTreeSet<(Vec<u8>, VersionId)>> {
+    let mut candidates = BTreeSet::new();
+    for entry in entries {
+        let (leaf, id, place) = probe.leaf_order(entry, 0)?;
+        if !probe.meets_ring(entry, &id, leaf)? { continue; }
+        let key = rtdb_value::place::row_key(&place, &id);
+        if !query.staged.edits(&key) { candidates.insert((key, entry.version)); }
+    }
+    Ok(candidates)
+}
+
+fn rank_ring(
+    candidates: BTreeSet<(Vec<u8>, VersionId)>, held_rows: &mut SpatialTimelines, probe: &mut SpatialProbe<'_>,
+    window: &mut RankedWindow<'_, AdapterOrigin>, work: &mut Option<&mut QueryWork>, budget: &mut impl Admission,
+) -> Result<()> {
+    for identity in candidates {
+        let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
+        probe.charge_candidate()?;
+        for (row, origin) in pieces {
+            if let Some(work) = work.as_deref_mut() {
+                work.examined(1, true);
+                work.ranked_candidates = bound_step::raised_by(work.ranked_candidates, 1);
+            }
+            if let Some(rank) = probe.competitive_score(&row, window)? {
+                window.add_version(&row, &origin, rank, origin.rank_position(identity.1.ordinal), budget)?;
             }
         }
     }
-    if probe.settle(&window, ended.as_ref().map(|(_, left)| *left)) {
-        let mut settled = Vec::new();
-        for range in places.iter().flat_map(|place| probe.settled_ranges(place)) {
-            budget.charge(held_range_bytes(&range))?;
-            settled.push(range);
-        }
-        budget.release(std::mem::replace(&mut sought, settled).iter().map(held_range_bytes).sum());
-    }
-    sought.sort_unstable();
-    let sought_bytes = ranked_range_bytes(&sought, max_page_bytes)?;
-    let meta = if read_step::ranked_meta_admitted(
+    Ok(())
+}
+
+fn spatial_meta(
+    defined: &Defined, query: &Query, key: &SectionKey, access: RankedAccess<'_>, ungoverned: bool,
+) -> Option<RankedPageMeta> {
+    if read_step::ranked_meta_admitted(
         access == RankedAccess::Unrestricted,
-        captured.visibility_column(&table).is_none(),
+        ungoverned,
         defined.def.valid_time(),
         defined.def.expires,
         query.staged.is_empty(),
@@ -2982,11 +3051,7 @@ async fn spatial_answer<S: RankedPageSource>(
         })
     } else {
         None
-    };
-    let footprint = range_footprint(&query.predicate, key, sought);
-    let page = window.finish_bounded(ended.map(|(cut, _)| cut), Some(footprint), meta, sought_bytes)?;
-    if let Some(work) = work { work.section(bound_step::read_entries(0, work.index_entries)); }
-    Ok(Answer::Ranked(page))
+    }
 }
 
 /// Merge admitted versions in leaf, ID and place order. Charge before
@@ -3590,6 +3655,10 @@ enum RankBoundary<'a> {
 }
 
 impl RankBoundary<'_> {
+    fn recorded_cut(self) -> Option<Cut> {
+        match self { Self::Captured(_) => None, Self::Recorded(cut) => Some(cut) }
+    }
+
     fn cut(self) -> Cut {
         match self { Self::Captured(at) => at.cut, Self::Recorded(cut) => cut }
     }

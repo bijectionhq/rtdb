@@ -2083,30 +2083,51 @@ impl FlushWriter<'_> {
     /// Carries out the steps of [`drain_run`]. Answers where the root was published, and for a park its frontier, the record that
     /// it covers and its object.
     async fn run_drain(&mut self, writer_epoch: AppendAuthority, why: drain_run::Why) -> Result<(Lsn, Option<(Version, Lsn, ObjectRef)>)> {
-        use drain_run::{Ask, Refusal, Told};
+        use drain_run::Told;
         let Ok((end, _)) = drive(lent(drain_run::begin(why), &mut *self), |(ask, writer)| async move {
-            let told = match ask {
-                Ask::Flush => writer.flush_as(writer_epoch, Trigger::Park).await.map(|at| Told::Flushed(at.is_some())),
-                Ask::Look => writer.database.require_prefix().map(|state| Told::Rooted(state.root_publishes.is_some())),
-                Ask::Found => writer.publish_current_root(writer_epoch).await.map(|_| Told::Done),
-                Ask::Catch => writer.publish_catalog(writer_epoch).await.map(|_| Told::Done),
-                Ask::Judge => writer.parked_head().map(Told::Judged),
-                Ask::Publish => writer.publish_current_root(writer_epoch).await.map(|at| Told::Published(at.0)),
-                Ask::Confirm { at } => writer.confirm_root(at),
-                Ask::Arm { .. } => {
-                    writer.database.flush_read().arm_collect().await;
-                    Ok(Told::Done)
-                }
-                Ask::Drop { .. } => writer.drop_covered_segments(writer_epoch).await.map(|()| Told::Done),
-                Ask::Collect { .. } => {
-                    writer.database.flush_read().collect_or_warn().await;
-                    Ok(Told::Done)
-                }
-            };
+            let told = writer.answer_drain(ask, writer_epoch).await;
             Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), writer))
         }).await;
+        end.map(|(at, root)| (Lsn(at), root)).map_err(|refusal| self.drain_refusal(refusal))
+    }
+
+    async fn answer_drain(
+        &mut self, ask: drain_run::Ask, writer_epoch: AppendAuthority,
+    ) -> Result<drain_run::Told<(Version, Lsn, ObjectRef), Anomaly>> {
+        use drain_run::{Ask, Told};
+        match ask {
+            Ask::Flush => self.flush_as(writer_epoch, Trigger::Park).await.map(|at| Told::Flushed(at.is_some())),
+            Ask::Look => self.database.require_prefix().map(|state| Told::Rooted(state.root_publishes.is_some())),
+            Ask::Found | Ask::Catch | Ask::Publish => self.drain_publication(ask, writer_epoch).await,
+            Ask::Judge => self.parked_head().map(Told::Judged),
+            Ask::Confirm { at } => self.confirm_root(at),
+            Ask::Arm { .. } => {
+                self.database.flush_read().arm_collect().await;
+                Ok(Told::Done)
+            }
+            Ask::Drop { .. } => self.drop_covered_segments(writer_epoch).await.map(|()| Told::Done),
+            Ask::Collect { .. } => {
+                self.database.flush_read().collect_or_warn().await;
+                Ok(Told::Done)
+            }
+        }
+    }
+
+    async fn drain_publication(
+        &mut self, ask: drain_run::Ask, writer_epoch: AppendAuthority,
+    ) -> Result<drain_run::Told<(Version, Lsn, ObjectRef), Anomaly>> {
+        use drain_run::{Ask, Told};
+        if let Ask::Catch = ask {
+            return self.publish_catalog(writer_epoch).await.map(|_| Told::Done);
+        }
+        let at = self.publish_current_root(writer_epoch).await?;
+        Ok(if let Ask::Publish = ask { Told::Published(at.0) } else { Told::Done })
+    }
+
+    fn drain_refusal(&self, refusal: drain_run::Refusal<Anomaly>) -> Anomaly {
+        use drain_run::Refusal;
         let refused = |why: &'static str| Anomaly::from_code(crate::errors::PARKING, why);
-        end.map(|(at, root)| (Lsn(at), root)).map_err(|refusal| match refusal {
+        match refusal {
             Refusal::Failed(error) => error,
             Refusal::Unflushed { left, spent } => self.unflushed(left, spent),
             Refusal::NoRoot => refused("The database has no published root to park on"),
@@ -2114,7 +2135,7 @@ impl FlushWriter<'_> {
             Refusal::Unapplied => Anomaly::from_code(crate::errors::PARKED_ROOT_UNAPPLIED, "The parked root did not apply"),
             Refusal::Withheld => withheld_from_park(),
             Refusal::Stray => misplaced_drain_step(),
-        })
+        }
     }
 
     /// Flushes until nothing waits, for a park or for a root through the head. Answers whether anything was flushed.

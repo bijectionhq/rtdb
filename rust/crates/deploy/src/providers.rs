@@ -366,11 +366,7 @@ fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: 
     let not_after = WallTime::from_system_time(not_after_sys).as_micros();
     let lead = step::lead_micros(Policy::default().expiry_lead.as_micros());
     let hand_off = hand_off_at(WallTime::from_system_time(identity.not_before()).as_micros(), not_after, lead);
-    let standing = move |now: WallTime| match phase(now.as_micros(), hand_off, not_after) {
-        Phase::Expired => Standing::Expired,
-        Phase::Expiring => Standing::Expiring { not_after: not_after_sys },
-        Phase::Serving => Standing::Serving { not_after: not_after_sys },
-    };
+    let standing = move |now: WallTime| certificate_standing(phase(now.as_micros(), hand_off, not_after), not_after_sys);
     let (sender, receiver) = watch::channel(standing(wall.now()));
     tokio::spawn(async move {
         loop {
@@ -388,6 +384,14 @@ fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: 
         }
     });
     receiver
+}
+
+fn certificate_standing(phase: Phase, not_after: std::time::SystemTime) -> Standing {
+    match phase {
+        Phase::Expired => Standing::Expired,
+        Phase::Expiring => Standing::Expiring { not_after },
+        Phase::Serving => Standing::Serving { not_after },
+    }
 }
 
 /// The cell's registers.

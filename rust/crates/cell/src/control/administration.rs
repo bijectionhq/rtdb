@@ -15,32 +15,64 @@ pub(crate) fn operation(request: &Request) -> OperatorOperation {
 
 /// What a request acts on, by its own names.
 fn target_of(request: &Request) -> OperatorTarget {
-    let database = |name: &str| OperatorTarget::Database { name: name.to_owned() };
     match request {
-        Request::RotateFounderTrust { .. } => OperatorTarget::FounderTrust,
         Request::ReadStaleWorkBound { founder } | Request::RaiseStaleWorkBound { founder, .. } =>
             OperatorTarget::Founder { founder: *founder.0.as_bytes() },
-        Request::Create { name, pool, .. } => OperatorTarget::Create { pool: pool.as_str().to_owned(), name: name.clone() },
         Request::Fork { parent, child, .. } => OperatorTarget::Fork { parent: parent.clone(), child: child.clone() },
         Request::Drop { name, .. } | Request::Restore { name, .. } | Request::DeclareLoss { name, .. }
-        | Request::SetHistoryWindow { name, .. }
-        | Request::RestorePoints { name } | Request::Resolve { name } | Request::ReadLostErases { name } => database(name),
-        Request::ReadQuarantine { name } => OperatorTarget::Quarantine { name: name.clone(), database: None },
-        Request::AcceptQuarantine { name, db, .. } =>
-            OperatorTarget::Quarantine { name: name.clone(), database: Some(*db.0.as_bytes()) },
-        Request::Move { name, to_pool } => OperatorTarget::Move { name: name.clone(), to_pool: to_pool.as_str().to_owned() },
-        Request::Route { name, pool } => OperatorTarget::Route { name: name.clone(), pool: pool.as_str().to_owned() },
+        | Request::SetHistoryWindow { name, .. } | Request::RestorePoints { name } | Request::Resolve { name }
+        | Request::ReadLostErases { name } | Request::ReadQuarantine { name } | Request::AcceptQuarantine { name, .. } =>
+            database_target(request, name.clone()),
+        Request::Create { pool, .. } | Request::Move { to_pool: pool, .. } | Request::Route { pool, .. }
+        | Request::PoolSigner { pool, .. } | Request::SettleMember { pool, .. }
+        | Request::ReadPoolKek { pool } | Request::RotatePoolKek { pool, .. } => pool_target(request, pool.as_str().to_owned()),
         Request::Members { pool } => OperatorTarget::Members { pool: pool.as_ref().map(|pool| pool.as_str().to_owned()) },
-        Request::SettleMember { pool, node, .. } =>
-            OperatorTarget::Node { pool: pool.as_str().to_owned(), node: node.as_str().to_owned() },
-        Request::PoolSigner { name, pool } => OperatorTarget::PoolSigner { name: name.clone(), pool: pool.as_str().to_owned() },
-        Request::ReadPoolKek { pool } | Request::RotatePoolKek { pool, .. } =>
-            OperatorTarget::PoolKek { pool: pool.as_str().to_owned() },
-        Request::SetAccount { account, .. } => OperatorTarget::Accounts { account: Some(account.clone()) },
-        Request::ListAccounts { .. } => OperatorTarget::Accounts { account: None },
-        Request::ReadStoreAdmission {} | Request::SetStoreAdmission { .. } => OperatorTarget::StoreAdmission,
+        Request::RotateFounderTrust { .. } | Request::SetAccount { .. } | Request::ListAccounts { .. }
+        | Request::ReadStoreAdmission {} | Request::SetStoreAdmission { .. } => cell_target(request),
         Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
     }
+}
+
+fn database_target(request: &Request, name: String) -> OperatorTarget {
+    if let Request::ReadQuarantine { .. } = request {
+        return OperatorTarget::Quarantine { name, database: None };
+    }
+    if let Request::AcceptQuarantine { db, .. } = request {
+        return OperatorTarget::Quarantine { name, database: Some(*db.0.as_bytes()) };
+    }
+    OperatorTarget::Database { name }
+}
+
+fn pool_target(request: &Request, pool: String) -> OperatorTarget {
+    if let Request::Create { name, .. } = request {
+        return OperatorTarget::Create { name: name.clone(), pool };
+    }
+    if let Request::Move { name, .. } = request {
+        return OperatorTarget::Move { name: name.clone(), to_pool: pool };
+    }
+    if let Request::Route { name, .. } = request {
+        return OperatorTarget::Route { name: name.clone(), pool };
+    }
+    if let Request::PoolSigner { name, .. } = request {
+        return OperatorTarget::PoolSigner { name: name.clone(), pool };
+    }
+    if let Request::SettleMember { node, .. } = request {
+        return OperatorTarget::Node { pool, node: node.as_str().to_owned() };
+    }
+    OperatorTarget::PoolKek { pool }
+}
+
+fn cell_target(request: &Request) -> OperatorTarget {
+    if let Request::RotateFounderTrust { .. } = request {
+        return OperatorTarget::FounderTrust;
+    }
+    if let Request::SetAccount { account, .. } = request {
+        return OperatorTarget::Accounts { account: Some(account.clone()) };
+    }
+    if let Request::ListAccounts { .. } = request {
+        return OperatorTarget::Accounts { account: None };
+    }
+    OperatorTarget::StoreAdmission
 }
 
 #[allow(clippy::expect_used, reason = "The variants of a request are strings, numbers and lists, which JSON always takes. A digest of nothing would let one permit pass for another request.")]

@@ -1,0 +1,56 @@
+{
+  "summary": "The recovery image preserves its lineage policy and refuses unknown lineage tags.",
+  "caller_sources": [
+    "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::image_w42_step::lineage_tag": "rust/crates/dr-recovery/src/family_head/recovery/image/image_w42_step.rs",
+    "proof::image_w42_step::lineage_from_tag": "rust/crates/dr-recovery/src/family_head/recovery/image/image_w42_step.rs",
+    "proof::laws::lineage_survives_recovery": "verification/verus/w42_a17_steps/laws.rs",
+    "proof::laws::accepted_tags_are_canonical": "verification/verus/w42_a17_steps/laws.rs",
+    "proof::laws::unknown_tags_have_no_lineage": "verification/verus/w42_a17_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a17-image-lineage-tag": {
+      "defect": "Writes an immutable lineage as mutable.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_w42_step.rs",
+          "find": "        ImageLineage::Immutable => 1,\n",
+          "replace": "        ImageLineage::Immutable => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_w42_step.rs",
+          "function": "lineage_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a17-image-lineage-from-tag": {
+      "defect": "Accepts an unknown tag as a mutable lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_w42_step.rs",
+          "find": "        _ => None,\n",
+          "replace": "        _ => Some(ImageLineage::Mutable),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_w42_step.rs",
+          "function": "lineage_from_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

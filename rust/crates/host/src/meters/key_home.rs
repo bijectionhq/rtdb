@@ -3,6 +3,8 @@
 mod key_home_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_home_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_home_w42_step;
 use key_home_step as step;
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -61,9 +63,13 @@ impl CatalogMetrics for SecondBucketSilence {
         let name = step::series_name(
             step::Series::Silence, SECONDARY_REPAIR_STUCK_TOTAL, SECONDARY_FAILURES_TOTAL, SECONDARY_SILENT_SECONDS,
         );
+        let (seconds, nanos) = self.seconds.iter().map(|second| {
+            let silent = second.reading().silent;
+            (silent.as_secs(), silent.subsec_nanos())
+        }).fold((0, 0), key_home_w42_step::longer);
         Ok(CatalogRows::new(step::single_row(CatalogMetric::Gauge {
             name: name.into(), tags: BTreeMap::new(), unit: None,
-            value: self.seconds.iter().map(|second| second.reading().silent).max().unwrap_or_default().as_secs_f64(),
+            value: std::time::Duration::new(seconds, nanos).as_secs_f64(),
         }), reservation))
     }
 }
@@ -71,6 +77,12 @@ impl CatalogMetrics for SecondBucketSilence {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silence_compares_seconds_before_fractional_seconds() {
+        let samples = [(2, 1), (1, 999_999_999), (2, 5), (2, 3)];
+        assert_eq!(samples.into_iter().fold((0, 0), key_home_w42_step::longer), (2, 5));
+    }
 
     #[test]
     fn the_host_registers_what_it_sees_of_the_second_key_bucket() {

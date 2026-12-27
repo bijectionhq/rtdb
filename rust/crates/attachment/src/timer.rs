@@ -7,6 +7,9 @@ mod name_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[path = "timer/target_step.rs"]
 mod target_step;
+#[allow(clippy::indexing_slicing, reason = "The UUID version and variant are at fixed offsets in a 16-byte array.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod timer_w42_step;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use std::fmt;
@@ -58,7 +61,7 @@ pub struct TimerId(Uuid);
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl TimerId {
     /// The name that `keyed` is: the digest of a slot under the key of its database, which `rtdb_row_deadlines::TimerNames` takes.
-    pub fn of_keyed_name(keyed: [u8; 16]) -> Self { Self(uuid::Builder::from_custom_bytes(keyed).into_uuid()) }
+    pub fn of_keyed_name(keyed: [u8; 16]) -> Self { Self(Uuid::from_bytes(timer_w42_step::keyed_name(keyed))) }
 
     pub fn as_bytes(&self) -> &[u8; 16] { self.0.as_bytes() }
 
@@ -97,6 +100,19 @@ pub struct EventTimer {
 #[cfg(test)]
 mod tests {
     use super::TimerId;
+
+    #[test]
+    fn keyed_names_use_the_custom_uuid_encoding_and_exclude_the_walk_origin() {
+        for byte in u8::MIN..=u8::MAX {
+            let mut keyed = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+            keyed[6] = byte;
+            keyed[8] = !byte;
+            let name = TimerId::of_keyed_name(keyed);
+            assert_eq!(name.0, uuid::Builder::from_custom_bytes(keyed).into_uuid());
+            assert_eq!(TimerId::of_keyed_name(*name.as_bytes()), name);
+        }
+        assert!(TimerId::of_keyed_name([0; 16]) > TimerId::first());
+    }
 
     #[test]
     fn timer_names_accept_only_the_simple_lowercase_spelling() {

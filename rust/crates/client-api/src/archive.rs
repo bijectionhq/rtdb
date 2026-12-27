@@ -19,6 +19,7 @@ use rtdb_value::coord::{DatabaseId, TimedCut, Version};
 use serde::{Deserialize, Serialize};
 
 mod archive_step;
+mod archive_w42_step;
 mod catalog;
 mod custody;
 mod journal;
@@ -81,19 +82,7 @@ impl ArchiveError {
 
 impl From<Refusal> for ArchiveError {
     fn from(refusal: Refusal) -> Self {
-        match refusal {
-            Refusal::AuthorityUnavailable => Self::AuthorityUnavailable,
-            Refusal::GrantRevoked => Self::GrantRevoked,
-            Refusal::SourceChanged => Self::SourceChanged,
-            Refusal::ProviderUnavailable => Self::Unavailable,
-            Refusal::ClosurePending => Self::ClosurePending,
-            Refusal::PublicationUnknown => Self::PublicationUnknown,
-            Refusal::InvalidHistory => Self::InvalidHistory,
-            Refusal::OutsideArchive => Self::OutsideArchive,
-            Refusal::Corrupt => Self::Corrupt,
-            Refusal::Pinned => Self::Pinned,
-            Refusal::TooLarge => Self::TooLarge,
-        }
+        archive_w42_step::archive_error(refusal)
     }
 }
 

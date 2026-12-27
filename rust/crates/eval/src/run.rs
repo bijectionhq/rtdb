@@ -1331,7 +1331,8 @@ fn subscript_value(container: &Value, index: &Value, offset: i128) -> Result<Val
 }
 
 fn statically_present(node: &ProgramNode) -> bool {
-    *node.data_type() != LogicalType::Nothing && !node.data_type().nullable() && !selects_payload(node)
+    let ty = node.data_type();
+    run_step::null_ordering_static_known(selects_payload(node), ty.nullable(), *ty == LogicalType::Nothing)
 }
 
 fn requires_numeric_payload(node: &ProgramNode) -> bool {

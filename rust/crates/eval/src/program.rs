@@ -29,6 +29,10 @@ use crate::selection::SelectionNode;
 mod program_step;
 use program_step as step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod program_w42_step;
+use program_w42_step::{Binary, lower_binary};
+
 /// The overloads for the admitted operand types, including nullable and union legs.
 #[derive(Clone, Debug)]
 pub struct BoundOperator<const N: usize> {
@@ -515,6 +519,53 @@ impl NodeFacts {
 /// A bound subtree with what decides the slot of its parent.
 type Bound = (ProgramNode, NodeFacts);
 
+// Project the plan's flat enum into borrowed families. The projection only repacks
+// fields, and adding a plan variant requires assigning it to exactly one family.
+macro_rules! expression_parts {
+    ($($family:ident { $($variant:ident $pattern:tt => { $($field:ident: $ty:ty),+ }),+ $(,)? })+) => {
+        enum Part<'a> { $($family($family<'a>)),+ }
+        $(enum $family<'a> { $($variant { $($field: &'a $ty),+ }),+ })+
+
+        fn expression_part(expr: &Expr) -> Part<'_> {
+            match expr {
+                $($(Expr::$variant $pattern => Part::$family($family::$variant { $($field),+ }),)+)+
+            }
+        }
+    };
+}
+
+expression_parts! {
+    Atom {
+        Literal(value) => { value: Value },
+        DurationLiteral(literal) => { literal: DurationLiteral },
+        Column { id, .. } => { id: ColumnId },
+        Parameter { index, data_type } => { index: usize, data_type: LogicalType },
+        Correlated { depth, id, data_type } => { depth: usize, id: ColumnId, data_type: LogicalType },
+    }
+    Operation {
+        Unary { op, expr: inner } => { op: UnaryOp, inner: Expr },
+        Binary { op, left, right } => { op: BinaryOp, left: Expr, right: Expr },
+        Call { dispatch, args, return_type } => { dispatch: ComputeDispatch, args: [Expr], return_type: LogicalType },
+        Cast { expr: inner, plan } => { inner: Expr, plan: CastPlan },
+    }
+    Choice {
+        Case { branches, otherwise } => { branches: [(Expr, Expr)], otherwise: Expr },
+        SimpleCase { operand, branches, otherwise } => { operand: Expr, branches: [(Expr, Expr)], otherwise: Expr },
+        Between { operand, low, high, symmetric, order } => { operand: Expr, low: Expr, high: Expr, symmetric: bool, order: PredicateOrder },
+        Coalesce(items) => { items: [Expr] },
+        In { expr: inner, values, negated } => { inner: Expr, values: [Expr], negated: bool },
+    }
+    Composite {
+        Field { expr: inner, name, data_type } => { inner: Expr, name: str, data_type: LogicalType },
+        Subscript { expr: inner, index, base } => { inner: Expr, index: Expr, base: SubscriptBase },
+        List(items) => { items: [Expr] },
+        Struct(fields) => { fields: [(String, Expr)] },
+        RowCopy(fields) => { fields: [rtdb_plan::Field] },
+        Like { expr: inner, pattern, escape, case_insensitive, negated } =>
+            { inner: Expr, pattern: Expr, escape: Option<char>, case_insensitive: bool, negated: bool },
+    }
+}
+
 struct ProgramBinder<'a> {
     schema: &'a Schema,
     catalog: &'a FunctionCatalog,
@@ -571,34 +622,55 @@ impl<'a> ProgramBinder<'a> {
         crate::nested(|| self.bind_node_at(expr))
     }
 
-    /// One arm for each expression, so that a new one does not compile until it is bound.
     fn bind_node_at(&mut self, expr: &Expr) -> Result<Bound> {
-        match expr {
-            Expr::Literal(value) => Ok(leaf(LoweredNode::Literal { data_type: value.logical_type(), value: value.clone() })),
-            Expr::DurationLiteral(literal) => bind_duration(literal),
-            Expr::Column { id, .. } => self.bind_column(*id),
-            Expr::Parameter { index, data_type } =>
+        match expression_part(expr) {
+            Part::Atom(atom) => self.bind_atom(atom),
+            Part::Operation(operation) => self.bind_operation(expr, operation),
+            Part::Choice(choice) => self.bind_choice(expr, choice),
+            Part::Composite(composite) => self.bind_composite(expr, composite),
+        }
+    }
+
+    fn bind_atom(&mut self, part: Atom<'_>) -> Result<Bound> {
+        match part {
+            Atom::Literal { value } => Ok(leaf(LoweredNode::Literal { data_type: value.logical_type(), value: value.clone() })),
+            Atom::DurationLiteral { literal } => bind_duration(literal),
+            Atom::Column { id } => self.bind_column(*id),
+            Atom::Parameter { index, data_type } =>
                 Ok(leaf(LoweredNode::Parameter { index: ParameterIndex(*index), data_type: data_type.clone() })),
-            Expr::Correlated { depth, id, data_type } =>
+            Atom::Correlated { depth, id, data_type } =>
                 Ok(leaf(LoweredNode::Correlated { depth: *depth, id: *id, data_type: data_type.clone() })),
-            Expr::Unary { op, expr: inner } => self.bind_unary(expr, *op, inner),
-            Expr::Binary { op: BinaryOp::And, left, right } => self.bind_and(expr, left, right),
-            Expr::Binary { op: BinaryOp::Or, left, right } => self.bind_or(expr, left, right),
-            Expr::Binary { op, left, right } => self.bind_binary(expr, *op, left, right),
-            Expr::Call { dispatch, args, return_type } => self.bind_call(dispatch, args, return_type),
-            Expr::Cast { expr: inner, plan } => self.bind_cast(inner, plan),
-            Expr::Case { branches, otherwise } => self.bind_case(expr, branches, otherwise),
-            Expr::SimpleCase { operand, branches, otherwise } => self.bind_simple_case(expr, operand, branches, otherwise),
-            Expr::Between { operand, low, high, symmetric, order } =>
+        }
+    }
+
+    fn bind_operation(&mut self, expr: &Expr, part: Operation<'_>) -> Result<Bound> {
+        match part {
+            Operation::Unary { op, inner } => self.bind_unary(expr, *op, inner),
+            Operation::Binary { op, left, right } => self.bind_binary(expr, *op, left, right),
+            Operation::Call { dispatch, args, return_type } => self.bind_call(dispatch, args, return_type),
+            Operation::Cast { inner, plan } => self.bind_cast(inner, plan),
+        }
+    }
+
+    fn bind_choice(&mut self, expr: &Expr, part: Choice<'_>) -> Result<Bound> {
+        match part {
+            Choice::Case { branches, otherwise } => self.bind_case(expr, branches, otherwise),
+            Choice::SimpleCase { operand, branches, otherwise } => self.bind_simple_case(expr, operand, branches, otherwise),
+            Choice::Between { operand, low, high, symmetric, order } =>
                 self.bind_between(expr, [operand, low, high], *symmetric, *order),
-            Expr::Coalesce(items) => self.bind_coalesce(expr, items),
-            Expr::In { expr: inner, values, negated } => self.bind_in(expr, inner, values, *negated),
-            Expr::Field { expr: inner, name, data_type } => self.bind_field(inner, name, data_type),
-            Expr::Subscript { expr: inner, index, base } => self.bind_subscript(expr, inner, index, *base),
-            Expr::List(items) => self.bind_list(expr, items),
-            Expr::Struct(fields) => self.bind_struct(expr, fields),
-            Expr::RowCopy(fields) => self.bind_row_copy(expr, fields),
-            Expr::Like { expr: inner, pattern, escape, case_insensitive, negated } => {
+            Choice::Coalesce { items } => self.bind_coalesce(expr, items),
+            Choice::In { inner, values, negated } => self.bind_in(expr, inner, values, *negated),
+        }
+    }
+
+    fn bind_composite(&mut self, expr: &Expr, part: Composite<'_>) -> Result<Bound> {
+        match part {
+            Composite::Field { inner, name, data_type } => self.bind_field(inner, name, data_type),
+            Composite::Subscript { inner, index, base } => self.bind_subscript(expr, inner, index, *base),
+            Composite::List { items } => self.bind_list(expr, items),
+            Composite::Struct { fields } => self.bind_struct(expr, fields),
+            Composite::RowCopy { fields } => self.bind_row_copy(expr, fields),
+            Composite::Like { inner, pattern, escape, case_insensitive, negated } => {
                 let (input, facts) = self.bind_node(inner)?;
                 let (pattern, pattern_facts) = self.bind_pattern(pattern, *escape, *case_insensitive)?;
                 Ok(self.lowered(LoweredNode::Like {
@@ -631,28 +703,19 @@ impl<'a> ProgramBinder<'a> {
         Ok((left, right, left_facts.combine(right_facts)))
     }
 
-    fn bind_and(&mut self, expr: &Expr, left: &Expr, right: &Expr) -> Result<Bound> {
-        let (left, right, facts) = self.bind_pair(left, right)?;
-        let node = SelectionNode::And { left: Box::new(left), right: Box::new(right), data_type: expr.data_type() };
-        Ok(self.selected(node, facts))
-    }
-
-    fn bind_or(&mut self, expr: &Expr, left: &Expr, right: &Expr) -> Result<Bound> {
-        let (left, right, facts) = self.bind_pair(left, right)?;
-        let node = SelectionNode::Or { left: Box::new(left), right: Box::new(right), data_type: expr.data_type() };
-        Ok(self.selected(node, facts))
-    }
-
     fn bind_binary(&mut self, expr: &Expr, op: BinaryOp, left: &Expr, right: &Expr) -> Result<Bound> {
         let (left, right, facts) = self.bind_pair(left, right)?;
-        let scalar = binary_op_to_scalar(op).ok_or_else(|| {
-            Anomaly::from_code(rtdb_lang::errors::UNKNOWN_SCALAR, "Boolean operators lower to selections")
-        })?;
-        let kernel = BoundOperator::new(scalar, [left.data_type(), right.data_type()], self.catalog);
-        let node = LoweredNode::Binary {
-            op, kernel, left: Box::new(left), right: Box::new(right), data_type: expr.data_type(),
-        };
-        Ok(self.lowered(node, facts))
+        let left = Box::new(left);
+        let right = Box::new(right);
+        match lower_binary(op) {
+            Binary::And => Ok(self.selected(SelectionNode::And { left, right, data_type: expr.data_type() }, facts)),
+            Binary::Or => Ok(self.selected(SelectionNode::Or { left, right, data_type: expr.data_type() }, facts)),
+            Binary::Kernel(scalar) => {
+                let kernel = BoundOperator::new(scalar, [left.data_type(), right.data_type()], self.catalog);
+                let node = LoweredNode::Binary { op, kernel, left, right, data_type: expr.data_type() };
+                Ok(self.lowered(node, facts))
+            }
+        }
     }
 
     /// Binds `items` in their order, and adds what they read to `facts`.
@@ -877,61 +940,7 @@ fn unary_op_to_scalar(op: UnaryOp) -> Option<ScalarId> {
     }
 }
 
-/// Maps binary operators with scalar equivalents to [`ScalarId`]. Each family names the scalars of its own operators.
+/// Scalar lookup for constant folding and execution uses the binder's dispatch.
 pub(crate) fn binary_op_to_scalar(op: BinaryOp) -> Option<ScalarId> {
-    match op {
-        BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Concat =>
-            value_scalar(op),
-        BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom => equality_scalar(op),
-        BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => order_scalar(op),
-        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => bit_scalar(op),
-        BinaryOp::And | BinaryOp::Or => None,
-    }
-}
-
-/// The scalar of an operator that computes a number or a text, `None` for any other operator.
-fn value_scalar(op: BinaryOp) -> Option<ScalarId> {
-    match op {
-        BinaryOp::Add => Some(ScalarId::Add),
-        BinaryOp::Subtract => Some(ScalarId::Sub),
-        BinaryOp::Multiply => Some(ScalarId::Mul),
-        BinaryOp::Divide => Some(ScalarId::Div),
-        BinaryOp::Modulo => Some(ScalarId::Mod),
-        BinaryOp::Concat => Some(ScalarId::Concat),
-        _ => None,
-    }
-}
-
-/// The scalar of an operator that asks whether two values are the same, `None` for any other operator.
-fn equality_scalar(op: BinaryOp) -> Option<ScalarId> {
-    match op {
-        BinaryOp::Eq => Some(ScalarId::Eq),
-        BinaryOp::NotEq => Some(ScalarId::NotEq),
-        BinaryOp::IsDistinctFrom => Some(ScalarId::DistinctFrom),
-        BinaryOp::IsNotDistinctFrom => Some(ScalarId::NullEq),
-        _ => None,
-    }
-}
-
-/// The scalar of an operator that orders two values, `None` for any other operator.
-fn order_scalar(op: BinaryOp) -> Option<ScalarId> {
-    match op {
-        BinaryOp::Lt => Some(ScalarId::Lt),
-        BinaryOp::LtEq => Some(ScalarId::LtEq),
-        BinaryOp::Gt => Some(ScalarId::Gt),
-        BinaryOp::GtEq => Some(ScalarId::GtEq),
-        _ => None,
-    }
-}
-
-/// The scalar of an operator over bits, `None` for any other operator.
-fn bit_scalar(op: BinaryOp) -> Option<ScalarId> {
-    match op {
-        BinaryOp::BitAnd => Some(ScalarId::BitAnd),
-        BinaryOp::BitOr => Some(ScalarId::BitOr),
-        BinaryOp::BitXor => Some(ScalarId::BitXor),
-        BinaryOp::ShiftLeft => Some(ScalarId::BitShiftLeft),
-        BinaryOp::ShiftRight => Some(ScalarId::BitShiftRight),
-        _ => None,
-    }
+    program_w42_step::scalar(lower_binary(op))
 }

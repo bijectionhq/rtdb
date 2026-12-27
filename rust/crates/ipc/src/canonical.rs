@@ -369,14 +369,13 @@ fn key_values<'b>(
     metadata: &std::collections::HashMap<String, String>,
     field: bool,
 ) -> WIPOffset<Vector<'b, ForwardsUOffset<rtdb_arrow_ipc::KeyValue<'b>>>> {
-    fn rank(key: &str) -> (u8, &str) {
-        let group = canonical_step::metadata_key_group(key == EXTENSION_NAME_KEY, key == EXTENSION_METADATA_KEY);
-        (group, key)
-    }
     let mut values: Vec<(&String, &String)> = metadata.iter()
         .filter(|(key, _)| canonical_step::include_metadata_entry(field, reserved(key.as_str())))
         .collect();
-    values.sort_by(|left, right| rank(left.0.as_str()).cmp(&rank(right.0.as_str())));
+    values.sort_by_key(|&(key, _)| {
+        let key = key.as_str();
+        (canonical_step::metadata_key_group(key == EXTENSION_NAME_KEY, key == EXTENSION_METADATA_KEY), key)
+    });
     let entries: Vec<_> = values
         .into_iter()
         .map(|(key, value)| {

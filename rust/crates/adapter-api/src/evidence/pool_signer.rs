@@ -9,14 +9,21 @@ use rtdb_value::error::Result;
 
 use crate::cell::v1 as cell;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_signer_w42_step;
+use pool_signer_w42_step::Selection;
+
 /// The root id under which a pool's node names that pool's own signer, as `rtdb.cell.v1.GrantRoots` does.
 pub const POOL_SIGNER_ROOT: &str = "pool-signer";
 
 /// The signer that `roots` name for the pool that was asked. A pool without one seals nothing.
 pub fn of_roots(roots: &cell::GrantRootSet) -> Result<PoolSignerSlot> {
     let mut named = roots.roots.iter().filter(|root| root.root_id == POOL_SIGNER_ROOT);
-    let root = named.next().ok_or_else(|| Invalid::Downgrade.anomaly())?;
-    if named.next().is_some() { return Err(Invalid::Malformed.anomaly()); }
+    let root = match pool_signer_w42_step::select(named.next(), named.next().is_some()) {
+        Selection::Missing => return Err(Invalid::Downgrade.anomaly()),
+        Selection::Duplicate => return Err(Invalid::Malformed.anomaly()),
+        Selection::Unique(root) => root,
+    };
     match serde_json::from_slice(&root.rule).map_err(|_| Invalid::Malformed.anomaly())? {
         RootRule::Single { key } => PoolSignerSlot::new(root.version, key),
         RootRule::Threshold(_) => Err(Invalid::Malformed.anomaly()),

@@ -1,0 +1,56 @@
+{
+  "summary": "The binder and constant folder agree on each binary kernel and leave conjunction and disjunction to short-circuit evaluation.",
+  "caller_sources": [
+    "rust/crates/eval/src/program.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::program_w42_step::lower_binary": "rust/crates/eval/src/program/program_w42_step.rs",
+    "proof::program_w42_step::scalar": "rust/crates/eval/src/program/program_w42_step.rs",
+    "proof::laws::only_short_circuit_operators_skip_the_kernel": "verification/verus/w42_a14_steps/laws.rs",
+    "proof::laws::the_folder_gets_the_bound_kernel": "verification/verus/w42_a14_steps/laws.rs",
+    "proof::laws::null_safe_comparisons_keep_their_polarity": "verification/verus/w42_a14_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a14-lower-binary": {
+      "defect": "Binds disjunction as a conjunction.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/program/program_w42_step.rs",
+          "find": "        BinaryOp::Or => return Binary::Or,",
+          "replace": "        BinaryOp::Or => return Binary::And,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/program/program_w42_step.rs",
+          "function": "lower_binary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a14-scalar": {
+      "defect": "Drops the selected scalar before constant folding.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/program/program_w42_step.rs",
+          "find": "        Binary::Kernel(scalar) => Some(scalar),",
+          "replace": "        Binary::Kernel(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/program/program_w42_step.rs",
+          "function": "scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

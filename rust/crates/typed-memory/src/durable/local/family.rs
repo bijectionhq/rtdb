@@ -29,6 +29,9 @@ mod family_step;
 mod family_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_w32_step;
+#[path = "family_w42_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_w42_step;
 use family_step::{FamilyTurn, Moment, Roster};
 use family_w32_step::Discarding;
 
@@ -410,6 +413,12 @@ struct Published {
 }
 
 impl Published {
+    fn live_member(&self, id: &Id, opening: &std::sync::Weak<()>) -> Option<&Member> {
+        let member = self.live.get(id)?;
+        let alive = member.opening.ptr_eq(opening).then(|| opening.upgrade().is_some());
+        family_w42_step::member_at(member, alive)
+    }
+
     fn capture<A: FamilyWriters>(families: &FamilySet<A>, members: &[&MemoryDatabase]) -> io::Result<Self> {
         let mut live = BTreeMap::new();
         for db in members {
@@ -727,10 +736,9 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     fn delivery_guard(&mut self, commit: Option<FamilyCommit>) -> Result<rtdb_effects::journal::AnswerGuard, FamilyError> {
         self.answer_guard().map_err(|error| {
             self.stop();
-            match commit {
-                Some(commit) => commit.withheld(error),
-                None => FamilyError::maintenance(self.sequence(), FamilyMaintenance::Delivery(error)),
-            }
+            let held = commit.map(|commit| (commit.sequence, commit.append));
+            let (sequence, append) = family_w42_step::delivery_record(self.sequence(), held);
+            FamilyError::Maintenance { sequence, append, failure: FamilyMaintenance::Delivery(error) }
         })
     }
 
@@ -742,8 +750,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         let _guard = self.answer_guard()?;
         let (id, key) = db.family_opening();
         let opening = db.publication.membership();
-        let member = self.roster.live.get(&id)
-            .filter(|member| member.opening.ptr_eq(&opening) && opening.upgrade().is_some())
+        let member = self.roster.live_member(&id, &opening)
             .ok_or_else(|| invalid("unpublished source"))?;
         require!(family_step::published_issuer(db.publication.matches(Some(&self.generation)),
             Some((member.key == key, member.cut == db.cut()))), "stale member generation");
@@ -765,8 +772,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         })?;
         let (id, key) = db.family_opening();
         let opening = db.publication.membership();
-        let entry = self.roster.live.get(&id)
-            .filter(|member| member.opening.ptr_eq(&opening) && opening.upgrade().is_some())
+        let entry = self.roster.live_member(&id, &opening)
             .map(|member| (member.key == key, member.cut == db.cut()));
         if !family_step::published_issuer(db.publication.matches(Some(&self.generation)), entry) {
             return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),

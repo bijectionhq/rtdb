@@ -1,0 +1,25 @@
+{
+  "summary": "When a settlement refusal stops a writer and which refusal an ended node's settlement plan reports.",
+  "caller_sources": [
+    "rust/crates/log/src/seat.rs",
+    "rust/crates/cell/src/logkeeper_logs/ended_nodes.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::seat_w42_step::stops_writer": "rust/crates/log/src/seat/seat_w42_step.rs",
+    "proof::ended_nodes_w42_step::refused": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_w42_step.rs",
+    "proof::ended_nodes_w42_step::finish": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_w42_step.rs",
+    "proof::laws::withdrawal_stands": "verification/verus/w42_a10_steps/laws.rs",
+    "proof::laws::two_refusals": "verification/verus/w42_a10_steps/laws.rs",
+    "proof::laws::completed_after_miss": "verification/verus/w42_a10_steps/laws.rs",
+    "proof::ended_nodes_w42_step::remains_blocked": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_w42_step.rs",
+    "proof::laws::unread_decision_keeps_the_block": "verification/verus/w42_a10_steps/laws.rs"
+  },
+  "controls": {}
+}

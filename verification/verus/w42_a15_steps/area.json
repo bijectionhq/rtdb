@@ -1,0 +1,43 @@
+{
+  "summary": "Refusal detail precedence, saturation of pause durations and nullable columns in unique tuples.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/status/received.rs",
+    "rust/crates/domain/src/pause.rs",
+    "rust/crates/typed/src/judge.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::received_w42_step::resolve": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
+    "proof::pause_w42_step::pause_nanos": "rust/crates/domain/src/pause/pause_w42_step.rs",
+    "proof::judge_w42_step::stores": "rust/crates/typed/src/judge/judge_w42_step.rs",
+    "proof::laws::nested_detail": "verification/verus/w42_a15_steps/laws.rs",
+    "proof::laws::widen_column": "verification/verus/w42_a15_steps/laws.rs",
+    "proof::laws::missing_column": "verification/verus/w42_a15_steps/laws.rs",
+    "proof::laws::ordered_pauses": "verification/verus/w42_a15_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a15-received-resolve": {
+      "defect": "Discards a known refusal detail in favor of the general answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
+          "find": "        Some(specific) => specific,",
+          "replace": "        Some(_) => general,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
+          "function": "resolve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -37,6 +37,8 @@ pub mod file;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod file_block;
 pub mod funded;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lib_w42_step;
 pub mod nulls;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod patch_room;
@@ -92,10 +94,9 @@ pub fn block_root(metadata: &[u8]) -> Result<rtdb_arrow_ipc::Message<'_>> {
 }
 
 /// The zeros of an alignment gap.
-#[allow(clippy::indexing_slicing, reason = "Every caller aligns to 8 or 64 bytes, so a gap is shorter than 64.")]
 pub fn zeros(gap: usize) -> &'static [u8] {
     const ZEROS: &[u8; 64] = &[0; 64];
-    &ZEROS[..gap]
+    lib_w42_step::padding(ZEROS, gap)
 }
 
 pub fn buffer_of(data: &ArrayData, position: usize) -> Result<&Buffer> {

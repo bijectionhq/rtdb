@@ -9,6 +9,9 @@
 //! (`logkeeper_contract::Heads::seal`); nothing here does. Every record carries a format number
 //! inside its envelope; a reader refuses a format it does not know.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod registers_w42_step;
+
 use std::sync::Arc;
 
 use rtdb_blob::RegisterSpace;
@@ -18,8 +21,24 @@ use sha2::{Digest, Sha256};
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
 /// position of their rank id, a database at the position of its id, a timer prefix at its own.
 pub fn ring_position(key: &str) -> String {
-    let digest = Sha256::digest(key.as_bytes());
-    digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+    let digest: [u8; 32] = Sha256::digest(key.as_bytes()).into();
+    let mut position = String::with_capacity(16);
+    for byte in registers_w42_step::ring_prefix(&digest) {
+        let (high, low) = registers_w42_step::hex_pair(byte);
+        position.push(char::from(high));
+        position.push(char::from(low));
+    }
+    position
+}
+
+#[cfg(test)]
+#[test]
+fn ring_positions_preserve_leading_zeroes_and_lowercase_digits() {
+    for key in ["", "rtdb", "cell", "0123456789"] {
+        let digest = Sha256::digest(key.as_bytes());
+        let expected: String = digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(ring_position(key), expected);
+    }
 }
 
 /// The cell's typed register ports over its register objects.

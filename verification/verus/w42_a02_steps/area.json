@@ -1,0 +1,166 @@
+{
+  "summary": "Journal batch ordinals, tip and replay checks, delivery failures and the settled prefix of held copies.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/local.rs",
+    "rust/crates/fold-persisted/src/history/held_copies.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::local_w42_step::ends_at": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+    "proof::local_w42_step::ordinal": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+    "proof::local_w42_step::holds": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+    "proof::local_w42_step::answering": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+    "proof::local_w42_step::image_fits": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+    "proof::local_w42_step::bound_frame": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+    "proof::local_w42_step::classify": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+    "proof::held_copies_w42_step::settled": "rust/crates/fold-persisted/src/history/held_copies/held_copies_w42_step.rs",
+    "proof::laws::batch_positions_fit": "verification/verus/w42_a02_steps/laws.rs",
+    "proof::laws::held_tip_is_last": "verification/verus/w42_a02_steps/laws.rs",
+    "proof::laws::withheld_keeps_the_batch_end": "verification/verus/w42_a02_steps/laws.rs",
+    "proof::laws::opening_hides_the_suffix": "verification/verus/w42_a02_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a02-local-ends-at": {
+      "defect": "Accepts a shorter span than the number of records.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "find": "    through >= start && through - start == count\n",
+          "replace": "    through >= start && through - start <= count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "function": "ends_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a02-local-ordinal": {
+      "defect": "Assigns the predecessor to the first record.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "find": "    start + index + 1\n",
+          "replace": "    start + index\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a02-local-holds": {
+      "defect": "Accepts another tip with the same sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "find": "    same_tip && observed == wanted\n",
+          "replace": "    observed == wanted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a02-local-answering": {
+      "defect": "Misses a single outstanding delivery guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "find": "    owners > 1\n",
+          "replace": "    owners > 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "function": "answering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a02-local-image-fits": {
+      "defect": "Refuses the maximum legal checkpoint limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "find": "    limit <= maximum\n",
+          "replace": "    limit < maximum\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "function": "image_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a02-local-bound-frame": {
+      "defect": "Accepts a frame bound to another predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "find": "    kind && prior && next\n",
+          "replace": "    kind && next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "function": "bound_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a02-local-classify": {
+      "defect": "Drops the fresh tip of a withheld reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "find": "        (Err(error), Some(tip)) => Failure::Withheld(tip, error),\n",
+          "replace": "        (Err(error), Some(_)) => Failure::Storage(error),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a02-held-copies-settled": {
+      "defect": "Exposes the first record of an open preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies/held_copies_w42_step.rs",
+          "find": "        Some(at) => at - 1,\n",
+          "replace": "        Some(at) => at,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies/held_copies_w42_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

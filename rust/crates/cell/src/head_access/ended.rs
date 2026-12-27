@@ -199,14 +199,18 @@ impl LookedEnd {
             Ok(OwnHead::Unborn) => return Self::silent(HeadLook::Unborn, through, None),
             Err(error) => return Self::silent(HeadLook::Unread, through, Some(error)),
         };
-        let SettledHead { pool, head, .. } = &*settled;
+        Self::read_settled(&settled, loss).await
+    }
+
+    async fn read_settled(settled: &SettledHead, loss: Option<&LossRecord>) -> Self {
+        let SettledHead { pool, head, .. } = settled;
         let end = match crate::head_evidence::feed_end(head) {
             Ok(end) => end,
             Err(error) => return Self::silent(HeadLook::Unread, pool, Some(error)),
         };
         let read = end.as_ref().map_or(EndRead::Silent, rtdb_head_look::read_head_end);
         let stated = match read {
-            EndRead::Dropped => match selected_drop(&settled).await {
+            EndRead::Dropped => match selected_drop(settled).await {
                 Ok(drop) => Some(StatedEnd::of(pool, DatabaseEnd::Dropped, head, drop.as_ref())),
                 Err(error) => return Self::silent(HeadLook::Unread, pool, Some(error)),
             },

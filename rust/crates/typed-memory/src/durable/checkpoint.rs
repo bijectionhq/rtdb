@@ -11,6 +11,8 @@ use super::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checkpoint_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checkpoint_w42_step;
 
 /// Full history uses an external key. An installation supplies its own private directory and retains the key in it.
 pub(super) enum Opening {
@@ -69,8 +71,14 @@ fn encode(
 /// encoder as rotation so a format change cannot omit envelope bytes.
 pub(super) fn image_limit(object_limit: usize, host_bytes: usize) -> io::Result<usize> {
     let envelope = encode(&[0; 8], [0; 16], [0; 32], 0, &[], &[])?;
-    object_limit.checked_sub(envelope.len()).and_then(|left| left.checked_sub(host_bytes))
+    checkpoint_w42_step::image_room(object_limit, envelope.len(), host_bytes)
         .ok_or_else(|| io::ErrorKind::FileTooLarge.into())
+}
+
+/// Read the suffix end only after the keeper shows the exact root we offered.
+fn holds_checkpoint(journal: &dyn Journal, through: u64, image: &[u8], end: u64) -> bool {
+    let observed = (journal.root() == (through, image)).then(|| journal.end());
+    checkpoint_w42_step::publication_matches(observed, end)
 }
 
 pub(super) fn snapshot_bytes(format: &[u8; 8], database: &MemoryDatabase, sequence: u64) -> io::Result<Vec<u8>> {
@@ -108,7 +116,7 @@ impl Installation {
         let image = root.export_full_snapshot_bytes().map_err(io::Error::other)?;
         let bytes = encode(REGISTERED, id, host_key, 0, host, &image)?;
         let journal = dir.create(Kind::Installation, id, wrapping, &bytes)?;
-        require!(journal.root() == (0, bytes.as_slice()) && journal.end() == 0, "wrong initial checkpoint");
+        require!(holds_checkpoint(journal.as_ref(), 0, &bytes, 0), "wrong initial checkpoint");
         Ok(Self { journal, id })
     }
 
@@ -278,22 +286,11 @@ impl<D> DurableSession<KeeperMedium, D> {
         }
         // An oversized image was never offered. The original root and
         // suffix are intact, so collection can reduce the next capture.
-        if image.len() > self.log.file.0.object_limit() {
+        if !checkpoint_w42_step::fits_object(image.len(), self.log.file.0.object_limit()) {
             return Err(RotationError::Capacity);
         }
-        let position = Position::Checkpoint(through);
-        let receipt = match self.log.file.0.commit(Write { position, bytes: image }) {
-            Ok(Held(expected)) | Err(CommitError::Unknown(expected, _)) if expected.position != position => {
-                self.stop();
-                return Err(RotationError::Local(invalid("wrong checkpoint expectation")));
-            }
-            Ok(Held(expected)) => expected,
-            Err(error) => {
-                self.stop();
-                return Err(RotationError::Checkpoint { through, error });
-            }
-        };
-        if self.log.file.0.root() != (through, image) || self.log.file.0.end() != end {
+        let receipt = self.commit_prefix(through, image)?;
+        if !holds_checkpoint(self.log.file.0.as_ref(), through, image, end) {
             self.stop();
             return Err(RotationError::Checkpoint {
                 through, error: CommitError::Unknown(receipt, invalid("wrong checkpoint publication")),
@@ -301,6 +298,21 @@ impl<D> DurableSession<KeeperMedium, D> {
         }
         self.checkpoint = through;
         Ok(receipt)
+    }
+
+    fn commit_prefix(&mut self, through: u64, image: &[u8]) -> Result<Expectation, RotationError> {
+        let position = Position::Checkpoint(through);
+        match self.log.file.0.commit(Write { position, bytes: image }) {
+            Ok(Held(expected)) | Err(CommitError::Unknown(expected, _)) if expected.position != position => {
+                self.stop();
+                Err(RotationError::Local(invalid("wrong checkpoint expectation")))
+            }
+            Ok(Held(expected)) => Ok(expected),
+            Err(error) => {
+                self.stop();
+                Err(RotationError::Checkpoint { through, error })
+            }
+        }
     }
 }
 
@@ -348,7 +360,7 @@ impl DurableSession<KeeperMedium, Destination> {
     }
 
     pub fn accepts_answer(&self, epoch: &AnswerEpoch) -> bool {
-        !self.stopped() && Arc::ptr_eq(&self.destination.answers, &epoch.0)
+        checkpoint_w42_step::accepts_epoch(self.stopped(), Arc::ptr_eq(&self.destination.answers, &epoch.0))
     }
 
     /// Rotation can shorten the WAL or discharge a physical obligation.

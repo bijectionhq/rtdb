@@ -1,0 +1,94 @@
+{
+  "summary": "Pure decisions for partner import deadlines, series prefix charges and the handoff of unconfirmed holds.",
+  "caller_sources": [
+    "rust/crates/cell/src/control/partner_node.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
+    "rust/crates/lineage/src/lineage/unconfirmed_holds.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::partner_node_w42_step::import_millis": "rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs",
+    "proof::values_w42_step::first_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+    "proof::values_w42_step::copy_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+    "proof::unconfirmed_holds_w42_step::handoff": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
+    "proof::laws::due_order": "verification/verus/w42_a07_steps/laws.rs",
+    "proof::laws::charges_compose": "verification/verus/w42_a07_steps/laws.rs",
+    "proof::laws::repeated_handoff": "verification/verus/w42_a07_steps/laws.rs"
+  },
+  "controls": {
+    "w42-a07-partner-node-import-millis": {
+      "defect": "Schedules an import before the epoch one millisecond late.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs",
+          "find": "        -whole - 1\n",
+          "replace": "        -whole\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs",
+          "function": "import_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a07-values-first-charge": {
+      "defect": "Charges a full page for a short value.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+          "find": "    if length < width { length } else { width }\n",
+          "replace": "    if length == 0 { length } else { width }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+          "function": "first_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a07-values-copy-charge": {
+      "defect": "Charges a copy for a value that exactly fills its first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+          "find": "if length > width { Some(prefix) } else { None }",
+          "replace": "if length >= width { Some(prefix) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+          "function": "copy_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a07-unconfirmed-holds-handoff": {
+      "defect": "Releases the units of a new hold while a decision is still owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
+          "find": "    } else if finalized {\n",
+          "replace": "    } else if !finalized {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
+          "function": "handoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
