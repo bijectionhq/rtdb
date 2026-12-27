@@ -50,8 +50,10 @@ It finds a new series in the sources only by a full name that ends in `_total`, 
 
 `contracts/signing-domains.json` publishes the strings that keep RTDB's signatures apart, for a repository that must not sign under one that begins like them.
 A last NUL byte is written `\0`, which JSON escapes once more.
-When you add a `SigningDomain`, change its version, or sign raw bytes under a new constant, change its entry in the same commit.
+When you add a `SigningDomain` or change its version, change its entry in the same commit.
+A statement that is signed as raw bytes has its context in the `raw` group of `SigningDomain`, and no constant of its own.
 `dev/lint-signing-domains.py` refuses a difference between the file and the sources in either direction, and code that checks a raw signature that it does not name.
+`tools/crate-graph/domain_tags.py` refuses a tag of a digest, a code or a derived key that begins another tag or a signing context.
 
 == Moving the Logkeeper pin
 

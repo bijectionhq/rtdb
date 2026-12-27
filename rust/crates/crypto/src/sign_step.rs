@@ -68,3 +68,38 @@ pub(crate) fn der_signature_allowed(is_p256: bool) -> bool {
 pub(crate) fn signing_context_valid(len: usize) -> bool {
     len > 0
 }
+
+/// The fixed-width signature of a COSE envelope, if there are as many bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) <==> (bytes@.len() == 64),
+        out matches Some(sig) ==> (forall|j: int| 0 <= j < 64 ==> #[trigger] sig@[j] == bytes@[j]),
+))]
+pub(crate) fn cose_signature(bytes: &[u8]) -> Option<[u8; 64]> {
+    if bytes.len() != 64 { return None; }
+    let mut signature = [0u8; 64];
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            bytes@.len() == 64,
+            i <= 64,
+            forall|j: int| 0 <= j < i ==> #[trigger] signature@[j] == bytes@[j],
+        decreases 64 - i,
+    ))]
+    while i < 64 {
+        signature[i] = bytes[i];
+        i += 1;
+    }
+    Some(signature)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cose_signature;
+
+    #[test]
+    fn a_cose_signature_has_both_halves() {
+        assert_eq!(cose_signature(&[0; 63]), None);
+        assert_eq!(cose_signature(&[7; 64]), Some([7; 64]));
+        assert_eq!(cose_signature(&[0; 65]), None);
+    }
+}

@@ -6,6 +6,7 @@ use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_crypto::symmetric::same_secret;
 use rtdb_session::{host::SessionHost, node_runtime::Node};
 use rtdb_auth::{AnswerRelease, Right};
 use logkeeper_effects::WallClock;
@@ -378,7 +379,7 @@ impl Service {
         if service_step::admit_chain_conflicts(chain.is_some(), cookie.is_some(), bearer.is_some(), forwarded_peer.is_some()) {
             return Err(login::unauthenticated("A capability chain opens its own Flight SQL session"));
         }
-        if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
+        if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !same_secret(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
         let (session, minted, lease, place) = if let Some(id) = bearer.or(cookie) {
             if forwarded_peer.is_some() {
                 return Err(login::unauthenticated("Forwarded peer proof is for a new session"));
@@ -408,7 +409,7 @@ impl Service {
             };
             self.0.auth.authenticator.admits_from(&session.caller.principal, peer.as_deref()).map_err(login::auth_error)?;
             if let Some(raw) = credentials.raw() {
-                if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
+                if session.caller.mac.is_none_or(|mac| !same_secret(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
             }
             let place = place(&session.caller.principal)?;
             let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;

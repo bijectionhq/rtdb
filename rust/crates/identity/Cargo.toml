@@ -31,7 +31,6 @@ rtdb-domain.workspace = true
 rtdb-store.workspace = true
 rtdb-crypto.workspace = true
 rtdb-net.workspace = true
-aws-lc-rs = "=1.19.0"
 logkeeper-contract.workspace = true
 logkeeper-net = { workspace = true, features = ["tls"] }
 rtdb-effects.workspace = true
@@ -41,6 +40,7 @@ parking_lot.workspace = true
 rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde.workspace = true
+sha2.workspace = true
 time = "0.3"
 tokio.workspace = true
 tokio-util.workspace = true

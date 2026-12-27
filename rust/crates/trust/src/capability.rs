@@ -3,11 +3,10 @@ use std::{
     future::Future,
 };
 
-use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::{
-    KeyDigest, PublicKey, SignatureAlgorithm, Signer,
+    KeyDigest, PublicKey, SignatureAlgorithm, Signer, SigningKey,
     signed::{Signable, Signed, SigningDomain},
 };
 use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, scope::{DecisionScope, ScopeGrant, ScopeFilter, RowAnswers, RowWrites, WriteLabels}, timestamp::Timestamp};
@@ -1684,20 +1683,15 @@ impl<S: Attestable> Attestation<S> {
 
 pub struct PoolSigner {
     version: u64,
-    key: Ed25519KeyPair,
-    public_key: PublicKey,
+    key: SigningKey,
 }
 
 impl PoolSigner {
     pub const RIGHTS: RightSet = RightSet::only(Right::Read)
         .with(Right::Write);
 
-    #[allow(clippy::expect_used, reason = "The type fixes the seed at 32 bytes, and the public key is the one of the pair just made.")]
     pub fn new(version: u64, seed: &[u8; 32]) -> Self {
-        let key = Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed");
-        let public_key = PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref())
-            .expect("generated Ed25519 public key");
-        Self { version, key, public_key }
+        Self { version, key: SigningKey::from_ed25519_seed(seed) }
     }
 
     pub fn version(&self) -> u64 {
@@ -1705,7 +1699,7 @@ impl PoolSigner {
     }
 
     pub fn slot(&self) -> PoolSignerSlot {
-        PoolSignerSlot { version: self.version, key: self.public_key.clone() }
+        PoolSignerSlot { version: self.version, key: self.key.public_key().clone() }
     }
 
     pub fn attest<S: Attestable>(&self, statement: S, now: Timestamp) -> Option<Signed<Attestation<S>>> {
@@ -1743,19 +1737,15 @@ impl PoolSigner {
 
 impl Signer for PoolSigner {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
-        Ok(self.key.sign(message).as_ref().to_vec())
+        self.key.sign(message)
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        self.key
-            .sign(message)
-            .as_ref()
-            .try_into()
-            .map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature"))
+        self.key.sign_cose(message)
     }
 
     fn public_key(&self) -> &PublicKey {
-        &self.public_key
+        self.key.public_key()
     }
 }
 

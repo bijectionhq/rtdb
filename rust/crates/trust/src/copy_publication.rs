@@ -166,35 +166,9 @@ fn refused() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
-    use rtdb_crypto::{SignatureAlgorithm, Signer};
+    use rtdb_crypto::{Signer, SigningKey};
 
     use super::*;
-
-    struct Client {
-        key: Ed25519KeyPair,
-        public: PublicKey,
-    }
-
-    impl Client {
-        fn from_seed(seed: [u8; 32]) -> Self {
-            let key = Ed25519KeyPair::from_seed_unchecked(&seed).unwrap();
-            let public = PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap();
-            Self { key, public }
-        }
-    }
-
-    impl Signer for Client {
-        fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
-            Ok(self.key.sign(message).as_ref().to_vec())
-        }
-
-        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-            Ok(self.key.sign(message).as_ref().try_into().expect("an Ed25519 signature is 64 bytes"))
-        }
-
-        fn public_key(&self) -> &PublicKey { &self.public }
-    }
 
     fn publication() -> CopyPublication {
         let cell = CellName::try_from("cell".to_owned()).unwrap();
@@ -211,7 +185,7 @@ mod tests {
 
     #[test]
     fn a_consent_opens_only_for_its_exact_publication_and_signing_key() {
-        let signer = Client::from_seed([9; 32]);
+        let signer = SigningKey::from_ed25519_seed(&[9; 32]);
         let consented = publication();
         let signed = Signed::sign(&consented, &signer).unwrap().into_bytes();
         let spki = signer.public_key().spki().to_vec();
@@ -228,7 +202,7 @@ mod tests {
         for other in [unnamed, retargeted, other_child, narrowed, other_parent, other_position, other_time, other_feed] {
             assert_eq!(other.open(&spki, &signed).unwrap_err().code, crate::errors::COPY_PUBLICATION);
         }
-        let stranger = Client::from_seed([8; 32]);
+        let stranger = SigningKey::from_ed25519_seed(&[8; 32]);
         assert!(consented.open(stranger.public_key().spki(), &signed).is_err());
     }
 

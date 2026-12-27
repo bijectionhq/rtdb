@@ -278,8 +278,10 @@ A chain is a COSE_Sign1 link per hop under one grant root.
 `Signed::prepare` returns the COSE Sig_structure through `Prepared::signing_bytes` for local or external signing.
 `Prepared::attach` takes a fixed-width COSE signature, and `Prepared::attach_der` converts a DER P-256 signature to that width.
 The content type in the protected header is the statement's `SigningDomain`.
-The founder entry of Cell Control and the frames and purges of an embedded database are signed as raw bytes behind a context of their own.
+The founder entry of Cell Control and the frames and purges of an embedded database are signed as raw bytes that begin with a `SigningDomain` of their own, which no envelope takes.
 [`contracts/signing-domains.json`](../../contracts/signing-domains.json) publishes all of these strings, and `dev/lint-signing-domains.py` holds it to the sources.
+`tools/crate-graph/domain_tags.py` refuses a tag of a digest, a code or a derived key that begins another tag or one of these strings.
+`rtdb-crypto` alone holds signing keys (`SigningKey`) and names the primitives of `aws-lc-rs`.
 Each threshold signer can prepare and attach its own signature over the same link, then `RootSigned::new` assembles the envelopes for verification against the root rule.
 A root's rule is `Single { key }` or `Threshold(ThresholdRule)`, a k-of-n rule over 2 to 32 distinct keys, valid by construction.
 The rule signs the chain's first link and every rotation of the root: one signature under a single rule, carried as its bare COSE_Sign1 bytes, and k to n by distinct keys under a threshold rule, carried as an array of two or more in ascending byte order; a duplicate signer is refused.

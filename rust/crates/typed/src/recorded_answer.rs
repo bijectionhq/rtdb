@@ -220,7 +220,7 @@ enum RecordedKind {
 }
 
 pub fn recipe_digest(recipe: &[u8]) -> Digest {
-    Sha256::new_with_prefix(b"rtdb.read/answer-recipe/v1\0").chain_update(recipe).finalize().into()
+    Sha256::new_with_prefix(b"rtdb.read/answer-recipe-digest/v1\0").chain_update(recipe).finalize().into()
 }
 
 /// A ranked resume without its physical origin: score, spatial cell, id and place.

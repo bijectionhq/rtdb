@@ -2,34 +2,28 @@
 //! its digest, so a renewal that rotated it would fence every holding
 //! (C-SOUNDNESS-15). Renewal is a CSR over this same key.
 
-#[allow(clippy::indexing_slicing, reason = "The DER arrays are fixed and the signature copy proves its bounds.")]
+#[allow(clippy::indexing_slicing, reason = "The DER arrays are fixed.")]
 #[path = "key_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_step;
 
 use std::sync::Arc;
 
-use aws_lc_rs::{rand::SystemRandom, signature::{self, EcdsaKeyPair}};
-use rcgen::{CertificateParams, DistinguishedName, KeyPair, PublicKeyData, SigningKey};
+use rcgen::{CertificateParams, DistinguishedName, KeyPair, PublicKeyData};
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use zeroize::Zeroizing;
 
-use rtdb_crypto::{KeyDigest, PublicKey, SignatureAlgorithm, Signer};
+use rtdb_crypto::{KeyDigest, PublicKey, SignatureAlgorithm, Signer, SigningKey};
 
 #[derive(Clone)]
 pub struct NodeKey(Arc<ProcessKey>);
 
 struct ProcessKey {
+    /// What a certificate request is signed with. Everything else is signed with `signing`, the same key.
     pair: KeyPair,
     pkcs8: Zeroizing<Vec<u8>>,
-    public_key: PublicKey,
-    cose: CoseSigner,
-}
-
-enum CoseSigner {
-    Ed25519,
-    EcdsaP256 { key: EcdsaKeyPair, rng: SystemRandom },
+    signing: SigningKey,
 }
 
 impl NodeKey {
@@ -57,23 +51,17 @@ impl NodeKey {
     }
 
     fn from_pair(pair: KeyPair) -> Result<Self> {
-        let public_key = PublicKey::from_spki(&pair.subject_public_key_info()).map_err(|_| {
+        PublicKey::from_spki(&pair.subject_public_key_info()).map_err(|_| {
             Anomaly::from_code(crate::errors::KEY_ALGORITHM, "The process key must be ECDSA P-256 or Ed25519")
         })?;
-        let cose = match public_key.algorithm() {
-            SignatureAlgorithm::Ed25519 => CoseSigner::Ed25519,
-            SignatureAlgorithm::EcdsaP256Sha256 => {
-                let key = EcdsaKeyPair::from_pkcs8(
-                    &signature::ECDSA_P256_SHA256_FIXED_SIGNING, pair.serialized_der(),
-                ).map_err(|_| Anomaly::from_code(crate::errors::KEY, "Could not load the process signing key"))?;
-                CoseSigner::EcdsaP256 { key, rng: SystemRandom::new() }
-            }
-        };
-        Ok(Self(Arc::new(ProcessKey { pkcs8: Zeroizing::new(pair.serialize_der()), public_key, pair, cose })))
+        let pkcs8 = Zeroizing::new(pair.serialize_der());
+        let signing = SigningKey::from_pkcs8(&pkcs8)
+            .map_err(|_| Anomaly::from_code(crate::errors::KEY, "Could not load the process signing key"))?;
+        Ok(Self(Arc::new(ProcessKey { pair, pkcs8, signing })))
     }
 
     pub fn algorithm(&self) -> SignatureAlgorithm {
-        self.0.public_key.algorithm()
+        self.0.signing.algorithm()
     }
 
     pub fn signer(&self) -> Arc<dyn Signer> {
@@ -81,11 +69,11 @@ impl NodeKey {
     }
 
     pub fn spki(&self) -> &[u8] {
-        self.0.public_key.spki()
+        self.0.signing.public_key().spki()
     }
 
     pub fn digest(&self) -> KeyDigest {
-        self.0.public_key.digest()
+        self.0.signing.key_digest()
     }
 
     /// A PKCS #10 request over this key that names nothing: the issuance
@@ -108,22 +96,15 @@ impl NodeKey {
 
 impl Signer for NodeKey {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
-        self.0.pair.sign(message).map_err(|error| Anomaly::from_code(crate::errors::SIGN, error.to_string()))
+        self.0.signing.sign(message)
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        let refused = || Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature");
-        match &self.0.cose {
-            CoseSigner::Ed25519 => key_step::cose_signature(&self.sign(message)?).ok_or_else(refused),
-            CoseSigner::EcdsaP256 { key, rng } => {
-                let signature = key.sign(rng, message).map_err(|_| refused())?;
-                key_step::cose_signature(signature.as_ref()).ok_or_else(refused)
-            }
-        }
+        self.0.signing.sign_cose(message)
     }
 
     fn public_key(&self) -> &PublicKey {
-        &self.0.public_key
+        self.0.signing.public_key()
     }
 }
 
@@ -145,7 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_seed_follows_the_rfc_8410_prefix_and_cose_requires_both_halves() {
+    fn the_seed_follows_the_rfc_8410_prefix() {
         let seed = [0xabu8; 32];
         let der = ed25519_pkcs8_v1(&seed);
         let (header, bytes) = der.split_at(16);
@@ -153,8 +134,6 @@ mod tests {
         assert_eq!(bytes, &seed);
         let key = NodeKey::from_pkcs8(der.as_slice()).unwrap();
         assert_eq!(key.sign_cose(b"grant").unwrap().as_slice(), key.sign(b"grant").unwrap().as_slice());
-        assert_eq!(key_step::cose_signature(&[0; 63]), None);
-        assert_eq!(key_step::cose_signature(&[0; 65]), None);
     }
 
     #[test]
@@ -173,11 +152,5 @@ mod tests {
         let public = PublicKey::from_spki(key.spki()).unwrap();
         assert!(public.verify_der_signature(b"grant", &signature));
         assert!(!public.verify_der_signature(b"other", &signature));
-        let verifier = signature::UnparsedPublicKey::new(
-            &signature::ECDSA_P256_SHA256_FIXED, key.0.pair.der_bytes(),
-        );
-        for message in [b"grant".as_slice(), b"other"] {
-            verifier.verify(message, &signer.sign_cose(message).unwrap()).unwrap();
-        }
     }
 }

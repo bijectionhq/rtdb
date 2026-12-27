@@ -3,13 +3,12 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use hmac::{Hmac, Mac};
 use rtdb_auth::Principal;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_crypto::{keyed_message::{Keyed as _, Running as _}, symmetric::HmacSha256};
 use rtdb_session::{connection::Caller, session::Session};
 use rtdb_session::node_runtime::{Database, Node, registry::Leased};
 use rtdb_session::portable::SessionStateKeyring;
-use sha2::Sha256;
 use tonic::Status;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -25,26 +24,25 @@ use crate::state::{ConnectionResource, PlacementOwner, ResourceOwner, placement_
 #[derive(Clone)]
 pub struct FlightSessionKeyring {
     keyring: Arc<SessionStateKeyring>,
-    mac_key: Zeroizing<[u8; 32]>,
+    credential_key: Arc<HmacSha256>,
 }
 
 impl FlightSessionKeyring {
     pub fn new(keyring: Arc<SessionStateKeyring>) -> Self {
-        let mut mac_key = Zeroizing::new([0u8; 32]);
-        rtdb_effects::entropy::fill_random_bytes(&mut *mac_key);
-        Self { keyring, mac_key }
+        let mut key = Zeroizing::new([0u8; 32]);
+        rtdb_effects::entropy::fill_random_bytes(&mut *key);
+        Self { keyring, credential_key: Arc::new(HmacSha256::new(key.as_slice())) }
     }
 
     pub fn keyring(&self) -> &SessionStateKeyring {
         &self.keyring
     }
 
-    #[allow(clippy::expect_used, reason = "HMAC takes a key of any length.")]
     pub fn credential_mac(&self, raw: &str) -> [u8; 32] {
-        let mut mac = Hmac::<Sha256>::new_from_slice(self.mac_key.as_slice()).expect("HMAC key");
-        mac.update(b"rtdb/flight-credential-mac/v1\0");
-        mac.update(raw.as_bytes());
-        mac.finalize().into_bytes().into()
+        let mut mac = self.credential_key.begin();
+        mac.take(b"rtdb/flight-credential-mac/v1\0");
+        mac.take(raw.as_bytes());
+        mac.end()
     }
 }
 

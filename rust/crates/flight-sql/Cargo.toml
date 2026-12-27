@@ -15,6 +15,7 @@ verus = [
     "rtdb-auth/verus",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
+    "rtdb-crypto/verus",
     "rtdb-database/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
@@ -39,13 +40,13 @@ rtdb-observe.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
 rtdb-columnar.workspace = true
+rtdb-crypto.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
 futures.workspace = true
 serde.workspace = true
 prost.workspace = true
 sha2.workspace = true
-subtle.workspace = true
 uuid.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -55,7 +56,6 @@ tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
 http.workspace = true
 async-stream.workspace = true
-hmac = "=0.12.1"
 
 [dev-dependencies]
 serde_json.workspace = true

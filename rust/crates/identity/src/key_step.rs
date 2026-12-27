@@ -1,4 +1,4 @@
-//! RFC 8410 short-form DER headers and fixed-width COSE signatures.
+//! RFC 8410 short-form DER headers.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -80,26 +80,4 @@ pub(crate) fn pkcs8_prefix() -> [u8; 16] {
         alg[0], alg[1], alg[2], alg[3], alg[4], alg[5], alg[6],
         seed[0], seed[1], seed[2], seed[3],
     ]
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Some) <==> (bytes@.len() == 64),
-        out matches Some(sig) ==> (forall|j: int| 0 <= j < 64 ==> #[trigger] sig@[j] == bytes@[j]),
-))]
-pub(crate) fn cose_signature(bytes: &[u8]) -> Option<[u8; 64]> {
-    if bytes.len() != 64 { return None; }
-    let mut signature = [0u8; 64];
-    let mut i = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            bytes@.len() == 64,
-            i <= 64,
-            forall|j: int| 0 <= j < i ==> #[trigger] signature@[j] == bytes@[j],
-        decreases 64 - i,
-    ))]
-    while i < 64 {
-        signature[i] = bytes[i];
-        i += 1;
-    }
-    Some(signature)
 }

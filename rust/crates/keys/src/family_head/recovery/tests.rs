@@ -1,15 +1,11 @@
 use super::*;
 use rtdb_value::coord::{Cut, Version};
 
-use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
-use rtdb_crypto::{SignatureAlgorithm, signed::Signable as _};
+use rtdb_crypto::{SigningKey, signed::Signable as _};
 
 /// A segment writer key lent for writer-tenure statements: it signs `logkeeper/tenure/v1\0 || message`, as
 /// `logkeeper_contract::TenureSigner` does.
-struct TestWriter {
-    key: Ed25519KeyPair,
-    public: PublicKey,
-}
+struct TestWriter(SigningKey);
 
 impl Signer for TestWriter {
     fn sign(&self, _: &[u8]) -> Result<Vec<u8>> {
@@ -18,18 +14,14 @@ impl Signer for TestWriter {
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
         let statement = [logkeeper_contract::SignKind::Tenure.context(), message].concat();
-        Ok(self.key.sign(&statement).as_ref().try_into().unwrap())
+        self.0.sign_cose(&statement)
     }
 
-    fn public_key(&self) -> &PublicKey { &self.public }
+    fn public_key(&self) -> &PublicKey { self.0.public_key() }
 }
 
 fn test_writer(seed: u8) -> TestWriter {
-    let key = Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap();
-    TestWriter {
-        public: PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap(),
-        key,
-    }
+    TestWriter(SigningKey::from_ed25519_seed(&[seed; 32]))
 }
 
 const CERTIFICATE_LOCATOR: &str = "recovery/family/window/certificate";
@@ -282,7 +274,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     let active = RecoveryActivation(());
     let writer = test_writer(4);
     let opening = Arc::new(Mutex::new((Timestamp(25), 2)));
-    let writer_key = writer.public.clone();
+    let writer_key = writer.public_key().clone();
     let authority = Authority { signer: writer_key.clone(), opening: opening.clone() };
     let custody = Custody {
         partner_available: AtomicBool::new(false), stored: Mutex::default(), opening, after_partner_read: None,
@@ -589,7 +581,7 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     let mut tenure = Tenure {
         domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
         database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
-        signer: writer.public.clone(),
+        signer: writer.public_key().clone(),
     };
     let mut body = CertificateBody {
         open_erase: None,
@@ -629,9 +621,9 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
     impl Signer for Bare {
         fn sign(&self, _: &[u8]) -> Result<Vec<u8>> { unreachable!() }
         fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-            Ok(self.0.key.sign(&[self.1, message].concat()).as_ref().try_into().unwrap())
+            self.0.0.sign_cose(&[self.1, message].concat())
         }
-        fn public_key(&self) -> &PublicKey { &self.0.public }
+        fn public_key(&self) -> &PublicKey { self.0.public_key() }
     }
     let active = RecoveryActivation(());
     let bucket = bucket();
@@ -640,7 +632,7 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
     let tenure = Tenure {
         domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
         database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
-        signer: writer.public.clone(),
+        signer: writer.public_key().clone(),
     };
     let body = CertificateBody {
         open_erase: None,

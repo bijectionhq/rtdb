@@ -43,7 +43,7 @@ impl Destination {
     pub fn attachment(journal: &(impl PublicationJournal + ?Sized)) -> io::Result<Self> {
         let bytes = journal.root()?;
         Ok(Self {
-            id: Sha256::new_with_prefix(b"rtdb/attachment/v1").chain_update(journal.incarnation()).finalize().into(),
+            id: Sha256::new_with_prefix(b"rtdb/attachment-destination/v1\0").chain_update(journal.incarnation()).finalize().into(),
             generation: journal.generation(), head: Sha256::digest(bytes).into(), populated: !bytes.is_empty(),
         })
     }

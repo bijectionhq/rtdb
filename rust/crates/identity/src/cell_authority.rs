@@ -11,11 +11,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use aws_lc_rs::digest::{Context, SHA256, SHA256_OUTPUT_LEN};
 use logkeeper_contract::{Caller, ClusterId, IdentitySignature, KeeperId, SignKind, Zone};
 use logkeeper_net::{CaIdentityVerifier, TrustAnchors};
 use parking_lot::Mutex;
 use rtdb_value::error::Result;
+use sha2::{Digest, Sha256};
 
 pub use logkeeper_contract::{EvidenceVerifier, IdentityVerifier, NoneRetired};
 
@@ -59,7 +59,7 @@ struct Anchors {
     verifier: CaIdentityVerifier,
     /// Who made each signature that passed, by the digest of all that the verdict follows from. The anchors never change
     /// and the time is that of the evidence, so a verdict holds for good.
-    certified: Mutex<BTreeMap<[u8; SHA256_OUTPUT_LEN], Caller>>,
+    certified: Mutex<BTreeMap<[u8; 32], Caller>>,
 }
 
 impl Anchors {
@@ -68,7 +68,7 @@ impl Anchors {
     }
 
     fn caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
-        let question = question(at_ms, kind, bytes, signature)?;
+        let question = question(at_ms, kind, bytes, signature);
         if let Some(caller) = self.certified.lock().get(&question) {
             return Some(caller.clone());
         }
@@ -85,16 +85,16 @@ impl Anchors {
 /// The digest of everything besides the anchors that decides who signed, each part under its length.
 fn question(
     at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
-) -> Option<[u8; SHA256_OUTPUT_LEN]> {
-    let mut digest = Context::new(&SHA256);
-    digest.update(&at_ms.to_be_bytes());
-    digest.update(&signature.scheme.to_be_bytes());
+) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(at_ms.to_be_bytes());
+    digest.update(signature.scheme.to_be_bytes());
     let signed = logkeeper_contract::signed_bytes(kind, bytes);
     for part in [signed.as_slice(), signature.signature()].into_iter().chain(signature.chain().iter().map(Vec::as_slice)) {
-        digest.update(&step::part_length(part.len()).to_be_bytes());
+        digest.update(step::part_length(part.len()).to_be_bytes());
         digest.update(part);
     }
-    digest.finish().as_ref().try_into().ok()
+    digest.finalize().into()
 }
 
 impl IdentityVerifier for CellAuthority {

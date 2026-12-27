@@ -27283,6 +27283,7 @@
         "rtdb_crypto::local::local_step::writer_domain": "rust/crates/crypto/src/local/local_step.rs",
         "rtdb_crypto::row_iid::row_iid_step::is_whole_key": "rust/crates/crypto/src/row_iid_step.rs",
         "rtdb_crypto::sign_step::cose_algorithm_code": "rust/crates/crypto/src/sign_step.rs",
+        "rtdb_crypto::sign_step::cose_signature": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::der_signature_allowed": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::detached_payload_fits": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::envelope_fits": "rust/crates/crypto/src/sign_step.rs",
@@ -27308,6 +27309,12 @@
           "file": "rust/crates/crypto/src/envelope_step.rs",
           "find": "|| payload.len() > most",
           "replace": ""
+        },
+        "sign_step_cose_signature_gives_none": {
+          "function": "rtdb_crypto::sign_step::cose_signature",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "    Some(signature)\n",
+          "replace": "    None\n"
         },
         "sign_step_cose_swaps_algs": {
           "function": "rtdb_crypto::sign_step::cose_algorithm_code",
@@ -64555,7 +64562,6 @@
         "rtdb_identity::issuer_records::pool_domain::pool_domain_step::pool_format": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
         "rtdb_identity::issuer_records::pool_domain::pool_domain_step::pool_suffix": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
         "rtdb_identity::key::key_step::algorithm_identifier": "rust/crates/identity/src/key_step.rs",
-        "rtdb_identity::key::key_step::cose_signature": "rust/crates/identity/src/key_step.rs",
         "rtdb_identity::key::key_step::ed25519_oid": "rust/crates/identity/src/key_step.rs",
         "rtdb_identity::key::key_step::octets": "rust/crates/identity/src/key_step.rs",
         "rtdb_identity::key::key_step::pkcs8_prefix": "rust/crates/identity/src/key_step.rs",
@@ -65127,12 +65133,6 @@
           "file": "rust/crates/identity/src/key_step.rs",
           "find": "    let header = sequence(5);\n",
           "replace": "    let header = sequence(6);\n"
-        },
-        "w20_c17_key_cose_signature": {
-          "function": "rtdb_identity::key::key_step::cose_signature",
-          "file": "rust/crates/identity/src/key_step.rs",
-          "find": "    Some(signature)\n",
-          "replace": "    None\n"
         },
         "w20_c17_key_ed25519_oid": {
           "function": "rtdb_identity::key::key_step::ed25519_oid",

@@ -4,8 +4,8 @@ A signature made for one statement must verify for no other one, in this reposit
 The manifest is what a consumer outside this repository may read of those strings: Bijection and Logkeeper compare it with
 their own. It names no source, because where a string lives may change with any commit. The sources are named here.
 
-`SigningDomain` in `rtdb-crypto` has every statement in a COSE envelope, and its build refuses two that collide. The other
-statements are signed as raw bytes, each behind a constant of its own, and no build compares those with the registry.
+`SigningDomain` in `rtdb-crypto` has every statement, in a COSE envelope or signed as raw bytes, and its build refuses two
+that collide. `tools/crate-graph/domain_tags.py` compares them with the tags of digests, codes and derived keys.
 
 A context is the text of the literal in the source. A last NUL byte is therefore the two characters `\\0`.
 
@@ -27,7 +27,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/crate-graph"))
-from cg import blank, item_end
+from cg import blank, item_end, match_close
 
 MANIFEST = "contracts/signing-domains.json"
 SCHEMA = "signing-domains/v1"
@@ -36,18 +36,14 @@ ABOUT = ("Public cryptographic signing domain separation strings exported by RTD
 KEYS = ["schema", "owner", "about", "contexts"]
 FAMILY = "rtdb"
 
-# The closed registry of the statements in a COSE envelope.
+# The closed registry of the statements, those in a COSE envelope and those signed as raw bytes.
 REGISTRY = "rust/crates/crypto/src/signing_domain.rs"
-# Each source whose constants of RTDB's family begin a statement that is signed as raw bytes.
-FOUNDER = "rust/crates/tx/src/founder_authority.rs"
-LOCAL = "rust/crates/typed-memory/src/memory/local_receipt.rs"
-RAW_SOURCES = (FOUNDER, LOCAL)
-# Each file that checks a signature outside `Signed::verify`, with the source of its context. None is a context of Logkeeper.
-RAW_CHECKS = {
-    "rust/crates/cell-records/src/records/founder_authority.rs": FOUNDER,
-    LOCAL: LOCAL,
-    "rust/crates/keys/src/family_head/recovery.rs": None,
-}
+# Each file that checks a signature outside `Signed::verify`. The recovery certificate is under a context of Logkeeper.
+RAW_CHECKS = (
+    "rust/crates/cell-records/src/records/founder_authority.rs",
+    "rust/crates/typed-memory/src/memory/local_receipt.rs",
+    "rust/crates/keys/src/family_head/recovery.rs",
+)
 # The primitives themselves.
 PRIMITIVES = "rust/crates/crypto/src/"
 
@@ -55,7 +51,7 @@ TEST_ITEM = re.compile(r"#\[cfg\((?:test\)|all\(test\b[^\]]*\))\]")
 TEST_FILE = re.compile(r"(?:^|/)(?:tests?|\w+_tests?)(?:\.rs$|/)")
 INVOCATION = re.compile(r"(?ms)^signing_domains!\s*\{(.*?)^\}")
 VARIANT = re.compile(r'((?:#\[[^\]]*\]\s*)*)(\w+)\s*=\s*"([^"]*)"\s*,')
-CONSTANT = re.compile(r'\bconst\s+(\w+)\s*:\s*&(?:\'static\s+)?\[u8\]\s*=\s*b"((?:[^"\\]|\\.)*)"\s*;')
+GROUP = re.compile(r"\b(cose|raw)\s*\{")
 NAMED = re.compile(r"\bconst\s+(\w*SIGN(?:ATURE|ING)_(?:DOMAIN|CONTEXT)\w*)\b")
 RAW_CHECK = re.compile(r"\bverify_der_signature\s*\(|\bverify_in_context\s*\(|\bLocalKey\s*::\s*verify\b")
 
@@ -73,34 +69,37 @@ def production(text):
 
 
 def registered(text):
-    """`(variant, context)` of each production row of the registry. A row this does not read is a ValueError."""
+    """`(variant, context, raw)` of each production row of the registry. A row this does not read is a ValueError."""
     invocation = INVOCATION.search(blank(text, keep_strings=True))
     if invocation is None:
         raise ValueError("it does not invoke `signing_domains!`")
-    # A row of a macro ends at its comma, which ends no item, so the attribute of a row is read here and not by `production`.
-    rows, rest = VARIANT.findall(invocation[1]), VARIANT.sub("", invocation[1]).strip()
-    if rest:
-        raise ValueError(f"a row of `signing_domains!` is not understood: {rest.splitlines()[0]}")
-    return [(variant, context) for attributes, variant, context in rows if not TEST_ITEM.search(attributes)]
+    found, at = [], 0
+    for kind in ("cose", "raw"):
+        group = GROUP.match(invocation[1], at + len(invocation[1][at:]) - len(invocation[1][at:].lstrip()))
+        if group is None or group[1] != kind:
+            raise ValueError(f"`signing_domains!` has no `{kind}` where it belongs")
+        at = match_close(invocation[1], group.end() - 1)
+        body = invocation[1][group.end():at]
+        at += 1
+        # A row of a macro ends at its comma, which ends no item, so the attribute of a row is read here and not by `production`.
+        rows, rest = VARIANT.findall(body), VARIANT.sub("", body).strip()
+        if rest:
+            raise ValueError(f"a row of `signing_domains!` is not understood: {rest.splitlines()[0]}")
+        found += [(variant, context, kind == "raw") for attributes, variant, context in rows if not TEST_ITEM.search(attributes)]
+    if invocation[1][at:].strip():
+        raise ValueError("`signing_domains!` has more than its two groups")
+    return found
 
 
 def stated(read):
     """Each context the sources sign under with the note it must have, or None where the note is free, and the problems."""
-    found, contexts = [], []
     text = read(REGISTRY)
     try:
         rows = [] if text is None else registered(text)
     except ValueError as error:
-        rows, found = [], [f"{REGISTRY}: {error}"]
-    if not rows and not found:
-        found.append(f"{REGISTRY} registers no signing domain")
-    contexts += [(context, f"SigningDomain::{variant}, in a COSE Sig_structure.") for variant, context in rows]
-    for source in RAW_SOURCES:
-        constants = [value for _, value in CONSTANT.findall(production(read(source) or "")) if value.startswith(FAMILY)]
-        if not constants:
-            found.append(f"{source} states no signing context")
-        contexts += [(value, None) for value in constants]
-    return contexts, found
+        return [], [f"{REGISTRY}: {error}"]
+    found = [] if rows else [f"{REGISTRY} registers no signing domain"]
+    return [(context, None if raw else f"SigningDomain::{variant}, in a COSE Sig_structure.") for variant, context, raw in rows], found
 
 
 def signed_bytes(context):
@@ -151,9 +150,9 @@ def use_problems(read, sources):
         if not (RAW_CHECK.search(text) or NAMED.search(text)):
             continue
         code = production(text)
-        if path not in RAW_SOURCES:
+        if path != REGISTRY:
             for name in NAMED.findall(code):
-                yield f"{path} names {name}, and RAW_SOURCES does not name the file"
+                yield f"{path} names {name}, and only `SigningDomain` states a signing domain"
         if RAW_CHECK.search(code) and path not in RAW_CHECKS and not path.startswith(PRIMITIVES):
             yield f"{path} checks a signature outside `Signed::verify`, and RAW_CHECKS does not name the file"
     for path in RAW_CHECKS:
@@ -191,16 +190,14 @@ def selftest():
             row("rtdb/purge/v2\\0", "A purge."),
         ],
     }
-    checker = "rust/crates/cell-records/src/records/founder_authority.rs"
-    foreign = "rust/crates/keys/src/family_head/recovery.rs"
-    registry = ('macro_rules! signing_domains { ($x:tt) => {} }\n\nsigning_domains! {\n    // Old = "rtdb.a/old/v1",\n'
-                '    Answer = "rtdb.a/answer/v1",\n    #[cfg(test)]\n    Test = "rtdb.a/test/v1",\n    Due = "rtdb.a/due/v1",\n}\n')
+    checker, local, foreign = RAW_CHECKS
+    registry = ('macro_rules! signing_domains { ($x:tt) => {} }\n\nsigning_domains! {\n    cose {\n        // Old = "rtdb.a/old/v1",\n'
+                '        Answer = "rtdb.a/answer/v1",\n        #[cfg(test)]\n        Test = "rtdb.a/test/v1",\n        Due = "rtdb.a/due/v1",\n    }\n'
+                '    raw {\n        Founder = "rtdb.control/founder/v2\\0",\n        Frame = "rtdb/frame/v2\\0",\n'
+                '        Purge = "rtdb/purge/v2\\0",\n    }\n}\n')
     files = {
         REGISTRY: registry,
-        FOUNDER: 'const SIGNATURE_DOMAIN: &[u8] = b"rtdb.control/founder/v2\\0";\n'
-                 '#[cfg(test)]\nmod tests { const OTHER: &[u8] = b"rtdb.control/test/v1\\0"; }\n',
-        LOCAL: 'const FRAME: &[u8] = b"rtdb/frame/v2\\0";\nconst PURGE: &[u8] = b"rtdb/purge/v2\\0";\n'
-               "fn f() { LocalKey::verify(a, b, c); }\n",
+        local: "fn f() { LocalKey::verify(a, b, c); }\n",
         checker: "fn f() { key.verify_der_signature(a, b); }\n",
         foreign: "fn f() { signed.verify_in_context(a, b); }\n",
         "rust/crates/a/src/lib.rs": "#[cfg(test)]\nmod tests { fn f() { key.verify_der_signature(a, b); } }\n",
@@ -220,7 +217,7 @@ def selftest():
     controls = (
         ("which the manifest leaves out", judge(lambda changed: changed["contexts"].pop(1))),
         ("which the manifest leaves out", judge(lambda changed: changed["contexts"].pop())),
-        ("which the manifest leaves out", judge(**{REGISTRY: registry.replace("#[cfg(test)]\n", "")})),
+        ("which the manifest leaves out", judge(**{REGISTRY: registry.replace("#[cfg(test)]\n        ", "")})),
         ("under which no source signs", judge(at(4, context="rtdb/purge/v3\\0"))),
         ("under which no source signs", judge(at(4, context="rtdb/purge/v2"))),
         ("rtdb/purge/v2\\0 is twice in the manifest", judge(lambda changed: changed["contexts"].append(changed["contexts"][-1]))),
@@ -233,8 +230,9 @@ def selftest():
         ("names a path", judge(at(3, note="A frame of rust/crates/typed-memory."))),
         ("its note is not", judge(at(0, note="SigningDomain::Due, in a COSE Sig_structure."))),
         ("is not understood", judge(**{REGISTRY: registry.replace('"rtdb.a/answer/v1"', "ANSWER")})),
-        ("registers no signing domain", judge(**{REGISTRY: "signing_domains! {\n}\n"})),
-        ("states no signing context", judge(**{FOUNDER: '// const SIGNATURE_DOMAIN: &[u8] = b"rtdb.control/founder/v2\\0";\n'})),
+        ("registers no signing domain", judge(**{REGISTRY: "signing_domains! {\n    cose {\n    }\n    raw {\n    }\n}\n"})),
+        ("has no `raw`", judge(**{REGISTRY: registry.replace("    raw {", "    bare {")})),
+        ("its note is not", judge(**{REGISTRY: registry.replace('        Purge = "rtdb/purge/v2\\0",\n', "").replace("    }\n    raw", '        Purge = "rtdb/purge/v2\\0",\n    }\n    raw')})),
         ("names NEW_SIGNING_CONTEXT", judge(**{"rust/crates/b/src/lib.rs": 'const NEW_SIGNING_CONTEXT: &[u8] = b"rtdb/new/v1\\0";'})),
         ("RAW_CHECKS does not name", judge(**{"rust/crates/b/src/lib.rs": "fn f() { key.verify_der_signature(a, b); }"})),
         ("checks no raw signature", judge(**{checker: "fn f() {}\n"})),

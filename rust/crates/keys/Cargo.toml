@@ -54,7 +54,6 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-aws-lc-rs = "=1.19.0"
 logkeeper-testkit.workspace = true
 rtdb-columnar.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

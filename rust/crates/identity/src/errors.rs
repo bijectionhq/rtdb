@@ -30,10 +30,6 @@ pub const LOCAL_CA: Code = Code::new(
     "rtdb.identity/local-ca",
     Kind::Fault(FaultKind::Internal),
 );
-pub const SIGN: Code = Code::new(
-    "rtdb.identity/sign",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const TLS: Code = Code::new(
     "rtdb.identity/tls",
     Kind::Fault(FaultKind::Internal),

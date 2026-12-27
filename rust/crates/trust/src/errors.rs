@@ -18,10 +18,6 @@ pub const ROOT_ROTATION_SIGNATURES: Code = Code::new(
     "rtdb.trust/root-rotation-signatures",
     Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized),
 );
-pub const SIGN: Code = Code::new(
-    "rtdb.identity/sign",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const SIGNATURE: Code = Code::new(
     "rtdb.identity/signature",
     Kind::Forbidden(ForbiddenKind::PermissionDenied),

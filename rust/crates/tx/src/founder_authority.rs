@@ -3,6 +3,7 @@
 use std::num::NonZeroU64;
 
 use prost::Message;
+use rtdb_crypto::signed::SigningDomain;
 use rtdb_value::error::Result;
 use rtdb_domain::names::CellName;
 
@@ -11,8 +12,6 @@ use crate::family::{array, decode, invalid, proto};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise;
 use raise::{Raise, raise};
-
-const SIGNATURE_DOMAIN: &[u8] = b"rtdb.control/founder-authority/v2\0";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FounderAuthority {
@@ -99,7 +98,7 @@ impl FounderAuthority {
 }
 
 pub fn signing_bytes(canonical_body: &[u8], trust_revision: NonZeroU64) -> Vec<u8> {
-    founder_authority_step::signed_body(SIGNATURE_DOMAIN, trust_revision.get(), canonical_body)
+    founder_authority_step::signed_body(SigningDomain::FounderAuthority.as_bytes(), trust_revision.get(), canonical_body)
 }
 
 fn positive(value: u64, field: &'static str) -> Result<NonZeroU64> {
@@ -114,7 +113,7 @@ mod tests {
     fn signatures_bind_the_domain_revision_and_exact_body() {
         let revision = NonZeroU64::new(0x0123_4567_89ab_cdef).unwrap();
         let body = b"\0entry";
-        assert_eq!(signing_bytes(body, revision), [SIGNATURE_DOMAIN, &revision.get().to_be_bytes(), body].concat());
+        assert_eq!(signing_bytes(body, revision), [&b"rtdb.control/founder-authority/v2\0"[..], &revision.get().to_be_bytes(), body].concat());
     }
 
     #[test]

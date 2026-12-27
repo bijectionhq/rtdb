@@ -6,14 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{DatabaseId, Head, MemoryDatabase, MemoryReceipt, Recorded, RetainedReceipt, State, purge};
 use rtdb_value::{coord::Version, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::KeyId};
 use rtdb_typed::purge::{ErasureState, PurgeReport};
-use rtdb_crypto::local::LocalKey;
+use rtdb_crypto::{local::LocalKey, signed::SigningDomain};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_receipt_step;
 use local_receipt_step as step;
-
-const FRAME: &[u8] = b"rtdb/local-frame/v2\0";
-const PURGE: &[u8] = b"rtdb/local-purge/v2\0";
 
 /// The original writer, position, clock, decision and retry horizon.
 /// This observation of a comparable receipt grants no signing authority.
@@ -39,7 +36,7 @@ pub struct Writer {
 
 impl Writer {
     fn message(self, position: u64, body: &[u8]) -> Vec<u8> {
-        [FRAME, &self.database, &self.public, &position.to_be_bytes(), body].concat()
+        [SigningDomain::LocalFrame.as_bytes(), &self.database, &self.public, &position.to_be_bytes(), body].concat()
     }
 
     /// The caller pins this writer independently of the supplied envelope.
@@ -73,7 +70,7 @@ impl Writer {
         let volatile = matches!(evidence.report_at(*erased, *requested_at, *observed), Some(PurgeReport::Volatile(_)));
         if !step::attests_purge(own, volatile) { return None; }
         let body = bincode::serialize(&(erased, requested_at, observed, target, erase_by, evidence)).ok()?;
-        Some([PURGE, &self.database, id, &body].concat())
+        Some([SigningDomain::LocalPurge.as_bytes(), &self.database, id, &body].concat())
     }
 
     pub fn verify_purge(self, id: &[u8; 16], status: &ErasureState, signature: &[u8]) -> bool {

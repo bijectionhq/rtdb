@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use rtdb_auth::{Authenticator, ListenerAuth, Principal};
-use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
 use rtdb_grpc::login::{self, Credentials};
@@ -22,7 +21,6 @@ fn session_in(header: &str) -> Option<&str> {
     let (start, end) = auth_step::first_value(header.as_bytes(), COOKIE.as_bytes())?;
     header.get(start..end)
 }
-pub(crate) fn equal(left: &[u8], right: &[u8]) -> bool { bool::from(left.ct_eq(right)) }
 pub(crate) struct Authentication {
     pub(crate) authenticator: Arc<Authenticator>,
     pub keyring: FlightSessionKeyring,

@@ -637,7 +637,7 @@ dependencies = [
  "bytes",
  "fastrand",
  "hex",
- "hmac 0.13.0",
+ "hmac",
  "http",
  "http-body",
  "lru",
@@ -736,7 +736,7 @@ dependencies = [
  "ecdsa",
  "form_urlencoded",
  "hex",
- "hmac 0.13.0",
+ "hmac",
  "http",
  "p256",
  "percent-encoding",
@@ -2019,15 +2019,6 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hmac"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
-dependencies = [
- "digest 0.10.7",
-]
-
-[[package]]
-name = "hmac"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
@@ -3109,7 +3100,7 @@ dependencies = [
  "byteorder",
  "bytes",
  "fallible-iterator",
- "hmac 0.13.0",
+ "hmac",
  "md-5",
  "memchr",
  "rand",
@@ -3491,7 +3482,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint",
- "hmac 0.13.0",
+ "hmac",
 ]
 
 [[package]]
@@ -4546,13 +4537,13 @@ dependencies = [
  "bijection-effects",
  "bytes",
  "futures",
- "hmac 0.12.1",
  "http",
  "prost",
  "rtdb-arrow-ipc",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-crypto",
  "rtdb-database",
  "rtdb-domain",
  "rtdb-effects",
@@ -4567,7 +4558,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "subtle",
  "tokio",
  "tokio-util",
  "tonic",
@@ -4917,7 +4907,6 @@ name = "rtdb-identity"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "aws-lc-rs",
  "bijection-effects",
  "logkeeper-contract",
  "logkeeper-net",
@@ -4932,6 +4921,7 @@ dependencies = [
  "rtdb-value",
  "rustls",
  "serde",
+ "sha2 0.10.9",
  "time",
  "tokio",
  "tokio-util",
@@ -5030,7 +5020,6 @@ name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "aws-lc-rs",
  "bijection-effects",
  "bytes",
  "futures",
@@ -5923,7 +5912,6 @@ dependencies = [
 name = "rtdb-trust"
 version = "0.1.0"
 dependencies = [
- "aws-lc-rs",
  "base64 0.22.1",
  "bijection-effects",
  "rtdb-crypto",
@@ -5958,6 +5946,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
+ "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",

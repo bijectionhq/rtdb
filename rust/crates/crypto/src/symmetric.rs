@@ -154,6 +154,12 @@ fn expand_sha256<const N: usize>(salt: &[u8], key: &[u8], info: &[&[u8]]) -> Res
     Ok(output)
 }
 
+/// Whether two secrets are the same, in a time that tells only whether their lengths are.
+pub fn same_secret(left: &[u8], right: &[u8]) -> bool {
+    use subtle::ConstantTimeEq;
+    bool::from(left.ct_eq(right))
+}
+
 pub struct HmacSha256(hmac::Key);
 
 impl HmacSha256 {
@@ -176,8 +182,7 @@ pub struct HmacSha256Context(hmac::Context);
 impl HmacSha256Context {
     /// Compare a completed streaming MAC with the supplied tag in constant time.
     pub fn verify(self, tag: &[u8; 32]) -> bool {
-        use subtle::ConstantTimeEq;
-        bool::from(self.sign().ct_eq(tag))
+        same_secret(&self.sign(), tag)
     }
 
     pub fn update(&mut self, data: &[u8]) {

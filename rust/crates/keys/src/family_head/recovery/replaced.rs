@@ -275,6 +275,8 @@ impl Signable for DestroyedRegion {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_crypto::SigningKey;
+
     use super::*;
 
     fn lost(cell: &str, loss: u128) -> ReplacedRegion {
@@ -307,27 +309,10 @@ mod tests {
         async fn verify(&self, statement: &SignedDestroyedRegion) -> Result<()> { statement.verify(&self.0) }
     }
 
-    struct ControlKey(aws_lc_rs::signature::Ed25519KeyPair, PublicKey);
-
-    impl ControlKey {
-        fn of(seed: u8) -> Self {
-            use aws_lc_rs::signature::KeyPair as _;
-            let key = aws_lc_rs::signature::Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap();
-            let public = PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap();
-            Self(key, public)
-        }
-    }
-
-    impl Signer for ControlKey {
-        fn sign(&self, message: &[u8]) -> Result<Vec<u8>> { Ok(self.0.sign(message).as_ref().to_vec()) }
-        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> { Ok(self.0.sign(message).as_ref().try_into().unwrap()) }
-        fn public_key(&self) -> &PublicKey { &self.1 }
-    }
-
     /// Control: the same statement passes under the key that signed it.
     #[tokio::test]
     async fn a_statement_counts_only_under_the_signature_of_this_cells_control() {
-        let (signer, other) = (ControlKey::of(1), ControlKey::of(2));
+        let (signer, other) = (SigningKey::from_ed25519_seed(&[1; 32]), SigningKey::from_ed25519_seed(&[2; 32]));
         let sign = |cell: &str| DestroyedRegion {
             source_cell: "a".into(), loss: Uuid::from_u128(1), replacement_cell: cell.into(), statement: "Closed.".into(),
             carried_from: None,

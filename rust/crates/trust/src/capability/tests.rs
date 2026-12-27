@@ -289,37 +289,18 @@ fn a_threshold_root_admits_k_distinct_signers_and_refuses_k_minus_one() {
     assert!(split.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(10)).is_err());
 }
 
-struct P256Signer {
-    key: aws_lc_rs::signature::EcdsaKeyPair,
-    public: PublicKey,
-}
-
-impl P256Signer {
-    fn generate() -> Self {
-        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
-        let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING).unwrap();
-        let public = PublicKey::from_raw(SignatureAlgorithm::EcdsaP256Sha256, key.public_key().as_ref()).unwrap();
-        Self { key, public }
-    }
-}
-
-impl Signer for P256Signer {
-    fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
-        Ok(self.sign_cose(message)?.to_vec())
-    }
-
-    fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        let signature = self
-            .key
-            .sign(&aws_lc_rs::rand::SystemRandom::new(), message)
-            .map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not sign"))?;
-        signature.as_ref().try_into().map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not sign"))
-    }
-
-    fn public_key(&self) -> &PublicKey {
-        &self.public
-    }
-}
+/// A P-256 key in PKCS #8, whose scalar is 32 bytes of 9.
+const P256_KEY: &[u8] = &[
+    0x30, 0x81, 0x87, 0x02, 0x01, 0x00, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
+    0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x04, 0x6d, 0x30, 0x6b, 0x02,
+    0x01, 0x01, 0x04, 0x20, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09,
+    0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09, 0x09,
+    0x09, 0x09, 0x09, 0x09, 0xa1, 0x44, 0x03, 0x42, 0x00, 0x04, 0x71, 0x35, 0xfa, 0x4f, 0xd9, 0x3a,
+    0x09, 0xdc, 0xe9, 0x8b, 0xbf, 0x68, 0x1b, 0x4b, 0xfc, 0xf5, 0x0e, 0x7c, 0x0d, 0x63, 0x54, 0xe6,
+    0x2a, 0xfb, 0x0b, 0xff, 0x2a, 0x34, 0x29, 0x61, 0x78, 0x65, 0xed, 0x4c, 0x1f, 0x02, 0xdd, 0xb9,
+    0x02, 0x3e, 0xe5, 0x6a, 0x55, 0x7e, 0x51, 0x5d, 0x6a, 0x9d, 0xc6, 0x6c, 0x11, 0xf2, 0x20, 0x96,
+    0x0d, 0xe5, 0x94, 0x33, 0x4d, 0xf5, 0x88, 0x77, 0x67, 0x24,
+];
 
 #[test]
 fn a_threshold_root_refuses_a_duplicate_signer() {
@@ -327,7 +308,7 @@ fn a_threshold_root_refuses_a_duplicate_signer() {
     let once = Signed::sign(&leaf, &signer(1)).unwrap();
     assert!(RootSigned::new(vec![once.clone(), once]).is_err());
 
-    let p256 = P256Signer::generate();
+    let p256 = SigningKey::from_pkcs8(P256_KEY).unwrap();
     let k2 = signer(2);
     let roots = register_root(
         RootRule::Threshold(ThresholdRule::new(2, vec![p256.public_key().clone(), k2.public_key().clone()]).unwrap()),
@@ -978,8 +959,8 @@ fn a_leaf_living_more_than_five_minutes_past_admission_is_refused() {
 fn a_leaf_bound_to_another_spki_digest_is_refused() {
     let root_signer = signer(1);
     let roots = register_root(single(&root_signer), Coverage::Cell, RightSet::only(Right::Read));
-    let client = P256Signer::generate();
-    let other = P256Signer::generate();
+    let client = SigningKey::from_pkcs8(P256_KEY).unwrap();
+    let other = SigningKey::from_ed25519_seed(&[9; 32]);
     let leaf = Leaf { subject_key: client.public_key().digest(), ..custodian_leaf(RightSet::only(Right::Read)) };
     let chain = root_signed_leaf(&leaf, &[&root_signer]).unwrap();
     assert!(chain.verify(&in_pool(&roots), client.public_key().digest(), Timestamp(10)).is_ok());

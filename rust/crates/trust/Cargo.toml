@@ -18,7 +18,6 @@ relay = ["dep:rtdb-identity"]
 logkeeper-effects.workspace = true
 rtdb-identity = { workspace = true, optional = true }
 rtdb-domain.workspace = true
-aws-lc-rs = "=1.19.0"
 base64.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true

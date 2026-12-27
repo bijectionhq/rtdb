@@ -134,6 +134,9 @@ python3 -I -B dev/lint-telemetry-contract.py --selftest || failed=1
 # contracts/signing-domains.json publishes every context that RTDB signs under.
 python3 -I -B dev/lint-signing-domains.py || failed=1
 python3 -I -B dev/lint-signing-domains.py --selftest || failed=1
+# No tag of a digest, a code, a derived key or a signature begins another one.
+python3 -I -B tools/crate-graph/domain_tags.py || failed=1
+python3 -I -B tools/crate-graph/domain_tags.py --selftest || failed=1
 
 # A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
 python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1

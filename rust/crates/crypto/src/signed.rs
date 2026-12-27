@@ -69,7 +69,7 @@ impl<T: Signable> Signed<T> {
         if !sign_step::payload_fits(payload.len(), T::MAX_PAYLOAD_BYTES) {
             return Err(invalid());
         }
-        let header = protected(algorithm, T::DOMAIN);
+        let header = protected::<T>(algorithm);
         let signing_bytes = signed_bytes(&header, &payload);
         Ok(Prepared { algorithm, header, payload, signing_bytes, value_type: PhantomData })
     }
@@ -136,7 +136,7 @@ impl<T: Signable> Signed<T> {
 
     /// The value, if `key` signed what `message` makes of the statement.
     fn opened(&self, key: &PublicKey, message: impl FnOnce(Vec<u8>) -> Vec<u8>) -> Result<T> {
-        let header = protected(key.algorithm(), T::DOMAIN);
+        let header = protected::<T>(key.algorithm());
         let claim = self.claimed(&header).ok_or_else(invalid)?;
         let signature: &[u8; 64] = claim.signature.try_into().map_err(|_| invalid())?;
         if !key.verify_cose_signature(&message(signed_bytes(&header, claim.payload)), signature) {
@@ -149,7 +149,7 @@ impl<T: Signable> Signed<T> {
     /// Use [`Self::verify`] before relying on any claims from the payload.
     pub fn unverified_payload(&self) -> Result<T> {
         let claim = SignatureAlgorithm::ALL.into_iter()
-            .find_map(|algorithm| self.claimed(&protected(algorithm, T::DOMAIN)))
+            .find_map(|algorithm| self.claimed(&protected::<T>(algorithm)))
             .ok_or_else(invalid)?;
         Self::decode_payload(claim.payload)
     }
@@ -175,9 +175,10 @@ impl<T: Signable> PartialEq for Signed<T> {
 
 impl<T: Signable> Eq for Signed<T> {}
 
-fn protected(algorithm: SignatureAlgorithm, domain: SigningDomain) -> Vec<u8> {
+fn protected<T: Signable>(algorithm: SignatureAlgorithm) -> Vec<u8> {
+    const { assert!(!T::DOMAIN.is_raw(), "an envelope takes no domain of a raw statement") };
     let alg = sign_step::cose_algorithm_code(matches!(algorithm, SignatureAlgorithm::EcdsaP256Sha256));
-    envelope_step::header_of(alg, domain.as_str())
+    envelope_step::header_of(alg, T::DOMAIN.as_str())
 }
 
 pub(crate) fn invalid() -> Anomaly {
@@ -363,7 +364,7 @@ mod tests {
     #[test]
     fn even_a_valid_signature_cannot_admit_a_noncanonical_payload() {
         let signer = TestSigner::from_seed([7; 32]);
-        let header = protected(signer.algorithm(), Statement::DOMAIN);
+        let header = protected::<Statement>(signer.algorithm());
         let payload = [0x18, 0x07];
         let signature = signer.sign_cose(&signed_bytes(&header, &payload)).unwrap();
         let bytes = envelope(&header, Some(&payload), &signature);

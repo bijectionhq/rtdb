@@ -4,7 +4,6 @@
   "argon2": ["auth"],
   "aws-lc-rs": ["crypto"],
   "bcrypt": ["auth"],
-  "hmac": [],
   "rand_core": ["auth"],
   "sha2": "*",
   "subtle": ["auth", "crypto", "seal"]

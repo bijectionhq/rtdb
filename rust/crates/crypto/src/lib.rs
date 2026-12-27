@@ -16,13 +16,16 @@ pub mod keyed_message;
 pub mod local;
 pub mod row_iid;
 mod sign;
+#[allow(clippy::indexing_slicing, reason = "The signature copy proves its bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sign_step;
 pub mod signed;
 mod signing_domain;
+mod signing_key;
 pub mod symmetric;
 
 pub use sign::{ConnectionProof, KeyDigest, PublicKey, SignatureAlgorithm, Signer};
+pub use signing_key::SigningKey;
 
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "Only simulations and tests link it.")]

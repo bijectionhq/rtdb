@@ -19930,7 +19930,7 @@ rust/crates/identity/src/key.rs	generate	shell	selects seeded simulation entropy
 rust/crates/identity/src/key.rs	private_key_der	shell	copies the process DER into the rustls PKCS8 holder
 rust/crates/identity/src/key.rs	private_key_pem	shell	encodes the same DER into zeroizing PEM
 rust/crates/identity/src/key.rs	sign	shell	delegates signing to the process pair and maps its error
-rust/crates/identity/src/key.rs	sign_cose	shell	dispatches to the signing provider and checks the fixed width with cose_signature
+rust/crates/crypto/src/signing_key.rs	sign_cose	shell	dispatches to the signing provider and checks the fixed width with cose_signature
 rust/crates/identity/src/local.rs	build	shell	generates the root key and passes it to build_with_key
 rust/crates/identity/src/local.rs	build_with_key	shell	signs the root with the usages, the window and the serial number that local_step gives
 rust/crates/identity/src/local.rs	extended_key_usages	shell	lists the ends of a connection that local_step grants to a holder
