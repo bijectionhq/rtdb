@@ -460,6 +460,30 @@ impl RankedPageOrder {
         })
     }
 
+    fn projected_step<'a>(
+        self, hit: RankedHitKey<'a>, previous: Option<RankedHitKey<'a>>, last: Option<RankedHitKey<'a>>,
+        seen: &mut BTreeSet<(&'a [u8], &'a [u8], i64)>,
+    ) -> ProjectedStep {
+        if self == Self::SpatialRegion {
+            ProjectedStep::Region {
+                repeated: Some(hit) == previous,
+                fresh: seen.insert((hit.id, hit.place, hit.valid_from)),
+            }
+        } else if self == Self::SpatialDistance {
+            // Version and ordinal precede valid start, but projected hits omit both.
+            let fresh = seen.insert((hit.id, hit.place, hit.valid_from));
+            let ordered = last.or(previous).is_none_or(|prior| {
+                !page_order(self).compare_keys(hit.key(), prior.key()).is_lt()
+            });
+            ProjectedStep::Ordered(Some(ranked_step::distance_hit(fresh, Some(hit) == previous, ordered)))
+        } else {
+            ProjectedStep::Ordered(last.or(previous).map(|prior| {
+                page_order(self).compare_keys(hit.key(), prior.key())
+                    .then_with(|| hit.valid_from.cmp(&prior.valid_from)).is_gt()
+            }))
+        }
+    }
+
     /// Check page order and continuation together. A region can stop after a filtered candidate.
     /// Its projected rows omit leaf cells, so their identities must be distinct but only the
     /// engine can check their leaf order. Other pages must resume at their final visible hit.
@@ -478,24 +502,7 @@ impl RankedPageOrder {
         let mut last: Option<RankedHitKey<'a>> = None;
         for hit in rows {
             if !self.admits_key(hit) { return false; }
-            let step = if self == Self::SpatialRegion {
-                ProjectedStep::Region {
-                    repeated: Some(hit) == previous,
-                    fresh: seen.insert((hit.id, hit.place, hit.valid_from)),
-                }
-            } else if self == Self::SpatialDistance {
-                // Version and ordinal precede valid start, but projected hits omit both.
-                let fresh = seen.insert((hit.id, hit.place, hit.valid_from));
-                let ordered = last.or(previous).is_none_or(|prior| {
-                    !page_order(self).compare_keys(hit.key(), prior.key()).is_lt()
-                });
-                ProjectedStep::Ordered(Some(fresh && Some(hit) != previous && ordered))
-            } else {
-                ProjectedStep::Ordered(last.or(previous).map(|prior| {
-                    page_order(self).compare_keys(hit.key(), prior.key())
-                        .then_with(|| hit.valid_from.cmp(&prior.valid_from)).is_gt()
-                }))
-            };
+            let step = self.projected_step(hit, previous, last, &mut seen);
             if !ranked_step::projected_hit(step) { return false; }
             last = Some(hit);
         }

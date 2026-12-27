@@ -135191,6 +135191,7 @@
         "rtdb_typed_model::query::ranked::checked_row_image_bytes": "rust/crates/typed-model/src/query/ranked.rs",
         "rtdb_typed_model::query::ranked::ranked_step::cursor_position_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
         "rtdb_typed_model::query::ranked::ranked_step::described_item_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+        "rtdb_typed_model::query::ranked::ranked_step::distance_hit": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
         "rtdb_typed_model::query::ranked::ranked_step::first_batch_window_len": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
         "rtdb_typed_model::query::ranked::ranked_step::footprint_base_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
         "rtdb_typed_model::query::ranked::ranked_step::footprint_derived_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
@@ -136729,6 +136730,13 @@
           "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
           "find": "(zero || !region) && fused == table",
           "replace": "(zero || !region) && (!table || fused)"
+        },
+        "ranked_step_distance_hit": {
+          "function": "rtdb_typed_model::query::ranked::ranked_step::distance_hit",
+          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "find": "    ordered && fresh && !repeated",
+          "replace": "    ordered && fresh",
+          "defect": "A new distance page repeats its lower cursor."
         },
         "read_aggregate_batch_splits_when_empty": {
           "function": "rtdb_typed_model::read::read_step::aggregate_batch_splits",

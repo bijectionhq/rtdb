@@ -159,5 +159,12 @@
     "find": "out == (current && selected && beyond)",
     "replace": "out == (selected && beyond)",
     "theorem": "link_visible"
+  },
+  {
+    "name": "a_distance_page_ignores_earlier_slices",
+    "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+    "find": "out == (fresh && !repeated && ordered)",
+    "replace": "out == (!repeated && ordered)",
+    "theorem": "link_distance_hit"
   }
 ]

@@ -61,6 +61,13 @@ theorem link_admits_vector_counts (examined beyond : Nat) (ceiling : Bool) :
 #print axioms link_admits_vector_counts
 #print axioms PageLaws.full_recall_without_ceiling
 
+theorem link_distance_hit (fresh repeated ordered : Bool) :
+    distance_hit fresh repeated ordered ↔ PageLaws.distanceHit fresh repeated ordered := by
+  cases repeated <;> simp [distance_hit, PageLaws.distanceHit, and_assoc]
+
+#print axioms link_distance_hit
+#print axioms PageLaws.a_distance_tie_cannot_repeat
+
 theorem link_projected_end_spec (region : Bool) (resume : Option (Option Bool)) :
     projected_end_spec region resume ↔ PageLaws.projectedEnd region resume := by
   simp [projected_end_spec, PageLaws.projectedEnd, or_assoc]

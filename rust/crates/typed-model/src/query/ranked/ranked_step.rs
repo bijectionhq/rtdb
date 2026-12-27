@@ -58,6 +58,13 @@ pub(super) fn page_order(order: RankedPageOrder) -> RankOrder {
     }
 }
 
+/// A distance tie may hide version order, but cannot repeat a slice or the cursor itself.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (fresh && !repeated && ordered)))]
+// lean-link: served_page = RTDB.Read.PageLaws.distanceHit
+pub(super) fn distance_hit(fresh: bool, repeated: bool, ordered: bool) -> bool {
+    ordered && fresh && !repeated
+}
+
 /// A missing continuation cannot excuse an invalid lower bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (prior != Some(false) && advanced != Some(false)),
@@ -426,4 +433,12 @@ pub fn page_byte_capacity(
             None => Some(0),
         },
     }
+}
+
+#[test]
+fn distance_ties_need_a_fresh_slice_distinct_from_the_cursor() {
+    assert!(distance_hit(true, false, true));
+    assert!(!distance_hit(false, false, true));
+    assert!(!distance_hit(true, true, true));
+    assert!(!distance_hit(true, false, false));
 }

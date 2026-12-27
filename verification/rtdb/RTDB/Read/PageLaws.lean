@@ -83,6 +83,13 @@ theorem full_recall_without_ceiling {examined beyond : Nat} {precise approximate
   obtain ⟨yes, fresh⟩ := report.1 rfl
   exact ⟨yes, fresh, by simpa using report.2 yes, by simpa using counts.2⟩
 
+def distanceHit (fresh repeated ordered : Bool) : Prop :=
+  fresh = true ∧ repeated = false ∧ ordered = true
+
+theorem a_distance_tie_cannot_repeat {fresh repeated ordered : Bool}
+    (hit : distanceHit fresh repeated ordered) : fresh = true ∧ repeated = false :=
+  ⟨hit.1, hit.2.1⟩
+
 /-- Only a region may continue after a filtered physical candidate.
 Every other supplied cursor must name the last visible slice. -/
 def projectedEnd (region : Bool) (resume : Option (Option Bool)) : Prop :=

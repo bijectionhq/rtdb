@@ -22,6 +22,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::ranked_step::distance_hit": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
     "proof::mark_step::build_key_metadata_bytes": "rust/crates/query-operators/src/mark_step.rs",
     "proof::mark_step::should_reuse_key_backing": "rust/crates/query-operators/src/mark_step.rs",
     "proof::mark_step::batch_membership_key_valid": "rust/crates/query-operators/src/mark_step.rs",
@@ -175,6 +176,23 @@
     "proof::laws::predecessor_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs"
   },
   "controls": {
+    "w11_ttqel_steps_distance_hit": {
+      "defect": "A new distance page repeats its lower cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "find": "    ordered && fresh && !repeated",
+          "replace": "    ordered && fresh"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "function": "distance_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w11_change_address_disclosure": {
       "defect": "An erased address names a place.",
       "mutate": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","find":"!matches!(self, Self::Schema | Self::ErasedAddress)","replace":"!matches!(self, Self::Schema)"}],
