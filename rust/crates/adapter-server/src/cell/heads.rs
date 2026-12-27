@@ -68,14 +68,7 @@ pub(crate) fn floor_evidence(
                 FloorProof::Exact((exact_evidence(&frame.witness)?, frame_evidence(&frame.frame)?)),
             )
         }
-        FloorEvidence::Genesis(segment) => {
-            let genesis = segment.map_or_else(proto::GenesisStart::default, |id| proto::GenesisStart {
-                segment_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
-                chain_base: Bytes::copy_from_slice(&rtdb_log::physical::chain_base(id)),
-                position: 0,
-            });
-            (0, None, FloorProof::Genesis(genesis))
-        }
+        FloorEvidence::Genesis(segment) => (0, None, FloorProof::Genesis(genesis_start(segment))),
         FloorEvidence::Fork(birth) => {
             let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
             let (position, time_micros) = birth.forked(facts)?
@@ -92,6 +85,14 @@ pub(crate) fn floor_evidence(
         FloorProof::Fork(birth) => Evidence::ForkBirth(birth),
     };
     Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }), evidence: Some(evidence), exact_frame })
+}
+
+fn genesis_start(segment: Option<rtdb_log::physical::SegmentId>) -> proto::GenesisStart {
+    segment.map_or_else(proto::GenesisStart::default, |id| proto::GenesisStart {
+        segment_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
+        chain_base: Bytes::copy_from_slice(&rtdb_log::physical::chain_base(id)),
+        position: 0,
+    })
 }
 
 /// The proof of a head as every message carries it.

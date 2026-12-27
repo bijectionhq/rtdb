@@ -1170,7 +1170,6 @@ rust/crates/adapter-server/src/admin/root_admin.rs	connect_info	shell	clones the
 rust/crates/adapter-server/src/admin/root_admin.rs	connect_operator	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	drain	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	failover_region	shell	connects to Control, forwards the failover request and maps the reply or refusal
-rust/crates/adapter-server/src/admin/root_admin.rs	failover_region	shell	opens an operator channel, forwards one failover request and unwraps the reply or maps the refusal
 rust/crates/adapter-server/src/admin/root_admin.rs	move_database	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	poll_flush	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/admin/root_admin.rs	poll_read	shell	passes the call on with its own arguments
@@ -1185,10 +1184,11 @@ rust/crates/adapter-server/src/admin/root_admin.rs	serve_operator	shell	builds t
 rust/crates/adapter-server/src/admin/root_admin.rs	transport_error	shell	words an error under the code of the root admin
 rust/crates/adapter-server/src/admin/root_admin.rs	widen	shell	makes one call and words its error
 rust/crates/adapter-server/src/cell/heads.rs	confirmed	shell	Maps each ConfirmedKind to its wire head or refusal, rendering the same observation's floor, birth and last restore through the evidence codecs
+rust/crates/adapter-server/src/cell/heads.rs	floor_evidence	shell	projects each boundary, genesis or signed fork cut and renders the evidence and frame paired by write_floor
+rust/crates/adapter-server/src/cell/heads.rs	genesis_start	shell	encodes the segment id with its own chain base or the empty genesis message when absent
 rust/crates/adapter-server/src/cell/heads.rs	moved	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/cell/heads.rs	name_gone	shell	Projects NameGone to its typed refusal and renders the redirect and optional prefix paired by lost_rescope
 rust/crates/adapter-server/src/cell/heads.rs	proof_bytes	shell	wraps the canonical durable_point_bytes encoding in Bytes
-rust/crates/adapter-server/src/cell/heads.rs	proof_bytes	shell	wraps the durable point encoding from fence_evidence::durable_point_bytes in Bytes
 rust/crates/adapter-server/src/cell/heads.rs	unbound	shell	Projects the binding refusal into Unbound and renders only the state permitted by tells
 rust/crates/adapter-server/src/cell/heads/route.rs	access	shell	gives a reference to its own field
 rust/crates/adapter-server/src/cell/heads/route.rs	admitted_here	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1981,6 +1981,7 @@ rust/crates/adapter-server/src/data/service/family.rs	dispatch	shell	matches eac
 rust/crates/adapter-server/src/data/service/family.rs	family	shell	gives the peer service over the same state
 rust/crates/adapter-server/src/data/service/family.rs	family_peer	shell	configures the shared message limits on a client over the opened peer relay
 rust/crates/adapter-server/src/data/service/family.rs	handoff_member	shell	sets the witness from the delivery cutoff and spends that same delivery and cutoff on stream egress
+rust/crates/adapter-server/src/data/service/family.rs	member_probes	shell	passes the probe service and its route availability to call_step::family_service
 rust/crates/adapter-server/src/data/service/family.rs	refusal	shell	passes the refusal to the one of the data service
 rust/crates/adapter-server/src/data/service/family.rs	route	shell	exhaustive table of the paths of the peer service
 rust/crates/adapter-server/src/data/service/family.rs	stopped	shell	passes the stop to the one of the data service
@@ -2188,7 +2189,6 @@ rust/crates/adapter-server/src/protocol/interests.rs	add_scope	shell	Interest in
 rust/crates/adapter-server/src/protocol/interests.rs	admission	shell	gives back what it holds
 rust/crates/adapter-server/src/protocol/interests.rs	admit	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	amend_rows	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-server/src/protocol/interests.rs	authorities_asked	shell	Asks active authorities concurrently and reports a refusal for each handoff that interests_step::cuts_short excludes.
 rust/crates/adapter-server/src/protocol/interests.rs	authorities_asked	shell	buffers calls for live authorities under lasts_a_handoff and cuts_short and returns each result or Unauthorized with its handle
 rust/crates/adapter-server/src/protocol/interests.rs	authorities_lapsed	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	authorities_released	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
