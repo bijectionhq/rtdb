@@ -23,6 +23,16 @@
       "expr": "count(count by (zone) (up{job=\"logkeeper\"} == 0 or (logkeeper_up{job=\"logkeeper\"} == 0 unless on (instance) logkeeper_entry_remaining_seconds{job=\"logkeeper\"}))) >= 2"
     },
     {
+      "name": "LogkeeperKeeperMissing",
+      "group": "logkeeper-keepers",
+      "expr": "count by (zone) (up{job=\"logkeeper\"} offset 1h) - (count by (zone) (up{job=\"logkeeper\"}) or 0 * count by (zone) (up{job=\"logkeeper\"} offset 1h)) > 0"
+    },
+    {
+      "name": "LogkeeperNoKeeperScraped",
+      "group": "logkeeper-keepers",
+      "expr": "absent(up{job=\"logkeeper\"})"
+    },
+    {
       "name": "LogkeeperHintBucketOutage",
       "group": "logkeeper-keepers",
       "expr": "count by (bucket) (count by (bucket, zone) (logkeeper_entry_remaining_seconds{job=\"logkeeper\"} == 0)) >= 2"
@@ -35,7 +45,7 @@
     {
       "name": "LogkeeperNearCapacity",
       "group": "logkeeper-keepers",
-      "expr": "logkeeper_segments_live{job=\"logkeeper\"} > 0.9 * 1048576"
+      "expr": "logkeeper_segments_live{job=\"logkeeper\"} > 0.9 * logkeeper_segments_capacity{job=\"logkeeper\"}"
     },
     {
       "name": "LogkeeperSegmentKeysUnread",
@@ -56,21 +66,6 @@
       "name": "LogkeeperClocksUnsafeInSeveralZones",
       "group": "logkeeper-keepers",
       "expr": "count(count by (zone) (logkeeper_clock_unsafe{job=\"logkeeper\"} == 1)) >= 2"
-    },
-    {
-      "name": "LogkeeperOwnerHandoffsStuck",
-      "group": "logkeeper-keepers",
-      "expr": "logkeeper_owner_pending_handoffs{job=\"logkeeper\"} > 0"
-    },
-    {
-      "name": "LogkeeperForwardingFailures",
-      "group": "logkeeper-keepers",
-      "expr": "increase(logkeeper_forwarding_failures_total{job=\"logkeeper\"}[10m]) > 0"
-    },
-    {
-      "name": "LogkeeperDirectoryFailures",
-      "group": "logkeeper-keepers",
-      "expr": "increase(logkeeper_keeper_directory_failures_total{job=\"logkeeper\"}[10m]) > 0"
     },
     {
       "name": "LogkeeperConnectionsRefused",
@@ -103,6 +98,11 @@
       "expr": "logkeeper_space_level{job=\"logkeeper\"} < 2"
     },
     {
+      "name": "LogkeeperScopeOutOfSpace",
+      "group": "logkeeper-space",
+      "expr": "logkeeper_scopes_without_appends{job=\"logkeeper\"} > 0 and on (instance, zone) logkeeper_space_level{job=\"logkeeper\"} >= 2"
+    },
+    {
       "name": "LogkeeperGroupOutOfSpace",
       "group": "logkeeper-space",
       "expr": "logkeeper_groups_without_appends{job=\"logkeeper\"} > 0 and on (instance, zone) logkeeper_space_level{job=\"logkeeper\"} >= 2"
@@ -111,11 +111,6 @@
       "name": "LogkeeperReserveMissing",
       "group": "logkeeper-space",
       "expr": "logkeeper_volume_reserve_held{job=\"logkeeper\"} == 0"
-    },
-    {
-      "name": "LogkeeperSourceVolumeLow",
-      "group": "logkeeper-space",
-      "expr": "logkeeper_volume_free_bytes{job=\"logkeeper\", volume!=\"data\"} < 1073741824"
     },
     {
       "name": "LogkeeperWalSyncFailed",
@@ -221,11 +216,6 @@
       "name": "RtdbWriterKeyStolen",
       "group": "rtdb-node",
       "expr": "increase(rtdb_writer_key_rival_batches_total{job=\"rtdb\"}[1h]) > 0"
-    },
-    {
-      "name": "RtdbDestroyedStoreAnswered",
-      "group": "rtdb-node",
-      "expr": "increase(rtdb_destroyed_store_answered_total{job=\"rtdb\"}[1h]) > 0"
     },
     {
       "name": "RtdbHostClockOff",
@@ -511,11 +501,6 @@
       "name": "RtdbErasureSuspendedSegmentUnread",
       "group": "rtdb-node",
       "expr": "increase(rtdb_erasure_suspended_segment_unread_total{job=\"rtdb\"}[15m]) > 0"
-    },
-    {
-      "name": "RtdbErasureSegmentUndropped",
-      "group": "rtdb-node",
-      "expr": "increase(rtdb_erasure_segment_undropped_total{job=\"rtdb\"}[2d]) > 0"
     },
     {
       "name": "RtdbErasureObjectUnsettled",
@@ -961,16 +946,6 @@
       },
       "sources": [
         "rust/crates/cell/src/head_access/ended.rs"
-      ]
-    },
-    {
-      "name": "rtdb_destroyed_store_answered_total",
-      "kind": "counter",
-      "emitted": "rtdb_destroyed_store_answered_total",
-      "otlp_unit": "",
-      "labels": {},
-      "sources": [
-        "rust/crates/host/src/meters/keeper_premises.rs"
       ]
     },
     {
@@ -1428,18 +1403,6 @@
       "name": "rtdb_erasure_recovery_point_lost_total",
       "kind": "counter",
       "emitted": "rtdb_erasure_recovery_point_lost_total",
-      "otlp_unit": "",
-      "labels": {
-        "code": []
-      },
-      "sources": [
-        "rust/crates/reclaim/src/physical.rs"
-      ]
-    },
-    {
-      "name": "rtdb_erasure_segment_undropped_total",
-      "kind": "counter",
-      "emitted": "rtdb_erasure_segment_undropped_total",
       "otlp_unit": "",
       "labels": {
         "code": []

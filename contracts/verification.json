@@ -128,6 +128,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Core.ClosedAdmission",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Core.Control",
       "status": "unproved"
     },
@@ -380,10 +384,6 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Erase.Hold",
-      "status": "unproved"
-    },
-    {
       "id": "lean/RTDB.Erase.Images",
       "status": "unproved"
     },
@@ -513,6 +513,10 @@
     },
     {
       "id": "lean/RTDB.Erase.Review",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.Erase.Rounds",
       "status": "unproved"
     },
     {
@@ -1081,6 +1085,10 @@
     },
     {
       "id": "lean/RTDB.Read.PageBytes",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.Read.PageCursor",
       "status": "unproved"
     },
     {
@@ -2964,7 +2972,15 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.System.PrivateView",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.System.Progress",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.System.PublicView",
       "status": "unproved"
     },
     {
@@ -3388,10 +3404,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/adoption_path",
-      "status": "unproved"
-    },
-    {
       "id": "link/after_erase",
       "status": "unproved"
     },
@@ -3592,10 +3604,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/covered_drop",
-      "status": "unproved"
-    },
-    {
       "id": "link/cow_split",
       "status": "unproved"
     },
@@ -3709,10 +3717,6 @@
     },
     {
       "id": "link/erase_part",
-      "status": "unproved"
-    },
-    {
-      "id": "link/erase_path",
       "status": "unproved"
     },
     {
@@ -3848,6 +3852,10 @@
       "status": "unproved"
     },
     {
+      "id": "link/inherited_index",
+      "status": "unproved"
+    },
+    {
       "id": "link/interval_intersection",
       "status": "unproved"
     },
@@ -3873,10 +3881,6 @@
     },
     {
       "id": "link/keeper_advance",
-      "status": "unproved"
-    },
-    {
-      "id": "link/keeper_round",
       "status": "unproved"
     },
     {
@@ -4325,10 +4329,6 @@
     },
     {
       "id": "link/segment_archive",
-      "status": "unproved"
-    },
-    {
-      "id": "link/segment_drop_journal",
       "status": "unproved"
     },
     {
@@ -5420,14 +5420,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/covered_drop",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/covered_drops",
-      "status": "unproved"
-    },
-    {
       "id": "verus/cow_range",
       "status": "unproved"
     },
@@ -5501,10 +5493,6 @@
     },
     {
       "id": "verus/dated_file",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/dead_key_sweep",
       "status": "unproved"
     },
     {
@@ -5584,10 +5572,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/demand_run",
-      "status": "unproved"
-    },
-    {
       "id": "verus/departure",
       "status": "unproved"
     },
@@ -5645,10 +5629,6 @@
     },
     {
       "id": "verus/draw_once",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/drop_gate",
       "status": "unproved"
     },
     {
@@ -5721,10 +5701,6 @@
     },
     {
       "id": "verus/due_pacing",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/due_pass",
       "status": "unproved"
     },
     {
@@ -5853,10 +5829,6 @@
     },
     {
       "id": "verus/erase_fences",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/erase_hold",
       "status": "unproved"
     },
     {
@@ -6596,10 +6568,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/key_needs",
-      "status": "unproved"
-    },
-    {
       "id": "verus/key_order",
       "status": "unproved"
     },
@@ -6625,10 +6593,6 @@
     },
     {
       "id": "verus/key_state",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/key_sweep",
       "status": "unproved"
     },
     {
@@ -6837,6 +6801,10 @@
     },
     {
       "id": "verus/log_relief",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/log_retirement_row",
       "status": "unproved"
     },
     {
@@ -7049,14 +7017,6 @@
     },
     {
       "id": "verus/object_key_order",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/older_keys",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/older_run",
       "status": "unproved"
     },
     {
@@ -7313,10 +7273,6 @@
     },
     {
       "id": "verus/park_step",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/parked_drop_run",
       "status": "unproved"
     },
     {
@@ -7860,15 +7816,7 @@
       "status": "unproved"
     },
     {
-      "id": "verus/release_row_run",
-      "status": "unproved"
-    },
-    {
       "id": "verus/release_run",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/release_walk",
       "status": "unproved"
     },
     {
@@ -8384,19 +8332,11 @@
       "status": "unproved"
     },
     {
-      "id": "verus/segment_sweep",
-      "status": "unproved"
-    },
-    {
       "id": "verus/segment_walk",
       "status": "unproved"
     },
     {
       "id": "verus/selection_step",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/send_drop_run",
       "status": "unproved"
     },
     {
@@ -8716,10 +8656,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/stored_nowhere",
-      "status": "unproved"
-    },
-    {
       "id": "verus/stored_op",
       "status": "unproved"
     },
@@ -9029,10 +8965,6 @@
     },
     {
       "id": "verus/uncovered",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/uncovered_extent",
       "status": "unproved"
     },
     {
@@ -10360,10 +10292,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w31_c01_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w31_c02_steps",
       "status": "unproved"
     },
@@ -11036,6 +10964,50 @@
       "status": "unproved"
     },
     {
+      "id": "verus/w47_a01_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a03_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a04_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a06_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a09_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a10_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a11_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a13_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a14_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w47_a19_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w48_a04_steps",
+      "status": "unproved"
+    },
+    {
       "id": "verus/w7_db_cell_sql_steps",
       "status": "unproved"
     },
@@ -11109,10 +11081,6 @@
     },
     {
       "id": "verus/whole_answer",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/whole_chain",
       "status": "unproved"
     },
     {

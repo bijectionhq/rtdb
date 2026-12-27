@@ -325,11 +325,6 @@ rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_instant_receipt	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_instant_rows	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_instants	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
-rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_interrupt_registrations	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
-rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_lease_reader	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
-rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_leases	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
-rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_live_registration	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
-rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_lost_cursor	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_opened_checkpoint	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_pack_through	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_pair	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
@@ -339,22 +334,12 @@ rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_receipt	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_replay_differences	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_restore	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
-rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_retirement_cut	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_unanswered_checkpoint	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/handle/physical.rs	impl HostHandle > fn simulated_writer	The hosted simulation drives interruptions and inspects recovery through the attached database handle.
 rtdb-host	rust/crates/host/src/host_effects.rs	fn runtime	The CLI launches the host runtime and cleans abandoned files at process startup.
 rtdb-host	rust/crates/host/src/host_effects.rs	use rtdb_engine::process_runtime::remove_abandoned_files	The CLI launches the host runtime and cleans abandoned files at process startup.
 rtdb-host	rust/crates/host/src/lib.rs	mod simulation	Makes the shared host fixtures available to the cluster simulation under test-fixtures.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::NodeKeyHome	Publishes the node key home carried by the process providers.
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn hold_primary	The hosted key retirement simulation controls replica writes and observes independent key leases.
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn release_primary	The hosted key retirement simulation controls replica writes and observes independent key leases.
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn resume_secondary	The hosted key retirement simulation controls replica writes and observes independent key leases.
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn resume_secondary_losing_reply	The hosted key retirement simulation controls replica writes and observes independent key leases.
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn secondary_writes	The hosted key retirement simulation controls replica writes and observes independent key leases.
-rtdb-host	rust/crates/host/src/memory.rs	impl SimulatedKeyReader > fn fresh_remaining	The hosted key retirement simulation controls replica writes and observes independent key leases.
-rtdb-host	rust/crates/host/src/memory.rs	impl SimulatedKeyReader > fn remaining	The hosted key retirement simulation controls replica writes and observes independent key leases.
-rtdb-host	rust/crates/host/src/memory.rs	impl SimulatedKeyReader > fn reopen	The hosted key retirement simulation controls replica writes and observes independent key leases.
-rtdb-host	rust/crates/host/src/memory.rs	struct SimulatedKeyReader	The hosted key retirement simulation controls replica writes and observes independent key leases.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn node_home	Deployment supplies the node key home to the assembled process.
 rtdb-host	rust/crates/host/src/resources.rs	struct NodeKeyHome	Deployment supplies the node key home to the assembled process.
 rtdb-host	rust/crates/host/tests/support/backoff.rs	fn delay	Computes the shared retry delay in host and cluster simulations.

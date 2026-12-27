@@ -24,10 +24,6 @@
       "note": "SigningDomain::Answer, in a COSE Sig_structure."
     },
     {
-      "context": "rtdb.data.v1/clock-bounds/v1",
-      "note": "SigningDomain::ClockBounds, in a COSE Sig_structure."
-    },
-    {
       "context": "rtdb.data.v1/member-read/v2",
       "note": "SigningDomain::MemberRead, in a COSE Sig_structure."
     },

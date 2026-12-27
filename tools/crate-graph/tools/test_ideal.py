@@ -246,7 +246,6 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-local-log', 'logkeeper-keeper'),
             ('dev', 'rtdb-embedded', 'logkeeper-keeper'),
             ('normal', 'rtdb-local-log', 'keyhome'),
-            ('normal', 'rtdb-local-log', 'logkeeper-primitives'),
             ('normal', 'rtdb-local-log', 'unlisted'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
             ('normal', 'rtdb-conformance', 'rtdb-embedded'),
