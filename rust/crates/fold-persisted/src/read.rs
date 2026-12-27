@@ -367,12 +367,12 @@ pub async fn explain_missing_page_remasked(
 /// The ledger as one question over one table reads it: once, however many pages without a key it meets, and dropped with it.
 /// A failed read is not kept.
 #[derive(Debug, Default)]
-pub struct AskedLedger(tokio::sync::OnceCell<Option<crate::snapshot::LeftRows>>);
+pub struct AskedLedger(async_lock::OnceCell<Option<crate::snapshot::LeftRows>>);
 
 /// One head under the whole masks of each table that one question asks of ([`HeadState::whole`]). Each table is read once, and all
 /// of them are dropped with the question. A failed read is not kept.
 #[derive(Debug, Default)]
-pub struct WholeHeads(tokio::sync::Mutex<BTreeMap<TableRef, (Arc<HeadState>, crate::snapshot::LeftRows)>>);
+pub struct WholeHeads(async_lock::Mutex<BTreeMap<TableRef, (Arc<HeadState>, crate::snapshot::LeftRows)>>);
 
 impl WholeHeads {
     /// `head`, always the same one, under the whole masks of `table`. `None` where it holds them already.

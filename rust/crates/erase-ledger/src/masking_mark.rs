@@ -269,91 +269,103 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
-    async fn a_publisher_mark_cannot_be_read_or_advanced_as_a_home_mark() {
-        let registers = Registers::in_memory();
-        let db = Db(uuid::Uuid::from_u128(2));
-        let marks = MaskingMarkRegisters::new(registers.objects());
-        let key = MaskingMarkRegisters::masking_mark_key("blue", db).unwrap();
-        let old = serde_json::json!({"erase": 7, "publisher_marks": {"inherited": null, "through": {"1": 7}}});
-        assert!(cas(registers.objects(), Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
-        assert!(marks.masking_mark("blue", db).await.is_err());
-        assert!(marks.advance_masking_mark("blue", db, 8, None, 1).await.is_err());
-        assert_eq!(read::<serde_json::Value>(registers.objects(), &key).await.unwrap().unwrap().value, old);
+    #[test]
+    fn a_publisher_mark_cannot_be_read_or_advanced_as_a_home_mark() {
+        crate::run(async {
+            let registers = Registers::in_memory();
+            let db = Db(uuid::Uuid::from_u128(2));
+            let marks = MaskingMarkRegisters::new(registers.objects());
+            let key = MaskingMarkRegisters::masking_mark_key("blue", db).unwrap();
+            let old = serde_json::json!({"erase": 7, "publisher_marks": {"inherited": null, "through": {"1": 7}}});
+            assert!(cas(registers.objects(), Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
+            assert!(marks.masking_mark("blue", db).await.is_err());
+            assert!(marks.advance_masking_mark("blue", db, 8, None, 1).await.is_err());
+            assert_eq!(read::<serde_json::Value>(registers.objects(), &key).await.unwrap().unwrap().value, old);
+        })
     }
 
     /// The history a judgement without the close gets wrong: the mark is read at 7, the instance of the erase at 8 is
     /// removed because its issuer ended, a relative writes the held unit, and the delayed raise to 8 then hides it.
-    #[tokio::test]
-    async fn a_publisher_delayed_past_the_end_cannot_raise_a_closed_mark() {
-        let registers = Registers::in_memory();
-        let marks = MaskingMarkRegisters::new(registers.objects());
-        let db = Db(Uuid::from_u128(3));
-        marks.open_masking_mark("blue", db).await.unwrap();
-        marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
-        assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
-        assert_eq!(marks.advance_masking_mark("blue", db, 8, None, 2).await.unwrap_err().code,
-            crate::errors::MASKING_MARK_CLOSED);
-        assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
-        marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
-        assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 1 });
+    #[test]
+    fn a_publisher_delayed_past_the_end_cannot_raise_a_closed_mark() {
+        crate::run(async {
+            let registers = Registers::in_memory();
+            let marks = MaskingMarkRegisters::new(registers.objects());
+            let db = Db(Uuid::from_u128(3));
+            marks.open_masking_mark("blue", db).await.unwrap();
+            marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
+            assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
+            assert_eq!(marks.advance_masking_mark("blue", db, 8, None, 2).await.unwrap_err().code,
+                crate::errors::MASKING_MARK_CLOSED);
+            assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
+            marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
+            assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
+            assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 1 });
+        })
     }
 
-    #[tokio::test]
-    async fn a_mark_never_written_closes_with_no_erase() {
-        let registers = Registers::in_memory();
-        let marks = MaskingMarkRegisters::new(registers.objects());
-        let db = Db(Uuid::from_u128(4));
-        assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), None);
-        assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
-        assert_eq!(marks.advance_masking_mark("blue", db, 1, None, 1).await.unwrap_err().code,
-            crate::errors::MASKING_MARK_CLOSED);
+    #[test]
+    fn a_mark_never_written_closes_with_no_erase() {
+        crate::run(async {
+            let registers = Registers::in_memory();
+            let marks = MaskingMarkRegisters::new(registers.objects());
+            let db = Db(Uuid::from_u128(4));
+            assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), None);
+            assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
+            assert_eq!(marks.advance_masking_mark("blue", db, 1, None, 1).await.unwrap_err().code,
+                crate::errors::MASKING_MARK_CLOSED);
+        })
     }
 
-    #[tokio::test]
-    async fn a_masking_mark_only_moves_forward() {
-        let registers = Registers::in_memory();
-        let marks = MaskingMarkRegisters::new(registers.objects());
-        let db = Db(uuid::Uuid::from_u128(1));
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);
-        marks.open_masking_mark("blue", db).await.unwrap();
-        marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
-        marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
-        let observed = marks.masking_mark("blue", db).await.unwrap().unwrap().value;
-        assert_eq!(observed, MaskingMark { erase: Some(7), entries: 1 });
-        assert_eq!(serde_json::to_value(observed).unwrap(), serde_json::json!({"erase": 7, "entries": 1}));
+    #[test]
+    fn a_masking_mark_only_moves_forward() {
+        crate::run(async {
+            let registers = Registers::in_memory();
+            let marks = MaskingMarkRegisters::new(registers.objects());
+            let db = Db(uuid::Uuid::from_u128(1));
+            assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);
+            marks.open_masking_mark("blue", db).await.unwrap();
+            marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
+            marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
+            let observed = marks.masking_mark("blue", db).await.unwrap().unwrap().value;
+            assert_eq!(observed, MaskingMark { erase: Some(7), entries: 1 });
+            assert_eq!(serde_json::to_value(observed).unwrap(), serde_json::json!({"erase": 7, "entries": 1}));
+        })
     }
 
     /// The history a raise without the predecessor gets wrong: the erase at 5 has no entry yet, the one at 7 is published,
     /// and a descendant that reads the mark at 7 never learns of 5.
-    #[tokio::test]
-    async fn a_mark_waits_for_the_erase_before_it() {
-        let registers = Registers::in_memory();
-        let marks = MaskingMarkRegisters::new(registers.objects());
-        let db = Db(Uuid::from_u128(5));
-        marks.open_masking_mark("blue", db).await.unwrap();
-        marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
-        assert_eq!(marks.advance_masking_mark("blue", db, 7, Some(5), 2).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(3), entries: 1 });
-        marks.advance_masking_mark("blue", db, 5, Some(3), 2).await.unwrap();
-        marks.advance_masking_mark("blue", db, 7, Some(5), 3).await.unwrap();
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 3 });
+    #[test]
+    fn a_mark_waits_for_the_erase_before_it() {
+        crate::run(async {
+            let registers = Registers::in_memory();
+            let marks = MaskingMarkRegisters::new(registers.objects());
+            let db = Db(Uuid::from_u128(5));
+            marks.open_masking_mark("blue", db).await.unwrap();
+            marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
+            assert_eq!(marks.advance_masking_mark("blue", db, 7, Some(5), 2).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(3), entries: 1 });
+            marks.advance_masking_mark("blue", db, 5, Some(3), 2).await.unwrap();
+            marks.advance_masking_mark("blue", db, 7, Some(5), 3).await.unwrap();
+            assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 3 });
+        })
     }
 
     /// A state opened from a root knows no erase before the newest one, so only the number shows that the mark skips one.
-    #[tokio::test]
-    async fn a_mark_counts_an_entry_only_as_the_next_one() {
-        let registers = Registers::in_memory();
-        let marks = MaskingMarkRegisters::new(registers.objects());
-        let db = Db(Uuid::from_u128(6));
-        marks.open_masking_mark("blue", db).await.unwrap();
-        marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
-        for number in [0, 1, 3] {
-            assert_eq!(marks.advance_masking_mark("blue", db, 7, None, number).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
-        }
-        marks.advance_masking_mark("blue", db, 7, None, 2).await.unwrap();
-        assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 2 });
+    #[test]
+    fn a_mark_counts_an_entry_only_as_the_next_one() {
+        crate::run(async {
+            let registers = Registers::in_memory();
+            let marks = MaskingMarkRegisters::new(registers.objects());
+            let db = Db(Uuid::from_u128(6));
+            marks.open_masking_mark("blue", db).await.unwrap();
+            marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
+            for number in [0, 1, 3] {
+                assert_eq!(marks.advance_masking_mark("blue", db, 7, None, number).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            }
+            marks.advance_masking_mark("blue", db, 7, None, 2).await.unwrap();
+            assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
+            assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 2 });
+        })
     }
 }

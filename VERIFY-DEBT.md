@@ -11286,3 +11286,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **build: trim unused runtime dependencies and schema features (unverified)**
   Owes `cargo test --locked -p rtdb-query -p rtdb-resolve -p rtdb-engine -p rtdb-host -p rtdb-derivation -p rtdb-typed-memory -p rtdb-tx -p rtdb-cell-membership -p rtdb-schema-vocab` and sim and Verus feature checks.
+
+- **refactor(storage): own closed-unit reads and time root fetches through the store (unverified)**
+  Owes `cargo test --locked -p rtdb-erase-ledger`, `cargo test --locked -p rtdb-fold-persisted durable_roots` and `cargo test --locked -p rtdb-effects task`. Check cancellation, joined misses, retry and timeout on a paused clock, and the reclamation and root-read shells.

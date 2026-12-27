@@ -582,134 +582,142 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_retired_entry_is_distinct_from_an_erase_that_never_existed() {
-        let store = rtdb_unit_store::memory::units();
-        let issuer = Uuid::from_u128(1);
-        let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
-        let eligible = EligibleRetirement { issuer, previous: None, record, generations: PurgedGenerations::default(), windows: WINDOWS, keeper_lower: Timestamp(100) };
-        assert_eq!(publish(&store, "domain", eligible).await.unwrap(), record);
-        assert_eq!(frontier(&store, "domain", issuer).await.unwrap(), Some(record));
-        assert_eq!(erase_ledger::written_entry(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
-        assert!(erase_ledger::written_entry(&store, "domain", issuer, 7).await.unwrap().is_none());
-        assert_eq!(require_basis(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
-        assert!(require_basis(&store, "domain", issuer, 9).await.is_ok());
+    #[test]
+    fn a_retired_entry_is_distinct_from_an_erase_that_never_existed() {
+        crate::run(async {
+            let store = rtdb_unit_store::memory::units();
+            let issuer = Uuid::from_u128(1);
+            let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
+            let eligible = EligibleRetirement { issuer, previous: None, record, generations: PurgedGenerations::default(), windows: WINDOWS, keeper_lower: Timestamp(100) };
+            assert_eq!(publish(&store, "domain", eligible).await.unwrap(), record);
+            assert_eq!(frontier(&store, "domain", issuer).await.unwrap(), Some(record));
+            assert_eq!(erase_ledger::written_entry(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
+            assert!(erase_ledger::written_entry(&store, "domain", issuer, 7).await.unwrap().is_none());
+            assert_eq!(require_basis(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
+            assert!(require_basis(&store, "domain", issuer, 9).await.is_ok());
+        })
     }
 
-    #[tokio::test]
-    async fn an_entry_read_racing_publication_refuses_while_the_object_is_still_present() {
-        use std::{ops::Range, sync::{Arc, Mutex}};
-        use rtdb_blob::{BlobMeta, BlobStore, ListContinuation, ListPage, NamespaceId, ReadContext, StagePayload, UploadToken, error::Result as BlobResult};
+    #[test]
+    fn an_entry_read_racing_publication_refuses_while_the_object_is_still_present() {
+        crate::run(async {
+            use std::{ops::Range, sync::{Arc, Mutex}};
+            use rtdb_blob::{BlobMeta, BlobStore, ListContinuation, ListPage, NamespaceId, ReadContext, StagePayload, UploadToken, error::Result as BlobResult};
 
-        struct RetireDuringRead {
-            inner: Arc<dyn BlobStore>,
-            store: Arc<UnitStore>,
-            target: ObjectKey,
-            retirement: Mutex<Option<EligibleRetirement>>,
-        }
+            struct RetireDuringRead {
+                inner: Arc<dyn BlobStore>,
+                store: Arc<UnitStore>,
+                target: ObjectKey,
+                retirement: Mutex<Option<EligibleRetirement>>,
+            }
 
-        #[async_trait::async_trait]
-        impl BlobStore for RetireDuringRead {
-            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            #[async_trait::async_trait]
+            impl BlobStore for RetireDuringRead {
+                fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
 
-            async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> {
-                let bytes = self.inner.read(key, range, ctx).await?;
-                if key == &self.target {
-                    let retirement = self.retirement.lock().unwrap().take();
-                    if let Some(retirement) = retirement {
-                        publish(&self.store, "domain", retirement).await.unwrap();
+                async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> {
+                    let bytes = self.inner.read(key, range, ctx).await?;
+                    if key == &self.target {
+                        let retirement = self.retirement.lock().unwrap().take();
+                        if let Some(retirement) = retirement {
+                            publish(&self.store, "domain", retirement).await.unwrap();
+                        }
                     }
+                    Ok(bytes)
                 }
-                Ok(bytes)
+
+                async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+                async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> {
+                    self.inner.get_tagged(key, ctx).await
+                }
+                async fn create(&self, _: &ObjectKey, _: Bytes) -> BlobResult<CreateOutcome> { unreachable!() }
+                async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> BlobResult<ReplaceOutcome> { unreachable!() }
+                async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> BlobResult<rtdb_blob::DeleteOutcome> { unreachable!() }
+                async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> BlobResult<ListPage> {
+                    unreachable!()
+                }
+                async fn stage(&self, _: &ObjectKey, _: StagePayload) -> BlobResult<UploadToken> { unreachable!() }
+                async fn complete(&self, _: &UploadToken) -> BlobResult<CreateOutcome> { unreachable!() }
+                async fn abort(&self, _: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { unreachable!() }
+                async fn completed(&self, _: &UploadToken) -> BlobResult<Option<BlobMeta>> { unreachable!() }
+                fn certifies_tagged_absence(&self) -> bool { true }
             }
 
-            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
-            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> {
-                self.inner.get_tagged(key, ctx).await
-            }
-            async fn create(&self, _: &ObjectKey, _: Bytes) -> BlobResult<CreateOutcome> { unreachable!() }
-            async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> BlobResult<ReplaceOutcome> { unreachable!() }
-            async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> BlobResult<rtdb_blob::DeleteOutcome> { unreachable!() }
-            async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> BlobResult<ListPage> {
-                unreachable!()
-            }
-            async fn stage(&self, _: &ObjectKey, _: StagePayload) -> BlobResult<UploadToken> { unreachable!() }
-            async fn complete(&self, _: &UploadToken) -> BlobResult<CreateOutcome> { unreachable!() }
-            async fn abort(&self, _: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { unreachable!() }
-            async fn completed(&self, _: &UploadToken) -> BlobResult<Option<BlobMeta>> { unreachable!() }
-            fn certifies_tagged_absence(&self) -> bool { true }
-        }
+            let memory = rtdb_unit_store::memory::MemoryUnits::new();
+            let store = memory.writer();
+            let issuer = Uuid::from_u128(1);
+            let (entry, _) = archived(issuer, 8);
+            let key = erase_ledger::entry_key("domain", issuer, 8).unwrap();
+            let mut bytes = erase_ledger::ENTRY.to_vec();
+            ciborium::into_writer(&entry, &mut bytes).unwrap();
+            erase_ledger::put_unit(store, key.clone(), Bytes::from(bytes)).await.unwrap();
+            assert!(erase_ledger::written_entry(store, "domain", issuer, 8).await.unwrap().is_some());
 
-        let memory = rtdb_unit_store::memory::MemoryUnits::new();
-        let store = memory.writer();
-        let issuer = Uuid::from_u128(1);
-        let (entry, _) = archived(issuer, 8);
-        let key = erase_ledger::entry_key("domain", issuer, 8).unwrap();
-        let mut bytes = erase_ledger::ENTRY.to_vec();
-        ciborium::into_writer(&entry, &mut bytes).unwrap();
-        erase_ledger::put_unit(store, key.clone(), Bytes::from(bytes)).await.unwrap();
-        assert!(erase_ledger::written_entry(store, "domain", issuer, 8).await.unwrap().is_some());
-
-        let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
-        let retirement = EligibleRetirement {
-            issuer, previous: None, record, generations: PurgedGenerations::default(),
-            windows: WINDOWS, keeper_lower: Timestamp(100),
-        };
-        let target = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
-        let reader = memory.reader(|inner| Arc::new(RetireDuringRead {
-            inner, store: Arc::clone(store), target, retirement: Mutex::new(Some(retirement)),
-        }));
-        assert_eq!(frontier(&reader, "domain", issuer).await.unwrap(), None);
-        assert_eq!(erase_ledger::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
-        assert_eq!(frontier(&reader, "domain", issuer).await.unwrap(), Some(record));
-        assert!(store.read_object(&key, ObjectRead::Whole).await.is_ok());
-        assert_eq!(erase_ledger::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
-    }
-
-    #[tokio::test]
-    async fn a_retirement_keeps_generation_floors() {
-        use rtdb_value::key_id::GenerationUnit;
-
-        let store = rtdb_unit_store::memory::units();
-        let issuer = Uuid::from_u128(1);
-        let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
-        let protection = [6; 32];
-        let first = EligibleRetirement {
-            issuer, previous: None, record,
-            generations: [GenerationUnit { protection, generation: 3 }].into_iter().collect(),
-            windows: WINDOWS, keeper_lower: Timestamp(100),
-        };
-        publish(&store, "domain", first).await.unwrap();
-        let next = EligibleRetirement {
-            issuer, previous: Some(record), record: Retirement { through: 9, floor: 10, digest: [2; 32], entries: 2 },
-            generations: PurgedGenerations::default(),
-            windows: WINDOWS, keeper_lower: Timestamp(100),
-        };
-        publish(&store, "domain", next).await.unwrap();
-        assert_eq!(generations(&store, "domain", issuer).await.unwrap().get(&protection), Some(3));
-    }
-
-    #[tokio::test]
-    async fn retirement_frontier_keeps_both_policy_extrema_across_publications() {
-        let store = rtdb_unit_store::memory::units();
-        let issuer = Uuid::from_u128(1);
-        let mut previous = None;
-        for (through, witness, skew, lower, floor, ceil, retired_through) in [
-            (7, 12, 2, 100, 12, 2, 100), (8, 24, 1, 90, 12, 2, 100), (9, 6, 3, 110, 6, 3, 110),
-        ] {
-            let record = Retirement { through, floor: through + 1, digest: [through as u8; 32], entries: through - 6 };
-            publish(&store, "domain", EligibleRetirement {
-                issuer, previous, record, generations: PurgedGenerations::default(),
-                windows: RetirementWindows { w_floor: Duration::from_secs(witness), skew_ceil: Duration::from_secs(skew) },
-                keeper_lower: Timestamp(lower),
-            }).await.unwrap();
-            assert_eq!(admission_frontier(&store, "domain", issuer).await.unwrap(), Some(RetirementFrontier {
-                record,
-                windows: RetirementWindows { w_floor: Duration::from_secs(floor), skew_ceil: Duration::from_secs(ceil) },
-                retired_through: Some(Timestamp(retired_through)),
+            let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
+            let retirement = EligibleRetirement {
+                issuer, previous: None, record, generations: PurgedGenerations::default(),
+                windows: WINDOWS, keeper_lower: Timestamp(100),
+            };
+            let target = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
+            let reader = memory.reader(|inner| Arc::new(RetireDuringRead {
+                inner, store: Arc::clone(store), target, retirement: Mutex::new(Some(retirement)),
             }));
-            previous = Some(record);
-        }
+            assert_eq!(frontier(&reader, "domain", issuer).await.unwrap(), None);
+            assert_eq!(erase_ledger::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
+            assert_eq!(frontier(&reader, "domain", issuer).await.unwrap(), Some(record));
+            assert!(store.read_object(&key, ObjectRead::Whole).await.is_ok());
+            assert_eq!(erase_ledger::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
+        })
+    }
+
+    #[test]
+    fn a_retirement_keeps_generation_floors() {
+        crate::run(async {
+            use rtdb_value::key_id::GenerationUnit;
+
+            let store = rtdb_unit_store::memory::units();
+            let issuer = Uuid::from_u128(1);
+            let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
+            let protection = [6; 32];
+            let first = EligibleRetirement {
+                issuer, previous: None, record,
+                generations: [GenerationUnit { protection, generation: 3 }].into_iter().collect(),
+                windows: WINDOWS, keeper_lower: Timestamp(100),
+            };
+            publish(&store, "domain", first).await.unwrap();
+            let next = EligibleRetirement {
+                issuer, previous: Some(record), record: Retirement { through: 9, floor: 10, digest: [2; 32], entries: 2 },
+                generations: PurgedGenerations::default(),
+                windows: WINDOWS, keeper_lower: Timestamp(100),
+            };
+            publish(&store, "domain", next).await.unwrap();
+            assert_eq!(generations(&store, "domain", issuer).await.unwrap().get(&protection), Some(3));
+        })
+    }
+
+    #[test]
+    fn retirement_frontier_keeps_both_policy_extrema_across_publications() {
+        crate::run(async {
+            let store = rtdb_unit_store::memory::units();
+            let issuer = Uuid::from_u128(1);
+            let mut previous = None;
+            for (through, witness, skew, lower, floor, ceil, retired_through) in [
+                (7, 12, 2, 100, 12, 2, 100), (8, 24, 1, 90, 12, 2, 100), (9, 6, 3, 110, 6, 3, 110),
+            ] {
+                let record = Retirement { through, floor: through + 1, digest: [through as u8; 32], entries: through - 6 };
+                publish(&store, "domain", EligibleRetirement {
+                    issuer, previous, record, generations: PurgedGenerations::default(),
+                    windows: RetirementWindows { w_floor: Duration::from_secs(witness), skew_ceil: Duration::from_secs(skew) },
+                    keeper_lower: Timestamp(lower),
+                }).await.unwrap();
+                assert_eq!(admission_frontier(&store, "domain", issuer).await.unwrap(), Some(RetirementFrontier {
+                    record,
+                    windows: RetirementWindows { w_floor: Duration::from_secs(floor), skew_ceil: Duration::from_secs(ceil) },
+                    retired_through: Some(Timestamp(retired_through)),
+                }));
+                previous = Some(record);
+            }
+        })
     }
 }
 

@@ -211,46 +211,50 @@ mod tests {
     }
 
     /// Unrun.
-    #[tokio::test]
-    async fn the_record_rises_by_one_finished_review_at_a_time_and_never_past_an_entry() {
-        let store = rtdb_unit_store::memory::writer();
-        let raise = async |review| raise(store.as_ref(), store.as_ref(), DOMAIN, ISSUER, review, Vec::new()).await.unwrap();
-        assert_eq!(frontier(store.as_ref(), DOMAIN, ISSUER).await.unwrap(), None);
-        assert_eq!(raise(finished(9, 2)).await, None, "the first entry is not reviewed");
-        let first = Some(Settled { through: 4, entries: 1 });
-        assert_eq!(raise(finished(4, 1)).await, first);
-        assert_eq!(raise(finished(4, 1)).await, first, "a repeat changes nothing");
-        assert_eq!(raise(finished(12, 3)).await, first, "entry 2 waits");
-        let unread = Review::of(9, 2).passed(Step::Receipt, true).unwrap();
-        assert_eq!(raise(unread).await, first, "four readings are missing");
-        assert!(Review::of(9, 2).passed(Step::Images, true).is_none(), "the images are not read first");
-        let second = Some(Settled { through: 9, entries: 2 });
-        assert_eq!(raise(finished(9, 2)).await, second);
-        assert_eq!(frontier(store.as_ref(), DOMAIN, ISSUER).await.unwrap(), second);
-        assert_eq!(frontier(store.as_ref(), DOMAIN, Uuid::from_u128(2)).await.unwrap(), None);
+    #[test]
+    fn the_record_rises_by_one_finished_review_at_a_time_and_never_past_an_entry() {
+        crate::run(async {
+            let store = rtdb_unit_store::memory::writer();
+            let raise = async |review| raise(store.as_ref(), store.as_ref(), DOMAIN, ISSUER, review, Vec::new()).await.unwrap();
+            assert_eq!(frontier(store.as_ref(), DOMAIN, ISSUER).await.unwrap(), None);
+            assert_eq!(raise(finished(9, 2)).await, None, "the first entry is not reviewed");
+            let first = Some(Settled { through: 4, entries: 1 });
+            assert_eq!(raise(finished(4, 1)).await, first);
+            assert_eq!(raise(finished(4, 1)).await, first, "a repeat changes nothing");
+            assert_eq!(raise(finished(12, 3)).await, first, "entry 2 waits");
+            let unread = Review::of(9, 2).passed(Step::Receipt, true).unwrap();
+            assert_eq!(raise(unread).await, first, "four readings are missing");
+            assert!(Review::of(9, 2).passed(Step::Images, true).is_none(), "the images are not read first");
+            let second = Some(Settled { through: 9, entries: 2 });
+            assert_eq!(raise(finished(9, 2)).await, second);
+            assert_eq!(frontier(store.as_ref(), DOMAIN, ISSUER).await.unwrap(), second);
+            assert_eq!(frontier(store.as_ref(), DOMAIN, Uuid::from_u128(2)).await.unwrap(), None);
+        })
     }
 
     /// Unrun. Root 20 is kept at the second review and was not at the first, and it is older than the newest root of that one.
-    #[tokio::test]
-    async fn a_marker_admits_a_root_only_if_the_marker_before_it_did() {
-        let store = rtdb_unit_store::memory::writer();
-        let store = store.as_ref();
-        let (fork, unread, stranger) = (Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
-        raise(store, store, DOMAIN, ISSUER, finished(4, 1), vec![read(ISSUER, &[10, 30]), read(fork, &[]), ReadRoots::unread(unread)]).await.unwrap();
-        let first = newest(store, DOMAIN, ISSUER).await.unwrap().unwrap();
-        let kept = first.kept_of(store, ISSUER).await.unwrap();
-        for (at, admitted) in [(10, true), (20, false), (30, true), (31, true)] { assert_eq!(kept.admits(&root(at)), admitted, "{at}"); }
-        assert!(!kept.admits(&Root { at: 30, ..root(10) }), "another root at the position of a kept one");
-        assert!(first.kept_of(store, fork).await.unwrap().admits(&root(1)), "it published none yet");
-        for database in [unread, stranger] { assert!(!first.kept_of(store, database).await.unwrap().admits(&root(99))); }
+    #[test]
+    fn a_marker_admits_a_root_only_if_the_marker_before_it_did() {
+        crate::run(async {
+            let store = rtdb_unit_store::memory::writer();
+            let store = store.as_ref();
+            let (fork, unread, stranger) = (Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
+            raise(store, store, DOMAIN, ISSUER, finished(4, 1), vec![read(ISSUER, &[10, 30]), read(fork, &[]), ReadRoots::unread(unread)]).await.unwrap();
+            let first = newest(store, DOMAIN, ISSUER).await.unwrap().unwrap();
+            let kept = first.kept_of(store, ISSUER).await.unwrap();
+            for (at, admitted) in [(10, true), (20, false), (30, true), (31, true)] { assert_eq!(kept.admits(&root(at)), admitted, "{at}"); }
+            assert!(!kept.admits(&Root { at: 30, ..root(10) }), "another root at the position of a kept one");
+            assert!(first.kept_of(store, fork).await.unwrap().admits(&root(1)), "it published none yet");
+            for database in [unread, stranger] { assert!(!first.kept_of(store, database).await.unwrap().admits(&root(99))); }
 
-        raise(store, store, DOMAIN, ISSUER, finished(9, 2), vec![read(ISSUER, &[20, 30, 40]), read(fork, &[50])]).await.unwrap();
-        let second = newest(store, DOMAIN, ISSUER).await.unwrap().unwrap();
-        let kept = second.kept_of(store, ISSUER).await.unwrap();
-        for (at, admitted) in [(10, false), (20, false), (30, true), (40, true), (41, false)] {
-            assert_eq!(kept.admits(&root(at)), admitted, "{at}: root 20 may hold the first erase, and a later root its files");
-        }
-        assert!(second.kept_of(store, fork).await.unwrap().admits(&root(51)));
+            raise(store, store, DOMAIN, ISSUER, finished(9, 2), vec![read(ISSUER, &[20, 30, 40]), read(fork, &[50])]).await.unwrap();
+            let second = newest(store, DOMAIN, ISSUER).await.unwrap().unwrap();
+            let kept = second.kept_of(store, ISSUER).await.unwrap();
+            for (at, admitted) in [(10, false), (20, false), (30, true), (40, true), (41, false)] {
+                assert_eq!(kept.admits(&root(at)), admitted, "{at}: root 20 may hold the first erase, and a later root its files");
+            }
+            assert!(second.kept_of(store, fork).await.unwrap().admits(&root(51)));
+        })
     }
 
     /// Unrun.
@@ -295,30 +299,32 @@ mod tests {
     }
 
     /// Unrun.
-    #[tokio::test]
-    async fn a_marker_that_says_nothing_or_does_not_follow_is_refused() {
-        let body = |issuer: Uuid, entry, before| {
-            let mut bytes = MARKER.to_vec();
-            ciborium::into_writer(&Marker { issuer: *issuer.as_bytes(), entry, before, kept: BTreeMap::new() }, &mut bytes).unwrap();
-            bytes
-        };
-        for (bytes, refused) in [
-            (body(ISSUER, (9, 2), Some((4, 1))), false),
-            (Vec::new(), true),
-            (MARKER.to_vec(), true),
-            (body(Uuid::from_u128(2), (9, 2), Some((4, 1))), true),
-            (body(ISSUER, (8, 2), Some((4, 1))), true),
-            (body(ISSUER, (9, 2), Some((9, 1))), true),
-            (body(ISSUER, (9, 2), Some((4, 2))), true),
-            (body(ISSUER, (9, 2), None), true),
-        ] {
-            let store = rtdb_unit_store::memory::writer();
-            let key = directory(DOMAIN, ISSUER).unwrap().object(name(Settled { through: 9, entries: 2 }, Uuid::from_u128(5))).unwrap();
-            put_unit(store.as_ref(), key, Bytes::from(bytes)).await.unwrap();
-            let read = frontier(store.as_ref(), DOMAIN, ISSUER).await;
-            assert_eq!(read.as_ref().err().map(|error| error.code), refused.then_some(crate::errors::ERASE_LEDGER));
-            assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, ISSUER, finished(12, 3), Vec::new()).await.is_err(), refused);
-        }
+    #[test]
+    fn a_marker_that_says_nothing_or_does_not_follow_is_refused() {
+        crate::run(async {
+            let body = |issuer: Uuid, entry, before| {
+                let mut bytes = MARKER.to_vec();
+                ciborium::into_writer(&Marker { issuer: *issuer.as_bytes(), entry, before, kept: BTreeMap::new() }, &mut bytes).unwrap();
+                bytes
+            };
+            for (bytes, refused) in [
+                (body(ISSUER, (9, 2), Some((4, 1))), false),
+                (Vec::new(), true),
+                (MARKER.to_vec(), true),
+                (body(Uuid::from_u128(2), (9, 2), Some((4, 1))), true),
+                (body(ISSUER, (8, 2), Some((4, 1))), true),
+                (body(ISSUER, (9, 2), Some((9, 1))), true),
+                (body(ISSUER, (9, 2), Some((4, 2))), true),
+                (body(ISSUER, (9, 2), None), true),
+            ] {
+                let store = rtdb_unit_store::memory::writer();
+                let key = directory(DOMAIN, ISSUER).unwrap().object(name(Settled { through: 9, entries: 2 }, Uuid::from_u128(5))).unwrap();
+                put_unit(store.as_ref(), key, Bytes::from(bytes)).await.unwrap();
+                let read = frontier(store.as_ref(), DOMAIN, ISSUER).await;
+                assert_eq!(read.as_ref().err().map(|error| error.code), refused.then_some(crate::errors::ERASE_LEDGER));
+                assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, ISSUER, finished(12, 3), Vec::new()).await.is_err(), refused);
+            }
+        })
     }
 
     /// Unrun.
@@ -331,16 +337,18 @@ mod tests {
     }
 
     /// Unrun. The review sleeps until the disposal of the database has swept its names.
-    #[tokio::test]
-    async fn a_review_that_sleeps_past_the_disposal_stores_no_marker() {
-        use rtdb_unit_store::publication::ending::{EndMark, close};
+    #[test]
+    fn a_review_that_sleeps_past_the_disposal_stores_no_marker() {
+        crate::run(async {
+            use rtdb_unit_store::publication::ending::{EndMark, close};
 
-        let store = rtdb_unit_store::memory::writer();
-        let (ended, other) = (ISSUER, Uuid::from_u128(2));
-        close(store.as_ref(), ended, EndMark::Erases).await.unwrap();
-        let refused = raise(store.as_ref(), store.as_ref(), DOMAIN, ended, finished(4, 1), Vec::new()).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_unit_store::errors::CLAIMS_CLOSED);
-        assert_eq!(frontier(store.as_ref(), DOMAIN, ended).await.unwrap(), None);
-        assert!(raise(store.as_ref(), store.as_ref(), DOMAIN, other, finished(4, 1), Vec::new()).await.unwrap().is_some());
+            let store = rtdb_unit_store::memory::writer();
+            let (ended, other) = (ISSUER, Uuid::from_u128(2));
+            close(store.as_ref(), ended, EndMark::Erases).await.unwrap();
+            let refused = raise(store.as_ref(), store.as_ref(), DOMAIN, ended, finished(4, 1), Vec::new()).await.unwrap_err();
+            assert_eq!(refused.code, rtdb_unit_store::errors::CLAIMS_CLOSED);
+            assert_eq!(frontier(store.as_ref(), DOMAIN, ended).await.unwrap(), None);
+            assert!(raise(store.as_ref(), store.as_ref(), DOMAIN, other, finished(4, 1), Vec::new()).await.unwrap().is_some());
+        })
     }
 }

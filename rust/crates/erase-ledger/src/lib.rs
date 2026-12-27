@@ -25,3 +25,9 @@ pub mod purge_archive;
 pub mod retirement;
 pub mod settled;
 pub mod unproven;
+
+#[cfg(test)]
+fn run<F: std::future::Future>(test: F) -> F::Output {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap().block_on(test)
+}

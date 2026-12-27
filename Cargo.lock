@@ -4569,6 +4569,7 @@ dependencies = [
 name = "rtdb-erase-ledger"
 version = "0.1.0"
 dependencies = [
+ "async-lock",
  "async-trait",
  "bytes",
  "ciborium",
@@ -4593,7 +4594,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tokio",
  "tracing",
  "uuid",
 ]
@@ -4794,6 +4794,7 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
+ "async-lock",
  "async-trait",
  "bijection-effects",
  "bincode",

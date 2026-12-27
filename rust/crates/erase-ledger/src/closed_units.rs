@@ -30,7 +30,8 @@ use rtdb_keys::keyrings::{LeaseClock, PublicationKeys};
 use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use std::{collections::BTreeMap, fmt, sync::{Arc, Mutex, MutexGuard, PoisonError}};
-use tokio::sync::OnceCell;
+use async_lock::OnceCell;
+use rtdb_effects::task::TaskGroup;
 use uuid::Uuid;
 
 use crate::{
@@ -380,8 +381,8 @@ pub(crate) struct OpenRuns {
     relied: Relied,
     answers: Arc<Answers>,
     clock: Arc<dyn LeaseClock>,
-    /// A decision can run on a thread without a runtime, so the fetch starts on the one that opened the runs.
-    runtime: tokio::runtime::Handle,
+    /// Shared across refreshes that keep these answers. Tasks hold the answers but never this group.
+    fetches: Arc<TaskGroup>,
 }
 
 impl OpenRuns {
@@ -394,7 +395,8 @@ impl OpenRuns {
         let closed = ClosedUnits::open(store, domain, issuer, relied, known.map(|known| known.closed.as_ref())).await?;
         let same = known.filter(|known| known.closed.standing.chosen.iter().map(|run| run.run).eq(closed.standing.chosen.iter().map(|run| run.run)));
         let answers = same.map_or_else(|| Arc::new(Answers::charged_to(memory)), |known| Arc::clone(&known.answers));
-        Ok(Self { closed: Arc::new(closed), relied, answers, clock, runtime: tokio::runtime::Handle::current() })
+        let fetches = same.map_or_else(Arc::default, |known| Arc::clone(&known.fetches));
+        Ok(Self { closed: Arc::new(closed), relied, answers, clock, fetches })
     }
 
     /// The memory of the filters, of the least slots and of the line. The slots beyond the least pay for themselves.
@@ -410,7 +412,9 @@ impl OpenRuns {
     fn fetch(&self, unit: [u8; 32]) {
         let (closed, relied) = (Arc::clone(&self.closed), self.relied);
         let mut fetch = Fetch { answers: Arc::clone(&self.answers), clock: Arc::clone(&self.clock), unit, found: None };
-        self.runtime.spawn(async move { fetch.found = read_once(&closed, relied, &fetch.answers, unit).await; });
+        self.fetches.start(self.closed.store.keys().monotonic().as_ref(), Box::pin(async move {
+            fetch.found = read_once(&closed, relied, &fetch.answers, unit).await;
+        }));
     }
 }
 
@@ -618,23 +622,25 @@ mod tests {
     }
 
     /// Unrun.
-    #[tokio::test]
-    async fn a_unit_of_a_settled_entry_is_closed_for_ever_and_no_other_unit_is() {
-        let ledger = Ledger::of(1..=5).await;
-        ledger.close(2, false).await.unwrap();
-        assert!(ledger.opened().await.standing.reached.is_none(), "two entries are too few for a run that nobody waits for");
-        for entries in [2, 2, 3] { ledger.close(entries, true).await.unwrap(); }
-        let closed = ledger.opened().await;
-        assert_eq!((closed.standing.named.len(), closed.standing.chosen.len()), (2, 2), "a repeat writes nothing");
-        assert_eq!(closed.standing.reached, Some(Settled { through: 30, entries: 3 }));
-        for number in 1..=3 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
-        for number in [4, 5, 9] { assert!(!closed.holds(&unit(number)).await.unwrap(), "{number} is not settled or not closed"); }
-        ledger.close(4, true).await.unwrap();
-        let closed = ledger.opened().await;
-        assert_eq!(closed.standing.chosen.len(), 1, "both runs are joined with the new unit");
-        for number in 1..=4 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
-        ledger.outlives(4).await.unwrap();
-        assert_eq!(ledger.outlives(5).await.unwrap_err().code, crate::errors::CLOSED_UNITS_SHORT);
+    #[test]
+    fn a_unit_of_a_settled_entry_is_closed_for_ever_and_no_other_unit_is() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=5).await;
+            ledger.close(2, false).await.unwrap();
+            assert!(ledger.opened().await.standing.reached.is_none(), "two entries are too few for a run that nobody waits for");
+            for entries in [2, 2, 3] { ledger.close(entries, true).await.unwrap(); }
+            let closed = ledger.opened().await;
+            assert_eq!((closed.standing.named.len(), closed.standing.chosen.len()), (2, 2), "a repeat writes nothing");
+            assert_eq!(closed.standing.reached, Some(Settled { through: 30, entries: 3 }));
+            for number in 1..=3 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
+            for number in [4, 5, 9] { assert!(!closed.holds(&unit(number)).await.unwrap(), "{number} is not settled or not closed"); }
+            ledger.close(4, true).await.unwrap();
+            let closed = ledger.opened().await;
+            assert_eq!(closed.standing.chosen.len(), 1, "both runs are joined with the new unit");
+            for number in 1..=4 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
+            ledger.outlives(4).await.unwrap();
+            assert_eq!(ledger.outlives(5).await.unwrap_err().code, crate::errors::CLOSED_UNITS_SHORT);
+        })
     }
 
     /// A recovery region that takes every copy while it is there.
@@ -661,30 +667,32 @@ mod tests {
     }
 
     /// Unrun.
-    #[tokio::test]
-    async fn no_try_writes_an_object_while_the_recovery_region_is_away() {
-        let region = Region::default();
-        let ledger = Ledger::over(rtdb_unit_store::memory::units().with_recovery_history(region.clone()), 1..=2).await;
-        let written = async || {
-            let mut keys = Vec::new();
-            for directory in [markers(DOMAIN, ISSUER).unwrap(), stored(DOMAIN, ISSUER).unwrap()] {
-                for object in ledger.store.list(Some(directory.key())).await.unwrap() { keys.push(object.key); }
-            }
-            keys
-        };
-        region.is_away(true);
-        for _ in 0..3 { assert!(ledger.close(1, true).await.is_err()); }
-        assert!(written().await.is_empty(), "each try would have left another run");
-        region.is_away(false);
-        ledger.close(1, true).await.unwrap();
-        let first = written().await;
-        assert_eq!(first.len(), 3, "a marker, a filter and a page");
-        region.is_away(true);
-        for _ in 0..3 { assert!(ledger.close(2, true).await.is_err() && ledger.outlives(1).await.is_err()); }
-        assert_eq!(written().await, first);
-        region.is_away(false);
-        ledger.close(2, true).await.unwrap();
-        ledger.outlives(2).await.unwrap();
+    #[test]
+    fn no_try_writes_an_object_while_the_recovery_region_is_away() {
+        crate::run(async {
+            let region = Region::default();
+            let ledger = Ledger::over(rtdb_unit_store::memory::units().with_recovery_history(region.clone()), 1..=2).await;
+            let written = async || {
+                let mut keys = Vec::new();
+                for directory in [markers(DOMAIN, ISSUER).unwrap(), stored(DOMAIN, ISSUER).unwrap()] {
+                    for object in ledger.store.list(Some(directory.key())).await.unwrap() { keys.push(object.key); }
+                }
+                keys
+            };
+            region.is_away(true);
+            for _ in 0..3 { assert!(ledger.close(1, true).await.is_err()); }
+            assert!(written().await.is_empty(), "each try would have left another run");
+            region.is_away(false);
+            ledger.close(1, true).await.unwrap();
+            let first = written().await;
+            assert_eq!(first.len(), 3, "a marker, a filter and a page");
+            region.is_away(true);
+            for _ in 0..3 { assert!(ledger.close(2, true).await.is_err() && ledger.outlives(1).await.is_err()); }
+            assert_eq!(written().await, first);
+            region.is_away(false);
+            ledger.close(2, true).await.unwrap();
+            ledger.outlives(2).await.unwrap();
+        })
     }
 
     type Act = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
@@ -738,138 +746,150 @@ mod tests {
     }
 
     /// Unrun. The late pass listed the entries before the other one wrote its run, retired entry 1 and removed it.
-    #[tokio::test]
-    async fn a_pass_that_was_overtaken_reports_no_missing_entry_and_writes_nothing() {
-        use crate::retirement::{Retirement, tests::plant};
+    #[test]
+    fn a_pass_that_was_overtaken_reports_no_missing_entry_and_writes_nothing() {
+        crate::run(async {
+            use crate::retirement::{Retirement, tests::plant};
 
-        let memory = Arc::new(rtdb_unit_store::memory::MemoryUnits::new());
-        let ledger = Arc::new(Ledger::over(memory.reader(|inner| inner), 1..=2).await);
-        let first = entry_key(DOMAIN, ISSUER, 10).unwrap();
-        let act: Act = Box::pin({
-            let (memory, ledger, first) = (Arc::clone(&memory), Arc::clone(&ledger), first.clone());
-            async move {
-                ledger.close(2, true).await.unwrap();
-                ledger.outlives(1).await.unwrap();
-                plant(&ledger.store, DOMAIN, ISSUER, None, Retirement { through: 10, floor: 11, digest: [0; 32], entries: 1 }).await;
-                memory.retire(&first).await.unwrap();
-            }
-        });
-        let target = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&first).unwrap();
-        let late = memory.reader(|inner| Arc::new(Meanwhile { inner, target, act: std::sync::Mutex::new(Some(act)) }));
-        let settled = Settled { through: 20, entries: 2 };
-        close(&late, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, settled, true).await.unwrap();
-        assert_eq!(retirement::entries(retirement::frontier(&ledger.store, DOMAIN, ISSUER).await.unwrap()), 1, "the other pass acted");
-        assert!(crate::erase_ledger::stored_positions(&ledger.store, DOMAIN, ISSUER).await.unwrap() == [20]);
-        let closed = ledger.opened().await;
-        assert_eq!(closed.standing.named.len(), 1, "the late pass wrote no second run");
-        for number in 1..=2 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
+            let memory = Arc::new(rtdb_unit_store::memory::MemoryUnits::new());
+            let ledger = Arc::new(Ledger::over(memory.reader(|inner| inner), 1..=2).await);
+            let first = entry_key(DOMAIN, ISSUER, 10).unwrap();
+            let act: Act = Box::pin({
+                let (memory, ledger, first) = (Arc::clone(&memory), Arc::clone(&ledger), first.clone());
+                async move {
+                    ledger.close(2, true).await.unwrap();
+                    ledger.outlives(1).await.unwrap();
+                    plant(&ledger.store, DOMAIN, ISSUER, None, Retirement { through: 10, floor: 11, digest: [0; 32], entries: 1 }).await;
+                    memory.retire(&first).await.unwrap();
+                }
+            });
+            let target = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&first).unwrap();
+            let late = memory.reader(|inner| Arc::new(Meanwhile { inner, target, act: std::sync::Mutex::new(Some(act)) }));
+            let settled = Settled { through: 20, entries: 2 };
+            close(&late, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, settled, true).await.unwrap();
+            assert_eq!(retirement::entries(retirement::frontier(&ledger.store, DOMAIN, ISSUER).await.unwrap()), 1, "the other pass acted");
+            assert!(crate::erase_ledger::stored_positions(&ledger.store, DOMAIN, ISSUER).await.unwrap() == [20]);
+            let closed = ledger.opened().await;
+            assert_eq!(closed.standing.named.len(), 1, "the late pass wrote no second run");
+            for number in 1..=2 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
+        })
     }
 
     /// Unrun. The filter and the page of a run stand, and its writer stopped before the marker.
-    #[tokio::test]
-    async fn a_run_without_a_marker_does_not_count_and_is_written_again() {
-        let ledger = Ledger::of(1..=2).await;
-        ledger.close(1, true).await.unwrap();
-        let unnamed = Run { run: Uuid::from_u128(7), ..ledger.opened().await.standing.chosen[0] };
-        put_unit(&ledger.marking, unnamed.page(DOMAIN, ISSUER, 0).unwrap(), Bytes::from([PAGE, &unit(2)].concat())).await.unwrap();
-        assert!(!ledger.opened().await.holds(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_err());
-        ledger.close(2, true).await.unwrap();
-        assert!(ledger.opened().await.holds(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_ok());
+    #[test]
+    fn a_run_without_a_marker_does_not_count_and_is_written_again() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=2).await;
+            ledger.close(1, true).await.unwrap();
+            let unnamed = Run { run: Uuid::from_u128(7), ..ledger.opened().await.standing.chosen[0] };
+            put_unit(&ledger.marking, unnamed.page(DOMAIN, ISSUER, 0).unwrap(), Bytes::from([PAGE, &unit(2)].concat())).await.unwrap();
+            assert!(!ledger.opened().await.holds(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_err());
+            ledger.close(2, true).await.unwrap();
+            assert!(ledger.opened().await.holds(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_ok());
+        })
     }
 
     /// Unrun.
-    #[tokio::test]
-    async fn a_page_that_is_not_there_refuses_and_a_missing_entry_stops_the_runs() {
-        let ledger = Ledger::of(1..=2).await;
-        ledger.close(2, true).await.unwrap();
-        // The marker of a run whose page was lost, over the same entries and one more.
-        let lost = Run { span: Span { from: 1, to: 3, through: 30 }, run: Uuid::from_u128(7), ..ledger.opened().await.standing.chosen[0] };
-        let filter = Bytes::from([FILTER, &write_filter(&filter_of(&[unit(1), unit(3)]))].concat());
-        put_unit(&ledger.marking, lost.filter(DOMAIN, ISSUER).unwrap(), filter).await.unwrap();
-        name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, lost).await.unwrap();
-        assert!(ledger.opened().await.holds(&unit(3)).await.is_err(), "a page that is not read is no answer");
-        assert!(ledger.outlives(3).await.is_err());
+    #[test]
+    fn a_page_that_is_not_there_refuses_and_a_missing_entry_stops_the_runs() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=2).await;
+            ledger.close(2, true).await.unwrap();
+            // The marker of a run whose page was lost, over the same entries and one more.
+            let lost = Run { span: Span { from: 1, to: 3, through: 30 }, run: Uuid::from_u128(7), ..ledger.opened().await.standing.chosen[0] };
+            let filter = Bytes::from([FILTER, &write_filter(&filter_of(&[unit(1), unit(3)]))].concat());
+            put_unit(&ledger.marking, lost.filter(DOMAIN, ISSUER).unwrap(), filter).await.unwrap();
+            name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, lost).await.unwrap();
+            assert!(ledger.opened().await.holds(&unit(3)).await.is_err(), "a page that is not read is no answer");
+            assert!(ledger.outlives(3).await.is_err());
 
-        let gap = Ledger::of(1..=1).await;
-        gap.enter(3).await;
-        assert!(gap.close(3, true).await.is_err(), "entry 2 is missing");
-        assert!(gap.opened().await.standing.reached.is_none());
+            let gap = Ledger::of(1..=1).await;
+            gap.enter(3).await;
+            assert!(gap.close(3, true).await.is_err(), "entry 2 is missing");
+            assert!(gap.opened().await.standing.reached.is_none());
+        })
     }
 
     /// Unrun. The runs that hold entry 2 and entry 3 are written, and the marker of the first is lost.
-    #[tokio::test]
-    async fn an_entry_behind_a_lost_marker_does_not_count_as_held() {
-        let ledger = Ledger::of(1..=3).await;
-        ledger.close(1, true).await.unwrap();
-        let first = ledger.opened().await.standing.chosen[0];
-        let run = |entry: u64| Run { span: Span { from: entry, to: entry, through: 10 * entry }, run: Uuid::from_u128(entry.into()), ..first };
-        let name = async |run: Run| name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, run).await.unwrap();
-        name(run(3)).await;
-        for relied in [2, 3] {
-            let refused = standing(&ledger.store, DOMAIN, ISSUER, relied).await.err().expect("the runs end at entry 1");
-            assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT);
-        }
-        assert!(standing(&ledger.store, DOMAIN, ISSUER, 1).await.is_ok());
-        name(run(2)).await;
-        assert_eq!(standing(&ledger.store, DOMAIN, ISSUER, 3).await.unwrap().entries(), 3);
+    #[test]
+    fn an_entry_behind_a_lost_marker_does_not_count_as_held() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=3).await;
+            ledger.close(1, true).await.unwrap();
+            let first = ledger.opened().await.standing.chosen[0];
+            let run = |entry: u64| Run { span: Span { from: entry, to: entry, through: 10 * entry }, run: Uuid::from_u128(entry.into()), ..first };
+            let name = async |run: Run| name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, run).await.unwrap();
+            name(run(3)).await;
+            for relied in [2, 3] {
+                let refused = standing(&ledger.store, DOMAIN, ISSUER, relied).await.err().expect("the runs end at entry 1");
+                assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT);
+            }
+            assert!(standing(&ledger.store, DOMAIN, ISSUER, 1).await.is_ok());
+            name(run(2)).await;
+            assert_eq!(standing(&ledger.store, DOMAIN, ISSUER, 3).await.unwrap().entries(), 3);
+        })
     }
 
     /// Unrun. The entries 1 and 2 were retired and removed, so only the runs know their units. First the head of the retirement and
     /// the marker are lost together, then the marker alone. At last entry 3 is retired while the runs are open.
-    #[tokio::test]
-    async fn no_unit_of_a_retired_entry_is_open_whatever_was_lost_with_it() {
-        use crate::{erase_ledger::MaskingMarks, masking_mark::MaskingMarkRegisters, retirement::{Retirement, tests::plant}};
-        use rtdb_store::register::Db;
+    #[test]
+    fn no_unit_of_a_retired_entry_is_open_whatever_was_lost_with_it() {
+        crate::run(async {
+            use crate::{erase_ledger::MaskingMarks, masking_mark::MaskingMarkRegisters, retirement::{Retirement, tests::plant}};
+            use rtdb_store::register::Db;
 
-        let ledger = Ledger::of(3..=4).await;
-        let registers = rtdb_log::terminal_register::Registers::in_memory();
-        let marks = MaskingMarks::new(registers.clone(), DOMAIN.into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-        let register = MaskingMarkRegisters::new(registers.objects());
-        register.open_masking_mark(DOMAIN, Db(ISSUER)).await.unwrap();
-        for entry in 1..=4_u64 {
-            let before = (entry > 1).then(|| 10 * (entry - 1));
-            register.advance_masking_mark(DOMAIN, Db(ISSUER), 10 * entry, before, entry).await.unwrap();
-        }
-        let relied = async || marks.relied_on(&ledger.store, ISSUER).await;
-        assert_eq!(relied().await.unwrap_err().code, crate::errors::ERASE_LEDGER, "two entries are missing and no head counts them");
+            let ledger = Ledger::of(3..=4).await;
+            let registers = rtdb_log::terminal_register::Registers::in_memory();
+            let marks = MaskingMarks::new(registers.clone(), DOMAIN.into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let register = MaskingMarkRegisters::new(registers.objects());
+            register.open_masking_mark(DOMAIN, Db(ISSUER)).await.unwrap();
+            for entry in 1..=4_u64 {
+                let before = (entry > 1).then(|| 10 * (entry - 1));
+                register.advance_masking_mark(DOMAIN, Db(ISSUER), 10 * entry, before, entry).await.unwrap();
+            }
+            let relied = async || marks.relied_on(&ledger.store, ISSUER).await;
+            assert_eq!(relied().await.unwrap_err().code, crate::errors::ERASE_LEDGER, "two entries are missing and no head counts them");
 
-        let head = |entry: u64| Retirement { through: 10 * entry, floor: 10 * entry + 1, digest: [0; 32], entries: entry };
-        plant(&ledger.store, DOMAIN, ISSUER, None, head(2)).await;
-        let two = relied().await.unwrap();
-        let refused = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two, None).await.err().expect("no run stands");
-        assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT);
+            let head = |entry: u64| Retirement { through: 10 * entry, floor: 10 * entry + 1, digest: [0; 32], entries: entry };
+            plant(&ledger.store, DOMAIN, ISSUER, None, head(2)).await;
+            let two = relied().await.unwrap();
+            let refused = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two, None).await.err().expect("no run stands");
+            assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT);
 
-        let units = [unit(1), unit(2)];
-        let run = Run { span: Span { from: 1, to: 2, through: 20 }, units: 2, run: Uuid::from_u128(7), marker: Uuid::from_u128(8) };
-        for (key, bytes) in [
-            (run.filter(DOMAIN, ISSUER).unwrap(), [FILTER, &write_filter(&filter_of(&units))].concat()),
-            (run.page(DOMAIN, ISSUER, 0).unwrap(), [PAGE, units.as_flattened()].concat()),
-        ] { put_unit(&ledger.marking, key, Bytes::from(bytes)).await.unwrap(); }
-        name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, run).await.unwrap();
-        let closed = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two, None).await.unwrap();
-        assert!(closed.is_closed(two, &unit(2)).await.unwrap() && !closed.is_closed(two, &unit(9)).await.unwrap());
+            let units = [unit(1), unit(2)];
+            let run = Run { span: Span { from: 1, to: 2, through: 20 }, units: 2, run: Uuid::from_u128(7), marker: Uuid::from_u128(8) };
+            for (key, bytes) in [
+                (run.filter(DOMAIN, ISSUER).unwrap(), [FILTER, &write_filter(&filter_of(&units))].concat()),
+                (run.page(DOMAIN, ISSUER, 0).unwrap(), [PAGE, units.as_flattened()].concat()),
+            ] { put_unit(&ledger.marking, key, Bytes::from(bytes)).await.unwrap(); }
+            name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, run).await.unwrap();
+            let closed = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two, None).await.unwrap();
+            assert!(closed.is_closed(two, &unit(2)).await.unwrap() && !closed.is_closed(two, &unit(9)).await.unwrap());
 
-        plant(&ledger.store, DOMAIN, ISSUER, Some(head(2)), head(3)).await;
-        let three = relied().await.unwrap();
-        let refused = closed.is_closed(three, &unit(3)).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT, "these runs were opened before entry 3 was retired");
+            plant(&ledger.store, DOMAIN, ISSUER, Some(head(2)), head(3)).await;
+            let three = relied().await.unwrap();
+            let refused = closed.is_closed(three, &unit(3)).await.unwrap_err();
+            assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT, "these runs were opened before entry 3 was retired");
+        })
     }
 
     /// Unrun. The writer of the only marker stopped before it published the key.
-    #[tokio::test]
-    async fn a_marker_that_does_not_open_is_replaced_once() {
-        let ledger = Ledger::of(1..=1).await;
-        ledger.close(1, true).await.unwrap();
-        let closed = ledger.opened().await.standing.chosen[0];
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(ledger.store.keys()), rtdb_keys::names::LineageId(*ISSUER.as_bytes())));
-        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&ledger.store), ISSUER, 0);
-        let unopened = Run { marker: Uuid::from_u128(9), ..closed };
-        let marker = markers(DOMAIN, ISSUER).unwrap().object(unopened.name()).unwrap();
-        put_once(&ledger.store.sealing(marks, tag), &marker).await.unwrap();
-        let found = opened_marker(&ledger.store, DOMAIN, ISSUER, &[unopened], closed.run).await.unwrap();
-        assert_eq!(found, None);
-        for _ in 0..2 { ledger.outlives(1).await.unwrap(); }
-        assert_eq!(ledger.opened().await.standing.named.len(), 2, "the marker that opens is enough");
+    #[test]
+    fn a_marker_that_does_not_open_is_replaced_once() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=1).await;
+            ledger.close(1, true).await.unwrap();
+            let closed = ledger.opened().await.standing.chosen[0];
+            let marks = Arc::new(PublicationKeys::new(Arc::clone(ledger.store.keys()), rtdb_keys::names::LineageId(*ISSUER.as_bytes())));
+            let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&ledger.store), ISSUER, 0);
+            let unopened = Run { marker: Uuid::from_u128(9), ..closed };
+            let marker = markers(DOMAIN, ISSUER).unwrap().object(unopened.name()).unwrap();
+            put_once(&ledger.store.sealing(marks, tag), &marker).await.unwrap();
+            let found = opened_marker(&ledger.store, DOMAIN, ISSUER, &[unopened], closed.run).await.unwrap();
+            assert_eq!(found, None);
+            for _ in 0..2 { ledger.outlives(1).await.unwrap(); }
+            assert_eq!(ledger.opened().await.standing.named.len(), 2, "the marker that opens is enough");
+        })
     }
 
     /// Unrun.
@@ -932,50 +952,54 @@ mod tests {
     }
 
     /// Unrun.
-    #[tokio::test]
-    async fn a_repeat_finds_the_answer_that_the_first_question_had_fetched() {
-        let ledger = Ledger::of(1..=2).await;
-        ledger.close(1, true).await.unwrap();
-        let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-        let open = async |known: Option<&OpenRuns>| {
-            let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10, 20], Some(20), 2, None).ok().unwrap();
-            OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, known, Arc::clone(&clock), None).await.unwrap()
-        };
-        let runs = open(None).await;
-        for (number, closed) in [(1, true), (9, false)] {
-            assert_eq!(runs.ask(&unit(number)), None, "no question reads");
-            let said = loop {
-                tokio::task::yield_now().await;
-                if let Some(said) = runs.ask(&unit(number)) { break said; }
+    #[test]
+    fn a_repeat_finds_the_answer_that_the_first_question_had_fetched() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=2).await;
+            ledger.close(1, true).await.unwrap();
+            let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+            let open = async |known: Option<&OpenRuns>| {
+                let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10, 20], Some(20), 2, None).ok().unwrap();
+                OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, known, Arc::clone(&clock), None).await.unwrap()
             };
-            assert_eq!(said, closed);
-        }
-        assert_eq!(open(Some(&runs)).await.ask(&unit(1)), Some(true), "the same runs keep their answers");
-        ledger.close(2, true).await.unwrap();
-        assert_eq!(open(Some(&runs)).await.ask(&unit(1)), None, "other runs are asked anew");
+            let runs = open(None).await;
+            for (number, closed) in [(1, true), (9, false)] {
+                assert_eq!(runs.ask(&unit(number)), None, "no question reads");
+                let said = loop {
+                    rtdb_effects::yield_now().await;
+                    if let Some(said) = runs.ask(&unit(number)) { break said; }
+                };
+                assert_eq!(said, closed);
+            }
+            assert_eq!(open(Some(&runs)).await.ask(&unit(1)), Some(true), "the same runs keep their answers");
+            ledger.close(2, true).await.unwrap();
+            assert_eq!(open(Some(&runs)).await.ask(&unit(1)), None, "other runs are asked anew");
+        })
     }
 
     /// Unrun. Whoever reads for himself waits for no task. Where the one who reads the page stops, the next one reads it.
-    #[tokio::test]
-    async fn nobody_waits_for_a_fetch_that_never_ends() {
-        let ledger = Ledger::of(1..=1).await;
-        ledger.close(1, true).await.unwrap();
-        let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10], Some(10), 1, None).ok().unwrap();
-        let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-        let runs = OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, None, clock, None).await.unwrap();
-        let ended = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let runs = OpenRuns { runtime: ended.handle().clone(), ..runs };
-        ended.shutdown_background();
+    #[test]
+    fn nobody_waits_for_a_fetch_that_never_ends() {
+        crate::run(async {
+            let ledger = Ledger::of(1..=1).await;
+            ledger.close(1, true).await.unwrap();
+            let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10], Some(10), 1, None).ok().unwrap();
+            let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+            let runs = OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, None, clock, None).await.unwrap();
+            let answers = Arc::clone(&runs.answers);
+            assert_eq!(runs.ask(&unit(1)), None);
+            drop(runs);
+            rtdb_effects::yield_now().await;
+            assert!(answers.place().slots.is_empty(), "dropping the owner releases the pending slot");
 
-        assert_eq!(runs.ask(&unit(1)), None);
-        assert!(runs.answers.place().slots.is_empty(), "a fetch that was dropped has failed, and its slot is free at once");
-        assert_eq!((runs.ask(&unit(1)), runs.kept(&unit(1))), (None, None), "and it can be asked again");
-
-        let (mut first, second) = (runs.read(unit(1)), runs.read(unit(1)));
-        let read = futures::poll!(&mut first);
-        assert!(!matches!(read, std::task::Poll::Ready(None)));
-        drop(first);
-        assert_eq!(second.await, Some(true));
-        assert!(runs.answers.place().reads.is_empty(), "the last reader leaves nothing behind");
+            let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+            let runs = OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, None, clock, None).await.unwrap();
+            let (mut first, second) = (runs.read(unit(1)), runs.read(unit(1)));
+            let read = futures::poll!(&mut first);
+            assert!(!matches!(read, std::task::Poll::Ready(None)));
+            drop(first);
+            assert_eq!(second.await, Some(true));
+            assert!(runs.answers.place().reads.is_empty(), "the last reader leaves nothing behind");
+        })
     }
 }

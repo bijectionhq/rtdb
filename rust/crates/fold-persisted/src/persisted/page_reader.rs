@@ -3138,7 +3138,7 @@ pub(in crate::persisted) mod zone_map_tests {
                 }
                 let _guard = InFlightGuard(Arc::clone(&self.in_flight));
                 if !self.delay.is_zero() {
-                    tokio::time::sleep(self.delay).await;
+                    rtdb_effects::system::monotonic().sleep(self.delay).await;
                 }
                 return self.inner.read(key, range, ctx).await;
             }

@@ -343,16 +343,18 @@ mod tests {
     }
 
     /// Unrun.
-    #[tokio::test]
-    async fn the_first_record_of_an_erase_stays() {
-        let registers = Registers::in_memory();
-        let erases = CarriedErases::new(registers.objects(), "domain");
-        assert_eq!(erases.read(ISSUER, 3).await.unwrap(), None);
-        erases.record(ISSUER, &carried(3)).await.unwrap();
-        erases.record(ISSUER, &carried(3)).await.unwrap();
-        let other = CarriedErase { t_e: Timestamp(11), ..carried(3) };
-        assert!(erases.record(ISSUER, &other).await.is_err());
-        assert_eq!(erases.read(ISSUER, 3).await.unwrap(), Some(carried(3)));
-        assert_eq!(erases.read(Uuid::from_u128(8), 3).await.unwrap(), None);
+    #[test]
+    fn the_first_record_of_an_erase_stays() {
+        crate::run(async {
+            let registers = Registers::in_memory();
+            let erases = CarriedErases::new(registers.objects(), "domain");
+            assert_eq!(erases.read(ISSUER, 3).await.unwrap(), None);
+            erases.record(ISSUER, &carried(3)).await.unwrap();
+            erases.record(ISSUER, &carried(3)).await.unwrap();
+            let other = CarriedErase { t_e: Timestamp(11), ..carried(3) };
+            assert!(erases.record(ISSUER, &other).await.is_err());
+            assert_eq!(erases.read(ISSUER, 3).await.unwrap(), Some(carried(3)));
+            assert_eq!(erases.read(Uuid::from_u128(8), 3).await.unwrap(), None);
+        })
     }
 }

@@ -164,46 +164,52 @@ mod tests {
     }
 
     /// Unrun. There are far more units than common places, and one round is enough.
-    #[tokio::test]
-    async fn a_write_finds_all_of_its_answers_in_the_next_round() {
-        let own = OwnAnswers::new(&MemoryBudget::new(64 << 20));
-        let (pages, runs) = pages(5);
-        for number in 0..3_000 { assert_eq!(own.ask(&runs, &unit(number)), None); }
-        assert!(own.look_up().await.unwrap());
-        for number in 0..3_000 { assert_eq!(own.ask(&runs, &unit(number)), Some(number % 2 == 0)); }
-        assert!(!own.look_up().await.unwrap(), "nothing is lacking");
-        assert_eq!(pages.read.load(Ordering::Relaxed), 3_000);
+    #[test]
+    fn a_write_finds_all_of_its_answers_in_the_next_round() {
+        crate::run(async {
+            let own = OwnAnswers::new(&MemoryBudget::new(64 << 20));
+            let (pages, runs) = pages(5);
+            for number in 0..3_000 { assert_eq!(own.ask(&runs, &unit(number)), None); }
+            assert!(own.look_up().await.unwrap());
+            for number in 0..3_000 { assert_eq!(own.ask(&runs, &unit(number)), Some(number % 2 == 0)); }
+            assert!(!own.look_up().await.unwrap(), "nothing is lacking");
+            assert_eq!(pages.read.load(Ordering::Relaxed), 3_000);
 
-        // Later runs may hold a unit that was open.
-        let (_, later) = self::pages(6);
-        assert_eq!((own.ask(&later, &unit(0)), own.ask(&later, &unit(1))), (Some(true), None));
+            // Later runs may hold a unit that was open.
+            let (_, later) = self::pages(6);
+            assert_eq!((own.ask(&later, &unit(0)), own.ask(&later, &unit(1))), (Some(true), None));
+        })
     }
 
     /// Unrun. A page that is away never lets a unit pass, and the write is not sent round for nothing.
-    #[tokio::test]
-    async fn a_round_that_answers_nothing_is_the_last_one() {
-        let own = OwnAnswers::new(&MemoryBudget::new(64 << 20));
-        let (pages, runs) = pages(5);
-        pages.away.store(true, Ordering::Relaxed);
-        assert_eq!(own.ask(&runs, &unit(1)), None);
-        assert!(!own.look_up().await.unwrap());
-        assert_eq!(own.ask(&runs, &unit(1)), None);
-        pages.away.store(false, Ordering::Relaxed);
-        assert!(own.look_up().await.unwrap());
-        assert_eq!(own.ask(&runs, &unit(1)), Some(false));
+    #[test]
+    fn a_round_that_answers_nothing_is_the_last_one() {
+        crate::run(async {
+            let own = OwnAnswers::new(&MemoryBudget::new(64 << 20));
+            let (pages, runs) = pages(5);
+            pages.away.store(true, Ordering::Relaxed);
+            assert_eq!(own.ask(&runs, &unit(1)), None);
+            assert!(!own.look_up().await.unwrap());
+            assert_eq!(own.ask(&runs, &unit(1)), None);
+            pages.away.store(false, Ordering::Relaxed);
+            assert!(own.look_up().await.unwrap());
+            assert_eq!(own.ask(&runs, &unit(1)), Some(false));
+        })
     }
 
     /// Unrun.
-    #[tokio::test]
-    async fn a_write_beyond_its_allowance_hears_that_it_must_be_divided() {
-        let own = OwnAnswers::new(&MemoryBudget::new(64 << 20));
-        let (pages, runs) = pages(5);
-        for number in 0..=MOST_OWN { assert_eq!(own.ask(&runs, &unit(number)), None); }
-        assert_eq!(own.look_up().await.unwrap_err().code, crate::errors::TOO_MANY_UNITS);
-        assert_eq!(pages.read.load(Ordering::Relaxed), 0);
+    #[test]
+    fn a_write_beyond_its_allowance_hears_that_it_must_be_divided() {
+        crate::run(async {
+            let own = OwnAnswers::new(&MemoryBudget::new(64 << 20));
+            let (pages, runs) = pages(5);
+            for number in 0..=MOST_OWN { assert_eq!(own.ask(&runs, &unit(number)), None); }
+            assert_eq!(own.look_up().await.unwrap_err().code, crate::errors::TOO_MANY_UNITS);
+            assert_eq!(pages.read.load(Ordering::Relaxed), 0);
 
-        let poor = OwnAnswers::new(&MemoryBudget::new(OWN_BYTES));
-        for number in 0..2 { assert_eq!(poor.ask(&runs, &unit(number)), None); }
-        assert_ne!(poor.look_up().await.unwrap_err().code, crate::errors::TOO_MANY_UNITS, "the node may have room later");
+            let poor = OwnAnswers::new(&MemoryBudget::new(OWN_BYTES));
+            for number in 0..2 { assert_eq!(poor.ask(&runs, &unit(number)), None); }
+            assert_ne!(poor.look_up().await.unwrap_err().code, crate::errors::TOO_MANY_UNITS, "the node may have room later");
+        })
     }
 }

@@ -27,7 +27,8 @@ use rtdb_log::physical::{Checkpoint, EvidenceVerifier, Head, Refusal, SealedCut,
 use rtdb_log::{head_annex::HeadAnnex, log_address, log_error, proven_root::{RootReadBack, StoredRoot}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result, Retry};
-use tokio::{sync::Semaphore, time::timeout};
+use async_lock::Semaphore;
+use logkeeper_effects::Monotonic;
 use uuid::Uuid;
 
 use super::root_evidence::reads_again;
@@ -102,25 +103,26 @@ impl ParentRoots {
 
     async fn read(&self, db: Uuid, cut: &SealedCut) -> Result<Option<ColdImage>> {
         // Saturation is a refusal, never an unbounded waiter queue.
-        let Ok(_permit) = self.reads.try_acquire() else { return Err(unavailable("Too many root reads are in flight")) };
+        let Some(_permit) = self.reads.try_acquire() else { return Err(unavailable("Too many root reads are in flight")) };
+        let store = self.objects.get().ok_or_else(|| unavailable("The parent root cache has no store to search yet"))?;
+        let clock = store.keys().monotonic().as_ref();
         let mut made = 1;
         loop {
-            match timeout(READ_BOUND, self.read_once(db, cut)).await {
+            match bounded(clock, self.read_once(store, db, cut)).await {
                 Ok(Ok(image)) => return Ok(image),
                 Ok(Err(error)) => {
                     tracing::warn!(code = %error.code.name, "Root read failed");
                     let Some(delay) = read_delay(made, &error) else { return Err(error) };
-                    tokio::time::sleep(delay).await;
+                    clock.sleep(delay).await;
                 }
-                Err(_) if reads_again(made, true) => tokio::time::sleep(RETRY_DELAY).await,
+                Err(_) if reads_again(made, true) => clock.sleep(RETRY_DELAY).await,
                 Err(_) => return Err(unavailable("A root read passed its bound")),
             }
             made += 1;
         }
     }
 
-    async fn read_once(&self, db: Uuid, cut: &SealedCut) -> Result<Option<ColdImage>> {
-        let store = self.objects.get().ok_or_else(|| unavailable("The parent root cache has no store to search yet"))?;
+    async fn read_once(&self, store: &UnitStore, db: Uuid, cut: &SealedCut) -> Result<Option<ColdImage>> {
         let image = stored(store, db, cut).await?;
         if let Some(verifier) = &self.verifier
             && let Some(checkpoint) = image.as_ref().and_then(|image| image.basis.own_checkpoint().or(image.basis.parent()))
@@ -128,6 +130,15 @@ impl ParentRoots {
             checkpoint.verify(verifier.as_ref()).map_err(|error| log_error(Refusal::from(error)))?;
         }
         Ok(image)
+    }
+}
+
+async fn bounded<T>(clock: &dyn Monotonic, read: impl Future<Output = T>) -> std::result::Result<T, ()> {
+    use futures::future::{Either, select};
+
+    match select(std::pin::pin!(read), clock.sleep(READ_BOUND)).await {
+        Either::Left((answer, _)) => Ok(answer),
+        Either::Right(_) => Err(()),
     }
 }
 
@@ -155,7 +166,7 @@ pub struct StoredRoots<'a>(pub &'a UnitStore);
 impl StoredRoots<'_> {
     /// [`ParentRoots::image`], from the store itself.
     pub async fn image(&self, db: &DbRef, cut: &SealedCut) -> Result<Option<ColdImage>> {
-        let read = timeout(READ_BOUND, stored(self.0, db.db, cut)).await;
+        let read = bounded(self.0.keys().monotonic().as_ref(), stored(self.0, db.db, cut)).await;
         read.unwrap_or_else(|_| Err(unavailable("A root read passed its bound")))
     }
 
@@ -289,7 +300,7 @@ mod tests {
         assert!(full.read_objects(rtdb_unit_store::memory::writer()).is_err());
         full.reads.add_permits(1);
         assert_eq!(full.image(&db, &cut).await.unwrap(), None);
-        assert_eq!(full.reads.available_permits(), 1);
+        assert!(full.reads.try_acquire().is_some());
     }
 
     #[tokio::test]
