@@ -1555,8 +1555,8 @@ mod registration_tests {
         for table in [
             held.table_ref(), rtdb_typed::seek::Index::Units.of(&held), rtdb_fold_core::temporal::time_map::receipts_table(),
             rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
-            typed.table_ref(), rtdb_typed::seek::Index::Changes.of(&typed), TableRef::new("sys", "_tables"),
-            rtdb_typed::erase::binding::table().table_ref(), TableRef::new("sys", "bounds"),
+            typed.table_ref(), rtdb_typed::seek::Index::Changes.of(&typed), TableRef::new("rtdb", "_tables"),
+            rtdb_typed::erase::binding::table().table_ref(), TableRef::new("rtdb", "bounds"),
         ] {
             let write = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
                 id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default(),

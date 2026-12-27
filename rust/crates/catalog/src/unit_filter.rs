@@ -377,7 +377,7 @@ mod tests {
         use rtdb_typed::erase::{HELD_IMAGE, HOLD_ID, hold_unit};
         use rtdb_value::key_id::GenerationUnit;
 
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let old = GenerationUnit { protection: [8; 32], generation: 1 };
         let next = GenerationUnit { protection: [7; 32], generation: 2 };
         let image = Value::Binary(serde_json::to_vec(&serde_json::json!({"units":[b"u".to_vec(), old.to_unit(), next.to_unit()]})).unwrap());
@@ -452,7 +452,7 @@ mod tests {
         let event = events.borrow_event(0).unwrap();
         assert_eq!(erasure_units_of(&docs, &event, &memory).unwrap_err().code, crate::errors::INVALID_ROW);
         assert_eq!(unit_anchor_keys_of(&docs, &event, &memory).unwrap_err().code, crate::errors::INVALID_ROW);
-        for table in [docs, TableRef::new("sys", "held")] {
+        for table in [docs, TableRef::new("rtdb", "held")] {
             let mut units = SegmentUnits::for_table(&table);
             units.observe_unit(KeyId::of(b"other"), &memory).unwrap();
             assert_eq!(units.observe_page(&damaged, &memory).unwrap(), [0]);

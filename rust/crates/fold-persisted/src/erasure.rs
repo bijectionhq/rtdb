@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn a_held_image_is_masked_by_its_stored_attachments_without_an_exact_resolution() {
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let old = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 1 };
         let next = rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 2 };
         let image = Value::Binary(serde_json::to_vec(&serde_json::json!({"units":[b"u".to_vec(), old.to_unit(), next.to_unit()]})).unwrap());

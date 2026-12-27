@@ -726,7 +726,7 @@ rule CommitTransaction {
 -- The canonical retry request binds the fit groups and per-operation debit dispositions.
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
--- The bound rows (sys.bounds, sys.bound_blocks, sys.bound_times, sys.bound_ends, sys.bound_seeds) are written by the commit judge alone.
+-- The bound rows (rtdb.bounds, rtdb.bound_blocks, rtdb.bound_times, rtdb.bound_ends, rtdb.bound_seeds) are written by the commit judge alone.
 -- The judge derives these rows from the submitted operation and its predecessor.
 -- The retired transaction arm for standalone runtime bound movement is reserved and cannot supply a mutation kind.
 -- R95 orders any independently permitted native Exact transition with the refusal or selected alternative.
@@ -1479,14 +1479,16 @@ rule FailSessionTransaction {
 ---- Typed tables (rtdb.data.v1)
 
 -- A typed table is an ordinary table whose rows carry the system columns _id, _place and _units beside its declared
--- columns, with native valid time when declared; its definition is a row of the registry sys._tables.
+-- columns, with native valid time when declared; its definition is a row of the registry rtdb._tables.
 -- A row is its place and its id: it is stored at the key of both, so the same id at two places names two rows.
 -- A submission that cannot be lowered is told why: InvalidRequest, unless its reader named a closer reason, and never as a loss of history.
 -- A bounded add that names an unknown overflow policy is refused InvalidRequest.
 -- A typed submission is one ordered batch: guards over predicates, then define, drop, put, delete, bounded add, erase
 -- by unit and row-deadline operations, with an optional alternative selected by a guard group or an add group.
--- Guests define app tables; the kernel defines its own sys tables, and sys.held is built in.
--- A SQL statement, a bulk load and a native Transact write and declare no table of the schemas app and sys: only a typed submission does.
+-- A caller defines typed tables in any schema with a lowercase identifier for a name, except the reserved ones.
+-- The schema rtdb holds the typed tables that RTDB keeps for itself, such as rtdb.held, and the registry of definitions. No other name in it is a typed table.
+-- The schema public holds the tables of SQL that have no typed definition.
+-- A SQL statement, a bulk load and a native Transact write and declare no table of a schema that holds typed tables: only a typed submission does.
 -- The judge of a typed submission writes the index entries that guards, erasure by unit and feeds read instead of the rows, and an untyped write would leave none.
 -- They write no table of the schemas rtdb, store, xt, information_schema and pg_catalog either, and the refusal is by name before any row is read.
 -- A row version carries at most 64 units; a put carrying more refuses the batch InvalidMutation.
@@ -2110,7 +2112,7 @@ entity BoundReclaim {
 }
 
 rule ReclaimEndedBound {
-    -- While nothing else is ready, the writer walks sys.bound_ends and reads the ledger rows of each ended generation in pages of at most 64 keys, retired keys included.
+    -- While nothing else is ready, the writer walks rtdb.bound_ends and reads the ledger rows of each ended generation in pages of at most 64 keys, retired keys included.
     -- A page deletes its rows over all valid time, and the end row with the last of them.
     -- Each nominated row is deleted only if it is stored and the end of its generation is stored at the predecessor.
     -- No judgement reads or writes a row of an ended generation, so the pages take no order with other decisions and a row left behind changes no answer.
@@ -2138,7 +2140,7 @@ entity BoundSeed {
 }
 
 rule SeedBound {
-    -- PrepareIndex of a bound the table does not declare begins its generation and one sys.bound_seeds row that has counted no row.
+    -- PrepareIndex of a bound the table does not declare begins its generation and one rtdb.bound_seeds row that has counted no row.
     -- The bound's columns must already be in the committed definition, or the stage is refused IncompatibleDefinition.
     -- The writer reads the table's keys in storage key order in pages of at most 256, retired keys included, and each page's commit charges its rows and moves the seed past them.
     -- A write to a row at or below the seed's key moves the ledger in its own commit, and a write past it moves nothing until the page that reaches it.

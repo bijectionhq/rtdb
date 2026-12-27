@@ -131,12 +131,12 @@ pub(crate) const ATTACHMENTS: &str = "unit_lineage_attachments";
 
 #[allow(clippy::expect_used, reason = "The name is a constant that the rules of table names admit.")]
 pub fn table() -> TableName {
-    TableName::new("sys", LIVE).expect("the binding table has a fixed name")
+    TableName::new(crate::model::OWN, LIVE).expect("the binding table has a fixed name")
 }
 
 #[allow(clippy::expect_used, reason = "The name is a constant that the rules of table names admit.")]
 pub fn attachment_table() -> TableName {
-    TableName::new("sys", ATTACHMENTS).expect("the lineage attachment table has a fixed name")
+    TableName::new(crate::model::OWN, ATTACHMENTS).expect("the lineage attachment table has a fixed name")
 }
 
 pub fn is_system_table(name: &TableName) -> bool {

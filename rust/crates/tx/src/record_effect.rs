@@ -289,7 +289,7 @@ fn epoch_entry(effect: &Effect) -> (Entry, Option<(&TableRef, Option<EntityId>)>
     (effect.kind().epoch_entry(marks, keyed), row)
 }
 
-/// The tables that a put of a held copy writes: `sys.held` and its index tables.
+/// The tables that a put of a held copy writes: `rtdb.held` and its index tables.
 pub(crate) fn held_tables() -> BTreeSet<TableRef> {
     let held = rtdb_typed::model::retention_hold_definition().table;
     rtdb_typed::seek::Index::ALL.map(|kind| kind.of(&held)).into_iter().chain([held.table_ref()]).collect()

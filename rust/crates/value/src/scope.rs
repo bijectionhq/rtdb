@@ -356,8 +356,8 @@ mod tests {
     fn only_the_retention_hold_table_has_a_builtin_hold_label() {
         use crate::id::TableRef;
 
-        assert_eq!(ScopeTagColumn::builtin(&TableRef::new("sys", "held")).unwrap().column, "hold");
-        for (schema, table) in [("app", "held"), ("sys", "held_index"), ("sys", "HELD")] {
+        assert_eq!(ScopeTagColumn::builtin(&TableRef::new("rtdb", "held")).unwrap().column, "hold");
+        for (schema, table) in [("app", "held"), ("rtdb", "held_index"), ("rtdb", "HELD")] {
             assert!(ScopeTagColumn::builtin(&TableRef::new(schema, table)).is_none());
         }
     }

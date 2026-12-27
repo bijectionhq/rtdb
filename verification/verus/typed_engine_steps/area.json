@@ -253,12 +253,12 @@
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "None if put => VisibilityAdmission::Refuse", "replace": "None if put && !dropped => VisibilityAdmission::Refuse"}],
       "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "visibility_admission", "category": "postcondition not satisfied"}]
     },
-    "submit_scoped_address_allows_non_sys": {
-      "defect": "A non-sys schema passes scoped unique address validation.",
+    "submit_scoped_address_allows_an_engine_table": {
+      "defect": "A table of the engine passes scoped unique address validation.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    is_sys_schema && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes\n}",
+          "find": ") -> bool {\n    of_application && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes\n}",
           "replace": ") -> bool {\n    index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes\n}"
         }
       ],

@@ -841,7 +841,7 @@ mod tests {
         let held = retention_hold_definition().table;
         let surviving: Vec<TableRef> = [receipts_table(), held.table_ref()].into_iter().chain(Index::ALL.map(|index| index.of(&held))).collect();
         let restored = at(9, 900).restored(restore(300))?;
-        for docs in [TableRef::new("public", "docs"), TableRef::new("public", "held"), TableRef::new("sys", "held_back")] {
+        for docs in [TableRef::new("public", "docs"), TableRef::new("public", "held"), TableRef::new("rtdb", "held_back")] {
             assert!(restored.inherited_file_cap(&docs, Version(9)).is_some(), "{docs:?}");
         }
         let docs = TableRef::new("public", "docs");

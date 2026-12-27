@@ -390,7 +390,7 @@ pub struct ResolvedTransact {
     /// The labels of the stored rows it ends, replaces or erases ([`ended_labels`]), each by its digest under the lineage
     /// secret. Its record carries them, since an erase leaves no row that a replay could read them from.
     ended_labels: BTreeSet<Vec<u8>>,
-    /// How many copies its erases made in `sys.held`. Its record carries it for the ledger entry, and neither its receipt nor
+    /// How many copies its erases made in `rtdb.held`. Its record carries it for the ledger entry, and neither its receipt nor
     /// its submit frame names it.
     retained_copies: u64,
     /// The Control-signed authority used at the original issuer decision.

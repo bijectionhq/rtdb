@@ -217,7 +217,7 @@ fn seated_writer_refuses_a_read_ahead_of_genesis() {
     });
 }
 
-/// Unrun. An erase writes the copies of nine large rows in records of their own. Once it closed, a read of `sys.held` at each
+/// Unrun. An erase writes the copies of nine large rows in records of their own. Once it closed, a read of `rtdb.held` at each
 /// position between them answers what the last position before them answers. No reader is refused, and the custodian of another
 /// hold reads the same everywhere.
 #[cfg(test)]

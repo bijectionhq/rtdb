@@ -129,7 +129,7 @@ fn invalid(message: &'static str) -> Status {
 
 pub fn table(table: Option<&proto::Table>) -> Result<TableName, Status> {
     let table = table.ok_or_else(|| invalid("missing typed table"))?;
-    TableName::new(&table.schema, &table.name).ok_or_else(|| invalid("a typed table is app.<name> or sys.<name>"))
+    TableName::new(&table.schema, &table.name).ok_or_else(|| invalid("a typed table is <schema>.<name>, both lowercase identifiers, outside the reserved schemas"))
 }
 
 pub fn table_to_wire(table: &TableName) -> proto::Table {

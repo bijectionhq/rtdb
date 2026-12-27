@@ -418,7 +418,7 @@ impl BoundedAdd {
     fn cell(&self) -> (&TableName, &[u8], &[u8], &str) { (&self.table, &self.place, &self.id, &self.column) }
 }
 
-/// A standing retention hold an erase copies its versions into `sys.held` under.
+/// A standing retention hold an erase copies its versions into `rtdb.held` under.
 /// The hold ID is the copy's read label.
 /// Release its copies by erasing [`crate::erase::hold_unit`] of the ID.
 ///
@@ -810,11 +810,11 @@ impl ScopedUnique {
         Some(Self { table, index, scope, evidence: ScopedEvidence::Held { held_at, tuples } })
     }
 
-    /// The address names an internal table by schema alone. Which internal table serves as a projection is the
+    /// The address names any typed table that is not the engine's own. Which table serves as a projection is the
     /// client's declaration, and the judge checks its structure (`judge::scoped_unique_fits`): defined, labelled by
     /// place, with an ordered index. No table name carries meaning here.
     fn valid_address(table: &TableName, index: &str, scope: &[u8]) -> bool {
-        submit_step::valid_scoped_address(table.schema == "sys", index.len(), scope.len(), crate::model::MAX_KEY_BYTES)
+        submit_step::valid_scoped_address(table.schema != crate::model::OWN, index.len(), scope.len(), crate::model::MAX_KEY_BYTES)
     }
 
     pub fn table(&self) -> &TableName { &self.table }
@@ -1774,7 +1774,7 @@ pub enum Refusal {
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]
     BoundUnread { keys: Vec<(TableName, Vec<u8>)> },
-    /// The selected erase needs the predecessor slices at these exact generated `sys.held` keys.
+    /// The selected erase needs the predecessor slices at these exact generated `rtdb.held` keys.
     #[serde(skip)]
     HoldDestinationsUnread(BTreeSet<Vec<u8>>),
     /// More than one holder of the submitted unique index tuple would survive ordering.
@@ -2392,11 +2392,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_scoped_address_is_judged_by_schema_and_shape_never_by_table_name() {
+    fn a_scoped_address_is_judged_by_shape_and_names_no_table_of_the_engine() {
         let address = |schema: &str, name: &str| ScopedUnique::awaiting(TableName::new(schema, name).unwrap(), "by_claim".into(), b"scope".to_vec());
         assert!(address("sys", "family_claim_handles").is_some());
-        assert!(address("sys", "handles").is_some(), "an internal projection needs no application naming convention");
-        assert!(address("app", "family_claim_handles").is_none(), "only the internal schema holds projections");
+        assert!(address("sys", "handles").is_some(), "a projection needs no naming convention");
+        assert!(address("app", "family_claim_handles").is_some(), "a projection needs no schema of its own");
+        assert!(address("rtdb", "held").is_none(), "the engine's own tables are no projection");
         assert!(ScopedUnique::awaiting(TableName::new("sys", "handles").unwrap(), String::new(), b"scope".to_vec()).is_none());
         assert!(ScopedUnique::awaiting(TableName::new("sys", "handles").unwrap(), "by_claim".into(), Vec::new()).is_none());
     }

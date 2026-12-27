@@ -181,8 +181,8 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    A restore and an erase carry no statement about holds either: `RestoreHolds`, `EraseHolds` and `HeldLosses` are gone.
    A drop names no holds either (built, unverified): its order carries a `rtdb.disposal.v1.DropStatement`, which says what the end covers and names the owner's reason by an opaque digest.
    A regional recovery carries no decision about holds either (built, unverified): the statement that a lost region is destroyed says that alone.
-   What is left of the holds is the copies in `sys.held`.
-   `sys.held` keeps the images that an erase must pass over, under an opaque hold id.
+   What is left of the holds is the copies in `rtdb.held`.
+   `rtdb.held` keeps the images that an erase must pass over, under an opaque hold id.
    In the other storage crates the identifiers and the hash domains of a held image say `retention_hold`.
    The stored message `rtdb.tx.LegalHold` keeps its name, which stands on four lines of `rtdb-tx`.
 6. **System tables in place of register reads**, and the forms of Submit joined into Commit.

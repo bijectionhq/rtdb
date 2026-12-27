@@ -1603,7 +1603,7 @@ fn timeline_edit(header: EventHeader, shows: bool) -> Edit {
     Edit { lo: header.valid_time.lower().0, hi: header.valid_time.upper().0, shows, erases: header.op == EventOp::Erase }
 }
 
-/// The typed tables defined at the captured cut, with the built-in `sys.held`.
+/// The typed tables defined at the captured cut, with the built-in `rtdb.held`.
 async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
     let all = whole()?;

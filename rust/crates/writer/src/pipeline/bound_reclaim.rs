@@ -23,11 +23,11 @@ use walk_step::{Page, Walked, after, may_walk, reads_on, resume, walked};
 /// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
 #[derive(Default)]
 pub(super) struct BoundReclaim {
-    /// An end row may exist. Only a walk of every key of `sys.bound_ends` that finds none clears it.
+    /// An end row may exist. Only a walk of every key of `rtdb.bound_ends` that finds none clears it.
     armed: bool,
     /// A failed page is tried again then. The wall clock can fall back, and would make this wait longer.
     retry_at: Option<Tick>,
-    /// The key of `sys.bound_ends` the walk continues from.
+    /// The key of `rtdb.bound_ends` the walk continues from.
     ends: Vec<u8>,
     /// The walk read every key before `ends` and found no end there, and no commit has ended a bound since.
     clean: bool,

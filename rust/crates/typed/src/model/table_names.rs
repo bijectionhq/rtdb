@@ -1,5 +1,9 @@
 //! The names that a typed table may have.
 //!
+//! Any schema with a declared name holds typed tables, whatever its caller calls it. Two kinds of schema do not: those that
+//! the engine keeps to itself, and `public`, where SQL keeps the tables that have no typed definition. The engine's own
+//! typed tables are in `rtdb`, and no other name there passes.
+//!
 //! `verification/verus/table_names` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -10,20 +14,53 @@ use super::declared_name::is_declared;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
-/// The longest table, column or index name, in bytes.
+/// The longest schema, table, column or index name, in bytes.
 pub const MAX_NAME_BYTES: usize = 63;
 
-/// The schema of the tables of guests.
-pub const GUESTS: &str = "app";
-/// The schema of the records of the kernel.
-pub const KERNEL: &str = "sys";
+/// The schema of the tables that the database writes for itself.
+pub const OWN: &str = "rtdb";
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The schemas without typed tables: SQL keeps its untyped tables in the first, and the others belong to the engine.
+pub open spec fn untyped_schema(schema: Seq<char>) -> bool {
+    schema == "public"@ || schema == "store"@ || schema == "xt"@ || schema == "information_schema"@ || schema == "pg_catalog"@
+}
+
+/// The typed tables of [`OWN`]: the held copies, the bindings of erasure units and the ledgers of the bounds.
+pub open spec fn own_table(name: Seq<char>) -> bool {
+    name == "held"@ || name == "unit_bindings"@ || name == "unit_lineage_attachments"@ || name == "bounds"@ || name == "bound_blocks"@
+        || name == "bound_times"@ || name == "bound_ends"@ || name == "bound_seeds"@
+}
+
+pub open spec fn application_schema(schema: Seq<char>) -> bool {
+    schema != OWN@ && !untyped_schema(schema) && declared(encode_utf8(schema), MAX_NAME_BYTES)
+}
+
+}
+
+/// Whether the typed tables of an application may be in `schema`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == application_schema(schema@)))]
+pub fn is_application_schema(schema: &str) -> bool {
+    schema != OWN
+        && !(schema == "public" || schema == "store" || schema == "xt" || schema == "information_schema" || schema == "pg_catalog")
+        && is_declared(schema.as_bytes(), MAX_NAME_BYTES)
+}
+
+/// Whether `name` is a typed table of [`OWN`].
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == own_table(name@)))]
+pub fn is_own_table(name: &str) -> bool {
+    name == "held" || name == "unit_bindings" || name == "unit_lineage_attachments" || name == "bounds" || name == "bound_blocks"
+        || name == "bound_times" || name == "bound_ends" || name == "bound_seeds"
+}
 
 /// Whether `schema.name` names a typed table. No other table passes for one, so none is read or written as one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == ((schema@ == GUESTS@ || schema@ == KERNEL@) && declared(encode_utf8(name@), MAX_NAME_BYTES)),
+    out == ((application_schema(schema@) || (schema@ == OWN@ && own_table(name@))) && declared(encode_utf8(name@), MAX_NAME_BYTES)),
 ))]
 pub fn typed_table(schema: &str, name: &str) -> bool {
-    (schema == GUESTS || schema == KERNEL) && is_declared(name.as_bytes(), MAX_NAME_BYTES)
+    (is_application_schema(schema) || (schema == OWN && is_own_table(name))) && is_declared(name.as_bytes(), MAX_NAME_BYTES)
 }
 
 #[cfg(test)]
@@ -31,10 +68,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_typed_table_has_one_of_two_schemas_and_a_declared_name() {
-        for schema in crate::model::SCHEMAS { assert!(typed_table(schema, "notes")); }
-        for (schema, name) in [("public", "notes"), ("", "notes"), ("App", "notes"), ("app", ""), ("app", "_notes"), ("sys", "no.tes")] {
+    fn a_typed_table_has_a_declared_name_in_a_schema_of_its_application() {
+        for schema in ["app", "sys", "crm", "tenant_7"] { assert!(typed_table(schema, "notes"), "{schema}"); }
+        for (schema, name) in [
+            ("public", "notes"), ("", "notes"), ("App", "notes"), ("_app", "notes"), ("a-b", "notes"), ("store", "notes"), ("xt", "notes"),
+            ("information_schema", "notes"), ("pg_catalog", "notes"), ("app", ""), ("app", "_notes"), ("sys", "no.tes"),
+        ] {
             assert!(!typed_table(schema, name), "{schema}.{name}");
         }
+        assert!(!typed_table(&"a".repeat(MAX_NAME_BYTES + 1), "notes"));
+    }
+
+    #[test]
+    fn only_the_engine_s_own_typed_tables_are_in_its_schema() {
+        for name in ["held", "unit_bindings", "unit_lineage_attachments", "bounds", "bound_blocks", "bound_times", "bound_ends", "bound_seeds"] {
+            assert!(typed_table(OWN, name), "{name}");
+        }
+        for name in ["receipts", "batches", "row_deadlines", "_tables", "held$units", "notes"] { assert!(!typed_table(OWN, name), "{name}"); }
     }
 }

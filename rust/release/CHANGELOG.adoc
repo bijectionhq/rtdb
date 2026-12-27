@@ -132,6 +132,16 @@ It does not retry either.
 Keep rows that must never go back in a database of their own, which you do not restore.
 The stored definitions and the embedded snapshots changed: reset the databases.
 
+=== A typed table can be in any schema
+
+A typed table was `app.<name>` or `sys.<name>`. It can be in any schema now whose name is a lowercase identifier of at most 63 bytes, and RTDB gives no such name a meaning.
+Reserved are `rtdb`, `store`, `xt`, `information_schema` and `pg_catalog`, and `public`, where SQL keeps its untyped tables.
+A SQL statement, a bulk load and a native `Transact` therefore write tables of `public` alone, or of a schema whose name is no such identifier.
+
+The tables that RTDB keeps for itself left `sys` for `rtdb`: `rtdb.held`, `rtdb.unit_bindings`, `rtdb.unit_lineage_attachments`, `rtdb.bounds` with the other tables of the bounds, and `rtdb._tables`.
+A scoped-unique address can name a table of any schema of its caller, and an archived relation too.
+Names are stored, so reset the databases.
+
 === A database has a lineage policy, not a class
 
 `DatabaseClass` is gone. `CreateRequest.lineage_policy` and `ServingScopeReply.lineage_policy` are `LINEAGE_POLICY_MUTABLE` or `LINEAGE_POLICY_IMMUTABLE`.
@@ -628,13 +638,13 @@ A node that runs another replication policy than the one that wrote the log of a
 The records are whole. Do not repeat the request on the same node: ask another node, and if the pool has none with that policy, an operator has to act.
 A write that was sent may have applied, so keep its key and resolve it on such a node.
 
-=== The copies of one record in `sys.held` are found by one unit
+=== The copies of one record in `rtdb.held` are found by one unit
 
 Each copy carries one more unit, the digest of its source id (`rtdb_value::unit_digest::held_source`).
 A `UnitRows` read or a filter by that unit finds the copies of the record at every place and under every hold.
 The ordered index `by_source` is gone, because it answered for one place at a time.
-A put into `sys.held` without this unit, or whose `source_id` is not the id of its image, is refused, and so is an erase that names such a unit. `rtdb_typed::erase::held_attachments` gives the units of a copy.
-The stored form of `sys.held` changed: reset a database that holds a copy.
+A put into `rtdb.held` without this unit, or whose `source_id` is not the id of its image, is refused, and so is an erase that names such a unit. `rtdb_typed::erase::held_attachments` gives the units of a copy.
+The stored form of `rtdb.held` changed: reset a database that holds a copy.
 
 === An erase takes the expiry entries of the rows that it erased
 
@@ -648,19 +658,19 @@ The decided submit of the embedded engine has a new form (`rtdb.memory/decided-s
 
 === The copies of a hold are listed by the place of their source
 
-The ordered index `by_hold` of `sys.held` has the key `hold`, `source_table`, `source_place`, `source_id`. The place is new in it.
+The ordered index `by_hold` of `rtdb.held` has the key `hold`, `source_table`, `source_place`, `source_id`. The place is new in it.
 A reader who may see some places of a table alone seeks the copies from those places, and reads no entry of another one.
 A page in the order of the index needs `source_place` before `source_id` in its order.
-The stored form of `sys.held` changed: reset a database that holds a copy.
+The stored form of `rtdb.held` changed: reset a database that holds a copy.
 
 === A page of a unit's rows reads its selected places alone
 
 A `UnitRows` read that names places or families reads the entries of the unit at those places and no other.
 Before, its work grew with the rows of the unit at every place. The rows, their order and the cursors stay the same.
 
-=== A guard on `sys.held` for a unit that no filter sees is refused
+=== A guard on `rtdb.held` for a unit that no filter sees is refused
 
-In `sys.held` a filter over `_units` sees only the unit of the hold and the unit of the record.
+In `rtdb.held` a filter over `_units` sees only the unit of the hold and the unit of the record.
 An `Absent` guard for another unit therefore always held, whatever the copies carried. It is now refused as `InvalidPredicate`.
 To look for the copies of a person, read the table and compare their images.
 
@@ -670,7 +680,7 @@ A purge receipt that an earlier build issued for an erase by unit proves nothing
 
 * rows of a table that was dropped, or of an earlier table of the same name,
 * versions that a restore in place had undone,
-* rows of a table outside `app` and `sys`,
+* rows of a table without a typed definition,
 * the place, the key payload, the series id, the instant and the label of an erased sample of an instant series, which the head kept in its retained edits. An erase after the upgrade takes them. Of a sample that an earlier build erased they leave once the history window has passed them and a later commit that edits a series, or with an ordered raise of the history floor, and a repeated erase does not find them. The place of such a sample also stood in the mark of the erase, which leaves with them,
 * the index entry with which a row ended, where a restore had undone the row or its table was dropped. Its key holds the indexed values, and it could stay after the row itself was gone.
 

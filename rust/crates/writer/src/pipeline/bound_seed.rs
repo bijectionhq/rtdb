@@ -32,11 +32,11 @@ pub(super) const TURN: Duration = Duration::from_millis(20);
 
 #[derive(Default)]
 pub(super) struct BoundSeeding {
-    /// A seed may be unfinished. Only a walk of every row of `sys.bound_seeds` that finds none clears it.
+    /// A seed may be unfinished. Only a walk of every row of `rtdb.bound_seeds` that finds none clears it.
     armed: bool,
     /// A failed page is tried again then. The wall clock can fall back, and would make this wait longer.
     retry_at: Option<Tick>,
-    /// The key of `sys.bound_seeds` the walk continues from.
+    /// The key of `rtdb.bound_seeds` the walk continues from.
     from: Vec<u8>,
     /// The walk read every key before `from` and found no seed to go on with, and no commit has written one since.
     clean: bool,
@@ -187,7 +187,7 @@ impl WriterCore {
         Ok(found.iter().fold(false, |ended, (_, live)| step::generation_ended(ended, *live)))
     }
 
-    /// A page of `sys.bound_seeds` from `from`: each key with the seed stored there, `None` where it was deleted.
+    /// A page of `rtdb.bound_seeds` from `from`: each key with the seed stored there, `None` where it was deleted.
     async fn seed_rows(&self, from: &[u8]) -> Result<Vec<(Vec<u8>, Option<SeedRow>)>> {
         let invalid = || Anomaly::from_code(crate::errors::BOUND_SEED, "A bound's seed row is not one");
         let defined = Defined::fresh(bound::bound_seeds_table());

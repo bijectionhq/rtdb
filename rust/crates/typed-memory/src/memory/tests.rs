@@ -12367,7 +12367,7 @@ mod structural_epochs {
             bindings: vec![BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) }],
         }]);
         assert_eq!(db.structural_epochs().erasure, 0,
-            "creating a live sys.unit_bindings row via PutBound must not advance erasure");
+            "creating a live rtdb.unit_bindings row via PutBound must not advance erasure");
         assert_eq!(observe(&db, None, &[("notes", None)]).domains[0], notes_before.map(|epoch| epoch + 1));
 
         // Retention holds, non-live binding writes, and actual erasures still advance erasure immediately.

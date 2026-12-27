@@ -316,13 +316,13 @@ pub fn unique_schema_table_fresh(already_seen: bool, has_alternative: bool) -> S
     }
 }
 
-/// Whether a table in `OwnTable::named` resides in the `"sys"` schema.
+/// Whether a table in `OwnTable::named` is in the engine's own schema.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (is_sys_schema && known_name),
+        out <==> (is_own_schema && known_name),
 ))]
-pub fn own_table_of_sys_name(is_sys_schema: bool, known_name: bool) -> bool {
-    is_sys_schema && known_name
+pub fn own_table_of_name(is_own_schema: bool, known_name: bool) -> bool {
+    is_own_schema && known_name
 }
 
 /// Whether `Overlay::replace` needs to read prior stored slices (not needed when replacing `ValidTime::ALWAYS`).

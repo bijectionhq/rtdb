@@ -1113,7 +1113,7 @@ fn a_hold_copies_every_version_of_a_record_that_it_names() {
         assert_eq!(sources, copied.iter().cloned().map(Value::Id).collect::<Vec<_>>());
         assert_eq!(retained_copies, copied.len() as u64);
     }
-    for named in [(table(), &b""[..]), (TableName::new("sys", "held").unwrap(), &b"a"[..])] {
+    for named in [(table(), &b""[..]), (TableName::new("rtdb", "held").unwrap(), &b"a"[..])] {
         assert_eq!(decide(&view, &erase(&[named])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     }
 }
@@ -1370,7 +1370,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
     assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(rtdb_typed::model::retention_hold_definition())])).unwrap_err(),
-        Refusal::InvalidMutation { mutation: 0 }, "sys.held is built in");
+        Refusal::InvalidMutation { mutation: 0 }, "rtdb.held is built in");
 
     let row = Row {
         id: b"d1-p1".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,

@@ -13,7 +13,7 @@ carries the held unit of every person of its source. It removes the copies that 
 `an_erase_that_wins_leaves_no_copy` in either order. An erase that names a person's own unit alone is a `commit` here: it
 leaves each copy to its hold.
 
-An erase under a hold masks its sources and writes a copy to `sys.held` in the same decision, of each source that carries a
+An erase under a hold masks its sources and writes a copy to `rtdb.held` in the same decision, of each source that carries a
 unit the hold is on and of no other (`mem_under`, `a_new_copy_is_of_a_held_source`). A source that no hold is on goes without one,
 as for an erase without a hold. An in-place restore
 undoes every row above its cut by a cap on the files the catalog holds, and it undoes no erase. If the cap also covered the

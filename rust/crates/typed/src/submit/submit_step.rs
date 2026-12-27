@@ -35,18 +35,18 @@ pub enum DeleteCoverage {
     All,
 }
 
-/// Whether a scoped unique address is well-formed: internal `sys` schema, non-empty index name,
+/// Whether a scoped unique address is well-formed: a table of the application, non-empty index name,
 /// and non-empty scope bounded by `max_key_bytes`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (is_sys_schema && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes),
+    ensures out == (of_application && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes),
 ))]
 pub fn valid_scoped_address(
-    is_sys_schema: bool,
+    of_application: bool,
     index_len: usize,
     scope_len: usize,
     max_key_bytes: usize,
 ) -> bool {
-    is_sys_schema && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes
+    of_application && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes
 }
 
 /// Whether a held `ScopedUnique` header is admissible before inspecting individual tuples.

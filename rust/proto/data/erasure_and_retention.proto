@@ -6,10 +6,10 @@ import "data/evidence.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
-// A standing legal hold an erase copies its versions into sys.held under.
+// A standing legal hold an erase copies its versions into rtdb.held under.
 // The copy is the original image. The erase masks its source and makes every
 // copy readable at one commit. It answers success only when that commit is
-// durable, so a caller that then reads sys.held finds all of its copies. There is
+// durable, so a caller that then reads rtdb.held finds all of its copies. There is
 // no answer that says copies follow. An error or a lost answer says nothing of them:
 // send the same request again under the same retry key.
 // A row version of a copy has the position that wrote the copy. Where the copies
@@ -320,7 +320,7 @@ message PurgeReceipt {
   // The 16-byte ids of every database of the fork family the erase reached,
   // root first.
   repeated bytes databases = 10;
-  // The held copies the erase made in sys.held. Always said, zero as well: a receipt without it is refused.
+  // The held copies the erase made in rtdb.held. Always said, zero as well: a receipt without it is refused.
   optional uint64 held = 11;
   // 32 bytes: the digest of the erase's audit record.
   bytes audit = 12;
@@ -443,7 +443,7 @@ message EraseUnproven {
   // The committed cut this status was read at, and who read it.
   AnswerEvidence evidence = 5;
   optional sint64 requested_micros = 6;
-  // The copies that the erase made in sys.held, as in PurgeReceipt.held. Their custodian can still read those that stand.
+  // The copies that the erase made in rtdb.held, as in PurgeReceipt.held. Their custodian can still read those that stand.
   // Always said, zero as well. If it is not there, the number is unknown.
   optional uint64 held = 7;
   // One for each database, in the order of their ids.

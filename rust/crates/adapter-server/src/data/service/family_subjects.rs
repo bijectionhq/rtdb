@@ -118,7 +118,7 @@ impl Selection {
         let routes = typed::predicate(query.predicate.as_ref())?;
         if !SubjectScan::selects_routes(&routes) {
             return Err(invalid_request_status(
-                "Select exact routes or route families of sys.unit_bindings",
+                "Select exact routes or route families of rtdb.unit_bindings",
             ));
         }
         let subject = scan

@@ -1,5 +1,5 @@
 {
-  "summary": "Which tables are typed: those of the schemas app and sys whose name is declared. Every table that a request, a record or a fired deadline names is asked for this before it is read or written as a typed one.",
+  "summary": "Which tables are typed: those with a declared name in a declared schema that is not reserved, and the eight typed tables of the engine in rtdb. Every table that a request, a record or a fired deadline names is asked for this before it is read or written as a typed one.",
   "caller_sources": [
     "rust/crates/typed/src/model.rs",
     "rust/crates/typed/src/client_write.rs",
@@ -14,17 +14,36 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::table_names::is_application_schema": "rust/crates/typed/src/model/table_names.rs",
+    "proof::table_names::is_own_table": "rust/crates/typed/src/model/table_names.rs",
     "proof::table_names::typed_table": "rust/crates/typed/src/model/table_names.rs",
     "proof::laws::a_typed_table_has_a_name": "verification/verus/table_names/laws.rs"
   },
   "controls": {
-    "a_table_of_any_schema_is_typed": {
-      "defect": "A table of a third schema is taken for a typed one.",
+    "an_untyped_sql_table_is_typed": {
+      "defect": "A table of the schema public is taken for a typed one.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/model/table_names.rs",
-          "find": "(schema == GUESTS || schema == KERNEL) &&",
-          "replace": "(schema == GUESTS || schema != KERNEL) &&"
+          "find": "!(schema == \"public\" || schema == \"store\"",
+          "replace": "!(schema == \"store\" || schema == \"store\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/table_names.rs",
+          "function": "is_application_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_table_of_the_engine_is_typed": {
+      "defect": "A receipt or a batch time is taken for a typed table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/table_names.rs",
+          "find": "(schema == OWN && is_own_table(name))",
+          "replace": "schema == OWN"
         }
       ],
       "expect": [

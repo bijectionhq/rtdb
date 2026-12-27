@@ -191,7 +191,7 @@ mod tests {
         assert!(is_shown_on_a_copy(&mark));
         mark.push(1);
         assert!(!is_shown_on_a_copy(&mark));
-        for table in [TableName::new("sys", "held").unwrap(), binding::attachment_table()] {
+        for table in [TableName::new("rtdb", "held").unwrap(), binding::attachment_table()] {
             let mut hold = hold_on(vec![3]);
             hold.rows.insert((table, vec![2]));
             assert!(!names_what_it_is_on(&hold));

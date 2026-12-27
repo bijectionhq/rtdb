@@ -111356,7 +111356,7 @@
         "rtdb_typed::judge::decision_step::overlay_replace_reads_prior": "rust/crates/typed/src/judge/decision_step.rs",
         "rtdb_typed::judge::decision_step::overlay_searchable_refuses": "rust/crates/typed/src/judge/decision_step.rs",
         "rtdb_typed::judge::decision_step::overlay_table_slices_source": "rust/crates/typed/src/judge/decision_step.rs",
-        "rtdb_typed::judge::decision_step::own_table_of_sys_name": "rust/crates/typed/src/judge/decision_step.rs",
+        "rtdb_typed::judge::decision_step::own_table_of_name": "rust/crates/typed/src/judge/decision_step.rs",
         "rtdb_typed::judge::decision_step::owner_counter_add_valid": "rust/crates/typed/src/judge/decision_step.rs",
         "rtdb_typed::judge::decision_step::owner_counter_settle_valid": "rust/crates/typed/src/judge/decision_step.rs",
         "rtdb_typed::judge::decision_step::procedure_submit_admitted": "rust/crates/typed/src/judge/decision_step.rs",
@@ -111881,6 +111881,8 @@
         "rtdb_typed::model::table_name::TableName::partial_cmp": "rust/crates/typed/src/model/table_name.rs",
         "rtdb_typed::model::table_name::names_are_ordered": "rust/crates/typed/src/model/table_name.rs",
         "rtdb_typed::model::table_name::two_names": "rust/crates/typed/src/model/table_name.rs",
+        "rtdb_typed::model::table_names::is_application_schema": "rust/crates/typed/src/model/table_names.rs",
+        "rtdb_typed::model::table_names::is_own_table": "rust/crates/typed/src/model/table_names.rs",
         "rtdb_typed::model::table_names::typed_table": "rust/crates/typed/src/model/table_names.rs",
         "rtdb_typed::model::valid_time::ValidTime::beside": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::ValidTime::contains": "rust/crates/typed/src/model/valid_time.rs",
@@ -115347,10 +115349,10 @@
           "find": ") -> bool {\n    has_fence_lineage || adds_owner_counters\n}",
           "replace": ") -> bool {\n    has_fence_lineage\n}"
         },
-        "submit_scoped_address_allows_non_sys": {
+        "submit_scoped_address_allows_an_engine_table": {
           "function": "rtdb_typed::submit::submit_step::valid_scoped_address",
           "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    is_sys_schema && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes\n}",
+          "find": ") -> bool {\n    of_application && index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes\n}",
           "replace": ") -> bool {\n    index_len > 0 && scope_len > 0 && scope_len <= max_key_bytes\n}"
         },
         "submit_scoped_final_holder_allows_empty_id": {

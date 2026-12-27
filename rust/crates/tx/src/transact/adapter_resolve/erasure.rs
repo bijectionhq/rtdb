@@ -196,7 +196,7 @@ async fn append_samples(
 enum Names<'a> {
     /// One of the units with these digests, in any typed table. Only the postings of these units go.
     Units(&'a BTreeSet<[u8; 32]>),
-    /// The unit with this digest, in `sys.held`: the copies of one preparation. No erase closes their other units, so every
+    /// The unit with this digest, in `rtdb.held`: the copies of one preparation. No erase closes their other units, so every
     /// posting of such a copy goes with it.
     Copies(&'a [u8; 32]),
 }

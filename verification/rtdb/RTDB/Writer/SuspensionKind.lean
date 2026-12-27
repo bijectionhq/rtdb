@@ -24,7 +24,7 @@ the writer classify erasure alike, so a write never wakes a suspended database a
 record wakes it, an erase-only alternative with no primary mutation included. A seat held only for erasure answers every
 other use with its `rtdb/suspended` refusal, never as not held, so ingress retries it for erasure.
 (e) Origin of puts (`effectsCommitBeyondErasure`): a record's puts are erasure-derived only into the tables its own
-erase-only submit derives (the change entries of the tables its `EraseVersions` erase and, under a hold, `sys.held`
+erase-only submit derives (the change entries of the tables its `EraseVersions` erase and, under a hold, `rtdb.held`
 with its index tables); a put of any transaction that is not the erasure kind, or of a record whose request does not
 decode, always commits beyond erasure.
 
@@ -705,7 +705,7 @@ def Effect.commitsBeyondErasure : Effect → Bool
   | .erase | .eraseVersions _ | .countGroup => false
   | _ => true
 
-/-- The erased-unit markers, `Index::Changes.of`, and the `sys.held` table with its index tables. -/
+/-- The erased-unit markers, `Index::Changes.of`, and the `rtdb.held` table with its index tables. -/
 structure Tables where
   markers : Nat
   changesOf : Nat → Nat
@@ -810,7 +810,7 @@ theorem an_erasure_s_own_puts_leave_a_suspension_unbroken (T : Tables) (t : Tran
   rw [putDerived] at kept
   exact absurd kept (by decide)
 
-/-- Without a hold an erasure derives only unit markers and change entries: `sys.held` is never a target. -/
+/-- Without a hold an erasure derives only unit markers and change entries: `rtdb.held` is never a target. -/
 theorem without_a_hold_an_erasure_derives_only_change_entries (T : Tables) (s : Submit) (o : Bool)
     (effects : List Effect) (ds : List Nat) (noHold : s.allOps.any Op.holds = false)
     (derived : erasureDerivedTables T ⟨some s, o⟩ effects = some ds) :
@@ -939,14 +939,14 @@ theorem deriving_for_any_submit_lets_a_client_put_through :
       effectsCommitBeyondErasure tables (some mixed) clientPut = true := by
   decide
 
-/-- Mutation: `sys.held` derived without a hold. -/
+/-- Mutation: `rtdb.held` derived without a hold. -/
 def derivedHeldAlways (T : Tables) (t : Transact) (effects : List Effect) : List Nat :=
   ((erasureDerivedTables T t effects).getD []) ++ T.held
 
 def commitsHeldAlways (T : Tables) (t : Transact) (effects : List Effect) : Bool :=
   effects.any fun e => e.commitsBeyondErasure && !derivedPut (derivedHeldAlways T t effects) e
 
-/-- An erase without a hold that puts into `sys.held`. -/
+/-- An erase without a hold that puts into `rtdb.held`. -/
 def heldPut : List Effect := [.eraseVersions 1, .put 7]
 
 theorem deriving_held_copies_without_a_hold_lets_a_held_put_through :

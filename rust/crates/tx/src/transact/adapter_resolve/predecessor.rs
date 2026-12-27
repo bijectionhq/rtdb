@@ -1183,7 +1183,7 @@ fn definition_coverage(
     Ok(answers.into_iter().collect())
 }
 
-/// Every typed table's definition at the head, `sys.held` and the escrowed bounds' tables (SHARD-v2 R59) included.
+/// Every typed table's definition at the head, `rtdb.held` and the escrowed bounds' tables (SHARD-v2 R59) included.
 pub(in crate::transact) fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
     definitions_arc(view).map(|defs| (*defs).clone())
 }

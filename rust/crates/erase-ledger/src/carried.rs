@@ -49,7 +49,7 @@ pub struct CarriedErase {
     pub erase_by: Timestamp,
     /// Never empty.
     pub erase_ordinals: BTreeSet<u32>,
-    /// How many copies the erase made in `sys.held`.
+    /// How many copies the erase made in `rtdb.held`.
     pub retained_copies: u64,
 }
 

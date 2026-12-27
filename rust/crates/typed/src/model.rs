@@ -34,7 +34,7 @@ pub(crate) mod valid_time;
 
 pub use decimal_type::{decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
 pub use table_name::TableName;
-pub use table_names::{typed_table, MAX_NAME_BYTES};
+pub use table_names::{is_application_schema, is_own_table, typed_table, MAX_NAME_BYTES, OWN};
 pub use valid_time::ValidTime;
 
 /// The pseudo-column an ordered index may name to order rows by the version filled at commit (SHARD-v2 R60, RECONCILED-52 T2): the
@@ -69,9 +69,6 @@ pub fn declared_identifier(name: &str) -> bool {
 
 /// Whether a table can declare a column `name`: a declared identifier, or [`SPAN`].
 pub fn column_identifier(name: &str) -> bool { name == SPAN || declared_identifier(name) }
-
-/// The schemas typed tables live in: guest tables in `app`, kernel records in `sys`.
-pub const SCHEMAS: [&str; 2] = [table_names::GUESTS, table_names::KERNEL];
 
 /// The system cells of a typed row.
 pub const ID: &str = "_id";
@@ -696,7 +693,7 @@ impl TryFrom<String> for TableName {
 
     fn try_from(qualified: String) -> Result<Self, Self::Error> {
         let (schema, name) = qualified.split_once('.').ok_or("A typed table is schema.name")?;
-        Self::new(schema, name).ok_or("A typed table is app.<name> or sys.<name>")
+        Self::new(schema, name).ok_or("A typed table is <schema>.<name>, both lowercase identifiers, outside the reserved schemas")
     }
 }
 

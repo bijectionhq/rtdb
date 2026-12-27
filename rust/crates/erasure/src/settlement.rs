@@ -197,7 +197,7 @@ impl<'a> ErasureRecords<'a> {
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was acknowledged.
     /// Of a family imported from lost regions it says pending and names each that is not stated destroyed, once everything
     /// here is destroyed.
-    /// The copies in `sys.held` are those that the erase's record counted, which its entry keeps. `backups` counts the history pins taken before a time.
+    /// The copies in `rtdb.held` are those that the erase's record counted, which its entry keeps. `backups` counts the history pins taken before a time.
     pub async fn state(
         &self, erased: Basis, committed: &CommittedErase, backups: impl FnOnce(Timestamp) -> u64,
     ) -> Result<ErasureState> {

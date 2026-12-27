@@ -10684,7 +10684,7 @@ fn hold_unit_erase() -> adapter::Mutation {
     })
 }
 
-/// What readers find in `sys.held`.
+/// What readers find in `rtdb.held`.
 async fn held_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
     stored_table_rows_at(database, rtdb_typed::model::retention_hold_definition().table.table_ref(), database.head().cut()).await
 }

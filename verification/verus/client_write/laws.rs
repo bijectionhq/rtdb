@@ -21,7 +21,7 @@ pub fn no_client_writes_the_engine_s_tables(caller: Caller, act: Act) {
     assert(!may);
 }
 
-/// `sys._tables`.
+/// `rtdb._tables`.
 pub fn no_client_writes_the_registry(caller: Caller, act: Act) {
     let may = may_touch(caller, Owner::Registry, act);
     assert(!may);
@@ -33,13 +33,13 @@ pub fn no_client_writes_an_index_table(caller: Caller, act: Act) {
     assert(!may);
 }
 
-/// `sys.bounds` and the four other bound tables.
+/// `rtdb.bounds` and the four other bound tables.
 pub fn no_client_writes_a_bound_table(caller: Caller, act: Act) {
     let may = may_touch(caller, Owner::Bounds, act);
     assert(!may);
 }
 
-/// `sys.unit_bindings` and `sys.unit_lineage_attachments`: a typed caller may define them and write no row.
+/// `rtdb.unit_bindings` and `rtdb.unit_lineage_attachments`: a typed caller may define them and write no row.
 pub fn no_client_writes_a_binding(caller: Caller, act: Act)
     requires !(act is Define),
 {
@@ -47,13 +47,13 @@ pub fn no_client_writes_a_binding(caller: Caller, act: Act)
     assert(!may);
 }
 
-/// `sys.held`: a typed caller puts and removes, and does nothing else.
+/// `rtdb.held`: a typed caller puts and removes, and does nothing else.
 pub fn a_hold_is_only_put_and_removed(caller: Caller, act: Act) {
     let may = may_touch(caller, Owner::Hold, act);
     assert(may ==> caller is Typed && (act is Put || act is Remove));
 }
 
-/// Rows of `app` and `sys` tables, whose index entries only the judge writes.
+/// Rows of typed tables, whose index entries only the judge writes.
 pub fn an_untyped_write_reaches_no_typed_storage(owner: Owner, act: Act) {
     let may = may_touch(Caller::Untyped, owner, act);
     assert(may ==> owner is Untyped);

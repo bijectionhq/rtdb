@@ -41,12 +41,12 @@ pub enum Owner {
     Untyped,
 }
 
-/// What the name of a table says about it. `bound` and `binding` hold only for tables of `sys`.
+/// What the name of a table says about it. `bound` and `binding` hold only for tables of `rtdb`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Named {
-    /// Its schema belongs to the engine, now or before.
+    /// Only the engine writes it, by its schema or by its name in `rtdb`.
     pub engine: bool,
     /// Its schema holds typed tables.
     pub typed_schema: bool,

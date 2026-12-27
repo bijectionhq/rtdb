@@ -18,7 +18,7 @@ use vstd::{
     std_specs::cmp::{self as orders, OrdSpec, PartialEqSpec, PartialOrdSpec},
 };
 
-/// A typed table, `schema.name` with `schema` one of [`super::SCHEMAS`].
+/// A typed table, `schema.name` that [`super::typed_table`] admits.
 /// It serializes as the one string `schema.name`.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the two names alone.")]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Hash, Serialize, Deserialize), serde(try_from = "String", into = "String"))]

@@ -1457,7 +1457,7 @@ mod tests {
     fn held_purge_does_not_transfer_an_exact_match_to_another_file_view() {
         use rtdb_fold_core::erasure::{EraseMark, Slot};
 
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let iid = Iid([4; 16]);
         let version = EraseMark { time: Timestamp(11), version: 4, ordinal: 1 };
         let subjects = ErasedSubjects { t_e: Timestamp(10), version: 3, tables: BTreeMap::new(), versions: BTreeMap::new() };

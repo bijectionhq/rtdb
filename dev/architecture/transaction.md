@@ -441,7 +441,7 @@ Only durable settlement supplies a replayable decision.
 `RTDB.Read.EpochView.commit_predecessor` specializes `Retained.judge` for checked coordinates at that predecessor.
 The correspondence assumes authenticated lookup and correct epoch production, including absent support for erasure on descendants.
 
-A typed table is an ordinary table keyed by `_id`; its definition is a row of `sys._tables`, and a replacing definition drops the table to a new generation.
+A typed table is an ordinary table keyed by `_id`; its definition is a row of `rtdb._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_typed::judge::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
 `typed.arm-observations` adds `Mutation.observe` to the primary operations or `Alternative.on_false`, including in staged parts.
 The shared judge first checks the common guards and determines the arm, then requires that arm's observations at the same predecessor and assigned time.
@@ -516,8 +516,8 @@ The standalone and hosted writers share `maintenance_key` and the sweep principa
 Installation adapters supply a frame projection and collection policy through the same local publication path.
 
 A row is stored until a write, a retraction, an erase or the expiry sweep removes it, so a row past its expiry stays charged until the sweep.
-A table without valid time has one quantity for all instants, held in `sys.bounds` and `sys.bound_blocks`.
-A bound over a `Period` table is held in `sys.bound_times` alone.
+A table without valid time has one quantity for all instants, held in `rtdb.bounds` and `rtdb.bound_blocks`.
+A bound over a `Period` table is held in `rtdb.bound_times` alone.
 Its timeline is the net change of the quantity at each instant where it moves.
 A slice of quantity `q` over `[from, to)` raises it by `q` at `from` and lowers it by `q` at `to`.
 A `Period` row without `valid_from` starts at its commit time, and one without `valid_to`, or ending at the greatest instant, never lowers it.
@@ -545,14 +545,14 @@ Defining the bound anew repairs it: a `Define` without the bound ends the genera
 A family erase settles the erased slices through the same function, each over its whole visible interval.
 A bound's generation is the log position of the define that began it, retained as `Defined.bounds` and in `Lineage.Evolves.bounds`.
 Every ledger key contains the generation, so a bound declared again reads nothing an earlier declaration left.
-A definition that ends a bound writes one `sys.bound_ends` row naming the generation, whatever the number of groups, and reads and deletes no ledger row.
+A definition that ends a bound writes one `rtdb.bound_ends` row naming the generation, whatever the number of groups, and reads and deletes no ledger row.
 The writer reclaims an ended generation's rows in pages (`writer/src/pipeline/bound_reclaim.rs`, `Mutation::ReclaimBounds`, transaction.allium `ReclaimEndedBound`).
 A page reads at most 63 keys and runs only while nothing else is ready for the writer.
 The judge deletes a nominated row only while the end of its generation is stored, and the end row goes with the last page.
-The walk is in memory, so an opened writer reads `sys.bound_ends` once from the start.
+The walk is in memory, so an opened writer reads `rtdb.bound_ends` once from the start.
 An embedded database keeps the rows of ended generations.
 A bound begins on an existing table through `PrepareIndex` (transaction.allium `SeedBound`).
-The stage begins the generation, retained as `StagedIndex.seed`, and writes one `sys.bound_seeds` row that has counted no row.
+The stage begins the generation, retained as `StagedIndex.seed`, and writes one `rtdb.bound_seeds` row that has counted no row.
 The writer counts the stored rows in storage key order, 256 keys a page (`writer/src/pipeline/bound_seed.rs`, `Mutation::SeedBound`), and each page's commit moves the seed row past the rows it charged.
 A page that fits no record or no memory is halved. A seed whose next row alone does not fit is passed for a minute and told as an incident, so it holds up no other seed, and its bound stays unready.
 A write to a row at or below the seed's key charges the ledger in its own commit, so the ledger always equals the quantity of the rows up to that key.
@@ -945,7 +945,7 @@ A read over the places that flow to a reader's label (`Filter::Cleared`) is held
 A write at a place that the reader may not see breaks neither, so the reader learns nothing of it, and one that changes the selection at any other place breaks one of them.
 `Unchanged` over a cleared selection itself is refused.
 An erase of the last version with a span takes its entry too, and the decision names the digests of those spans in `Write::Erase.spans`.
-An erase by unit erases each reached row whole, puts back the visible versions that carry no erased unit, and copies every erased version to `sys.held` under its hold; the erase ledger carries it to forks.
+An erase by unit erases each reached row whole, puts back the visible versions that carry no erased unit, and copies every erased version to `rtdb.held` under its hold; the erase ledger carries it to forks.
 An erase by unit also closes each of its units: in its own decision it puts the unit's marker, a row of the reserved `xt.erased_units` keyed by `rtdb_tx::erased_units::marker_id` (a domain-separated SHA-256 of the unit), and every later decision that lands a row whose `_units` name a closed unit is refused `Erased{unit}` (`ConflictKind::Erased`, `rtdb.error.v1` `ERROR_KIND_CONFLICT_ERASED` with `erased_unit`, `rtdb.data.v1` `Refusal.Erased`).
 The rule is one pure check, `rtdb_typed::erase::check_units`, over the narrow port `ErasedUnits`: the bounded writer's `Candidate` answers it from one marker point read per unit at its speculative head and its own writes, so it binds typed submits, plain and SQL writes, and grouped writes; the typed judge also answers it at its predecessor, refusing with the put's mutation index; a shard writer implements the port over its own ledger.
 The closure reaches the whole fork family through one record: the root's erase ledger entry names each closed unit by its `KeyId` (the marker's digest), an erase that reached no version owes one too, and every family member's `LineageErasures` (read from its chain's ledgers) closes those digests, which `Candidate` and the typed judge consult beside the markers and the shard ledger.

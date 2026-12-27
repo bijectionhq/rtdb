@@ -234,7 +234,7 @@ message FamilySubjectHit {
   bytes unit = 2;
   // Exact logical member place, including for a family selector.
   bytes place = 3;
-  // The binding row's admitted scope label (sys.unit_bindings uses _place).
+  // The binding row's admitted scope label (rtdb.unit_bindings uses _place).
   bytes label = 4;
 }
 

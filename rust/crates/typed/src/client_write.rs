@@ -12,24 +12,31 @@ use client_write_step::{self as step, Reach};
 use rtdb_value::{hash::Digest, id::TableRef, key_id::names_receipt_dependency};
 
 use crate::erase::binding::{BoundUnit, is_system_table};
-use crate::model::{SCHEMAS, TableName, typed_table};
+use crate::model::{OWN, TableName, is_application_schema, is_own_table, typed_table};
 use crate::submit::{Branch, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSite, supplied_units};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod gate;
 use gate::{Act, Caller, Named, Owner, UnitName, UnitUse, may_maintain, may_name, may_touch, owner_of};
 
+/// Whether only the engine writes `schema.name`, and it is no typed table, no index table of one and not their registry.
+/// [`TableRef::engine_schema`] asks about the schema alone, and `rtdb` has tables of both kinds.
+pub fn engine_table(schema: &str, name: &str) -> bool {
+    let typed_storage = schema == OWN && (name.starts_with('_') || is_own_table(name.split('$').next().unwrap_or(name)));
+    (TableRef::engine_schema(schema) && !typed_storage) || TableRef::retired_owned_schema(schema)
+}
+
 /// Who writes the rows of `schema.name`.
 pub fn owner(schema: &str, name: &str) -> Owner {
-    let sys = (schema == "sys").then(|| TableName { schema: schema.to_owned(), name: name.to_owned() });
+    let own = (schema == OWN).then(|| TableName { schema: schema.to_owned(), name: name.to_owned() });
     owner_of(Named {
-        engine: TableRef::engine_schema(schema) || TableRef::retired_owned_schema(schema),
-        typed_schema: SCHEMAS.contains(&schema),
+        engine: engine_table(schema, name),
+        typed_schema: schema == OWN || is_application_schema(schema),
         registry: name.starts_with('_'),
         declared: typed_table(schema, name),
         hold: rtdb_value::id::matches_retention_hold_table(schema, name),
-        bound: sys.as_ref().is_some_and(crate::bound::is_bound_table),
-        binding: sys.as_ref().is_some_and(is_system_table),
+        bound: own.as_ref().is_some_and(crate::bound::is_bound_table),
+        binding: own.as_ref().is_some_and(is_system_table),
     })
 }
 
@@ -141,13 +148,14 @@ mod tests {
             ("rtdb", "receipts", Owner::Engine), ("rtdb", "batches", Owner::Engine), ("rtdb", "row_deadlines", Owner::Engine),
             ("store", "group_counts", Owner::Engine), ("xt", "erased_units", Owner::Engine), ("xt", "count_constraints", Owner::Engine),
             ("xt", "index_router_models", Owner::Engine), ("information_schema", "columns", Owner::Engine),
-            ("pg_catalog", "pg_class", Owner::Engine), ("sys", "_tables", Owner::Registry), ("app", "_tables", Owner::Registry),
-            ("app", "docs$units", Owner::Index), ("app", "docs$changes", Owner::Index), ("sys", "held$units", Owner::Index),
-            ("app", "Docs", Owner::Index), ("sys", "bounds", Owner::Bounds), ("sys", "bound_blocks", Owner::Bounds),
-            ("sys", "bound_times", Owner::Bounds), ("sys", "bound_ends", Owner::Bounds), ("sys", "bound_seeds", Owner::Bounds),
-            ("sys", "unit_bindings", Owner::Bindings), ("sys", "unit_lineage_attachments", Owner::Bindings),
-            ("sys", "held", Owner::Hold), ("app", "docs", Owner::Typed), ("app", "held", Owner::Typed), ("sys", "jobs", Owner::Typed),
-            ("public", "docs", Owner::Untyped), ("public", "receipts", Owner::Untyped), ("apps", "docs", Owner::Untyped),
+            ("pg_catalog", "pg_class", Owner::Engine), ("rtdb", "_tables", Owner::Registry), ("app", "_tables", Owner::Registry),
+            ("app", "docs$units", Owner::Index), ("app", "docs$changes", Owner::Index), ("rtdb", "held$units", Owner::Index),
+            ("app", "Docs", Owner::Index), ("rtdb", "bounds", Owner::Bounds), ("rtdb", "bound_blocks", Owner::Bounds),
+            ("rtdb", "bound_times", Owner::Bounds), ("rtdb", "bound_ends", Owner::Bounds), ("rtdb", "bound_seeds", Owner::Bounds),
+            ("rtdb", "unit_bindings", Owner::Bindings), ("rtdb", "unit_lineage_attachments", Owner::Bindings),
+            ("rtdb", "held", Owner::Hold), ("sys", "held", Owner::Typed), ("sys", "bounds", Owner::Typed), ("app", "docs", Owner::Typed), ("app", "held", Owner::Typed), ("sys", "jobs", Owner::Typed),
+            ("crm", "docs", Owner::Typed), ("rtdb", "docs", Owner::Engine), ("rtdb", "receipts$units", Owner::Engine),
+            ("public", "docs", Owner::Untyped), ("public", "receipts", Owner::Untyped), ("Crm", "docs", Owner::Untyped),
         ] {
             assert_eq!(owner(schema, name), expected, "{schema}.{name}");
             let table = TableRef::new(schema, name);
@@ -186,8 +194,8 @@ mod tests {
     #[test]
     fn units_are_posted_for_the_rows_of_declared_typed_tables_alone() {
         for (schema, name, posted) in [
-            ("app", "docs", true), ("sys", "held", true), ("sys", "bounds", true), ("sys", "unit_bindings", true),
-            ("public", "docs", false), ("app", "docs$units", false), ("sys", "_tables", false), ("rtdb", "receipts", false),
+            ("app", "docs", true), ("rtdb", "held", true), ("rtdb", "bounds", true), ("rtdb", "unit_bindings", true),
+            ("public", "docs", false), ("app", "docs$units", false), ("rtdb", "_tables", false), ("rtdb", "receipts", false),
         ] {
             assert_eq!(posts_units(&TableRef::new(schema, name)), posted, "{schema}.{name}");
         }

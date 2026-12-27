@@ -109,7 +109,7 @@ fn encoded_size(value: &impl Serialize) -> Result<usize, Refusal> {
 
 fn name(relation: &Relation) -> Result<TableName, Refusal> {
     let table = TableName::try_from(relation.table.clone()).map_err(|_| Refusal::InvalidHistory)?;
-    if !step::names_rows(relation.place.len(), table.schema == "app") { return Err(Refusal::InvalidHistory); }
+    if !step::names_rows(relation.place.len(), table.schema != crate::model::OWN) { return Err(Refusal::InvalidHistory); }
     Ok(table)
 }
 

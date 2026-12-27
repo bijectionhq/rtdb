@@ -4,7 +4,7 @@
 //! never lowers it. The timeline holds the net change at each instant where it is not zero, so it is exactly the sum of the stored
 //! slices. It holds no maximum: that is the declaration's.
 //!
-//! The changes lie in a radix tree over time, one row of `sys.bound_times` to a node. The first digit of an instant is its high
+//! The changes lie in a radix tree over time, one row of `rtdb.bound_times` to a node. The first digit of an instant is its high
 //! four bits and each later digit six. A range that holds at most [`LEAF`] change points is one leaf. A fuller range is an inner
 //! node at the first digit its points differ in, with one child to each digit present, and the root alone lies at a fixed place.
 //! The shape is a function of the change points alone, whatever order wrote them. Each child's [`Span`] lies in its parent, so

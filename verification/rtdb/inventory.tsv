@@ -13912,7 +13912,7 @@ verification/rtdb/shells/shard-fence.json	-	shell	retire	s3e	GONE-WITH-MECHANISM
 verification/rtdb/shells/shard-flush-erasure.json	-	shell	keep	r-shard-xact	the erasures a ledger read hands are held whole with the mark they stand at, take_unrooted takes the flush's mark, and the silent ledger comparison uses the own read and newest told catalog erase [rtdb-writer, rtdb-fold-core, rtdb-reclaim]	design	active
 verification/rtdb/shells/shard-fork-child.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-generation-floor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/shard-holder-reads.json	-	shell	keep	r-shard-xact	the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75) [rtdb-tx, rtdb-typed, rtdb-value, rtdb-cell]	design	active
+verification/rtdb/shells/shard-holder-reads.json	-	shell	keep	r-shard-xact	the typed held table uses the canonical rtdb.held identity (SHARD-v2 R33, R75) [rtdb-tx, rtdb-typed, rtdb-value, rtdb-cell]	design	active
 verification/rtdb/shells/shard-home-loss.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-image.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-kept-totals.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

@@ -301,7 +301,7 @@ Point entries in the selected namespace resume strictly after the previous page'
 ## Binding minting addresses
 
 `Data.Place` opens the placement of a canonical typed row key from the catalog.
-An exact `sys.unit_bindings` key can use its logical place's Write grant to open the prefix for sealing a proposed unit.
+An exact `rtdb.unit_bindings` key can use its logical place's Write grant to open the prefix for sealing a proposed unit.
 The response contains the same cell, unit prefix and advisory owner as the usual Read admission.
 The request does not read the binding, its unit or its erase state.
 
@@ -1941,7 +1941,7 @@ The session admits the durable cut and supplies row and section access.
 The typed engine owns query planning, scoring, and continuations.
 Rows, counts, and row aggregates whose predicate requires a unit seek the member unit index and hydrate only the named row keys.
 This plan also supplies the erasure dependencies of a recorded answer, including in a batch with a broader query of the same table.
-The `sys.held` unit index routes the hold and attached generation postings with the copy at the source row's owner.
+The `rtdb.held` unit index routes the hold and attached generation postings with the copy at the source row's owner.
 A held-unit read selects by the hold's own unit.
 A scoped reader must have the hold ID in its admitted read labels.
 The placement of the copy determines routing.

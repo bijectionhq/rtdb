@@ -962,7 +962,7 @@ mod tests {
     fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_after() {
         let table = TableName::new("app", "stock").unwrap();
         let other = TableName::new("app", "orders").unwrap();
-        let held = TableName::new("sys", "held").unwrap();
+        let held = TableName::new("rtdb", "held").unwrap();
         let key = |id: &[u8]| rtdb_value::place::row_key(b"place", id);
         let none = BTreeSet::new();
         let erase = |hold| Mutation::Erase(adapter::EraseUnits {

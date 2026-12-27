@@ -298,7 +298,7 @@ enum ValidMode {
   VALID_MODE_INSTANT = 2;
 }
 
-// Only the app schema is defined by a submit; sys.held is built in.
+// A submit defines tables in any schema that RTDB does not reserve; rtdb.held is built in.
 message TableDef {
   message Visibility { string column = 1; }
   // Places each row of the table, and of its index tables, across owners by the `_place` component of the

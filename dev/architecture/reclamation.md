@@ -1096,7 +1096,7 @@ Disposal progress requires this receipt and a keeper witness past its lease dead
 
 A typed erase with a source-place hold derives each held copy's placement from the erased version in the selected history, including when reapplying an erase to a restored cut.
 An embedded erase with a hold seeks the selected units across the retained cuts of its fork family while it owns the family erase lock.
-The issuer keeps one copy per source version in `sys.held` by the decision that closes the units for the family. Copies that its record does not carry lie in records before it ([erasure.md](erasure.md#copies-that-one-record-does-not-carry)).
+The issuer keeps one copy per source version in `rtdb.held` by the decision that closes the units for the family. Copies that its record does not carry lie in records before it ([erasure.md](erasure.md#copies-that-one-record-does-not-carry)).
 Each retained cut contributes the visibility rule of its source table.
 Native puts can carry up to 64 generation attachments alongside up to 64 ordinary units.
 Each wrapping protection contributes at most one exact generation.
@@ -1104,7 +1104,7 @@ The attachment encodes a fixed tag, the caller's 32-byte protection identity and
 A reseal replaces the whole row with the current wrapping generations.
 Closing a generation through family erasure selects every version wrapped under that exact generation, even when other protections also wrap it.
 Fork and restore preserve the original bytes and the inherited closure.
-The erase writes each selected source version's canonical image to sys.held before masking the source, and one decision makes the copies final and masks the source.
+The erase writes each selected source version's canonical image to rtdb.held before masking the source, and one decision makes the copies final and masks the source.
 A held copy stores its hold unit, the unit of its record, the held unit of each ordinary unit of its source and that version's exact generations that the decision leaves open.
 It can carry up to 64 held units beside these two and its generations.
 The unit of the record (`held_source`) is a digest of the source id. Its posting stands and goes with the copy, so one seek finds the copies of a record at every place and under every hold (`RTDB.Erase.HeldSource`). No erase may name it.

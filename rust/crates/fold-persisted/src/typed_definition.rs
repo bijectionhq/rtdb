@@ -8,7 +8,7 @@ mod envelope;
 
 pub const DEFINITION_CELL: &str = "def";
 
-pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
+pub fn definitions() -> TableRef { TableRef::new("rtdb", "_tables") }
 
 pub fn definition_id(table: &TableName) -> Vec<u8> {
     envelope::registry_key(table.schema.as_bytes(), table.name.as_bytes())

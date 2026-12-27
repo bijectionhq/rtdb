@@ -103,7 +103,7 @@ impl DbHead {
     /// The preparation whose copies no closing record keeps, which this database's next writer removes before it serves.
     pub fn open_held_copies(&self) -> Option<HeldPreparation> { self.index.erasure.held_copies.open().copied() }
 
-    /// The last position whose reader has seen all of `sys.held` that it will ever show there: below it no copy was hidden.
+    /// The last position whose reader has seen all of `rtdb.held` that it will ever show there: below it no copy was hidden.
     pub fn held_copies_settled(&self) -> u64 {
         let head = self.head().basis.position();
         self.open_held_copies().map_or(head, |open| open.first - 1)

@@ -440,7 +440,7 @@ mod tests {
         let files = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let cut = Cut { system_time: Timestamp(35), ..head.cut() };
         let ordered = OrderedRanges::open(&head, &files, cut, &BTreeSet::from([table.clone()])).await?;
         let redacted = StoredEvent { valid_time: Interval::from_micros(20, 30)?, ..event(20, StoredOperation::Redacted) };

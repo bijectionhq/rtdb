@@ -16023,7 +16023,7 @@ rust/crates/fold-persisted/src/typed_columns.rs	through_head	shell	opens the his
 rust/crates/fold-persisted/src/typed_columns.rs	typed_definitions	shell	read_cut of the verified history_step decides the cut of a read; an admitted cut takes the history of its head
 rust/crates/fold-persisted/src/typed_definition.rs	decode_definition	shell	projects the binary definition cell into the optional bytes judged by envelope::payload
 rust/crates/fold-persisted/src/typed_definition.rs	decode_definition_bytes	shell	maps the two envelope errors to invalid rows and delegates the returned payload to Serde
-rust/crates/fold-persisted/src/typed_definition.rs	definitions	shell	Constructs the fixed sys._tables reference for the typed registry.
+rust/crates/fold-persisted/src/typed_definition.rs	definitions	shell	Constructs the fixed rtdb._tables reference for the typed registry.
 rust/crates/fold-persisted/src/typed_definition.rs	encode_definition	shell	streams the Serde definition after envelope::begin and wraps the resulting binary cell
 rust/crates/fold-persisted/src/typed_definition.rs	invalid	shell	Attaches INVALID_ROW to the diagnostic supplied by the envelope or JSON decoder.
 rust/crates/fold-persisted/src/unread_cell.rs	judged_row	shell	judges the row, keeps its mark by evidence::keeps_mark and unread_cell_step::kept, and ends by row_fate and unread_cell_step::ending

@@ -102,7 +102,7 @@ pub enum BatchOutcome {
         /// The row deadlines its removals cancelled, in the order of the removals.
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
-        /// How many copies its erases made in `sys.held`. The transaction record keeps it beside the frame, and no answer to
+        /// How many copies its erases made in `rtdb.held`. The transaction record keeps it beside the frame, and no answer to
         /// the commit names it.
         retained_copies: u64,
         /// How many versions its erases leave to later records ([`crate::erase::parts`]). The transaction record says so in an
@@ -1212,7 +1212,7 @@ fn held_copy_columns(
     .into()
 }
 
-/// The `sys.held` copy of `image`, the put of one erased version under `hold`, keyed by the hold, the source row and the version.
+/// The `rtdb.held` copy of `image`, the put of one erased version under `hold`, keyed by the hold, the source row and the version.
 /// `source_database` is the writer of a version that the family's evidence brings, and of every version that a preparation
 /// copies ahead of the decision. A version of the issuer's own that the decision copies itself names none.
 pub fn held_copy(
@@ -1414,7 +1414,7 @@ impl OwnTable {
     /// The own table that `table` names, if any.
     pub(crate) fn named(table: &TableName) -> Option<Self> {
         let found = Self::bound_table_named(table.name.as_str()).or_else(|| Self::binding_table_named(table.name.as_str()));
-        if decision_step::own_table_of_sys_name(table.schema == "sys", found.is_some()) { found } else { None }
+        if decision_step::own_table_of_name(table.schema == crate::model::OWN, found.is_some()) { found } else { None }
     }
 
     fn table(self) -> TableName {

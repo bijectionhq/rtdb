@@ -309,7 +309,7 @@ pub struct PurgeEvidence {
     pub key_posture: [u8; 32],
     /// Every database of the fork family the erase reached, the issuing root first.
     pub databases: Vec<DatabaseId>,
-    /// The `sys.held` copies the erase made, where its batch is still retained.
+    /// The `rtdb.held` copies the erase made, where its batch is still retained.
     pub held: u64,
     /// The digest of the objects the audit read clean.
     pub audit: [u8; 32],

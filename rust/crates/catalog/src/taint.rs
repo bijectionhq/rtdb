@@ -59,7 +59,7 @@ pub struct OwedNotice {
     purged_generations: rtdb_value::key_id::PurgedGenerations,
     custody_edep: Option<u64>,
     erase_ordinals: BTreeSet<u32>,
-    /// How many copies the record's erases made in `sys.held`.
+    /// How many copies the record's erases made in `rtdb.held`.
     retained_copies: u64,
     /// The place of each row the record's erases name, by its keyed digest.
     places: BTreeSet<(TableRef, Iid)>,

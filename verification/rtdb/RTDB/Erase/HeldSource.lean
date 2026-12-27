@@ -5,7 +5,7 @@ set_option autoImplicit false
 /-!
 # RTDB.Erase.HeldSource
 
-The copies of one record in `sys.held` are found by one seek, at every place and under every hold.
+The copies of one record in `rtdb.held` are found by one seek, at every place and under every hold.
 
 Each copy carries the unit of its record (`rtdb_value::key_id::held_source` of its source id) beside the units that an
 erase can close. A put posts one entry for each unit of its row (Verus `change_reach`, CHANGE-REACH-2), so it posts one under

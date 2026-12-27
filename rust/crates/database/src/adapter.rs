@@ -229,7 +229,7 @@ impl DatabaseHandle {
     /// past its deadline (round 28 G4).
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was
     /// acknowledged, never recomputed here; a batch with no ledger entry recorded no erase, and is not found.
-    /// The count of `sys.held` copies is the one that the erase's record fixed, however long ago its batch was collected.
+    /// The count of `rtdb.held` copies is the one that the erase's record fixed, however long ago its batch was collected.
     ///
     /// A position that this database inherited belongs to an erase of an ancestor. The state then names that one as the issuer.
     /// Where nothing kept speaks for the erase, the refusal is `ERASE_ISSUED_BY_ANCESTOR`. It never says that no erase was recorded.

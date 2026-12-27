@@ -673,7 +673,7 @@ pub fn mixed_entry() -> Anomaly {
 }
 
 /// The tables an erase-only typed submit's own lowering (`adapter_resolve::lower`) puts rows in: the change entry of each
-/// row it erases (the `Index::Changes` of every table its `EraseVersions` name), the closed-unit markers and, under a hold, its `sys.held` copies
+/// row it erases (the `Index::Changes` of every table its `EraseVersions` name), the closed-unit markers and, under a hold, its `rtdb.held` copies
 /// of the erased versions with their index entries. `None` unless everything `submission` applied is erasure: an applied
 /// arm with any other operation, or whose condition added to a counter, is no erasure, so no client put is ever
 /// erasure-derived. An arm that was not applied put nothing, so it does not count.
@@ -703,7 +703,7 @@ fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_value::
 
 /// Whether `effects`, of the transaction that applied `submission`, commit anything beyond erasure: any effect that does
 /// ([`Effect::commits_beyond_erasure`]) other than a write the erasure itself derives ([`erasure_derived_tables`]): the
-/// closed-unit markers, change entries and `sys.held` copies of an erase-only submit, the change entries of a fork's
+/// closed-unit markers, change entries and `rtdb.held` copies of an erase-only submit, the change entries of a fork's
 /// resolution and of a removal of unfinished copies, which have no submission, the copies that a record of the writer's own
 /// puts ahead of their erase, and what any of them gives back to the bounds of the rows it ends. A suspension never
 /// blocks the right to erasure, a hold's copies included; a put is classified by its origin, so a client's put is never

@@ -21,7 +21,7 @@ pub const RECEIPTS_SCHEMA: &str = "rtdb";
 pub const RECEIPTS_NAME: &str = "receipts";
 
 /// The table of the copies under a retention hold.
-pub const RETENTION_HOLD_SCHEMA: &str = "sys";
+pub const RETENTION_HOLD_SCHEMA: &str = "rtdb";
 pub const RETENTION_HOLD_NAME: &str = "held";
 
 pub const RETIRED_OWNED_SCHEMA_PREFIX: &str = "rtdb_owned_";
@@ -122,7 +122,8 @@ impl TableRef {
         self.schema.as_str() == RETENTION_HOLD_SCHEMA && is_based_on(self.table.as_str().as_bytes(), RETENTION_HOLD_NAME.as_bytes())
     }
 
-    /// The schemas whose tables only the database writes.
+    /// The schemas that belong to the database. `rtdb` also has the typed tables that it keeps for its callers' rows, such as
+    /// the held copies.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (schema@ == "rtdb"@ || schema@ == "store"@ || schema@ == "xt"@ || schema@ == "information_schema"@ || schema@ == "pg_catalog"@),
     ))]

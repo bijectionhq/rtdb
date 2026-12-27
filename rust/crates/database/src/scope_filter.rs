@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn the_builtin_held_table_is_governed_by_its_hold_at_an_empty_cut() {
         let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let visibility = scope_column_at(&head, &table, Timestamp::MIN).unwrap();
         assert_eq!(visibility.column, "hold");
         let scope = rtdb_value::scope::ScopeFilter::PublicOnly;
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn row_images_require_a_declared_put_and_scoped_images_require_a_label_column() {
         let head = CapturedHead::empty_in_memory([1; 16]);
-        let held = TableRef::new("sys", "held");
+        let held = TableRef::new("rtdb", "held");
         let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), ..Default::default() });
         let cells = StructFields::from([("hold".into(), Value::Binary(vec![1]))]);
         assert!(!readable_cells(&cells, &scoped, None));

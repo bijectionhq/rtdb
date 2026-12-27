@@ -1,17 +1,17 @@
-//! The rows an escrowed bound is held in (SHARD-v2 R59): `sys.bounds`, the parent of each bound, `sys.bound_blocks`, each owner's
-//! block of it, and `sys.bound_times`, the timeline of each bound over a `Period` table. The laws live in [`ledger`] and
+//! The rows an escrowed bound is held in (SHARD-v2 R59): `rtdb.bounds`, the parent of each bound, `rtdb.bound_blocks`, each owner's
+//! block of it, and `rtdb.bound_times`, the timeline of each bound over a `Period` table. The laws live in [`ledger`] and
 //! [`timeline`]; this module names the rows and their columns.
 //!
 //! A bound is a bounded total's index at one scope group ([`BoundKey`]): the values of the bound's `scope` columns in a row. The
 //! quantity it holds is that of the stored rows of the group: a row past its expiry counts until the sweep removes it.
 //!
-//! - **The parent row** (`sys.bounds`) is keyed by the bound and holds `max`, `free`, `debt`, owner credits and outstanding blocks. Its
+//! - **The parent row** (`rtdb.bounds`) is keyed by the bound and holds `max`, `free`, `debt`, owner credits and outstanding blocks. Its
 //!   table is placed by its key's place, so the key's cell names its owner. A bound's identity starts with its table's prefix
 //!   ([`table_prefix`]) and its generation's ([`generation_prefix`]).
-//! - **A block row** (`sys.bound_blocks`) is keyed by the bound at a logical place naming its owner, the shard whose rows spend it. It is shard-local: it
+//! - **A block row** (`rtdb.bound_blocks`) is keyed by the bound at a logical place naming its owner, the shard whose rows spend it. It is shard-local: it
 //!   lies at the shard its `owner` column names, which writes it in the same commit as the spend that moved it, and no placement
 //!   routes it. At one owner (N = 1) the parent and the block lie together at `Home`, and every movement is a local write.
-//! - **A timeline row** (`sys.bound_times`) is one node of the tree a bound over a `Period` table is held in, at `Home`. Such a bound
+//! - **A timeline row** (`rtdb.bound_times`) is one node of the tree a bound over a `Period` table is held in, at `Home`. Such a bound
 //!   has no parent and no block: the quantity varies over valid time, and every charge reads the tree.
 //!
 //! None of these tables is defined, dropped or written by a submission: the commit judge alone writes them.
@@ -19,13 +19,13 @@
 //! A bound lives exactly as long as the definition that declares it, and its **generation** is the log position of the define that
 //! began it ([`crate::model::Defined::bounds`]). The generation is part of the identity of every row above ([`LedgerKey`]), so a
 //! bound declared again never reads what an earlier declaration left. A definition commit that ends a bound writes one row of
-//! `sys.bound_ends` naming the ended generation and deletes nothing. The writer later deletes the generation's rows in pages
+//! `rtdb.bound_ends` naming the ended generation and deletes nothing. The writer later deletes the generation's rows in pages
 //! ([`crate::submit::Mutation::ReclaimBounds`]), its end row with the last of them. A block row exists exactly while its
 //! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is. An account that
 //! holds nothing has no row either, once no lease counts on its headroom.
 //!
 //! A bound that begins on a table with rows is **seeded** first. The stage that prepares its index begins the generation and one row
-//! of `sys.bound_seeds`, which records how far, in storage key order, the ledger counts the table's rows ([`SeedRow`]). The writer
+//! of `rtdb.bound_seeds`, which records how far, in storage key order, the ledger counts the table's rows ([`SeedRow`]). The writer
 //! counts the rest in pages ([`crate::submit::Mutation::SeedBound`]), and a write to a row already counted moves the ledger in its
 //! own commit. The ledger therefore holds exactly the quantity of the rows up to that key. It refuses nothing until a define declares
 //! the bound, and that define is refused while any row is uncounted.
@@ -71,7 +71,7 @@ pub(crate) const TIMES: &str = "bound_times";
 pub(crate) const ENDS: &str = "bound_ends";
 pub(crate) const SEEDS: &str = "bound_seeds";
 
-fn table(name: &str) -> TableName { TableName { schema: "sys".to_owned(), name: name.to_owned() } }
+fn table(name: &str) -> TableName { TableName { schema: crate::model::OWN.to_owned(), name: name.to_owned() } }
 
 fn column(name: &str, ty: ColumnType) -> ColumnDef { ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None } }
 
@@ -99,7 +99,7 @@ pub fn bounds_table() -> TableDef {
 }
 
 /// Whether this reference names the intrinsic parent table.
-pub fn is_parent_table(table: &rtdb_value::id::TableRef) -> bool { table.schema == "sys" && table.table == PARENTS }
+pub fn is_parent_table(table: &rtdb_value::id::TableRef) -> bool { table.schema == crate::model::OWN && table.table == PARENTS }
 
 /// Every owner's block of every bound, each at the shard that owns it.
 pub fn bound_blocks_table() -> TableDef {

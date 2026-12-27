@@ -86,7 +86,7 @@
     "proof::decision_step::unique_tuple_admitted": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::unique_tuple_held": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::unique_schema_table_fresh": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::own_table_of_sys_name": "rust/crates/typed/src/judge/decision_step.rs",
+    "proof::decision_step::own_table_of_name": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::overlay_replace_reads_prior": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::removal_units_valid": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::scoped_unique_cut_valid": "rust/crates/typed/src/judge/decision_step.rs",
@@ -1401,19 +1401,19 @@
         }
       ]
     },
-    "own_table_of_sys_name_ignores_schema": {
-      "defect": "Matches non-sys table with a system table name.",
+    "own_table_of_name_ignores_schema": {
+      "defect": "A table of an application passes for the engine's by its name.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "    is_sys_schema && known_name\n}",
+          "find": "    is_own_schema && known_name\n}",
           "replace": "    known_name\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "own_table_of_sys_name",
+          "function": "own_table_of_name",
           "category": "postcondition not satisfied"
         }
       ]

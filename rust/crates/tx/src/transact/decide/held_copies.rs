@@ -28,7 +28,7 @@ fn canonical(member: [u8; 16], unit: [u8; 32], part: u64, removes: bool, depende
 }
 
 /// The checks a follower makes of such a record: its request names the preparation and the database whose record it is, its
-/// step counts the copies it puts, each of which carries the preparation's unit, and it changes `sys.held` alone.
+/// step counts the copies it puts, each of which carries the preparation's unit, and it changes `rtdb.held` alone.
 pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
     let request = tx.request.as_ref().ok_or_else(invalid_record)?;
     let mut steps = tx.effects.iter().filter_map(|effect| match effect {

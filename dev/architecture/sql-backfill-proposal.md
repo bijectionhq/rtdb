@@ -5,7 +5,7 @@ The coordinator of the lanes decided this on 2026-12-23, and the owner can veto 
 
 ## Where the definitions come from
 
-- A typed definition is a row of the registry table `sys._tables`, not a part of the fold's metadata.
+- A typed definition is a row of the registry table `rtdb._tables`, not a part of the fold's metadata.
 - `fold-persisted/src/typed_columns.rs` reads that table with its history and takes the newest version at the read's cut.
   A definition later than the cut fills nothing there, and a dropped table has no backfill.
 - The decoded history stays with the head's definition lines.
@@ -52,5 +52,5 @@ Other columns keep their page tests.
   A follower that was past a row before the definition added a column must read the table again to get the value.
 - A statement after a drop whose `FOR SYSTEM_TIME` reaches back before it has the columns of the later table.
   A column that only the dropped table had is unknown there, and a read at a cut before the drop shows it.
-- A table outside `app` and `sys` has no definition, and its column types are kept only as the join of all writes.
+- A table without a typed definition keeps its column types only as the join of all writes.
   An older cut there can show a later column, with null. [Row 27](format-changes-before-first-data.md) says what a repair would store.

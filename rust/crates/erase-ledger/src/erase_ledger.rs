@@ -149,7 +149,7 @@ pub struct Entry {
     /// Identities of payload-free carries applied with this erase by its owner.
     #[serde(deserialize_with = "rtdb_typed::purge::decode_kept_totals")]
     pub kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-    /// How many copies its erases made in `sys.held`, as the committed record says. The stored receipt repeats it. A member's
+    /// How many copies its erases made in `rtdb.held`, as the committed record says. The stored receipt repeats it. A member's
     /// resolution made none.
     pub retained_copies: u64,
     /// When the erasure was asked for, where its submit said so. `erase_by` runs from it, and can lie before `t_e`.
@@ -1004,7 +1004,7 @@ pub struct Issued<'a> {
     pub requested_at: Option<Timestamp>,
     /// The record's erase operations.
     pub ordinals: &'a BTreeSet<u32>,
-    /// How many copies they made in `sys.held`.
+    /// How many copies they made in `rtdb.held`.
     pub retained_copies: u64,
     /// The digests of the units it closed.
     pub units: &'a [[u8; 32]],
@@ -1444,7 +1444,7 @@ async fn write_entry(
 /// that record (pass D §3.4).
 pub struct OwedEntry<'a> {
     pub erase_ordinals: BTreeSet<u32>,
-    /// How many copies they made in `sys.held`.
+    /// How many copies they made in `rtdb.held`.
     pub retained_copies: u64,
     pub position: u64,
     pub t_e: Timestamp,
@@ -2485,7 +2485,7 @@ mod tests {
     #[test]
     fn a_family_mask_digest_binds_each_exact_generation_and_subject_coordinate() {
         let issuer = Uuid::from_bytes([1; 16]);
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let iid = Iid([2; 16]);
         let mark = EraseMark { time: Timestamp(10), version: 3, ordinal: 1 };
         let mut subjects = ErasedSubjects {

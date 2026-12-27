@@ -188,7 +188,7 @@ entity EraseStatusAnswer {
     -- It says nothing of whether an erase stands there, and only a caller that may ask for an erase of the database hears it.
     -- NoDecision above the head needs a head confirmed after the request, so a deposed writer refuses the route instead.
     -- A missing object or a retired cut keeps its own refusal and never reads as NoDecision.
-    -- The receipt and the last word without a proof tell how many copies the erases of that record made in sys.held. No answer names a hold, a unit of one, or what stands in the issuer's head and can hold the purge.
+    -- The receipt and the last word without a proof tell how many copies the erases of that record made in rtdb.held. No answer names a hold, a unit of one, or what stands in the issuer's head and can hold the purge.
     erased_at: history/Version
     covered: Boolean
     recovery_copies_punctured: Boolean
@@ -258,7 +258,7 @@ rule EraseByUnit {
     -- The totals of a group then count the rows that stay. The census keeps no sum over time, so nothing of an erased version stays in it.
     -- The unit index, marker and ledger use the same domain-separated digest, which suffices to seek a unit's rows without its plaintext.
     -- The erase ends unit index entries and records a change at each reached row's place, so guards conflict only there.
-    -- The selected erase reads the existing valid-time slices at each generated sys.held destination at its deciding predecessor before replacing that slice.
+    -- The selected erase reads the existing valid-time slices at each generated rtdb.held destination at its deciding predecessor before replacing that slice.
     -- From the erase cut, the ledger masks signed ordered index entries and retractions of the erased versions.
     -- A reached row whose visible version carries an erased unit reads as absent and loses its row deadlines at that cut.
     -- The expiry index gives up the end of each erased version in the erase's own append, except where another version of the row still has it, so its live pages do not name the key of a row that has no version left (area expiry_step).
@@ -655,7 +655,7 @@ rule HeldCopiesGoAhead {
     -- A copy keeps the position of the record that wrote it. That position is below the closing record's, and above every commit that was answered before the request was sent.
     -- So a reader that looks for the copies of one erase compares with a commit from before the request, never with the position of the erase.
     -- A batch with a second arm carries its copies itself, because only its decision says which arm applies. It is refused whole where they do not fit.
-    -- A batch that guards a read of sys.held carries its copies itself too, because copies ahead of it would change what the guard read.
+    -- A batch that guards a read of rtdb.held carries its copies itself too, because copies ahead of it would change what the guard read.
     -- The capture and the copies are charged to the memory for reads. An erase whose versions do not fit there is refused retryably before the first copy, and nothing is closed.
     when: HeldCopiesTooLarge(issuer)
     ensures:
@@ -684,7 +684,7 @@ rule UnfinishedCopiesAreRemoved {
 rule UnfinishedCopiesAreHidden {
     -- A head that serves a read masks the unit of an open preparation, so no point read, scan, count, index read, answer or witness shows one of its copies.
     -- A change feed goes no further than the last position before an open preparation. A cursor that stood between its first copy and its closing record reads the table again, because no change after the cursor names the copies below it.
-    -- A guard on sys.held whose basis lies there conflicts at the closing record for the same reason.
+    -- A guard on rtdb.held whose basis lies there conflicts at the closing record for the same reason.
     -- Once the closing record stands, a read at a cut between the first copy and that record is shown none of the copies, as before. The answer there is that of the last position before the first copy, and no read is refused.
     -- So two states that differ only in the copies that an erase was writing at the cut answer every read at that cut alike, whichever hold the copies are under.
     when: ReadServed(database)
@@ -1057,7 +1057,7 @@ invariant ReplacedRegionIsOutstanding {
 
 ---- Legal holds and HOLD(lineage)
 
--- A hold makes the copies of the selected non-held versions in sys.held final in the same decision as their source mask. They ride in its record, or in records before it (HeldCopiesGoAhead).
+-- A hold makes the copies of the selected non-held versions in rtdb.held final in the same decision as their source mask. They ride in its record, or in records before it (HeldCopiesGoAhead).
 -- It also captures each non-held version newly hidden at an admitted retained cut of the issuer or a descendant.
 -- The judge requires complete family-cut evidence protected through the mask decision.
 -- A family version that disagrees with either its local image or a prior capture of that same version is refused as EvidenceUnavailable.
@@ -1166,11 +1166,11 @@ invariant ReplacedRegionIsOutstanding {
 -- The held unit of a unit is a digest of it that keeps its anchor. RTDB derives one for every ordinary unit of the image, whatever the unit stands for.
 -- Only a held copy carries held units and the unit of a record: a put of any other row that names one is refused.
 -- R97 derives each attachment's anchor from that exact stored unit id.
--- The held copy's source cell owns its attachment marker, and typed and storage operations use the same sys.held identity.
+-- The held copy's source cell owns its attachment marker, and typed and storage operations use the same rtdb.held identity.
 -- Built-in visibility requires the copy's hold ID in the scoped reader's admitted labels.
 -- The image is a versioned encoding of the exact typed source row and is validated before admission.
--- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit, the unit of its record and the held unit of every ordinary unit of its image, and admits only that image's exact generations alongside them. Its source id is the id of its image.
--- Native transaction arms refuse row and catalog effects on sys.held and its backing indexes before materializing any effect.
+-- Every put to rtdb.held, including one emitted by a mutation or a condition, requires its hold unit, the unit of its record and the held unit of every ordinary unit of its image, and admits only that image's exact generations alongside them. Its source id is the id of its image.
+-- Native transaction arms refuse row and catalog effects on rtdb.held and its backing indexes before materializing any effect.
 -- A hold names the units that it is on, at least one and ordinary units alone. An erase under it copies exactly the versions it closes that carry one of them. Every other version goes in the same commit without a copy.
 -- A hold may also name records by table and id. Of each of them the erase copies every version that it closes, whatever units it carries: a version from before its row had a unit of its own carries none that says which record it is of.
 -- Several erases of the same units under different holds in one batch file each version under each hold that is on it, and under no other.
@@ -1190,7 +1190,7 @@ invariant ReplacedRegionIsOutstanding {
 -- An exact generation purge selects existing copies still attached to that generation.
 -- The judge, unit postings, captured mask and physical purge use the stored attachments.
 -- Promotion, fork, handoff and restore preserve the hold identity and original image.
--- An in-place restore leaves sys.held and its index tables as they are, because the erase that made a copy stays applied: a copy written after the cut stays readable until its release.
+-- An in-place restore leaves rtdb.held and its index tables as they are, because the erase that made a copy stays applied: a copy written after the cut stays readable until its release.
 -- Only the copies of an erase that closed stay. The next writer removes those of a preparation without a closing record, after a restore as at any other time.
 -- A copy released before the restore stays released, since the erase of its hold unit stays applied too, and so does a copy that a typed delete removed.
 -- One function names the tables that survive a restore (rtdb_value::id::survives_restore), and reads, merges, rebuilt roots, the census and the embedded host all ask it.
@@ -1326,7 +1326,7 @@ rule PurgeLeavesTombstones {
     -- Flush, compaction and page patches replace an exactly erased version by a payload-free delete over its original valid-time slice, preserving its row and page addresses.
     -- A whole-subject erase leaves a payload-free erase over all valid time.
     -- A version that a restore in place undid stands in no history, so no ledger entry names it. While the member's lineage records a restore, each pass searches by unit the rows and the unit index entries of every retained file that can hold such a version, and patches what it finds. The audit searches the same files, so the erase is not purged while one is stored (RTDB.Erase.UndoneRows.every_stored_row_is_named_or_searched).
-    -- A row outside app and sys that carries a unit has no unit index entry, so no ledger entry names it. Only an earlier build stored one. Each pass and its audit search the files of such tables by unit, so the erase is not purged while one is stored.
+    -- A row outside the schemas of typed tables that carries a unit has no unit index entry, so no ledger entry names it. Only an earlier build stored one. Each pass and its audit search the files of such tables by unit, so the erase is not purged while one is stored.
     -- The unit index names the rows of every other table, and the audit does not trust it. It reads each file of the issuer's roots from the erase on whose unit filter admits a closed unit, and holds each row of such a unit against the whole ledger. A row that no entry names fails the audit, and the erase stays open (audit/unnamed_step.rs). The erase has no receipt until an audit that passed has read a root at or past it. The pass right after the erase usually finds none, so its due stays until the next flush brings one (searched_step.rs). An issuer that ended without such a root is searched no more once it has no root and no open upload left and each relative that can read its files had them searched (ended_issuer.rs). No pass can take such a row, so it is a fault for an operator. An erase that leaves rows to later entries is judged with the last of them, and a descendant's rows with the entry that resolves the erase there.
     -- If a relative's search finds an unnamed row, a later root that lacks the erase cannot suppress the audit incident.
     -- Without a finding, such a root leaves the search outstanding.
@@ -1769,7 +1769,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Objects, backups and Replica are dated no earlier than the audit and the last image retirement.
 -- The receipt is a record that waits for its evidence (Logkeeper.Settlement): the erase stays pending while any line is pending or settled without a recorded time, and the receipt is dated by its latest line, never before one.
 -- The key posture binds landed and judged objects, logged punctures and the settled keyring set.
--- The receipt records the audit digest and the number of copies in sys.held that the erase's record counted, however long ago its batch was collected.
+-- The receipt records the audit digest and the number of copies in rtdb.held that the erase's record counted, however long ago its batch was collected.
 -- Before collecting sets, require strictly increasing shredded positions, member database identities and kept total identities.
 -- Compare each kept total by database, table, index, generation and projection. The database and generation are nonzero and the names are declared identifiers.
 -- Observe no report before the erase, or with a request later than the erase. Retirement covers the erase strictly below its floor.
@@ -1831,7 +1831,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Dormant member intake can use a final Mark below catalog-only publications when the retained history has no later batch.
 -- Data Read accepts Query.family_subjects alone at a database with no open ancestor.
 -- The public caller requires typed.family-subject-hits so a unit-only client cannot treat unrecognized hits as an empty page.
--- The predicate selects sys.unit_bindings and explicit places or families.
+-- The predicate selects rtdb.unit_bindings and explicit places or families.
 -- WorkBudget bounds member visits and binding candidates examined per request.
 -- A grant caps output at both the admitted hit limit and the funded candidate count.
 -- Relays and readers retain the same grant through page admission.
@@ -1912,7 +1912,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The carrier's durable binding premise names the descendant whose birth or live probe admitted it.
 
 -- Lineage attachment (LW) requires a point, a descendant and attach_only, and has the same write-label, linked-descendant, birth-or-probe and parent closure admission as Adopt.
--- The selected journal carrier registers the exact unit by K3 and creates a masked sys.unit_lineage_attachments row without changing the parent's live binding.
+-- The selected journal carrier registers the exact unit by K3 and creates a masked rtdb.unit_lineage_attachments row without changing the parent's live binding.
 -- The row is keyed by logical place and unit digest and stores the subject, unit, original parent issuance position and descendant.
 -- A repeat attachment of the same unit at that point preserves the original record.
 -- Only the ordered binding judge creates the record, and the Adopt verdict that creates the live binding removes the corresponding record atomically.

@@ -1207,7 +1207,7 @@ async fn a_tracked_querys_claim_judges_a_lifetime_from_its_cut_and_valid_time_fr
     ]).await
 }
 
-/// An erase under a hold copies each erased version into `sys.held`, and every typed erase writes its rows' change
+/// An erase under a hold copies each erased version into `rtdb.held`, and every typed erase writes its rows' change
 /// entries: puts, which a suspended database's backstop and scan refused as commits. They are classified by their
 /// origin, the record's own erase-only submit, so the erase records while suspended; a client's put never is.
 #[test]
@@ -1250,7 +1250,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     assert!(beyond(None, &markers), "a record without the erase request cannot derive the marker");
     assert!(!beyond(Some(&typed(vec![erase(false)])), &[erased.clone(), put(Index::Changes.of(&notes))]),
         "an erase's own change entry");
-    assert!(!beyond(Some(&typed(vec![erase(true)])), &copies()), "an erase under a hold and its sys.held copies");
+    assert!(!beyond(Some(&typed(vec![erase(true)])), &copies()), "an erase under a hold and its rtdb.held copies");
     assert!(beyond(Some(&typed(vec![erase(false)])), &copies()), "no hold, so no held copy is the erase's");
     assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(notes.table_ref())]), "a put of the erased table");
     assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
@@ -3235,7 +3235,7 @@ async fn a_stored_contradiction_names_its_table_and_no_retry_helps() -> Result<(
     assert_eq!(refused.code, crate::errors::STORED_CONTRADICTION);
     assert_eq!(refused.fate(), rtdb_value::outcome::Fate::Refused);
     let message = refused.message.unwrap();
-    assert!(message.contains("sys.bounds") && message.contains("does not help"));
+    assert!(message.contains("rtdb.bounds") && message.contains("does not help"));
     Ok(())
 }
 

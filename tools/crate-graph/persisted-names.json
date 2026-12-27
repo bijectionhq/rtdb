@@ -19755,7 +19755,7 @@
     "proto.value rtdb.data.v1.HeldLosses.Kind.KIND_REMOVED=2",
     "proto.value rtdb.data.v1.HeldLosses.Kind.KIND_UNSPECIFIED=0"
    ],
-   "reason": "An erase tells nothing any more of what it took from holds, nor of what can hold it. Its record keeps one number, the copies that it made in sys.held (TransactionRecord.retained_copies). No deployment stores the old lists."
+   "reason": "An erase tells nothing any more of what it took from holds, nor of what can hold it. Its record keeps one number, the copies that it made in rtdb.held (TransactionRecord.retained_copies). No deployment stores the old lists."
   },
   {
    "names": [

@@ -265,7 +265,7 @@
 -- An empty place and one longer than a key are refused there too, as a destination of a place set and as its registry place, because no row stands at either.
 -- A selection without a place and without a family still selects every place, and the empty family has the places that begin with a zero byte.
 -- An absent guard is also refused where a conjunct names only ids, or a unit, that are empty or longer than a key, or an id prefix longer than one: its claim would always hold.
--- On sys.held a filter over _units sees only the unit of the hold and the unit of the record, so an absent guard there is refused too where a conjunct asks for a unit that has neither form.
+-- On rtdb.held a filter over _units sees only the unit of the hold and the unit of the record, so an absent guard there is refused too where a conjunct asks for a unit that has neither form.
 -- An absent guard is refused too where its whole condition over a row is a null test of an id, the units, the start of valid time or a column that is not nullable.
 -- A null test beside its own negation stays admitted, as a program selects nothing by it on purpose.
 -- A read and an unchanged guard admit such a conjunct, as the read answers nothing and stays unchanged.
@@ -440,7 +440,7 @@
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.
 -- The stamp floor and highest retained stamp come from the same head as the point entries.
 -- Data.Place opens a cell and its unit prefix from one catalog capture without reading the addressed row.
--- For an exact sys.unit_bindings key, a Write grant on its logical place admits this address lookup.
+-- For an exact rtdb.unit_bindings key, a Write grant on its logical place admits this address lookup.
 -- Other placement requests require the ordinary database Read admission.
 -- R77 PlaceCensus admits one typed table under its writer's epoch and authority over every row of that table.
 -- Data.PlaceCensus also requires ReadFootprint alongside Read on the authenticated database birth before opening occupancy or issuing a continuation or witness.
@@ -1245,10 +1245,10 @@ entity TypedRead {
     -- It applies the erasure mask to those indexed candidates at the admitted cut.
     -- For rows, counts and row aggregates, the unit seek is independent of broader queries in the same batch.
     -- A recorded answer of such a query also gathers its erasure dependencies through the unit seek.
-    -- The sys.held unit index supports seeks by hold unit and by the unit of a record, and purges by exact generation and by held unit, over the stored attachments.
+    -- The rtdb.held unit index supports seeks by hold unit and by the unit of a record, and purges by exact generation and by held unit, over the stored attachments.
     -- A UnitRows read by the unit of a record pages the copies of that record at every place, under every hold and under every table that held it. No page without a resume point leaves one out.
-    -- The kernel governs sys.held by its intrinsic _place at every cut, including held copies at an empty place.
-    -- Public readers cannot read sys.held.
+    -- The kernel governs rtdb.held by its intrinsic _place at every cut, including held copies at an empty place.
+    -- Public readers cannot read rtdb.held.
     -- A scoped reader sees a copy only when its admitted read labels include the copy's hold ID.
     -- The copy's place determines routing.
     -- These postings are carried with the held copy at the source row's owner.

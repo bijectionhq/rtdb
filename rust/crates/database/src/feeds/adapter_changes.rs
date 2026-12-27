@@ -2888,7 +2888,7 @@ mod tests {
         use rtdb_value::{scope::ScopeGrant, position::TxId, time::EventPosition as RowPosition};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -2968,7 +2968,7 @@ mod tests {
         use rtdb_value::{scope::ScopeGrant, position::TxId, time::EventPosition as RowPosition};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3022,7 +3022,7 @@ mod tests {
 
         let database = [1; 16];
         let head = CapturedHead::empty_in_memory(database);
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3083,7 +3083,7 @@ mod tests {
         use rtdb_value::{position::TxId, time::EventPosition as RowPosition};
 
         let database = [1; 16];
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3140,7 +3140,7 @@ mod tests {
         use rtdb_value::{scope::ScopeGrant, position::{TransactionKey, TxId}, time::EventPosition as RowPosition};
 
         let database = [1; 16];
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3222,7 +3222,7 @@ mod tests {
         use rtdb_value::{scope::ScopeGrant, position::TxId, time::EventPosition as RowPosition};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3799,7 +3799,7 @@ mod tests {
         use rtdb_value::{scope::ScopeGrant, ordered::StructFields, position::TxId, time::EventPosition as RowPosition};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("sys", "held");
+        let table = TableRef::new("rtdb", "held");
         let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
         let time = Timestamp(50);
         let put = |version| StoredEvent {

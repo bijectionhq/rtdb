@@ -150,7 +150,7 @@
       ]
     },
     "a_held_copy_is_a_source": {
-      "defect": "A hold can name sys.held as the source table.",
+      "defect": "A hold can name rtdb.held as the source table.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/erase/hold_cover.rs",
