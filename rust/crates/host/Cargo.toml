@@ -194,6 +194,7 @@ rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 bcrypt = "=0.19.3"
 rtdb-read-token.workspace = true
 rtdb-host = { path = ".", features = ["test-support", "sim"] }
+rtdb-tx = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
 rtdb-lineage.workspace = true
 rtdb-pg-codec.workspace = true

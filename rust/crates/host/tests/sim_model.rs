@@ -31,7 +31,7 @@
 //! across every restart.
 //!
 //! After its other phases each seed also submits typed batches of every kind to a table with features that the seed chooses
-//! (`rust/crates/tx/src/transact/tests/pairs/batches.rs`, which the tests of the judge share). The writer checks each record before
+//! (`rtdb_tx::transact::batches`, which the tests of the judge share). The writer checks each record before
 //! its append, and a restart replays the records that no root covers from the head before them. A record that the judge writes
 //! and the check refuses stops the seed, and so does one that a replay refuses or cannot explain.
 //! Some of the restarts open the database with a build that names the statistics of a text index otherwise, so a build opens
@@ -79,8 +79,6 @@ mod recovery_trace;
 mod seed;
 #[path = "support/shrink.rs"]
 mod shrink;
-#[path = "../../tx/src/transact/tests/pairs/batches.rs"]
-mod batches;
 use history_law::{Row, Version};
 use placed::{Placed, WRITER_RETRIES, backoff, transient_writer_error, writer_backoff};
 
@@ -1958,7 +1956,7 @@ async fn verify_cold_parquet_corruption_controls(
 /// and the counters of the actor as the batches left them. A fork alone has evidence of a descendant, so
 /// `transact/tests/pairs.rs` covers the batches that need it.
 async fn typed_batches(world: &World) {
-    use batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
+    use rtdb_tx::transact::batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
     use rtdb_index::projection::OtherBuild;
     use rtdb_typed::{erase::binding, submit::{Alternative, Evidence, Mutation, Submit}};
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};

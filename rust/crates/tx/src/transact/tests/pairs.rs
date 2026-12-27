@@ -13,10 +13,8 @@
 //! `RTDB_PAIRS_FIRST=<n>` and `RTDB_PAIRS_SEEDS=<count>` choose other seeds than the first 48.
 //! The simulation of a whole cell takes the same batches (`rust/crates/host/tests/sim_model.rs`).
 
-mod batches;
-
 use super::*;
-use batches::{ACTOR, Batch, Batches, DESCENDANT, FENCE, Feature, ISSUER, PLACE, possible};
+use crate::transact::batches::{self, ACTOR, Batch, Batches, DESCENDANT, FENCE, Feature, ISSUER, PLACE, possible};
 use rtdb_typed::{
     erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe},
     fence::FenceRegister,

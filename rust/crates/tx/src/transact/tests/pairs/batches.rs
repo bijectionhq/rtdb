@@ -1,8 +1,10 @@
 //! Batches of every kind over a typed table with any number of features, for each harness that runs the judge.
 //!
-//! Two harnesses mount this file: `transact/tests/pairs.rs`, where a follower replays each record from the head of its predecessor,
-//! and `rust/crates/host/tests/sim_model.rs`, where the writer of a simulated cell decides and a restart replays its log. So the
-//! file names no item of either crate, and each harness adds the evidence that it owns.
+//! The pair tests replay each record from its predecessor's head.
+//! The host simulation restarts a cell and replays its log.
+//! Each harness supplies its own evidence.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::unreachable, reason = "Invalid fixture values fail the test that requested the batch.")]
 
 use std::collections::BTreeSet;
 
@@ -25,18 +27,18 @@ const HOLD: &[u8] = b"hold/pairs";
 /// The unit of the samples, which only [`Batch::EraseSamples`] closes.
 const SAMPLED: &[u8] = b"unit/samples-of-the-pairs";
 /// The fence that [`Batch::Fence`] raises, in the ledger that the harness enrolls.
-pub(super) const FENCE: FenceKey = FenceKey { lineage: FenceLineage::first(DatabaseId([7; 16])), slot: 1 };
+pub const FENCE: FenceKey = FenceKey { lineage: FenceLineage::first(DatabaseId([7; 16])), slot: 1 };
 /// The issuer of that fence, as the first installation of its lineage names it.
 pub(super) const ISSUER: FenceIssuer = FenceIssuer { store_epoch: 0, generation: std::num::NonZeroU64::MIN, lineage: FENCE.lineage };
 /// Who raises the fence and adds to the counter.
-pub(super) const ACTOR: FenceActor = FenceActor::new([5; 32]);
+pub const ACTOR: FenceActor = FenceActor::new([5; 32]);
 /// What each [`Batch::Count`] adds.
 const COUNTED: u64 = 2;
 const SUBJECT: [u8; 32] = [42; 32];
 const SUBJECTS: &[u8] = b"subjects";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Feature {
+pub enum Feature {
     Lifetime,
     Bound,
     Period,
@@ -49,20 +51,20 @@ pub(super) enum Feature {
 }
 
 impl Feature {
-    pub(super) const ALL: [Self; 9] = [
+    pub const ALL: [Self; 9] = [
         Self::Lifetime, Self::Bound, Self::Period, Self::Units, Self::Folds, Self::KeepsErased, Self::Placed, Self::Deadline, Self::Text,
     ];
 }
 
 /// `on` without what one table cannot have: a folding total needs a lifetime and refuses valid time.
-pub(super) fn possible(mut on: BTreeSet<Feature>) -> BTreeSet<Feature> {
+pub fn possible(mut on: BTreeSet<Feature>) -> BTreeSet<Feature> {
     if on.contains(&Feature::Folds) { on.remove(&Feature::Period); }
     on
 }
 
 /// One batch over a table whose row 1 is past its lifetime and whose row 2 is live.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Batch {
+pub enum Batch {
     Put,
     PutTwice,
     Delete,
@@ -109,7 +111,7 @@ pub(super) enum Batch {
 }
 
 impl Batch {
-    pub(super) const ALL: [Self; 31] = [
+    pub const ALL: [Self; 31] = [
         Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::Add, Self::Delta, Self::Erase,
         Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText, Self::Arm, Self::Bind,
         Self::BindAdd, Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt, Self::Hold, Self::Lift, Self::AddIf, Self::AddUnless,
@@ -117,7 +119,7 @@ impl Batch {
     ];
 
     /// Whether the decision needs the evidence of a descendant.
-    pub(super) fn needs_descendant(self) -> bool { matches!(self, Self::Attach | Self::Adopt) }
+    pub fn needs_descendant(self) -> bool { matches!(self, Self::Attach | Self::Adopt) }
 }
 
 /// What the records so far left of the subject's unit.
@@ -125,19 +127,19 @@ impl Batch {
 enum Subject { Vacant, Attached(BoundUnit), Live(BoundUnit) }
 
 /// The table, and what the next batch has to know of the records before it.
-pub(super) struct Batches {
+pub struct Batches {
     /// The run, as a failure names it.
     run: String,
     on: BTreeSet<Feature>,
     /// About when the next batch commits, and a quarter of the time between two commits. Both are in microseconds.
-    pub(super) now: i64,
+    pub now: i64,
     quarter: i64,
     /// Whether the table is defined.
-    pub(super) defined: bool,
+    pub defined: bool,
     /// Every deadline that a put or an add gave a row.
     pub(super) expiries: BTreeSet<(u8, i64)>,
     /// The cell of [`Self::subject_key`], which only the head of the database tells.
-    pub(super) cell: u64,
+    pub cell: u64,
     subject: Subject,
     minted: u8,
     /// Whether an erase closed the unit of the rows, so no row can carry it again.
@@ -145,7 +147,7 @@ pub(super) struct Batches {
     /// The same of the samples.
     samples_closed: bool,
     /// Whether the harness has the cell's fence register, which confirms an issuer. Without it the ledger is enrolled already.
-    pub(super) register: bool,
+    pub register: bool,
     /// The value of the fence, the amount of the counter, and how many generations are closed.
     raised: u64,
     counted: u64,
@@ -161,7 +163,7 @@ impl Drop for Batches {
 }
 
 impl Batches {
-    pub(super) fn over(run: String, on: BTreeSet<Feature>, quarter: i64) -> Self {
+    pub fn over(run: String, on: BTreeSet<Feature>, quarter: i64) -> Self {
         Self {
             run, on, now: 0, quarter, defined: false, expiries: BTreeSet::new(), cell: 0, subject: Subject::Vacant, minted: 0,
             closed: false, samples_closed: false, register: false, raised: 0, counted: 0, generations: 0, drawn: Vec::new(),
@@ -171,17 +173,17 @@ impl Batches {
     pub(super) fn table() -> TableName { TableName::new("app", "pairs").unwrap() }
 
     /// The lineage that a submit of `ops` names: that of the fence, where one of them writes it.
-    pub(super) fn fence_lineage(ops: &[Mutation]) -> Option<FenceLineageName> {
+    pub fn fence_lineage(ops: &[Mutation]) -> Option<FenceLineageName> {
         ops.iter().any(|op| matches!(op, Mutation::Fence(_))).then(Self::lineage_name)
     }
 
     fn lineage_name() -> FenceLineageName { FenceLineageName::new("pairs").unwrap() }
 
-    pub(super) fn fence_namespace() -> FenceNamespace { FenceNamespace::of_lineage(ACTOR, &Self::lineage_name()) }
+    pub fn fence_namespace() -> FenceNamespace { FenceNamespace::of_lineage(ACTOR, &Self::lineage_name()) }
 
     /// `head` holds the fence and the counters of the actor as the applied batches left them. A counter belongs to the writer
     /// that counted it, so every restart begins another one.
-    pub(super) fn assert_owned(&self, head: &DbHead) {
+    pub fn assert_owned(&self, head: &DbHead) {
         let fence = head.fence_floors().get(FenceId { namespace: Self::fence_namespace(), key: FENCE });
         assert_eq!(fence.map(|state| state.value), FenceValue::at(self.raised), "the fence after {:?}", self.drawn);
         let (cut, end) = (head.head().basis, Timestamp(i64::MAX));
@@ -192,7 +194,7 @@ impl Batches {
         assert_eq!(counted, u128::from(self.counted), "the counters after {:?}", self.drawn);
     }
 
-    pub(super) fn has(&self, feature: Feature) -> bool { self.on.contains(&feature) }
+    pub fn has(&self, feature: Feature) -> bool { self.on.contains(&feature) }
 
     fn expires(&self) -> bool { self.has(Feature::Lifetime) || self.has(Feature::Folds) }
 
@@ -238,10 +240,10 @@ impl Batches {
     }
 
     /// Defines the table.
-    pub(super) fn define(&self) -> Vec<Mutation> { vec![Mutation::Define(self.definition(self.has(Feature::Bound)))] }
+    pub fn define(&self) -> Vec<Mutation> { vec![Mutation::Define(self.definition(self.has(Feature::Bound)))] }
 
     /// Defines the tables of the bindings and of the series, once for a database.
-    pub(super) fn define_shared() -> Vec<Mutation> {
+    pub fn define_shared() -> Vec<Mutation> {
         let binary = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None };
         let series = Mutation::Define(TableDef {
             table: Self::series(), columns: vec![binary("value"), binary("label")], indexes: Vec::new(), valid_mode: ValidMode::Instant,
@@ -269,11 +271,11 @@ impl Batches {
     }
 
     /// The key of the subject in the table of the live bindings.
-    pub(super) fn subject_key() -> Vec<u8> { row_key(SUBJECTS, &SUBJECT) }
+    pub fn subject_key() -> Vec<u8> { row_key(SUBJECTS, &SUBJECT) }
 
     /// Row 1, which expires before the next batch where rows expire, and row 2, which outlives it. They have no text, so until a
     /// later put no statistics count their place.
-    pub(super) fn refill(&mut self) -> Vec<Mutation> {
+    pub fn refill(&mut self) -> Vec<Mutation> {
         let mut ops = vec![self.put(1, 1, 1, true), self.put(2, 5, 5, true)];
         if self.has(Feature::Deadline) { ops.extend([1, 2].map(|id| self.arm(id))); }
         ops
@@ -338,7 +340,7 @@ impl Batches {
     fn offered(&self) -> BoundUnit { BoundUnit::new_dated(self.cell, 0, [self.minted + 1; 10]).unwrap() }
 
     /// Whether the table and what is in it take `batch`.
-    pub(super) fn applies(&self, batch: Batch) -> bool {
+    pub fn applies(&self, batch: Batch) -> bool {
         match batch {
             Batch::Retract => self.has(Feature::Period),
             Batch::EndBound => self.has(Feature::Bound),
@@ -356,7 +358,7 @@ impl Batches {
     }
 
     /// The condition of `batch` and what runs where it is false.
-    pub(super) fn alternative(&mut self, batch: Batch) -> Option<Alternative> {
+    pub fn alternative(&mut self, batch: Batch) -> Option<Alternative> {
         if !matches!(batch, Batch::AddIf | Batch::AddUnless) { return None; }
         let Mutation::Add(mut add) = self.add(2, Vec::new()) else { unreachable!("an add") };
         // No batch brings an amount near this one.
@@ -367,7 +369,7 @@ impl Batches {
         })
     }
 
-    pub(super) fn ops(&mut self, batch: Batch) -> Vec<Mutation> {
+    pub fn ops(&mut self, batch: Batch) -> Vec<Mutation> {
         self.drawn.push(batch);
         let table = Self::table;
         let delete = || Mutation::Delete { table: table(), place: PLACE.to_vec(), id: vec![2], units: Default::default() };
@@ -443,7 +445,7 @@ impl Batches {
     }
 
     /// Takes in that a record applied `batch`.
-    pub(super) fn applied(&mut self, batch: Batch) {
+    pub fn applied(&mut self, batch: Batch) {
         match batch {
             Batch::Drop => self.defined = false,
             Batch::Erase | Batch::EraseThenPut | Batch::Hold => self.closed = true,

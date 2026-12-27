@@ -710,5 +710,9 @@ fn feature_required(feature: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::FEATURE_REQUIRED, format!("Required feature {feature} is unavailable"))
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "transact/tests/pairs/batches.rs"]
+pub mod batches;
+
 #[cfg(test)]
 mod tests;
