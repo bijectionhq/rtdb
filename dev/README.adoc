@@ -37,6 +37,14 @@ Run it directly with `dev/check-static.sh`.
 The RTDB workflow runs the full static suite through `dev/lint-vocabulary.sh`.
 It also checks transitive dependency boundaries using Cargo's resolved graph.
 
+== The telemetry contract
+
+`contracts/telemetry.json` publishes the metrics that RTDB exports, by their names in Prometheus, the closed values of their labels, the alert rule files and whether a pool may send its series to a workspace.
+A consumer outside this repository reads that file and `monitoring/`, and no Rust or Terraform source.
+When you add, rename, move or remove a metric or a label value, change its entry in the same commit.
+`dev/lint-telemetry-contract.py` refuses an entry that its sources do not state, and a series named in the sources, the rules or the dashboard that has no entry.
+It finds a new series in the sources only by a full name that ends in `_total`, `_seconds` or `_bytes`, so add any other one by hand.
+
 == Moving the Logkeeper pin
 
 `Cargo.toml` decides which Logkeeper commit RTDB uses, and every other pin site must name the same commit.

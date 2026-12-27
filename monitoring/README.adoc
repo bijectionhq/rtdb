@@ -83,6 +83,7 @@ Cloud deployments also publish to the CloudWatch namespace in `deployment.cloud.
 Listener accept series distinguish `probe`, `local_pgwire` and `local_grpc` where present.
 
 Prometheus translates dotted names with unit and counter suffixes.
+link:../contracts/telemetry.json[The telemetry contract] lists every series by its translated name, with the closed values of its labels.
 The resource sets `job="rtdb"` and the member ID supplies `instance`.
 The promoted labels are `rtdb_node_id`, `rtdb_role`, `rtdb_cell` and `rtdb_pool`.
 Process series also carry the registry's `node_id` label.

@@ -1,0 +1,2074 @@
+{
+  "schema": "rtdb/telemetry-contract/v1",
+  "about": "The metrics that RTDB exports, by the names that its alert rules read in Prometheus. Read name and labels: an empty list means open values. The keys emitted, otlp_unit and sources are RTDB's own. Held to the sources by dev/lint-telemetry-contract.py.",
+  "remote_write_enabled": true,
+  "remote_write_source": "aws/terraform/rtdb-pool/iam.tf",
+  "keeper_upstream": {
+    "path": "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"
+  },
+  "alert_rules": [
+    "monitoring/logkeeper-alerts.yml",
+    "monitoring/rtdb-alerts.yml"
+  ],
+  "metrics": [
+    {
+      "name": "block_upload_timer_seconds",
+      "kind": "timer",
+      "emitted": "block.upload.timer",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "buffer_pool_network_read_total",
+      "kind": "counter",
+      "emitted": "buffer-pool.network.read",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/resources.rs"
+      ]
+    },
+    {
+      "name": "buffer_pool_network_write_total",
+      "kind": "counter",
+      "emitted": "buffer-pool.network.write",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/resources.rs"
+      ]
+    },
+    {
+      "name": "compactor_job_timer_seconds",
+      "kind": "timer",
+      "emitted": "compactor.job.timer",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "disk_cache_freeBytes_bytes",
+      "kind": "gauge",
+      "emitted": "disk-cache.freeBytes",
+      "otlp_unit": "By",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/resources.rs"
+      ]
+    },
+    {
+      "name": "disk_cache_maxSizeBytes_bytes",
+      "kind": "gauge",
+      "emitted": "disk-cache.maxSizeBytes",
+      "otlp_unit": "By",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/resources.rs"
+      ]
+    },
+    {
+      "name": "disk_cache_misses_total",
+      "kind": "counter",
+      "emitted": "disk-cache-misses",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/resources.rs"
+      ]
+    },
+    {
+      "name": "disk_cache_unkept_bytes_total",
+      "kind": "counter",
+      "emitted": "disk-cache-unkept-bytes",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/resources.rs"
+      ]
+    },
+    {
+      "name": "disk_cache_usedBytes_bytes",
+      "kind": "gauge",
+      "emitted": "disk-cache.usedBytes",
+      "otlp_unit": "By",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/resources.rs"
+      ]
+    },
+    {
+      "name": "keyhome_secondary_repair_stuck_total",
+      "kind": "counter",
+      "emitted": "keyhome_secondary_repair_stuck_total",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/key_home.rs"
+      ]
+    },
+    {
+      "name": "logkeeper_writer_key_rival_batches_total",
+      "kind": "counter",
+      "emitted": "logkeeper_writer_key_rival_batches_total",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/writer_key.rs"
+      ]
+    },
+    {
+      "name": "node_tx_execute_seconds",
+      "kind": "timer",
+      "emitted": "node.tx.execute",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "node_tx_submit_seconds",
+      "kind": "timer",
+      "emitted": "node.tx.submit",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "pgwire_active_connections",
+      "kind": "gauge",
+      "emitted": "pgwire.active_connections",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/pgwire/src/server.rs"
+      ]
+    },
+    {
+      "name": "pgwire_cancelled_connections_total",
+      "kind": "counter",
+      "emitted": "pgwire.cancelled_connections",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "pgwire_connections_refused_total",
+      "kind": "counter",
+      "emitted": "pgwire.connections_refused",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "pgwire_connections_total",
+      "kind": "counter",
+      "emitted": "pgwire.total_connections",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "pgwire_pending_connections",
+      "kind": "gauge",
+      "emitted": "pgwire.pending_connections",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/pgwire/src/server.rs"
+      ]
+    },
+    {
+      "name": "pgwire_tx_latency_seconds",
+      "kind": "timer",
+      "emitted": "pgwire.tx.latency",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "process_cpu_usage",
+      "kind": "gauge",
+      "emitted": "process.cpu.usage",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "query_error_total",
+      "kind": "counter",
+      "emitted": "query.error",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "query_timer_seconds",
+      "kind": "timer",
+      "emitted": "query.timer",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "query_warning_total",
+      "kind": "counter",
+      "emitted": "query.warning",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_allocator_memory_allocated_bytes",
+      "kind": "gauge",
+      "emitted": "rtdb.allocator.memory.allocated",
+      "otlp_unit": "By",
+      "labels": {
+        "allocator": [
+          "buffer-pool",
+          "query"
+        ],
+        "database": []
+      },
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_allocator_memory_limit_bytes",
+      "kind": "gauge",
+      "emitted": "rtdb.allocator.memory.limit",
+      "otlp_unit": "By",
+      "labels": {
+        "allocator": [
+          "buffer-pool",
+          "query"
+        ],
+        "database": []
+      },
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_allocator_root_memory_allocated_bytes",
+      "kind": "gauge",
+      "emitted": "rtdb.allocator.root.memory.allocated",
+      "otlp_unit": "By",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_allocator_root_memory_limit_bytes",
+      "kind": "gauge",
+      "emitted": "rtdb.allocator.root.memory.limit",
+      "otlp_unit": "By",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_allocator_root_memory_peak_bytes",
+      "kind": "gauge",
+      "emitted": "rtdb.allocator.root.memory.peak",
+      "otlp_unit": "By",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_allocator_root_memory_refused_total",
+      "kind": "counter",
+      "emitted": "rtdb.allocator.root.memory.refused",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_births_awaited",
+      "kind": "gauge",
+      "emitted": "rtdb_births_awaited",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/awaited_births.rs"
+      ]
+    },
+    {
+      "name": "rtdb_births_awaited_oldest_age_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_births_awaited_oldest_age_seconds",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/awaited_births.rs"
+      ]
+    },
+    {
+      "name": "rtdb_bound_seed_stuck_total",
+      "kind": "counter",
+      "emitted": "rtdb_bound_seed_stuck_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_boundary_root_pending_total",
+      "kind": "counter",
+      "emitted": "rtdb_boundary_root_pending_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_cold_run_refused_total",
+      "kind": "counter",
+      "emitted": "rtdb_cold_run_refused_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_commit_time_ahead_total",
+      "kind": "counter",
+      "emitted": "rtdb_commit_time_ahead_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_database_end_disagrees_total",
+      "kind": "counter",
+      "emitted": "rtdb_database_end_disagrees_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/head_access/ended.rs"
+      ]
+    },
+    {
+      "name": "rtdb_destroyed_store_answered_total",
+      "kind": "counter",
+      "emitted": "rtdb_destroyed_store_answered_total",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/keeper_premises.rs"
+      ]
+    },
+    {
+      "name": "rtdb_drop_unfinished_total",
+      "kind": "counter",
+      "emitted": "rtdb_drop_unfinished_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/node_dues.rs"
+      ]
+    },
+    {
+      "name": "rtdb_due_failures_total",
+      "kind": "counter",
+      "emitted": "rtdb_due_failures_total",
+      "otlp_unit": "",
+      "labels": {
+        "kind": [
+          "after_erase",
+          "awake",
+          "collect",
+          "dispose",
+          "erasure",
+          "fork",
+          "fork_edge",
+          "fork_staging",
+          "held_copies",
+          "index_expiry",
+          "late_birth",
+          "maintenance",
+          "pin_expiry",
+          "reaction_conversion",
+          "register_disposal",
+          "restore",
+          "row_deadline",
+          "row_expiry",
+          "scope_job",
+          "unbound"
+        ],
+        "phase": [
+          "backoff",
+          "capped",
+          "overdue"
+        ]
+      },
+      "sources": [
+        "rust/crates/cell-due/src/due_queue.rs",
+        "rust/crates/cell-due/src/due_runner.rs",
+        "rust/crates/host/src/metrics/due_failures/due_failures_step.rs"
+      ]
+    },
+    {
+      "name": "rtdb_due_longest_step_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_due_longest_step_seconds",
+      "otlp_unit": "",
+      "labels": {
+        "kind": [
+          "after_erase",
+          "awake",
+          "collect",
+          "dispose",
+          "erasure",
+          "fork",
+          "fork_edge",
+          "fork_staging",
+          "held_copies",
+          "index_expiry",
+          "late_birth",
+          "maintenance",
+          "pin_expiry",
+          "reaction_conversion",
+          "register_disposal",
+          "restore",
+          "row_deadline",
+          "row_expiry",
+          "scope_job",
+          "unbound"
+        ]
+      },
+      "sources": [
+        "rust/crates/cell-due/src/due_queue.rs",
+        "rust/crates/host/src/metrics/row_dues_step.rs"
+      ]
+    },
+    {
+      "name": "rtdb_due_shards_idle_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_due_shards_idle_seconds",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/row_dues_step.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_acknowledged_late_total",
+      "kind": "counter",
+      "emitted": "rtdb_erase_acknowledged_late_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_history_too_long_total",
+      "kind": "counter",
+      "emitted": "rtdb_erase_history_too_long_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_job_unarmed_total",
+      "kind": "counter",
+      "emitted": "rtdb_erase_job_unarmed_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_ledger_filling_total",
+      "kind": "counter",
+      "emitted": "rtdb_erase_ledger_filling_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_ledger_full_total",
+      "kind": "counter",
+      "emitted": "rtdb_erase_ledger_full_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_ledger_silent_total",
+      "kind": "counter",
+      "emitted": "rtdb_erase_ledger_silent_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_page_too_large_total",
+      "kind": "counter",
+      "emitted": "rtdb_erase_page_too_large_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_parts_stalled_total",
+      "kind": "counter",
+      "emitted": "rtdb_erase_parts_stalled_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_retirement_pending",
+      "kind": "gauge",
+      "emitted": "rtdb_erase_retirement_pending",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/pending_retirements_step.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erase_retirement_pending_oldest_age_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_erase_retirement_pending_oldest_age_seconds",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/pending_retirements_step.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_audit_failed_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_audit_failed_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_behind_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_behind_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_birth_record_lost_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_birth_record_lost_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_census_key_erased_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_census_key_erased_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_closed_units_short_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_closed_units_short_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_disposal_waits_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_disposal_waits_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_disposed_unread_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_disposed_unread_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_drop_unreadable_late_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_drop_unreadable_late_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_frames_held_late_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_frames_held_late_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_images_held_late_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_images_held_late_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_issuer_unresolved_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_issuer_unresolved_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_ledger_short_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_ledger_short_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_ledger_silent_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_ledger_silent_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_lost_object_needed_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_lost_object_needed_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_lost_page_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_lost_page_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_lost_region_held_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_lost_region_held_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_object_unsettled_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_object_unsettled_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_owed_erase_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_owed_erase_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_pass_contended_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_pass_contended_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_pass_failed_near_deadline_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_pass_failed_near_deadline_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_postings_held_late_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_postings_held_late_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_puncture_late_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_puncture_late_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_puncture_unjudged_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_puncture_unjudged_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_reached_after_purge_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_reached_after_purge_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_reached_past_deadline_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_reached_past_deadline_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_recovery_point_lost_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_recovery_point_lost_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_segment_undropped_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_segment_undropped_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_suspended_segment_unread_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_suspended_segment_unread_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_throttle_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_throttle_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_units_unread_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_units_unread_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_unsealed_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_unsealed_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_erasure_upload_unrooted_total",
+      "kind": "counter",
+      "emitted": "rtdb_erasure_upload_unrooted_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/reclaim/src/physical.rs"
+      ]
+    },
+    {
+      "name": "rtdb_gc_block_files_delete_timer_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.gc.block_files.delete.timer",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_gc_offloaded_payloads_delete_timer_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.gc.offloaded_payloads.delete.timer",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_gc_table_block_files_delete_timer_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.gc.table_block_files.delete.timer",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_gc_tries_delete_timer_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.gc.tries.delete.timer",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_host_wall_ahead_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_host_wall_ahead_seconds",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/keeper_premises.rs"
+      ]
+    },
+    {
+      "name": "rtdb_host_wall_behind_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_host_wall_behind_seconds",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/keeper_premises.rs"
+      ]
+    },
+    {
+      "name": "rtdb_incident_lines_total",
+      "kind": "counter",
+      "emitted": "rtdb_incident_lines_total",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metric_export/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_job_late_total",
+      "kind": "counter",
+      "emitted": "rtdb_job_late_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_job_memory_total",
+      "kind": "counter",
+      "emitted": "rtdb_job_memory_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_job_untaken_total",
+      "kind": "counter",
+      "emitted": "rtdb_job_untaken_total",
+      "otlp_unit": "",
+      "labels": {
+        "kind": [
+          "artefact",
+          "cold_erasure",
+          "cold_offload",
+          "cold_sections",
+          "compaction",
+          "sections"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/metrics/untaken_jobs.rs",
+        "rust/crates/maintenance/src/jobs/untaken_step.rs"
+      ]
+    },
+    {
+      "name": "rtdb_job_unusable_reply_total",
+      "kind": "counter",
+      "emitted": "rtdb_job_unusable_reply_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_keeper_time_beyond_reach_total",
+      "kind": "counter",
+      "emitted": "rtdb_keeper_time_beyond_reach_total",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/keeper_premises.rs"
+      ]
+    },
+    {
+      "name": "rtdb_kept_count_lost_total",
+      "kind": "counter",
+      "emitted": "rtdb_kept_count_lost_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_key_births_late_total",
+      "kind": "counter",
+      "emitted": "rtdb_key_births_late_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/agent.rs"
+      ]
+    },
+    {
+      "name": "rtdb_key_home_secondary_failures_total",
+      "kind": "counter",
+      "emitted": "rtdb_key_home_secondary_failures_total",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/key_home.rs"
+      ]
+    },
+    {
+      "name": "rtdb_key_home_secondary_silent_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_key_home_secondary_silent_seconds",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/key_home.rs"
+      ]
+    },
+    {
+      "name": "rtdb_log_history_split_total",
+      "kind": "counter",
+      "emitted": "rtdb_log_history_split_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_log_space_refused_total",
+      "kind": "counter",
+      "emitted": "rtdb_log_space_refused_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_masking_mark_lost_total",
+      "kind": "counter",
+      "emitted": "rtdb_masking_mark_lost_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_metrics_otlp_errors_total",
+      "kind": "counter",
+      "emitted": "rtdb.metrics.otlp.errors",
+      "otlp_unit": "",
+      "labels": {
+        "module": []
+      },
+      "sources": [
+        "rust/crates/host/src/metric_export/otlp/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_metrics_otlp_exported_total",
+      "kind": "counter",
+      "emitted": "rtdb.metrics.otlp.exported",
+      "otlp_unit": "",
+      "labels": {
+        "module": []
+      },
+      "sources": [
+        "rust/crates/host/src/metric_export/otlp/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_metrics_otlp_failed_total",
+      "kind": "counter",
+      "emitted": "rtdb.metrics.otlp.failed",
+      "otlp_unit": "",
+      "labels": {
+        "module": []
+      },
+      "sources": [
+        "rust/crates/host/src/metric_export/otlp/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_net_accept_accepted_total",
+      "kind": "counter",
+      "emitted": "rtdb.net.accept.accepted",
+      "otlp_unit": "",
+      "labels": {
+        "listener": [
+          "client",
+          "local_grpc",
+          "local_pgwire",
+          "member",
+          "operator",
+          "peer",
+          "probe"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/driver.rs",
+        "rust/crates/host/src/local_listener.rs",
+        "rust/crates/host/src/metrics/accept.rs",
+        "rust/crates/host/src/process.rs",
+        "rust/crates/host/src/worker.rs"
+      ]
+    },
+    {
+      "name": "rtdb_net_accept_alpn_mismatches_total",
+      "kind": "counter",
+      "emitted": "rtdb.net.accept.alpn_mismatches",
+      "otlp_unit": "",
+      "labels": {
+        "listener": [
+          "client",
+          "local_grpc",
+          "local_pgwire",
+          "member",
+          "operator",
+          "peer",
+          "probe"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/driver.rs",
+        "rust/crates/host/src/local_listener.rs",
+        "rust/crates/host/src/metrics/accept.rs",
+        "rust/crates/host/src/process.rs",
+        "rust/crates/host/src/worker.rs"
+      ]
+    },
+    {
+      "name": "rtdb_net_accept_errors_total",
+      "kind": "counter",
+      "emitted": "rtdb.net.accept.errors",
+      "otlp_unit": "",
+      "labels": {
+        "listener": [
+          "client",
+          "local_grpc",
+          "local_pgwire",
+          "member",
+          "operator",
+          "peer",
+          "probe"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/driver.rs",
+        "rust/crates/host/src/local_listener.rs",
+        "rust/crates/host/src/metrics/accept.rs",
+        "rust/crates/host/src/process.rs",
+        "rust/crates/host/src/worker.rs"
+      ]
+    },
+    {
+      "name": "rtdb_net_accept_handshake_failures_total",
+      "kind": "counter",
+      "emitted": "rtdb.net.accept.handshake_failures",
+      "otlp_unit": "",
+      "labels": {
+        "listener": [
+          "client",
+          "local_grpc",
+          "local_pgwire",
+          "member",
+          "operator",
+          "peer",
+          "probe"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/driver.rs",
+        "rust/crates/host/src/local_listener.rs",
+        "rust/crates/host/src/metrics/accept.rs",
+        "rust/crates/host/src/process.rs",
+        "rust/crates/host/src/worker.rs"
+      ]
+    },
+    {
+      "name": "rtdb_net_accept_refused_permits_total",
+      "kind": "counter",
+      "emitted": "rtdb.net.accept.refused_permits",
+      "otlp_unit": "",
+      "labels": {
+        "listener": [
+          "client",
+          "local_grpc",
+          "local_pgwire",
+          "member",
+          "operator",
+          "peer",
+          "probe"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/driver.rs",
+        "rust/crates/host/src/local_listener.rs",
+        "rust/crates/host/src/metrics/accept.rs",
+        "rust/crates/host/src/process.rs",
+        "rust/crates/host/src/worker.rs"
+      ]
+    },
+    {
+      "name": "rtdb_net_accept_silent_total",
+      "kind": "counter",
+      "emitted": "rtdb.net.accept.silent",
+      "otlp_unit": "",
+      "labels": {
+        "listener": [
+          "client",
+          "local_grpc",
+          "local_pgwire",
+          "member",
+          "operator",
+          "peer",
+          "probe"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/driver.rs",
+        "rust/crates/host/src/local_listener.rs",
+        "rust/crates/host/src/metrics/accept.rs",
+        "rust/crates/host/src/process.rs",
+        "rust/crates/host/src/worker.rs"
+      ]
+    },
+    {
+      "name": "rtdb_net_accept_unread_total",
+      "kind": "counter",
+      "emitted": "rtdb.net.accept.unread",
+      "otlp_unit": "",
+      "labels": {
+        "listener": [
+          "client",
+          "local_grpc",
+          "local_pgwire",
+          "member",
+          "operator",
+          "peer",
+          "probe"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/driver.rs",
+        "rust/crates/host/src/local_listener.rs",
+        "rust/crates/host/src/metrics/accept.rs",
+        "rust/crates/host/src/process.rs",
+        "rust/crates/host/src/worker.rs"
+      ]
+    },
+    {
+      "name": "rtdb_node_clock_behind_total",
+      "kind": "counter",
+      "emitted": "rtdb_node_clock_behind_total",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/keeper_premises.rs"
+      ]
+    },
+    {
+      "name": "rtdb_open_refused_total",
+      "kind": "counter",
+      "emitted": "rtdb_open_refused_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/lifecycle/seats/refused_open.rs"
+      ]
+    },
+    {
+      "name": "rtdb_owed_erase_refused_total",
+      "kind": "counter",
+      "emitted": "rtdb_owed_erase_refused_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_patch_outgrown_total",
+      "kind": "counter",
+      "emitted": "rtdb_patch_outgrown_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/maintenance/src/failure.rs"
+      ]
+    },
+    {
+      "name": "rtdb_query_cache_plan_charged_bytes",
+      "kind": "gauge",
+      "emitted": "rtdb.query.cache.plan.charged.bytes",
+      "otlp_unit": "By",
+      "labels": {},
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_query_cache_plan_misses_total",
+      "kind": "counter",
+      "emitted": "rtdb.query.cache.plan.misses",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_query_cache_read_preparations_total",
+      "kind": "counter",
+      "emitted": "rtdb.query.cache.read.preparations",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_query_cache_syntax_hits_total",
+      "kind": "counter",
+      "emitted": "rtdb.query.cache.syntax.hits",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_query_cache_syntax_misses_total",
+      "kind": "counter",
+      "emitted": "rtdb.query.cache.syntax.misses",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_query_cache_syntax_retained_bytes",
+      "kind": "gauge",
+      "emitted": "rtdb.query.cache.syntax.retained.bytes",
+      "otlp_unit": "By",
+      "labels": {},
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_receipt_damaged_total",
+      "kind": "counter",
+      "emitted": "rtdb_receipt_damaged_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/damaged_receipts.rs"
+      ]
+    },
+    {
+      "name": "rtdb_recovery_image_not_covered_total",
+      "kind": "counter",
+      "emitted": "rtdb_recovery_image_not_covered_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_recovery_refused_total",
+      "kind": "counter",
+      "emitted": "rtdb_recovery_refused_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_recovery_ship_stalled_total",
+      "kind": "counter",
+      "emitted": "rtdb_recovery_ship_stalled_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_region_covered_timestamp_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb.region.covered.timestamp.seconds",
+      "otlp_unit": "",
+      "labels": {
+        "database": []
+      },
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_region_uncovered_commits",
+      "kind": "gauge",
+      "emitted": "rtdb.region.uncovered.commits",
+      "otlp_unit": "",
+      "labels": {
+        "database": []
+      },
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_replica_commit_clock_invalid_total",
+      "kind": "counter",
+      "emitted": "rtdb.replica.commit.clock_invalid",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_replica_commit_ordered_to_durable_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.replica.commit.ordered_to_durable",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_replica_commit_staged_clock_invalid_total",
+      "kind": "counter",
+      "emitted": "rtdb.replica.commit.staged_clock_invalid",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "rtdb_replica_commit_staged_to_durable_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.replica.commit.staged_to_durable",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_restore_unfinished_total",
+      "kind": "counter",
+      "emitted": "rtdb_restore_unfinished_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/node_dues.rs"
+      ]
+    },
+    {
+      "name": "rtdb_rewrite_unaccounted_total",
+      "kind": "counter",
+      "emitted": "rtdb_rewrite_unaccounted_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_root_object_damaged_total",
+      "kind": "counter",
+      "emitted": "rtdb_root_object_damaged_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_root_page_large_total",
+      "kind": "counter",
+      "emitted": "rtdb_root_page_large_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_root_section_bytes",
+      "kind": "gauge",
+      "emitted": "rtdb_root_section_bytes",
+      "otlp_unit": "",
+      "labels": {
+        "section": [
+          "definitions",
+          "erases",
+          "globals",
+          "instant_series",
+          "other",
+          "owner_counters",
+          "retention",
+          "row_addresses",
+          "statistics",
+          "tables",
+          "text_counts"
+        ]
+      },
+      "sources": [
+        "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs",
+        "rust/crates/host/src/metrics/root_sizes.rs"
+      ]
+    },
+    {
+      "name": "rtdb_row_due_late_oldest_age_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_row_due_late_oldest_age_seconds",
+      "otlp_unit": "",
+      "labels": {
+        "waits": [
+          "false",
+          "true"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/metrics/row_dues_step.rs"
+      ]
+    },
+    {
+      "name": "rtdb_row_expiry_stuck_total",
+      "kind": "counter",
+      "emitted": "rtdb_row_expiry_stuck_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_rows_outside_bounds_total",
+      "kind": "counter",
+      "emitted": "rtdb_rows_outside_bounds_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/maintenance/src/failure.rs"
+      ]
+    },
+    {
+      "name": "rtdb_seat_moved_often_total",
+      "kind": "counter",
+      "emitted": "rtdb_seat_moved_often_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/agent/key_watch.rs"
+      ]
+    },
+    {
+      "name": "rtdb_seat_without_key_total",
+      "kind": "counter",
+      "emitted": "rtdb_seat_without_key_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/agent/key_watch.rs"
+      ]
+    },
+    {
+      "name": "rtdb_section_unbuilt_total",
+      "kind": "counter",
+      "emitted": "rtdb_section_unbuilt_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_served_log_failing_seconds",
+      "kind": "gauge",
+      "emitted": "rtdb_served_log_failing_seconds",
+      "otlp_unit": "",
+      "labels": {
+        "segment": []
+      },
+      "sources": [
+        "rust/crates/host/src/logkeeper_logs/served_watch.rs"
+      ]
+    },
+    {
+      "name": "rtdb_sql_interactive_conflict_total",
+      "kind": "counter",
+      "emitted": "rtdb.sql.interactive.conflict",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/session/src/node_runtime/metrics.rs"
+      ]
+    },
+    {
+      "name": "rtdb_stored_object_damaged_total",
+      "kind": "counter",
+      "emitted": "rtdb_stored_object_damaged_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/unit-store/src/damaged.rs"
+      ]
+    },
+    {
+      "name": "rtdb_suspension_lapse_left_total",
+      "kind": "counter",
+      "emitted": "rtdb_suspension_lapse_left_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_suspension_non_erase_record_total",
+      "kind": "counter",
+      "emitted": "rtdb_suspension_non_erase_record_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_suspension_outlasts_window_total",
+      "kind": "counter",
+      "emitted": "rtdb_suspension_outlasts_window_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/cell/src/node_dues.rs"
+      ]
+    },
+    {
+      "name": "rtdb_text_counts_outgrown_total",
+      "kind": "counter",
+      "emitted": "rtdb_text_counts_outgrown_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_trace_dropped_total",
+      "kind": "counter",
+      "emitted": "rtdb.trace.dropped",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/trace.rs"
+      ]
+    },
+    {
+      "name": "rtdb_trace_exported_total",
+      "kind": "counter",
+      "emitted": "rtdb.trace.exported",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/trace.rs"
+      ]
+    },
+    {
+      "name": "rtdb_trace_failed_total",
+      "kind": "counter",
+      "emitted": "rtdb.trace.failed",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/trace.rs"
+      ]
+    },
+    {
+      "name": "rtdb_tx_readback_apply_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.tx.readback.apply",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_tx_replica_append_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.tx.replica.append",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_tx_resolve_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.tx.resolve",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_tx_source_append_seconds",
+      "kind": "timer",
+      "emitted": "rtdb.tx.source.append",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "rtdb_unexplained_changes_total",
+      "kind": "counter",
+      "emitted": "rtdb_unexplained_changes_total",
+      "otlp_unit": "",
+      "labels": {
+        "kind": [
+          "drop",
+          "erase",
+          "put",
+          "remove"
+        ]
+      },
+      "sources": [
+        "rust/crates/host/src/metric_export/mod.rs",
+        "rust/crates/tx/src/unexplained.rs"
+      ]
+    },
+    {
+      "name": "rtdb_units_missed_total",
+      "kind": "counter",
+      "emitted": "rtdb_units_missed_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/maintenance/src/failure.rs"
+      ]
+    },
+    {
+      "name": "rtdb_unread_cell_total",
+      "kind": "counter",
+      "emitted": "rtdb_unread_cell_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/maintenance/src/failure.rs"
+      ]
+    },
+    {
+      "name": "rtdb_unregistered_incident_total",
+      "kind": "counter",
+      "emitted": "rtdb_unregistered_incident_total",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/incidents.rs"
+      ]
+    },
+    {
+      "name": "rtdb_writer_equivocated_total",
+      "kind": "counter",
+      "emitted": "rtdb_writer_equivocated_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/writer/src/incidents.rs"
+      ]
+    },
+    {
+      "name": "system_cpu_count",
+      "kind": "gauge",
+      "emitted": "system.cpu.count",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "system_cpu_usage",
+      "kind": "gauge",
+      "emitted": "system.cpu.usage",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "system_load_average_1m",
+      "kind": "gauge",
+      "emitted": "system.load.average.1m",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "tx_error_total",
+      "kind": "counter",
+      "emitted": "tx.error",
+      "otlp_unit": "",
+      "labels": {},
+      "sources": [
+        "rust/crates/host/src/metrics/mod.rs"
+      ]
+    },
+    {
+      "name": "tx_op_timer_seconds",
+      "kind": "timer",
+      "emitted": "tx.op.timer",
+      "otlp_unit": "s",
+      "labels": {},
+      "sources": [
+        "rust/crates/observe/src/observer.rs"
+      ]
+    },
+    {
+      "name": "up",
+      "kind": "scrape",
+      "labels": {
+        "job": [
+          "logkeeper"
+        ]
+      },
+      "sources": [
+        "aws/terraform/rtdb-cell/keeper-fleet/keeper.sh"
+      ]
+    }
+  ]
+}

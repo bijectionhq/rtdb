@@ -470,8 +470,7 @@ If a statement is false and the keeper stays silent, the acknowledged commits ab
 Look for legal holds before you declare, because the commits after the surviving point exist nowhere else.
 What is left of the lost log and its keys stay until the owner of the holds decides about exactly this loss (`DecideLossHolds`). No RTDB command reads those commits back, and after 24 hours without a decision an alert comes.
 No grant can carry that decision yet, so for now they stay.
-The holds of a hosted installation are in Bijection's custody journal, which is a database of its own.
-Read them there, because the last commits of the lost database cannot be read.
+If the caller that operates the database keeps its holds in a custody journal of its own, outside this database, read them there, because the last commits of the lost database cannot be read.
 A hold that was placed just before the loss may not have reached the journal. If you cannot exclude one, that is `loss_accepted`.
 Then set `holds` in the request.
 `none_known` says that no hold is known that can cover a commit after the surviving point.
