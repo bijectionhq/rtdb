@@ -125,7 +125,7 @@ pub(super) fn reported(candidates: usize) -> u16 {
     if candidates <= 65535 { candidates as u16 } else { 65535 }
 }
 
-/// Whether an ordered index may answer. It has no unit, no staged row and no expired one.
+/// Whether a declared ordered index may answer. It has no unit, no staged row and no expired one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!unit && unstaged && !expiry),
 ))]

@@ -456,10 +456,37 @@ struct State {
     /// Each has its slot among `deadlines`.
     interests: Arc<InterestRegistry>,
     expiries: imbl::OrdSet<(i64, TableName, Vec<u8>)>,
-    expiries_by_table: imbl::OrdMap<TableName, imbl::OrdSet<(i64, Vec<u8>)>>,
+    expiries_by_table: imbl::OrdMap<TableName, TableExpiries>,
     carries: Arc<CarryBook>,
     /// The versions in force at this cut ([`table_versions`]).
     table_versions: Arc<rtdb_domain::table_versions::TableVersions>,
+}
+
+/// Two orders of the same postings at a retained cut. A clock walk starts at an instant,
+/// a row page at a place and instant. Snapshot replay and forks build both from the same entries.
+#[derive(Clone, Default)]
+struct TableExpiries {
+    by_time: imbl::OrdSet<(i64, Vec<u8>)>,
+    by_place: imbl::OrdSet<Vec<u8>>,
+}
+
+impl TableExpiries {
+    fn posting((at, key): &(i64, Vec<u8>)) -> Vec<u8> {
+        let (place, id) = rtdb_value::place::split_key(key).expect("a typed expiry names a row");
+        rtdb_typed::seek::expires_key(place, *at, id)
+    }
+
+    fn insert(&mut self, entry: (i64, Vec<u8>)) {
+        self.by_place.insert(Self::posting(&entry));
+        self.by_time.insert(entry);
+    }
+
+    fn remove(&mut self, entry: &(i64, Vec<u8>)) {
+        self.by_place.remove(&Self::posting(entry));
+        self.by_time.remove(entry);
+    }
+
+    fn is_empty(&self) -> bool { self.by_time.is_empty() }
 }
 
 impl State {
@@ -2503,7 +2530,7 @@ impl MemoryDatabase {
         let members = witness.footprint().memberships().next().is_some();
         let access = scope.for_table(table.visibility.is_some());
         let from = (witness.cut().system_time.0.saturating_add(1), Vec::new());
-        self.state.expiries_by_table.get(&selection.table)?.range(from..)
+        self.state.expiries_by_table.get(&selection.table)?.by_time.range(from..)
             .take_while(|(expiry, _)| engine_step::within_walk(*expiry, until.map(|until| until.0)))
             .find_map(|(expiry, key)| {
                 table.visible(table.rows.get(key)?, |event| event.erased(erased))
@@ -2563,7 +2590,7 @@ impl MemoryDatabase {
             }).collect();
         };
         basis.expiries_by_table.get(&witness.selection().table).into_iter()
-            .flat_map(|expiries| expiries.range((start.0.saturating_add(1), Vec::new())..))
+            .flat_map(|expiries| expiries.by_time.range((start.0.saturating_add(1), Vec::new())..))
             .filter_map(|(expiry, key)| (*expiry > start.0).then_some(key)).collect()
     }
 

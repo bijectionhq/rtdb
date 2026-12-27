@@ -216,20 +216,6 @@ class ReadShellTests(ShellCase):
             with self.subTest(original=original):
                 self.check_rejected_replacements("placed-typed-reads", law, original, (mutant,))
 
-    def test_absence_uses_the_authorized_history_and_keeps_its_lower_version(self):
-        gate = "every validated query passes through the absence authority gate"
-        scope = "only complete row authority permits the empty range shape"
-        held = "the empty range witness holds the admitted index bounds and the excluded version only after the history read"
-        for law, original, mutant in (
-            (gate, "empty_range::check_scope(&query.shape, scope)?;", ""),
-            (scope, "scope == &ScopeFilter::Unrestricted", "true"),
-            (held, "source.admit_empty_range_history(&key, &range, after).await?;", ""),
-            (held, "occupied::witness_after(after.0, first_occupied.map(|at| at.0))", "occupied::witness_after(after.0, None)"),
-            (held, "after: Version(lower)", "after: Version(first)"),
-            (held, "bound(upper)?", "bound(lower)?"),
-        ):
-            with self.subTest(original=original):
-                self.check_rejected_replacements("derived-read-footprint", law, original, (mutant,))
 
     def test_series_compaction_and_mask_queries_share_the_admitted_cut(self):
         admission = "series admission passes the exact requested version and the manifest floor"
@@ -2444,10 +2430,7 @@ class ReadShellTests(ShellCase):
              ('staged: false,',)),
             ('the facts that a request is judged by are those of its shape, its selection and its table',
              'Some(_) => Filtered::Otherwise,',
-             ('Some(_) => Filtered::ById,',)),
-            ('the facts that a request is judged by are those of its shape, its selection and its table',
-             'one_place: predicate.places.len() == 1 && predicate.families.is_empty(),',
-             ('one_place: predicate.places.len() == 1,',)),
+             ('Some(_) => Filtered::BySystemColumn,',)),
             ('a read begins with the premises of its request',
              'if let Some(refusal) = premise::refused(self.asked(def)) { return Err(refusal.text().into()); }',
              ('if let Some(refusal) = None::<premise::Refusal> { return Err(refusal.text().into()); }',)),

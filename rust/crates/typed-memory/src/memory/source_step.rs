@@ -1,7 +1,7 @@
 //! Pure verified decision steps for `memory/source.rs`.
 //!
-//! Covers memory read-budget arithmetic and headroom clamping, empty-range history
-//! admission, restore-interval overlap detection, row visibility prechecks, key-page
+//! Covers memory read-budget arithmetic and headroom clamping,
+//! row visibility prechecks, key-page
 //! limits, and primary-walk overflow handling.
 //!
 //! `verification/verus/w7_typed_mem_steps` mounts this file.
@@ -67,33 +67,6 @@ pub fn budget_headroom(room: u64, ceiling: Option<u64>, charged: u64) -> u64 {
             if room <= cap { room } else { cap }
         }
     }
-}
-
-/// Checks whether a restore `(cap, marker)` intervenes in an empty-range history window `(after, latest]`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (marker > after && cap < latest),
-))]
-pub fn restore_intervenes(cap: u64, marker: u64, after: u64, latest: u64) -> bool {
-    marker > after && cap < latest
-}
-
-/// Checks whether an empty hash-interval history proof is complete and uncorrupted.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (
-            gen_matches
-            && erased_empty
-            && !has_intervening_restore
-            && !has_wholesale_change
-        ),
-))]
-pub fn empty_range_history_admitted(
-    gen_matches: bool,
-    erased_empty: bool,
-    has_intervening_restore: bool,
-    has_wholesale_change: bool,
-) -> bool {
-    gen_matches && erased_empty && !has_intervening_restore && !has_wholesale_change
 }
 
 /// Precheck before cloning a row event in `MemorySections::admitted`.

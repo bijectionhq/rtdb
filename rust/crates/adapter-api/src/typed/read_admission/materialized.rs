@@ -7,7 +7,7 @@ use rtdb_typed::{
     instant,
     model::{F64, Row, TableDef, TableName},
     query::{
-        AggregateFragment, Answer, FirstExpiry, FuseComponent, FuseRank, JoinRight, Projection, Query, RankedHitKey, RankedPage, Shape, Staged,
+        AggregateFragment, Answer, FuseComponent, FuseRank, JoinRight, Projection, Query, RankedHitKey, RankedPage, Shape, Staged,
         effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking},
         row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage},
     },
@@ -29,10 +29,10 @@ impl Slot<'_> {
         let valid = match &self.request.shape {
             Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::UnitRows { .. } | Shape::StrictScan { .. }
                 | Shape::InstantSeries { reduction: None, .. } => self.rows_answer(decoded),
-            Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. }
+            Shape::Aggregate { .. } | Shape::CompleteGroups { .. }
                 | Shape::InstantSeries { reduction: Some(_), .. } => self.groups_answer(decoded),
-            Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) | Shape::Total { .. } | Shape::FirstExpiry { .. }
-                | Shape::Describe | Shape::EmptyRange { .. } => self.fact_answer(decoded),
+            Shape::Count | Shape::CompleteCount | Shape::CountContributors(_) | Shape::Total { .. }
+                | Shape::Describe => self.fact_answer(decoded),
             Shape::Text { .. } | Shape::Spatial { .. } | Shape::Vector { .. } => self.ranked_answer(decoded),
             Shape::Fuse { .. } => self.fused_answer(decoded)?,
             Shape::SpatialJoin { .. } => self.spatial_join(decoded),
@@ -58,8 +58,6 @@ impl Slot<'_> {
             (Shape::Aggregate { group_by, measures }, Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), .. }) =>
                 page_admission::fragments(group_by.len(), measures, groups, |_| true),
             (Shape::InstantSeries { reduction: Some(plan), .. }, Answer::Groups(groups)) => plan.admits(groups),
-            (Shape::LiveMin { .. }, Answer::Groups(groups)) =>
-                matches!(groups.as_slice(), [one] if materialized_w40_step::is_minimum(one.key.len(), one.measures.len())),
             _ => false,
         }
     }
@@ -70,12 +68,9 @@ impl Slot<'_> {
                 | Answer::SectionAggregate { fragment: AggregateFragment::Count(count), .. }) => self.contributors(request, *count, decoded),
             (Shape::Total { .. }, Answer::Total { count, sums }) =>
                 row_admission_step::total_answer_valid(*count, sums.iter().all(|s| *s == 0)),
-            (Shape::FirstExpiry { after, through }, Answer::FirstExpiry(expiry)) =>
-                page_admission::expiry_window(*after, *through, told_expiry(expiry)),
             (Shape::Describe, Answer::Described(description)) => description.def == **self.def,
             (Shape::Count | Shape::CompleteCount, Answer::Count(_))
-                | (Shape::Count, Answer::SectionAggregate { fragment: AggregateFragment::Count(_), .. })
-                | (Shape::EmptyRange { .. }, Answer::EmptyRange { .. }) => true,
+                | (Shape::Count, Answer::SectionAggregate { fragment: AggregateFragment::Count(_), .. }) => true,
             _ => false,
         }
     }
@@ -132,15 +127,6 @@ impl Slot<'_> {
             && query.nearest_left().is_ok_and(|q| ranked_limit(&q.shape).is_some_and(|limit|
                 ranked_page(&q, left, cut) && join.nearest(after.as_ref(), true, limit, *per, *radius_m)))
             && right.iter().all(|page| nearest_page(cut, side, page, *per, *radius_m))
-    }
-}
-
-/// The first instant that an answer shows to end no selected row before it.
-fn told_expiry(expiry: &FirstExpiry) -> Option<i64> {
-    match expiry {
-        FirstExpiry::At(at) => Some(*at),
-        FirstExpiry::Absent => None,
-        FirstExpiry::Unknown { not_before, .. } => *not_before,
     }
 }
 

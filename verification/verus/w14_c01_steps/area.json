@@ -80,7 +80,6 @@
     "proof::answer_step::contributor_cursor": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::contributor_fields": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::unwitnessed": "rust/crates/adapter-api/src/typed/answer_step.rs",
-    "proof::answer_step::empty_range_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::part_belongs": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::ordered_only": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::streamed": "rust/crates/adapter-api/src/typed/answer_step.rs",
@@ -1145,23 +1144,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
           "function": "unwitnessed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c01_answer_empty_range_sound": {
-      "defect": "Accepts absence that nothing witnesses.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-          "find": "        None => witnessed || unasked,\n    }\n}",
-          "replace": "        None => true,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
-          "function": "empty_range_sound",
           "category": "postcondition not satisfied"
         }
       ]

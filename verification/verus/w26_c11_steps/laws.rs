@@ -1,8 +1,8 @@
-//! Composition laws for the steps used at the six call sites.
+//! Composition laws for the steps used at the five call sites.
 
 use crate::end_step::{After, Delivery, Route, dispatch};
 use crate::rendezvous_step::{Relation, at_boundary, boundary, lexical, reversed};
-use crate::{binding_step, compared_step, occupied, removals_step, rendezvous_step};
+use crate::{binding_step, compared_step, removals_step, rendezvous_step};
 use vstd::prelude::*;
 
 verus! {
@@ -87,22 +87,6 @@ fn a_recovery_and_a_held_end_are_exclusive<H, S, F>(after: After, recovery: H, t
     assert(recover is None || finish is None);
     assert((recover == Some(Delivery::Recover(recovery))) <==> (after is Hot));
     assert((finish == Some(Delivery::Recover(terminal))) <==> (after is Ended));
-}
-
-fn a_witness_preserves_the_requested_start(after: u64, cut: u64, commits: &[occupied::Counted]) {
-    if let Some(first) = occupied::first_version(after, cut) {
-        assert(after < first && first <= cut);
-        if let Ok(found) = occupied::first_occupied(commits) {
-            let witness = occupied::witness_after(after, found);
-            assert(witness is Some <==> found is None);
-            if let Some(start) = witness {
-                assert(start == after && start < first);
-                assert(forall|i: int| 0 <= i < commits@.len() ==> (#[trigger] commits@[i]).rows == 0);
-            }
-        }
-    } else {
-        assert(cut <= after);
-    }
 }
 
 proof fn replaying_to_an_earlier_cut_never_advances_the_start(floor: u64, early: u64, late: u64)

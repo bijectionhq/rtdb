@@ -1300,27 +1300,21 @@ The feed keeps the interest registered when a clock boundary leaves the value an
 The summary arithmetic uses its exact captured ranges, while partial aggregate pages keep their page frontier dependency.
 `Query.complete_groups` under `typed.complete-group-witness` requires an admitted covering ordered projection and a committed selection.
 It folds all covered prefixes in one budgeted read and returns one `Answer.groups` with value evidence for the entire result.
-`Query.live_min` under `typed.live-min-witness` names an ordered index and the column following its pinned prefix.
-The signed section read takes the first admitted non-null value of each prefix and composes their minima at the pinned cut.
-Its single ungrouped measure is null when the selection has no non-null value.
-The witness checks the minimum and the occurrences tied at it after combining each complete commit or expiry instant.
-Held minima recover erasure dependencies through the exact winning index prefixes and point reads of those rows.
-Changes in larger values leave the witness live while its read authority and historical premises hold.
-`typed.empty-range-witness` tests `[lower, upper)` in the leading binary column of a declared ordered index at one explicit place.
-It uses the read's inclusive cut and an exclusive lower version, with complete row authority and retained, continuously defined signed sections.
-The section fold counts at the first included version and nets each later commit before looking for a positive count.
-A positive result names the first occupied version, even if a later commit deleted the matching rows.
-An empty result issues a derived seal that binds both interval bounds and the exact index range.
-The witness has no row projection in Changes, and a later occurrence in its range invalidates it.
-Valid-time and expiry tables, interrupted definition or restore history, and an erasure mask that could hide historical occupancy require different evidence and are refused.
-`Query.first_expiry` under `typed.first-expiry` answers the first instant in `(after, through]` at which a row stored at the read's cut expires.
-It counts a row that has expired and is not swept yet, because no commit records that change.
-It seeks each selected place's `expires` entries in instant order and reads the rows they name, because a renewed row keeps its earlier entry until a sweep.
-One read seeks at most 256 places and resolves at most 1,024 entries, retired ones included.
-Past either limit it answers `unknown`, with the instant before which nothing expires when it knows one.
-A reader whose labels restrict the table gets `unknown` with `READER_SCOPE` whatever the table holds, unless the table is labelled by place and the scope admits every place the query names.
-The answer covers time alone: to extend an earlier answer, a caller also proves that no relevant commit follows its cut.
-It carries a place-wide footprint, no value witness and no recorded answer.
+
+### Ordered row pages
+
+An ascending `Rows` page with limit one seeks the least matching key in each ordered run and merges by the ordinary row order.
+A half-open predicate on the ordered field restricts the seek to that interval at the selected cut.
+The page has ordinary row evidence and a keyset continuation when another row qualifies.
+
+On a table with row lifetimes, a comparison requiring a timestamp excludes rows without deadlines.
+Ascending `_expires` order can then seek the built-in index by place, instant and id.
+The reader intersects the filter bounds with the cursor and, for live projections, the clock.
+The expiry projection also reads passed deadlines until sweep and exposes only system columns.
+For that projection an ordered predicate can refer only to `_expires`.
+Each posting must agree with the visible row at the cut because renewal can leave an earlier posting behind.
+A retired posting spends work, and exceeding the page budget refuses the read.
+
 A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
 Under `typed.held-aggregate-witness`, the authenticated client recipe carries the live value inputs, and the server-held dependency keeps the exact ranges and recipe digest.
 The shared held live opener checks erasure custody before restoring the summary matcher on those ranges.

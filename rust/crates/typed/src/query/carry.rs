@@ -45,8 +45,6 @@ impl<R, C, D> Answer<R, C, D> {
                 left: left.carry_derived(&mut derived), right: right.into_iter().map(|page| page.carry_derived(&mut derived)).collect(), right_def, resume,
             },
             Self::Described(described) => Answer::Described(described),
-            Self::EmptyRange { first_occupied } => Answer::EmptyRange { first_occupied },
-            Self::FirstExpiry(first) => Answer::FirstExpiry(first),
         })
     }
 }

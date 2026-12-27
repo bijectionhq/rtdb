@@ -70,7 +70,10 @@ impl State {
         self.expiries = self.expiries.iter().filter(|(_, table, key)| filter.contains(&table.table_ref(), key)).cloned().collect();
         self.expiries_by_table = self.expiries_by_table.iter().filter_map(|(table, entries)| {
             let table_ref = table.table_ref();
-            let kept: imbl::OrdSet<_> = entries.iter().filter(|(_, key)| filter.contains(&table_ref, key)).cloned().collect();
+            let mut kept = TableExpiries::default();
+            for entry in entries.by_time.iter().filter(|(_, key)| filter.contains(&table_ref, key)) {
+                kept.insert(entry.clone());
+            }
             let empty = kept.is_empty();
             state_step::keep_bucket(table, kept, empty).map(|(key, bucket)| (key.clone(), bucket))
         }).collect();
@@ -157,7 +160,7 @@ impl State {
         for &expires in expiries {
             entries.remove(&(expires, key.to_vec()));
         }
-        if state_step::expiry_bucket_ends(entries.len()) {
+        if state_step::expiry_bucket_ends(entries.by_time.len()) {
             self.expiries_by_table.remove(table);
         }
     }

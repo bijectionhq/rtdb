@@ -61,7 +61,7 @@ async fn candidates<S: SectionSource>(
             work.set_plan(PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::PlaceScan, SelectionBasis::OnlyLegalCandidate));
         }
         let ranges = places.iter().map(|place| index::place_rows(place)).collect();
-        let mut groups = source.rows(defined, ranges, None, budget).await?;
+        let mut groups = source.rows(defined, ranges, crate::read::RowTime::Cut, budget).await?;
         for group in &mut groups {
             group.retain(|(_, (row, _))| admits(row) && (query.staged.is_empty() || !query.staged.edits(&row.key())));
         }
@@ -111,7 +111,7 @@ async fn candidates<S: SectionSource>(
                 }
                 if nominated.is_empty() { continue; }
                 let points = nominated.keys().map(|key| index::row_point(key)).collect();
-                let batch = source.rows(defined, points, None, budget).await?;
+                let batch = source.rows(defined, points, crate::read::RowTime::Cut, budget).await?;
                 groups.extend(retain_batch(&mut probe, nominated, batch, admits, budget, before)?);
             }
         }

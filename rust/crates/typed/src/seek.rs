@@ -346,9 +346,9 @@ impl PlaceSeeks {
     }
 }
 
-/// The expiry range `[from, to)` a filter's top-level conjunction bounds `_expires` to, when it bounds it above: the
+/// The expiry range `[from, to)` a filter's top-level conjunction bounds `_expires` to, when it requires a timestamp: the
 /// rows outside it never match, so an `expires` seek finds every row it can match.
-pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, i64)> {
+pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, Option<i64>)> {
     let terms: Vec<(Compare, i64)> = conjuncts(filter).into_iter().filter_map(|term| match term {
         Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at) } => Some((*op, *at)),
         _ => None,
@@ -398,8 +398,6 @@ pub(crate) struct AggregateFields {
 }
 
 impl AggregateFields {
-    pub(crate) fn width(&self) -> usize { self.columns.len() }
-
     pub(crate) fn prefix<'a>(&self, entry: &'a [u8]) -> Option<AggregatePrefix<'a>> {
         aggregate_prefix(entry, &self.columns, self.id)
     }
@@ -450,16 +448,11 @@ impl AggregatePrefix<'_> {
 
 fn aggregate_shape_targets<'a>(
     shape: &'a Shape,
-    minimum: &'a mut Option<Measure>,
 ) -> Option<(&'a [String], &'a [Measure])> {
     match shape {
         Shape::Count | Shape::CompleteCount => Some((&[][..], &[][..])),
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
             Some((group_by.as_slice(), measures.as_slice()))
-        }
-        Shape::LiveMin { column, .. } => {
-            let m = minimum.insert(Measure::Min(column.clone()));
-            Some((&[][..], std::slice::from_ref(m)))
         }
         _ => None,
     }
@@ -581,7 +574,6 @@ fn aggregate_summary_fields(
 fn aggregate_candidate<'a>(
     name: &'a str,
     columns: &'a [String],
-    query: &Query,
     keys: &[String],
     measures: &[Measure],
     filter: Option<&Filter>,
@@ -592,11 +584,6 @@ fn aggregate_candidate<'a>(
     if let Some((label, _)) = labels && !columns.iter().take(pinned).any(|column| column == label) { return None; }
     let bounded = seek_step::next_range_bounded(next.0.is_empty(), next.1.is_empty());
     let predicate_in_ranges = ranges_enforce(columns, pinned, &next, filter);
-    if let Shape::LiveMin { index, column } = &query.shape
-        && !seek_step::live_min_index_admitted(name == index, predicate_in_ranges, columns.get(pinned) == Some(column))
-    {
-        return None;
-    }
     let (summary_fields, summary_id) = aggregate_summary_fields(columns, keys, measures, predicate_in_ranges, filter)?;
     let plan = AggregateIndex {
         name, columns, window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
@@ -610,15 +597,14 @@ fn aggregate_candidate<'a>(
 pub fn aggregate_index<'a>(
     def: &'a TableDef, query: &Query, labels: Option<(&str, &BTreeSet<Vec<u8>>)>,
 ) -> Option<AggregateIndex<'a>> {
-    let mut minimum = None;
-    let (keys, measures) = aggregate_shape_targets(&query.shape, &mut minimum)?;
+    let (keys, measures) = aggregate_shape_targets(&query.shape)?;
     let filter = query.predicate.row_filter();
     let label_constraint = aggregate_label_constraint(def, query, filter, labels)?;
     ordered_indexes(def)
         .filter(|(_, columns)| aggregate_index_covers(def, columns, keys, measures, filter))
         .filter_map(|(name, columns)| {
             let labels = label_constraint.as_ref().map(|(name, values)| (*name, values));
-            aggregate_candidate(name, columns, query, keys, measures, filter, labels)
+            aggregate_candidate(name, columns, keys, measures, filter, labels)
         })
         .max_by_key(|(_, quality)| *quality)
         .map(|(plan, _)| plan)
@@ -727,7 +713,7 @@ fn indexed(value: &Value) -> Option<WrittenValue> {
 
 /// The window that the comparisons of one column leave ([`window::of`]).
 fn next_range(filter: &Filter, column: &str) -> KeyRange {
-    let terms: Vec<_> = needs_of(filter, column).filter_map(|needs| {
+    let mut terms: Vec<_> = needs_of(filter, column).filter_map(|needs| {
         let (op, value) = match needs {
             Needs::Equal(value) => (Compare::Eq, value),
             Needs::Compared(op, value) => (op, value),
@@ -735,6 +721,13 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
         };
         window_value(value).map(|value| (op.relation(), value))
     }).collect();
+    // Null sorts first in the index. Seek past the entire null run for IS NOT NULL,
+    // retaining the predicate on the row as for other residual terms.
+    if conjuncts(filter).into_iter().any(|term| matches!(term, Filter::Not(inner)
+        if matches!(inner.as_ref(), Filter::IsNull(Column::Field(name)) if name == column)))
+    {
+        terms.push((Compare::Gt.relation(), Scalar::Null));
+    }
     window::of(&terms)
 }
 
@@ -1226,14 +1219,14 @@ mod tests {
     }
 
     #[test]
-    fn an_expiry_bounded_above_by_the_filter_selects_an_expires_seek() {
+    fn expiry_comparisons_select_open_and_closed_index_ranges() {
         let compare = |op, at| Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at) };
         let between = Filter::And(vec![compare(Compare::Gt, 100), compare(Compare::Le, 200)]);
-        assert_eq!(expiry_range(&between), Some((Some(101), 201)));
-        assert_eq!(expiry_range(&compare(Compare::Gt, 100)), None, "an expiry unbounded above seeks the place");
+        assert_eq!(expiry_range(&between), Some((Some(101), Some(201))));
+        assert_eq!(expiry_range(&compare(Compare::Gt, 100)), Some((Some(101), None)));
         for op in [Compare::Le, Compare::Eq] {
-            assert_eq!(expiry_range(&compare(op, i64::MAX)), None, "a row can expire at the greatest instant");
-            assert!(matches!(expiry_range(&compare(op, i64::MAX - 1)), Some((_, i64::MAX))));
+            assert_eq!(expiry_range(&compare(op, i64::MAX)), Some(((op == Compare::Eq).then_some(i64::MAX), None)));
+            assert!(matches!(expiry_range(&compare(op, i64::MAX - 1)), Some((_, Some(i64::MAX)))));
         }
         assert_eq!(expiry_range(&Filter::Or(vec![compare(Compare::Lt, 5)])), None, "only the top-level conjunction bounds");
     }
@@ -1261,7 +1254,7 @@ mod tests {
                 assert!(!filter.matches_columns(&row(None, b"u1")), "a row without an expiry");
                 for expires in instants.into_iter().filter(|at| filter.matches_columns(&row(Some(*at), b"u1"))) {
                     let Some((from, to)) = expiry_range(&filter) else { continue };
-                    assert!(from.is_none_or(|from| from <= expires) && expires < to, "{filter:?} selects {expires}");
+                    assert!(from.is_none_or(|from| from <= expires) && to.is_none_or(|to| expires < to), "{filter:?} selects {expires}");
                 }
             }
         }
@@ -1720,6 +1713,19 @@ mod tests {
         assert_eq!(single.ranges(b"one").count(), 1);
         assert!(!plan(&[1, 2]).has_single_id_run());
         assert!(!plan(&[3]).has_single_id_run());
+    }
+
+    #[test]
+    fn a_non_null_minimum_seeks_past_the_null_run() {
+        let present = Filter::Not(Box::new(Filter::IsNull(Column::Field("rank".into()))));
+        let range = next_range(&present, "rank");
+        for value in [Value::Null, Value::Int64(i64::MIN), Value::Int64(0)] {
+            let mut key = Vec::new();
+            assert!(ordered_field(&value.field(), &mut key));
+            ordered_bytes(b"id", &mut key);
+            assert_eq!(within(&range, &key), !value.is_null());
+        }
+        assert_eq!(next_range(&present, "other"), whole_range());
     }
 
     #[test]

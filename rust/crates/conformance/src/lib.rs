@@ -25,7 +25,7 @@ use rtdb_typed::{
     read::Described,
     submit::{Alternative, Branch, DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited},
 };
-use rtdb_value::{coord::{DatabaseId, Version}, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
+use rtdb_value::{coord::DatabaseId, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
 
 pub use hosted::HostedCase;
 pub use memory::{Memory, Reopen, standalone_exclusion};
@@ -146,15 +146,6 @@ pub enum Operation {
         at: Mark,
         table: TableName,
         witness: Mark,
-    },
-    EmptyRange {
-        table: TableName,
-        place: Vec<u8>,
-        index: &'static str,
-        lower: Vec<u8>,
-        upper: Vec<u8>,
-        after: Mark,
-        witness: Option<Mark>,
     },
     WitnessedRead { query: Query, save: Mark },
     /// Read at the head and hold the committed answer for a later interest.
@@ -295,8 +286,6 @@ pub enum ReadAnswer {
     Described(Described),
     InvalidQuery,
     UnknownTable,
-    EmptyRange { first_occupied: Option<Version> },
-    FirstExpiry(rtdb_typed::query::FirstExpiry),
 }
 
 pub struct Read {
@@ -440,7 +429,6 @@ pub enum Expected {
     CensusPages(Vec<Vec<Vec<u8>>>),
     HeldCensusPage { places: Vec<Vec<u8>>, more: bool },
     SealedIndexed { keys: Vec<(Vec<u8>, Vec<u8>)>, registry_changed_at: Option<Mark> },
-    FirstOccupied(Option<Mark>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
     /// The raised floor stops at or below the mark, as a shared database may hold older cuts too.
@@ -881,33 +869,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                         }
                         _ => panic!("expected a continuation before the final census page and a witness on it"),
                     }
-                }
-            }
-            Operation::EmptyRange { table, place, index, lower, upper, after, witness } => {
-                use rtdb_typed::{filter::{Predicate, ValidSelect}, query::Shape};
-
-                let Expected::FirstOccupied(expected) = expected else { panic!("expected empty range") };
-                let query = Query {
-                    predicate: Predicate {
-                        table: table.clone(), places: [place.clone()].into(), families: Default::default(),
-                        valid: ValidSelect::All, filter: None,
-                    },
-                    shape: Shape::EmptyRange {
-                        index: (*index).into(), after: Version(observed.position(after)),
-                        lower: lower.clone(), upper: upper.clone(),
-                    },
-                    staged: Default::default(), section_after: None,
-                };
-                let read = runner.read(Database::Parent, None, &query).await?;
-                assert_eq!(read.answer, ReadAnswer::EmptyRange {
-                    first_occupied: expected.map(|mark| Version(observed.position(mark))),
-                });
-                match (witness, read.witness) {
-                    (Some(mark), Some(sealed)) if !sealed.is_empty() => {
-                        assert!(observed.witnesses.insert(*mark, sealed).is_none());
-                    }
-                    (None, None) => {}
-                    _ => panic!("only an empty range must issue a witness"),
                 }
             }
             Operation::WitnessedRead { query, save } => {

@@ -97,8 +97,6 @@ mod group_laws;
 
 #[path = "../../../rust/crates/scalar/src/extremum.rs"]
 pub mod extremum;
-#[path = "../../../rust/crates/typed/src/read/minimum/contribution.rs"]
-mod contribution;
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/written_order.rs"]
 pub mod written_order;
 #[path = "../written_order/laws.rs"]

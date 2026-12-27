@@ -117,7 +117,7 @@ fn next(at: i64) -> Option<i64> {
 ))]
 fn narrowed(window: (Option<i64>, Option<i64>), op: Compare, at: i64) -> (Option<i64>, Option<i64>) {
     let (lower, upper) = match op {
-        Compare::Gt => (next(at), None),
+        Compare::Gt => (next(at), if at == i64::MAX { Some(i64::MIN) } else { None }),
         Compare::Ge => (Some(at), None),
         Compare::Lt => (None, Some(at)),
         Compare::Le => (None, next(at)),
@@ -137,16 +137,16 @@ fn narrowed(window: (Option<i64>, Option<i64>), op: Compare, at: i64) -> (Option
     (from, to)
 }
 
-/// The window `[from, to)` that holds the expiry of every row satisfying all of `terms`, where they bound it above.
+/// The window `[from, to)` that holds the expiry of every row satisfying all of `terms`, when there is at least one.
 /// A row without an expiry satisfies no comparison, so with a window no such row is selected.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some((from, to)) ==> {
             &&& terms@.len() > 0
-            &&& forall|e: i64| #[trigger] satisfies_all(terms@, e) ==> inside((from, Some(to)), e)
+            &&& forall|e: i64| #[trigger] satisfies_all(terms@, e) ==> inside((from, to), e)
         },
 ))]
-pub(super) fn expiry_window(terms: &[(Compare, i64)]) -> Option<(Option<i64>, i64)> {
+pub(super) fn expiry_window(terms: &[(Compare, i64)]) -> Option<(Option<i64>, Option<i64>)> {
     let mut window: (Option<i64>, Option<i64>) = (None, None);
     let mut index: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -167,5 +167,5 @@ pub(super) fn expiry_window(terms: &[(Compare, i64)]) -> Option<(Option<i64>, i6
         window = narrowed(window, op, at);
         index += 1;
     }
-    match window { (from, Some(to)) => Some((from, to)), (_, None) => None }
+    if terms.is_empty() { None } else { Some(window) }
 }

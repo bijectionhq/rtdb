@@ -6,19 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What an entry of a commit is to the least value of a witness.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum EntryRole {
-    /// It has no value, or one that can't move the least.
-    Skip,
-    /// It has the least value itself.
-    Tie,
-    /// It has a value that would be the new least if a row of it stays.
-    Lower,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -26,53 +13,6 @@ pub open spec fn summed(count: int, delta: int) -> Option<i128> {
     if i128::MIN <= count + delta <= i128::MAX { Some((count + delta) as i128) } else { None }
 }
 
-pub open spec fn stands(ties: int, same_contributors: bool, lower: bool) -> bool {
-    ties == 0 && same_contributors && !lower
-}
-
-}
-
-/// The ordered fields of a prefix that stand before its last one, which is the measured column.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        width > 0 ==> out + 1 == width,
-        width == 0 ==> out == 0,
-))]
-pub(super) fn fields_before(width: usize) -> usize {
-    if width > 0 { width - 1 } else { 0 }
-}
-
-/// Whether the end of the whole range comes before the end of the least value's rows. An empty end bounds nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!range_open && (value_open || range_first)),
-))]
-pub(super) fn ends_first(range_open: bool, value_open: bool, range_first: bool) -> bool {
-    !range_open && (value_open || range_first)
-}
-
-/// `watched`: a change of the rows of the value can move the least one. `least`: it is that one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Skip <==> null || !watched,
-        out is Tie <==> !null && watched && least,
-        out is Lower <==> !null && watched && !least,
-))]
-pub(super) fn entry_role(null: bool, watched: bool, least: bool) -> EntryRole {
-    if null || !watched {
-        EntryRole::Skip
-    } else if least {
-        EntryRole::Tie
-    } else {
-        EntryRole::Lower
-    }
-}
-
-/// Whether a commit can have moved the least value, its rows or who contributes them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !stands(ties as int, same_contributors, lower),
-))]
-pub(super) fn minimum_moved(ties: i128, same_contributors: bool, lower: bool) -> bool {
-    ties != 0 || !same_contributors || lower
 }
 
 /// Whether the first tuple behind the bound of a group is one of its live tuples, so that it keeps the group.

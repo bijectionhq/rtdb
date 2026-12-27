@@ -40,6 +40,25 @@ The internal `rtdb.peer.v1.PeerPort` has one more, which makes 80.
 `Capabilities` stays beside them as the negotiation of a connection, and says nothing about data.
 No primitive names a pool, a member, a shard or a route.
 
+## Ordered reads for scheduling and leases (cut 54a)
+
+Use `Read` with `Rows`, ascending order and `limit = 1`.
+Pin any leading index fields and order by the remaining field.
+
+| Question at the cut | Predicate | Result |
+| --- | --- | --- |
+| Least live value | Exclude nulls if the ordered column is nullable | The first row supplies the value and ordinary row ties choose its id. |
+| Occupancy in a key range | `key >= lower AND key < upper` | An exhausted empty page establishes absence at this cut. |
+| Next stored deadline | `_expires > after AND _expires <= through` | Order by `_expires` on a table with `expires = true` and request the expiry projection to include unswept deadlines. |
+
+Omit the upper comparison for an open-ended search.
+Ordinary projections return only live rows.
+The built-in expiry index and declared ordered indexes support an O(log N) seek per selected place and pinned prefix.
+Place discovery, additional runs, lookahead and checking candidate rows against visibility, renewals and valid time cost additional work.
+The ordinary page budget and refusal rules apply.
+A row witness covers the page at its cut.
+It carries neither the set of all minimum contributors nor a history of transient occupancy between two cuts.
+
 ## Where each RPC goes
 
 "Peer" means the authenticated plane between RTDB's own processes, which no caller reaches.

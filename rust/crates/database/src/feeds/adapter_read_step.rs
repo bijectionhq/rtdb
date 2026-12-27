@@ -1,7 +1,7 @@
 //! Pure verified decision steps carved from `database/src/feeds/adapter_read.rs`.
 //!
-//! Covers typed-definitions cache admission and memo capacity, empty-range history retention
-//! checks, zone-map label/valid-range gating, key-window truncation and visibility checks,
+//! Covers typed-definitions cache admission and memo capacity,
+//! zone-map label/valid-range gating, key-window truncation and visibility checks,
 //! active-erasure short-circuiting, HLL distinct-value gating and clamping, selectivity
 //! basis-point bounds, columnar slice budgets, and wire-batch origin/filter decisions.
 //!
@@ -70,34 +70,6 @@ pub fn cached_defs_entry_valid(
 ))]
 pub fn definitions_memo_has_room(map_len: usize, contains_key: bool, max_entries: usize) -> bool {
     map_len < max_entries || contains_key
-}
-
-/// Whether an empty hash interval has complete retained definition and erase history.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (
-            !before_time_floor
-            && !before_floor_version
-            && !has_restore_gap
-            && !def_changed
-            && !def_invalid
-            && !has_erasures
-        ),
-))]
-pub fn empty_range_history_admitted(
-    before_time_floor: bool,
-    before_floor_version: bool,
-    has_restore_gap: bool,
-    def_changed: bool,
-    def_invalid: bool,
-    has_erasures: bool,
-) -> bool {
-    !before_time_floor
-        && !before_floor_version
-        && !has_restore_gap
-        && !def_changed
-        && !def_invalid
-        && !has_erasures
 }
 
 /// Whether a table's scope label column is stable enough for zone-map label pruning.

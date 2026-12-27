@@ -3257,42 +3257,12 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
 }
 
 #[tokio::test]
-async fn empty_hash_range_finds_a_removed_row_across_durable_section_runs() {
+async fn expiry_ordered_rows_follow_renewals_across_durable_index_files() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape}, submit::{Mutation, Term}};
-    use rtdb_domain::scope::ScopeFilter;
-
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let mut writer = cell.writer(id, 1).await;
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.columns.push(ColumnDef { name: "hash".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-    definition.indexes.push(IndexDef { name: "by_hash".into(), kind: IndexKind::Ordered { columns: vec!["hash".into()] } });
-    let after = submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]).basis.version();
-    clock.fetch_add(10, Ordering::SeqCst);
-    let Mutation::Put { table, mut row } = note_write(b"temporary", Some("record")) else { unreachable!() };
-    row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![15])));
-    let occupied = submit_typed!(&writer, epoch, 1, vec![Mutation::Put { table, row }]).basis.version();
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
-    assert!(writer.flush().await.unwrap().is_some());
-    submit_typed!(&writer, epoch, 2, vec![note_write(b"temporary", None)]);
-    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
-    let query = notes_query(Shape::EmptyRange { index: "by_hash".into(), after, lower: vec![10], upper: vec![20] });
-    let (page, _) = driver.adapter_read(vec![query], None, NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
-    assert_eq!(page.answers[0].answer, Answer::EmptyRange { first_occupied: Some(occupied) });
-    assert!(page.answers[0].read_footprint().is_none());
-}
-
-#[tokio::test]
-async fn first_expiry_finds_a_passed_deadline_across_durable_index_files() {
-    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed::{query::{Answer, FirstExpiry, Shape}, submit::{Instant, Mutation}};
+    use rtdb_typed::{
+        filter::{Column, Compare, Filter, OrderKey}, model::Value,
+        query::{Answer, Projection, Shape}, submit::{Instant, Mutation},
+    };
     use rtdb_domain::scope::ScopeFilter;
 
     let (cell, clock) = HostedClock::new(100);
@@ -3318,15 +3288,24 @@ async fn first_expiry_finds_a_passed_deadline_across_durable_index_files() {
     submit_typed!(&writer, epoch, 3, vec![note_write(b"plain", Some("kept"))]);
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     for (at, after, through, expected) in [
-        (None, 200, None, FirstExpiry::At(80_000_000)),
-        (None, 200, Some(79_999_999), FirstExpiry::Absent),
-        (None, 80_000_000, None, FirstExpiry::At(90_000_000)),
-        (Some(first), 200, None, FirstExpiry::At(70_000_000)),
+        (None, 200, None, Some(80_000_000)),
+        (None, 200, Some(79_999_999), None),
+        (None, 200, Some(80_000_000), Some(80_000_000)),
+        (None, 80_000_000, None, Some(90_000_000)),
+        (Some(first), 200, None, Some(70_000_000)),
     ] {
-        let query = notes_query(Shape::FirstExpiry { after, through });
+        let mut query = notes_query(Shape::Rows {
+            project: Projection::Expiry, order: vec![OrderKey { column: Column::Expires, descending: false }],
+            limit: 1, after: None,
+        });
+        let bound = |op, at| Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at) };
+        let mut terms = vec![bound(Compare::Gt, after)];
+        if let Some(at) = through { terms.push(bound(Compare::Le, at)); }
+        query.predicate.filter = Some(Filter::And(terms));
         let (page, _) = driver.adapter_read(vec![query], at, NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
-        assert_eq!(page.answers[0].answer, Answer::FirstExpiry(expected));
-        assert!(page.answers[0].read_footprint().is_some_and(|footprint| footprint.derived.is_none()));
+        let Answer::Rows { rows, .. } = &page.answers[0].answer else { panic!("expected rows") };
+        assert_eq!(rows.len(), usize::from(expected.is_some()));
+        assert_eq!(rows.first().and_then(|(row, _)| row.expires), expected);
     }
 }
 

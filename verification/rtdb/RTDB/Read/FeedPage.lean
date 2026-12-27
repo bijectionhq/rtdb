@@ -120,34 +120,28 @@ theorem witness_prefix {after upper head count : Nat} (opened : openWindow after
   unfold openWindow at opened ⊢
   simp only [witnessEnd, Nat.min_def, Nat.max_def] <;> grind
 
-/-- The gate for a recorded answer. A watch for the first row is
-invalidation-only. An indexed selection uses this gate with no such watch. -/
-def offersRows (positioned watchesEmpty : Bool) : Prop :=
-  positioned = true ∧ watchesEmpty = false
-
 /-- Destinations are the complete scoped union. A resolved empty union
 must never be interpreted as the literal predicate with no place filter.
 `none` means that no membership resolution was needed. -/
-def rowObligation (positioned watchesEmpty : Bool) (destinations : Option (List Nat)) : Prop :=
-  offersRows positioned watchesEmpty ∧ destinations ≠ some []
+def rowObligation (positioned : Bool) (destinations : Option (List Nat)) : Prop :=
+  positioned = true ∧ destinations ≠ some []
 
 /-- The issued bit says that capture produced a row selection, not
 that this page happened to contain a matching row. -/
-def capturedRows (positioned watchesEmpty : Bool) (destinations : Option (List Nat)) : Bool :=
-  positioned && !watchesEmpty && decide (destinations ≠ some [])
+def capturedRows (positioned : Bool) (destinations : Option (List Nat)) : Bool :=
+  positioned && decide (destinations ≠ some [])
 
-theorem captured_rows_exact (positioned watchesEmpty : Bool) (destinations : Option (List Nat)) :
-    capturedRows positioned watchesEmpty destinations = true ↔
-      rowObligation positioned watchesEmpty destinations := by
-  cases positioned <;> cases watchesEmpty <;> simp [capturedRows, rowObligation, offersRows]
+theorem captured_rows_exact (positioned : Bool) (destinations : Option (List Nat)) :
+    capturedRows positioned destinations = true ↔
+      rowObligation positioned destinations := by
+  cases positioned <;> simp [capturedRows, rowObligation]
 
 theorem resolution_distinguishes_empty (place : Nat) (more : List Nat) :
-    rowObligation true false none ∧
-    ¬ rowObligation true false (some []) ∧
-    rowObligation true false (some (place :: more)) ∧
-    ¬ rowObligation false false (some (place :: more)) ∧
-    ¬ rowObligation true true (some (place :: more)) := by
-  simp [rowObligation, offersRows]
+    rowObligation true none ∧
+    ¬ rowObligation true (some []) ∧
+    rowObligation true (some (place :: more)) ∧
+    ¬ rowObligation false (some (place :: more)) := by
+  simp [rowObligation]
 
 /-- Passing the inclusive bound and finishing its commit are both
 necessary. A fragment of a later commit does not hold up an older notice. -/
@@ -193,27 +187,27 @@ def admitInvalidation (sameDatabase timed : Bool) (since observed : Option Nat)
 /-- The notice is meaningful only for the registered interest. The
 server's attestation is an explicit premise, never inferred from an
 empty page or from the client's position. -/
-theorem admission_exact (sameDatabase timed positioned watchesEmpty rows : Bool)
+theorem admission_exact (sameDatabase timed positioned rows : Bool)
     (destinations : Option (List Nat)) (first observed : Nat) (cursor : Option (Nat × Bool))
-    (issued : rows = true ↔ rowObligation positioned watchesEmpty destinations) :
+    (issued : rows = true ↔ rowObligation positioned destinations) :
     admitInvalidation sameDatabase timed (some first) (some observed) (some rows) cursor ↔
       sameDatabase = true ∧ first ≤ observed ∧ (observed = 0 ∨ timed = true) ∧
-        (rowObligation positioned watchesEmpty destinations → cursorCovers cursor observed) := by
+        (rowObligation positioned destinations → cursorCovers cursor observed) := by
   rw [← issued]
   cases rows <;> simp [admitInvalidation]
 
 /-- For an issued notice with a matching registration, a positive
 obligation requires the absence of even a possible undelivered fragment.
 This includes the commit that caused the invalidation. -/
-theorem posted_notice (positioned watchesEmpty inside : Bool) (destinations : Option (List Nat))
+theorem posted_notice (positioned inside : Bool) (destinations : Option (List Nat))
     (first observed position : Nat) (registered : first ≤ observed) :
     admitInvalidation true true (some first) (some observed)
-      (some (capturedRows positioned watchesEmpty destinations)) (some (position, inside)) ↔
-      (rowObligation positioned watchesEmpty destinations →
+      (some (capturedRows positioned destinations)) (some (position, inside)) ↔
+      (rowObligation positioned destinations →
         ∀ commit ≤ observed, ¬ owed commit position (some inside)) := by
-  rw [admission_exact true true positioned watchesEmpty
-    (capturedRows positioned watchesEmpty destinations) destinations first observed
-    (some (position, inside)) (captured_rows_exact positioned watchesEmpty destinations)]
+  rw [admission_exact true true positioned
+    (capturedRows positioned destinations) destinations first observed
+    (some (position, inside)) (captured_rows_exact positioned destinations)]
   simp [registered, cursorCovers, told_iff_no_delivery_owed]
 
 theorem notice_requires_evidence (since observed : Nat) (cursor : Option (Nat × Bool)) :

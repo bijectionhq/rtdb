@@ -31,17 +31,6 @@ pub(super) open spec fn passes(extreme: Extreme, best: int, anchor: int, value: 
     reaches(extreme, best, anchor) ==> reaches(extreme, best, value) && best != value
 }
 
-/// A value of the order `at` to the least one can have `before` rows. None is below the least, and without a least one there
-/// is no row.
-pub open spec fn can_have(at: Option<Ordering>, before: int) -> bool {
-    match at { Some(Ordering::Equal) => before > 0, Some(Ordering::Greater) => before >= 0, _ => before == 0 }
-}
-
-/// The least value and its rows are the same where a value has `after` rows for `before`.
-pub open spec fn same_least(at: Option<Ordering>, before: int, after: int) -> bool {
-    match at { Some(Ordering::Greater) => true, Some(Ordering::Equal) => after == before, _ => after == 0 }
-}
-
 }
 
 /// Whether a value never decides the extremum while the anchor stays. `order` is that of the anchor to the value.
@@ -65,21 +54,6 @@ pub(super) fn outdone(extreme: Extreme, order: Ordering) -> bool {
     }
 }
 
-/// Whether a change of the rows of a value can move the least one. `at` is the order of the value to it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (exists|before: int, after: int| #[trigger] can_have(at, before) && after >= 0 && !#[trigger] same_least(at, before, after)),
-))]
-pub(super) fn watched(at: Option<Ordering>) -> bool {
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if at != Some(Ordering::Greater) {
-            let before = if at == Some(Ordering::Equal) { 1int } else { 0int };
-            assert(can_have(at, before) && !same_least(at, before, 2));
-        }
-    }
-    match at { Some(Ordering::Greater) => false, _ => true }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -89,6 +63,5 @@ mod tests {
         use Ordering::{Equal, Greater, Less};
         assert_eq!([Less, Equal, Greater].map(|order| outdone(Extreme::Least, order)), [true, false, false]);
         assert_eq!([Less, Equal, Greater].map(|order| outdone(Extreme::Greatest, order)), [false, false, true]);
-        assert_eq!([None, Some(Less), Some(Equal), Some(Greater)].map(watched), [true, true, true, false]);
     }
 }

@@ -34,12 +34,7 @@ theorem link_notice_admitted (sameDatabase timed : Bool) (since observed : Nat)
 
 #print axioms link_notice_admitted
 
-theorem link_delivers_rows (positioned watchesEmpty : Bool) :
-    delivers_rows positioned watchesEmpty ↔ FeedPage.Assembly.offersRows positioned watchesEmpty := by
-  cases positioned <;> cases watchesEmpty <;> simp [delivers_rows, FeedPage.Assembly.offersRows]
-
 #print axioms link_has_told
-#print axioms link_delivers_rows
 #print axioms FeedPage.Assembly.captured_rows_exact
 #print axioms FeedPage.Assembly.resolution_distinguishes_empty
 #print axioms FeedPage.Assembly.told_iff_no_delivery_owed

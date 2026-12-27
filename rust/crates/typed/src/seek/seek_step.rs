@@ -1,6 +1,6 @@
 //! Pure verified decision steps for `seek.rs`.
 //!
-//! Covers ordered-prefix product capping, aggregate index label/shape/live-min
+//! Covers ordered-prefix product capping, aggregate index label/shape
 //! admission, residual-range discharge roles, ordered window restriction and
 //! range counting, ordered-page refinement and batch-history coverage checks.
 //!
@@ -127,18 +127,6 @@ pub fn prefix_product_step(product: usize, set_len: usize) -> Option<usize> {
         Some(next) if next <= MAX_ORDERED_PREFIXES => Some(next),
         _ => None,
     }
-}
-
-/// Checks whether an ordered index satisfies a `Shape::LiveMin` request.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same_name && predicate_in_ranges && next_col_matches),
-))]
-pub fn live_min_index_admitted(
-    same_name: bool,
-    predicate_in_ranges: bool,
-    next_col_matches: bool,
-) -> bool {
-    same_name && predicate_in_ranges && next_col_matches
 }
 
 /// Checks whether an aggregate index summary prefix must also decode the row id.

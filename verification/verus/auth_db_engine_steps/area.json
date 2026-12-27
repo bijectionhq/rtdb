@@ -60,7 +60,6 @@
     "proof::adapter_read_step::definitions_cache_admitted": "rust/crates/database/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::cached_defs_entry_valid": "rust/crates/database/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::definitions_memo_has_room": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::empty_range_history_admitted": "rust/crates/database/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::zone_map_label_stable": "rust/crates/database/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::zone_map_valid_range_active": "rust/crates/database/src/feeds/adapter_read_step.rs",
     "proof::adapter_read_step::place_window_complete": "rust/crates/database/src/feeds/adapter_read_step.rs",
@@ -848,23 +847,6 @@
         {
           "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
           "function": "definitions_memo_has_room",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "empty_range_history_allows_erasures": {
-      "defect": "Empty range history ignores active erasures.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
-          "find": "        && !def_invalid\n        && !has_erasures\n}",
-          "replace": "        && !def_invalid\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
-          "function": "empty_range_history_admitted",
           "category": "postcondition not satisfied"
         }
       ]

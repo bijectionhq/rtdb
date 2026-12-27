@@ -16,7 +16,7 @@ use rtdb_typed::{
         ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
         TableDef, TableName, TotalBound, ValidMode, ValidTime, Value,
     },
-    query::{FirstExpiry, Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
+    query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
         Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebits, BoundGroup,
         BoundedAdd, Branch, Capacity, Condition,
@@ -68,9 +68,6 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.complete_summary_witnesses());
     vectors.push(f.summary_contributor_witnesses());
     vectors.push(f.count_contributor_redemption());
-    vectors.push(f.empty_range_witness());
-    vectors.push(f.first_expiry());
-    vectors.push(f.live_minimum_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
     vectors.push(f.visibility_declarations());
@@ -1563,118 +1560,6 @@ impl Fixture {
                 read(Some("licensed"), with_unit(first), Expected::Read(ReadAnswer::Count(0))),
                 read(Some("replacement"), with_unit(replacement), Expected::Read(ReadAnswer::Count(1))),
                 read(Some("replacement"), with_unit(second), Expected::Read(ReadAnswer::Count(1))),
-            ],
-        }
-    }
-
-    fn live_minimum_witness(&self) -> Vector {
-        let mut def = self.def("live_minimum_witness");
-        def.columns.push(column("score", ColumnType::Int64, true, None));
-        def.indexes.push(IndexDef { name: "ordered_score".into(),
-            kind: IndexKind::Ordered { columns: vec!["body".into(), "score".into()] } });
-        let put_score = |id, body, score: Option<i64>| {
-            let mut row = row(HERE, id, body);
-            row.columns.insert("score".into(), Term::Value(score.map_or(Value::Null, Value::Int64)));
-            put(&def, row)
-        };
-        let mut query = shape(&def, Shape::LiveMin { index: "ordered_score".into(), column: "score".into() });
-        query.predicate.filter = Some(Filter::Compare {
-            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("selected".into()),
-        });
-        let minimum = |score| Expected::Read(ReadAnswer::Groups(vec![Group { key: vec![], measures: vec![Value::Int64(score)] }]));
-        let witness = |save, score| Check {
-            operation: Operation::WitnessedRead { query: query.clone(), save }, expected: minimum(score),
-        };
-        let guard = |retry, witness, expected| Check {
-            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness }, expected,
-        };
-        let conflict = || Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None });
-        Vector {
-            name: "a live minimum witness checks tied contributors within the ordered prefix",
-            features: &["typed.live-min-witness"],
-            setup: vec![self.batch(1, vec![define(&def), put_score(1, "selected", Some(4)), put_score(2, "selected", None)])],
-            operation: vec![
-                witness("original", 4),
-                applied(self.batch(2, vec![put_score(4, "outside", Some(0))]), "outside"),
-                guard(3, "original", Expected::Validated),
-                applied(self.batch(4, vec![put_score(5, "selected", Some(4))]), "tie"),
-                guard(5, "original", conflict()),
-                witness("tied", 4),
-                applied(self.batch(6, vec![put_score(6, "selected", Some(2))]), "lower"),
-                guard(7, "tied", conflict()),
-                read(Some("lower"), query, minimum(2)),
-            ],
-        }
-    }
-
-    fn empty_range_witness(&self) -> Vector {
-        let mut def = self.def("empty_range_witness");
-        def.columns.push(column("hash", ColumnType::Binary, false, None));
-        def.indexes.push(IndexDef { name: "by_hash".into(), kind: IndexKind::Ordered { columns: vec!["hash".into()] } });
-        let insert = |id, hash| {
-            let mut row = row(HERE, id, "item");
-            row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![hash])));
-            put(&def, row)
-        };
-        let empty_range = |after, witness, first_occupied| Check {
-            operation: Operation::EmptyRange {
-                table: def.table.clone(), place: HERE.to_vec(), index: "by_hash", lower: vec![100], upper: vec![200], after, witness,
-            },
-            expected: Expected::FirstOccupied(first_occupied),
-        };
-        let guard = |retry, witness, expected| Check {
-            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness }, expected,
-        };
-        Vector {
-            name: "empty range witnesses keep transient occupancy at the inclusive lower edge",
-            features: &["typed.empty-range-witness"],
-            setup: vec![],
-            operation: vec![
-                applied(self.batch(1, vec![define(&def)]), "defined"),
-                applied(self.batch(2, vec![insert(1, 200)]), "upper-edge"),
-                empty_range("defined", Some("before"), None),
-                guard(3, "before", Expected::Validated),
-                applied(self.batch(4, vec![insert(2, 100)]), "occupied"),
-                applied(self.batch(5, vec![Mutation::Delete {
-                    table: def.table.clone(), place: HERE.to_vec(), id: vec![2], units: Default::default(),
-                }]), "deleted"),
-                empty_range("defined", None, Some("occupied")),
-                guard(6, "before", Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
-                empty_range("occupied", Some("after"), None),
-                guard(7, "after", Expected::Validated),
-            ],
-        }
-    }
-
-    fn first_expiry(&self) -> Vector {
-        let mut def = self.def("first_expiry");
-        def.expires = true;
-        let expiring = |seconds: i64| {
-            let mut row = row(HERE, 1, "item");
-            row.expires = Some(Instant::At(self.time(seconds).0));
-            put(&def, row)
-        };
-        let first = |at, through: Option<i64>, expected| read(
-            Some(at),
-            shape(&def, Shape::FirstExpiry { after: self.time(0).0, through: through.map(|seconds| self.time(seconds).0) }),
-            Expected::Read(ReadAnswer::FirstExpiry(expected)),
-        );
-        let at = |seconds| FirstExpiry::At(self.time(seconds).0);
-        Vector {
-            name: "a first expiry follows the row stored at its cut past a superseded deadline",
-            features: &["typed.first-expiry"],
-            setup: vec![self.batch(1, vec![define(&def)])],
-            operation: vec![
-                applied(self.batch(2, vec![expiring(600)]), "granted"),
-                applied(self.batch(3, vec![expiring(1200)]), "renewed"),
-                applied(self.batch(4, vec![Mutation::Delete {
-                    table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default(),
-                }]), "deleted"),
-                first("granted", None, at(600)),
-                first("granted", Some(599), FirstExpiry::Absent),
-                first("renewed", None, at(1200)),
-                first("renewed", Some(600), FirstExpiry::Absent),
-                first("deleted", None, FirstExpiry::Absent),
             ],
         }
     }

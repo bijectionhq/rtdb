@@ -28,7 +28,6 @@
     "proof::page_admission_step::nearest_continues": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::page_fits": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::group_shape": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::expiry_window": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
     "proof::page_step::history_access": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::history_opens": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::history_goes_on": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
@@ -46,7 +45,6 @@
     "proof::follower_step::still_names": "rust/crates/host/src/follower/follower_step.rs",
     "proof::sort_step::with_part": "rust/crates/query/src/sort/sort_step.rs",
     "proof::sort_step::workspace_bytes": "rust/crates/query/src/sort/sort_step.rs",
-    "proof::laws::consecutive_windows_share_no_deadline": "verification/verus/w24_c07_steps/laws.rs",
     "proof::laws::probes_add_up": "verification/verus/w24_c07_steps/laws.rs",
     "proof::laws::the_pairs_of_a_page_have_a_size": "verification/verus/w24_c07_steps/laws.rs",
     "proof::laws::a_workspace_covers_each_part": "verification/verus/w24_c07_steps/laws.rs",
@@ -281,23 +279,6 @@
         {
           "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
           "function": "group_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c07_page_expiry_window": {
-      "defect": "Reports a deadline that the window before it already held.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-          "find": "(Some(at), Some(end)) => after < at && at <= end",
-          "replace": "(Some(at), Some(end)) => after <= at && at <= end"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-          "function": "expiry_window",
           "category": "postcondition not satisfied"
         }
       ]

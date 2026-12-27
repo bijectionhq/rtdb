@@ -601,7 +601,6 @@ rust/crates/adapter-api/src/typed/answer.rs	aggregate_groups	shell	Typed answer 
 rust/crates/adapter-api/src/typed/answer.rs	answer	shell	Dispatches the protobuf oneof after witness admission. answer_step checks exclusive evidence and selects section footprints before contributor validation.
 rust/crates/adapter-api/src/typed/answer.rs	answer_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	check_contributors	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
-rust/crates/adapter-api/src/typed/answer.rs	check_empty_range	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	check_evidence	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	columnar_answer_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	contributor_position_from_wire	shell	projects key, valid start and delivered into contributor_cursor and maps absence to a typed refusal
@@ -610,8 +609,6 @@ rust/crates/adapter-api/src/typed/answer.rs	contributors_from_wire	shell	Typed a
 rust/crates/adapter-api/src/typed/answer.rs	contributors_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	corpus_mode	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	encode_answer	shell	Projects answer variants, continuations and evidence through IPC and protobuf. answer_step checks row system-time and fused evidence columns before pairing.
-rust/crates/adapter-api/src/typed/answer.rs	first_expiry_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
-rust/crates/adapter-api/src/typed/answer.rs	first_expiry_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	footprint_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	fused_answer	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	fused_hit	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
@@ -856,7 +853,7 @@ rust/crates/adapter-api/src/typed/read_admission.rs	definition	shell	reads a fie
 rust/crates/adapter-api/src/typed/read_admission.rs	fused_page	shell	checks the cursors and the footprint of a fusion and each of its components
 rust/crates/adapter-api/src/typed/read_admission.rs	get	shell	looks one definition up
 rust/crates/adapter-api/src/typed/read_admission.rs	is_recordable	shell	reads whether the answer is an aggregate or resumed; recordable_page decides
-rust/crates/adapter-api/src/typed/read_admission.rs	is_summary	shell	matches the shape of an answer without rows; is_occupied_within decides an empty range
+rust/crates/adapter-api/src/typed/read_admission.rs	is_summary	shell	matches the shape of an answer without rows
 rust/crates/adapter-api/src/typed/read_admission.rs	joined_page	shell	checks the definition, the cursors and every side of a join page
 rust/crates/adapter-api/src/typed/read_admission.rs	match_shape	shell	passes each kind of answer to its check and names the refusal
 rust/crates/adapter-api/src/typed/read_admission.rs	may_stop	shell	read_admission_w40_step::may_stop decides; primary_order reads the order
@@ -873,7 +870,7 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	contributors	sh
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	fact_answer	shell	pairs a shape that answers one fact with its answer for the admission rules
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	fused_answer	shell	hands the legs and the hits of a fusion to Fusion::admits
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	fused_leg	shell	names the ranking of one leg
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	groups_answer	shell	pairs a group shape with its answer for the page_admission rules; is_minimum decides on a minimum
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	groups_answer	shell	pairs a group shape with its answer for the page_admission rules
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	hides_key	shell	asks the projection for each sort key
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	joined_row	shell	joins the origin and the projection of one row
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	keyed_rows	shell	pushes each row in the ordered page that decides on their order
@@ -894,7 +891,6 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	series_rows	she
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	shaped_rows	shell	picks the page rule for a row shape
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	spatial_join	shell	hands both sides of a spatial join to JoinPage::spatial
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	storage	shell	pushes each row in the storage page that decides on their order
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	told_expiry	shell	reads the instant that an expiry answer tells
 rust/crates/adapter-api/src/typed/reply_bytes.rs	flush	shell	no buffered sink outside the vector
 rust/crates/adapter-api/src/typed/reply_bytes.rs	into_bytes	shell	hands the vector and its optional reservation to the Bytes owner
 rust/crates/adapter-api/src/typed/reply_bytes.rs	make_room	shell	acquires and transfers the reservation and allocates the buffer as directed by growth and replacement
@@ -1701,7 +1697,7 @@ rust/crates/adapter-server/src/data/adapter.rs	bound_scope_after_snapshot	shell	
 rust/crates/adapter-server/src/data/adapter.rs	capability_permit	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	capture_read	shell	Dispatches the admitted body to its bound attachment and sends every committed outcome through committed_read.
 rust/crates/adapter-server/src/data/adapter.rs	catalog	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-server/src/data/adapter.rs	check_carrier	shell	Renders missing_carrier and empty_range_witness_refused as invalid witnesses.
+rust/crates/adapter-server/src/data/adapter.rs	check_carrier	shell	Renders missing_carrier as invalid witnesses.
 rust/crates/adapter-server/src/data/adapter.rs	check_confirmed	shell	Applies post_confirm_witness_missing to each recorded answer and inline witness.
 rust/crates/adapter-server/src/data/adapter.rs	certify_read_index	shell	checks the reader, then asks the attachment for a read index in its scope; open callees: capability (adapter-server/src/data/service/member_probe.rs), refusal_of (this file)
 rust/crates/adapter-server/src/data/adapter.rs	check_read_scope	shell	dispatches read_scope to credential renewal, the bound scope, or its snapshot-ordered check
@@ -9850,7 +9846,6 @@ rust/crates/database/src/feeds/adapter_changes.rs	trim_keyed_window_through	shel
 rust/crates/database/src/feeds/adapter_changes.rs	unique_touches	shell	orders touches by receipt and drops equal ones
 rust/crates/database/src/feeds/adapter_changes.rs	within_one_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
-rust/crates/database/src/feeds/adapter_read.rs	admit_empty_range_history	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	append_typed_value_to_array	shell	passes the values to the builder of the column type
 rust/crates/database/src/feeds/adapter_read.rs	apply_zone_map_access_filters	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -21023,7 +21018,6 @@ rust/crates/index-witness/src/witness.rs	new	shell	thin witness wrapper delegati
 rust/crates/index-witness/src/witness.rs	next	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	ordered_member	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	ordered_member_value	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
-rust/crates/index-witness/src/witness.rs	ordered_ranges	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	parts_at	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	place_census	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
 rust/crates/index-witness/src/witness.rs	place_census_range	shell	thin witness wrapper delegating pure context, sizing, read-place, and clock decisions to witness_step
@@ -37139,35 +37133,33 @@ rust/crates/typed-memory/src/memory/snapshot/materialized.rs	kept_events	shell	t
 rust/crates/typed-memory/src/memory/snapshot/materialized.rs	kept_table	shell	turns each row that differs from the prior cut
 rust/crates/typed-memory/src/memory/snapshot/materialized.rs	kept_versions	shell	materialized_w41_step::is_delete_kept decides on a delete; gathers the winning slices and the ends of each run
 rust/crates/typed-memory/src/memory/snapshot/materialized.rs	of	shell	shares each table that the prior cut has; snapshot_step::posting_kept decides on each posting
-rust/crates/typed-memory/src/memory/source.rs	admit	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	admit_empty_range_history	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	admit_row	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	admitted	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	charged	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	exhausted	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	expiries	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	fronts	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	generation	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	grouped_carries	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	has_wholesale_change	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	headroom	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	instant_selection	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	kept_erased_places	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	kept_erased_total	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	keys	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	new	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	owner_sections	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	place_keys_in_ranges	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	prepare_units	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	release	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	routers	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	row_units	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	rows	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	rows_in_range	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	sections	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	stage_progress	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	vector_routing	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
-rust/crates/typed-memory/src/memory/source.rs	visibility_column	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	admit	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	admit_row	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	admitted	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	charged	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	exhausted	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	expiries	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	fronts	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	generation	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	grouped_carries	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	headroom	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	instant_selection	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	kept_erased_places	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	kept_erased_total	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	keys	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	new	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	owner_sections	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	place_keys_in_ranges	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	prepare_units	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	release	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	routers	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	row_units	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	rows	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	rows_in_range	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	sections	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	stage_progress	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	vector_routing	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	visibility_column	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/state.rs	admit_declarations	shell	Tracks preceding writes and dispatches each definition to placement and visibility admission
 rust/crates/typed-memory/src/memory/state.rs	admit_placement	shell	Looks up the held placement and records a placement admitted by memory_step
 rust/crates/typed-memory/src/memory/state.rs	admit_visibility	shell	Checks the selected declaration and consults stored rows only on RequireEmpty
@@ -38853,8 +38845,6 @@ rust/crates/typed/src/query.rs	apply	shell	thin query shell delegating pure proj
 rust/crates/typed/src/query.rs	beyond_ceiling	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	check	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	check_aggregate_shape	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed/src/query.rs	check_bounds_or_expiry	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed/src/query.rs	check_empty_range	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	check_index_kind	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	check_instant_series	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	check_names	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
@@ -39634,7 +39624,6 @@ rust/crates/typed/src/read.rs	join_side	shell	runs one side read and records its
 rust/crates/typed/src/read.rs	join_work	shell	joins the work of the side reads
 rust/crates/typed/src/read.rs	keep_cheaper	shell	keeps one of two windows as it is told
 rust/crates/typed/src/read.rs	leaf_head	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed/src/read.rs	least_value	shell	one minimum over a column
 rust/crates/typed/src/read.rs	left_identities	shell	writes the canonical bytes of each left fact
 rust/crates/typed/src/read.rs	measure	shell	read_w29_step::seek_total, answer_step::window_loses and read_w29_step::stops_measuring decide
 rust/crates/typed/src/read.rs	member_position	shell	finds the declared member column in the index
@@ -39689,7 +39678,6 @@ rust/crates/typed/src/read.rs	replay_ranked	shell	dispatches recorded reads to t
 rust/crates/typed/src/read.rs	require_membership_table	shell	names the refusal of read_step::check_membership_table
 rust/crates/typed/src/read.rs	require_point_groups	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed/src/read.rs	resolve_place_set	shell	thin collection traversal shell over bounded entries
-rust/crates/typed/src/read.rs	restricted_expiry	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	resume	shell	builds the cursor that a proved resume mode names
 rust/crates/typed/src/read.rs	resume_unit_ranges	shell	advances every posting range past the cursor with key_walk::after and retains the open ranges
 rust/crates/typed/src/read.rs	ring_candidates	shell	Collects the versions that meet the probe ring and have no staged edit.
@@ -39804,31 +39792,12 @@ rust/crates/typed/src/read/arrow_rows.rs	system_fields	shell	converts typed cell
 rust/crates/typed/src/read/arrow_rows.rs	timestamp_values	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/typed/src/read/arrow_rows.rs	timestamps	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/typed/src/read/arrow_rows.rs	valid_from	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/typed/src/read/empty_range.rs	answer	shell	opens the admitted history and maps the signed read through first_version and witness_after to its exact held range
-rust/crates/typed/src/read/empty_range.rs	check_scope	shell	projects query shape and reader scope into scope_permits and maps denial to PermissionDenied
-rust/crates/typed/src/read/empty_range.rs	first_occupied	shell	reads the count at the first version and the net change of each later commit; occupied::first_occupied decides on both
-rust/crates/typed/src/read/first_expiry.rs	answer	shell	searches each selected place below the bound of first_expiry_step::search_end and joins what each search proved by `settle`
-rust/crates/typed/src/read/first_expiry.rs	bounded	shell	turns the refusal of an unbounded page into none and hands on every other error
-rust/crates/typed/src/read/first_expiry.rs	corrupt	shell	constructs the refusal of an entry that names no instant and row
-rust/crates/typed/src/read/first_expiry.rs	earliest	shell	reads the nominated rows, joins their expiries by first_expiry_step::sooner and releases first_expiry_step::read_charge
-rust/crates/typed/src/read/first_expiry.rs	indexed_places	shell	adds the admitted places of the index; first_expiry_step::places_sought and within_places decide the limit
-rust/crates/typed/src/read/first_expiry.rs	nominations	shell	groups the instants of the index entries by the row that they name
-rust/crates/typed/src/read/first_expiry.rs	place	shell	reads the windows of one place until first_expiry_step::range_passed, the entry limit or `after_window` ends the search
-rust/crates/typed/src/read/first_expiry.rs	selected_places	shell	has one arm for each way in which a selection names its places, under first_expiry_step::within_places
-rust/crates/typed/src/read/first_expiry.rs	still_expires	shell	looks up whether an entry nominated the row at its expiry; first_expiry_step::confirmed decides
-rust/crates/typed/src/read/first_expiry.rs	told_expiry	shell	names each proved answer in the reply
 rust/crates/typed/src/read/held.rs	at	shell	reads the window that held_step::last_start and held_windows::contains find, or lists the selected places in order
 rust/crates/typed/src/read/held.rs	new	shell	refuses sought ranges of which IndexRead::is_sliced denies one
 rust/crates/typed/src/read/held.rs	open	shell	opens the sections of each window in order
 rust/crates/typed/src/read/held.rs	open_owners	shell	opens the owner sections of each window in order
 rust/crates/typed/src/read/held.rs	reads	shell	pairs each held window with its read
 rust/crates/typed/src/read/held.rs	windows	shell	sorts the ranges and names their places for held_windows::windows_of
-rust/crates/typed/src/read/minimum.rs	count	shell	reads the signed count of one prefix and notes the work; contribution::counted decides
-rust/crates/typed/src/read/minimum.rs	invalid	shell	words one refusal
-rust/crates/typed/src/read/minimum.rs	ordered_minimum	shell	walks each range and notes the work; read_entries decides; open callees: run (this file)
-rust/crates/typed/src/read/minimum.rs	run	shell	walks the counted prefixes of a range; open callees: visit (this file)
-rust/crates/typed/src/read/minimum.rs	take	shell	stores what counted answers: a new least value, or one more contributor at it
-rust/crates/typed/src/read/minimum.rs	visit	shell	reads one prefix and names where the walk goes on; contribution::visit and is_exhausted decide
 rust/crates/typed/src/read/operator_cases.rs	column	shell	Builds the required fixture column from the selected type.
 rust/crates/typed/src/read/operator_cases.rs	column_name	shell	Spells the fixture field chosen by the operator case.
 rust/crates/typed/src/read/operator_cases.rs	definition	shell	test support: one fixed table definition
@@ -40019,7 +39988,6 @@ rust/crates/typed/src/recorded_answer.rs	capture_early_query	shell	thin recorded
 rust/crates/typed/src/recorded_answer.rs	capture_erasure	shell	routes scans through needs_table_erasure and reads visible registry sections for admit_membership_erasure
 rust/crates/typed/src/recorded_answer.rs	capture_finalize	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	capture_footprint	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed/src/recorded_answer.rs	capture_live_min_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	capture_live_summary	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	capture_prepare	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	capture_query_with_predicate	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
@@ -40047,7 +40015,6 @@ rust/crates/typed/src/recorded_answer.rs	is_ranked_or_fuse_shape	shell	thin reco
 rust/crates/typed/src/recorded_answer.rs	is_recorded_body	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	is_spatial_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	logical_position	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed/src/recorded_answer.rs	minimum_data_rows	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	observed	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	open	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	open_held_membership_witness	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
@@ -40562,11 +40529,7 @@ rust/crates/typed/src/submit/recorded.rs	of	shell	gathers the effects of an arm;
 rust/crates/typed/src/submit/recorded.rs	of_part	shell	hashes the value of the requester with the tag of the part
 rust/crates/typed/src/submit/recorded.rs	raised	shell	raises each floor; GenerationFloors::raise decides
 rust/crates/typed/src/submit/recorded.rs	tag	shell	gives each part its own text
-rust/crates/typed/src/summary_witness.rs	changed	shell	counts each entry by its role and asks minimum_moved
 rust/crates/typed/src/summary_witness.rs	commit	shell	dispatches to each witness fold and refuses a group patch when contributors differ
-rust/crates/typed/src/summary_witness.rs	contributes	shell	compares a value with the least one
-rust/crates/typed/src/summary_witness.rs	contributor_range	shell	skips fields_before fields of the prefix and clips the range where ends_first says so
-rust/crates/typed/src/summary_witness.rs	count	shell	adds the rows of an entry to the ties or to its lower value
 rust/crates/typed/src/summary_witness.rs	count_changed	shell	folds covered entries with net_count, accumulates contributor digests and returns count_moved
 rust/crates/typed/src/summary_witness.rs	deserialize	shell	reads the fields and refuses those that tuple names no bytes for
 rust/crates/typed/src/summary_witness.rs	effect	shell	outcome of the verified summary_witness_w41_step decides; names its effect
@@ -40576,9 +40539,7 @@ rust/crates/typed/src/summary_witness.rs	input_group	shell	reads the key columns
 rust/crates/typed/src/summary_witness.rs	keep_groups	shell	tail_is_quiet picks the groups to fold; compares their answer before and after the patch
 rust/crates/typed/src/summary_witness.rs	maintain_groups	shell	groups the net changes and hands them to keep_groups; no change keeps the answer
 rust/crates/typed/src/summary_witness.rs	measure_is_quiet	shell	names the extremum of a measure for outdone and column_is_quiet
-rust/crates/typed/src/summary_witness.rs	measured	shell	reads the measured column of an entry
 rust/crates/typed/src/summary_witness.rs	receives_kept_counts	shell	names the variant that reads kept counts
-rust/crates/typed/src/summary_witness.rs	role	shell	compares a value with the least one for watched and entry_role
 rust/crates/typed/src/summary_witness.rs	serialize	shell	serializes the held fields
 rust/crates/typed/src/summary_witness.rs	tail_is_quiet	shell	anchors, net_count, tuple_is_quiet and count_stands decide over the changes of a group
 rust/crates/typed/src/summary_witness.rs	tuple_is_quiet	shell	compares a changed tuple with the anchor and asks measure_is_quiet of each measure

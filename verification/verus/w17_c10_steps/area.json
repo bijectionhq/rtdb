@@ -43,7 +43,6 @@
     "proof::interest_step::adds": "rust/crates/typed/src/interest/interest_step.rs",
     "proof::interest_step::selects": "rust/crates/typed/src/interest/interest_step.rs",
     "proof::interest_step::names_family": "rust/crates/typed/src/interest/interest_step.rs",
-    "proof::interest_step::delivers_rows": "rust/crates/typed/src/interest/interest_step.rs",
     "proof::interest_step::captured_bytes": "rust/crates/typed/src/interest/interest_step.rs",
     "proof::select_step::is_passed": "rust/crates/typed/src/read/select_step.rs",
     "proof::select_step::with_next": "rust/crates/typed/src/read/select_step.rs",
@@ -537,23 +536,6 @@
         {
           "file": "rust/crates/typed/src/interest/interest_step.rs",
           "function": "names_family",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c10_interest_delivers_rows": {
-      "defect": "Delivers rows for a range that is watched only for its first one.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/interest/interest_step.rs",
-          "find": "    positioned && !watches_empty\n",
-          "replace": "    positioned\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/interest/interest_step.rs",
-          "function": "delivers_rows",
           "category": "postcondition not satisfied"
         }
       ]

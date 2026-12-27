@@ -61,7 +61,6 @@
     "proof::operator_cases_step::scalar_group": "rust/crates/typed/src/read/operator_cases_step.rs",
     "proof::operator_cases_step::table_modes": "rust/crates/typed/src/read/operator_cases_step.rs",
     "proof::operator_cases_step::page_limit": "rust/crates/typed/src/read/operator_cases_step.rs",
-    "proof::operator_cases_step::first_expiry": "rust/crates/typed/src/read/operator_cases_step.rs",
     "proof::operator_cases_step::count_predicate": "rust/crates/typed/src/read/operator_cases_step.rs",
     "proof::operator_cases_step::selection": "rust/crates/typed/src/read/operator_cases_step.rs",
     "proof::laws::the_session_and_expiry_travel_together": "verification/verus/w27_c15_steps/laws.rs",
@@ -834,23 +833,6 @@
         {
           "file": "rust/crates/typed/src/read/operator_cases_step.rs",
           "function": "page_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_operator_cases_first_expiry": {
-      "defect": "Closes the unbounded expiry range.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
-          "find": "    (0, None)\n",
-          "replace": "    (0, Some(0))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/operator_cases_step.rs",
-          "function": "first_expiry",
           "category": "postcondition not satisfied"
         }
       ]

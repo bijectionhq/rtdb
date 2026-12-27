@@ -19,8 +19,6 @@ mod root_objects_step;
 mod placement_step;
 #[path = "../../../rust/crates/tx/src/family/refusal/refusal_step.rs"]
 mod refusal_step;
-#[path = "../../../rust/crates/typed/src/read/first_expiry/first_expiry_step.rs"]
-mod first_expiry_step;
 
 mod laws;
 

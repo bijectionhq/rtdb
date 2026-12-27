@@ -58,10 +58,13 @@ cases! {
         Some(Filter::Contains { column: Column::Units, value: Value::Binary(UNIT.to_vec()) }),
         Shape::UnitRows { project: Projection::All, limit: step::page_limit(), after: None }
     )],
-    PageOperator::FirstExpiry { .. } => [(None, {
-        let (after, through) = step::first_expiry();
-        Shape::FirstExpiry { after, through }
-    })],
+    PageOperator::Ordered(OrderedQuery::Expiries { .. }) => [(
+        Some(Filter::Compare { column: Column::Expires, op: Compare::Gt, value: Value::Timestamp(0) }),
+        Shape::Rows {
+            project: Projection::Expiry, order: vec![OrderKey { column: Column::Expires, descending: false }],
+            limit: step::page_limit(), after: None,
+        }
+    )],
     PageOperator::Ordered(OrderedQuery::Rows(_)) => [(None, Shape::Rows {
         project: Projection::All, order: vec![OrderKey { column: Column::Field(column_name(step::index_column(Index::Ordered))), descending: false }], limit: step::page_limit(), after: None,
     })],

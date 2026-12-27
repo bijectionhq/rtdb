@@ -37,7 +37,6 @@
     "proof::read_admission_w40_step::may_stop": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::read_admission_w40_step::is_unranked": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::read_admission_w40_step::is_fragment": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
-    "proof::read_admission_w40_step::is_occupied_within": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::laws::inputs_have_their_own_numbers": "verification/verus/w39_c05_steps/laws.rs",
     "proof::laws::methods_have_their_own_numbers": "verification/verus/w39_c05_steps/laws.rs",
     "proof::laws::zero_names_no_input_and_no_method": "verification/verus/w39_c05_steps/laws.rs",

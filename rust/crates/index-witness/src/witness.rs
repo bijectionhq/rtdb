@@ -579,12 +579,6 @@ impl<A: Clone> DerivedFootprint<A> {
         self
     }
 
-    /// Ordered data ranges of this section, excluding independently observed membership ranges.
-    pub fn ordered_ranges<'a>(&'a self, section: &'a SectionKey) -> impl Iterator<Item = &'a KeyRange> + 'a {
-        self.projections.iter().filter(move |projection| projection.sections.ranged() == Some(section))
-            .flat_map(|projection| projection.keys.ranges())
-    }
-
     /// Coarse live postings before the signed matcher. A partition can contribute
     /// corpus statistics even when no candidate key intersects that partition.
     /// Registry ranges have their own logical address, independent of data keys.

@@ -27,8 +27,6 @@ pub(crate) enum Use {
     Extreme,
     /// It adds the values up.
     Summed,
-    /// It bounds an index that the column leads by bytes.
-    Bounded,
     /// It ranks by the distance to a vector of this length.
     Nearest(usize),
     /// It measures distances from the column's value.
@@ -78,7 +76,6 @@ pub(crate) open spec fn served(name: (Use, Option<Held>)) -> bool {
         Use::Shown => true,
         Use::Grouped | Use::Extreme => has_key(held.kind),
         Use::Summed => held.kind is Int64 || held.kind is Float64,
-        Use::Bounded => held.kind is Binary,
         Use::Nearest(len) => held.kind is Vector && held.dims == len,
         Use::Origin => held.kind is Point || held.kind is Geometry,
     }
@@ -113,7 +110,6 @@ fn serves(asked: Use, held: Option<Held>) -> bool {
         Use::Shown => true,
         Use::Grouped | Use::Extreme => keyed(held.kind),
         Use::Summed => matches!(held.kind, Kind::Int64 | Kind::Float64),
-        Use::Bounded => matches!(held.kind, Kind::Binary),
         Use::Nearest(len) => matches!(held.kind, Kind::Vector) && held.dims as usize == len,
         Use::Origin => matches!(held.kind, Kind::Point | Kind::Geometry),
     }
@@ -193,8 +189,6 @@ mod tests {
             (Use::Extreme, Kind::List, false),
             (Use::Summed, Kind::Float64, true),
             (Use::Summed, Kind::Decimal, false),
-            (Use::Bounded, Kind::Binary, true),
-            (Use::Bounded, Kind::Id, false),
             (Use::Nearest(3), Kind::Vector, true),
             (Use::Nearest(2), Kind::Vector, false),
             (Use::Origin, Kind::Point, true),

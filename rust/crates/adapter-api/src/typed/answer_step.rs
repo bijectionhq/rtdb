@@ -57,20 +57,6 @@ pub(super) fn unwitnessed(unasked: usize, stated: usize, recorded: bool) -> Opti
     }
 }
 
-/// Whether an empty range states its witness exactly when it reports absence. No row has version zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (match first_occupied {
-        Some(version) => version > 0 && !witnessed,
-        None => witnessed || unasked,
-    }),
-))]
-pub(super) fn empty_range_sound(first_occupied: Option<u64>, witnessed: bool, unasked: bool) -> bool {
-    match first_occupied {
-        Some(version) => version > 0 && !witnessed,
-        None => witnessed || unasked,
-    }
-}
-
 /// Whether a part that only some answers have is absent from every other one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (carried && !belongs),

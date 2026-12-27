@@ -42,7 +42,6 @@
     "proof::read_admission_w40_step::may_stop": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::read_admission_w40_step::is_unranked": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::read_admission_w40_step::is_fragment": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
-    "proof::read_admission_w40_step::is_occupied_within": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::laws::idle_feeds_stay_within_their_limit": "verification/verus/w40_c02_steps/laws.rs",
     "proof::laws::a_reading_has_one_basis": "verification/verus/w40_c02_steps/laws.rs",
     "proof::laws::a_longer_gap_keeps_every_reading": "verification/verus/w40_c02_steps/laws.rs",
@@ -493,23 +492,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
           "function": "is_fragment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c02_read_admission_is_occupied_within": {
-      "defect": "Admits a commit past the cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
-          "find": "        Some(at) => after < at && at <= position,",
-          "replace": "        Some(at) => after < at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
-          "function": "is_occupied_within",
           "category": "postcondition not satisfied"
         }
       ]

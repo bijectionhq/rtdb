@@ -78,12 +78,3 @@ pub(super) fn is_unranked(resume: bool, meta: bool) -> bool {
 pub(super) fn is_fragment(section: bool, rows: bool, ranked: bool, meta: bool) -> bool {
     section && !rows && is_unranked(ranked, meta)
 }
-
-/// Whether the first commit in a range that was empty after `after` is one that a cut at `position` can know.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (first matches Some(at) && !(after < at <= position))))]
-pub(super) fn is_occupied_within(first: Option<u64>, after: u64, position: u64) -> bool {
-    match first {
-        Some(at) => after < at && at <= position,
-        None => true,
-    }
-}

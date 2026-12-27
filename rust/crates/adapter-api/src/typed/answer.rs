@@ -7,7 +7,7 @@ use rtdb_typed::{
     maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
     model::{F64, TableDef},
     query::{
-        AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
+        AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
         RankedPage, RankedPageMeta, ReadFootprint, TextServed, VectorRoute, VectorServed,
     },
     read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
@@ -196,10 +196,6 @@ fn encode_answer<C, D>(
             resume: Some(section_cursor(resume)?),
         }),
         Answer::Count(count) => Wire::Count(*count),
-        Answer::EmptyRange { first_occupied } => Wire::EmptyRange(proto::answer::EmptyRange {
-            first_occupied: first_occupied.map(|version| version.0),
-        }),
-        Answer::FirstExpiry(first) => Wire::FirstExpiry(first_expiry_to_wire(*first)),
         Answer::Groups(groups) => match super::wire_ipc::encode_groups(groups, memory)? {
             Some(arrow_ipc) => Wire::Groups(Groups {
                 groups: Vec::new(),
@@ -310,49 +306,11 @@ fn encode_answer<C, D>(
         count_contributors: None,
         summary_footprint: match answer {
             Answer::Count(_)
-            | Answer::EmptyRange { .. }
-            | Answer::FirstExpiry(_)
             | Answer::Groups(_)
             | Answer::SectionAggregate { .. }
             | Answer::Total { .. } => section_footprint.map(&footprint),
             Answer::Rows { .. } | Answer::SectionRows { .. } | Answer::Ranked(_) | Answer::Nearest { .. }
             | Answer::Described(_) | Answer::Fused { .. } | Answer::Joined { .. } => None,
-        },
-    })
-}
-
-fn first_expiry_to_wire(first: FirstExpiry) -> proto::answer::FirstExpiry {
-    use proto::answer::first_expiry::{Horizon, Unknown, unknown::Reason};
-
-    let horizon = match first {
-        FirstExpiry::At(at) => Horizon::AtMicros(at),
-        FirstExpiry::Absent => Horizon::Absent(proto::Empty {}),
-        FirstExpiry::Unknown { reason, not_before } => {
-            let reason = match reason {
-                ExpiryUnknown::ReaderScope => Reason::ReaderScope,
-                ExpiryUnknown::Places => Reason::Places,
-                ExpiryUnknown::Examined => Reason::Examined,
-            };
-            Horizon::Unknown(Unknown { reason: reason.into(), not_before_micros: not_before })
-        }
-    };
-    proto::answer::FirstExpiry { horizon: Some(horizon) }
-}
-
-fn first_expiry_from_wire(wire: &proto::answer::FirstExpiry) -> Result<FirstExpiry, Status> {
-    use proto::answer::first_expiry::{Horizon, unknown::Reason};
-
-    Ok(match wire.horizon.as_ref().ok_or_else(|| invalid("a first expiry answer states no horizon"))? {
-        Horizon::AtMicros(at) => FirstExpiry::At(*at),
-        Horizon::Absent(_) => FirstExpiry::Absent,
-        Horizon::Unknown(unknown) => FirstExpiry::Unknown {
-            reason: match Reason::try_from(unknown.reason) {
-                Ok(Reason::ReaderScope) => ExpiryUnknown::ReaderScope,
-                Ok(Reason::Places) => ExpiryUnknown::Places,
-                Ok(Reason::Examined) => ExpiryUnknown::Examined,
-                Ok(Reason::Unspecified) | Err(_) => return Err(invalid("an unknown first expiry states no known reason")),
-            },
-            not_before: unknown.not_before_micros,
         },
     })
 }
@@ -397,10 +355,6 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             decoded
         }
         Wire::Count(count) => Answer::Count(*count),
-        Wire::EmptyRange(range) => Answer::EmptyRange {
-            first_occupied: range.first_occupied.map(rtdb_value::coord::Version),
-        },
-        Wire::FirstExpiry(first) => Answer::FirstExpiry(first_expiry_from_wire(first)?),
         Wire::Groups(groups) => Answer::Groups(aggregate_groups(groups)?),
         Wire::Total(total) => Answer::Total {
             count: total.count.ok_or_else(|| invalid("a total says how many rows it counts"))?,
@@ -432,7 +386,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         Wire::Fused(fused) => fused_answer(fused, summary)?,
 
     };
-    check_evidence(&answer, section_footprint.as_ref(), wire.count_contributors.is_some(), unwitnessed)?;
+    check_evidence(&answer, section_footprint.as_ref(), wire.count_contributors.is_some())?;
     let count_contributors = wire.count_contributors.as_ref().map(contributors_from_wire).transpose()?;
     Ok(DecodedAnswer {
         answer,
@@ -603,22 +557,10 @@ fn fused_origin(hit: &proto::answer::fused::Hit) -> Result<AdapterOrigin, Status
     Ok(origin(&typed_rows::ReadExtra { origin: position, origin_database, score: None, system_from: None }))
 }
 
-fn check_empty_range(
-    first_occupied: Option<u64>, footprint: Option<&ReadFootprint<Bytes>>, unwitnessed: bool,
-) -> Result<(), Status> {
-    let witnessed = footprint.is_some_and(|footprint| footprint.derived.is_some());
-    if step::empty_range_sound(first_occupied, witnessed, unwitnessed) { return Ok(()); }
-    Err(invalid("An empty-range answer requires its derived witness exactly when it reports absence"))
-}
-
 /// Refuses an answer whose footprint or contributors belong to an answer of another kind.
 fn check_evidence(
     answer: &Answer<AdapterRow, SealedSectionCursor, Bytes>, footprint: Option<&ReadFootprint<Bytes>>, contributors: bool,
-    unwitnessed: bool,
 ) -> Result<(), Status> {
-    if let Answer::EmptyRange { first_occupied } = answer {
-        check_empty_range(first_occupied.map(|version| version.0), footprint, unwitnessed)?;
-    }
     let (counted, aggregated) = footprint.map_or((false, false), |footprint|
         (footprint.count_contributor_digest.is_some(), footprint.aggregate_contributor_digest.is_some()));
     if !step::part_belongs(counted, matches!(answer, Answer::Count(_))) {

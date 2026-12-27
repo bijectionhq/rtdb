@@ -1191,9 +1191,6 @@ fn decode_strict_scan_shape(scan: &proto::query::StrictScan) -> Result<Shape, St
 fn decode_shape_meta_or_agg(wire: &proto::query::Shape) -> Result<Shape, Status> {
     use proto::query::Shape as Wire;
     Ok(match wire {
-        Wire::LiveMin(m) => Shape::LiveMin { index: m.index.clone(), column: m.column.clone() },
-        Wire::EmptyRange(r) => Shape::EmptyRange { index: r.index.clone(), after: rtdb_value::coord::Version(present("empty_range.after", r.after).map_err(field_refused)?), lower: r.lower.to_vec(), upper: r.upper.to_vec() },
-        Wire::FirstExpiry(f) => Shape::FirstExpiry { after: present("first_expiry.after_micros", f.after_micros).map_err(field_refused)?, through: f.through_micros },
         Wire::CountContributors(r) => Shape::CountContributors(rtdb_typed::count_contributors::Request { handle: r.handle.to_vec(), answer_recipe: r.answer_recipe.to_vec(), columns: r.columns.iter().cloned().collect(), after: r.after.as_ref().map(answer::contributor_position_from_wire).transpose()? }),
         Wire::Aggregate(a) => Shape::Aggregate { group_by: a.group_by.clone(), measures: a.measures.iter().map(decode_aggregate_measure).collect::<Result<_, _>>()? },
         Wire::CompleteGroups(a) => Shape::CompleteGroups { group_by: a.group_by.clone(), measures: a.measures.iter().map(decode_aggregate_measure).collect::<Result<_, _>>()? },
@@ -1220,7 +1217,7 @@ fn decode_query_shape(query: &proto::Query, wire: &proto::query::Shape) -> Resul
     match wire {
         Wire::Rows(_) | Wire::UnitRows(_) | Wire::InstantSeries(_) | Wire::PrimaryRows(_)
         | Wire::StrictScan(_) | Wire::Count(_) | Wire::CompleteCount(_) => decode_shape_scan_or_count(wire),
-        Wire::LiveMin(_) | Wire::EmptyRange(_) | Wire::FirstExpiry(_) | Wire::CountContributors(_)
+        Wire::CountContributors(_)
         | Wire::Aggregate(_) | Wire::CompleteGroups(_) | Wire::Total(_) => decode_shape_meta_or_agg(wire),
         other => decode_ranked_or_join_shape(query, other),
     }

@@ -2,7 +2,7 @@
 //!
 //! Covers series-replay distance bounds, count-erasure reuse, ranked/spatial
 //! capture filtering, fused page-input pairing validation, membership interval
-//! overlap, live-min contribution filtering, row-visibility gating, spatial
+//! overlap, row-visibility gating, spatial
 //! replay candidate gating, place-set dependency admission, and body-encoding
 //! tag selection.
 //!
@@ -106,20 +106,6 @@ pub fn membership_window_overlaps(
                 }
         }
     }
-}
-
-/// Checks whether a row contributes to a `Shape::LiveMin` erasure footprint.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (valid_admits && live_at_cut && pred_matches && access_admits && min_contributes),
-))]
-pub fn live_min_row_contributes(
-    valid_admits: bool,
-    live_at_cut: bool,
-    pred_matches: bool,
-    access_admits: bool,
-    min_contributes: bool,
-) -> bool {
-    valid_admits && live_at_cut && pred_matches && access_admits && min_contributes
 }
 
 /// Checks whether a spatial replay candidate row passes cursor, valid-time, and staged-edit gates.

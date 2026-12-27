@@ -1,12 +1,11 @@
 {
-  "summary": "Deadline sweeps, rendezvous ranking, geometry charges, head transitions, replay differences and empty-range witnesses.",
+  "summary": "Deadline sweeps, rendezvous ranking, geometry charges, head transitions and replay differences.",
   "caller_sources": [
     "rust/crates/typed/src/judge/removals.rs",
     "rust/crates/domain/src/rendezvous.rs",
     "rust/crates/geometry/src/binding.rs",
     "rust/crates/log/src/database_scope/head_acts.rs",
-    "rust/crates/tx/src/replay/compared.rs",
-    "rust/crates/typed/src/read/empty_range.rs"
+    "rust/crates/tx/src/replay/compared.rs"
   ],
   "flags": [
     "--edition",
@@ -58,10 +57,6 @@
     "proof::compared_step::conflict": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::head_differences": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::replay_failure": "rust/crates/tx/src/replay/compared_step.rs",
-    "proof::occupied::scope_permits": "rust/crates/typed/src/read/empty_range/occupied.rs",
-    "proof::occupied::first_version": "rust/crates/typed/src/read/empty_range/occupied.rs",
-    "proof::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
-    "proof::occupied::witness_after": "rust/crates/typed/src/read/empty_range/occupied.rs",
     "proof::laws::removing_a_row_or_its_table_stops_every_later_lookup": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::a_due_entry_stays_due": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::swapping_the_first_different_bytes_reverses_their_order": "verification/verus/w26_c11_steps/laws.rs",
@@ -74,8 +69,7 @@
     "proof::laws::a_recovery_and_a_held_end_are_exclusive": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::replaying_to_an_earlier_cut_never_advances_the_start": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::comparison_cannot_excuse_an_ordinary_failure": "verification/verus/w26_c11_steps/laws.rs",
-    "proof::laws::an_erase_conflict_is_independent_of_comparison_order": "verification/verus/w26_c11_steps/laws.rs",
-    "proof::laws::a_witness_preserves_the_requested_start": "verification/verus/w26_c11_steps/laws.rs"
+    "proof::laws::an_erase_conflict_is_independent_of_comparison_order": "verification/verus/w26_c11_steps/laws.rs"
   },
   "controls": {
     "w26_c11_wake_accepts_a_park": {
@@ -220,11 +214,6 @@
         "function": "only_the_same_preference_ties",
         "category": "assertion failed"
       }]
-    },
-    "witness_skips_the_first_version": {
-      "defect": "The witness excludes the first included version by advancing its lower bound.",
-      "mutate": [{"file":"verification/verus/w26_c11_steps/laws.rs","find":"occupied::witness_after(after, found)","replace":"occupied::witness_after(first, found)"}],
-      "expect": [{"file":"verification/verus/w26_c11_steps/laws.rs","function":"a_witness_preserves_the_requested_start","category":"assertion failed"}]
     },
     "w26_c11_removals_row_hidden": {
       "defect": "Keeps a row visible after the table is removed.",

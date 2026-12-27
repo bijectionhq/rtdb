@@ -55,12 +55,6 @@ pub(super) fn is_as_sent(sent: Option<bool>, null: bool) -> bool {
     }
 }
 
-/// Whether one group is a minimum: it has no key and one measure.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (key == 0 && measures == 1)))]
-pub(super) fn is_minimum(key: usize, measures: usize) -> bool {
-    key == 0 && measures == 1
-}
-
 /// `primary` says that the page asks for the order of the storage keys, `hidden` that the projection leaves a sort key out.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Storage <==> primary,

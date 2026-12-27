@@ -8,8 +8,6 @@ mod archive_w38_step;
 mod egress_w38_step;
 #[path = "../../../rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs"]
 mod trust_roots_w38_step;
-#[path = "../../../rust/crates/typed/src/read/minimum/minimum_w38_step.rs"]
-mod minimum_w38_step;
 
 mod laws;
 

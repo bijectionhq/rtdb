@@ -419,7 +419,7 @@ mod tests {
         let shapes: Vec<(&str, DerivedFootprint<SummaryWitness>, Commit)> = vec![
             ("ranges", DerivedFootprint::ranges(own.clone(), range()), posted(&own, ordered_place(b"a"))),
             ("exact vector", DerivedFootprint::exact_vector_ranges(own.clone(), range()), posted(&own, ordered_place(b"a"))),
-            ("summary", DerivedFootprint::summary(own.clone(), range(), SummaryWitness::EmptyRange { after: Version(1) }),
+            ("summary", DerivedFootprint::summary(own.clone(), range(), SummaryWitness::Count { covered: None, count: 0, contributors: Default::default() }),
                 posted(&own, ordered_place(b"a"))),
             ("places", DerivedFootprint::new([(own.clone(), [b"a".to_vec()].into())].into(),
                 rtdb_index_witness::footprint::Footprint::keys(range())), posted(&own, ordered_place(b"a"))),

@@ -151,12 +151,10 @@ impl<'a> Page<'a> {
     /// Whether an answer without rows is one to the shape of the query.
     fn is_summary(&self, query: &Query, def: &TableDef, answer: &Wire) -> bool {
         match (&query.shape, answer) {
-            (Shape::Describe, Wire::Described(_)) | (Shape::FirstExpiry { .. }, Wire::FirstExpiry(_))
+            (Shape::Describe, Wire::Described(_))
                 | (Shape::Count | Shape::CompleteCount | Shape::CountContributors(_), Wire::Count(_))
                 | (Shape::InstantSeries { reduction: Some(_), .. }, Wire::Groups(_))
-                | (Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. }, Wire::Groups(_)) => true,
-            (Shape::EmptyRange { after, .. }, Wire::EmptyRange(range)) =>
-                read_admission_w40_step::is_occupied_within(range.first_occupied, after.0, self.cut.basis.position()),
+                | (Shape::Aggregate { .. } | Shape::CompleteGroups { .. }, Wire::Groups(_)) => true,
             (Shape::Total { index, .. }, Wire::Total(total)) =>
                 matches!(def.index(index).map(|i| &i.kind), Some(IndexKind::Total { sums, .. }) if total.sums.len() == sums.len()),
             _ => false,

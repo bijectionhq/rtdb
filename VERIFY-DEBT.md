@@ -969,6 +969,21 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - refactor(local-log,embedded,typed-memory)!: the store of an embedded database is a crate below the typed writer (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-local-log`, `rtdb-embedded` and `rtdb-typed-memory`, the first two also with `--features sim` and with `--features test-support`, of `rtdb-ffi`, `rtdb-conformance` and `rtdb-sim`, and `cargo metadata --locked`, because `Cargo.lock` was edited by hand.
   Owes the Verus areas `w32_c04`, `w32_c05`, `w32_c07`, `w32_c08`, `w32_c09`, `w33_c02`, `w33_c06`, `w33_c08`, `w33_c09`, `w34_c07` and `w37_c02`, whose source paths moved, and the regenerated census, inventory and trace.
+- refactor(read): replace scheduler queries with indexed rows (unverified)
+  Cut 54a received source and diff review only.
+  No build, code generation, test, static check, typecheck, Lean, Link or Verus run was performed.
+  Rebuild the wire bindings and consumers with `cargo build --locked -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-client -p rtdb-client-api -p rtdb-embedded -p rtdb-host -p rtdb-conformance`.
+  Run `cargo test --locked -p rtdb-typed seek::tests`, `cargo test --locked -p rtdb-typed reservation::tests`, `cargo test --locked -p rtdb-typed-memory ordered_rows`, `cargo test --locked -p rtdb-typed-memory expiry_is_metadata` and `cargo test --locked -p rtdb-typed-memory an_unwitnessed_read`.
+  Run `cargo test --locked -p rtdb-adapter-api round_trip`, `cargo test --locked -p rtdb-host --test session_serving expiry_ordered_rows`, `cargo test --locked -p rtdb-database adapter_read` and `cargo test --locked -p rtdb-conformance --test conformance`.
+  Run `dev/check-static.sh`, `python3 tools/crate-graph/persisted.py --check`, `python3 -B verification/rtdb/shell_gate.py` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+  Refresh census, inventory and trace after the removals, then run `python3 verification/rtdb/check_inventory.py`, `python3 verification/rtdb/check_verus_bindings.py` and `(cd verification/rtdb && lake build RTDB)`.
+  Run `for crate in adapter-api adapter-server database index-witness typed typed-memory; do python3 verification/in_place.py "rust/crates/$crate" --verify && python3 verification/in_place.py "rust/crates/$crate" --controls || break; done`.
+  Run `for area in auth_db_engine_steps change_reach compare_relation extremum quiet_values read_premises typed_engine_steps w14_c01_steps w17_c10_steps w21_c05_steps w24_c07_steps w25_c04_steps w26_c11_steps w27_c15_steps w38_c06_steps w39_c05_steps w39_c10_steps w40_c02_steps w40_c03_steps w41_c06_steps w7_typed_mem_steps w8_acs_steps w9_typed_mem_steps written_order written_value; do RTDB_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py "$area" || break; done`.
+  Run `python3 verification/rtdb/link/run.py --area feed_delivery` and confirm the retirement of the three obsolete Link areas in the regenerated inventory.
+  Inspect work reports on large single-place ranges, null runs and renewed deadlines in both stores.
+  O(log N) describes the initial seek per ordered run, with lookahead, place discovery, stale postings and temporal pieces charged separately.
+  Callers must use the page at one cut without relying on historical interval absence or a digest of every tied minimum.
+
 - refactor(engine-memory,engine,host,crypto)!: the database in memory is a crate, and no harness feature reaches a bare build (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-engine`, `rtdb-engine-memory`, `rtdb-ffi`, `rtdb-crypto`, `rtdb-seal`, `rtdb-host` and `rtdb-sim`, `cargo build --locked` at the root, and `cargo metadata --locked`, because `Cargo.lock` was edited by hand.
   Owes `cargo test --locked -p rtdb-sim --features dst-fast-crypto`, because `rtdb-crypto/dst-fast-crypto` now turns `test-support` on, and `cargo check --locked -p rtdb-host --features sim` without `test-support`.

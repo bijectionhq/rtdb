@@ -16,7 +16,8 @@
 //! seek gives.
 //!
 //! The lineage's erase ledgers apply as they do to every read: an erased version reads as absent. A row whose
-//! `_expires` has passed at the cut (or the explicit frame of a total) reads as absent.
+//! `_expires` has passed at the cut (or the explicit frame of a total) reads as absent except under the expiry projection.
+//! An ascending range on `_expires` seeks the lifetime index and confirms each candidate against the row at the cut.
 //!
 //! Each sought key resolves to the versions visible at the cut alone (`rtdb_fold_persisted::persisted::seek_ranges`), so
 //! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
@@ -35,7 +36,7 @@ use sha2::{Digest, Sha256};
 use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey, SignedEntry, front::{RangeFront, Reading}}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace};
 use rtdb_text_epochs::epochs::{self, PartitionLimit, PublishedStatistics};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
-use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
+use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
 use crate::recorded_answer::{AnswerErasure, RowEvidence};
 use crate::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
 use crate::planning::{
@@ -51,7 +52,7 @@ use crate::{
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices, page},
     page_note::{GroupsRead, end_page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
-    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, leaf_walk::{self, LeafHead}, LiveRows, Met, Nearness, Projection, Query, RankQuery, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
+    query::{AggregateFold, AggregateFragment, Answer, JoinCursor, LeafOrder, leaf_walk::{self, LeafHead}, LiveRows, Met, Nearness, Projection, Query, RankQuery, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
     seek::{self as index, Index, Posting, ReadSeek},
     text::{Document, TextRead},
     total_basis::TotalBasis,
@@ -66,18 +67,16 @@ mod answer_charge;
 pub use page_bytes::AnswerCharge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
-mod empty_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod first_rows;
-mod first_expiry;
+mod expiry_rows;
 mod held;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_windows;
-mod minimum;
 #[cfg(any(test, feature = "test-support"))]
 pub mod operator_cases;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -124,11 +123,10 @@ mod work;
 
 use aggregate_stop::{Stop, group_part, stopped};
 pub use ended_page::{PageLoss, PageTold, page_told};
-pub use first_expiry::ExpiryWindow;
+pub use expiry_rows::ExpiryWindow;
 use first_rows::{Offered, no_rows, offer};
 use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
-use minimum::{minimum_answer, ordered_minimum};
 use page_bytes::{PageBytes, Room};
 use point_ids::point_ids;
 use reader_reach::{Opens, ScopeReach, opens, serves_in_order};
@@ -443,6 +441,25 @@ pub trait OwnerSectionSource: Sync {
         -> impl Future<Output = Result<Self::Sections>> + Send;
 }
 
+/// The clock for resolving point histories after shadowing, erasure and scope admission.
+#[derive(Clone, Copy)]
+pub enum RowTime {
+    Cut,
+    At(Timestamp),
+    /// Only for system columns of expired, unswept rows.
+    Stored,
+}
+
+impl RowTime {
+    pub fn live_at(self, cut: Timestamp) -> Option<Timestamp> {
+        match self {
+            Self::Cut => Some(cut),
+            Self::At(at) => Some(at),
+            Self::Stored => None,
+        }
+    }
+}
+
 /// Resources and views are held by the caller at one admitted cut.
 pub trait SectionSource: OwnerSectionSource {
     fn instant_selection(&self, query: &Query, budget: &mut Self::Budget) -> impl Future<Output = Result<series::Selection>> + Send;
@@ -452,8 +469,6 @@ pub trait SectionSource: OwnerSectionSource {
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
     /// The latest captured basis of a durable reader, even when it answers an older retained cut.
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { None }
-    /// Certify that the retained range history is complete under one table definition and its erasure admission.
-    fn admit_empty_range_history(&self, key: &SectionKey, range: &KeyRange, after: Version) -> impl Future<Output = Result<()>> + Send;
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
     /// The published corpus this source holds at its pinned cut. A source
     /// without a published corpus serves the exact admitted section summary. So does a source that holds a document
@@ -483,8 +498,8 @@ pub trait SectionSource: OwnerSectionSource {
     fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<u8>>>> + Send;
     /// One group per requested range in order, including empty groups.
-    /// Resolve shadowing before returning live, scope-admitted pieces.
-    fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Self::Budget)
+    /// Resolve shadowing before filtering scope-admitted pieces at the requested time.
+    fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: RowTime, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
     /// The units of every row that [`Self::rows`] gives at the cut's clock. It holds no column of them.
     fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
@@ -567,7 +582,7 @@ impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     }
     fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]> { self.0.text_statistics_label(label) }
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
-        self.0.rows(def, ranges, None, budget).await
+        self.0.rows(def, ranges, RowTime::Cut, budget).await
     }
     async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
         self.0.sections(key, ranges, routers, budget).await
@@ -630,7 +645,7 @@ async fn unit_point_rows<S: SectionSource>(
     destinations: Option<&BTreeSet<Vec<u8>>>, budget: &mut S::Budget,
 ) -> Result<Vec<(VersionId, AdapterRow)>> {
     let ranges = unit_points(predicate, keys, destinations);
-    Ok(source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect())
+    Ok(source.rows(defined, ranges, RowTime::Cut, budget).await?.into_iter().flatten().collect())
 }
 
 /// The place that each entry of the place index names.
@@ -784,7 +799,7 @@ async fn indexed_members<S: SectionSource>(
             budget.charge((key.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
             keys.insert(key);
         }
-        Some(admitted_versions(captured, defined, keys, None, budget).await?)
+        Some(admitted_versions(captured, defined, keys, RowTime::Cut, budget).await?)
     };
     let mut places = BTreeSet::new();
     let visible = read.with_admitted_versions(admitted.as_ref());
@@ -1621,7 +1636,6 @@ async fn answer_at<S: SectionSource>(
         let mut staged_additions = Vec::with_capacity(queries.len());
         for (query, &defined) in queries.iter().zip(&defined_per_query) {
             query.check(&defined.def).map_err(invalid_predicate)?;
-            empty_range::check_scope(&query.shape, scope)?;
             if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. }
                 | Shape::Spatial { after: Some(after), .. } | Shape::Vector { after: Some(after), .. } = &query.shape
             {
@@ -1671,9 +1685,6 @@ async fn answer_at<S: SectionSource>(
             if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered {
                 return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
             }
-            if !read_step::admits_ordered_operator(matches!(query.shape, Shape::LiveMin { .. }), ordered) {
-                return Err(invalid_predicate("The minimum column must follow the pinned ordered prefix"));
-            }
             if !read_step::admits_ordered_operator(query.section_after.is_some(), ordered) {
                 return Err(invalid_predicate("No ordered plan serves this section cursor"));
             }
@@ -1690,12 +1701,10 @@ async fn answer_at<S: SectionSource>(
             units.keys().map(|&number| &queries[number].predicate.table)
                 .filter(|name| visible_table(name)).map(|name| Index::Units.of(name)).collect()
         };
-        entry_tables.extend(queries.iter().filter(|query| matches!(query.shape, Shape::FirstExpiry { .. }))
-            .filter(|query| {
-                let visibility = cached_vis(&query.predicate.table);
-                ordered_rows_admitted(&query.predicate, visibility, scope.for_table(visibility.is_some()))
-            })
-            .map(|query| Index::Expires.of(&query.predicate.table)));
+        entry_tables.extend(operators.iter().zip(queries).filter_map(|(operator, query)| {
+            matches!(operator, PageOperator::Ordered(OrderedQuery::Expiries { .. }))
+                .then(|| Index::Expires.of(&query.predicate.table))
+        }));
         (staged_additions, indexed, operators, seeks, entry_tables)
     };
     let page_cut = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
@@ -1768,7 +1777,6 @@ async fn answer_at<S: SectionSource>(
                         };
                         section_answers[number] = Some((Answer::Total { count: 0, sums: vec![0; sums.len()] }, None));
                     }
-                    Shape::FirstExpiry { .. } => section_answers[number] = Some(restricted_expiry(&query.predicate)),
                     _ => {}
                 }
             }
@@ -1777,7 +1785,7 @@ async fn answer_at<S: SectionSource>(
         let families: BTreeSet<Vec<u8>> = selected.iter()
             .filter(|(number, _)| indexed[*number].is_none()
                 && (!units.contains_key(number) || matches!(operators[*number], PageOperator::SpatialFilter)))
-            .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows | PageOperator::FirstExpiry { .. }))
+            .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows))
             .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
             query.predicate.every_place() && operators[*number].opens_found_places()
@@ -1795,30 +1803,6 @@ async fn answer_at<S: SectionSource>(
         }
         for &(number, query) in &selected {
             let max_page_bytes = page_limit(number);
-            if let PageOperator::FirstExpiry { after, through } = operators[number] {
-                let mut telemetry = work.get_mut(number);
-                let admitted = ordered_rows_admitted(&query.predicate, visibility, access);
-                if let Some(telemetry) = &mut telemetry {
-                    let (path, strategy) = if admitted { (AccessPath::OrderedIndexSeek, PhysicalStrategy::OrderedIndexSeek) }
-                        else { (AccessPath::NoAccess, PhysicalStrategy::NoAccess) };
-                    telemetry.path(path, None);
-                    telemetry.set_plan(PlanReceipt::new(PlanDomain::Scan, strategy, SelectionBasis::OnlyLegalCandidate));
-                }
-                // An answer that read past hidden rows would disclose them, and so would a work limit they exhaust.
-                if !admitted {
-                    section_answers[number] = Some(restricted_expiry(&query.predicate));
-                    continue;
-                }
-                let started = clock.map(|now| now());
-                let result = first_expiry::answer(
-                    captured, defined, &query.predicate, after, through, admission, telemetry.as_deref_mut(),
-                ).await;
-                if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
-                    telemetry.elapsed(clock, started);
-                }
-                section_answers[number] = Some((Answer::FirstExpiry(result?), Some(ReadFootprint::from(&query.predicate))));
-                continue;
-            }
             if matches!(operators[number], PageOperator::SpatialFilter) {
                 let started = clock.map(|now| now());
                 let destinations = indexed[number].as_ref().map(|(places, _)| places);
@@ -1984,6 +1968,20 @@ async fn answer_at<S: SectionSource>(
                 Ok::<_, Anomaly>(if let PageOperator::Ordered(plan) = &operators[number] {
                     let places = section_places(&query.predicate, members);
                     let (answer, footprint) = match plan {
+                        OrderedQuery::Expiries { from, to } => {
+                            if let Some(report) = telemetry.as_deref_mut() {
+                                report.path(AccessPath::OrderedIndexSeek, Some(crate::model::EXPIRES));
+                                report.set_plan(PlanReceipt::new(
+                                    PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, SelectionBasis::OnlyLegalCandidate,
+                                ));
+                            }
+                            let (answer, erasure) = expiry_rows::page(
+                                captured, defined, query, &places, (*from, *to), cut.system_time, admission,
+                                telemetry.as_deref_mut(), max_page_bytes,
+                            ).await?;
+                            row_erasures[number] = Some(erasure.into());
+                            (answer, ReadFootprint::from(&query.predicate))
+                        }
                         OrderedQuery::Rows(plan) => {
                             if let Some(report) = telemetry.as_deref_mut() {
                                 let allow_cost = table_allow_cost_alternatives(
@@ -2073,17 +2071,6 @@ async fn answer_at<S: SectionSource>(
                                 captured, frame, defined, &query.predicate, index, group, members, admission, access, visibility, telemetry.as_deref_mut(),
                             ).await?;
                             (answer, Some(footprint))
-                        }
-                        Shape::EmptyRange { index, after, lower, upper } => {
-                            if let Some(telemetry) = telemetry.as_deref_mut() {
-                                telemetry.path(AccessPath::OrderedIndexSeek, Some(index));
-                                telemetry.set_plan(PlanReceipt::new(
-                                    PlanDomain::Scan,
-                                    PhysicalStrategy::OrderedIndexSeek,
-                                    SelectionBasis::OnlyLegalCandidate,
-                                ));
-                            }
-                            empty_range::answer(captured, defined, query, index, *after, lower, upper, cut, admission).await?
                         }
                         _ => return Err(crate::query::other_shape()),
                     }
@@ -2175,8 +2162,8 @@ async fn answer_at<S: SectionSource>(
             }
         }
         let row_ranges = if every { vec![index::whole_range()] } else { places.iter().map(|place| index::place_rows(place)).collect() };
-        let seek = captured.rows(defined, row_ranges, None, admission).await?;
-        let point = captured.rows(defined, named.iter().map(|key| index::row_point(key)).collect(), None, admission).await?;
+        let seek = captured.rows(defined, row_ranges, RowTime::Cut, admission).await?;
+        let point = captured.rows(defined, named.iter().map(|key| index::row_point(key)).collect(), RowTime::Cut, admission).await?;
         if let Some((clock, started)) = clock.zip(seek_started) {
             let elapsed = clock().saturating_duration_since(started);
             for (number, query) in selected {
@@ -2305,12 +2292,6 @@ pub fn unknown_table(table: &TableName) -> Anomaly {
         .with_table(table)
 }
 
-/// The first expiry of a table the reader's labels restrict, which is the same whatever the table holds.
-fn restricted_expiry(predicate: &Predicate) -> (Answer<AdapterRow>, Option<ReadFootprint>) {
-    let answer = FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderScope, not_before: None };
-    (Answer::FirstExpiry(answer), Some(ReadFootprint::from(predicate)))
-}
-
 /// The places at which a read has ranges. `members` holds each place that the read found.
 fn section_places(
     predicate: &crate::filter::Predicate, members: &BTreeSet<Vec<u8>>,
@@ -2350,6 +2331,7 @@ fn table_scan_properties(def: &TableDef, access: RowAccess<'_>, paged: bool) -> 
 
 enum OrderedQuery<'a> {
     Rows(index::OrderedPage),
+    Expiries { from: Option<i64>, to: Option<i64> },
     Aggregate(index::AggregateIndex<'a>),
 }
 
@@ -2358,7 +2340,6 @@ enum PageOperator<'a> {
     PrimaryRows,
     SpatialFilter,
     Units(&'a Posting),
-    FirstExpiry { after: i64, through: Option<i64> },
     Ordered(OrderedQuery<'a>),
     Section,
     Scalar,
@@ -2374,7 +2355,14 @@ impl<'a> PageOperator<'a> {
         {
             return Ok(Self::SpatialFilter);
         }
-        // An expiry projection reads expired rows, which only the primary row plan holds.
+        // The lifetime index omits rows without a deadline. A comparison on _expires excludes them.
+        if def.expires && query.orders_by_expiry() && query.staged.is_empty() && unit.is_none()
+            && !query.predicate.has_membership() && query.section_after.is_none()
+            && ordered_rows_admitted(&query.predicate, visibility, access)
+            && let Some((from, to)) = query.predicate.row_filter().and_then(index::expiry_range)
+        {
+            return Ok(Self::Ordered(OrderedQuery::Expiries { from, to }));
+        }
         if answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry())
             && let Some(ordered) = Self::ordered(query, def, visibility, access)
         {
@@ -2389,11 +2377,10 @@ impl<'a> PageOperator<'a> {
             Shape::Describe => Self::Describe,
             Shape::InstantSeries { .. } => Self::Section,
             Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::PrimaryRows,
-            Shape::FirstExpiry { after, through } => Self::FirstExpiry { after, through },
             Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
-                | Shape::Spatial { .. } | Shape::EmptyRange { .. } => Self::Section,
+                | Shape::Spatial { .. } => Self::Section,
             Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
-                | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } =>
+                | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
                 unit.map_or(Self::Scalar, Self::Units),
             Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
                 return Err(crate::query::other_shape()),
@@ -2405,9 +2392,9 @@ impl<'a> PageOperator<'a> {
     /// `operator_cases` holds a read of each operator, and a store tests that it reaches a row at each place.
     fn opens_found_places(&self) -> bool {
         match self {
-            Self::Section | Self::SpatialFilter | Self::Ordered(OrderedQuery::Rows(_)) => true,
+            Self::Section | Self::SpatialFilter | Self::Ordered(OrderedQuery::Rows(_) | OrderedQuery::Expiries { .. }) => true,
             Self::Ordered(OrderedQuery::Aggregate(plan)) => !opens_whole_section(plan),
-            Self::Describe | Self::PrimaryRows | Self::Units(_) | Self::FirstExpiry { .. } | Self::Scalar => false,
+            Self::Describe | Self::PrimaryRows | Self::Units(_) | Self::Scalar => false,
         }
     }
 
@@ -2415,7 +2402,7 @@ impl<'a> PageOperator<'a> {
         match &query.shape {
             Shape::Rows { order, after, .. } if ordered_rows_admitted(&query.predicate, visibility, access) =>
                 ordered_row_plan(def, query, order, after.as_ref()).map(OrderedQuery::Rows),
-            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => {
+            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } => {
                 let labels = match access {
                     RowAccess::All => None,
                     RowAccess::Hidden => return None,
@@ -2600,18 +2587,6 @@ fn aggregate_page(
     cut: Cut, context: impl FnOnce(&SectionKey) -> [u8; 32], read: Option<&Reads<'_>>, mut work: Option<&mut QueryWork>,
     budget: &mut impl Admission,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    if let Shape::LiveMin { column, .. } = &query.shape {
-        let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
-        let (minimum, contributors) = ordered_minimum(plan, column, &ranges, read, window, work)?;
-        let answer = minimum_answer(minimum.clone());
-        let summary = SummaryWitness::Minimum(MinimumWitness::new(plan.fields(), column.clone(), minimum, contributors));
-        let footprint = ReadFootprint {
-            derived: Some(DerivedFootprint::summary(key, ranges, summary)),
-            aggregate_contributor_digest: Some(contributors.bytes()),
-            ..(&query.predicate).into()
-        };
-        return Ok((answer, footprint));
-    }
     let (mut groups, group_keys) = match &query.shape {
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
             (Some(AggregateFold::new(group_by, measures)), group_by.as_slice()),
@@ -4063,7 +4038,7 @@ async fn total_answer<S: SectionSource>(
             let valid = if frame.moving_valid_time { ValidSelect::All } else { basis.valid };
             rows.extend(rtdb_index::total::group_rows(read, &ranges, valid.section_window(), frame.live_at.0, group.len())?);
         }
-        Some(admitted_versions(captured, defined, rows, Some(frame.live_at), budget).await?)
+        Some(admitted_versions(captured, defined, rows, RowTime::At(frame.live_at), budget).await?)
     } else {
         None
     };
@@ -4091,7 +4066,7 @@ async fn total_answer<S: SectionSource>(
 
 /// Resolves only the rows named by the selected index ranges, using the same visibility as a typed row read.
 async fn admitted_versions<S: SectionSource>(
-    captured: &S, defined: &Defined, keys: BTreeSet<Vec<u8>>, live_at: Option<Timestamp>, budget: &mut S::Budget,
+    captured: &S, defined: &Defined, keys: BTreeSet<Vec<u8>>, live_at: RowTime, budget: &mut S::Budget,
 ) -> Result<BTreeSet<VersionId>> {
     let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), live_at, budget).await?;
     Ok(found.into_iter().flatten().map(|(version, _)| version).collect())
@@ -4477,11 +4452,6 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
     row_answer_bounded(query, def, include_place, visible, budget, None)
 }
 
-/// The least value of `column` in `rows`. A null is none.
-fn least_value<'r>(rows: impl Iterator<Item = &'r Row>, column: &str) -> Option<TypedValue> {
-    rows.filter_map(|row| row.columns.get(column).filter(|value| !value.is_null()).cloned()).min()
-}
-
 /// The order of a page of rows, and whether it is the order of the primary keys.
 fn page_order(query: &Query) -> (&[crate::filter::OrderKey], bool) {
     if let Shape::Rows { order, .. } = &query.shape {
@@ -4509,10 +4479,9 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
             for (row, _) in selected { groups.push(row, budget)?; }
             Answer::Groups(groups.finish())
         }
-        Shape::LiveMin { column, .. } => minimum_answer(least_value(selected.map(|(row, _)| row), column)),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
-        | Shape::InstantSeries { .. } | Shape::EmptyRange { .. } | Shape::FirstExpiry { .. } | Shape::StrictScan { .. }
+        | Shape::InstantSeries { .. } | Shape::StrictScan { .. }
         | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
             return Err(crate::query::other_shape()),
     };

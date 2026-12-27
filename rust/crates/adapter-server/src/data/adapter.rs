@@ -505,7 +505,7 @@ impl WitnessRequest {
         Self {
             selection,
             counted: matches!(query.shape, Shape::Count | Shape::CompleteCount),
-            complete: matches!(query.shape, Shape::CompleteGroups { .. } | Shape::LiveMin { .. }),
+            complete: matches!(query.shape, Shape::CompleteGroups { .. }),
         }
     }
 }
@@ -798,7 +798,7 @@ impl ReadCall {
                 let placed_summary = Self::check_summary(read, speculative, answer, &wanted, indexed_members)?;
                 let witness = Self::seal_answer(request, read, speculative, answer, wanted.selection,
                     indexed_members, placed_summary, now).await?;
-                Self::check_carrier(answer, indexed_members, placed_summary, complete, &witness, recordable)?;
+                Self::check_carrier(indexed_members, placed_summary, complete, &witness, recordable)?;
                 witnesses.push(witness);
             }
         }
@@ -851,18 +851,12 @@ impl ReadCall {
     }
 
     fn check_carrier(
-        answer: &TypedAnswer, indexed_members: bool, placed_summary: bool, complete: bool,
+        indexed_members: bool, placed_summary: bool, complete: bool,
         witness: &Option<Vec<u8>>, recordable: bool,
     ) -> Outcome<()> {
         // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
         // across the owners, and a requested summary witness requires one of those two forms.
         if adapter_step::missing_carrier(indexed_members, placed_summary, complete, witness.is_some(), recordable) {
-            return Err(Reason::InvalidReadWitness(Default::default()));
-        }
-        if adapter_step::empty_range_witness_refused(
-            matches!(answer.answer, rtdb_typed::query::Answer::EmptyRange { first_occupied: None }),
-            witness.is_some(),
-        ) {
             return Err(Reason::InvalidReadWitness(Default::default()));
         }
         Ok(())

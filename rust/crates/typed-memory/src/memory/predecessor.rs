@@ -512,7 +512,7 @@ impl<'a> PredecessorView<'a> {
         let Some(lower) = predecessor_step::expiring_window_open(since_time, commit_time.0) else { return; };
         let Some(table) = since_state.tables.get(&predicate.table).filter(|t| t.def.def.expires) else { return; };
         let Some(expiries) = since_state.expiries_by_table.get(&predicate.table) else { return; };
-        for key in Self::collect_expiring_candidate_keys(expiries, lower, commit_time.0, predicate) {
+        for key in Self::collect_expiring_candidate_keys(&expiries.by_time, lower, commit_time.0, predicate) {
             let Some(events) = table.rows.get(key) else { continue };
             changes.expiring.extend(
                 table.visible(events, |event| event.erased(erased))

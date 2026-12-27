@@ -98,35 +98,8 @@ message Described {
 }
 
 message Answer {
-  reserved 29;
-  reserved "family_subjects";
-  message EmptyRange {
-    // Absent if the range stayed empty. Then summary_footprint.derived
-    // authenticates the interval for Guard.witnessed and Interest.witnessed, except in an unwitnessed read.
-    optional uint64 first_occupied = 1;
-  }
-  message FirstExpiry {
-    message Unknown {
-      enum Reason {
-        REASON_UNSPECIFIED = 0;
-        // The reader's labels restrict the table. Stated whether or not they hide a row.
-        READER_SCOPE = 1;
-        // The selection holds more places than one read seeks.
-        PLACES = 2;
-        // The expiry index holds more entries before the answer than one read resolves.
-        EXAMINED = 3;
-      }
-      Reason reason = 1;
-      // When present, no selected row expires in the interval before this instant.
-      optional sint64 not_before_micros = 2;
-    }
-    // Exactly one is present. at_micros and absent are exact at the cut.
-    oneof horizon {
-      sint64 at_micros = 1;
-      Empty absent = 2;
-      Unknown unknown = 3;
-    }
-  }
+  reserved 28, 29, 31;
+  reserved "empty_range", "family_subjects", "first_expiry";
   message Rows {
     // The rows with _origin. A staged row has origin zero.
     // Ranked rows carry Float64 _score, best first.
@@ -240,11 +213,9 @@ message Answer {
     Fused fused = 21;
     SectionPage section_page = 23;
     Described described = 25;
-    EmptyRange empty_range = 28;
     Joined joined = 30;
-    FirstExpiry first_expiry = 31;
   }
-  // Present for a section-served or witnessed count, group aggregate or total, and for a first expiry.
+  // Present for a section-served or witnessed count, group aggregate or total.
   ReadFootprint summary_footprint = 22;
   // Authenticated logical answer of a supported complete read. Use it unchanged in Guard.answer.
   bytes recorded_answer = 24;

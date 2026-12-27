@@ -592,8 +592,7 @@ fn check_read_join(request: &proto::ReadRequest, at: ReadAt) -> std::result::Res
 
 fn is_complete_query_shape(query: &proto::Query) -> bool {
     matches!(query.shape,
-        Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)
-            | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))
+        Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)))
 }
 
 fn judge_read_cut_evidence(request: &proto::ReadRequest, at: ReadAt) -> std::result::Result<bool, Status> {

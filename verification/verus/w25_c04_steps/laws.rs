@@ -1,7 +1,7 @@
 //! What the decisions of the six production callers give together.
 
 use crate::{
-    first_expiry_step, operand_step, placement_step, refusal_step, root_objects_step,
+    operand_step, placement_step, refusal_step, root_objects_step,
     kek_order_step::{Exchange, ordered, ordering, settled, successor, telling}, register::Ruling,
 };
 use vstd::prelude::*;
@@ -64,40 +64,6 @@ proof fn a_stated_bound_has_contributors_in_order(full: Option<bool>, indices: S
         0 <= at, at + 1 < indices.len(),
     ensures full is Some, indices[at] < indices[at + 1],
 {
-}
-
-/// An answer with as many places as the read asked for has more than the limit, so none is left out unseen.
-proof fn a_full_answer_is_past_the_limit(limit: usize, count: usize)
-    requires limit < usize::MAX,
-    ensures count >= first_expiry_step::sought(limit) <==> count > limit,
-{
-}
-
-proof fn the_first_expiry_ignores_the_order_of_rows(one: Option<i64>, other: Option<i64>, third: Option<i64>)
-    ensures
-        first_expiry_step::earliest_of(one, other) == first_expiry_step::earliest_of(other, one),
-        first_expiry_step::earliest_of(first_expiry_step::earliest_of(one, other), third)
-            == first_expiry_step::earliest_of(one, first_expiry_step::earliest_of(other, third)),
-{
-}
-
-proof fn a_row_that_does_not_count_moves_no_expiry(first: Option<i64>, expires: Option<i64>, valid: bool, nominated: bool)
-    requires !valid || !nominated,
-    ensures first_expiry_step::earliest_of(first, first_expiry_step::standing(expires, valid, nominated)) == first,
-{
-}
-
-/// A key that extends the last one is the next key itself, or is longer, or has a greater byte after it.
-proof fn no_key_lies_between_the_last_and_the_next(last: Seq<u8>, key: Seq<u8>)
-    requires key.len() > last.len(), key.take(last.len() as int) == last,
-    ensures
-        first_expiry_step::above(last).len() <= key.len(),
-        first_expiry_step::above(last)[last.len() as int] <= key[last.len() as int],
-        key.len() == last.len() + 1 && key[last.len() as int] == 0 ==> key =~= first_expiry_step::above(last),
-{
-    assert forall|i: int| 0 <= i < last.len() implies key[i] == last[i] by {
-        assert(key.take(last.len() as int)[i] == key[i]);
-    }
 }
 
 fn a_generation_follows_only_one(first: u32, other: u32) {

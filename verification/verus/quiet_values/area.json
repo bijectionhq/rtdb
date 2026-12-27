@@ -1,5 +1,5 @@
 {
-  "summary": "Which changed values the witness of an extremum may pass over: those that cannot be it while the anchor stays, and those above the least value. Read, not proved: that the anchor stays, and the sums of the signed rows of each value.",
+  "summary": "Which changed values the witness of an extremum may pass over: those that cannot be it while the anchor stays. Read, not proved: that the anchor stays, and the sums of the signed rows of each value.",
   "caller_sources": [
     "rust/crates/typed/src/summary_witness.rs"
   ],
@@ -12,8 +12,6 @@
   ],
   "required_functions": {
     "proof::quiet::outdone": "rust/crates/typed/src/summary_witness/quiet.rs",
-    "proof::quiet::watched": "rust/crates/typed/src/summary_witness/quiet.rs",
-    "proof::laws::an_unwatched_change_is_quiet": "verification/verus/quiet_values/laws.rs",
     "proof::laws::the_anchor_is_looked_at": "verification/verus/quiet_values/laws.rs"
   },
   "controls": {
@@ -47,40 +45,6 @@
         {
           "file": "rust/crates/typed/src/summary_witness/quiet.rs",
           "function": "outdone",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_new_least_value_is_missed": {
-      "defect": "A value below the least one is passed over.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
-          "find": "match at { Some(Ordering::Greater) => false, _ => true }\n}",
-          "replace": "match at { Some(Ordering::Greater) | Some(Ordering::Less) => false, _ => true }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
-          "function": "watched",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_first_value_is_missed": {
-      "defect": "A value is passed over where there was no least one.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
-          "find": "match at { Some(Ordering::Greater) => false, _ => true }\n}",
-          "replace": "match at { Some(Ordering::Greater) | None => false, _ => true }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/quiet.rs",
-          "function": "watched",
           "category": "postcondition not satisfied"
         }
       ]

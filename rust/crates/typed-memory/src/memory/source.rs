@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::BTreeSet, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use {rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, BusyKind, Kind, NotFoundKind, Result}, id::TableRef, index_key::{KeyRange, KeyRanges, KeySpan}, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
+use {rtdb_value::{coord::TimedCut, error::{Anomaly, BusyKind, Kind, Result}, id::TableRef, index_key::{KeyRange, KeyRanges, KeySpan}, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{
@@ -63,11 +63,6 @@ impl<'a> MemorySections<'a> {
         }
         let row = event.read_row(&table.def).expect("a put has a row");
         access.admits(visibility.and_then(|label| row.scope_label(&label.column))).then_some(row)
-    }
-
-    fn has_wholesale_change(&self, name: &TableName, after: u64, latest: u64) -> bool {
-        self.database.history.range((Excluded(after), Included(latest)))
-            .any(|(_, entry)| entry.changes.get(name).is_some_and(|change| change.wholesale.is_some()))
     }
 
     fn place_keys_in_ranges(&self, table: &Table, ranges: &[KeyRange], wanted: Option<usize>) -> Result<BTreeSet<Vec<u8>>> {
@@ -222,21 +217,6 @@ impl SectionSource for MemorySections<'_> {
         TableName::new(&table.schema, &table.table).and_then(|name| self.state.tables.get(&name)).map_or(0, |table| table.generation)
     }
 
-    async fn admit_empty_range_history(&self, key: &SectionKey, _range: &KeyRange, after: Version) -> Result<()> {
-        let earlier = self.database.retained(after.0)?;
-        let latest = self.cut.basis.position();
-        let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(||
-            Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A hash interval names an invalid typed table"))?;
-        let gen_matches = earlier.tables.get(&name).map(|table| table.generation) == Some(key.generation);
-        let restored = self.database.restore_history().any(|link| source_step::restore_intervenes(link.cap.0, link.marker.0, after.0, latest));
-        let wholesale = self.has_wholesale_change(&name, after.0, latest);
-        if !source_step::empty_range_history_admitted(gen_matches, self.erased.is_empty(), restored, wholesale) {
-            let kind = Kind::NotFound(NotFoundKind::CutRetired);
-            return Err(Anomaly::from_code(kind.code(), "The hash interval has no complete retained definition and erase history"));
-        }
-        Ok(())
-    }
-
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {
         self.state.tables.get(&TableName::new(&table.schema, &table.table)?)?.visibility.as_ref().map(|label| label.column.as_str())
     }
@@ -264,21 +244,13 @@ impl SectionSource for MemorySections<'_> {
     async fn expiries(
         &self, table: &TableName, range: &KeyRange, wanted: std::num::NonZeroUsize, budget: &mut Budget,
     ) -> Result<rtdb_typed::read::ExpiryWindow> {
-        let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An expiry range names no place and instant");
-        let (place, from, _) = rtdb_typed::seek::split_expires_key(&range.0).ok_or_else(corrupt)?;
-        // The engine orders a table's expiries by instant alone, so another place's entries are passed over here.
         let mut found = self.state.expiries_by_table.get(table).into_iter()
-            .flat_map(|expiries| expiries.range((from, Vec::new())..))
-            .filter_map(|(expires, key)| {
-                let (at, id) = rtdb_value::place::split_key(key)?;
-                (at == place.as_slice()).then(|| rtdb_typed::seek::expires_key(at, *expires, id))
-            })
-            .filter(|key| key >= &range.0)
+            .flat_map(|expiries| expiries.by_place.range(range.0.clone()..))
             .take_while(|key| KeySpan::of(range).holds(key));
         let mut entries = Vec::new();
         for key in found.by_ref().take(wanted.get()) {
             budget.charge(key.len() as u64)?;
-            entries.push(key);
+            entries.push(key.clone());
         }
         Ok(rtdb_typed::read::ExpiryWindow {
             last: entries.last().cloned(), examined: entries.len(), exhausted: found.next().is_none(), entries,
@@ -301,12 +273,12 @@ impl SectionSource for MemorySections<'_> {
         Ok(entries.into_iter().collect())
     }
 
-    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: rtdb_typed::read::RowTime, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         if rtdb_buggify::buggify!("typed_memory.source.yield_before_rows", 80_000) {
             rtdb_effects::yield_now().await;
         }
         let table = &self.state.tables[&def.def.table];
-        let live_at = Some(live_at.unwrap_or(self.cut.system_time));
+        let live_at = time.live_at(self.cut.system_time);
         let mut entries = Vec::with_capacity(ranges.len());
         for range in ranges {
             entries.push(self.rows_in_range(table, &range, live_at, budget)?);

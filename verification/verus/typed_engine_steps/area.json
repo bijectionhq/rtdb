@@ -31,7 +31,6 @@
     "proof::census_admission::held_resume": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::conflict": "rust/crates/typed/src/place_census/admission.rs",
     "proof::laws::lost_generation_blocks_ranges": "verification/verus/typed_engine_steps/laws.rs",
-    "proof::memory_step::publication_check": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::laws::drop_preserves_declarations": "verification/verus/typed_engine_steps/laws.rs",
@@ -368,23 +367,6 @@
         {
           "file": "rust/crates/typed/src/place_census/admission.rs",
           "function": "conflict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unrecorded_absence_skips_mask": {
-      "defect": "An empty-range read without a staged body can escape a concurrent erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "if empty_range {",
-          "replace": "if empty_range && pending {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "function": "publication_check",
           "category": "postcondition not satisfied"
         }
       ]

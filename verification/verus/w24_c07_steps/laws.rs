@@ -26,15 +26,6 @@ fn only_the_undone_pair_inherits_cap_time(marker: u64, cap: u64, instant: i64) {
     assert(restored == (marker, Some(instant)) && previous == (cap, Some(instant)));
 }
 
-/// A window that starts where the last one ended reports only later deadlines, so none is reported twice.
-proof fn consecutive_windows_share_no_deadline(after: i64, middle: i64, end: Option<i64>, one: i64, other: i64)
-    requires
-        page_admission_step::in_window(after, Some(middle), Some(one)),
-        page_admission_step::in_window(middle, end, Some(other)),
-    ensures one < other,
-{
-}
-
 /// Two probes in turn fill a page as one probe with the pairs of both would.
 proof fn probes_add_up(pairs: int, one: int, other: int, limit: int, middle: int, total: int)
     requires

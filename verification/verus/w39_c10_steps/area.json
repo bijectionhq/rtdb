@@ -30,7 +30,6 @@
     "proof::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
-    "proof::materialized_w40_step::is_minimum": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::row_order": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::laws::a_stream_belongs_to_one_run": "verification/verus/w39_c10_steps/laws.rs",
     "proof::laws::standing_longer_never_costs_a_send": "verification/verus/w39_c10_steps/laws.rs",

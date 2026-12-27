@@ -335,8 +335,7 @@ fn returned_rows(answer: &Answer<AdapterRow>) -> usize {
         Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.len(),
         Answer::Fused { page, .. } => page.rows.len(),
         Answer::Joined { right, .. } => right.iter().map(|page| page.rows.len()).sum(),
-        Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_)
-            | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => 0,
+        Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_) => 0,
     }
 }
 

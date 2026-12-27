@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_typed::{
     model::{F32, F64, ValidTime},
     query::{
-        AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment,
+        AggregateFragment, Answer, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment,
         RankedPage,
     },
     read::AdapterOrigin,
@@ -337,10 +337,6 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::Count,
         Shape::CompleteCount,
         Shape::CompleteGroups { group_by: vec!["body".into()], measures: vec![Measure::Count] },
-        Shape::LiveMin { index: "ordered".into(), column: "n".into() },
-        Shape::EmptyRange { index: "by_hash".into(), after: rtdb_value::coord::Version(9), lower: vec![1], upper: vec![2] },
-        Shape::FirstExpiry { after: -3, through: None },
-        Shape::FirstExpiry { after: 3, through: Some(7) },
         Shape::CountContributors(rtdb_typed::count_contributors::Request {
             handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]),
             after: Some(rtdb_typed::count_contributors::Position {
@@ -471,6 +467,24 @@ fn codec_round_trips_every_typed_query_shape() {
             }
         );
     }
+}
+
+#[test]
+fn expiry_ordered_rows_preserve_bounds_projection_and_cursor() {
+    let mut predicate = selection_predicate();
+    predicate.filter = Some(Filter::And(vec![
+        Filter::Compare { column: Column::Expires, op: Compare::Gt, value: Value::Timestamp(0) },
+        Filter::Compare { column: Column::Expires, op: Compare::Le, value: Value::Timestamp(i64::MAX) },
+    ]));
+    let request = Query {
+        predicate, staged: Default::default(), section_after: None,
+        shape: Shape::Rows {
+            project: Projection::Expiry, order: vec![OrderKey { column: Column::Expires, descending: false }],
+            limit: 1, after: Some(Keyset(vec![Value::Timestamp(5), Value::Id(vec![7])])),
+        },
+    };
+    let wire = protobuf(query_to_wire(&request, None).unwrap());
+    assert_eq!(query(&wire).unwrap().query, request);
 }
 
 #[test]
@@ -750,7 +764,7 @@ fn an_unwitnessed_answer_says_so_and_presents_nothing() {
         text_statistics_partition_limit: false, text_scores_may_be_sampled: false,
         count_contributor_digest: None, aggregate_contributor_digest: None,
     };
-    for value in [Answer::Count(3), Answer::Groups(Vec::new()), Answer::EmptyRange { first_occupied: None }] {
+    for value in [Answer::Count(3), Answer::Groups(Vec::new())] {
         let reply = DecodedAnswer {
             answer: value, section_footprint: Some(footprint.clone()), recorded_answer: None, answer_recipe: Bytes::new(),
             count_contributors: None, row_system_from: None, unwitnessed: true,
@@ -765,11 +779,6 @@ fn an_unwitnessed_answer_says_so_and_presents_nothing() {
         digest.summary_footprint.as_mut().unwrap().count_contributor_digest = Some(Bytes::from_static(&[9; 32]));
         assert!(answer(&def, &digest).is_err());
     }
-    let absent = DecodedAnswer {
-        answer: Answer::EmptyRange { first_occupied: None }, section_footprint: Some(footprint), recorded_answer: None,
-        answer_recipe: Bytes::new(), count_contributors: None, row_system_from: None, unwitnessed: false,
-    };
-    assert!(answer(&def, &protobuf(answer_to_wire(&def, &absent).unwrap())).is_err());
 }
 
 #[test]
@@ -858,12 +867,6 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
             Some(footprint.clone()),
         ),
         (Answer::Count(7), None),
-        (Answer::EmptyRange { first_occupied: Some(rtdb_value::coord::Version(2)) }, None),
-        (Answer::FirstExpiry(FirstExpiry::At(-5)), Some(footprint.clone())),
-        (Answer::FirstExpiry(FirstExpiry::Absent), Some(footprint.clone())),
-        (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderScope, not_before: None }), Some(footprint.clone())),
-        (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::Places, not_before: None }), Some(footprint.clone())),
-        (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::Examined, not_before: Some(5) }), Some(footprint.clone())),
         (
             Answer::Groups(vec![Group {
                 key: vec![Value::Bool(true)],

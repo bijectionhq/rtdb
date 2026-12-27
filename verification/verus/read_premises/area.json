@@ -81,23 +81,6 @@
         }
       ]
     },
-    "an_empty_range_is_filtered": {
-      "defect": "The seek of an empty range applies no filter, so it says that the range is not empty for a row that the request leaves out.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/query/premise.rs",
-          "find": "if asked.one_place && unfiltered && all_times",
-          "replace": "if asked.one_place && all_times"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/query/premise.rs",
-          "function": "refused",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_cursor_names_a_place_that_was_not_asked": {
       "defect": "A page goes on at a place that the request does not select.",
       "mutate": [

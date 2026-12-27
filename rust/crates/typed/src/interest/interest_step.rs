@@ -108,15 +108,6 @@ pub(super) fn names_family(length: usize, whole: bool) -> bool {
     length <= 0xffff && whole
 }
 
-/// Whether a feed can deliver rows: it has a position, and does not watch a range only for its first row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (positioned && !watches_empty),
-))]
-// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.offersRows
-pub(super) fn delivers_rows(positioned: bool, watches_empty: bool) -> bool {
-    positioned && !watches_empty
-}
-
 /// The bytes that an interest is charged: its evidence and, where it delivers rows, their selection. They stop at the memory
 /// that an address reaches.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

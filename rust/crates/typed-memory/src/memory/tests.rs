@@ -437,10 +437,10 @@ fn an_expired_winner_masks_its_predecessor_without_charging_the_page() {
     let source = source::MemorySections::new(&db, db.cut(), &ScopeFilter::Unrestricted, &db.state, &db.state.carries, &erased);
     let point = rtdb_typed::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]));
     let mut budget = source::Budget::new(4096);
-    let expired = complete(source.rows(&data.def, vec![point.clone()], Some(Timestamp(5)), &mut budget)).unwrap();
+    let expired = complete(source.rows(&data.def, vec![point.clone()], read::RowTime::At(Timestamp(5)), &mut budget)).unwrap();
     assert!(expired[0].is_empty());
     assert_eq!(budget.charged(), 0);
-    let live = complete(source.rows(&data.def, vec![point], None, &mut budget)).unwrap();
+    let live = complete(source.rows(&data.def, vec![point], read::RowTime::Cut, &mut budget)).unwrap();
     assert_eq!(live[0].len(), 1);
     let (_, (row, _)) = &live[0][0];
     assert_eq!(row.columns["body"], Value::Utf8("new".into()));
@@ -1361,144 +1361,6 @@ fn sweep_removal_depends_on_liveness_at_each_original_basis() {
     assert!(matches!(unchanged_guard(&mut db, 5, &predicate, expired), Ok(Evidence::Validated { .. })));
     assert_eq!(unchanged_guard(&mut db, 6, &predicate, live),
         Err(Refusal::AssertFailed { guard: 0, competitor: Some(removed) }));
-}
-
-#[test]
-fn first_expiry_reports_a_deadline_that_passed_before_its_sweep() {
-    use rtdb_typed::query::FirstExpiry;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.expires = true;
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    apply(&mut db, 2, vec![expiring_at(b"one", b"a", Some(5)), expiring_at(b"two", b"b", Some(4))]);
-    let held = db.head;
-    let first = |db: &MemoryDatabase, at, after, through| {
-        first_expiry(db, at, &ScopeFilter::Unrestricted, first_expiry_query(&[b"one"], &[], after, through))
-    };
-    assert_eq!(first(&db, None, 3, Some(4)), FirstExpiry::Absent);
-    assert_eq!(first(&db, None, 3, Some(6)), FirstExpiry::At(5));
-    assert_eq!(first(&db, None, 3, None), FirstExpiry::At(5));
-    assert_eq!(first(&db, None, 5, None), FirstExpiry::Absent);
-
-    // The log's own clock passes the deadline and nothing has swept the row.
-    db.publish_control(db.head + 1, Timestamp(6));
-    assert_eq!(first(&db, None, 3, Some(6)), FirstExpiry::At(5));
-
-    let page = db.expired_keys(db.head, Timestamp(7), None).unwrap();
-    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), perpetual_key(200), page);
-    db.submit(&sweep, rtdb_typed::submit::SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), Timestamp(7)).unwrap();
-    assert_eq!(first(&db, None, 3, None), FirstExpiry::Absent);
-    assert_eq!(first(&db, Some(held), 3, None), FirstExpiry::At(5));
-
-    let mut filtered = first_expiry_query(&[b"one"], &[], 3, None);
-    filtered.predicate.filter = filtered_at(b"one", "fox").filter;
-    assert!(complete(db.read(&[filtered], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(7), None)).is_err());
-}
-
-#[test]
-fn first_expiry_follows_the_stored_row_past_renewal_erasure_and_fork() {
-    use rtdb_typed::query::FirstExpiry;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.expires = true;
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    apply(&mut db, 2, vec![expiring_at(b"one", b"a", Some(50))]);
-    let held = db.head;
-    let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
-    let first = |db: &MemoryDatabase, at| {
-        first_expiry(db, at, &ScopeFilter::Unrestricted, first_expiry_query(&[b"one"], &[], 3, None))
-    };
-    // The renewal leaves the entry at 50 behind until a sweep ends it.
-    apply(&mut db, 3, vec![expiring_at(b"one", b"a", Some(90))]);
-    assert_eq!(first(&db, None), FirstExpiry::At(90));
-    assert_eq!(first(&db, Some(held)), FirstExpiry::At(50));
-    assert_eq!(first(&child, None), FirstExpiry::At(50));
-    apply(&mut child, 4, vec![expiring_at(b"one", b"b", Some(40))]);
-    assert_eq!(first(&child, None), FirstExpiry::At(40));
-    assert_eq!(first(&db, None), FirstExpiry::At(90));
-
-    apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
-    assert_eq!(first(&db, None), FirstExpiry::Absent);
-    assert_eq!(first(&db, Some(held)), FirstExpiry::Absent);
-}
-
-#[test]
-fn first_expiry_tells_a_restricted_reader_nothing_about_the_rows() {
-    use rtdb_typed::query::{ExpiryUnknown, FirstExpiry};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.expires = true;
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } }]);
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), ..Default::default() });
-    let restricted = FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderScope, not_before: None };
-    let own = first_expiry_query(&[b"one"], &[], 3, None);
-    let wider = [first_expiry_query(&[b"one", b"two"], &[], 3, None), first_expiry_query(&[], &[b"one"], 3, None)];
-    let before = db.head;
-    apply(&mut db, 2, vec![expiring_at(b"one", b"a", Some(50)), expiring_at(b"two", b"b", Some(40))]);
-    for at in [Some(before), None] {
-        for query in &wider {
-            assert_eq!(first_expiry(&db, at, &scope, query.clone()), restricted);
-        }
-        assert_eq!(first_expiry(&db, at, &ScopeFilter::PublicOnly, own.clone()), restricted);
-    }
-    // The scope admits this place whole, so no row there is hidden.
-    assert_eq!(first_expiry(&db, None, &scope, own), FirstExpiry::At(50));
-}
-
-#[test]
-fn first_expiry_states_what_its_bounds_left_open() {
-    use rtdb_typed::query::{ExpiryUnknown, FirstExpiry};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.expires = true;
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let rows = |group: u8, expires| (0..=u8::MAX).map(|id| expiring_at(b"one", &[group, id], expires)).collect::<Vec<_>>();
-    for group in 0..5 {
-        apply(&mut db, 2 + 2 * group, rows(group, Some(50)));
-        apply(&mut db, 3 + 2 * group, rows(group, None));
-    }
-    let first = |db: &MemoryDatabase, query| first_expiry(db, None, &ScopeFilter::Unrestricted, query);
-    let one = first_expiry_query(&[b"one"], &[], 20, None);
-    assert_eq!(first(&db, one.clone()), FirstExpiry::Unknown { reason: ExpiryUnknown::Examined, not_before: Some(50) });
-    // An instant before the unresolved entries needs none of them.
-    apply(&mut db, 20, vec![expiring_at(b"early", b"a", Some(30))]);
-    assert_eq!(first(&db, first_expiry_query(&[b"early", b"one"], &[], 20, None)), FirstExpiry::At(30));
-
-    let member = |n: u16| [b"f\0".as_slice(), &n.to_be_bytes()].concat();
-    apply(&mut db, 21, (0..256).map(|n| expiring_at(&member(n), b"a", Some(60 + i64::from(n)))).collect());
-    let family = first_expiry_query(&[], &[b"f"], 20, None);
-    assert_eq!(first(&db, family.clone()), FirstExpiry::At(60));
-    apply(&mut db, 22, vec![expiring_at(&member(256), b"a", Some(40))]);
-    assert_eq!(first(&db, family), FirstExpiry::Unknown { reason: ExpiryUnknown::Places, not_before: None });
-}
-
-fn expiring_at(place: &[u8], id: &[u8], expires: Option<i64>) -> Mutation {
-    let Mutation::Put { table, mut row } = put(0, "fox", b"unit/one") else { unreachable!() };
-    row.place = place.to_vec();
-    row.id = id.to_vec();
-    row.expires = expires.map(Instant::At);
-    Mutation::Put { table, row }
-}
-
-fn first_expiry_query(places: &[&[u8]], families: &[&[u8]], after: i64, through: Option<i64>) -> Query {
-    Query {
-        predicate: Predicate {
-            table: table(), places: places.iter().map(|place| place.to_vec()).collect(),
-            families: families.iter().map(|family| family.to_vec()).collect(), valid: ValidSelect::All, filter: None,
-        },
-        shape: Shape::FirstExpiry { after, through }, staged: Default::default(), section_after: None,
-    }
-}
-
-fn first_expiry(db: &MemoryDatabase, at: Option<u64>, scope: &ScopeFilter, query: Query) -> rtdb_typed::query::FirstExpiry {
-    let read = complete(db.read(&[query], at, scope, 1 << 24, db.cut().system_time, None)).unwrap();
-    assert!(read.witnesses[0].is_none());
-    let Answer::FirstExpiry(first) = read.result.answers[0].answer else { panic!("expected a first expiry") };
-    first
 }
 
 #[test]
@@ -2525,7 +2387,7 @@ fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
     assert_eq!(keys, vec![rtdb_typed::seek::units_key(b"unit/subject", &rtdb_value::place::row_key(b"one", &[1]))]);
     let rows = complete(read::SectionSource::rows(
         &source, &state.tables[&table()].def,
-        vec![rtdb_typed::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]))], None, &mut budget,
+        vec![rtdb_typed::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]))], read::RowTime::Cut, &mut budget,
     )).unwrap();
     assert!(rows.into_iter().flatten().next().is_none());
 }
@@ -2605,7 +2467,7 @@ fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_re
     let (cut, scope, erased) = (db.cut(), ScopeFilter::Unrestricted, BTreeSet::new());
     let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
     let place = || vec![rtdb_typed::seek::place_rows(b"one")];
-    assert!(complete(source.rows(&data.def, place(), None, &mut source::Budget::new(64 << 10))).unwrap_err().is_memory_exhausted());
+    assert!(complete(source.rows(&data.def, place(), read::RowTime::Cut, &mut source::Budget::new(64 << 10))).unwrap_err().is_memory_exhausted());
 
     let recorded = complete(RecordedAnswer::record(
         &source, &mut source::Budget::new(64 << 10), &BTreeMap::from([(table(), data.def.clone())]), cut, 0, &scope, &query, &answer,
@@ -2615,7 +2477,7 @@ fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_re
         assert!(recorded.erasure().intersects(|closed| *closed == unit, |_, _| false), "the erase of row {id} ends the answer");
     }
     assert!(!recorded.erasure().intersects(|closed| *closed == KeyId::of(b"other"), |_, _| false));
-    for (version, _) in complete(source.rows(&data.def, place(), None, &mut source::Budget::new(usize::MAX))).unwrap().remove(0) {
+    for (version, _) in complete(source.rows(&data.def, place(), read::RowTime::Cut, &mut source::Budget::new(usize::MAX))).unwrap().remove(0) {
         assert!(recorded.erasure().intersects(|_| false, |_, held| *held == version));
     }
 }
@@ -7091,6 +6953,8 @@ fn omitting_recorded_answers_skips_custody_and_preserves_rows_and_witnesses() {
 
 #[test]
 fn an_unwitnessed_read_answers_every_kind_without_a_witness() {
+    use rtdb_typed::filter::{Column, OrderKey};
+
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.columns.push(ColumnDef { name: "hash".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
@@ -7107,10 +6971,13 @@ fn an_unwitnessed_read_answers_every_kind_without_a_witness() {
         text(),
         Query { shape: Shape::Count, ..text() },
         Query { shape: Shape::CompleteCount, ..text() },
+        Query { shape: Shape::Rows {
+            project: Projection::All, order: vec![OrderKey { column: Column::Field("hash".into()), descending: false }],
+            limit: 1, after: None,
+        }, ..text() },
         Query { shape: Shape::PrimaryRows {
             project: Projection::All, limit: 1, after: None, include_system_from: false,
         }, ..text() },
-        Query { shape: Shape::EmptyRange { index: "by_hash".into(), after: Version(1), lower: vec![100], upper: vec![200] }, ..text() },
     ] {
         let bare = read(&query, AnswerWitness::Unasked);
         assert_eq!(bare.result.answers, read(&query, AnswerWitness::Inline).result.answers);
@@ -10001,97 +9868,6 @@ fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
 }
 
 #[test]
-fn empty_hash_range_witness_remembers_transient_rows_and_guards_the_next_commit() {
-    use rtdb_typed::submit::Guard;
-
-    let scope = ScopeFilter::Unrestricted;
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns.push(ColumnDef { name: "hash".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-    def.indexes.push(IndexDef { name: "by_hash".into(), kind: IndexKind::Ordered { columns: vec!["hash".into()] } });
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let row = |id, hash| {
-        let Mutation::Put { table, mut row } = put(id, "fox", b"unit/range") else { unreachable!() };
-        row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![hash])));
-        Mutation::Put { table, row }
-    };
-    let initial = db.cut().basis.version();
-    apply(&mut db, 2, vec![row(1, 200)]);
-    let query = |after| Query { shape: Shape::EmptyRange { index: "by_hash".into(), after, lower: vec![100], upper: vec![200] }, ..text() };
-    let read = |db: &MemoryDatabase, after| complete(db.read(&[query(after)], None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
-    let empty = read(&db, initial);
-    assert_eq!(empty.result.answers[0].answer, Answer::EmptyRange { first_occupied: None });
-    let sealed = empty.witnesses[0].clone().unwrap();
-    let watch = db.register_witness(&sealed, &scope).unwrap();
-    let guard = |db: &mut MemoryDatabase, time| {
-        let submit = Submit {
-            fence_lineage: None, blinding: None,
-            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None, ops: Vec::new(),
-        };
-        db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
-    };
-    assert!(matches!(guard(&mut db, 3), Ok(Evidence::Validated { .. })));
-    apply(&mut db, 4, vec![row(2, 100)]);
-    let occupied = db.cut().basis.version();
-    apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2], units: Default::default() }]);
-    let history = read(&db, initial);
-    assert_eq!(history.result.answers[0].answer, Answer::EmptyRange { first_occupied: Some(occupied) });
-    assert!(history.witnesses[0].is_none());
-    assert!(read(&db, occupied).witnesses[0].is_some());
-    assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), Some(occupied));
-    assert!(matches!(guard(&mut db, 6), Err(Refusal::AssertFailed { guard: 0, .. })));
-}
-
-#[test]
-fn live_min_wakes_for_ties_but_skips_larger_values_and_their_expiry() {
-    use rtdb_typed::filter::{Column, Compare, Filter};
-    use rtdb_typed::submit::Instant;
-
-    let scope = ScopeFilter::Unrestricted;
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.expires = true;
-    def.columns.push(ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
-    def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let row = |id, body, n, expires: Option<i64>| {
-        let unit: &[u8] = match id { 1 => b"unit/minimum", 2 => b"unit/upper", _ => b"unit/other" };
-        let Mutation::Put { table, mut row } = put(id, body, unit) else { unreachable!() };
-        row.columns.insert("n".into(), Term::Value(n));
-        row.expires = expires.map(Instant::At);
-        Mutation::Put { table, row }
-    };
-    apply(&mut db, 2, vec![
-        row(1, "fox", Value::Int64(4), None), row(2, "fox", Value::Int64(7), Some(5)),
-        row(3, "fox", Value::Null, None), row(4, "badger", Value::Int64(1), None),
-    ]);
-    let mut query = text();
-    query.predicate.filter = Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("fox".into()) });
-    query.shape = Shape::LiveMin { index: "ordered".into(), column: "n".into() };
-    let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
-    let Answer::Groups(groups) = &read.result.answers[0].answer else { panic!("expected a minimum") };
-    assert_eq!(groups[0].measures, [Value::Int64(4)]);
-    let inline = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
-    let observation = read.recorded_answers[0].as_ref().unwrap();
-    let open = |db: &MemoryDatabase| db.register_held_witness(&observation.sealed, Some(&observation.recipe), &scope, false);
-    let held = open(&db).unwrap();
-    apply(&mut db, 6, vec![row(5, "fox", Value::Int64(8), None), row(6, "badger", Value::Int64(0), None)]);
-    for interest in [&inline, &held] {
-        assert_eq!(db.witness_changes(interest, &scope, Timestamp(6)).unwrap(), None);
-    }
-    apply(&mut db, 7, vec![row(7, "fox", Value::Int64(4), None)]);
-    for interest in [&inline, &held] {
-        assert_eq!(db.witness_changes(interest, &scope, Timestamp(7)).unwrap(), Some(db.cut().basis.version()));
-    }
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None, requested_at: None });
-    apply(&mut db, 8, vec![erase(b"unit/upper")]);
-    assert!(open(&db).is_ok());
-    apply(&mut db, 9, vec![erase(b"unit/minimum")]);
-    assert!(open(&db).is_err());
-}
-
-#[test]
 fn a_group_witness_folds_all_expirations_and_same_time_writes_before_waking() {
     use rtdb_typed::query::Measure;
     use rtdb_typed::submit::Instant;
@@ -10625,7 +10401,6 @@ fn a_witness_ends_when_a_row_of_its_answer_expires_without_a_sweep() {
             limit: 3, after: None,
         },
         Shape::Count,
-        Shape::LiveMin { index: "ordered".into(), column: "n".into() },
     ];
     for shape in shapes {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -10769,6 +10544,84 @@ fn an_expired_row_takes_no_place_in_an_exact_nearest_page() {
     assert_eq!(read(&query), (vec![vec![1], vec![2]], 3));
     query.predicate = query.predicate.and(Filter::live_at(10));
     assert_eq!(read(&query), (vec![vec![2], vec![3]], 2));
+}
+
+#[test]
+fn ordered_rows_seek_the_minimum_and_half_open_binary_ranges() {
+    use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "hash".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    def.indexes.push(IndexDef { name: "by_hash".into(), kind: IndexKind::Ordered { columns: vec!["hash".into()] } });
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let hashed = |id, hash| {
+        let Mutation::Put { table, mut row } = put(id, "fox", b"unit/one") else { unreachable!() };
+        row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![hash])));
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![hashed(1, 9), hashed(2, 3), hashed(3, 5)]);
+    let column = Column::Field("hash".into());
+    let bound = |op, key| Filter::Compare { column: column.clone(), op, value: Value::Binary(vec![key]) };
+    let range = |lo, hi| Some(Filter::And(vec![bound(Compare::Ge, lo), bound(Compare::Lt, hi)]));
+    for (filter, expected) in [(None, Some(2)), (range(5, 9), Some(3)), (range(6, 9), None)] {
+        let mut query = Query { shape: Shape::Rows {
+            project: Projection::All, order: vec![OrderKey { column: column.clone(), descending: false }],
+            limit: 1, after: None,
+        }, ..text() };
+        query.predicate.filter = filter;
+        let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), Some(&std::time::Instant::now))).unwrap();
+        let work = &read.result.work[0];
+        assert_eq!((work.access, work.index.as_deref()), (read::AccessPath::OrderedIndexSeek, Some("by_hash")));
+        let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("expected rows") };
+        assert_eq!(rows.len(), usize::from(expected.is_some()));
+        assert_eq!(rows.first().map(|(row, _)| row.id.clone()), expected.map(|id| vec![id]));
+    }
+}
+
+#[test]
+fn expiry_ordered_rows_page_ties_and_distinguish_stored_from_live() {
+    use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(def.clone())]);
+    let lasting = |id, at| {
+        let Mutation::Put { table, mut row } = put(id, "private", b"unit/one") else { unreachable!() };
+        row.expires = Some(Instant::At(at));
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![lasting(3, 10), lasting(2, 10), lasting(1, 12)]);
+    apply(&mut db, 10, vec![put(4, "plain", b"unit/two")]);
+    let bound = |op, at| Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at) };
+    let query = |project, after, filter| {
+        let mut query = Query { shape: Shape::Rows {
+            project, order: vec![OrderKey { column: Column::Expires, descending: false }], limit: 1, after,
+        }, ..text() };
+        query.predicate.filter = Some(filter);
+        query
+    };
+    let page = |query| {
+        let mut read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(10), Some(&std::time::Instant::now))).unwrap();
+        let work = &read.result.work[0];
+        assert_eq!((work.access, work.index.as_deref()), (read::AccessPath::OrderedIndexSeek, Some("_expires")));
+        let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("expected rows") };
+        (rows, resume)
+    };
+    let interval = Filter::And(vec![bound(Compare::Gt, 9), bound(Compare::Le, 10)]);
+    let (first, resume) = page(query(Projection::Expiry, None, interval.clone()));
+    assert_eq!(first[0].0.id, [2]);
+    assert!(first[0].0.columns.is_empty());
+    assert!(resume.is_some());
+    let (second, end) = page(query(Projection::Expiry, resume, interval.clone()));
+    assert_eq!(second[0].0.id, [3]);
+    assert!(end.is_none());
+    assert!(page(query(Projection::All, None, interval.clone())).0.is_empty());
+    assert_eq!(page(query(Projection::All, None, bound(Compare::Gt, 9))).0[0].0.id, [1]);
+    assert!(page(query(Projection::Expiry, None, bound(Compare::Gt, i64::MAX))).0.is_empty());
+    let private = Filter::And(vec![interval, Filter::IsNull(Column::Field("body".into()))]);
+    assert!(query(Projection::Expiry, None, private).check(&def).is_err());
 }
 
 #[test]

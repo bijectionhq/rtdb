@@ -175,15 +175,6 @@ pub fn complete_aggregate_witness_admitted(
     !complete || local_sections || indexed_members || exact_dest || placed_summary
 }
 
-/// Whether an unoccupied empty-range answer must be refused for missing its witness.
-#[cfg_attr(verus_keep_ghost, verus_spec(refused =>
-    ensures
-        refused == (is_unoccupied_empty_range && !has_witness),
-))]
-pub fn empty_range_witness_refused(is_unoccupied_empty_range: bool, has_witness: bool) -> bool {
-    is_unoccupied_empty_range && !has_witness
-}
-
 /// Whether a speculative read must be refused because an answer returned a retained continuation cursor.
 #[cfg_attr(verus_keep_ghost, verus_spec(refused =>
     ensures

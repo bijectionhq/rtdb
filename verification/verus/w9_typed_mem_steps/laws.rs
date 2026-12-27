@@ -37,8 +37,6 @@ fn seek_prefix_and_count_invariants_hold(
     assert(scr1 is Window);
     let owrc = seek_step::ordered_window_range_count(false, set_len);
     assert(owrc == 0usize);
-    let lmia = seek_step::live_min_index_admitted(false, true, true);
-    assert(!lmia);
     let hcb = seek_step::histories_cover_batch(3usize, 2usize);
     assert(!hcb);
     if let Some(next) = seek_step::prefix_product_step(product, set_len) {

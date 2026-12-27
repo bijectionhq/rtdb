@@ -821,25 +821,12 @@ entity TypedRead {
     -- A maintained view is an index of its table: a sum is a total grouped by the scope, and a set of distinct values and a top k are ordered indexes led by the scope.
     -- A view is read only where the definition at the cut declares exactly its index, and is refused elsewhere, so its cost never depends on the rows that it does not return.
     -- CompleteGroups requires an admitted ordered plan for a committed selection and folds every covered prefix before returning its one value witness.
-    -- LiveMin seeks the next column of an admitted ordered prefix and ignores null values.
-    -- Each prefix contributes its lowest admitted non-null value and the occurrences tied at that value.
-    -- The complete fold combines only the contributors tied at the overall minimum.
-    -- The live value witness compares the minimum and its ties after the whole admitted commit or expiry instant.
-    -- Held minimum erasure evidence reads the rows tied at the minimum through their signed prefixes.
-    -- EmptyRange tests one explicit place's leading binary index column over a half-open hash range and the versions strictly above after through the inclusive answering cut.
-    -- It requires full row authority and a continuous retained definition and owner history, without unresolved erasure evidence.
-    -- The signed section proves absence at the first included version and after each subsequent complete commit.
-    -- A row present at any included version prevents issuance even if the answering cut no longer contains it.
-    -- An empty result authenticates the lower version, the answering cut and exact index bounds in the ordinary derived witness.
-    -- Opening that witness as a live interest checks later ordered changes and has no row projection.
-    -- FirstExpiry answers the first instant in a half-open interval, open below, at which a row stored at the cut expires.
-    -- A filter that admits the greatest instant bounds no expiry range above, because no exclusive end follows that instant.
-    -- It includes rows whose expiry has passed and that no sweep has removed.
-    -- An expiry index entry only nominates its row. The version visible at the cut decides whether the instant is still its expiry.
-    -- It answers unknown, never an unproved instant, when the places or the resolved entries exceed their fixed limits.
-    -- An unknown's lower bound is an instant before which no selected row expires in the interval.
-    -- A reader that may not see every selected row receives one constant unknown, independent of stored rows and work limits.
-    -- It refuses a filter, staged edits and a moving present, and issues no value witness.
+    -- An ascending Rows page with limit one selects the least matching row, with the ordinary keyset ties.
+    -- A half-open bound on the leading ordered field tests occupancy at this cut alone.
+    -- On a lifetime table, a comparison requiring an expiry and ascending _expires order allow a seek per place.
+    -- The open lower and closed upper bounds select (after, through], including the greatest instant when requested.
+    -- A posting nominates a row whose visible version must still carry that expiry and satisfy the predicate.
+    -- The expiry projection includes passed deadlines until sweep, while ordinary projections require live rows.
     -- When the value witness exceeds the inline budget, the caller redeems its sealed recipe and retained answer handle together.
     -- Held aggregate custody stores the original ranges and digest of that recipe; the sealed client recipe carries the live value inputs.
     -- Opening the held aggregate for Changes checks the cut, scope and erasure dependencies before restoring the matcher on the exact held ranges.
@@ -1362,11 +1349,11 @@ entity TypedRead {
 
     invariant ExpiredAndErasedReadAbsent {
         -- A row whose _expires has passed at the cut, and a version an erase masked, reads as absent.
-        -- The one exception is a row page read in primary order under the expiry projection: it answers an expired-but-unswept
-        -- row's system columns, never a declared column, so the row's owner can judge its lifetime before the sweep.
-        -- FirstExpiry states an instant and no row, so it answers no expired row.
-        -- Admission requires a lifetime table, no overlay or section continuation, and either no filter or exact id equality.
-        -- Primary selection and recorded replay skip only the expiry comparison, including at the minimum timestamp.
+        -- The expiry projection may return an expired unswept row's system columns alone on a lifetime table.
+        -- It requires committed rows without a section continuation.
+        -- Primary order permits no filter or exact id equality.
+        -- Ascending expiry order requires an expiry comparison and permits only _expires in the filter.
+        -- Selection and recorded replay skip only the expiry comparison, including at the minimum timestamp.
         -- A sweep or replacement changes the visible version at its own cut.
         -- A SQL scan judges the lifetime at the last instant of its system window: the cut, or t FOR SYSTEM_TIME AS OF t.
         -- A statement of an open transaction judges its current rows at the transaction's own time, never at the older cut.
@@ -3107,7 +3094,7 @@ entity ReadWithVersions {
 -- Each query gets its own ceiling. Charge row images before client projection, keysets, section continuations,
 -- all ranked footprints, metadata, vector and fusion reports, each join side and its cursor, and the join cursor.
 -- A sealed footprint uses the same slot width as an open one. Count contributor frames pay their admitted charge.
--- Count, total, aggregate, first-expiry, empty-range and schema pages pay for the values or definitions they return.
+-- Count, total, aggregate and schema pages pay for the values or definitions they return.
 -- The live and sealed Data routes independently bound the completed encoded ReadPage by the server transport limit.
 -- Measure after the last clock witness, before yielding. The gRPC frame limit still applies to the enclosing reply.
 -- Equality fits and overflow refuses PageBytes with only the requested ceiling, without returning a cursor or rewriting an authenticated answer.

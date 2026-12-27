@@ -109,7 +109,7 @@ pub enum Projection {
     All,
     Columns(BTreeSet<String>),
     /// Only the system columns, of expired-but-unswept rows too: the lifetime a row's owner judges.
-    /// No declared column comes back, and only a row page read in primary order may ask for it.
+    /// Only primary pages and ascending expiry ranges may ask for it.
     Expiry,
 }
 
@@ -146,7 +146,7 @@ impl Projection {
     pub(crate) fn check(&self, def: &TableDef) -> Result<(), String> {
         match self {
             Self::All => Ok(()),
-            Self::Expiry => Err("Only a row page read in primary order reads expired rows".into()),
+            Self::Expiry => Err("Only a row page reads expired rows".into()),
             Self::Columns(columns) => check_names(def, columns.iter().map(|column| (Use::Shown, column.as_str()))),
         }
     }
@@ -241,10 +241,6 @@ pub enum Shape {
     CountContributors(crate::count_contributors::Request),
     /// A complete signed group fold over every admitted prefix at one committed cut.
     CompleteGroups { group_by: Vec<String>, measures: Vec<Measure> },
-    /// The minimum next column of a covered ordered prefix and its contributing occurrences.
-    LiveMin { index: String, column: String },
-    /// Historical absence in a leading binary index column, up to the answering cut.
-    EmptyRange { index: String, after: rtdb_value::coord::Version, lower: Vec<u8>, upper: Vec<u8> },
     /// A committed physical-IID page that completes whole cells.
     StrictScan { cells: rtdb_domain::cell::CellRange, project: Projection, limit: u32 },
     /// At most `limit` pairs from a left spatial page and the right spatial index.
@@ -263,9 +259,6 @@ pub enum Shape {
     NearestJoin {
         left: Box<Shape>, origin: String, right: JoinRight, radius_m: F64, per: u32, after: Option<JoinCursor>,
     },
-    /// The first expiry in `(after, through]` among the rows stored at the cut, expired unswept ones included.
-    /// Without `through` the interval is unbounded above.
-    FirstExpiry { after: i64, through: Option<i64> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,30 +331,6 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFo
     /// lie within the radius and continues nothing.
     Joined { left: RankedPage<R, D>, right: Vec<RankedPage<R, D>>, right_def: Box<TableDef>, resume: Option<JoinCursor> },
     Described(crate::read::Described),
-    EmptyRange { first_occupied: Option<rtdb_value::coord::Version> },
-    FirstExpiry(FirstExpiry),
-}
-
-/// When time alone first removes a stored row from a selection. A commit after the cut is outside the answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FirstExpiry {
-    /// The first instant at which a selected row expires.
-    At(i64),
-    /// No selected row expires in the interval.
-    Absent,
-    /// The read proved neither. No selected row expires in the interval before `not_before`.
-    Unknown { reason: ExpiryUnknown, not_before: Option<i64> },
-}
-
-/// Why a read answers no first expiry. The reason never depends on a row the reader cannot see.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExpiryUnknown {
-    /// The reader's labels restrict the table, whether or not they hide a row.
-    ReaderScope,
-    /// The selection holds more places than one read seeks.
-    Places,
-    /// The index holds more entries before the answer than one read resolves.
-    Examined,
 }
 
 /// Narrow caller coordinates once, before choosing a snapshot or maintenance.
@@ -400,7 +369,6 @@ fn format_unserved_column(table: &TableName, missing: bool, used: Use, name: &st
         Use::Grouped => format!("Table {table} cannot group by {name}"),
         _ if missing => format!("Table {table} has no column {name}"),
         Use::Shown | Use::Extreme | Use::Summed => format!("Column {name} of {table} cannot be measured that way"),
-        Use::Bounded => format!("Column {name} of {table} holds no bytes"),
         Use::Nearest(len) => format!("Column {name} of {table} holds no vectors of length {len}"),
         Use::Origin => format!("Column {name} of {table} holds no points or geometries"),
     }
@@ -449,6 +417,11 @@ impl Query {
         matches!(&self.shape, Shape::Rows { project, .. } | Shape::PrimaryRows { project, .. } if project.admits_expired())
     }
 
+    pub(crate) fn orders_by_expiry(&self) -> bool {
+        matches!(&self.shape, Shape::Rows { order, .. }
+            if matches!(order.as_slice(), [OrderKey { column: crate::filter::Column::Expires, descending: false }]))
+    }
+
     pub fn is_describe(&self) -> bool { matches!(self.shape, Shape::Describe) }
 
     /// Only this all-place selection has a complete native series replay.
@@ -488,9 +461,6 @@ impl Query {
             Shape::CountContributors(_) => Kind::CountContributors,
             Shape::Aggregate { .. } => Kind::Aggregate,
             Shape::CompleteGroups { .. } => Kind::CompleteGroups,
-            Shape::LiveMin { .. } => Kind::LiveMin,
-            Shape::EmptyRange { .. } => Kind::EmptyRange,
-            Shape::FirstExpiry { .. } => Kind::FirstExpiry,
             Shape::Total { .. } => Kind::Total,
             Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => Kind::Ranked,
             Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } => Kind::Composed,
@@ -501,16 +471,19 @@ impl Query {
     fn asked(&self, def: &TableDef) -> Asked {
         use crate::filter::{Column, Compare, Filter};
         let predicate = &self.predicate;
+        let expiry_range = self.orders_by_expiry() && predicate.filter.as_ref().is_some_and(|filter| {
+            filter.references_only(&|column| *column == Column::Expires) && crate::seek::expiry_range(filter).is_some()
+        });
         Asked {
             kind: self.kind(),
             inside: self.inside(),
             staged: !self.staged.is_empty(),
             members: predicate.has_membership(),
             every_place: predicate.every_place(),
-            one_place: predicate.places.len() == 1 && predicate.families.is_empty(),
             filtered: match &predicate.filter {
                 None => Filtered::No,
-                Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(_) }) => Filtered::ById,
+                Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(_) }) => Filtered::BySystemColumn,
+                Some(_) if expiry_range => Filtered::BySystemColumn,
                 Some(_) => Filtered::Otherwise,
             },
             names_unit: matches!(self.shape, Shape::UnitRows { .. }) && crate::read::query_posting(self).is_some(),
@@ -521,10 +494,10 @@ impl Query {
                 ValidSelect::Overlaps(_) => Times::Window,
             },
             expired: self.reads_expiry(),
-            in_key_order: matches!(&self.shape, Shape::Rows { order, .. } if crate::read::primary_order(predicate, order)),
+            allowed_expiry_order: expiry_range
+                || matches!(&self.shape, Shape::Rows { order, .. } if crate::read::primary_order(predicate, order)),
             moving: matches!(self.shape, Shape::Total { frame: Some(frame), .. } if frame.moving_valid_time),
             retention_hold: predicate.table.is_retention_hold(),
-            temporal: def.valid_time(),
             expires: def.expires,
             series: def.instant_series(),
         }
@@ -603,17 +576,6 @@ impl Query {
             return Err("The unit cursor must name a row key in the selected places".into());
         }
         Ok(())
-    }
-
-    fn check_empty_range(index: &str, lower: &[u8], upper: &[u8], def: &TableDef) -> Result<(), String> {
-        if !query_step::empty_range_bounds_valid(lower.len(), upper.len(), lower < upper) {
-            return Err("An empty-range read requires increasing binary hash bounds of at most 64 bytes".into());
-        }
-        match def.index(index).map(|index| &index.kind) {
-            Some(IndexKind::Ordered { columns }) if columns.first()
-                .is_some_and(|column| check_names(def, [(Use::Bounded, column.as_str())]).is_ok()) => Ok(()),
-            _ => Err("An empty-range read requires an ordered index led by a binary column".into()),
-        }
     }
 
     fn check_aggregate_shape(group_by: &[String], measures: &[Measure], def: &TableDef) -> Result<(), String> {
@@ -699,36 +661,19 @@ impl Query {
         }
     }
 
-    fn check_bounds_or_expiry(&self, def: &TableDef) -> Result<(), String> {
-        match &self.shape {
-            Shape::StrictScan { cells, project: projection, .. } => {
-                if !query_step::strict_scan_cells_valid(cells.start, cells.end_wide()) {
-                    return Err(Refusal::StrictScan.text().into());
-                }
-                projection.check(def)
-            }
-            Shape::EmptyRange { index, lower, upper, .. } => Self::check_empty_range(index, lower, upper, def),
-            Shape::FirstExpiry { after, through } => {
-                if !query_step::first_expiry_interval_valid(*after, *through) {
-                    return Err("A first expiry requires an interval that ends after it starts".into());
-                }
-                Ok(())
-            }
-            _ => self.check_ranked_or_composed(def),
-        }
-    }
-
     fn check_summary_or_scan(&self, def: &TableDef) -> Result<(), String> {
         match &self.shape {
-            Shape::LiveMin { index, column } => match def.index(index).map(|index| &index.kind) {
-                Some(IndexKind::Ordered { columns }) if columns.contains(column) => Ok(()),
-                _ => Err("A live minimum names a column of an ordered index".into()),
-            },
             Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
                 Self::check_aggregate_shape(group_by, measures, def)
             }
             Shape::Total { index: name, group, frame: _ } => self.check_total_shape(name, group, def),
-            _ => self.check_bounds_or_expiry(def),
+            Shape::StrictScan { cells, project, .. } => {
+                if !query_step::strict_scan_cells_valid(cells.start, cells.end_wide()) {
+                    return Err(Refusal::StrictScan.text().into());
+                }
+                project.check(def)
+            }
+            _ => self.check_ranked_or_composed(def),
         }
     }
 

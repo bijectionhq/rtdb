@@ -58,10 +58,6 @@
     "proof::rollover_step::highest": "rust/crates/telemetry/src/metrics/rollover_step.rs",
     "proof::rollover_step::wrapping_sum": "rust/crates/telemetry/src/metrics/rollover_step.rs",
     "proof::rollover_step::counted": "rust/crates/telemetry/src/metrics/rollover_step.rs",
-    "proof::witness_step::fields_before": "rust/crates/typed/src/summary_witness/witness_step.rs",
-    "proof::witness_step::ends_first": "rust/crates/typed/src/summary_witness/witness_step.rs",
-    "proof::witness_step::entry_role": "rust/crates/typed/src/summary_witness/witness_step.rs",
-    "proof::witness_step::minimum_moved": "rust/crates/typed/src/summary_witness/witness_step.rs",
     "proof::witness_step::anchors": "rust/crates/typed/src/summary_witness/witness_step.rs",
     "proof::witness_step::column_is_quiet": "rust/crates/typed/src/summary_witness/witness_step.rs",
     "proof::witness_step::net_count": "rust/crates/typed/src/summary_witness/witness_step.rs",
@@ -477,74 +473,6 @@
         {
           "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "counted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c05_witness_fields_before": {
-      "defect": "Counts the measured column among those before it.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
-          "find": "    if width > 0 { width - 1 } else { 0 }\n",
-          "replace": "    width\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
-          "function": "fields_before",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c05_witness_ends_first": {
-      "defect": "Leaves the least value's rows open past the end of the range.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
-          "find": "    !range_open && (value_open || range_first)\n",
-          "replace": "    !range_open && range_first\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
-          "function": "ends_first",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c05_witness_entry_role": {
-      "defect": "Counts a value that can't move the least.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
-          "find": "    if null || !watched {\n",
-          "replace": "    if null {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
-          "function": "entry_role",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c05_witness_minimum_moved": {
-      "defect": "Passes over a change of who contributes the least value.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
-          "find": "    ties != 0 || !same_contributors || lower\n",
-          "replace": "    ties != 0 || lower\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
-          "function": "minimum_moved",
           "category": "postcondition not satisfied"
         }
       ]

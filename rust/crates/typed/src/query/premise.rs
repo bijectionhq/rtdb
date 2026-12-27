@@ -4,14 +4,13 @@
 //! section cursor begins again at its start. `Query::check` runs before every read, and this step in it refuses the
 //! requests that a reader would answer wrongly:
 //!
-//! - The primary walk, the unit page, the totals, the live minimum, the empty range, the first expiry, the strict scan and
+//! - The primary walk, the unit page, the totals, the strict scan and
 //!   the complete counts and groups read committed rows alone: `reads_committed_only`.
 //! - Only an ordered page, an aggregate over an index and a strict scan go on inside a section: `goes_on_inside`.
 //! - The members of an indexed place set come from the registry at the cut, where staged rows add none.
 //! - Rows past their lifetime show the system columns, to whoever may name the row. A filter would tell of the other
 //!   columns by which rows are missing: `may_show_expired`.
-//! - The empty range, the first expiry, the strict scan and the live minimum apply no filter, or fix their places before
-//!   they read: `selects_what_it_reads`.
+//! - Strict scans read every place without a filter: `selects_what_it_reads`.
 //!
 //! `query/names.rs` holds what a request says of columns and group values.
 //!
@@ -36,9 +35,6 @@ pub(super) enum Kind {
     CountContributors,
     Aggregate,
     CompleteGroups,
-    LiveMin,
-    EmptyRange,
-    FirstExpiry,
     Total,
     /// Text, vector and spatial pages.
     Ranked,
@@ -60,8 +56,8 @@ pub(super) enum Inside {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Filtered {
     No,
-    /// By one id and nothing else.
-    ById,
+    /// By one id or comparisons of expiry timestamps alone.
+    BySystemColumn,
     Otherwise,
 }
 
@@ -84,19 +80,17 @@ pub(super) struct Asked {
     /// Its places are the members of an indexed set.
     pub(super) members: bool,
     pub(super) every_place: bool,
-    /// It names one place, and no family.
-    pub(super) one_place: bool,
+    /// Which columns its filter can reveal.
     pub(super) filtered: Filtered,
     pub(super) names_unit: bool,
     pub(super) times: Times,
     /// It is a row page that shows rows past their lifetime.
     pub(super) expired: bool,
-    /// It is a row page in the order of the storage keys.
-    pub(super) in_key_order: bool,
+    /// It uses primary order or an ascending range of expiry timestamps.
+    pub(super) allowed_expiry_order: bool,
     /// It is a total whose valid instant moves with the clock.
     pub(super) moving: bool,
     pub(super) retention_hold: bool,
-    pub(super) temporal: bool,
     pub(super) expires: bool,
     pub(super) series: bool,
 }
@@ -118,9 +112,6 @@ pub(super) enum Refusal {
     CompleteCount,
     CountContributors,
     CompleteGroups,
-    LiveMin,
-    EmptyRange,
-    FirstExpiry,
     Total,
     MovingTotal,
 }
@@ -146,11 +137,11 @@ pub(super) open spec fn goes_on_inside(kind: Kind, inside: Inside) -> bool {
     }
 }
 
-/// Which rows are past their lifetime is told by the system columns alone, and by a committed page in key order.
+/// Which rows are past their lifetime is told by the system columns alone, and by a committed page in primary or expiry order.
 pub(super) open spec fn may_show_expired(asked: Asked) -> bool {
     &&& asked.expires && !asked.staged && asked.inside is Nothing
     &&& !(asked.filtered is Otherwise)
-    &&& asked.kind is Rows ==> asked.in_key_order
+    &&& asked.kind is Rows ==> asked.allowed_expiry_order
 }
 
 /// The selection says no more than what the reader of the kind applies.
@@ -159,12 +150,8 @@ pub(super) open spec fn selects_what_it_reads(asked: Asked) -> bool {
         Kind::Describe => asked.every_place && asked.filtered is No && asked.times is All,
         // It reads the table by its cells.
         Kind::StrictScan => asked.every_place && asked.filtered is No && !asked.retention_hold,
-        // It seeks the entries of one place, which say nothing of time.
-        Kind::EmptyRange => asked.one_place && asked.filtered is No && asked.times is All && !asked.temporal && !asked.expires,
-        // It reads the index of expiries, which holds no other column. No expiry says when the present moves on.
-        Kind::FirstExpiry => asked.expires && asked.filtered is No && !(asked.times is Present),
         // They walk the index place by place.
-        Kind::CompleteGroups | Kind::LiveMin => !asked.every_place,
+        Kind::CompleteGroups => !asked.every_place,
         Kind::UnitRows => asked.names_unit,
         Kind::Total => asked.moving ==> asked.times is At,
         _ => true,
@@ -215,7 +202,7 @@ pub(super) fn refused(asked: Asked) -> Option<Refusal> {
     let all_times = matches!(asked.times, Times::All);
     match asked.kind {
         Kind::Series | Kind::Count | Kind::Aggregate | Kind::Ranked | Kind::Composed => None,
-        Kind::Rows => if asked.expired && !asked.in_key_order { Some(Refusal::ExpiredOrder) } else { None },
+        Kind::Rows => if asked.expired && !asked.allowed_expiry_order { Some(Refusal::ExpiredOrder) } else { None },
         Kind::Describe => if asked.every_place && unfiltered && all_times && !asked.staged { None } else { Some(Refusal::Describe) },
         Kind::PrimaryRows => if asked.staged { Some(Refusal::PrimaryRows) } else { None },
         Kind::UnitRows => if !asked.names_unit { Some(Refusal::UnitUnnamed) } else if asked.staged { Some(Refusal::UnitRows) } else { None },
@@ -223,17 +210,6 @@ pub(super) fn refused(asked: Asked) -> Option<Refusal> {
         Kind::CompleteCount => if asked.staged { Some(Refusal::CompleteCount) } else { None },
         Kind::CountContributors => Some(Refusal::CountContributors),
         Kind::CompleteGroups => if asked.staged || asked.every_place { Some(Refusal::CompleteGroups) } else { None },
-        Kind::LiveMin => if asked.staged || asked.every_place { Some(Refusal::LiveMin) } else { None },
-        Kind::EmptyRange => if asked.one_place && unfiltered && all_times && !asked.staged && !asked.temporal && !asked.expires {
-            None
-        } else {
-            Some(Refusal::EmptyRange)
-        },
-        Kind::FirstExpiry => if asked.expires && unfiltered && !asked.staged && !matches!(asked.times, Times::Present) {
-            None
-        } else {
-            Some(Refusal::FirstExpiry)
-        },
         Kind::Total => if asked.staged {
             Some(Refusal::Total)
         } else if asked.moving && !matches!(asked.times, Times::At) {
@@ -290,8 +266,8 @@ impl Refusal {
             Self::Section => "A section position must continue the same committed read operator",
             Self::Series => "Instant series require the native series operator",
             Self::Members => "An indexed place set requires a committed read",
-            Self::Expired => "Expiry requires a committed lifetime page with no filter except an exact id",
-            Self::ExpiredOrder => "Expiry requires primary row order",
+            Self::Expired => "Expiry requires a committed lifetime page with an exact id, an expiry range or no filter",
+            Self::ExpiredOrder => "Expiry requires primary order or an ascending expiry range",
             Self::Describe => "Describe selects only a table",
             Self::PrimaryRows => "A primary row page requires a committed view and a storage-key continuation",
             Self::UnitUnnamed => "A unit page requires a binary unit in the predicate",
@@ -300,9 +276,6 @@ impl Refusal {
             Self::CompleteCount => "A complete count requires a committed view and starts at the beginning",
             Self::CountContributors => "A count contributor read requires an authenticated observation",
             Self::CompleteGroups => "Complete groups require a committed view of selected places starting at the beginning",
-            Self::LiveMin => "A live minimum requires a committed view of selected places",
-            Self::EmptyRange => "An empty-range read requires one explicit place of a committed table without valid time or expiry",
-            Self::FirstExpiry => "A first expiry requires a committed lifetime table without a filter or a moving present",
             Self::Total => "A signed total requires a committed view",
             Self::MovingTotal => "A moving total requires a valid-time instant",
         }

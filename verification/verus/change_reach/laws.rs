@@ -91,7 +91,7 @@ fn a_selected_expiry_is_sought(terms: &[(Compare, i64)], place: &[u8]) -> (out: 
         ==> #[trigger] reaches(range, expires_spec(place@, at, id)),
 {
     match expiry_window(terms) {
-        Some((from, to)) => Some(expiring_at(place, from, Some(to))),
+        Some((from, to)) => Some(expiring_at(place, from, to)),
         None => None,
     }
 }

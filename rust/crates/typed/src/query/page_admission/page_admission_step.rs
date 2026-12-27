@@ -19,12 +19,6 @@ pub open spec fn grown(ended: bool, pairs: int, size: int, limit: int) -> Option
     if !ended && pairs + size <= limit { Some(pairs + size) } else { None }
 }
 
-/// The window is open below, closed above, and an observed deadline lies in it.
-pub open spec fn in_window(after: i64, through: Option<i64>, observed: Option<i64>) -> bool {
-    (through is Some ==> after < through->0)
-        && (observed is Some ==> after < observed->0 && (through is Some ==> observed->0 <= through->0))
-}
-
 }
 
 /// Whether a fusion joins at least two legs, no more than `most`, and has one report slot for each.
@@ -144,15 +138,4 @@ pub(super) fn page_fits(rows: usize, limit: usize, cursor_beyond: bool) -> bool 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> key == width && held == measures))]
 pub(super) fn group_shape(key: usize, held: usize, width: usize, measures: usize) -> bool {
     key == width && held == measures
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> in_window(after, through, observed)))]
-pub(super) fn expiry_window(after: i64, through: Option<i64>, observed: Option<i64>) -> bool {
-    let opens = match through { None => true, Some(end) => after < end };
-    let holds = match (observed, through) {
-        (None, _) => true,
-        (Some(at), None) => after < at,
-        (Some(at), Some(end)) => after < at && at <= end,
-    };
-    opens && holds
 }

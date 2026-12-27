@@ -2,7 +2,7 @@
 //!
 //! Covers projection lattice combination and column retention, vector probe
 //! dimension checks, positive live multiplicity admission, instant-series and
-//! strict-scan/empty-range/first-expiry query validation, section continuation
+//! strict-scan query validation, section continuation
 //! gating, vector cursor layout selection, and group admission / checked count
 //! accumulation.
 //!
@@ -12,9 +12,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Maximum byte length of `Shape::EmptyRange` lower/upper hash bounds.
-pub const MAX_EMPTY_RANGE_BYTES: usize = 64;
 
 /// Pure tag mirroring `query::Projection`.
 #[derive(Clone, Copy)]
@@ -112,33 +109,6 @@ pub fn instant_series_shape_valid(
 ))]
 pub fn strict_scan_cells_valid(start: u64, end_wide: u128) -> bool {
     (start as u128) < end_wide
-}
-
-/// Checks whether `Shape::EmptyRange` lower/upper bounds fit `MAX_EMPTY_RANGE_BYTES` and strictly increase.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (lower_len <= MAX_EMPTY_RANGE_BYTES && upper_len <= MAX_EMPTY_RANGE_BYTES && lower_lt_upper),
-))]
-pub fn empty_range_bounds_valid(
-    lower_len: usize,
-    upper_len: usize,
-    lower_lt_upper: bool,
-) -> bool {
-    lower_len <= MAX_EMPTY_RANGE_BYTES && upper_len <= MAX_EMPTY_RANGE_BYTES && lower_lt_upper
-}
-
-/// Checks whether a `Shape::FirstExpiry` interval `(after, through]` ends strictly after `after`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> match through {
-            Some(t) => t > after,
-            None => true,
-        },
-))]
-pub fn first_expiry_interval_valid(after: i64, through: Option<i64>) -> bool {
-    match through {
-        Some(t) => t > after,
-        None => true,
-    }
 }
 
 /// Selects the vector ranked-cursor layout tag (`4` for temporal non-point valid selection, `1` otherwise).

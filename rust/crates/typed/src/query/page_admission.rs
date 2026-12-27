@@ -247,10 +247,6 @@ pub fn fragments(
     }) && groups.is_sorted_by(|left, right| super::tuple_expr::compare_key(&left.key, &right.key).is_lt())
 }
 
-pub fn expiry_window(after: i64, through: Option<i64>, observed: Option<i64>) -> bool {
-    step::expiry_window(after, through, observed)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,8 +287,6 @@ mod tests {
         };
         assert!(!groups(1, &[Measure::Count], &[decimal(1, 20), decimal(2, 200)], |_| true));
         assert!(groups(1, &[Measure::Count], &[decimal(2, 150), decimal(1, 20)], |_| true));
-        assert!(expiry_window(1, Some(2), Some(2)));
-        assert!(!expiry_window(1, Some(2), Some(1)));
     }
 
     #[test]

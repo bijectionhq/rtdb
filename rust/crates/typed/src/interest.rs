@@ -315,9 +315,6 @@ impl WitnessInterest {
     }
 
     pub fn new(evidence: WitnessEvidence<WitnessSelection, SummaryWitness>, filter: Option<Filter>, positioned: bool) -> Self {
-        let watches_empty = evidence.footprint().live_summary()
-            .is_some_and(|(_, summary)| matches!(summary, SummaryWitness::EmptyRange { .. }));
-        let positioned = interest_step::delivers_rows(positioned, watches_empty);
         let rows = positioned.then(|| {
             let selected = evidence.selection().predicate();
             match evidence.footprint().membership_destinations() {

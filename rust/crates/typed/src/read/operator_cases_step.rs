@@ -61,13 +61,6 @@ pub(super) fn page_limit() -> u32 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (0i64, None),
-))]
-pub(super) fn first_expiry() -> (i64, Option<i64>) {
-    (0, None)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (indexed_by(Index::Ordered), 0i64),
 ))]
 pub(super) fn count_predicate() -> (Field, i64) {

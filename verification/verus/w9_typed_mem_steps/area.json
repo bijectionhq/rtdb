@@ -22,7 +22,6 @@
     "proof::seek_step::ordered_window_range_count": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::ordered_window_restricted": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::prefix_product_step": "rust/crates/typed/src/seek/seek_step.rs",
-    "proof::seek_step::live_min_index_admitted": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::aggregate_summary_needs_id": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::has_single_id_run": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::candidate_row_admitted": "rust/crates/typed/src/seek/seek_step.rs",
@@ -59,7 +58,6 @@
     "proof::recorded_answer_step::ranked_capture_refused": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::fuse_pairing_slot_mismatch": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::membership_window_overlaps": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::live_min_row_contributes": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::spatial_replay_row_admitted": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::admits_place_set_dependency": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::recorded_body_tag_kind": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
@@ -75,8 +73,6 @@
     "proof::query_step::live_rows_positive": "rust/crates/typed/src/query/query_step.rs",
     "proof::query_step::instant_series_shape_valid": "rust/crates/typed/src/query/query_step.rs",
     "proof::query_step::strict_scan_cells_valid": "rust/crates/typed/src/query/query_step.rs",
-    "proof::query_step::empty_range_bounds_valid": "rust/crates/typed/src/query/query_step.rs",
-    "proof::query_step::first_expiry_interval_valid": "rust/crates/typed/src/query/query_step.rs",
     "proof::query_step::vector_cursor_layout": "rust/crates/typed/src/query/query_step.rs",
     "proof::query_step::admit_group_release_bytes": "rust/crates/typed/src/query/query_step.rs",
     "proof::query_step::group_count_at_limit": "rust/crates/typed/src/query/query_step.rs",
@@ -296,23 +292,6 @@
         {
           "file": "rust/crates/typed/src/seek/seek_step.rs",
           "function": "prefix_product_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_seek_live_min_ignores_name": {
-      "defect": "Admits LiveMin index without matching index name.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/seek/seek_step.rs",
-          "find": ") -> bool {\n    same_name && predicate_in_ranges && next_col_matches\n}",
-          "replace": ") -> bool {\n    predicate_in_ranges && next_col_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/seek/seek_step.rs",
-          "function": "live_min_index_admitted",
           "category": "postcondition not satisfied"
         }
       ]
@@ -929,23 +908,6 @@
         }
       ]
     },
-    "w9_rec_live_min_ignores_access": {
-      "defect": "Includes LiveMin row without checking access_admits.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
-          "find": ") -> bool {\n    valid_admits && live_at_cut && pred_matches && access_admits && min_contributes\n}",
-          "replace": ") -> bool {\n    valid_admits && live_at_cut && pred_matches && min_contributes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
-          "function": "live_min_row_contributes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w9_rec_spatial_replay_allows_staged": {
       "defect": "Admits spatial replay row that was edited in staged overlay.",
       "mutate": [
@@ -1197,40 +1159,6 @@
         {
           "file": "rust/crates/typed/src/query/query_step.rs",
           "function": "strict_scan_cells_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_qry_empty_range_ignores_order": {
-      "defect": "Admits EmptyRange bounds without verifying lower < upper.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/query/query_step.rs",
-          "find": ") -> bool {\n    lower_len <= MAX_EMPTY_RANGE_BYTES && upper_len <= MAX_EMPTY_RANGE_BYTES && lower_lt_upper\n}",
-          "replace": ") -> bool {\n    lower_len <= MAX_EMPTY_RANGE_BYTES && upper_len <= MAX_EMPTY_RANGE_BYTES\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/query/query_step.rs",
-          "function": "empty_range_bounds_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_qry_first_expiry_allows_equal": {
-      "defect": "Admits FirstExpiry interval with through == after.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/query/query_step.rs",
-          "find": "pub fn first_expiry_interval_valid(after: i64, through: Option<i64>) -> bool {\n    match through {\n        Some(t) => t > after,",
-          "replace": "pub fn first_expiry_interval_valid(after: i64, through: Option<i64>) -> bool {\n    match through {\n        Some(t) => t >= after,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/query/query_step.rs",
-          "function": "first_expiry_interval_valid",
           "category": "postcondition not satisfied"
         }
       ]

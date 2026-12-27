@@ -12,7 +12,6 @@ mod reads_w40_step;
 use super::*;
 use rtdb_index::read_token::SectionCursorToken;
 use rtdb_typed::query::SectionCursor;
-use super::memory_step::PublicationCheck;
 
 /// Recorded answers either join a memory transaction under the family lock
 /// or leave the evaluator as an uninstalled batch owned by the WAL session.
@@ -261,7 +260,7 @@ impl MemoryDatabase {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
             let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
             let Some(payload) = evidence.encode()? else {
-                return if matches!(query.shape, Shape::EmptyRange { .. }) { Err(DerivedReadToken::invalid()) } else { Ok(None) };
+                return Ok(None);
             };
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload)
                 .map(|sealed| Some(GuardToken::sealed(sealed.into_bytes()).encode()))
@@ -274,18 +273,12 @@ impl MemoryDatabase {
         ).await?;
         let recorded_answers = records.answers;
         let fuse_records = records.components;
-        let empty_range = queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. }));
-        let check = memory_step::publication_check(empty_range, !pending.is_empty());
-        if !matches!(check, PublicationCheck::NoCheck) {
+        if !pending.is_empty() {
             // Another family member may have erased inputs across an await. Validate the entire
             // batch under the ledger lock before publishing any observations.
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             let closed = family.closed_units(id);
-            if matches!(check, PublicationCheck::MaskAndRecords) && closed != erased {
-                report.observe_cover(family.mask_cover(id)?)?;
-                return Err(DerivedReadToken::invalid());
-            }
             for (_, held) in &pending {
                 held.erasure.check(|unit| closed.contains(unit), |_, _| false)?;
             }
@@ -293,7 +286,7 @@ impl MemoryDatabase {
                 // No live answer exists until the authenticated record installs.
                 // Encoding a fused read includes every component, once per handle.
                 *record = self.encode_answer_batch(pending)?;
-            } else if !pending.is_empty() {
+            } else {
                 // A page cursor and a replay token have independent lifetimes. Even an exhausted
                 // page can issue a guard, and fetching it never consumes an earlier page's token.
                 let mut answers = self.answers.lock().expect("memory answer holds");

@@ -90,8 +90,6 @@
     "proof::source_step::budget_checked_total": "rust/crates/typed-memory/src/memory/source_step.rs",
     "proof::source_step::budget_release_keep": "rust/crates/typed-memory/src/memory/source_step.rs",
     "proof::source_step::budget_headroom": "rust/crates/typed-memory/src/memory/source_step.rs",
-    "proof::source_step::restore_intervenes": "rust/crates/typed-memory/src/memory/source_step.rs",
-    "proof::source_step::empty_range_history_admitted": "rust/crates/typed-memory/src/memory/source_step.rs",
     "proof::source_step::row_admit_precheck": "rust/crates/typed-memory/src/memory/source_step.rs",
     "proof::source_step::place_keys_at_limit": "rust/crates/typed-memory/src/memory/source_step.rs",
     "proof::source_step::section_mask_needed": "rust/crates/typed-memory/src/memory/source_step.rs",
@@ -1183,40 +1181,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/source_step.rs",
           "function": "budget_headroom",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_source_restore_intervenes_ignores_cap": {
-      "defect": "Treats restore at or above latest as intervening.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
-          "find": "pub fn restore_intervenes(cap: u64, marker: u64, after: u64, latest: u64) -> bool {\n    marker > after && cap < latest\n}",
-          "replace": "pub fn restore_intervenes(cap: u64, marker: u64, after: u64, latest: u64) -> bool {\n    marker > after\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
-          "function": "restore_intervenes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_source_empty_range_ignores_erased": {
-      "defect": "Admits empty range history even when erased set is non-empty.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
-          "find": "    gen_matches && erased_empty && !has_intervening_restore && !has_wholesale_change\n}",
-          "replace": "    gen_matches && !has_intervening_restore && !has_wholesale_change\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
-          "function": "empty_range_history_admitted",
           "category": "postcondition not satisfied"
         }
       ]

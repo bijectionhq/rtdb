@@ -41,7 +41,6 @@
     "proof::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
-    "proof::materialized_w40_step::is_minimum": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::row_order": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::laws::an_area_lies_in_one_home": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::only_a_pool_area_needs_a_pool": "verification/verus/w40_c03_steps/laws.rs",
@@ -460,23 +459,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
           "function": "is_as_sent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40-c03-materialized-is-minimum": {
-      "defect": "Takes a group with a key for a minimum.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
-          "find": "    key == 0 && measures == 1\n",
-          "replace": "    measures == 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
-          "function": "is_minimum",
           "category": "postcondition not satisfied"
         }
       ]

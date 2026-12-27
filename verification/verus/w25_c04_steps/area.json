@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for BM25 term weights, birth-root protection, row placement, stored refusals, first-expiry searches and pool key orders.",
+  "summary": "Pure decisions for BM25 term weights, birth-root protection, row placement, stored refusals and pool key orders.",
   "caller_sources": [
     "rust/crates/text/src/score/mod.rs",
     "rust/crates/erasure/src/passes/collection/root_objects.rs",
     "rust/crates/fold-persisted/src/live/transaction/placement.rs",
     "rust/crates/tx/src/family/refusal.rs",
-    "rust/crates/typed/src/read/first_expiry.rs",
     "rust/crates/cell-records/src/records/pool_kek.rs"
   ],
   "flags": [
@@ -29,14 +28,6 @@
     "proof::refusal_step::owner_fits": "rust/crates/tx/src/family/refusal/refusal_step.rs",
     "proof::refusal_step::indices_rise": "rust/crates/tx/src/family/refusal/refusal_step.rs",
     "proof::refusal_step::disclosure": "rust/crates/tx/src/family/refusal/refusal_step.rs",
-    "proof::first_expiry_step::within_places": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-    "proof::first_expiry_step::places_sought": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-    "proof::first_expiry_step::search_end": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-    "proof::first_expiry_step::range_passed": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-    "proof::first_expiry_step::key_after": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-    "proof::first_expiry_step::confirmed": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-    "proof::first_expiry_step::sooner": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-    "proof::first_expiry_step::read_charge": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
     "proof::kek_order_step::successor": "rust/crates/cell-records/src/records/kek_order_step.rs",
     "proof::kek_order_step::ordering": "rust/crates/cell-records/src/records/kek_order_step.rs",
     "proof::kek_order_step::telling": "rust/crates/cell-records/src/records/kek_order_step.rs",
@@ -49,10 +40,6 @@
     "proof::laws::the_decode_decides_which_locality_is_placed": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_row_without_a_locality_value_has_the_empty_key": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_stated_bound_has_contributors_in_order": "verification/verus/w25_c04_steps/laws.rs",
-    "proof::laws::a_full_answer_is_past_the_limit": "verification/verus/w25_c04_steps/laws.rs",
-    "proof::laws::the_first_expiry_ignores_the_order_of_rows": "verification/verus/w25_c04_steps/laws.rs",
-    "proof::laws::a_row_that_does_not_count_moves_no_expiry": "verification/verus/w25_c04_steps/laws.rs",
-    "proof::laws::no_key_lies_between_the_last_and_the_next": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_generation_follows_only_one": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_settled_exchange_tells_the_order_that_stands": "verification/verus/w25_c04_steps/laws.rs"
   },
@@ -352,142 +339,6 @@
         {
           "file": "rust/crates/tx/src/family/refusal/refusal_step.rs",
           "function": "disclosure",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c04_expiry_within_places": {
-      "defect": "Refuses a selection of exactly the greatest number of places.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "find": "    count <= limit\n}",
-          "replace": "    count < limit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "function": "within_places",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c04_expiry_places_sought": {
-      "defect": "Asks for no place above the limit, so too many look like enough.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "find": "if limit == usize::MAX { limit } else { limit + 1 }",
-          "replace": "limit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "function": "places_sought",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c04_expiry_search_end": {
-      "defect": "Searches past the first expiry already found.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "find": "        Some(at) => Some(at),\n",
-          "replace": "        Some(_) => end,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "function": "search_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c04_expiry_range_passed": {
-      "defect": "Ends the search of a place that has no upper key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "find": "    upper_bytes != 0 && reached\n",
-          "replace": "    reached\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "function": "range_passed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c04_expiry_key_after": {
-      "defect": "Skips the keys that follow the last one directly.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "find": "    next.push(0);\n",
-          "replace": "    next.push(1);\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "function": "key_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c04_expiry_confirmed": {
-      "defect": "Takes the expiry of a row that the selection leaves out.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "find": "if nominated && valid { expires } else { None }",
-          "replace": "if nominated { expires } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "function": "confirmed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c04_expiry_sooner": {
-      "defect": "Keeps the later of two expiries.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "find": "if other < one { Some(other) } else { Some(one) }",
-          "replace": "Some(one)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "function": "sooner",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c04_expiry_read_charge": {
-      "defect": "Releases what was held before the read as well.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "find": "if charged > before { charged - before } else { 0 }",
-          "replace": "charged"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
-          "function": "read_charge",
           "category": "postcondition not satisfied"
         }
       ]

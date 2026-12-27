@@ -263,6 +263,7 @@ fn turn_expiries(state: &mut State, gone: Vec<(i64, TableName, Vec<u8>)>, put: V
         if bucket.is_empty() { state.expiries_by_table.remove(&table); }
     }
     for (expires, table, key) in put {
+        rtdb_value::place::split_key(&key).ok_or_else(invalid)?;
         state.expiries_by_table.entry(table.clone()).or_default().insert((expires, key.clone()));
         state.expiries.insert((expires, table, key));
     }

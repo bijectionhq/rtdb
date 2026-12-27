@@ -20,7 +20,6 @@
     "proof::adapter_step::count_redemption_invalid_witness": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::empty_range_witness_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::adapter_step::cut_proof": "rust/crates/adapter-server/src/data/adapter_step.rs",
@@ -206,23 +205,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
           "function": "complete_aggregate_witness_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_adapter_empty_range_allows_no_witness": {
-      "defect": "Unoccupied empty-range refusal returns false.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
-          "find": "    is_unoccupied_empty_range && !has_witness\n}",
-          "replace": "    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
-          "function": "empty_range_witness_refused",
           "category": "postcondition not satisfied"
         }
       ]

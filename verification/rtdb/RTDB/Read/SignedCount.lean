@@ -32,41 +32,6 @@ def total {Version : Type} (cut : Nat) : List (Entry Version) → Int
   | [] => 0
   | entry :: rest => weight cut entry + total cut rest
 
-/-- The absence gate imposes no extra restriction on other shapes. -/
-def MayInspect (absence unrestricted : Bool) : Prop :=
-  absence = true → unrestricted = true
-
-/-- Only an answer without an occupied version can issue an absence witness. -/
-def witnessAfter (after : Nat) (occupied : Option Nat) : Option Nat :=
-  if occupied = none then some after else none
-
-theorem held_absence (unrestricted : Bool) (after held : Nat) (occupied : Option Nat)
-    (authorized : MayInspect true unrestricted) :
-    witnessAfter after occupied = some held ↔
-      unrestricted = true ∧ occupied = none ∧ after = held := by
-  have full : unrestricted = true := authorized rfl
-  cases occupied <;> simp [witnessAfter, full]
-
-/-- EmptyRange opens just above the excluded version and includes the answering cut. -/
-def intervalStart (after cut : Nat) (found : Option Nat) : Prop :=
-  match found with
-  | none => ¬ ∃ v, after < v ∧ v ≤ cut
-  | some first => after < first ∧ first ≤ cut ∧ ∀ v, after < v → v ≤ cut → first ≤ v
-
-/-- The initial count and the later commit counts cover all the versions an absence witness needs. -/
-theorem empty_through_cut_iff {Version : Type} (entries : List (Entry Version)) (after cut first : Nat)
-    (start : intervalStart after cut (some first)) :
-    (∀ v, after < v → v ≤ cut → total v entries = 0) ↔
-      total first entries = 0 ∧ ∀ v, first < v → v ≤ cut → total v entries = 0 := by
-  change after < first ∧ first ≤ cut ∧ ∀ v, after < v → v ≤ cut → first ≤ v at start
-  constructor
-  · intro empty
-    exact ⟨empty first start.1 start.2.1, fun v later => empty v (Nat.lt_trans start.1 later)⟩
-  · rintro ⟨initial, later⟩ v above within
-    rcases Nat.eq_or_lt_of_le (start.2.2 v above within) with same | past
-    · exact same ▸ initial
-    · exact later v past within
-
 /-- What the entries of one version add. -/
 def net {Version : Type} [DecidableEq Version] (cut : Nat) (version : Version) : List (Entry Version) → Int
   | [] => 0

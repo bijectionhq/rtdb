@@ -519,7 +519,7 @@ fn row_shape(shape: &Shape) -> Option<proto::query::Shape> {
             limit: *limit,
         }),
         Shape::Describe | Shape::InstantSeries { .. } | Shape::Count | Shape::CompleteCount
-        | Shape::LiveMin { .. } | Shape::EmptyRange { .. } | Shape::FirstExpiry { .. } | Shape::CountContributors(_)
+        | Shape::CountContributors(_)
         | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::Total { .. }
         | Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Fuse { .. }
         | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } => return None,
@@ -531,13 +531,6 @@ fn summary_shape(shape: &Shape) -> Option<proto::query::Shape> {
     Some(match shape {
         Shape::Count => q::Shape::Count(proto::Empty {}),
         Shape::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
-        Shape::LiveMin { index, column } => q::Shape::LiveMin(q::LiveMin { index: index.clone(), column: column.clone() }),
-        Shape::EmptyRange { index, after, lower, upper } => q::Shape::EmptyRange(q::EmptyRange {
-            index: index.clone(), after: Some(after.0), lower: Bytes::copy_from_slice(lower), upper: Bytes::copy_from_slice(upper),
-        }),
-        Shape::FirstExpiry { after, through } => q::Shape::FirstExpiry(q::FirstExpiry {
-            after_micros: Some(*after), through_micros: *through,
-        }),
         Shape::CountContributors(request) => q::Shape::CountContributors(q::CountContributors {
             handle: Bytes::copy_from_slice(&request.handle), answer_recipe: Bytes::copy_from_slice(&request.answer_recipe),
             columns: request.columns.iter().cloned().collect(),

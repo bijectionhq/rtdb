@@ -11,19 +11,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{section::{ContributorDigest, SignedEntry, WideSummary}, total::Overflow};
 use rtdb_index_witness::{footprint::Effect, witness::{SummaryMatch, TotalWitness}};
-use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, KeySpan, ordered_field, skip_ordered_field, skip_ordered_place, successor}};
 use serde::{Deserialize, Serialize};
 
-use quiet::{Extreme, outdone, watched};
-use summary_witness_w41_step::{Outcome, has_least, outcome};
-use witness_step::{EntryRole, anchors, column_is_quiet, count_stands, ends_first, entry_role, fields_before, minimum_moved, moves, net_count};
+use quiet::{Extreme, outdone};
+use summary_witness_w41_step::{Outcome, outcome};
+use witness_step::{anchors, column_is_quiet, count_stands, net_count};
 
 use crate::{
     filter::Filter,
     count_contributors::shown_columns,
     maintained::{coverage::patch_counts, shown::Shown},
     model::Value,
-    query::{AggregateFold, Group, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, distinct_bytes, group_key}},
+    query::{AggregateFold, Group, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, group_key}},
     workspace::Workspace,
     seek::AggregateFields,
 };
@@ -75,85 +74,6 @@ pub enum SummaryWitness {
         covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs, contributors: ContributorDigest,
     },
     Total(TotalWitness),
-    Minimum(MinimumWitness),
-    EmptyRange { after: rtdb_value::coord::Version },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MinimumWitness {
-    fields: AggregateFields,
-    column: String,
-    value: Option<Value>,
-    contributors: ContributorDigest,
-}
-
-impl MinimumWitness {
-    pub(crate) fn new(fields: AggregateFields, column: String, value: Option<Value>, contributors: ContributorDigest) -> Self {
-        Self { fields, column, value, contributors }
-    }
-
-    pub(crate) fn contributes(&self, value: Option<&Value>) -> bool {
-        has_least(self.value.as_ref().map(|minimum| Some(minimum) == value))
-    }
-
-    pub(crate) fn contributor_range(&self, range: &KeyRange) -> Result<Option<KeyRange>> {
-        let Some(value) = &self.value else { return Ok(None); };
-        let invalid = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The minimum witness has an invalid ordered prefix");
-        let (lo, hi) = range;
-        let mut suffix = skip_ordered_place(lo).ok_or_else(invalid)?;
-        for _ in 0..fields_before(self.fields.width()) {
-            suffix = skip_ordered_field(suffix).ok_or_else(invalid)?;
-        }
-        let mut start = crate::seek::consumed(lo, suffix).ok_or_else(invalid)?.to_vec();
-        if !ordered_field(&value.field(), &mut start) { return Err(invalid()); }
-        let mut end = successor(&start);
-        if ends_first(hi.is_empty(), end.is_empty(), hi < &end) { end.clone_from(hi); }
-        if lo > &start { start.clone_from(lo); }
-        Ok(KeySpan::new(&start, &end).is_open().then_some((start, end)))
-    }
-
-    /// The measured value of an entry. Only an entry of another form has none.
-    fn measured(&self, entry: &SignedEntry) -> Option<Value> {
-        let mut prefix = self.fields.prefix(&entry.key)?;
-        prefix.fields.remove(&self.column)
-    }
-
-    fn role(&self, value: &Value) -> EntryRole {
-        let at = self.value.as_ref().map(|minimum| compare_values(value, minimum));
-        entry_role(value.is_null(), watched(at), at.is_some_and(std::cmp::Ordering::is_eq))
-    }
-
-    fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> bool {
-        let mut change = MinimumChange { ties: 0, contributors: self.contributors, lower: BTreeMap::new() };
-        for entry in entries {
-            let Some(value) = self.measured(entry) else { return true; };
-            if change.count(self.role(&value), &value, entry).is_none() { return true; }
-        }
-        minimum_moved(change.ties, change.contributors == self.contributors, change.lower.into_values().any(moves))
-    }
-}
-
-/// What the entries of one commit do to the rows of the least value and to those of each value that would be lower.
-struct MinimumChange {
-    ties: i128,
-    contributors: ContributorDigest,
-    lower: BTreeMap<Vec<u8>, i128>,
-}
-
-impl MinimumChange {
-    /// Only a value that no memory holds is not counted.
-    fn count(&mut self, role: EntryRole, value: &Value, entry: &SignedEntry) -> Option<()> {
-        let rows = entry.signed_summary().rows;
-        match role {
-            EntryRole::Skip => {}
-            EntryRole::Tie => {
-                self.ties += rows;
-                self.contributors = self.contributors.combine(ContributorDigest::signed(entry));
-            }
-            EntryRole::Lower => *self.lower.entry(distinct_bytes(value)?).or_default() += rows,
-        }
-        Some(())
-    }
 }
 
 impl SummaryWitness {
@@ -293,8 +213,6 @@ impl SummaryMatch for SummaryWitness {
                 !maintain_groups(inputs, keys, measures, deltas)
             }
             Self::Total(total) => return total.commit(entries, kept_rows),
-            Self::Minimum(minimum) => minimum.changed(entries),
-            Self::EmptyRange { .. } => moves(entries.map(|entry| entry.signed_summary().rows).sum()),
         };
         effect(changed)
     }

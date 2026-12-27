@@ -122,7 +122,7 @@ impl AnswerCharge {
             Answer::Joined { left, right, resume, .. } => self.joined_pages(left, right, resume.as_ref()),
             Answer::Fused { page, footprints, served, truncated } => self.fused_page(page, footprints, served, truncated),
             Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. }
-            | Answer::Described(_) | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => {}
+            | Answer::Described(_) => {}
         }
     }
 
@@ -156,8 +156,6 @@ impl AnswerCharge {
                 self.hold(step::count_bytes());
                 self.hold(step::sum_bytes(sums.len()));
             }
-            Answer::EmptyRange { first_occupied } => self.hold(step::held_bytes(size_of_val(first_occupied))),
-            Answer::FirstExpiry(expiry) => self.hold(step::held_bytes(size_of_val(expiry))),
             Answer::Rows { .. } | Answer::SectionRows { .. } | Answer::Ranked(_) | Answer::Nearest { .. }
             | Answer::Joined { .. } | Answer::Fused { .. } => {}
         }

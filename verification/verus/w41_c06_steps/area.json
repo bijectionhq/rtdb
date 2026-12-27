@@ -30,7 +30,6 @@
     "proof::key_w41_step::source": "rust/crates/identity/src/key/key_w41_step.rs",
     "proof::deadlines_w41_step::may_empty": "rust/crates/tx/src/transact/adapter_resolve/deadlines/deadlines_w41_step.rs",
     "proof::summary_witness_w41_step::outcome": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
-    "proof::summary_witness_w41_step::has_least": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
     "proof::laws::a_burst_reads_its_interests_once": "verification/verus/w41_c06_steps/laws.rs",
     "proof::laws::rows_open_the_interests_by_themselves": "verification/verus/w41_c06_steps/laws.rs",
     "proof::laws::a_stamp_is_not_before_its_ceiling": "verification/verus/w41_c06_steps/laws.rs",
@@ -221,23 +220,6 @@
         {
           "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
           "function": "outcome",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41_c06_summary_witness_has_least": {
-      "defect": "Finds the least value where there is none.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
-          "function": "has_least",
           "category": "postcondition not satisfied"
         }
       ]

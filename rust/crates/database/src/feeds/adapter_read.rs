@@ -889,7 +889,7 @@ struct DurableSections<'a> {
 impl DurableSections<'_> {
     /// The rows of `ranges`, of which each holds what `holds` names.
     async fn ranked_rows(
-        &self, def: &Defined, ranges: Vec<KeyRange>, live_at: Timestamp, holds: Holds, budget: &mut ReadBudget,
+        &self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, holds: Holds, budget: &mut ReadBudget,
     ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         let table = def.def.table.table_ref();
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
@@ -1154,25 +1154,6 @@ impl SectionSource for DurableSections<'_> {
 
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }
 
-    async fn admit_empty_range_history(&self, key: &SectionKey, _range: &KeyRange, after: rtdb_value::coord::Version) -> Result<()> {
-        let head = self.head.fold();
-        let meta = &head.meta;
-        let through = self.cut.basis.position();
-        let earliest = self.head.exact(self.storage, Basis::new(self.cut.basis.database_id(), after.0)).await?;
-        let admitted = adapter_read_step::empty_range_history_admitted(
-            rtdb_history::basis::before_time_floor(earliest.recorded_time, self.head.history_floor()),
-            after < self.head.floor_version(),
-            meta.restore_links().any(|link| link.marker.0 > after.0 && link.cap.0 < through),
-            meta.definition_changed_between(&key.table, after, self.cut.basis),
-            meta.definition_at_version(&key.table, after).is_none_or(|definition| definition.dropped || definition.generation != key.generation),
-            !head.snapshot().lineage_erasures().is_empty(),
-        );
-        if !admitted {
-            return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The hash interval has no complete retained definition and erase history"));
-        }
-        Ok(())
-    }
-
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {
         scope_column_at_cut(self.head, table, self.cut.basis).map(|visibility| visibility.column.as_str())
     }
@@ -1225,14 +1206,14 @@ impl SectionSource for DurableSections<'_> {
         Ok(entries)
     }
 
-    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut ReadBudget)
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: read::RowTime, budget: &mut ReadBudget)
         -> Result<Vec<Vec<(VersionId, AdapterRow)>>>
     {
-        self.ranked_rows(def, ranges, live_at.unwrap_or(self.cut.system_time), Holds::Rows, budget).await
+        self.ranked_rows(def, ranges, time.live_at(self.cut.system_time), Holds::Rows, budget).await
     }
 
     async fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut ReadBudget) -> Result<Vec<read::RowUnits>> {
-        Ok(self.ranked_rows(def, ranges, self.cut.system_time, Holds::Units, budget).await?.into_iter().flatten()
+        Ok(self.ranked_rows(def, ranges, Some(self.cut.system_time), Holds::Units, budget).await?.into_iter().flatten()
             .map(|(version, (row, _))| read::RowUnits { version, valid: row.valid, units: row.units }).collect())
     }
 
@@ -1342,7 +1323,7 @@ fn shown_from(def: &Defined, valid: rtdb_typed::filter::ValidSelect, cut: Cut) -
 #[allow(clippy::too_many_arguments)]
 async fn seek_rank_rows(
     head: &CapturedHead, captured: &OrderedRanges<'_>, cut: Cut, scope: &ScopeFilter, def: &Defined,
-    ranges: Vec<KeyRange>, live_at: Timestamp, holds: Holds,
+    ranges: Vec<KeyRange>, live_at: Option<Timestamp>, holds: Holds,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
     stats: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     budget: &mut ReadBudget,
@@ -1362,7 +1343,7 @@ async fn seek_rank_rows(
         let mut rows = Vec::new();
         for (id, events) in group {
             let EntityId::Binary(_) = id else { return Err(not_typed(&def.def.table)); };
-            visit_row_versions(captured, cut, Some(live_at), def.def.valid_time(), events, budget, |version, row| {
+            visit_row_versions(captured, cut, live_at, def.def.valid_time(), events, budget, |version, row| {
                 rows.push((version, row));
                 Ok(())
             }).await?;
@@ -6071,7 +6052,7 @@ mod covering_scan_tests {
         ).await.unwrap();
         let us = || vec![rtdb_typed::seek::place_rows(b"us")];
         let (mut whole, mut light) = (files.read_budget().unwrap(), files.read_budget().unwrap());
-        let rows = source.rows(&defs[&def.table], us(), None, &mut whole).await.unwrap().remove(0);
+        let rows = source.rows(&defs[&def.table], us(), rtdb_typed::read::RowTime::Cut, &mut whole).await.unwrap().remove(0);
         assert!(!rows.is_empty());
         assert_eq!(source.row_units(&defs[&def.table], us(), &mut light).await.unwrap(), rows.into_iter()
             .map(|(version, (row, _))| read::RowUnits { version, valid: row.valid, units: row.units }).collect::<Vec<_>>());

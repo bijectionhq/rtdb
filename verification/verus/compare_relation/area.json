@@ -34,8 +34,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/seek/term.rs",
-          "find": "Some((from, to)),",
-          "replace": "{ let _ = from; Some((Some(to), to)) }"
+          "find": "else { Some(window) }",
+          "replace": "else { Some((window.1, window.1)) }"
         }
       ],
       "expect": [

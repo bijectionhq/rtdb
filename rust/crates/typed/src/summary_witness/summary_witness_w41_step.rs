@@ -23,15 +23,3 @@ pub(super) enum Outcome {
 pub(super) fn outcome(changed: bool) -> Outcome {
     if changed { Outcome::Asked } else { Outcome::Stands }
 }
-
-/// Whether a row has the least value. `same` compares the two, and is none where there is no least value.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    same is None ==> !out,
-    same matches Some(equal) ==> out == equal,
-))]
-pub(super) fn has_least(same: Option<bool>) -> bool {
-    match same {
-        Some(equal) => equal,
-        None => false,
-    }
-}

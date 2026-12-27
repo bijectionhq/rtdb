@@ -35,7 +35,7 @@ fn facts(query: &Query, indexed: bool) -> Asked {
         compared: match &query.shape {
             Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
             | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => Compared::Rows,
-            Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => Compared::Committed,
+            Shape::CompleteCount | Shape::CompleteGroups { .. } => Compared::Committed,
             Shape::Count | Shape::Aggregate { .. } => Compared::Aggregate,
             Shape::Fuse { .. } => Compared::Fused { shared: query.shares_fuse_selection() },
             _ => Compared::Never,
@@ -536,25 +536,6 @@ impl RecordedAnswer {
 
     pub fn erasure(&self) -> &AnswerErasure { &self.erasure }
 
-    async fn capture_live_min_erasure<S: SectionSource>(
-        &self, source: &S, defined: &Defined, column: &str, access: RowAccess<'_>, visibility: Option<&str>,
-        erasure: &mut AnswerErasure, budget: &mut S::Budget,
-    ) -> Result<()> {
-        let Some((_, SummaryWitness::Minimum(minimum))) = &self.live_summary else { return Err(AnswerReadToken::invalid()); };
-        let cut = self.witness.cut();
-        let predicate = &self.query.predicate;
-        let table = predicate.table.table_ref();
-        for (version, (row, _)) in self.admitted_data_rows(source, defined, budget).await? {
-            if recorded_answer_step::live_min_row_contributes(
-                predicate.valid.admits(&row.valid), row.live_at(cut.system_time.0), predicate.matches(&row),
-                access.admits(visibility.and_then(|c| row.scope_label(c))), minimum.contributes(row.columns.get(column)),
-            ) {
-                erasure.add_version(&table, version, &row.units, budget)?;
-            }
-        }
-        Ok(())
-    }
-
     fn collect_membership_keys<B: rtdb_budget::admission::Admission>(
         membership: &rtdb_index_witness::witness::MembershipRange,
         sections: &rtdb_index::section::IndexRead<'_>,
@@ -618,42 +599,14 @@ impl RecordedAnswer {
         &self, source: &S, defined: &Defined, table: &TableRef, access: RowAccess<'_>, visibility: Option<&str>,
         erasure: &mut AnswerErasure, budget: &mut S::Budget,
     ) -> Result<()> {
-        if let Shape::LiveMin { column, .. } = &self.query.shape {
-            self.capture_live_min_erasure(source, defined, column, access, visibility, erasure, budget).await?;
-        } else {
-            let rows = self.data_row_units(source, defined, budget).await?;
-            for row in rows {
-                if self.query.predicate.valid.admits(&row.valid) { erasure.add_version(table, row.version, &row.units, budget)?; }
-            }
+        let rows = self.data_row_units(source, defined, budget).await?;
+        for row in rows {
+            if self.query.predicate.valid.admits(&row.valid) { erasure.add_version(table, row.version, &row.units, budget)?; }
         }
         for row in self.staged_dependencies(access, visibility) {
             erasure.add_units(row, budget)?;
         }
         Ok(())
-    }
-
-    async fn minimum_data_rows<S: SectionSource>(
-        &self, source: &S, defined: &Defined, index: &str, budget: &mut S::Budget,
-    ) -> Result<Vec<(VersionId, crate::read::AdapterRow)>> {
-        let Some((section, SummaryWitness::Minimum(minimum))) = &self.live_summary else { return Err(AnswerReadToken::invalid()); };
-        let Some(IndexKind::Ordered { columns }) = defined.def.index(index).map(|definition| &definition.kind)
-            else { return Err(AnswerReadToken::invalid()); };
-        let predicate = &self.query.predicate;
-        let cut = self.witness.cut();
-        let footprint = self.witness.footprint();
-        let destinations = footprint.membership_destinations();
-        let ranges = footprint.ordered_ranges(section).filter(|range| {
-            rtdb_value::index_key::split_ordered_place_cow(&range.0).is_some_and(|(place, _)| {
-                destinations.as_ref().map_or_else(|| predicate.admits_place(&place), |places| places.contains(place.as_ref()))
-            })
-        }).filter_map(|range| minimum.contributor_range(range).transpose()).collect::<Result<Vec<_>>>()?;
-        let temporal = crate::index_projection::ordered_slices(&defined.def).then_some((predicate.valid, cut.system_time.0));
-        let entries = crate::read::index_entries(source, section, ranges, crate::read::Reach::Ranges, budget, temporal).await?;
-        let keys = entries.into_iter().map(|entry| {
-            rtdb_index::derive::entry_row(&entry, columns.len()).ok_or_else(AnswerReadToken::invalid)
-        }).collect::<Result<BTreeSet<_>>>()?;
-        let rows = source.rows(defined, keys.iter().map(|key| seek::row_point(key)).collect(), None, budget).await?;
-        Ok(rows.into_iter().flatten().collect())
     }
 
     /// The rows whose erase ends this answer, without their columns: an answer stays as large as what it returns, however
@@ -680,9 +633,6 @@ impl RecordedAnswer {
     pub(crate) async fn admitted_data_rows<S: SectionSource>(
         &self, source: &S, defined: &Defined, budget: &mut S::Budget,
     ) -> Result<Vec<(VersionId, crate::read::AdapterRow)>> {
-        if let Shape::LiveMin { index, .. } = &self.query.shape {
-            return self.minimum_data_rows(source, defined, index, budget).await;
-        }
         let predicate = &self.query.predicate;
         if let Some(unit) = crate::read::query_posting(&self.query) {
             let destinations = self.witness.footprint().membership_destinations();
@@ -691,7 +641,7 @@ impl RecordedAnswer {
         }
         let places = self.selected_places(source, budget).await?;
         let ranges = places.iter().map(|place| seek::place_rows(place)).collect();
-        Ok(source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect())
+        Ok(source.rows(defined, ranges, crate::read::RowTime::Cut, budget).await?.into_iter().flatten().collect())
     }
 
     /// The places a held place selection reads: its membership destinations, or its explicit

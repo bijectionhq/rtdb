@@ -54,7 +54,7 @@ impl State {
     /// Takes the expiry entries of `keys` out of the cut.
     fn forget_expiries(&mut self, table: &TableName, keys: &BTreeSet<Vec<u8>>) {
         let Some(held) = self.expiries_by_table.get_mut(table) else { return };
-        let ended: Vec<_> = held.iter().filter(|(_, key)| keys.contains(key)).cloned().collect();
+        let ended: Vec<_> = held.by_time.iter().filter(|(_, key)| keys.contains(key)).cloned().collect();
         for entry in &ended { held.remove(entry); }
         if held.is_empty() { self.expiries_by_table.remove(table); }
         for (expires, key) in ended { self.expiries.remove(&(expires, table.clone(), key)); }
