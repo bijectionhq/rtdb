@@ -13,7 +13,8 @@ use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 use rtdb_domain::claim::footprint::ClaimFootprint;
 
-use crate::{QueryBinding, QueryContext, context::cancelled, cursor_step, execution::Execution, invalid, trace::CursorTrace};
+use rtdb_query_operators::expression_execution::cancelled;
+use crate::{QueryBinding, QueryContext, cursor_step, execution::Execution, invalid, trace::CursorTrace};
 use rtdb_query_operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_query_operators::CompiledQuery;

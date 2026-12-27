@@ -246,3 +246,7 @@ pub const INVALID_ESCAPE_SEQUENCE: Code = Code::new(
     "rtdb.lang/invalid-escape-sequence",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const EXPECTED_NUMBER: Code = Code::new(
+    "rtdb.query/expected-number",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

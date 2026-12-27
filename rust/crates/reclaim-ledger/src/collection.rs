@@ -1337,8 +1337,7 @@ impl<'a> CollectionRecords<'a> {
             }
             let observed = match observe_root(self.store, &key).await {
                 Ok(observed) => observed,
-                Err(error) if creates.unknown_on_read_error(in_doubt.is_some()) => return Err(Anomaly::from_code(
-                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                Err(error) if creates.unknown_on_read_error(in_doubt.is_some()) => return Err(rtdb_store::register::outcome_unknown(
                     format!("Read-back to settle a root register write for {database} failed: {error}"),
                 )),
                 Err(error) => return Err(error),
@@ -1348,12 +1347,10 @@ impl<'a> CollectionRecords<'a> {
             let prior = in_doubt.take().map(|(write, answer)| (write.settle(observed.as_ref()), answer));
             match readback::resume(prior, next) {
                 readback::Resume::Landed(answer) => return Ok(answer),
-                readback::Resume::InFlight => return Err(Anomaly::from_code(
-                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                readback::Resume::InFlight => return Err(rtdb_store::register::outcome_unknown(
                     format!("A root register write for {database} is still in flight over its predecessor"),
                 )),
-                readback::Resume::Exhausted => return Err(Anomaly::from_code(
-                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                readback::Resume::Exhausted => return Err(rtdb_store::register::outcome_unknown(
                     format!("{CREATES} creates of the root register of {database} went unanswered, and it is still absent"),
                 )),
                 readback::Resume::Decide => {}
@@ -1369,8 +1366,7 @@ impl<'a> CollectionRecords<'a> {
                 Ok(RootSend::Refused) => {}
                 Ok(RootSend::Unknown) => in_doubt = Some((write, answer)),
                 // This send is refused, but an earlier create can still land.
-                Err(error) if creates.is_open() => return Err(Anomaly::from_code(
-                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                Err(error) if creates.is_open() => return Err(rtdb_store::register::outcome_unknown(
                     format!("A root register create for {database} is still in flight, and the next was refused: {error}"),
                 )),
                 Err(error) => return Err(error),

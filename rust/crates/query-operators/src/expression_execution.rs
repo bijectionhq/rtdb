@@ -498,6 +498,6 @@ pub fn outer_bindings_size() -> Anomaly {
     Anomaly::from_code(crate::errors::EXPRESSION_SIZE, "Outer row bindings exceed addressable memory")
 }
 
-pub(crate) fn cancelled() -> Anomaly {
+pub fn cancelled() -> Anomaly {
     Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query execution was cancelled")
 }

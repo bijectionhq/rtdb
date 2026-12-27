@@ -708,7 +708,12 @@ impl<T> Exchanged<T, Anomaly> {
 
 /// The anomaly of a write that may have landed.
 pub fn unsettled(key: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, format!("{key} register update outcome is unsettled"))
+    outcome_unknown(format!("{key} register update outcome is unsettled"))
+}
+
+/// A register write may have landed even after the caller tried to settle it.
+pub fn outcome_unknown(detail: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, detail)
 }
 
 /// The verdict of Logkeeper's law, as [`proved`] takes it.

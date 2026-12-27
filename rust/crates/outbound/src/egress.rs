@@ -225,7 +225,8 @@ fn is_v6_link_local(v6: Ipv6Addr) -> bool {
     crate::outbound_step::is_ipv6_link_local(v6.segments()[0])
 }
 
-pub(crate) fn egress_denied(message: impl rtdb_value::error::Wording) -> Anomaly {
+/// The configured policy grants no access to the requested destination.
+pub fn egress_denied(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, message)
 }
 

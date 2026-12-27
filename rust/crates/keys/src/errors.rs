@@ -24,6 +24,5 @@ pub const ROUND_UNDETERMINED: Code =
     Code::new("rtdb.clock/round-undetermined", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LINEAGE_DESTROYED: Code = Code::new("rtdb/lineage-destroyed", Kind::NotFound(NotFoundKind::Database));
 pub const RANDOMNESS: Code = Code::new("rtdb.crypt/randomness", Kind::Fault(FaultKind::Internal));
-pub const TOKEN_KEY: Code = Code::new("rtdb.crypt/token-key", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_GENERATION: Code =
     Code::new("rtdb.crypt/unknown-generation", Kind::Unavailable(UnavailableKind::Unavailable));

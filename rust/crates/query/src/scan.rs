@@ -203,7 +203,7 @@ pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragme
         .await
     };
     let work = owner.run_until_cancelled(cancellation.run_until_cancelled(work));
-    context.reading(async { work.await.flatten().ok_or_else(crate::context::cancelled)? }).await
+    context.reading(async { work.await.flatten().ok_or_else(rtdb_query_operators::expression_execution::cancelled)? }).await
 }
 
 impl ScanCursor {

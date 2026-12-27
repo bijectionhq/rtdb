@@ -53,7 +53,7 @@ fn apply_plan(
                 let bound = arguments.bind(&execution, batch, row).await?;
                 Ok(BoundDependent::new(bound.expressions(), move || Box::pin(async move {
                     build_columns(dependent, bound.child(1)).await?
-                        .ok_or_else(|| invalid(rtdb_query_operators::errors::APPLY_INPUT, "Dependent plan cannot open as Arrow"))
+                        .ok_or_else(|| rtdb_query_operators::apply::invalid_input("Dependent plan cannot open as Arrow"))
                 })))
             })
         })
@@ -1041,7 +1041,7 @@ async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<
             .or_else(||rtdb_value::numeric::number(&other).map(|value|value.to_string()))
             .unwrap_or_else(||format!("{:?}",other.logical_type())),
     };
-    Err(rtdb_value::error::Anomaly::from_code(rtdb_query_operators::errors::EXPECTED_NUMBER, format!("Expected: number, got: {description}")))
+    Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::EXPECTED_NUMBER, format!("Expected: number, got: {description}")))
 }
 
 #[cfg(test)]

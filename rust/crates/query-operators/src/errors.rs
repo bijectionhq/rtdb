@@ -35,10 +35,6 @@ pub const DECIMAL_SUM: Code = Code::new(
     "rtdb.query/decimal-sum",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const EXPECTED_NUMBER: Code = Code::new(
-    "rtdb.query/expected-number",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const EXPRESSION_SIZE: Code = Code::new(
     "rtdb.query/expression-size",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),

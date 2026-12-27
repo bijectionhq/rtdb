@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
+use rtdb_outbound::errors::OUTBOUND_EGRESS;
 use rtdb_net::{MemoryNetwork, NetAddress, Network};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

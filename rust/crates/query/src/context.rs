@@ -25,7 +25,7 @@ use crate::invalid;
 #[cfg(test)]
 use rtdb_fold_persisted::{read::partition_share::PartitionShare, snapshot::Snapshot};
 #[cfg(test)]
-use rtdb_query_operators::expression_execution::outer_bindings_size;
+use rtdb_query_operators::expression_execution::{cancelled, outer_bindings_size};
 
 /// Non-capture system-relation providers wired at host assembly.
 #[derive(Clone, Default)]
@@ -636,8 +636,6 @@ fn check_cancellation(cancellation: &CancellationToken, owner: &CancellationToke
     }
     Ok(())
 }
-
-pub(crate) fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Query execution was cancelled") }
 
 #[cfg(test)]
 #[test]

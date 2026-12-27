@@ -651,9 +651,14 @@ impl BatchApplyPlan {
     }
 }
 
+/// Refusal when a dependent plan cannot supply an owned Arrow page.
+pub fn invalid_input(reason: &'static str) -> rtdb_value::error::Anomaly {
+    invalid(crate::errors::APPLY_INPUT, reason)
+}
+
 /// The input page once no dependent input borrows it.
 fn sole_input(batch: Arc<ColumnBatch>, borrowed: &'static str) -> Result<ColumnBatch> {
-    Arc::try_unwrap(batch).map_err(|_| invalid(crate::errors::APPLY_INPUT, borrowed))
+    Arc::try_unwrap(batch).map_err(|_| invalid_input(borrowed))
 }
 
 fn mark_column(marks: Vec<Option<bool>>, kind: ApplyKind) -> Result<Column> {

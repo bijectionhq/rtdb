@@ -27,7 +27,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::Network;
 use rtdb_outbound::{
     AwsHttpClient, AwsScope, HttpClient, Infrastructure, InfrastructureEndpoint, MetadataService, NonZeroTimeout,
-    TrustAnchors, errors::OUTBOUND_EGRESS,
+    TrustAnchors, egress::egress_denied,
 };
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
@@ -313,7 +313,7 @@ struct Ceiling {
 }
 
 fn parse_https_origin(origin: &str) -> Result<(String, String)> {
-    let uri = origin.parse::<http::Uri>().map_err(|_| egress_error("Invalid AWS HTTPS origin"))?;
+    let uri = origin.parse::<http::Uri>().map_err(|_| egress_denied("Invalid AWS HTTPS origin"))?;
     let host = uri.host();
     let valid = crate::aws_step::https_origin_valid(
         uri.scheme() == Some(&http::uri::Scheme::HTTPS),
@@ -324,14 +324,14 @@ fn parse_https_origin(origin: &str) -> Result<(String, String)> {
     );
     match (valid, host) {
         (true, Some(host)) => Ok((origin.to_owned(), host.to_ascii_lowercase())),
-        _ => Err(egress_error("AWS HTTPS grants require exact origins without paths or queries")),
+        _ => Err(egress_denied("AWS HTTPS grants require exact origins without paths or queries")),
     }
 }
 
 impl Ceiling {
     fn new(settings: &AwsSettings, network: Arc<dyn Network>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let pem = settings.anchors.as_deref()
-            .ok_or_else(|| egress_error(format!("{HTTPS_CA_PEM} must name the AWS HTTPS trust anchors")))?;
+            .ok_or_else(|| egress_denied(format!("{HTTPS_CA_PEM} must name the AWS HTTPS trust anchors")))?;
         let anchors = TrustAnchors::from_pem(pem.as_bytes())?;
         let raw_origins = match settings.origins.as_deref() {
             Some(origins) => origins,
@@ -339,7 +339,7 @@ impl Ceiling {
         };
         let origins = raw_origins.split_ascii_whitespace().map(parse_https_origin).collect::<Result<Vec<_>>>()?;
         if origins.is_empty() {
-            return Err(egress_error(format!("{HTTPS_ORIGINS} must name at least one pinned HTTPS origin")));
+            return Err(egress_denied(format!("{HTTPS_ORIGINS} must name at least one pinned HTTPS origin")));
         }
         Ok(Self { network, memory, anchors, origins })
     }
@@ -354,7 +354,7 @@ impl Ceiling {
             .map(|(origin, _)| InfrastructureEndpoint::new(origin, Some(self.anchors.clone())))
             .collect::<Result<Vec<_>>>()?;
         if required && endpoints.is_empty() {
-            return Err(egress_error("No configured AWS HTTPS origin serves this use"));
+            return Err(egress_denied("No configured AWS HTTPS origin serves this use"));
         }
         let grant = Infrastructure::new(Arc::clone(&self.network), endpoints, None)?;
         Ok(AwsHttpClient::new(
@@ -502,10 +502,6 @@ fn metadata_credentials(body: &[u8], provider: &'static str) -> Result<Credentia
 
 fn credentials_error(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::AWS_CREDENTIALS, message)
-}
-
-fn egress_error(message: impl rtdb_value::error::Wording) -> Anomaly {
-    Anomaly::from_code(OUTBOUND_EGRESS, message)
 }
 
 #[cfg(test)]

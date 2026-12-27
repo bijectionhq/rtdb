@@ -81,7 +81,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         if let PercentileFraction::Parameter { index } = *fraction {
             let _scratch = execution.memory().reserve(4096)?;
             let value = execution.parameter(index)?.unwrap_or(&Value::Null);
-            let resolved = number(value).ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::EXPECTED_NUMBER, "Percentile fraction parameter must be a number").with_context("param", serde_json::json!(format!("?_{}", index))))?;
+            let resolved = number(value).ok_or_else(|| rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::EXPECTED_NUMBER, "Percentile fraction parameter must be a number").with_context("param", serde_json::json!(format!("?_{}", index))))?;
             *fraction = PercentileFraction::Literal(resolved);
         }
         if let PercentileFraction::Literal(value) = *fraction && !(0.0..=1.0).contains(&value) {

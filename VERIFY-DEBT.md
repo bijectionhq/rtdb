@@ -11364,3 +11364,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes a check against resolved workspace metadata and the targeted IPC, format and retained-page Rust tests.
 - **R3 storage vocabulary (2026-12-27, unverified).** The transaction codec names the stored hold at its import boundary and retains the protobuf message and fields.
   Owes the typed transaction codec round trips and the in-place proof of the transaction family.
+- **R3 sibling refusals (2026-12-27, unverified).** Four readers still used sibling codes in production.
+  Token metadata belongs to the issuer and the number requirement to the language.
+  Register settlement, egress denial, query cancellation and dependent input failures use their owners’ constructors with unchanged codes and wording.
+  Owes Rust checks of the affected crates, the token, query, AWS policy and root-register tests, and the corresponding verification shells.

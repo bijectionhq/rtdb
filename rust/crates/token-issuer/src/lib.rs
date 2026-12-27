@@ -455,7 +455,7 @@ fn page_token_expired() -> Anomaly {
 
 fn invalid_metadata() -> Anomaly {
     Anomaly::from_code(
-        rtdb_keys::errors::TOKEN_KEY,
+        crate::errors::TOKEN_KEY,
         "Invalid token key generation metadata",
     )
 }
