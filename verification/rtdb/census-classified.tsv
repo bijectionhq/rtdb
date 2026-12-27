@@ -12177,6 +12177,7 @@ rust/crates/flight-sql/src/execute.rs	announced_columns	shell	binds result colum
 rust/crates/flight-sql/src/execute.rs	announced_digest	shell	hashes ordered schema fields after columnar conversion
 rust/crates/flight-sql/src/execute.rs	announced_schema	shell	compares the cursor schema with the announced ticket digest
 rust/crates/flight-sql/src/execute.rs	answer_stream	shell	hands off the schema and each frame under fresh grants
+rust/crates/flight-sql/src/execute.rs	before_an_answer	shell	runs each attempt in on_newest_root (session/src/restart.rs) and encodes only the error that the read ends with
 rust/crates/flight-sql/src/execute.rs	captured_endpoints	shell	assembles transaction or exact read endpoints from the captured context
 rust/crates/flight-sql/src/execute.rs	check_erasure	shell	require_erasure_digest decides
 rust/crates/flight-sql/src/execute.rs	confine_read	shell	installs the validated IID range on an admitted statement
@@ -12201,12 +12202,11 @@ rust/crates/flight-sql/src/execute.rs	handoff_frame	shell	acquires the delivery 
 rust/crates/flight-sql/src/execute.rs	inline_show	shell	passes inspection metadata to inline_inspection
 rust/crates/flight-sql/src/execute.rs	next_data	shell	encodes the prefetched or next batch and reports judged losses
 rust/crates/flight-sql/src/execute.rs	not_an_update	shell	constructs the typed update refusal
-rust/crates/flight-sql/src/execute.rs	on_newest_root	shell	repeats reads only after retry_read accepts a loss
 rust/crates/flight-sql/src/execute.rs	open_query	shell	passes the query and its parameters to execute_uploaded_query; open callees: query_types (grpc/src/arrow.rs), execute_uploaded_query (session/src/statement_read.rs)
 rust/crates/flight-sql/src/execute.rs	parameterized_schema	shell	selects the schema from announced_columns
 rust/crates/flight-sql/src/execute.rs	partition_cursor	shell	rechecks reader scope and erasure on both sides of cursor creation
 rust/crates/flight-sql/src/execute.rs	partition_scope	shell	maps a refused scope_allowed verdict to permission denied
-rust/crates/flight-sql/src/execute.rs	plan_at_cut	shell	captures and prepares at the requested cut under ReadRestarts
+rust/crates/flight-sql/src/execute.rs	plan_at_cut	shell	captures and prepares at the requested cut in on_newest_root (session/src/restart.rs)
 rust/crates/flight-sql/src/execute.rs	plan_current	shell	retries statement planning before any write is issued
 rust/crates/flight-sql/src/execute.rs	prepare_read	shell	reuses a matching search path or binds the SQL with the shared plans
 rust/crates/flight-sql/src/execute.rs	prepare_shape	shell	runs catalog preparation under the held watch
@@ -12220,7 +12220,6 @@ rust/crates/flight-sql/src/execute.rs	redeem_catalog	shell	hands the native guar
 rust/crates/flight-sql/src/execute.rs	redeem_first_batch	shell	reads the first batch and announced schema under the restart policy
 rust/crates/flight-sql/src/execute.rs	redeem_stateless	shell	opens the checked analytical cursor and retains its grant and view
 rust/crates/flight-sql/src/execute.rs	reject_stateless_control	shell	checks control permissions before rejecting an analytical inspection
-rust/crates/flight-sql/src/execute.rs	retry_read	shell	decodes the anomaly and passes the held snapshot to ReadRestarts
 rust/crates/flight-sql/src/execute.rs	route_stateless	shell	checks placement and asks stateless_fallback about catalog misses
 rust/crates/flight-sql/src/execute.rs	run_cursor	shell	readmits the ticket basis and opens its SQL or clock result
 rust/crates/flight-sql/src/execute.rs	run_source	shell	selects SQL or control replay for a parameter-free inspection
@@ -29602,6 +29601,7 @@ rust/crates/session/src/portable.rs	to_seal_binding	shell	binds the record kind,
 rust/crates/session/src/restart.rs	judged_loss	shell	Passes the actual guard to loss_judged_by or reports Told from an unasked lookup. The session-state gate checks the two paths.
 rust/crates/session/src/restart.rs	loss	shell	Projects the typed failure and passes the two code observations to coded_loss. The session-state gate checks the complete projection.
 rust/crates/session/src/restart.rs	loss_judged_by	shell	examines_file gates the lookup, newest_answer interprets it and told chooses the diagnostic. The session-state gate binds both calls to the same loss.
+rust/crates/session/src/restart.rs	on_newest_root	shell	runs attempts until one answers or retry refuses the next, handing the state from each attempt to the next one
 rust/crates/session/src/restart.rs	report_loss	shell	Renders the selected Told diagnostic, retaining the original error or its cause as checked by the session-state gate.
 rust/crates/session/src/restart.rs	restarts_exhausted	shell	constructs RESTARTS_EXHAUSTED with retry wording
 rust/crates/session/src/restart.rs	retry	shell	applies next to the restart counters and the typed loss projection, then logs and returns the selected result

@@ -1598,6 +1598,29 @@ async fn scanned_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>>
     Ok(values)
 }
 
+/// The titles that a read which began on `first` ends with, and what each attempt before the last one failed with.
+async fn restarted_titles(first: HeldRead, writer: &Attachment, cell: &HostedCell) -> (Vec<Value>, Vec<Kind>) {
+    use rtdb_session::restart::{Snapshot, on_newest_root};
+    let failures = std::sync::Mutex::new(Vec::new());
+    let failed = &failures;
+    let read = on_newest_root(Some(first), |_| Snapshot::Renewed, |first| async move {
+        let view = match first {
+            Some(view) => view,
+            None => writer.query().admit(latest(), Timestamp(10), &CancellationToken::new()).await.unwrap(),
+        };
+        let titles = scanned_titles(view, cell).await;
+        if let Err(error) = &titles { failed.lock().unwrap().push(error.kind.clone()); }
+        (None, titles)
+    }).await.unwrap();
+    (read, failures.into_inner().unwrap())
+}
+
+/// Whether a read whose first attempt failed with `error` runs again.
+async fn starts_again(error: rtdb_value::error::Anomaly) -> bool {
+    use rtdb_session::restart::{Snapshot, on_newest_root};
+    on_newest_root(Some(error), |_| Snapshot::Renewed, |failed| async move { (None, failed.map_or(Ok(()), Err)) }).await.is_ok()
+}
+
 #[tokio::test]
 async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -1611,27 +1634,15 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
     seat.maintenance().retained_root(None).await.unwrap();
     cell.pass_writes();
     writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
-    let mut stale = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
+    let stale = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     let superseded = cell.stored_units().await;
 
     rewrite_erasures(&cell, id, &seat).await;
     cell.lose_units(&superseded).await;
-    let mut attempts = 0;
-    let mut restarts = rtdb_session::restart::ReadRestarts::default();
-    let read = loop {
-        attempts += 1;
-        let view = match stale.take() {
-            Some(view) => view,
-            None => writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap(),
-        };
-        match scanned_titles(view, &cell).await {
-            Err(error) => restarts.retry(error, rtdb_session::restart::Snapshot::Renewed).unwrap(),
-            Ok(read) => break read,
-        }
-    };
+    let (read, failures) = restarted_titles(stale, &writer, &cell).await;
 
     assert_eq!(read, vec![Value::Utf8("kept".into())], "the restarted read answers exactly, from the rewritten file");
-    assert_eq!(attempts, 2, "the read on the superseded root lost its file and restarted once");
+    assert_eq!(failures.len(), 1, "the read on the superseded root lost its file and restarted once");
 }
 
 /// An operator sets a short window, and the collector deletes a file that running reads still have to open.
@@ -1666,10 +1677,7 @@ async fn a_read_that_outlives_a_short_window_answers_whole_or_ends_with_an_error
                 assert!(!deleted, "a read answered without the file that it needs: {titles:?}");
                 assert_eq!(titles.len(), 2, "a running read lost rows: {titles:?}");
             }
-            Err(error) => {
-                let mut restarts = rtdb_session::restart::ReadRestarts::default();
-                restarts.retry(error, rtdb_session::restart::Snapshot::Renewed).unwrap();
-            }
+            Err(error) => assert!(starts_again(error).await, "a running read that lost its file is not read again"),
         }
         if deleted { break; }
     }
@@ -1685,45 +1693,33 @@ async fn a_read_that_an_erase_overtakes_before_its_first_page_restarts_once_and_
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
-    let mut overtaken = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
+    let overtaken = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     erase_and_puncture(&cell, &writer, 1).await;
 
-    let mut attempts = 0;
-    let mut restarts = rtdb_session::restart::ReadRestarts::default();
-    let read = loop {
-        attempts += 1;
-        let view = match overtaken.take() {
-            Some(view) => view,
-            None => writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap(),
-        };
-        match scanned_titles(view, &cell).await {
-            Err(error) => {
-                assert_eq!(error.kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
-                restarts.retry(error, rtdb_session::restart::Snapshot::Renewed).unwrap();
-            }
-            Ok(read) => break read,
-        }
-    };
-    assert_eq!((read, attempts), (vec![Value::Utf8("kept".into())], 2));
+    let (read, failures) = restarted_titles(overtaken, &writer, &cell).await;
+    assert_eq!((read, failures), (vec![Value::Utf8("kept".into())], vec![Kind::Fault(rtdb_value::error::FaultKind::KeyLost)]));
 }
 
 #[tokio::test]
 async fn a_transaction_whose_snapshot_an_erase_destroyed_loses_every_attempt_and_a_new_one_reads_on() {
-    use rtdb_session::restart::{ReadRestarts, Snapshot};
+    use rtdb_session::restart::{Snapshot, on_newest_root};
     let (cell, _clock, writer, seat) = clocked_writer().await;
     let cancellation = CancellationToken::new();
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
-    // Two reads of one root, as two attempts of a transaction that keeps its snapshot.
-    let mut attempts = Vec::new();
-    for _ in 0..2 { attempts.push(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap()); }
+    // Two reads of one root, as two statements of a transaction that keeps its snapshot.
+    let mut statements = Vec::new();
+    for _ in 0..2 { statements.push(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap()); }
     erase_and_puncture(&cell, &writer, 1).await;
 
-    for kept in attempts {
-        let lost = scanned_titles(kept, &cell).await.unwrap_err();
-        assert_eq!(lost.kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
-        let told = ReadRestarts::default().retry(lost, Snapshot::Kept).unwrap_err();
+    let cell_ref = &cell;
+    for kept in statements {
+        let told = on_newest_root(Some(kept), |_| Snapshot::Kept, |kept| async move {
+            let read = scanned_titles(kept.expect("a kept snapshot is read once"), cell_ref).await;
+            assert_eq!(read.as_ref().unwrap_err().kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
+            (None, read)
+        }).await.unwrap_err();
         assert_eq!(told.code.name, "rtdb.session/serialization-failure");
     }
     let renewed = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();

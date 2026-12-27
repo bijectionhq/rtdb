@@ -7,6 +7,9 @@
 //! A read of an open transaction that keeps its snapshot does not restart: every attempt reads the same files under the
 //! same masks. It is refused as a serialization failure, which asks the client for a new transaction.
 //!
+//! [`on_newest_root`] is the only loop that restarts a read. It takes the typed error of an attempt, so a protocol encodes a
+//! status only for the error that the read ends with.
+//!
 //! Decisions key strictly on the typed [`Kind`] and [`Code`] — never on code text (Pass N §3.1, I09-13).
 
 use rtdb_database::{DatabaseHandle, read_progress::erased_since_basis};
@@ -73,7 +76,7 @@ pub fn restarts_exhausted() -> Anomaly {
     )
 }
 
-/// The error of `read` that lost a file, as it is told or given to [`ReadRestarts::retry`]. The read cannot finish from
+/// The error of `read` that lost a file, as it is told or given to [`on_newest_root`]. The read cannot finish from
 /// another root, so it fails, and retryably where a new read answers: the file is gone, or the newest root reads another one in
 /// its place. A file that the newest root still reads is lost for every read, and the error says so.
 /// `still_reads` asks the newest root. A question that fails says nothing of the loss, so the client is asked to read again: a
@@ -120,15 +123,37 @@ pub async fn still_reads(database: &DatabaseHandle, lost: &LostFile) -> Result<b
     head.reads_file(&lost.table, &lost.file).await
 }
 
-/// Passive: one read's restarts so far. Each attempt selects its own root, so a restart reads the newest one. A read
-/// restarts only while none of its answer has been delivered, and [`loss_judged_by`] judges each loss.
+/// Runs `attempt` until it answers, again on the newest root while a file that it needs has gone. Each attempt selects its own
+/// root, so a restart reads the newest one. An attempt has no effect and delivers none of its answer, because another may
+/// follow it, and [`loss_judged_by`] judges the loss of one that began to read.
+///
+/// An attempt owns `state` while it runs and hands it back with its outcome: the session that it borrows, and what only the
+/// first attempt has. `snapshot` is what the next attempt would read from, asked once an attempt has failed.
+pub async fn on_newest_root<S, T, Attempt>(
+    mut state: S, snapshot: impl Fn(&S) -> Snapshot, mut attempt: impl FnMut(S) -> Attempt,
+) -> Result<T>
+where
+    Attempt: Future<Output = (S, Result<T>)>,
+{
+    let mut restarts = ReadRestarts::default();
+    loop {
+        let (handed_back, outcome) = attempt(state).await;
+        state = handed_back;
+        match outcome {
+            Err(error) => restarts.retry(error, snapshot(&state))?,
+            answered => return answered,
+        }
+    }
+}
+
+/// Passive: one read's restarts so far.
 #[derive(Debug, Default)]
-pub struct ReadRestarts(Restarted);
+struct ReadRestarts(Restarted);
 
 impl ReadRestarts {
     /// `Ok` when the read that failed with `error` restarts; otherwise the error it fails with. `snapshot` is what the
     /// next attempt would read from.
-    pub fn retry(&mut self, error: Anomaly, snapshot: Snapshot) -> Result<()> {
+    fn retry(&mut self, error: Anomaly, snapshot: Snapshot) -> Result<()> {
         match next(self.0, loss(&error), snapshot) {
             Next::Restart(restarted) => {
                 tracing::debug!(code = %error.code.name, "A read lost a file or a unit; restarting on the newest root");
@@ -218,4 +243,32 @@ mod tests {
         assert_eq!(ReadRestarts::default().retry(other, Snapshot::Renewed).unwrap_err().code.name, "test/other");
     }
 
+    /// Runs attempts that fail with `failures` in turn and then answer with their number.
+    async fn attempts(failures: Vec<Anomaly>, snapshot: Snapshot) -> (u32, Result<u32>) {
+        let (ran, failures) = (std::cell::Cell::new(0), std::cell::RefCell::new(failures.into_iter()));
+        let (ran, failures) = (&ran, &failures);
+        let outcome = on_newest_root(0_u32, |_| snapshot, |number| async move {
+            ran.set(ran.get() + 1);
+            let outcome = failures.borrow_mut().next().map_or(Ok(number), Err);
+            (number + 1, outcome)
+        }).await;
+        (ran.get(), outcome)
+    }
+
+    #[tokio::test]
+    async fn an_attempt_that_loses_a_file_hands_its_state_to_the_next_one() {
+        let (ran, answer) = attempts(vec![missing(), missing()], Snapshot::Renewed).await;
+        assert_eq!((ran, answer.unwrap()), (3, 2));
+    }
+
+    #[tokio::test]
+    async fn no_attempt_follows_a_failure_that_a_newer_root_does_not_cure() {
+        let other = failed("test/other", Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+        let (ran, refused) = attempts(vec![other], Snapshot::Renewed).await;
+        assert_eq!((ran, refused.unwrap_err().code.name), (1, "test/other"));
+        let (ran, kept) = attempts(vec![missing()], Snapshot::Kept).await;
+        assert_eq!((ran, kept.unwrap_err().code), (1, crate::errors::SERIALIZATION_FAILURE));
+        let (ran, exhausted) = attempts(vec![missing(); READ_RESTARTS as usize + 1], Snapshot::Renewed).await;
+        assert_eq!((ran, exhausted.unwrap_err().code), (READ_RESTARTS + 1, RESTARTS_EXHAUSTED));
+    }
 }

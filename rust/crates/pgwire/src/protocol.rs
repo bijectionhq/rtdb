@@ -8,7 +8,7 @@ use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session
 use rtdb_session::session::TransactionStatus;
 use rtdb_session::settings::ToldSettings;
 use rtdb_session::txn::Lone;
-use rtdb_session::restart::{ReadRestarts, judged_loss};
+use rtdb_session::restart::{judged_loss, on_newest_root};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
 
@@ -686,19 +686,11 @@ impl ProtocolSession {
 
     /// Prepares `original`, again on the newest root while a catalog page its planning reads has gone.
     async fn prepare_client(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
-        self.prepare_client_after(ReadRestarts::default(), original, oids, settings).await
-    }
-
-    /// [`Self::prepare_client`] for a preparation that already took `restarts`.
-    async fn prepare_client_after(
-        &mut self, mut restarts: ReadRestarts, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>,
-    ) -> Result<Arc<Prepared>> {
-        loop {
-            match Box::pin(self.prepare_client_once(original, oids.clone(), settings)).await {
-                Err(error) => restarts.retry(error, self.session.state().snapshot())?,
-                prepared => return prepared,
-            }
-        }
+        let oids = &oids;
+        on_newest_root(self, |connection| connection.session.state().snapshot(), |connection| async move {
+            let prepared = Box::pin(connection.prepare_client_once(original, oids.clone(), settings)).await;
+            (connection, prepared)
+        }).await
     }
 
     async fn prepare_client_once(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
@@ -763,14 +755,13 @@ impl ProtocolSession {
         settings: Option<PreparationSettings<'_>>, executing: bool,
     ) -> Result<(Arc<Prepared>, Option<(StatementAdmission, CancellationToken)>)> {
         let source = command.source();
-        match Box::pin(self.prepare_batch_command_once(command, settings, executing)).await {
-            Err(error) => {
-                let mut restarts = ReadRestarts::default();
-                restarts.retry(error, self.session.state().snapshot())?;
-                Ok((Box::pin(self.prepare_client_after(restarts, source, Vec::new(), settings)).await?, None))
-            }
-            prepared => prepared,
-        }
+        on_newest_root((self, Some(command)), |(connection, _)| connection.session.state().snapshot(), |(connection, command)| async move {
+            let prepared = match command {
+                Some(command) => Box::pin(connection.prepare_batch_command_once(command, settings, executing)).await,
+                None => Box::pin(connection.prepare_client_once(source, Vec::new(), settings)).await.map(|prepared| (prepared, None)),
+            };
+            ((connection, None), prepared)
+        }).await
     }
 
     async fn prepare_batch_command_once(&mut self, command: BatchCommand<'_>,
@@ -964,40 +955,44 @@ impl ProtocolSession {
     /// Opens the portal's query and pulls its first batch, opening it again on the newest root while a file it reads
     /// has gone. Nothing reaches the client before the first batch, so a restart never shows part of an answer.
     /// `read` is the context the statement was prepared on, if it is to run there; a restart takes a fresh one.
-    async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, mut read: Option<StatementAdmission>) -> Result<QueryPortal> {
-        let token = portal.cancellation.clone();
-        let memory = Arc::clone(self.host.memory());
-        let mut restarts = ReadRestarts::default();
-        loop {
-            let attempt = async {
-                let _active = self.cancellations.enter(&token);
-                let context = match read.take() {
-                    Some(context) => context,
-                    None => self.session.admit_statement_read(&token).await?,
-                };
-                let arguments = portal.arguments.as_ref();
-                let expected_types = portal.columns.as_ref().map(|columns| columns.iter().map(|column| column.ty).collect::<Vec<_>>());
-                token.run_until_cancelled(Box::pin(async {
-                    let cursor = match opened {
-                        Opened::CopyOut => context.execute_columns(query, arguments).await?,
-                        Opened::Rows => context.execute_rows(query, arguments).await?,
-                    };
-                    if let Some(expected) = expected_types.as_deref() {
-                        crate::signature::PgSignature::admits_logical(expected, cursor.runtime_schema())?;
-                    }
-                    let mut primed = QueryPortal::new(cursor);
-                    if let Err(lost) = primed.advance(&memory).await {
-                        return Err(judged_loss(lost, &primed.cursor.statement_read()).await);
-                    }
-                    Ok(primed)
-                })).await.ok_or_else(cancelled)?
-            }.await;
-            match attempt {
-                Err(_) if token.is_cancelled() => return Err(cancelled()),
-                Err(error) => restarts.retry(error, self.session.state().snapshot())?,
-                primed => return primed,
+    async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, read: Option<StatementAdmission>) -> Result<QueryPortal> {
+        let token = &portal.cancellation.clone();
+        let memory = &Arc::clone(self.host.memory());
+        let arguments = portal.arguments.as_ref();
+        let expected_types = portal.columns.as_ref().map(|columns| columns.iter().map(|column| column.ty).collect::<Vec<_>>());
+        let expected_types = expected_types.as_deref();
+        on_newest_root((self, read), |(connection, _)| connection.session.state().snapshot(), |(connection, read)| async move {
+            let primed = connection.prime_once(read, query, opened, arguments, expected_types, token, memory).await;
+            // A cancelled call is told so, whatever its read met, and no attempt follows a cancellation.
+            let primed = if token.is_cancelled() { primed.map_err(|_| cancelled()) } else { primed };
+            ((connection, None), primed)
+        }).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn prime_once(
+        &mut self, read: Option<StatementAdmission>, query: &PreparedSql, opened: Opened, arguments: Option<&BoundSqlArguments>,
+        expected_types: Option<&[PgType]>, token: &CancellationToken, memory: &Arc<MemoryBudget>,
+    ) -> Result<QueryPortal> {
+        let _active = self.cancellations.enter(token);
+        let context = match read {
+            Some(context) => context,
+            None => self.session.admit_statement_read(token).await?,
+        };
+        token.run_until_cancelled(Box::pin(async {
+            let cursor = match opened {
+                Opened::CopyOut => context.execute_columns(query, arguments).await?,
+                Opened::Rows => context.execute_rows(query, arguments).await?,
+            };
+            if let Some(expected) = expected_types {
+                crate::signature::PgSignature::admits_logical(expected, cursor.runtime_schema())?;
             }
-        }
+            let mut primed = QueryPortal::new(cursor);
+            if let Err(lost) = primed.advance(memory).await {
+                return Err(judged_loss(lost, &primed.cursor.statement_read()).await);
+            }
+            Ok(primed)
+        })).await.ok_or_else(cancelled)?
     }
 
     fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { allow_failed_inspection: false } }
@@ -1293,35 +1288,37 @@ impl ProtocolSession {
         let token = self.token();
         let admitting = !self.session.state().is_read_write();
         let _active = admitting.then(|| self.cancellations.enter(&token));
-        let (prepared, read) = {
-            let attempt = async {
-                let mut read = None;
-                let prepared = if admitting {
-                    let context = self.session.admit_statement_read(&token).await?;
-                    let prepared = context.binding().prepare_cached_read(cached, options.into_search_path(), &[], true, self.session.shared_plans())?;
-                    read = Some((context, token));
-                    prepared
-                } else {
-                    let context = self.session.prepare_statement_read(None, &token).await?;
-                    context.binding().prepare_cached_read(cached, options.into_search_path(), &[], true, self.session.shared_plans())?
-                };
-                let shape = sql_shape(prepared, 0, false)?;
-                Ok::<_, Anomaly>((self.retain_prepared(source, Vec::new(), shape)?, read))
-            }.await;
-            match attempt {
-                Err(error) => {
-                    let mut restarts = ReadRestarts::default();
-                    restarts.retry(error, self.session.state().snapshot())?;
-                    (Box::pin(self.prepare_client_after(restarts, source, Vec::new(), None)).await?, None)
-                }
-                prepared => prepared?,
-            }
-        };
+        let first = Some((options, token));
+        let (prepared, read) = on_newest_root((&mut *self, first), |(connection, _)| connection.session.state().snapshot(), |(connection, first)| async move {
+            let prepared = match first {
+                Some((options, token)) => connection.prepare_cached_once(cached, options, token, admitting).await,
+                None => Box::pin(connection.prepare_client_once(source, Vec::new(), None)).await.map(|prepared| (prepared, None)),
+            };
+            ((connection, None), prepared)
+        }).await?;
         Self::planning_warnings(&prepared, writer).await?;
         if !prepared.oids.is_empty() { return Err(protocol("Parameters not allowed in simple queries").into()); }
         let mut portal = self.bind(prepared, None, Vec::new(), &[], read).await?;
         if portal.columns.is_some() { Self::description(portal.columns.as_deref(), self.fallback(), writer).await?; }
         self.execute(&mut portal, 0, commit_dml_before_reply, writer).await
+    }
+
+    /// Prepares the cached read from its plan. `admitting` hands on the read that the plan was bound to, for its execution.
+    async fn prepare_cached_once(
+        &mut self, cached: &rtdb_session::CachedSqlRead, options: StatementOptions, token: CancellationToken, admitting: bool,
+    ) -> Result<(Arc<Prepared>, Option<(StatementAdmission, CancellationToken)>)> {
+        let mut read = None;
+        let prepared = if admitting {
+            let context = self.session.admit_statement_read(&token).await?;
+            let prepared = context.binding().prepare_cached_read(cached, options.into_search_path(), &[], true, self.session.shared_plans())?;
+            read = Some((context, token));
+            prepared
+        } else {
+            let context = self.session.prepare_statement_read(None, &token).await?;
+            context.binding().prepare_cached_read(cached, options.into_search_path(), &[], true, self.session.shared_plans())?
+        };
+        let shape = sql_shape(prepared, 0, false)?;
+        Ok((self.retain_prepared(cached.source(), Vec::new(), shape)?, read))
     }
 
     async fn run_simple_statement<W: AsyncWrite + Unpin>(&mut self, statement: BatchExecution<'_, '_>, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Step<()> {

@@ -1,7 +1,7 @@
 //! Session-backed `rtdb.v1` query execution and streaming delivery.
 
 use rtdb_grpc::arrow as wire;
-use rtdb_grpc::status;
+use rtdb_grpc::{attempt::AttemptError, status};
 use std::sync::Arc;
 
 use arrow_buffer::Buffer;
@@ -16,7 +16,7 @@ use rtdb_domain::claim::evidence::ClaimEvidence;
 use rtdb_session::{
     Admitted, AdmittedQuery, HeldJudgement, ResultCursor,
     node_runtime::Database,
-    restart::{LostFile, ReadRestarts, Snapshot, loss_judged_by},
+    restart::{LostFile, Snapshot, loss_judged_by, on_newest_root},
 };
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
@@ -148,8 +148,8 @@ impl NativeService {
         request: &proto::QueryRequest,
         now: Timestamp,
         valid_at: Timestamp,
-    ) -> Result<AdmittedQuery, Status> {
-        admitted.query(at, request.track.then_some(valid_at), now).await.map_err(rtdb_wire::grpc::anomaly)
+    ) -> Result<AdmittedQuery, AttemptError> {
+        admitted.query(at, request.track.then_some(valid_at), now).await.map_err(AttemptError::from)
     }
 
     pub async fn v1_query(
@@ -258,29 +258,25 @@ impl NativeService {
         call: &NativeCall,
         request: proto::QueryRequest,
     ) -> Result<(OpenedQuery, Option<FundedBatch>), Status> {
-        let mut restarts = ReadRestarts::default();
-        loop {
-            let attempt = async {
-                let mut opened = self.open_v1_query(call, request.clone()).await?;
-                let OpenedQuery { cursor, target, inflight, held, .. } = &mut opened;
-                let (target, inflight) = (&*target, &*inflight);
-                let first = match held.while_served(cursor.next_batch(), || target.check_erased_since(inflight, &call.cancellation)).await {
-                    Ok(first) => first,
-                    Err(lost) => return Err(rtdb_wire::grpc::anomaly(loss_judged_by(lost, &cursor.statement_read(), |lost| target.still_reads(lost)).await)),
-                };
-                Ok::<_, Status>((opened, first))
-            }.await;
-            match attempt {
-                Err(status) => match rtdb_wire::grpc::decode_status_anomaly(&status) {
-                    Some(decoded) => match restarts.retry(decoded, Snapshot::Renewed) {
-                        Ok(()) => continue,
-                        Err(final_err) => return Err(rtdb_wire::grpc::anomaly(final_err)),
-                    },
-                    None => return Err(status),
-                },
-                opened => return opened,
-            }
-        }
+        let request = &request;
+        on_newest_root((), |()| Snapshot::Renewed, |()| async move { ((), AttemptError::judged(self.first_batch_once(call, request.clone()).await)) })
+            .await
+            .map_err(rtdb_wire::grpc::anomaly)?
+    }
+
+    async fn first_batch_once(
+        &self,
+        call: &NativeCall,
+        request: proto::QueryRequest,
+    ) -> Result<(OpenedQuery, Option<FundedBatch>), AttemptError> {
+        let mut opened = self.open_v1_query(call, request).await?;
+        let OpenedQuery { cursor, target, inflight, held, .. } = &mut opened;
+        let (target, inflight) = (&*target, &*inflight);
+        let first = match held.while_served(cursor.next_batch(), || target.check_erased_since(inflight, &call.cancellation)).await {
+            Ok(first) => first,
+            Err(lost) => return Err(loss_judged_by(lost, &cursor.statement_read(), |lost| target.still_reads(lost)).await.into()),
+        };
+        Ok((opened, first))
     }
 
     fn check_target_attachment(&self, call: &NativeCall, target: &QueryTarget) -> Result<(), Status> {
@@ -348,7 +344,7 @@ impl NativeService {
         request: proto::QueryRequest,
         checks: RankChecks,
         replica: ExactReplicaAttachment,
-    ) -> Result<OpenedQuery, Status> {
+    ) -> Result<OpenedQuery, AttemptError> {
         let reader_scope = self.admit_exact_replica(call, &replica)?.reader_scope().clone();
         let selection = replica_selection(&request, checks)?;
         let request_hash = fingerprint(&request);
@@ -358,7 +354,7 @@ impl NativeService {
         let now = self.node().now();
         let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selection::Exactly(_))));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
-        let read = replica.read.admit(at, now, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+        let read = replica.read.admit(at, now, &call.cancellation).await?;
         let read_cut = read.cut();
         let cut = read_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let clock = Timestamp(query_step::statement_clock(exact, cut.0, clock.0));
@@ -402,7 +398,7 @@ impl NativeService {
         read: HeldRead,
         reader_scope: ScopeFilter,
         clock: Timestamp,
-    ) -> Result<ResultCursor, Status> {
+    ) -> Result<ResultCursor, AttemptError> {
         let context = self.node().admit_cell_statement(
             &call.database,
             &replica.storage,
@@ -414,25 +410,17 @@ impl NativeService {
             replica.cpu.as_ref(),
             &call.cancellation,
         )
-        .await
-        .map_err(rtdb_wire::grpc::anomaly)?;
+        .await?;
         let parameters = request
             .params_ipc
-            .map(|bytes| {
-                decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory())
-                    .map_err(rtdb_wire::grpc::anomaly)
-            })
+            .map(|bytes| decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory()))
             .transpose()?;
         let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
         let scope = uuid::Uuid::from_bytes(replica.target.id);
-        let prepared = self
-            .plans
-            .prepare(scope, &request.sql, &context, types, None)
-            .map_err(rtdb_wire::grpc::anomaly)?;
+        let prepared = self.plans.prepare(scope, &request.sql, &context, types, None)?;
         let (cursor, _) = context
             .execute_query(&prepared, parameters.as_ref(), false)
-            .await
-            .map_err(rtdb_wire::grpc::anomaly)?;
+            .await?;
         Ok(cursor)
     }
 
@@ -443,17 +431,16 @@ impl NativeService {
         after: &[u8],
         labels: Option<&ScopeGrant>,
         request: [u8; 32],
-    ) -> Result<(Option<PageToken>, Option<ReadTokenIssuer>), Status> {
+    ) -> Result<(Option<PageToken>, Option<ReadTokenIssuer>), AttemptError> {
         let Some(authority) = authority else { return Ok((None, None)) };
         if !query_step::resumes(after.len()) {
-            return Ok((None, Some(authority.issuer().await.map_err(rtdb_wire::grpc::anomaly)?)));
+            return Ok((None, Some(authority.issuer().await?)));
         }
         let (page, issuer) = authority
             .resume_page_in(after, labels, self.node().now())
-            .await
-            .map_err(rtdb_wire::grpc::anomaly)?;
+            .await?;
         if page.request != request {
-            return Err(status::incorrect("Continuation belongs to a different query"));
+            return Err(status::incorrect("Continuation belongs to a different query").into());
         }
         Ok((Some(page), Some(issuer)))
     }
@@ -462,7 +449,7 @@ impl NativeService {
         &self,
         call: &NativeCall,
         request: proto::QueryRequest,
-    ) -> Result<OpenedQuery, Status> {
+    ) -> Result<OpenedQuery, AttemptError> {
         let checks = RankChecks::of(&request).map_err(lost)?;
         // A database this node does not write is read on the exact replica enrolled under its name.
         if self.node().catalog().database(&call.database).is_err()
@@ -472,7 +459,7 @@ impl NativeService {
         }
         let (layer, selection) = stated_selection(&request)?;
         if request.scoped_hold.is_some() {
-            return Err(status::unsupported("row-visibility.exact-hold"));
+            return Err(status::unsupported("row-visibility.exact-hold").into());
         }
         let database = self.wire_database(call, layer, Right::Read)?;
         let admitted = self.admit_attached(call, &database, Right::Read)?;
@@ -480,7 +467,7 @@ impl NativeService {
         if !disclose_progress && (request.track || request.page.is_some() || request.observe_applied_position
             || !matches!(selection, None | Some(Selection::Latest(_))))
         {
-            return Err(status::unsupported(rtdb_principal::ROW_VISIBILITY));
+            return Err(status::unsupported(rtdb_principal::ROW_VISIBILITY).into());
         }
         let lacks_input = query_step::lacks_clear_input(
             checks.clear_input, request.track, matches!(selection, Some(Selection::Exactly(_))), admitted.scope().is_some(),
@@ -522,8 +509,7 @@ impl NativeService {
                 None,
                 &call.cancellation,
             )
-            .await
-            .map_err(rtdb_wire::grpc::anomaly)?;
+            .await?;
             (context, scoped_clock)
         } else {
             let clock = Timestamp(query_step::statement_clock(exact, cut.0, clock.0));
@@ -539,8 +525,7 @@ impl NativeService {
                 ))
                 .await
                 .ok_or_else(status::cancelled)
-                .map_err(status::map_status)?
-                .map_err(rtdb_wire::grpc::anomaly)?;
+                .map_err(status::map_status)??;
             self.check_attachment(call, &database)?;
             (context, clock)
         };
@@ -554,20 +539,13 @@ impl NativeService {
         };
         let parameters = request
             .params_ipc
-            .map(|bytes| {
-                decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory())
-                    .map_err(rtdb_wire::grpc::anomaly)
-            })
+            .map(|bytes| decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory()))
             .transpose()?;
         let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
-        let prepared = self
-            .plans
-            .prepare(scope, &request.sql, &context, types, shared_plans.as_ref())
-            .map_err(rtdb_wire::grpc::anomaly)?;
+        let prepared = self.plans.prepare(scope, &request.sql, &context, types, shared_plans.as_ref())?;
         let (cursor, footprint) = context
             .execute_query(&prepared, parameters.as_ref(), request.track)
-            .await
-            .map_err(rtdb_wire::grpc::anomaly)?;
+            .await?;
         let claim = match query_step::claim_source(request.track, admitted.scope().is_some()) {
             ClaimSource::Untracked => None,
             ClaimSource::View => {
@@ -584,7 +562,7 @@ impl NativeService {
                     live_at: None,
                     valid_at: Some(clock),
                 };
-                let claim = issuer.seal_claim(&evidence).await.map_err(rtdb_wire::grpc::anomaly)?;
+                let claim = issuer.seal_claim(&evidence).await?;
                 Some(proto::Claim { value: claim.into_bytes() })
             }
         };
@@ -660,9 +638,9 @@ fn page_window(page: Option<&proto::Page>) -> Result<(u64, &[u8]), Status> {
 
 /// The erasure state a page of this query is read under: a continuation's must equal the one its first page sealed,
 /// refused before the statement reads a row, in the one word of [`status::page_status`].
-fn continued_erasure(continuation: Option<&PageToken>, read: &HeldRead) -> Result<[u8; 32], Status> {
+fn continued_erasure(continuation: Option<&PageToken>, read: &HeldRead) -> Result<[u8; 32], AttemptError> {
     if let Some(page) = continuation {
-        read.require_erasure(page.erasure).map_err(rtdb_wire::grpc::anomaly)?;
+        read.require_erasure(page.erasure)?;
     }
     Ok(read.erasure_fingerprint())
 }
