@@ -41,7 +41,7 @@ output "alert_rules" {
   description = "The Prometheus alert rules of this cell, for the workspace of `keepers.metrics`: `rtdb` for its processes, with a RtdbPoolSilent for each that has to report, and `logkeeper` for the keepers. Each is the YAML text that the `data` of an `aws_prometheus_rule_group_namespace` takes. Load it as it is."
   value = {
     rtdb      = local.rtdb_alerts
-    logkeeper = file("${path.module}/../../../monitoring/logkeeper-alerts.yml")
+    logkeeper = var.alert_definitions.keepers
   }
   # A rule that misses a process comes after the process.
   depends_on = [aws_ecs_service.control, module.pool, module.member_1, module.member_2, module.member_3, module.member_4]

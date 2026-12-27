@@ -15,6 +15,7 @@ These modules are internal to `rtdb-cell`. Do not apply them, and expect their i
 * `rtdb-cell/keeper-fleet`, the keepers.
 
 Pin the source of `rtdb-cell` to the revision in the link:../../rust/release/README.adoc#_release_manifest[RTDB release manifest]. That one pin also fixes the internal modules.
+The alert rules come from the `monitoring` module of the same repository, which has no resource. Pin it to the same revision and pass its output to `alert_definitions`.
 Use the node image digest, issuer package, and keeper image digest from that manifest.
 Supply the AWS providers and network inputs described in the module guide.
 

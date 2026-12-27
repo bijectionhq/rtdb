@@ -922,6 +922,12 @@ variables {
   }
   storage = { domain = "main", legal_erasure_bound = "P30D" }
   ingress = { dns = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" } }
+  # What the `monitoring` module of this revision puts out.
+  alert_definitions = {
+    processes = file("../../../monitoring/rtdb-alerts.yml")
+    pools     = file("../../../monitoring/rtdb-pool-alerts.yml.tftpl")
+    keepers   = file("../../../monitoring/logkeeper-alerts.yml")
+  }
 }
 
 run "an_empty_cell_needs_no_named_pool_grants" {
@@ -1060,9 +1066,9 @@ run "the_cell_composes_logkeeper_by_zone" {
   }
   assert {
     condition = (
-      output.alert_rules.logkeeper == file("../../../monitoring/logkeeper-alerts.yml") &&
+      output.alert_rules.logkeeper == var.alert_definitions.keepers &&
       [for rule in flatten([for group in yamldecode(output.alert_rules.rtdb).groups : group.rules]) : jsonencode(rule) if rule.alert != "RtdbPoolSilent"] ==
-      [for rule in flatten([for group in yamldecode(file("../../../monitoring/rtdb-alerts.yml")).groups : group.rules]) : jsonencode(rule) if rule.alert != "RtdbPoolSilent"]
+      [for rule in flatten([for group in yamldecode(var.alert_definitions.processes).groups : group.rules]) : jsonencode(rule) if rule.alert != "RtdbPoolSilent"]
     )
     error_message = "The cell publishes this revision's alert rules, and changes none but RtdbPoolSilent."
   }
@@ -1083,6 +1089,14 @@ run "the_cell_composes_logkeeper_by_zone" {
     )
     error_message = "The cell tells its keepers' zones and its operator port, and an operator finds the deployment document in the control task."
   }
+}
+
+run "alert_definitions_that_are_no_rule_file_are_refused" {
+  command = plan
+  variables {
+    alert_definitions = { processes = "groups: []", pools = "groups: []", keepers = "groups: []" }
+  }
+  expect_failures = [var.alert_definitions]
 }
 
 run "every_pool_takes_the_keepers_metrics_workspace" {

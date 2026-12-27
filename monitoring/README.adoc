@@ -35,6 +35,7 @@ With `keepers.metrics` unset, which is the default, no keeper metric leaves its 
 
 Load both link:rtdb-alerts.yml[the RTDB rules] and link:logkeeper-alerts.yml[the keeper rules] in that workspace, and configure its alert manager with a destination that a person reads.
 The cell module does neither, but its `alert_rules` output is the text of both.
+This directory is a Terraform module without a resource. Pass its `alert_definitions` output to the input of that name of the cell module, both at one revision.
 Load that in place of the files: its `RtdbPoolSilent` is link:rtdb-pool-alerts.yml.tftpl[rendered for the pools of the cell].
 Use one workspace per cell, because the keeper rules count zones without regard to the cell.
 Every rule of both files has the label `severity`, so one route of the alert manager can page on `severity="critical"`.

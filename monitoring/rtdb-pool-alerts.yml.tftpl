@@ -1,5 +1,5 @@
-# The rules over the processes that a cell runs by its own declaration. Terraform renders this file
-# (aws/terraform/rtdb-cell/alerts.tf) with `cell`, the cell's name, and `processes`, a list of
+# The rules over the processes that a cell runs by its own declaration. The cell module takes this text as
+# `alert_definitions.pools` and renders it (aws/terraform/rtdb-cell/alerts.tf) with `cell`, the cell's name, and `processes`, a list of
 # { pool, role }. They stand in place of the rule of the same name in rtdb-alerts.yml, which has
 # to learn its pools from past samples.
 groups:
