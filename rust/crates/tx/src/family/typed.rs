@@ -20,6 +20,7 @@ pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::{branch, window as history_window};
+use super::proto::{LegalHold as StoredHold, legal_hold as stored_hold};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
@@ -776,17 +777,16 @@ fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
 }
 
 fn encode_erase_units(erase: &EraseUnits) -> proto::EraseUnits {
-    use proto::legal_hold::At;
     proto::EraseUnits {
         units: set(&erase.units),
         permit: Some(erase.permit.to_vec()),
         spared: Some(match reach(erase.hold.as_ref()) {
             Reach::Everything => Spared::NoHold(proto::Empty {}),
-            Reach::To(hold) => Spared::Hold(proto::LegalHold {
+            Reach::To(hold) => Spared::Hold(StoredHold {
                 id: Some(hold.id.clone()),
-                at: Some(match &hold.at { HoldAt::Place(place) => At::Place(place.clone()), HoldAt::Source => At::SourcePlace(proto::Empty {}) }),
-                on: hold.on.iter().map(|(unit, held)| proto::legal_hold::On { unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands) }).collect(),
-                rows: hold.rows.iter().map(|(named, id)| proto::legal_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
+                at: Some(match &hold.at { HoldAt::Place(place) => stored_hold::At::Place(place.clone()), HoldAt::Source => stored_hold::At::SourcePlace(proto::Empty {}) }),
+                on: hold.on.iter().map(|(unit, held)| stored_hold::On { unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands) }).collect(),
+                rows: hold.rows.iter().map(|(named, id)| stored_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
             }),
         }),
         requested_at: erase.requested_at.map(|at| at.0),
@@ -909,11 +909,10 @@ fn decode_prepare_index_mutation(stage: proto::mutation::PrepareIndex) -> Result
     Ok(Mutation::PrepareIndex { def: table_def_of(Some(definition))?, lease: stage_lease_of(stage.lease)? })
 }
 
-fn decode_retention_hold(hold: proto::LegalHold) -> Result<Hold> {
-    use proto::legal_hold::At;
+fn decode_retention_hold(hold: StoredHold) -> Result<Hold> {
     let at = match required(hold.at, "a retention hold's placement")? {
-        At::Place(place) => HoldAt::Place(place),
-        At::SourcePlace(_) => HoldAt::Source,
+        stored_hold::At::Place(place) => HoldAt::Place(place),
+        stored_hold::At::SourcePlace(_) => HoldAt::Source,
     };
     let on = hold.on.into_iter().map(|on| Ok((
         required(on.unit, "a held unit")?,

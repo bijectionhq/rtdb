@@ -11362,3 +11362,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes locked journal, derivation, local-log, typed-memory and embedded settlement, recovery, rotation and guard tests, plus architecture and proof ownership checks.
 - **R3 error vocabulary (2026-12-27, unverified).** IPC, format and frame evidence share the Foundation codes of the readers, values and histories they validate.
   Owes a check against resolved workspace metadata and the targeted IPC, format and retained-page Rust tests.
+- **R3 storage vocabulary (2026-12-27, unverified).** The transaction codec names the stored hold at its import boundary and retains the protobuf message and fields.
+  Owes the typed transaction codec round trips and the in-place proof of the transaction family.

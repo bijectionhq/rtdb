@@ -229,7 +229,7 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    What is left of the holds is the copies in `rtdb.held`.
    `rtdb.held` keeps the images that an erase must pass over, under an opaque hold id.
    In the other storage crates the identifiers and the hash domains of a held image say `retention_hold`.
-   The stored message `rtdb.tx.LegalHold` keeps its name, which stands on four lines of `rtdb-tx`.
+   The stored message `rtdb.tx.LegalHold` keeps its name at the codec boundary.
 6. **System tables in place of register reads**, and the forms of Submit joined into Commit.
 7. **The pair of a payload row and a deadline leaves RTDB (built, unverified).**
    `rtdb_typed` composes no row of an application any more. Bijection declares its own tables for the pair, with its proofs.

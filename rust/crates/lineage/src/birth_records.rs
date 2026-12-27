@@ -336,7 +336,7 @@ pub async fn lineage_of(store: &UnitStore, database: Uuid) -> Result<Uuid> {
         format!("{database} has no birth record, so its fork family and lineage secret are unknown")))
 }
 
-/// The families of a storage domain by the birth records of its databases, as the custody of their secrets asks for them.
+/// Resolves each database to its founding lineage for the domain’s key store.
 struct BirthRecords(Arc<UnitStore>);
 
 #[async_trait]

@@ -235,7 +235,7 @@ enum LivePath {
 const UNDECIDED_WAIT: Duration = Duration::from_secs(2);
 
 /// What judges a seat's head lease, installed once with the capability. The issuing log's policy can
-/// widen during a pending append, so read it at use, never at installation.
+/// widen during a pending append, so read it when judging the lease.
 struct SeatLease {
     clock: LeaseClock,
     quiet: Duration,
