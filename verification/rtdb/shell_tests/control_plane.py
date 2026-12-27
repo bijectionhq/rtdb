@@ -1958,8 +1958,8 @@ class ControlPlaneShellTests(ShellCase):
              "Some(self.reads.require_reach(capability, actor, database).await)",
              ("Some(Ok(()))",)),
             ("an anomaly alone never tells that another birth holds an id",
-             "_ if matches!(error.code.detail, Some(public::OUT_OF_SCOPE | public::ID_TAKEN)) => Reason::Forbidden(Empty {}),",
-             ("_ if error.has_detail(public::ID_TAKEN) => Reason::DatabaseIdTaken(Empty {}),",)),
+             "ForbiddenLeaf::Forbidden => Reason::Forbidden(Empty {}),",
+             ("ForbiddenLeaf::Forbidden => Reason::DatabaseIdTaken(Empty {}),",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -6049,8 +6049,8 @@ class ControlPlaneShellTests(ShellCase):
             ("the decoder restores a declared detail only when its kind agrees",
              "if !same_kind(&code.kind, &carried.kind)", "if false"),
             ("each refusal leaf maps to its own Data refusal arm",
-             "Some(public::NO_STABLE_ACTOR) => Reason::NoStableActor(Empty {}),",
-             "Some(public::NO_STABLE_ACTOR) => Reason::Unauthorized(Default::default()),"),
+             "ForbiddenLeaf::NoStableActor => Reason::NoStableActor(Empty {}),",
+             "ForbiddenLeaf::NoStableActor => Reason::Unauthorized(Default::default()),"),
             ("Control records the cell's one configured access policy",
              "configuredAccess: ${indent(6, local.configured_access)}",
              "configuredAccess: ${indent(6, var.configured_access)}"),
