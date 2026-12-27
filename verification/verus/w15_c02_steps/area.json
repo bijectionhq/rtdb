@@ -41,6 +41,7 @@
     "proof::believed_step::is_above": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
     "proof::believed_step::above_erased": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
     "proof::believed_step::count_new": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
+    "proof::scan_step::live_charge": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
     "proof::scan_step::counts_table": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
     "proof::scan_step::erased_above": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
     "proof::scan_step::grown": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
@@ -510,6 +511,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
           "function": "count_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-scan-step-live-charge": {
+      "defect": "A live segment pays for one membership slot regardless of its row count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
+          "find": "held.saturating_add(rows.saturating_mul(stride))",
+          "replace": "held.saturating_add(stride)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
+          "function": "live_charge",
           "category": "postcondition not satisfied"
         }
       ]

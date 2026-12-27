@@ -69,6 +69,14 @@ pub(super) fn grown(held: usize, bytes: usize) -> usize {
     if bytes <= usize::MAX - held { held + bytes } else { usize::MAX }
 }
 
+/// Charge every live version slot before allocating the membership set.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == capped(held + rows * stride), out >= held,
+))]
+pub(super) fn live_charge(held: usize, rows: usize, stride: usize) -> usize {
+    held.saturating_add(rows.saturating_mul(stride))
+}
+
 /// The charge once a version of `added` bytes takes the place of one of `freed`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

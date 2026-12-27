@@ -16632,6 +16632,7 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	whole	shell	thin rea
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	window	shell	one window for each kind of version
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	with_mask_columns	shell	Extends a projection by the columns that reader_step::extra_mask_column adds
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	above	shell	one answer for each answer of `placed`
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	append_live_batches	shell	Accounts for every live batch via within and grows scratch by the encoded event charge before appending.
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	at	shell	counts_table and survives_restore decide
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	count_in	shell	counted rows go to the census as the answer of row says
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	count_rows_erased_after	shell	count_in counts the rows of each table that rows_erased_above names
@@ -16641,11 +16642,14 @@ rust/crates/fold-persisted/src/persisted/read_set/scan.rs	file_row_groups	shell	
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	file_rows	shell	judged_row and grown decide for each row of the file
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	group_read	shell	names how the read of a group ended
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	live_section_rows	shell	judged_row and grown decide for each live row
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	live_versions	shell	Charges each segment with live_charge before retaining the versions of its live rows.
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	meets	shell	asks the rows of the selection
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	next_group	shell	group_next decides over the read of each group
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	output_section_rows	shell	passes the events to section_histories
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	point	shell	gives the row of a selection of one
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rebuild_census	shell	counts each table with count_table
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rebuild_event	shell	Forwards the original rejection, checks above and dispatches answer using file membership and still_live.
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rebuild_table	shell	Orders events by precedence and appends one typed batch per system time using batch or inferred columns.
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	retained_histories	shell	passes the rows to row_histories
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	returned	shell	returned and grown decide for each version
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	row	shell	newest_image decides over the newest version that returned
@@ -16658,7 +16662,7 @@ rust/crates/fold-persisted/src/persisted/read_set/scan.rs	small_points	shell	giv
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	take	shell	is_later and replaced decide
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	unmasked_row_keys	shell	reads the keys of the rows without the masks
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	weighed	shell	above decides whether the version is after the cut; names its operation
-rust/crates/fold-persisted/src/persisted/read_set/scan.rs	whole_rows_at_cut	shell	passes the call to rows_at_cut; open callees: rows_at_cut (this file)
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	whole_rows_at_cut	shell	Visits the entire span, accounts for rebuild_event and within outcomes and settles the sources before building the table.
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	admit_iid_window	shell	past_cell_rows decides over the width; refuses an undone cut and a table that is not resident
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_label	shell	hides each label but the unknown one behind the digest of the lineage
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	batch_labels	shell	reads the labels of a cell; anything that is no list of labels is the unknown label
