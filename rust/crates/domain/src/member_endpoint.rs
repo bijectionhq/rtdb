@@ -3,9 +3,10 @@
 //! Every member network reuses one local IPv4 block, so the IPv4 address of a member names nothing to another member.
 //! It is never advertised, dialed or admitted.
 
-use std::{fmt, net::{SocketAddr, SocketAddrV6}};
+use std::net::{SocketAddr, SocketAddrV6};
 
-use crate::{endpoint_step, errors};
+use crate::endpoint_step::{self, Advertisement, MemberAddressError};
+use crate::errors;
 use rtdb_value::error::{Anomaly, Result};
 
 pub const MEMORY_SCHEME: &str = "mem://";
@@ -26,74 +27,55 @@ pub fn check_member_endpoint(endpoint: &str) -> Result<()> {
     if memory_name(endpoint).is_some() {
         return Ok(());
     }
-    match member_endpoint(endpoint) {
-        Ok(_) => Ok(()),
-        Err(MemberAddressError::NotLiteral) => named_member_endpoint(endpoint).map(drop),
-        Err(error) => Err(member_address_refusal(error)),
+    match endpoint_step::advertisement(member_endpoint(endpoint)) {
+        Advertisement::Accepted => Ok(()),
+        Advertisement::CheckName => named_member_endpoint(endpoint).map(drop),
+        Advertisement::Refused(error) => Err(member_address_refusal(error)),
     }
 }
 
 pub fn named_member_endpoint(endpoint: &str) -> Result<(&str, u16)> {
     endpoint.rsplit_once(':')
-        .and_then(|(host, port)| Some((host, port.parse().ok()?)))
-        .filter(|(host, port)| {
-            let blank_or_control = host.chars().any(|c| c.is_whitespace() || c.is_control());
-            endpoint_step::names_endpoint(*port, host.as_bytes(), blank_or_control)
+        .and_then(|(host, port)| {
+            let port = port.parse().ok()?;
+            let forbidden = host.chars().any(|c| endpoint_step::forbidden_char(c.is_whitespace(), c.is_control()));
+            Some((host, endpoint_step::named_port(host.as_bytes(), port, forbidden)?))
         })
         .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {endpoint}")))
 }
 
 fn member_address_refusal(error: MemberAddressError) -> Anomaly {
-    let code = match error {
-        MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => errors::MEMBER_IPV4,
-        MemberAddressError::NotLiteral | MemberAddressError::NotEndpoint => errors::ADDRESS_KIND,
-    };
-    Anomaly::from_code(code, error.to_string())
-}
-
-/// Why an address is not a member address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MemberAddressError {
-    /// An IPv4 address.
-    Ipv4,
-    /// An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`): IPv4 on an IPv6 socket.
-    Ipv4Mapped,
-    /// Not a literal `[v6]:port`: a host name or malformed text.
-    NotLiteral,
-    /// Not an endpoint that a peer can dial: the unspecified or a multicast address, port 0, or a zone id.
-    NotEndpoint,
-}
-
-impl fmt::Display for MemberAddressError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Ipv4 => "member networking is IPv6 only: an IPv4 address is refused",
-            Self::Ipv4Mapped => "member networking is IPv6 only: an IPv4-mapped IPv6 address is refused",
-            Self::NotLiteral => "a member endpoint is a literal [ipv6]:port",
-            Self::NotEndpoint => "a member endpoint names one unicast IPv6 address, a nonzero port and no zone id",
-        })
-    }
+    let code = endpoint_step::refusal_code(error, errors::MEMBER_IPV4, errors::ADDRESS_KIND);
+    Anomaly::from_code(code, endpoint_step::refusal_message(error))
 }
 
 /// `address` as a member address. A listener may bind the unspecified address or port 0.
 fn member_address(address: SocketAddr) -> std::result::Result<SocketAddrV6, MemberAddressError> {
-    match address {
-        SocketAddr::V4(_) => Err(MemberAddressError::Ipv4),
-        SocketAddr::V6(v6) if v6.ip().to_ipv4_mapped().is_some() => Err(MemberAddressError::Ipv4Mapped),
-        SocketAddr::V6(v6) => Ok(v6),
-    }
+    endpoint_step::listener(match address {
+        SocketAddr::V4(_) => None,
+        SocketAddr::V6(v6) => Some((v6, v6.ip().to_ipv4_mapped().is_some())),
+    })
 }
 
 /// The advertised literal `text` as a member address that a peer can dial.
 fn member_endpoint(text: &str) -> std::result::Result<SocketAddrV6, MemberAddressError> {
-    let v6 = member_address(text.parse().map_err(|_| MemberAddressError::NotLiteral)?)?;
-    let dialable = !v6.ip().is_unspecified() && !v6.ip().is_multicast() && v6.port() != 0 && v6.scope_id() == 0;
-    if dialable { Ok(v6) } else { Err(MemberAddressError::NotEndpoint) }
+    let v6 = member_address(endpoint_step::literal(text.parse())?)?;
+    endpoint_step::advertised(v6, v6.ip().is_unspecified(), v6.ip().is_multicast(), v6.port(), v6.scope_id())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_non_literals_fall_back_to_names() {
+        for endpoint in ["mem://peer", "keeper-a:5448", "[::1]:5448"] {
+            assert!(check_member_endpoint(endpoint).is_ok(), "{endpoint}");
+        }
+        for endpoint in ["mem://", "10.0.1.17:5448", "[::ffff:10.0.1.17]:5448", "keeper:0", "a\u{2003}b:1", "a\0b:1"] {
+            assert!(check_member_endpoint(endpoint).is_err(), "{endpoint}");
+        }
+    }
 
     #[test]
     fn only_ipv6_is_a_member_address() {

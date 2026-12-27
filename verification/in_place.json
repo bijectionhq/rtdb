@@ -29720,9 +29720,17 @@
         "rtdb_domain::cut_selection::select_epoch": "rust/crates/domain/src/cut_selection.rs",
         "rtdb_domain::end_order::end_order_step::mark": "rust/crates/domain/src/end_order_step.rs",
         "rtdb_domain::end_order::end_order_step::payload": "rust/crates/domain/src/end_order_step.rs",
+        "rtdb_domain::endpoint_step::advertised": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::advertisement": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::forbidden_char": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::listener": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::literal": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_domain::endpoint_step::memory_offset": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::named_port": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_domain::endpoint_step::names_endpoint": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_domain::endpoint_step::names_memory": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::refusal_code": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::refusal_message": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_domain::endpoint_step::reserved": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_domain::erase_observation::agrees": "rust/crates/domain/src/erase_observation.rs",
         "rtdb_domain::erase_observation::looked_to": "rust/crates/domain/src/erase_observation.rs",
@@ -31025,6 +31033,54 @@
           "file": "rust/crates/domain/src/retry_identity/minted_step.rs",
           "find": "if horizon < 0 { 0 } else { horizon }",
           "replace": "horizon"
+        },
+        "domain_endpoint_advertised": {
+          "function": "rtdb_domain::endpoint_step::advertised",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "if unspecified || multicast || port == 0 || scope != 0 {",
+          "replace": "if unspecified || multicast || port == 0 {"
+        },
+        "domain_endpoint_advertisement": {
+          "function": "rtdb_domain::endpoint_step::advertisement",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "Err(MemberAddressError::NotLiteral) => Advertisement::CheckName",
+          "replace": "Err(MemberAddressError::NotLiteral) => Advertisement::Accepted"
+        },
+        "domain_endpoint_forbidden_char": {
+          "function": "rtdb_domain::endpoint_step::forbidden_char",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "    whitespace || control\n",
+          "replace": "    whitespace && control\n"
+        },
+        "domain_endpoint_listener": {
+          "function": "rtdb_domain::endpoint_step::listener",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "Some((_, true)) => Err(MemberAddressError::Ipv4Mapped)",
+          "replace": "Some((_, true)) => Err(MemberAddressError::Ipv4)"
+        },
+        "domain_endpoint_literal": {
+          "function": "rtdb_domain::endpoint_step::literal",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "        Err(_) => Err(MemberAddressError::NotLiteral),",
+          "replace": "        Err(_) => Err(MemberAddressError::NotEndpoint),"
+        },
+        "domain_endpoint_named_port": {
+          "function": "rtdb_domain::endpoint_step::named_port",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "if names_endpoint(port, host, forbidden) { Some(port) }",
+          "replace": "if names_endpoint(port, host, forbidden) { Some(0) }"
+        },
+        "domain_endpoint_refusal_code": {
+          "function": "rtdb_domain::endpoint_step::refusal_code",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => ipv4,",
+          "replace": "MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => invalid,"
+        },
+        "domain_endpoint_refusal_message": {
+          "function": "rtdb_domain::endpoint_step::refusal_message",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "MemberAddressError::NotLiteral => \"a member endpoint is a literal [ipv6]:port\",",
+          "replace": "MemberAddressError::NotLiteral => \"invalid address\","
         },
         "w16_c03_net_names_endpoint": {
           "function": "rtdb_domain::endpoint_step::names_endpoint",
