@@ -25617,7 +25617,6 @@
         "rtdb_columnar::client_input::client_input_step::matches_name": "rust/crates/columnar/src/client_input_step.rs",
         "rtdb_columnar::client_input::client_input_step::read_cell": "rust/crates/columnar/src/client_input_step.rs",
         "rtdb_columnar::client_input::client_input_step::unsigned_cell": "rust/crates/columnar/src/client_input_step.rs",
-        "rtdb_columnar::client_input::client_input_step::with_cause": "rust/crates/columnar/src/client_input_step.rs",
         "rtdb_columnar::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::field_action": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::inspect_nulls": "rust/crates/columnar/src/column_presence.rs",
@@ -28577,12 +28576,6 @@
           "file": "rust/crates/columnar/src/client_input_step.rs",
           "find": "    match number { Some(n) => Some((n, width)), None => None }\n",
           "replace": "    match number { Some(_) => Some((0, width)), None => None }\n"
-        },
-        "w22_c19_client_input_with_cause": {
-          "function": "rtdb_columnar::client_input::client_input_step::with_cause",
-          "file": "rust/crates/columnar/src/client_input_step.rs",
-          "find": "    match cause { Some(why) => Some((entering, why)), None => None }\n",
-          "replace": "    None\n"
         },
         "w22_c20_cells_endpoint_field": {
           "function": "rtdb_columnar::cells::cells_step::endpoint_field",
@@ -35752,7 +35745,6 @@
         "rtdb_effects::deterministic_step::saturating_add_u32": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::site_filter_matches": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::window_active_at": "rust/crates/effects/src/deterministic_step.rs",
-        "rtdb_effects::effects_step::entropy_message": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::epoch_distance": "rust/crates/effects/src/effects_step.rs",
         "rtdb_net::certificate::certificate_end_step::expiry": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::fraction_micros": "rust/crates/effects/src/effects_step.rs",
@@ -36065,12 +36057,6 @@
           "file": "rust/crates/effects/src/actor/tla_step.rs",
           "find": "    reached <= limit\n",
           "replace": "    reached < limit\n"
-        },
-        "w24_c16_effects_entropy_message": {
-          "function": "rtdb_effects::effects_step::entropy_message",
-          "file": "rust/crates/effects/src/effects_step.rs",
-          "find": "    \"Could not draw random bytes from the entropy source\"\n",
-          "replace": "    \"The task was cancelled\"\n"
         },
         "w24_c16_effects_epoch_distance": {
           "function": "rtdb_effects::effects_step::epoch_distance",
@@ -132911,7 +132897,9 @@
         "rtdb_value::zone::zone_step::total_seconds": "rust/crates/value/src/zone/zone_step.rs",
         "rtdb_value::zone::zone_w35_step::lacks_a_digit": "rust/crates/value/src/zone/zone_w35_step.rs",
         "rtdb_value::zone::zone_w35_step::names_offset": "rust/crates/value/src/zone/zone_w35_step.rs",
-        "rtdb_value::zone_label::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs"
+        "rtdb_value::zone_label::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs",
+        "rtdb_value::client_input::parameter_step::with_cause": "rust/crates/value/src/client_input/parameter_step.rs",
+        "rtdb_value::errors::errors_step::entropy_message": "rust/crates/value/src/errors_step.rs"
       },
       "controls": {
         "a_bad_fraction_is_misreported_as_overflow": {
@@ -137871,6 +137859,18 @@
           "file": "rust/crates/value/src/zone.rs",
           "find": "pub fn seconds(self) -> i32 { self.0 }",
           "replace": "pub fn seconds(self) -> i32 { 0 }"
+        },
+        "value_with_cause": {
+          "function": "rtdb_value::client_input::parameter_step::with_cause",
+          "file": "rust/crates/value/src/client_input/parameter_step.rs",
+          "find": "    match cause { Some(why) => Some((entering, why)), None => None }\n",
+          "replace": "    None\n"
+        },
+        "value_entropy_message": {
+          "function": "rtdb_value::errors::errors_step::entropy_message",
+          "file": "rust/crates/value/src/errors_step.rs",
+          "find": "    \"Could not draw random bytes from the entropy source\"\n",
+          "replace": "    \"The task was cancelled\"\n"
         }
       }
     },
