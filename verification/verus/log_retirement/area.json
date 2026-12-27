@@ -1,0 +1,125 @@
+{
+  "summary": "A public head permits a prefix trim only with recovery coverage and archive accounting. Whole-log disposal requires the recorded end and settled children. The segment walk excludes the previous cut and includes the new one. An ended head releases its pool claim. The attested deadline includes the full key lease or reports overflow.",
+  "caller_sources": [
+    "rust/crates/log/src/database_scope/retirement.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::retirement_step::head_is_public": "rust/crates/log/src/database_scope/retirement_step.rs",
+    "proof::retirement_step::may_trim": "rust/crates/log/src/database_scope/retirement_step.rs",
+    "proof::retirement_step::stands_here": "rust/crates/log/src/database_scope/retirement_step.rs",
+    "proof::retirement_step::ended_as": "rust/crates/log/src/database_scope/retirement_step.rs",
+    "proof::retirement_step::in_cut": "rust/crates/log/src/database_scope/retirement_step.rs",
+    "proof::retirement_step::lease_end": "rust/crates/log/src/database_scope/retirement_step.rs"
+  },
+  "controls": {
+    "public_head_refused": {
+      "defect": "Retirement rejects a public head even when there is no staged restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "{ !restoring }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "function": "head_is_public",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_without_root": {
+      "defect": "Archive accounting alone permits the loss of records needed for recovery.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "{ covered && accounted }",
+          "replace": "{ accounted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "function": "may_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_head_keeps_pool": {
+      "defect": "A live head keeps a pool that no longer holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "{ holds_pool && !ended }",
+          "replace": "{ !ended }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "function": "stands_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "different_end_accepted": {
+      "defect": "Settled children permit disposal at a different end from the one on record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "if end == recorded && settled { Ending::Same }",
+          "replace": "if settled { Ending::Same }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "function": "ended_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "previous_cut_repeated": {
+      "defect": "A segment at the previous cut is included in the next retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "above < end && end <= through",
+          "replace": "above <= end && end <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "function": "in_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_deadline_refused": {
+      "defect": "The largest representable lease deadline is treated as an overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "find": "if at > i64::MAX as u128",
+          "replace": "if at >= i64::MAX as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/retirement_step.rs",
+          "function": "lease_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

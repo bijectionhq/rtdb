@@ -6796,6 +6796,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/log_retirement",
+      "status": "unproved"
+    },
+    {
       "id": "verus/log_retirement_row",
       "status": "unproved"
     },
