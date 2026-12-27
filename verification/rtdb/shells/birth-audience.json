@@ -84,11 +84,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell-registers/src/records/fork.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
-        "a fork's binding is written only by the checked step": "let\\s+keeps\\s+=\\s+prior\\.is_some_and\\(\\|prior\\|\\s+prior\\.value\\.keeps\\(disposition\\)\\);\\s+if\\s+!may_follow\\(prior\\.map\\(\\|prior\\|\\s+prior\\.value\\.phase\\(\\)\\),\\s+disposition\\.phase\\(\\),\\s+keeps\\)\\s+\\{",
-        "a published binding is the claimed one": "_ => self\\.binding\\(\\)\\.is_some\\(\\) && self\\.binding\\(\\) == next\\.binding\\(\\),[\\s\\S]*?life_step::goes_on\\(self\\.phase\\(\\), next\\.phase\\(\\), same, first_look\\)"
+        "the binding admits the audience of the recorded birth statement": "pub\\s+fn\\s+terms\\(\\&self,\\s+db:\\s+Db\\)\\s+\\->\\s+Result<AdmittedTerms>\\s+\\{\\s+Ok\\(self\\.birth\\.statement\\.ok_or_else\\(\\|\\|\\s+unrecorded_statement\\(db\\)\\)\\?\\.admitting\\(self\\.access\\.audience\\(\\)\\)\\)\\s+\\}\\s+\\}",
+        "a derived birth uses the terms and seed of the same recorded database": "pub\\s+async\\s+fn\\s+birth_terms\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db\\)\\s+\\->\\s+Result<\\(AdmittedTerms,\\s+AudienceSeed\\)>\\s+\\{\\s+let\\s+binding\\s+=\\s+self\\.binding\\(cell,\\s+db\\)\\.await\\?\\.ok_or_else\\(\\|\\|\\s+unrecorded_birth\\(db\\)\\)\\?;\\s+Ok\\(\\(binding\\.terms\\(db\\)\\?,\\s+binding\\.birth\\.seed\\(db\\)\\?\\)\\)\\s+\\}"
       }
     }
   ]

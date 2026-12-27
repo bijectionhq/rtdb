@@ -26,11 +26,11 @@
         "rust/crates/cell-registers/src/records/receipts.rs"
       ],
       "require": {
-        "only a fork outcome supplies the recorded child for attachment": "pub fn admits_fork\\(&self, child: Db\\) -> bool \\{\\s*let recorded = if let Self::Forked \\{ child, \\.\\. \\} = self \\{ Some\\(child\\.0\\.as_u128\\(\\)\\) \\} else \\{ None \\};\\s*receipt_write_step::reserved_child\\(recorded, child\\.0\\.as_u128\\(\\)\\)\\s*\\}",
-        "the fork key carries a big-endian timestamp and exactly 24 bytes of nonce": "let parts = rtdb_domain::retry_identity::lifecycle_parts\\(bytes\\);\\s*let Some\\(\\(word, nonce\\)\\) = parts else \\{\\s*return Err\\([^;]+;\\s*\\};\\s*let Some\\(issued_at_millis\\) = receipt_write_step::fork_stamp\\(word\\) else \\{\\s*return Err\\([^;]+;\\s*\\};\\s*Ok\\(Self \\{ issued_at_millis, nonce \\}\\)",
-        "the fork receipt encodes the whole original key under the given principal": "rtdb_domain::retry_identity::lifecycle_key\\(self\\.issued_at_millis as u64, self\\.nonce\\)\\s*\\}\\s*pub fn receipt_key\\(self, principal: &str\\) -> ReceiptKey \\{\\s*ReceiptKey \\{\\s*issued_at_millis: self\\.issued_at_millis,\\s*principal: principal\\.to_owned\\(\\),\\s*key: hex_bytes\\(&self\\.wire_bytes\\(\\)\\),",
-        "a fork reservation reopens only the canonical key and its own issue time": "let wire = parse_hex_bytes::<32>\\(&reservation\\.key\\)\\?;\\s*let key = Self::from_wire\\(&wire\\)\\.ok\\(\\)\\?;\\s*receipt_write_step::same_fork_stamp\\(key\\.issued_at_millis, reservation\\.issued_at_millis\\)\\.then_some\\(key\\)\\s*\\}",
-        "discard records its answer outside the original fork key": "let fork = self\\.receipt_key\\(principal\\);\\s*ReceiptKey \\{ key: format!\\(\"discard-\\{\\}\", fork\\.key\\), \\.\\.fork \\}"
+        "a recorded fork identifies both databases, the writer, the pool and the birth": "Forked\\s+\\{\\s+child:\\s+Db,\\s+parent:\\s+Db,\\s+writer_epoch:\\s+u64,\\s+pool:\\s+Pool,\\s+birth_bytes:\\s+Vec<u8>,\\s+\\},",
+        "the receipt records its issue time alongside the typed outcome": "pub\\s+outcome:\\s+Option<LifecycleOutcome>,\\s+pub\\s+issued_at_millis:\\s+i64,\\s+\\}",
+        "the retry identity includes the entire key and the digest of the authenticated principal": "Self\\s+\\{\\s+principal:\\s+hex_bytes\\(\\&Sha256::digest\\(principal\\.as_bytes\\(\\)\\)\\),\\s+key:\\s+hex_bytes\\(key\\)\\s+\\}",
+        "the receipt requires the request fingerprint and rejects unknown fields": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub\\s+struct\\s+ReceiptRecord\\s+\\{\\s+pub\\s+request_fingerprint:\\s+\\[u8;\\s+32\\],",
+        "the replay marker defaults to false and remains separate from the recorded answer": "\\#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\"std::ops::Not::not\"\\)\\]\\s+pub\\s+ordered_again:\\s+bool,\\s+\\#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\"Option::is_none\"\\)\\]\\s+pub\\s+outcome:\\s+Option<LifecycleOutcome>,"
       }
     },
     {

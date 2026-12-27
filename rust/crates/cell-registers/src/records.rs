@@ -416,7 +416,6 @@ pub struct DatabaseBinding {
 impl DatabaseBinding {
     /// What the database's signed birth binds: its statement and the digest of the audience it is served to, which the birth
     /// signs under the salt of [`NamedRecord::seed`].
-    /// A reserved fork is served to no one until Attach, so before then this is not what its birth signed.
     pub fn terms(&self, db: Db) -> Result<AdmittedTerms> {
         Ok(self.birth.statement.ok_or_else(|| unrecorded_statement(db))?.admitting(self.access.audience()))
     }

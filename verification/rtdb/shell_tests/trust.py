@@ -640,9 +640,10 @@ class TrustShellTests(ShellCase):
              "Renaming::Drops => None,", "Renaming::Drops => Some(self.clone()),"),
             ("an audience that admitted no one is closed at the replacement",
              "None => ImageAccess::Closed,", "None => ImageAccess::Open,"),
-            ("a fork's binding is written only by the checked step",
-             "if !may_follow(prior.map(|prior| prior.value.phase()), disposition.phase(), keeps) {", "if false {"),
-            ("a published binding is the claimed one", "_ => self.binding().is_some() && self.binding() == next.binding(),", "_ => true,"),
+            ("the binding admits the audience of the recorded birth statement",
+             "?.admitting(self.access.audience())", "?.admitting(TenantAccess::stored(None))"),
+            ("a derived birth uses the terms and seed of the same recorded database",
+             "Ok((binding.terms(db)?, binding.birth.seed(db)?))", "Ok((binding.terms(db)?, other.birth.seed(db)?))"),
         ):
             self.check_rejected_replacements("birth-audience", law, original, (mutant,))
 
