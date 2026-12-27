@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `tidy(adapter-services): name consistent directory heads by their invariant (unverified)`
+  Run `cargo test --locked -p rtdb-adapter-services directory` to qualify the private type rename.
+
 - `refactor(storage): isolate the parent snapshot from unit retention (unverified)`
   Run `cargo test --locked -p rtdb-unit-store a_birth_root_reference_belongs_to_its_one_parent_edge` and `cargo test --locked -p rtdb-unit-store a_database_with_a_linked_child_is_not_spent_until_the_child_ends`.
   Confirm the storage dependency graph, lockfile, registration of moved verification sources and reverse reference handling through deletion and recovery.

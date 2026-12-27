@@ -420,7 +420,7 @@ fn incarnation_stands(query: &proto::HeadQuery, evidence: &proto::HeadEvidence) 
 }
 
 /// A head whose own fields agree, at the cut that it names.
-struct PlacedHead<'a> {
+struct ConsistentHead<'a> {
     query: &'a proto::HeadQuery,
     evidence: &'a proto::HeadEvidence,
     placed: &'a proto::ServingScope,
@@ -430,7 +430,7 @@ struct PlacedHead<'a> {
 }
 
 /// The floor and the last restore of a head, where an awake one also shows the genesis of its log.
-fn head_restores(head: &PlacedHead<'_>, awake: Option<&rtdb_log::physical::SegmentGenesis>, facts: &dyn FrameFacts) -> Result<(), Status> {
+fn head_restores(head: &ConsistentHead<'_>, awake: Option<&rtdb_log::physical::SegmentGenesis>, facts: &dyn FrameFacts) -> Result<(), Status> {
     restorable_floor(head.cut, head.floor, awake, facts)?;
     match &head.evidence.last_restore {
         Some(last_restore) => head_last_restore(&head.query.database_id, head.placed, head.cut, last_restore, awake, facts),
@@ -438,7 +438,7 @@ fn head_restores(head: &PlacedHead<'_>, awake: Option<&rtdb_log::physical::Segme
     }
 }
 
-fn awake_head(head: &PlacedHead<'_>, awake: &proto::AwakeHead, facts: &dyn FrameFacts) -> Result<(), Status> {
+fn awake_head(head: &ConsistentHead<'_>, awake: &proto::AwakeHead, facts: &dyn FrameFacts) -> Result<(), Status> {
     let sealed = awake.sealed.as_ref().ok_or_else(invalid_head)?;
     let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed).map_err(|_| invalid_head())?;
     if !directory_step::awake_fits(
@@ -450,7 +450,7 @@ fn awake_head(head: &PlacedHead<'_>, awake: &proto::AwakeHead, facts: &dyn Frame
     head_restores(head, Some(&genesis), facts)
 }
 
-fn parked_head(head: &PlacedHead<'_>, parked: &proto::ParkedHead, facts: &dyn FrameFacts) -> Result<(), Status> {
+fn parked_head(head: &ConsistentHead<'_>, parked: &proto::ParkedHead, facts: &dyn FrameFacts) -> Result<(), Status> {
     use crate::protocol::seal_evidence::{parked_fence, verify_parked_exact};
     use proto::parked_head::Evidence;
     let [chain, point] = crate::protocol::seal_evidence::parked_fields(parked).map_err(|_| invalid_head())?;
@@ -464,7 +464,7 @@ fn parked_head(head: &PlacedHead<'_>, parked: &proto::ParkedHead, facts: &dyn Fr
     }
 }
 
-fn placed_head(head: &PlacedHead<'_>, facts: &dyn FrameFacts) -> Result<(), Status> {
+fn placed_head(head: &ConsistentHead<'_>, facts: &dyn FrameFacts) -> Result<(), Status> {
     use proto::head_evidence::Head;
     if let Some(birth) = &head.evidence.birth {
         head_birth(&head.query.database_id, head.placed, head.evidence.version, head.floor, birth)?;
@@ -488,7 +488,7 @@ fn observed_head(query: &proto::HeadQuery, evidence: &proto::HeadEvidence, facts
     incarnation_stands(query, evidence)?;
     let placed = evidence.scope.as_ref().ok_or_else(invalid)?;
     if !directory_step::head_numbers_stand(scope.writer_epoch, evidence.version, at, evidence.frame_digest.as_ref().map(|d| d.len())) { return Err(invalid()); }
-    placed_head(&PlacedHead { query, evidence, placed, floor, cut, at }, facts)
+    placed_head(&ConsistentHead { query, evidence, placed, floor, cut, at }, facts)
 }
 
 fn head_answers(
