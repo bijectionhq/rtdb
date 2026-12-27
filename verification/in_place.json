@@ -29181,7 +29181,10 @@
         "rtdb_erasure::storage::storage_step::silent_incident": "rust/crates/erasure/src/storage_step.rs",
         "rtdb_erasure::storage::storage_step::sweep_confirmed": "rust/crates/erasure/src/storage_step.rs",
         "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs",
-        "rtdb_erasure::passes::erasure::frames::frames_step::kept_segment": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs"
+        "rtdb_erasure::passes::erasure::frames::frames_step::kept_segment": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::archive_barrier": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::member_cleared": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::pass_contended": "rust/crates/erasure/src/passes/erasure/erasure_step.rs"
       },
       "controls": {
         "a_blocked_erase_is_finished": {
@@ -30884,6 +30887,24 @@
           "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
           "find": "Some(base) if base <= at => Hold::OpenSegment,",
           "replace": "Some(base) if base < at => Hold::OpenSegment,"
+        },
+        "archive_barrier_defect": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::archive_barrier",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    recovered && same_step && expired && stable && audited && cleared\n}",
+          "replace": "    recovered && expired && stable && audited && cleared\n}"
+        },
+        "member_cleared_defect": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::member_cleared",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    frames && images\n}",
+          "replace": "    frames || images\n}"
+        },
+        "pass_contended_defect": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::pass_contended",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    !blocked && moved\n}",
+          "replace": "    moved\n}"
         }
       }
     },

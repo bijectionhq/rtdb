@@ -558,4 +558,13 @@ theorem a_claim_does_not_discharge_a_retired_database : ¬ (⟨true, true, false
 def PostingRelative (issuer below : Bool) : Prop :=
   issuer = false ∧ below = true
 
+def ArchiveBarrier (recovered same_step expired stable audited cleared : Bool) : Prop :=
+  recovered = true ∧ same_step = true ∧ expired = true ∧ stable = true ∧ audited = true ∧ cleared = true
+
+def MemberCleared (frames images : Bool) : Prop :=
+  frames = true ∧ images = true
+
+def PassContended (blocked moved : Bool) : Prop :=
+  blocked = false ∧ moved = true
+
 end RTDB.Erase.Review

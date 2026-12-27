@@ -1240,46 +1240,62 @@ impl Collector {
         } else {
             self.erase_positions(issuer, &mut pass).await
         };
-        if result.is_err() {
-            // Later patches rely on the earlier swap and audit ordering (images::clean).
-            // Already registered closures and archived reviews need no new patch.
-            for (&position, state) in &mut pass {
-                if *state == PassState::Unread
-                    && let Err(error) = self.resume_unread(issuer, position, state).await
-                {
-                    tracing::warn!(%issuer, position, code = %error.code, "Deferred erase recovery remains outstanding");
-                }
-            }
-        }
-        if let Ok(outcomes) = &result && !prepared {
-            for (&position, _) in outcomes.iter().filter(|(_, outcome)| outcome.unsearched) {
-                self.page_outstanding(issuer, position, crate::errors::ERASE_AUDIT_UNFINISHED.name).await;
-            }
-        }
-        let error = match result {
-            Ok(_) if prepared => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+        match result {
+            Ok(_) if prepared => Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 "The masking mark has not published the prepared erase suffix")),
-            Err(error) => error,
-            done => return done,
-        };
+            Ok(outcomes) => {
+                self.page_unsearched(issuer, &outcomes).await;
+                Ok(outcomes)
+            }
+            Err(error) => {
+                self.resume_after_failure(issuer, &mut pass).await;
+                self.page_failed_pass(issuer, pass, &error).await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn page_unsearched(&self, issuer: Uuid, outcomes: &BTreeMap<u64, EraseOutcome>) {
+        for (&position, _) in outcomes.iter().filter(|(_, outcome)| outcome.unsearched) {
+            self.page_outstanding(issuer, position, crate::errors::ERASE_AUDIT_UNFINISHED.name).await;
+        }
+    }
+
+    async fn resume_after_failure(&self, issuer: Uuid, pass: &mut BTreeMap<u64, PassState>) {
+        // Later patches rely on the earlier swap and audit ordering (images::clean).
+        // Already registered closures and archived reviews need no new patch.
+        for (&position, state) in pass {
+            if *state == PassState::Unread
+                && let Err(error) = self.resume_unread(issuer, position, state).await
+            {
+                tracing::warn!(%issuer, position, code = %error.code, "Deferred erase recovery remains outstanding");
+            }
+        }
+    }
+
+    async fn page_failed_pass(&self, issuer: Uuid, pass: BTreeMap<u64, PassState>, error: &Anomaly) {
         let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));
         for (position, erase_by, reason) in owed {
             // Its own incident is already raised.
             if reason == Some(rtdb_reclaim::physical::ERASURE_INCIDENT.name) { continue; }
-            let paged = match erase_by {
-                Some(erase_by) => within_margin(&self.time, erase_by).await,
-                None => true,
-            };
-            if paged {
-                let incident = if reason.is_none() && error.has_detail(public::SUCCESSOR_MOVED) {
-                    ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
-                } else {
-                    ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: reason.unwrap_or(error.code.name).to_owned() }
-                };
-                incident.raise(self.storage.incidents());
-            }
+            self.page_failed_position(issuer, position, erase_by, reason, error).await;
         }
-        Err(error)
+    }
+
+    async fn page_failed_position(
+        &self, issuer: Uuid, position: u64, erase_by: Option<Timestamp>, reason: Option<&str>, error: &Anomaly,
+    ) {
+        let near = match erase_by {
+            Some(by) => Some(within_margin(&self.time, by).await),
+            None => None,
+        };
+        if !erasure_w29_step::pages(near) { return; }
+        let incident = if erasure_step::pass_contended(reason.is_some(), error.has_detail(public::SUCCESSOR_MOVED)) {
+            ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
+        } else {
+            ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: reason.unwrap_or(error.code.name).to_owned() }
+        };
+        incident.raise(self.storage.incidents());
     }
 
     /// Raises one incident for each file with rows that keep the erase open because their units cannot be read.
@@ -1915,47 +1931,57 @@ impl Collector {
         }
         let entry = erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?;
         if evidence.owes_search(issuer, position, &entry) { return Ok(false); }
-        let digest = evidence.keyrings_digest();
-        // Neither partial follow nor one stuck member should prevent offering
-        // the other work. Each member still checks its own evidence and leases.
-        let offer = async {
-            let lost = frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
-            let members: BTreeSet<_> = evidence.covered.keys().chain(&lost).copied().collect();
-            let mut missing: Vec<_> = members.iter().copied().filter(|&member| {
-                let missing_images = !evidence.images_retired_for(member, digest);
-                let missing_frames = !evidence.frames_destroyed(member);
-                erasure_step::member_needs_archive_review(!missing_images, self.follow_ups.is_some(), !missing_frames)
-            }).collect();
-            crate::progress::prioritize_review(&mut missing, turn);
-            if let Some(dues) = &self.follow_ups {
-                let arms = missing.into_iter().take(2).map(|member| {
-                    dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) })
-                });
-                for result in bijection_effects::join_all(arms).await {
-                    result?;
-                }
-            } else if let Some(&member) = missing.first() {
-                self.review_member_images(member, None, issuer, position).await?;
-            }
-            Ok::<_, Anomaly>((lost, members))
-        };
+        let offer = self.offer_archive_work(issuer, position, &evidence, turn);
         let (offered, followed) = bijection_effects::join2(offer, self.confirm_recovery(issuer, position, &evidence, turn)).await;
         let (lost, members) = offered?;
-        if !followed? {
-            return Ok(false);
-        }
+        if !followed? { return Ok(false); }
         let lower = self.time.witness_scope().await?.lower().0;
-        if !evidence.reader_leases_expired(lower) {
-            return Ok(false);
-        }
+        if !evidence.reader_leases_expired(lower) { return Ok(false); }
         let current = records.evidence(issuer, position).await?;
         let current_lost = frames::lost_databases(store, issuer, current.covered.keys().copied()).await?;
-        Ok(erasure_step::recovery_confirmed(current.keyrings_digest() == digest, current.recovery_settled())
-            && current.recovery_in_step.get(&digest) == evidence.recovery_in_step.get(&digest)
-            && current.reader_leases_expired(lower)
-            && erasure_step::stable_coverage(current.covered == evidence.covered, current_lost == lost, current.covered_from == evidence.covered_from)
-            && erasure_step::archive_audit_stands(current.audits.passed_under(&mask), current.audits.failures() == evidence.audits.failures())
-            && members.iter().all(|member| current.frames_destroyed(*member) && current.images_retired_for(*member, digest)))
+        Ok(Self::archive_stands(&evidence, &current, &mask, lower, lost == current_lost, &members))
+    }
+
+    /// Offer work even when confirmation stalls on another member.
+    async fn offer_archive_work(
+        &self, issuer: Uuid, position: u64, evidence: &crate::progress::EraseEvidence, turn: u64,
+    ) -> Result<(BTreeSet<Uuid>, BTreeSet<Uuid>)> {
+        let store = self.storage.store().as_ref();
+        let digest = evidence.keyrings_digest();
+        let lost = frames::lost_databases(store, issuer, evidence.covered.keys().copied()).await?;
+        let members: BTreeSet<_> = evidence.covered.keys().chain(&lost).copied().collect();
+        let mut missing: Vec<_> = members.iter().copied().filter(|&member| {
+            let missing_images = !evidence.images_retired_for(member, digest);
+            let missing_frames = !evidence.frames_destroyed(member);
+            erasure_step::member_needs_archive_review(!missing_images, self.follow_ups.is_some(), !missing_frames)
+        }).collect();
+        crate::progress::prioritize_review(&mut missing, turn);
+        if let Some(dues) = &self.follow_ups {
+            let arms = missing.into_iter().take(2).map(|member| {
+                dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) })
+            });
+            for result in bijection_effects::join_all(arms).await {
+                result?;
+            }
+        } else if let Some(&member) = missing.first() {
+            self.review_member_images(member, None, issuer, position).await?;
+        }
+        Ok((lost, members))
+    }
+
+    fn archive_stands(
+        evidence: &crate::progress::EraseEvidence, current: &crate::progress::EraseEvidence, mask: &[u8; 32],
+        lower: i64, same_losses: bool, members: &BTreeSet<Uuid>,
+    ) -> bool {
+        let digest = evidence.keyrings_digest();
+        erasure_step::archive_barrier(
+            erasure_step::recovery_confirmed(current.keyrings_digest() == digest, current.recovery_settled()),
+            current.recovery_in_step.get(&digest) == evidence.recovery_in_step.get(&digest),
+            current.reader_leases_expired(lower),
+            erasure_step::stable_coverage(current.covered == evidence.covered, same_losses, current.covered_from == evidence.covered_from),
+            erasure_step::archive_audit_stands(current.audits.passed_under(mask), current.audits.failures() == evidence.audits.failures()),
+            members.iter().all(|member| erasure_step::member_cleared(current.frames_destroyed(*member), current.images_retired_for(*member, digest))),
+        )
     }
 
     /// Settles every keyring the erase at `position` recorded, in any pass, in the key home's two regions, and records

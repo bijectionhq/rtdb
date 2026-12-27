@@ -12088,6 +12088,7 @@ rust/crates/erasure/src/passes/collector.rs	retained_disposal_until_for_test	she
 rust/crates/erasure/src/passes/collector.rs	unknown	shell	builds the order that counts as a hold
 rust/crates/erasure/src/passes/collector.rs	wait_of	shell	wait_told decides; hands on the wait
 rust/crates/erasure/src/passes/erasure.rs	accounts_for	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	archive_stands	shell	Projects both evidence readings and the member checks into archive_barrier.
 rust/crates/erasure/src/passes/erasure.rs	check_disposed_archive	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	claim_window	shell	Collects root and staging readings and asks departed then can_retire about each missing member under owner-mask-fence
 rust/crates/erasure/src/passes/erasure.rs	cleared_disposals	shell	clears the late writes of each settled member and records only what disposal_credit returns
@@ -12120,9 +12121,13 @@ rust/crates/erasure/src/passes/erasure.rs	log_storage_incident_extra	shell	thin 
 rust/crates/erasure/src/passes/erasure.rs	lost_staging	shell	reads the staged payload pages of each lost predecessor through staging_hit
 rust/crates/erasure/src/passes/erasure.rs	may_hold_units	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	of	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	offer_archive_work	shell	Lists covered and lost members, prioritizes member_needs_archive_review results and arms two frame reviews or runs one image review inline.
 rust/crates/erasure/src/passes/erasure.rs	overlay	shell	follows each successor in turn; successor_hop_exhausted bounds the chain
+rust/crates/erasure/src/passes/erasure.rs	page_failed_pass	shell	Enumerates PassState::outstanding and skips incidents already raised by the pass.
+rust/crates/erasure/src/passes/erasure.rs	page_failed_position	shell	Reads the margin and raises the incident chosen by pages and pass_contended.
 rust/crates/erasure/src/passes/erasure.rs	page_outstanding	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	page_successors	shell	reads the successors of the pages from the leased or the primary keyring
+rust/crates/erasure/src/passes/erasure.rs	page_unsearched	shell	Forwards unsearched outcomes to page_outstanding with the unfinished audit code.
 rust/crates/erasure/src/passes/erasure.rs	paging	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	passes_damage	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	patch_page	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
@@ -12135,12 +12140,15 @@ rust/crates/erasure/src/passes/erasure.rs	recorded_seal	shell	thin erasure pass 
 rust/crates/erasure/src/passes/erasure.rs	removal_began	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	removed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	resolved	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	resume_after_failure	shell	Offers each unread position to resume_unread and warns on individual recovery failures.
 rust/crates/erasure/src/passes/erasure.rs	resume_archive	shell	reads the entry of an invitation and passes it on, or names why nothing is published
 rust/crates/erasure/src/passes/erasure.rs	resume_unread	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	retained_may_hold_units	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	retirement_successors	shell	passes the claims to follow_successors; open callees: follow_successors (this file)
 rust/crates/erasure/src/passes/erasure.rs	rewrite_condemned_owed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	run_erasures	shell	Loads the ordered inventory, runs the pass and routes prepared, successful and failed results to their respective reporters.
 rust/crates/erasure/src/passes/erasure.rs	sealed_object	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	settle_archived	shell	Checks the archived mask and search, joins offers with confirmation and rereads the cut for archive_stands after lease expiry.
 rust/crates/erasure/src/passes/erasure.rs	settle_recovery	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	settled_family_disposals	shell	Reads every settled receipt and lease before both sweeps and records only the member and end returned by disposal_credit under owner-mask-fence
 rust/crates/erasure/src/passes/erasure.rs	staged_holding	shell	Reads each staging image and pages live and lost payload records through staging_hit, propagating read failures and preserving the owning member

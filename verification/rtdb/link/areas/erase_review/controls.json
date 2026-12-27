@@ -460,5 +460,26 @@
     "find": "ensures out == (!issuer && below)",
     "replace": "ensures out == (below)",
     "theorem": "link_posting_relative"
+  },
+  {
+    "name": "archive_barrier_changed",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (recovered && same_step && expired && stable && audited && cleared)",
+    "replace": "ensures out == (recovered && expired && stable && audited && cleared)",
+    "theorem": "link_archive_barrier"
+  },
+  {
+    "name": "member_cleared_changed",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (frames && images)",
+    "replace": "ensures out == (frames || images)",
+    "theorem": "link_member_cleared"
+  },
+  {
+    "name": "pass_contended_changed",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (!blocked && moved)",
+    "replace": "ensures out == (moved)",
+    "theorem": "link_pass_contended"
   }
 ]

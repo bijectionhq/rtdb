@@ -472,4 +472,22 @@ theorem link_posting_relative (issuer below : Bool) :
 
 #print axioms link_posting_relative
 
+theorem link_archive_barrier (recovered same_step expired stable audited cleared : Bool) :
+    archive_barrier recovered same_step expired stable audited cleared ↔ Review.ArchiveBarrier recovered same_step expired stable audited cleared := by
+  simp [archive_barrier, Review.ArchiveBarrier]
+
+#print axioms link_archive_barrier
+
+theorem link_member_cleared (frames images : Bool) :
+    member_cleared frames images ↔ Review.MemberCleared frames images := by
+  simp [member_cleared, Review.MemberCleared]
+
+#print axioms link_member_cleared
+
+theorem link_pass_contended (blocked moved : Bool) :
+    pass_contended blocked moved ↔ Review.PassContended blocked moved := by
+  simp [pass_contended, Review.PassContended]
+
+#print axioms link_pass_contended
+
 end RTDB.Link.erase_review

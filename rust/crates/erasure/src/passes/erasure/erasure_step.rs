@@ -210,12 +210,40 @@ pub(super) fn archive_audit_stands(passed: bool, same_failures: bool) -> bool {
     passed && same_failures
 }
 
+/// The second reading must still certify the same recovery step and every member of the cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (recovered && same_step && expired && stable && audited && cleared)))]
+// lean-link: erase_review = RTDB.Erase.Review.ArchiveBarrier
+pub(super) fn archive_barrier(
+    recovered: bool, same_step: bool, expired: bool, stable: bool, audited: bool, cleared: bool,
+) -> bool {
+    recovered && same_step && expired && stable && audited && cleared
+}
+
+/// No member clears the archive while either frames or images remain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (frames && images)))]
+// lean-link: erase_review = RTDB.Erase.Review.MemberCleared
+pub(super) fn member_cleared(frames: bool, images: bool) -> bool {
+    frames && images
+}
+
+/// A specific outstanding reason takes precedence over swap contention.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!blocked && moved)))]
+// lean-link: erase_review = RTDB.Erase.Review.PassContended
+pub(super) fn pass_contended(blocked: bool, moved: bool) -> bool {
+    !blocked && moved
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn archive_evidence_must_still_agree_after_recovery() {
+        assert!(archive_barrier(true, true, true, true, true, member_cleared(true, true)));
+        assert!(!archive_barrier(true, false, true, true, true, true));
+        assert!(!archive_barrier(true, true, true, true, true, member_cleared(true, false)));
+        assert!(pass_contended(false, true));
+        assert!(!pass_contended(true, true));
         assert!(recovery_confirmed(true, true));
         assert!(!recovery_confirmed(false, true));
         assert!(!recovery_confirmed(true, false));
