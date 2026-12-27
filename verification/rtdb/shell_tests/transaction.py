@@ -4242,7 +4242,11 @@ class TransactionShellTests(ShellCase):
     def test_a_recorded_receipt_keeps_the_wire_and_runtime_route(self):
         for law, original, mutant in (
             ("a transaction record is the encoded record and nothing before it",
-             "receipt_writer(&tx.receipt, false)?", "receipt_writer(&tx.receipt, true)?"),
+             "let mut record = record_fields(tx, false)?;\n    let (length, write) = receipt_writer(&tx.receipt, false)?;",
+             "let mut record = record_fields(tx, false)?;\n    let (length, write) = receipt_writer(&tx.receipt, true)?;"),
+            ("a transaction record is the encoded record and nothing before it",
+             "let message = record_fields(tx, true)?;\n    let (length, write) = receipt_writer(&tx.receipt, false)?;",
+             "let message = record_fields(tx, true)?;\n    let (length, write) = receipt_writer(&tx.receipt, true)?;"),
             ("both durable writers append the answer at its canonical origin",
              "let length = answer.receipt_len(origin)", "let length = origin.len(0)"),
             ("both durable writers append the answer at its canonical origin",
