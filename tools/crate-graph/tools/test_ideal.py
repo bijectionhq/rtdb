@@ -21,15 +21,15 @@ CUSTODY = '## Custody quarantine\n**Consumer crates.** ' + ', '.join(f'`{name}`'
 
 
 class Architecture(unittest.TestCase):
-    def test_adapter_server_production_edges_reach_the_protocol_rule(self):
+    def test_adapter_services_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}
         implementation_crates = ('cell-due', 'cell-membership', 'keys', 'store', 'writer')
-        packages['rtdb-adapter-server'] = package(
+        packages['rtdb-adapter-services'] = package(
             [(dst, None) for dst in ('value', 'database', 'cell', 'cell-records', 'identity', *implementation_crates)]
             + [(dst, 'dev') for dst in implementation_crates]
         )
         self.assertEqual(ideal.inversions(packages), {
-            ('normal', 'rtdb-adapter-server', f'rtdb-{dst}') for dst in implementation_crates
+            ('normal', 'rtdb-adapter-services', f'rtdb-{dst}') for dst in implementation_crates
         })
 
     def test_the_scalar_leaf_takes_no_crate_of_the_workspace(self):
@@ -43,7 +43,7 @@ class Architecture(unittest.TestCase):
     def test_role_boundaries_apply_to_optional_and_build_dependencies(self):
         packages = {name: package() for name in ideal.MAP}
         packages.update({
-            'rtdb-adapter-server': package([('session', None), ('cell', None), ('native-api', None),
+            'rtdb-adapter-services': package([('session', None), ('cell', None), ('native-api', None),
                                             ('plan', None), ('writer', 'build')]),
             'rtdb-erasure': package([('writer', None)]),
             'rtdb-query': package([('plan', None), ('sql', None)]),
@@ -54,9 +54,9 @@ class Architecture(unittest.TestCase):
             'rtdb-tx': package([('eval', None), ('plan', None)]),
         })
         self.assertEqual(ideal.inversions(packages), {
-            ('normal', 'rtdb-adapter-server', 'rtdb-native-api'),
-            ('build', 'rtdb-adapter-server', 'rtdb-writer'),
-            ('normal', 'rtdb-adapter-server', 'rtdb-plan'),
+            ('normal', 'rtdb-adapter-services', 'rtdb-native-api'),
+            ('build', 'rtdb-adapter-services', 'rtdb-writer'),
+            ('normal', 'rtdb-adapter-services', 'rtdb-plan'),
             ('normal', 'rtdb-erasure', 'rtdb-writer'),
             ('normal', 'rtdb-query', 'rtdb-sql'),
             ('normal', 'rtdb-fold-core', 'rtdb-store'),
@@ -65,6 +65,15 @@ class Architecture(unittest.TestCase):
             ('normal', 'rtdb-tx', 'rtdb-eval'),
             ('normal', 'rtdb-tx', 'rtdb-plan'),
         })
+
+    def test_charged_dispatch_is_separate_from_services_and_served_positions(self):
+        for name in ('adapter-server', 'adapter-services', 'served'):
+            self.assertIn(f'rtdb-{name}', third_party.purity.DECIDING)
+        self.assertTrue(ideal.permits('rtdb-log', 'rtdb-served', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-served', 'rtdb-log', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-adapter-services', 'rtdb-adapter-server', 'normal'))
+        for target in ('database', 'session', 'adapter-services', 'adapter-feeds', 'cell'):
+            self.assertFalse(ideal.permits('rtdb-adapter-server', f'rtdb-{target}', 'normal'))
 
     def test_graph_iter_layers_match_the_architecture(self):
         self.assertEqual(ideal.check_doc(ideal.TARGET.read_text(), ideal.read_allow(ideal.ALLOW)), [])
@@ -102,7 +111,7 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits(feeds, 'rtdb-database', 'normal'))
         self.assertTrue(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-query', 'normal'))
-        for consumer in ('database', 'session', 'cell', 'adapter-server', 'flight-sql', 'native-api'):
+        for consumer in ('database', 'session', 'cell', 'adapter-services', 'flight-sql', 'native-api'):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', feeds, 'normal'))
         for contract in ('client', 'adapter-api', 'tx-contract'):
             self.assertFalse(ideal.permits(f'rtdb-{contract}', feeds, 'normal'))
@@ -165,7 +174,7 @@ class Architecture(unittest.TestCase):
         for name in ('client-api', 'derivation', 'erase-ledger', 'fold-persisted', 'row-deadlines', 'erasure', 'cell-records', 'adapter-api', 'client'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-model', 'normal'), name)
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
-        for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-server'):
+        for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-services'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
         for name in ('sql', 'query', 'query-operators', 'session', 'resolve'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
@@ -415,6 +424,8 @@ class Architecture(unittest.TestCase):
             ('rtdb-adapter-api', 'rtdb-session'),
             ('rtdb-adapter-server', 'rtdb-session'),
             ('rtdb-adapter-server', 'rtdb-tx'),
+            ('rtdb-adapter-services', 'rtdb-session'),
+            ('rtdb-adapter-services', 'rtdb-tx'),
             ('rtdb-cell-records', 'rtdb-database'),
             ('rtdb-cell-records', 'rtdb-erasure'),
             ('rtdb-cell-records', 'rtdb-fold-persisted'),

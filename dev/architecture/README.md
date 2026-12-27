@@ -22,7 +22,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-gc`, `rtdb-erasure`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
-| `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
+| `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-fork-staging`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed-model`, `rtdb-typed-engine`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
@@ -274,7 +274,7 @@ The host assembles certificate identity with the keeper transport.
 
 ## 4. Storage and log
 
-**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cell-evidence`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-fork-staging`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cell-evidence`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-fork-staging`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-served`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
 
 `rtdb-cell-evidence` defines the create-only record of a destroyed keeper store and the register key used by the operator and keeper release readers.
 
@@ -299,6 +299,7 @@ It also owns what becomes of a stored row that no reader decodes (`row_fate`) an
 `rtdb-local-log` owns where one database of a process keeps itself: its directory and lock, its decision log over `logkeeper-local`, its sealed images and its opaque journals.
 It knows no table and no authority. `rtdb-embedded` composes it with the typed writer, and the tests of `rtdb-typed-memory` run over it, so no crate below `rtdb-embedded` depends on `rtdb-embedded`.
 No server links it.
+`rtdb-served` owns the node's journal of served positions, loss settlements and revocation incidents.
 `rtdb-log` owns ordered database log operations, the scope that a call to a served database names (`ScopeRef`), fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
 It also owns sealed log wire records and verifies their evidence, using the frame headers of `rtdb-frame-evidence` and the lineage values of `rtdb-history`.
 Its module `release_evidence` carries the ledger's evidence for log reclamation in `TrimCut`, `AccountedHistory`, `HistoryGivenUp`, `RetiredParkedPrefix` and `KeeperJournaled`.
@@ -352,6 +353,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-token-issuer -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for the key ring of a database and its wrapped token keys, which are objects of the unit store.
 - `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-reclaim`, `rtdb-recovery-proof`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
+- `rtdb-log` records positions and settles losses through `rtdb-served`.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers and `rtdb-cell-evidence` for keeper destruction evidence.
   It checks key lease margins against the plaintext hold limits in `rtdb-reclaim`.
 
@@ -496,7 +498,7 @@ Its tests use `rtdb-effects::system` to supply a clock.
 The typed engine knows only the two ports, and uses the composition in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the signed sections in `rtdb-index`, the typed model, and the shared judge and evaluation of `rtdb-typed-engine`.
 `rtdb-adapter-feeds` uses `rtdb-typed-engine` for evaluation over persisted pages and `rtdb-database` uses its read reports to certify delivery.
-The database, cell, session, adapter server, Flight SQL and native API take captured reads and feed contracts from `rtdb-adapter-feeds`.
+The database, cell, session, adapter services, Flight SQL and native API take captured reads and feed contracts from `rtdb-adapter-feeds`.
 The database resolution port shares `rtdb-query::claim::ClaimReads` with the session so reads over staged writes contribute to the same transaction footprint.
 Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapter API and Host use it in tests.
 Host tests supply `MemoryDatabase` to the differential scenarios in `rtdb-database` under its `test-support` feature.
@@ -583,7 +585,8 @@ Data, Native and Flight SQL require the fence before dispatch.
 `rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata, and in `limits` the bounds and names that servers and clients share, such as the largest message.
 `rtdb-wire::status` is what a codec answers for a message that it refuses: the status of gRPC with the feature `grpc`, and a plain value of the same parts without it.
 Flight SQL and pgwire translate SQL requests and responses at session ports.
-`rtdb-adapter-server` registers the five admitted adapter services together and owns charged tonic dispatch.
+`rtdb-adapter-server` depends only on `rtdb-grpc` and `rtdb-wire` within the workspace.
+It registers the five admitted adapter services together and owns charged tonic dispatch.
 Its request codec takes a decoding function from the service that owns the request policy.
 `rtdb-adapter-services::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-services::cell::service` and `rtdb-adapter-services::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
@@ -616,7 +619,7 @@ Route SQL and native transactions through session, typed data and native feed an
 `rtdb-adapter-api` uses the passive certificate verifier of `rtdb-recovery-proof` for Cell recovery evidence, so a client links no key custody and no storage.
 `rtdb-adapter-services` uses adapter messages, auth capability bounds, trust, cell and database contracts, standing placement, log evidence, and the transaction contract.
 It asks `rtdb-cell` for the members, the envelope and the change feed of a pool and for the databases whose deadlines a capability may list, and takes the change-feed name of a place from the serving head, so it links no key derivation, membership view or due queue.
-The adapter server uses catalog, storage, lifecycle and writer implementations in tests.
+The adapter services use catalog, storage, lifecycle and writer implementations in tests.
 The servers use auth for admission and the relevant session, database serving or cell ports for requests.
 Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
@@ -734,6 +737,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-adapter-api` | `rtdb-cell-due` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-database` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-session` | The adapter API owns wire contracts and has no serving dependencies. |
+| `rtdb-adapter-server` | `rtdb-session` | The adapter uses placed database contracts. |
+| `rtdb-adapter-server` | `rtdb-tx` | The adapter uses placed database contracts. |
 | `rtdb-adapter-services` | `rtdb-session` | The adapter uses placed database contracts. |
 | `rtdb-adapter-services` | `rtdb-tx` | The adapter uses placed database contracts. |
 | `rtdb-embedded` | `hyper` | An application that embeds RTDB links no network client. |
@@ -858,7 +863,7 @@ No entry under [Known violations](#known-violations) can exempt one.
 The crates below have no normal or build edge to `keyhome`, `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

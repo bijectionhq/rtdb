@@ -13,7 +13,7 @@
  },
  "L-shape": {
   "anyhow": "*",
-  "async-stream": ["adapter-server", "flight-sql", "query"],
+  "async-stream": ["adapter-services", "flight-sql", "query"],
   "async-trait": "*",
   "proc-macro2": ["codec-derive"],
   "prost-build": ["catalog", "fold-persisted", "format", "history", "tx-contract", "wire"],
@@ -21,7 +21,7 @@
   "quote": ["codec-derive"],
   "syn": ["codec-derive"],
   "thiserror": "*",
-  "tonic-prost": ["adapter-server", "flight-sql"]
+  "tonic-prost": ["adapter-server", "adapter-services", "flight-sql"]
  },
  "L-codec": {
   "base64": ["auth", "cell", "format", "grpc", "pg-codec", "pgwire", "session", "trust", "value", "wire"],
@@ -30,7 +30,7 @@
   "flatbuffers": ["arrow-ipc", "format", "ipc"],
   "lz4_flex": ["arrow-ipc"],
   "parquet": ["format"],
-  "prost": ["adapter-server", "catalog", "flight-sql", "fold-persisted", "format", "grpc", "history", "tx", "tx-contract", "wire"],
+  "prost": ["adapter-server", "adapter-services", "catalog", "flight-sql", "fold-persisted", "format", "grpc", "history", "tx", "tx-contract", "wire"],
   "prost-types": ["fold-persisted", "format", "history", "wire"],
   "quick-xml": [],
   "serde": "*",
@@ -82,26 +82,26 @@
  "L-sync": {
   "async-lock": ["erase-ledger", "fold-persisted", "query-operators"],
   "event-listener": ["fold-persisted"],
-  "futures": ["adapter-server", "blob", "cell", "cell-due", "client-api", "database", "delivery", "erase-ledger", "erasure", "flight-sql", "fold-persisted", "grpc", "keys", "log", "maintenance", "plan", "query", "query-scan", "reclaim-ledger", "row-deadlines", "session", "sql-indexes", "tx", "writer"],
+  "futures": ["adapter-server", "adapter-services", "blob", "cell", "cell-due", "client-api", "database", "delivery", "erase-ledger", "erasure", "flight-sql", "fold-persisted", "grpc", "keys", "log", "maintenance", "plan", "query", "query-scan", "reclaim-ledger", "row-deadlines", "session", "sql-indexes", "tx", "writer"],
   "futures-util": [],
-  "parking_lot": ["adapter-feeds", "adapter-server", "blob", "catalog", "cell", "cell-due", "cow-tree", "database", "delivery", "eval", "fold-persisted", "identity", "keys", "log", "query", "query-scan", "session", "typed-engine"],
-  "tokio": ["adapter-feeds", "adapter-server", "auth", "blob", "cell", "cell-due", "database", "delivery", "erasure", "flight-sql", "fork-staging", "grpc", "grpc-flight", "identity", "keys", "lineage", "log", "maintenance", "pgwire", "query-operators", "session", "store", "trust", "writer"],
-  "tokio-stream": ["adapter-server", "grpc"],
-  "tokio-util": ["adapter-feeds", "adapter-server", "auth", "blob", "catalog", "cell", "cell-due", "database", "erasure", "flight-sql", "fold-persisted", "grpc", "identity", "maintenance", "pgwire", "query", "query-operators", "query-scan", "resolve", "session", "trust", "writer"]
+  "parking_lot": ["adapter-feeds", "adapter-services", "blob", "catalog", "cell", "cell-due", "cow-tree", "database", "delivery", "eval", "fold-persisted", "identity", "keys", "log", "query", "query-scan", "served", "session", "typed-engine"],
+  "tokio": ["adapter-feeds", "adapter-services", "auth", "blob", "cell", "cell-due", "database", "delivery", "erasure", "flight-sql", "fork-staging", "grpc", "grpc-flight", "identity", "keys", "lineage", "log", "maintenance", "pgwire", "query-operators", "served", "session", "store", "trust", "writer"],
+  "tokio-stream": ["adapter-services", "grpc"],
+  "tokio-util": ["adapter-feeds", "adapter-services", "auth", "blob", "catalog", "cell", "cell-due", "database", "erasure", "flight-sql", "fold-persisted", "grpc", "identity", "maintenance", "pgwire", "query", "query-operators", "query-scan", "resolve", "session", "trust", "writer"]
  },
  "L-transport": {
   "arrow-flight": ["flight-sql", "grpc-flight"],
-  "http": ["adapter-server", "flight-sql", "grpc"],
+  "http": ["adapter-server", "adapter-services", "flight-sql", "grpc"],
   "http-body": ["grpc", "wire"],
   "http-body-util": [],
-  "hyper": ["adapter-server"],
-  "hyper-util": ["adapter-server", "grpc"],
+  "hyper": ["adapter-services"],
+  "hyper-util": ["adapter-services", "grpc"],
   "rustls": ["cell", "identity"],
   "rustls-pki-types": [],
   "socket2": [],
   "tokio-rustls": [],
-  "tonic": ["adapter-server", "flight-sql", "grpc", "grpc-flight", "wire"],
-  "tower": ["adapter-server", "grpc"]
+  "tonic": ["adapter-server", "adapter-services", "flight-sql", "grpc", "grpc-flight", "wire"],
+  "tower": ["adapter-services", "grpc"]
  },
  "L-client": {
   "aws-config": [],
@@ -123,7 +123,7 @@
   "tempfile": []
  },
  "L-observe": {
-  "tracing": ["adapter-feeds", "adapter-server", "auth", "cell", "cell-due", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "reclaim-ledger", "session", "trust", "tx", "writer"]
+  "tracing": ["adapter-feeds", "adapter-services", "auth", "cell", "cell-due", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "reclaim-ledger", "served", "session", "trust", "tx", "writer"]
  },
  "L-fixture": {
   "ts-rs": ["geometry"]

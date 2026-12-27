@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
     'Data models and wire contracts': 'attachment client-api derivation pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity identity-aws net outbound trust',
-    'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
+    'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadlines',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
@@ -29,7 +29,7 @@ BANDS = {
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell-due cell head-look',
     'Data plane': 'session',
-    'Protocols': 'adapter-api adapter-server client flight-sql grpc grpc-flight native-api pgwire',
+    'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
     'Provider leaves': 'aws-dr azure gcs s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory host iam',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
@@ -100,7 +100,7 @@ USES = {
     'trust': 'identity net',  # Peer proofs, certificate cutoffs and relay witnesses.
     'identity-aws': 'blob identity net outbound',
     'cell-evidence': 'store',
-    'log': 'blob cell-evidence reclaim scratch store',  # In-process keepers write to a temporary directory.
+    'log': 'blob cell-evidence reclaim scratch served store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'telemetry': 'net outbound',
     'store': 'blob',
@@ -145,7 +145,8 @@ USES = {
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
-    'adapter-server': 'adapter-feeds cell-records cell-registers delivery grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'grpc wire',
+    'adapter-services': 'adapter-feeds adapter-server cell-records cell-registers delivery grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'adapter-feeds delivery grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -196,7 +197,9 @@ FORBIDDEN = {
     ('rtdb-adapter-api', 'rtdb-cell-membership'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-cell-due'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses placed database contracts.',
+    ('rtdb-adapter-services', 'rtdb-session'): 'The adapter uses placed database contracts.',
     ('rtdb-adapter-server', 'rtdb-tx'): 'The adapter uses placed database contracts.',
+    ('rtdb-adapter-services', 'rtdb-tx'): 'The adapter uses placed database contracts.',
     ('rtdb-embedded', 'hyper'): 'An application that embeds RTDB links no network client.',
     ('rtdb-embedded', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
     ('rtdb-embedded', 'tonic'): 'An application that embeds RTDB links no network client.',
@@ -329,6 +332,8 @@ def permits(src_crate, dst_crate, kind):
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
+    if src == 'adapter-server':
+        return dst in USES[src]  # Charged dispatch takes only bindings and transport.
     if src == 'deploy-config':
         return dst == 'value'  # Process documents remain independent of provider startup.
     if src == 'scalar':
