@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/fork_fence/gate.rs"
+        "rust/crates/unit-store/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
         "G7 a member gates by its own birth ancestry, never by an instance's recorded member set (§2.10-H.19 G7, G2)": "let mut standing: Vec<FenceInstance> =\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\| self\\.ancestors\\.contains\\(&instance\\.identity\\.issuer\\)\\)\\.cloned\\(\\)\\.collect\\(\\);[\\s\\S]*?self\\.judge_ended\\(&read, state, &mut standing\\)\\.await\\?;\\s*let view = SlotView \\{\\s*gating_gen: slot\\.gating_gen,\\s*applicable: standing\\.into_iter\\(\\)",
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "forbid": {
         "G7 births are never refused by an instance: the edge a birth opens reads no fence slot (§2.10-H.19 G7)": "SlotRecord::|ForkFence::|FencePhase::"

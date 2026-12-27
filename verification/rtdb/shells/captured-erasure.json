@@ -474,7 +474,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
         "a ledger is swept only when its database is closed and nothing is linked to it": "pub fn is_closed_and_free\\(\\&self\\) \\-> bool \\{[\\s\\S]*?found\\.closes\\(\\) \\&\\& !found\\.opens\\(\\)"

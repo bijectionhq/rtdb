@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/fork_fence.rs"
+        "rust/crates/unit-store/src/lineage/fork_fence.rs"
       ],
       "require": {
         "a hold opens only over the slot version it was timed over": "pub async fn open_hold\\([\\s\\S]*?if self\\.timed_over\\.is_some_and\\(\\|version\\| version != slot\\.version\\) \\{\\s*return Ok\\(SlotEdit::Keep\\(Some\\(HoldOpen::Overtaken\\)\\)\\);\\s*\\}[\\s\\S]*?slot\\.instances\\.push\\(",

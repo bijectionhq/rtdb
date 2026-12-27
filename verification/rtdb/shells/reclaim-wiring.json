@@ -102,7 +102,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
         "the owner-reference probe reads the retired lineage directory and treats a listed entry as present": "format!\\(\"\\{\\}/\\{\\}/references\", Register::Lineage\\.root\\(\\), owner\\.simple\\(\\)\\)(?:(?!\\n\\}\\n)[\\s\\S])*?list_page\\(&directory, after, 1\\)\\.await\\?;\\s*if !page\\.entries\\.is_empty\\(\\) \\{ return Ok\\(true\\); \\}"

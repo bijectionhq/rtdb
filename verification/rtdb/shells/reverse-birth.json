@@ -200,7 +200,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/errors.rs"
+        "rust/crates/unit-store/src/errors.rs"
       ],
       "require": {
         "LINEAGE_CYCLE is declared rtdb/lineage-cycle with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+LINEAGE_CYCLE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/lineage\\-cycle\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"

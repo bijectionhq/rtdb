@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/fork_fence.rs"
+        "rust/crates/unit-store/src/lineage/fork_fence.rs"
       ],
       "require": {
         "H.19 U2 the family's retirement deletes the lease version that it read, and only of a stream with a spent id": "let\\s*Some\\(\\(_,\\s*tag\\)\\)\\s*=\\s*FenceLease::read\\(store,\\s*family,\\s*stream\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(true\\)\\s*\\};\\s*if\\s*!lineage\\(store,\\s*stream\\)\\.await\\?\\.is_spent\\(\\)\\s*\\{\\s*return\\s*Ok\\(false\\);\\s*\\}\\s*Ok\\(store\\.delete_tagged\\(\\&lease_key\\(family,\\s*stream\\)\\?,\\s*\\&tag\\)\\.await\\?\\.is_absent\\(\\)\\)",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/fork_fence/gate.rs"
+        "rust/crates/unit-store/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
         "HG3 lease ends only after its sent extent settles and no recovery is due (\u00a72.10-H.1.2, H.19 U8)": "if \\*self\\.settled\\.borrow\\(\\) < last \\|\\| \\*self\\.recovery_due\\.borrow\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let ended",
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/fork_fence.rs"
+        "rust/crates/unit-store/src/lineage/fork_fence.rs"
       ],
       "require": {
         "HG3\u2032 the generation moves only when the instance set changes, and the slot is never deleted (\u00a72.10-H.19.0, G1)": "if after != before \\{\\s*slot\\.gating_gen = rtdb_value::counter::next_u64\\(slot\\.gating_gen, malformed\\)\\?;\\s*for instance in &mut slot\\.instances \\{\\s*if !before\\.contains\\(&instance\\.identity\\) \\{\\s*instance\\.added_at = slot\\.gating_gen;",
@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/fork_fence/gate.rs"
+        "rust/crates/unit-store/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
         "HG3 a renewal publishes the generation it read whenever it changed (\u00a72.10-H.19 G1)": "FenceLeaseState::Open \\{ fence_seen, \\.\\. \\} if fence_seen == view\\.gating_gen => None,\\s*FenceLeaseState::Open \\{ \\.\\. \\} \\| FenceLeaseState::Opening \\{ \\.\\. \\} => Some\\(FenceLease \\{\\s*state: FenceLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: Lsn\\(self\\.sent_through\\(\\)\\.0\\) \\}",
@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/unconfirmed_holds.rs"
+        "rust/crates/unit-store/src/lineage/unconfirmed_holds.rs"
       ],
       "require": {
         "a decision is written only over the version it was judged on": "let SeenHolds \\{ mut record, tag, failed: _ \\} = release\\.seen;[\\s\\S]*?record\\.stored\\(store, tag\\.as_ref\\(\\)\\)\\.await"

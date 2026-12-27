@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "note": "R104 E-104, scale limits rev 3 §11.",
       "forbid": {

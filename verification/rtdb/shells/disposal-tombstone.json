@@ -140,7 +140,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
         "a line goes back to the fork that began it through declared losses only": "while\\s+let\\s+Some\\(Inherited\\s+\\{\\s+birth,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+ancestry\\.parent\\(\\)\\.await\\?\\s+\\{\\s+if\\s+birth\\.birth\\s+!=\\s+Birth::DeclaredLoss\\s+\\{\\s+return\\s+Ok\\(Some\\(birth\\.database\\)\\);\\s+\\}\\s+\\}",
@@ -185,7 +185,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/unread.rs"
+        "rust/crates/unit-store/src/lineage/unread.rs"
       ],
       "require": {
         "every living relative is flagged before the unread incident is stored": "pub async fn record\\(&self, store: &UnitStore\\) -> Result<\\(\\)> \\{\\s*if !self\\.unreadable\\.is_empty\\(\\) \\{\\s*for &relative in &self\\.relatives \\{\\s*self\\.write\\(store, child_entry\\(relative, UNREAD_RELATIVES, self\\.database\\)\\?\\.key\\(\\)\\)\\.await\\?;\\s*\\}\\s*\\}\\s*self\\.write\\(store, &incident_key\\(self\\.database\\)\\?\\)\\.await"
@@ -269,7 +269,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/owed_erase.rs"
+        "rust/crates/unit-store/src/lineage/owed_erase.rs"
       ],
       "require": {
         "every living relative is flagged before the owed erase is stored": "pub async fn record\\(&self, store: &UnitStore\\) -> Result<\\(\\)> \\{\\s*for &relative in &self\\.relatives \\{\\s*write_record\\(store, child_entry\\(relative, OWED_ERASES, self\\.database\\)\\?\\.key\\(\\), RECORD_FORMAT, self\\)\\.await\\?;\\s*\\}\\s*write_record\\(store, &incident_key\\(self\\.database\\)\\?"
@@ -277,7 +277,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
         "a child links to a closed database only while its own edge is open in the register the link swaps": "if present \\{ None \\} else \\{\\s*(?://[^\\n]*\\s*)*if !current\\.membership\\(\\)\\.admits\\(current\\.edges\\.contains_key\\(&edge_key\\(child\\)\\)\\) \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*let started = begin_child_edit\\(store, &mut current, child, change, present\\)\\?\\.ok_or_else\\(unlinked\\)\\?;",
