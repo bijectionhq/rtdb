@@ -4,9 +4,11 @@ use rtdb_lineage::{lineage, lineage_secrets};
 
 use bytes::Bytes;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
-use logkeeper_contract::{CellId, EndCause, Head, KeyDigest, NodeId, PoolId, RootFetch, Scope};
+use logkeeper_contract::{DurablePoint, EndCause, Head, HeadVersion, KeyDigest, Lsn, NodeId, SealedCut, Versioned};
 use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-use rtdb_log::{AppendAuthority, lost_end::LostEnd};
+use rtdb_log::{
+    AppendAuthority, head_annex::HeadAnnex, log_address, lost_end::LostEnd, memory::named, succession::{Succession, Successor},
+};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::passthrough::delete_missing_ok;
 
@@ -23,7 +25,6 @@ const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 /// destroys nothing, and a pass that restarts reads the same answer from the journal.
 #[tokio::test]
 async fn only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers() {
-    use logkeeper_contract::Lsn;
     use rtdb_log::WitnessedDeadline;
     use rtdb_reclaim_ledger::collection::SegmentExtent;
     use crate::passes::erasure::frames::{FramesHeld, frames_destroyed};
@@ -59,7 +60,6 @@ async fn only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers
 
 #[tokio::test]
 async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
-    use logkeeper_contract::Lsn;
     use rtdb_log::WitnessedDeadline;
     use rtdb_reclaim_ledger::{collection::SegmentExtent, collection::SegmentRetirementState, collection::segment_collection_frontier};
 
@@ -182,7 +182,6 @@ struct Fixture {
     world: Arc<Mutex<MemoryLogWorld>>,
     store: Arc<UnitStore>,
     raw: Raw,
-    roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
     wall: Arc<AtomicI64>,
     erasure: crate::ErasureStorage,
@@ -190,13 +189,11 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn scope() -> Scope {
-        Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") }
-    }
-
     fn handle(&self, node: u8) -> MemoryLog {
-        let scope = Self::scope();
-        MemoryLog::handle(&self.world, KeyDigest::from([node; 32]), NodeId(u128::from(node)), scope.cell, scope.pool, Arc::clone(&self.roots) as Arc<dyn RootFetch>)
+        let scope = named("cell", "pool");
+        MemoryLog::handle(
+            &self.world, KeyDigest::from([node; 32]), NodeId(u128::from(node)), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool),
+        )
     }
 
     fn observer(&self, db: Uuid) -> rtdb_log::DatabaseLog {
@@ -205,7 +202,7 @@ impl Fixture {
         let keepers = rtdb_log::memory::BytelessKeepers::new(move |member| {
             Box::new(issuer.issue(member.keeper, member.zone.clone()))
         });
-        rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(self.handle(0)), self.world.lock().unwrap().segment_keys(), identities, rtdb_log::CellLimits::TEST_DEFAULT, Self::scope())
+        rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(self.handle(0)), self.world.lock().unwrap().segment_keys(), identities, rtdb_log::CellLimits::TEST_DEFAULT, named("cell", "pool"))
             .with_own_keepers(Arc::new(keepers))
             .database(db)
     }
@@ -234,21 +231,22 @@ impl Fixture {
 
     /// Declares `db`, which never flushed, lost to `DATABASE`: two keepers of its open segment are gone.
     async fn lose(&self, db: Uuid) -> rtdb_log::DatabaseLog {
-        use logkeeper_contract::{Ending, LossEvidence, Next, Sealed};
+        use logkeeper_contract::{Ending, LossEvidence, Next, SealEnvelope, Sealed};
 
         let log = self.observer(db);
         let born = log.head().await.unwrap();
-        let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
+        let Sealed::Hot { head, writer } = log.seal(born.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap() else {
             panic!("expected a hot predecessor");
         };
         let segment = writer.segment();
         let keepers = segment.genesis.members[..2].iter().map(|member| member.keeper).collect();
         self.world.lock().unwrap().lose_quorum(segment.id);
-        log.seal(head.version, Next::End(Ending::Lost {
+        // This log has no scoped register, which writes the annex of a declared loss.
+        let end = Next::End(Ending::Lost {
             evidence: LossEvidence { keepers, statement: Bytes::from_static(b"lost quorum") },
             durable: None,
-            successor: Some(rtdb_log::log_address::successor_ref(Self::scope().pool, DATABASE)),
-        })).await.unwrap();
+        });
+        log.heads().seal(SealEnvelope::new(&log.log_ref(), head.version, end).with_annex(succession_annex(Some(DATABASE)))).await.unwrap();
         log
     }
 
@@ -326,11 +324,9 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
     ).with_masking_marks(Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
         rtdb_log::terminal_register::Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
     )));
-    let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
-    roots.read_objects(unit_store).unwrap();
     let world = MemoryLog::world(Duration::from_millis(100));
     witness_from(&world, 10);
-    (Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, incidents, wall, erasure, key_retirement }, store)
+    (Fixture { world, store: Arc::clone(&store), raw: Raw(blob), incidents, wall, erasure, key_retirement }, store)
 }
 
 fn collector(cell: &Fixture) -> crate::Collector {
@@ -808,7 +804,7 @@ async fn a_collection_pass_keeps_the_retirement_record_until_recovery_has_the_ke
 
 #[tokio::test]
 async fn an_unlisted_segment_keeps_idle_collection_due_across_reopen() {
-    use logkeeper_contract::{Lsn, SegmentId};
+    use logkeeper_contract::SegmentId;
 
     let (cell, store) = fixture();
     cell.create(DATABASE).await;
@@ -852,10 +848,7 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
     cell.raw.plant(&object, Bytes::new()).await;
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
-    let lost = Head::End {
-        end: logkeeper_contract::Lsn(0), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
-    };
+    let lost = lost_head(DurablePoint::Empty, None).value;
     let reclamation = cell.reclamation(DATABASE);
     assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None, None).await.unwrap(), Collected::default());
     assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
@@ -914,7 +907,7 @@ async fn pending_publication_cannot_discharge_a_retired_log_tail_after_restart()
 /// replays the tail from the one below, so the listed object discharges no claim while the register stands.
 #[tokio::test]
 async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
-    use logkeeper_contract::{Lsn, RootBasis};
+    use rtdb_log::RootBasis;
     use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef, root_object};
     use rtdb_value::{coord::{Lsn as CatalogLsn, Version}, timestamp::Timestamp};
 
@@ -931,14 +924,14 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     use logkeeper_contract::{Next, Record, SealEnvelope, Sealed, root_digest};
     let log = cell.observer(CHILD);
     let version = log.head().await.unwrap().version;
-    let next = Next::Hot { checkpoint: None, last_allowed: None };
-    let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
-    writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
+    let next = Next::Open { checkpoint: None, last_allowed: None };
+    let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.log_ref(), version, next)).await.unwrap() else { panic!("wake") };
+    writer.send(Lsn(1), (0..7).map(|_| Record::new(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
     let mut twin = root.clone();
     twin.depth += 1;
     let twin = ColdRoot::Root(twin);
     let cold = ColdRoot::Root(root);
-    let cp = writer.checkpoint(Lsn(7), root_digest(&cold.encode().unwrap()), Lsn(0)).unwrap();
+    let cp = writer.checkpoint(Lsn(7), root_digest(&cold.encode().unwrap())).unwrap();
     let bytes = ColdImage::of(&cold, RootBasis::Checkpoint(Box::new(cp.clone()))).unwrap().object().encode().unwrap();
     let object = root_object(CHILD, Lsn(7), 1, [1; 32], &bytes).unwrap();
     let key = object.key().clone();
@@ -955,7 +948,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert_eq!(records.cover_boundary(CHILD, AppendAuthority::fixture(1), (7, [1; 32]), &cp).await.unwrap(), Some((7, [1; 32])));
     family.refresh(CHILD).await.unwrap();
     assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Covered(_)));
-    let competing = writer.checkpoint(Lsn(7), root_digest(&twin.encode().unwrap()), Lsn(0)).unwrap();
+    let competing = writer.checkpoint(Lsn(7), root_digest(&twin.encode().unwrap())).unwrap();
     let bytes = ColdImage::of(&twin, RootBasis::Checkpoint(Box::new(competing))).unwrap().object().encode().unwrap();
     let other = root_object(CHILD, Lsn(7), 2, [1; 32], &bytes).unwrap();
     let other_key = other.key().clone();
@@ -1227,7 +1220,8 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
 
 /// Writes the object of a root at 7 that no register holds, as a writer that staged it and never published it leaves it.
 async fn withdrawn_root(cell: &Fixture, store: &UnitStore) -> ObjectKey {
-    use logkeeper_contract::{Lsn, Next, Record, RootBasis, SealEnvelope, Sealed, root_digest};
+    use logkeeper_contract::{Next, Record, SealEnvelope, Sealed, root_digest};
+    use rtdb_log::RootBasis;
     use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef, root_object};
     use rtdb_value::{coord::{Lsn as CatalogLsn, Version}, timestamp::Timestamp};
 
@@ -1241,10 +1235,10 @@ async fn withdrawn_root(cell: &Fixture, store: &UnitStore) -> ObjectKey {
     });
     let log = cell.observer(CHILD);
     let version = log.head().await.unwrap().version;
-    let next = Next::Hot { checkpoint: None, last_allowed: None };
-    let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
-    writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
-    let checkpoint = writer.checkpoint(Lsn(7), root_digest(&root.encode().unwrap()), Lsn(0)).unwrap();
+    let next = Next::Open { checkpoint: None, last_allowed: None };
+    let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.log_ref(), version, next)).await.unwrap() else { panic!("wake") };
+    writer.send(Lsn(1), (0..7).map(|_| Record::new(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
+    let checkpoint = writer.checkpoint(Lsn(7), root_digest(&root.encode().unwrap())).unwrap();
     let bytes = ColdImage::of(&root, RootBasis::Checkpoint(Box::new(checkpoint))).unwrap().object().encode().unwrap();
     let object = root_object(CHILD, Lsn(7), 1, [1; 32], &bytes).unwrap();
     object.write(store, bytes).await.unwrap();
@@ -1697,9 +1691,9 @@ async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() 
     let _writing = stages.start(prepared).await.unwrap();
     let log = cell.observer(CHILD);
     let cold = log.observe_head().await.unwrap().into_head();
-    let terminal = Next::End(Ending::Terminal { expected_end: cold.value.recorded(), memo: Bytes::new() });
+    let terminal = Next::End(Ending::Closed { expected_end: cold.value.recorded(), memo: Bytes::new() });
     let sealed = log.seal(cold.version, terminal).await.unwrap().into_head();
-    let ended = LogEnded::checked(CHILD, EndWitness::Drop(&sealed.value)).unwrap();
+    let ended = LogEnded::checked(CHILD, EndWitness::Drop(&sealed)).unwrap();
     let ending = DisposalEnd::Dropped { end: ended.end().0 };
     collection.write_final_retirement(&FinalRetirement::from_keys(CHILD, ending, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
     collection.write_tombstone(CHILD, None, ending).await.unwrap();
@@ -2136,62 +2130,77 @@ async fn a_disposed_loss_yields_a_series_grant_only_after_its_claim_is_swept() {
     assert_eq!(grant.space(), SpaceId::catalog(CHILD.into()));
 }
 
-/// A declared loss's basis at `durable` under a certificate nothing here verifies: these tests build the head
-/// directly, and `LostEnd::checked` reads only its cause and durable point (the log's `check_head` verifies the
-/// certificate before a real head reaches it).
-fn unverified_loss(durable: logkeeper_contract::DurablePoint) -> logkeeper_contract::RootBasis {
-    logkeeper_contract::RootBasis::Lost {
-        durable,
-        certificate: logkeeper_contract::LossCertificate {
-            segment: logkeeper_contract::SegmentId(0),
-            round: 0,
-            members: Vec::new(),
-            evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
-            fences: logkeeper_contract::FenceCertificate::default(),
-        },
-    }
+/// `value` as the head register holds it with `annex`.
+fn head_with(value: Head, annex: Bytes) -> Versioned<Head> {
+    Versioned { value, version: HeadVersion(5), annex, owner: log_address::group_id(&named("cell", "pool").pool) }
 }
 
-/// The recorded end of a segment of `db` at `through`, which no root reaches.
-fn unrooted_checkpoint(db: logkeeper_contract::DbRef, through: u64) -> logkeeper_contract::Checkpoint {
-    use logkeeper_contract::{CheckpointEvidence, FenceCertificate, KeeperId, Lsn, Member, StoreIncarnation, Zone};
+/// The annex of the end of a declared loss that `successor` continues.
+fn succession_annex(successor: Option<Uuid>) -> Bytes {
+    let mut annex = HeadAnnex::default();
+    annex.succession = Some(Succession::Lost { successor: successor.map(|db| Successor { pool: named("cell", "pool").pool, db }) });
+    annex.encode().unwrap()
+}
+
+/// The head of a log that a drop closed at `through`, which never certified a root.
+fn dropped_head(through: u64) -> Versioned<Head> {
+    let cause = EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo: Bytes::new() };
+    head_with(Head::Ended { cut: SealedCut { through: Lsn(through), ..SealedCut::empty([1; 32]) }, cause }, HeadAnnex::default().encode().unwrap())
+}
+
+/// The head of a declared loss that ended at `durable`, under a certificate nothing here verifies: these tests build the
+/// head directly, and `LostEnd::checked` reads only its cause, its cut and its annex (the log's `check_head` verifies the
+/// certificate before a real head reaches it).
+fn lost_head(durable: DurablePoint, successor: Option<Uuid>) -> Versioned<Head> {
+    let cut = durable.checkpoint().map_or_else(|| SealedCut::empty([1; 32]), |checkpoint| SealedCut {
+        through: checkpoint.through, chain: checkpoint.chain, opaque_root_digest: checkpoint.opaque_root_digest,
+    });
+    let certificate = logkeeper_contract::LossCertificate {
+        segment: logkeeper_contract::SegmentId(0),
+        round: 0,
+        members: Vec::new(),
+        evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
+        fences: logkeeper_contract::FenceCertificate::default(),
+    };
+    head_with(Head::Ended { cut, cause: EndCause::Lost { durable, certificate } }, succession_annex(successor))
+}
+
+/// The recorded end of a segment of `log_ref` at `through`, whose root has the digest `root`. With `NO_ROOT` no root reaches it.
+fn checkpoint_at(log_ref: logkeeper_contract::LogRef, through: u64, root: logkeeper_contract::Digest32) -> DurablePoint {
+    use logkeeper_contract::{CheckpointEvidence, FenceCertificate, KeeperId, Member, StoreIncarnation, Zone};
 
     let members = (1..=3).map(|id| Member {
         keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap(), store: StoreIncarnation::volatile(KeeperId(id)),
     }).collect();
-    logkeeper_contract::Checkpoint {
-        db: db.clone(), through: Lsn(through), chain: [0; 32], root: logkeeper_contract::NO_ROOT, last_masking: Lsn(0),
+    DurablePoint::Checkpoint(Box::new(logkeeper_contract::Checkpoint {
+        log_ref: log_ref.clone(), through: Lsn(through), chain: [0; 32], opaque_root_digest: root,
         evidence: CheckpointEvidence::Sealed {
-            genesis: logkeeper_testkit::older_header(db, 1, members), fence_certificate: FenceCertificate::default(), tip: None,
+            genesis: logkeeper_testkit::older_header(log_ref, 1, members), fence_certificate: FenceCertificate::default(), tip: None,
         },
-    }
+    }))
 }
 
 #[tokio::test]
 async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generations() {
     use super::disposal_evidence::{Ending, verdict};
-    use logkeeper_contract::{DurablePoint, Lsn, RootBasis};
     use rtdb_reclaim::{AwaitReason, DisposalVerdict};
 
     let (cell, store) = fixture();
     let reclamation = cell.reclamation(CHILD);
-    let successor = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE);
-    let loss = |basis| Ending::Loss {
-        lost: LostEnd::checked(CHILD, &Head::End {
-            end: Lsn(5), root: None, chain: [0; 32], basis,
-            cause: EndCause::Lost { successor: Some(successor.clone()) }, last_masking: Lsn(0),
-        }).unwrap(),
+    let loss = |durable| Ending::Loss {
+        lost: LostEnd::checked(CHILD, &lost_head(durable, Some(DATABASE))).unwrap(),
         successor_ended: None,
     };
-    assert_eq!(verdict(&reclamation, CHILD, loss(RootBasis::Empty)).await.unwrap(),
+    let unrooted = || checkpoint_at(cell.observer(CHILD).log_ref(), 5, logkeeper_contract::NO_ROOT);
+    assert_eq!(verdict(&reclamation, CHILD, loss(unrooted())).await.unwrap(),
         DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: DATABASE }));
     CollectionRecords::new(&store).write_root_register(DATABASE, 1, [], Some((1, [9; 32]))).await.unwrap();
-    assert_eq!(verdict(&reclamation, CHILD, loss(RootBasis::Empty)).await.unwrap(),
+    assert_eq!(verdict(&reclamation, CHILD, loss(unrooted())).await.unwrap(),
         DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: DATABASE }));
     CollectionRecords::new(store.as_ref()).write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
-    assert_eq!(verdict(&reclamation, CHILD, loss(RootBasis::Empty)).await.unwrap(),
+    assert_eq!(verdict(&reclamation, CHILD, loss(unrooted())).await.unwrap(),
         DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
-    let checked = loss(unverified_loss(DurablePoint::Empty));
+    let checked = loss(DurablePoint::Empty);
     let DisposalVerdict::Retire(plan) = verdict(&reclamation, CHILD, checked).await.unwrap() else {
         panic!("no volatile generation must be certified for a loss with a durable cut of zero");
     };
@@ -2202,7 +2211,6 @@ async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generati
 /// lost commit, so it stays until the cut of the loss is recorded, also where every keeper lost the tail. Then it goes.
 #[tokio::test]
 async fn a_root_past_the_end_of_a_loss_waits_for_the_cut_and_goes_with_the_rest() {
-    use logkeeper_contract::{DurablePoint, Lsn};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::claims::Claimant;
     use rtdb_value::coord::{Version, WriterEpoch};
@@ -2215,12 +2223,7 @@ async fn a_root_past_the_end_of_a_loss_waits_for_the_cut_and_goes_with_the_rest(
     let records = CollectionRecords::new(store.as_ref());
     records.claim(CHILD, Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(0), expires: 5 }, None, page.clone()).await.unwrap();
     records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
-    let head = Head::End {
-        end: Lsn(5), root: None, chain: [0; 32], basis: unverified_loss(DurablePoint::Empty),
-        cause: EndCause::Lost { successor: Some(rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE)) },
-        last_masking: Lsn(0),
-    };
-    let lost = LostEnd::checked(CHILD, &head).unwrap();
+    let lost = LostEnd::checked(CHILD, &lost_head(DurablePoint::Empty, Some(DATABASE))).unwrap();
     let release = async || cell.reclamation(CHILD).release_lost(lost).await.unwrap();
 
     assert!(release().await.pending > 0);
@@ -2241,14 +2244,13 @@ fn a_root_past_the_checked_end_is_unknown() {
     assert_eq!(super::coverage::StoredGenerations::from_evidence(Some(9), 0, &[]).through_end(5), rtdb_reclaim::Coverage::Unknown);
 }
 
-/// A declared loss whose volatile end lies past everything it sealed completes its disposal: the checked loss
+/// A declared loss whose lost tail lies past everything it sealed completes its disposal: the checked loss
 /// evidence certifies the generations above its durable point dead, so the orphan its lost tail named is deleted. A
 /// drop of the same shape keeps waiting for its range to be archived. A record above the point where the successor starts names
 /// the orphan, and it goes once the cut of the loss is recorded.
 #[tokio::test]
 async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_that_shape_waits() {
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, Lsn, RootBasis};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_log::ended::{EndWitness, LogEnded};
     use rtdb_unit_store::publication::claims::Claimant;
@@ -2266,13 +2268,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     cell.publish_unit(CHILD, DROPPED, &tail, Bytes::from_static(b"lost tail")).await;
     collection.claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_value::coord::Version(0) }, None, tail.clone()).await.unwrap();
 
-    let named = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE);
-    let lost = Head::End {
-        end: Lsn(7), root: None, chain: [0; 32],
-        basis: unverified_loss(DurablePoint::Empty),
-        cause: EndCause::Lost { successor: Some(named) }, last_masking: Lsn(0),
-    };
-    let lost = LostEnd::checked(CHILD, &lost).unwrap();
+    let lost = LostEnd::checked(CHILD, &lost_head(DurablePoint::Empty, Some(DATABASE))).unwrap();
     let release = async || { cell.reclamation(CHILD).release_lost(lost).await.unwrap(); };
     release().await;
     assert!(cell.raw.holds(&tail).await, "no cut is recorded, and the End says nothing about what survived");
@@ -2282,10 +2278,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     assert!(collection.disposal_settled(CHILD).await.unwrap().is_none());
     assert!(!cell.raw.holds(&tail).await, "the dead tail's orphan is collected");
 
-    let dropped = Head::End {
-        end: Lsn(7), root: None, chain: [0; 32], basis: RootBasis::Empty,
-        cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() }, last_masking: Lsn(0),
-    };
+    let dropped = dropped_head(7);
     let dropped = LogEnded::checked(DROPPED, EndWitness::Drop(&dropped)).unwrap();
     assert_eq!(collector(&cell).dispose(&cell.key_retirement, &cell.observer(DROPPED), dropped).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(!collection.is_disposed(DROPPED).await.unwrap(), "the drop waits for its range to be archived");
@@ -2296,16 +2289,12 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
 /// that was admitted goes on, because its own sweep takes the record.
 #[tokio::test]
 async fn a_dropped_database_without_its_birth_record_is_kept_unless_its_disposal_was_admitted() {
-    use logkeeper_contract::{Lsn, RootBasis};
     use rtdb_log::ended::{EndWitness, LogEnded};
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let records = CollectionRecords::new(store.as_ref());
-    let dropped = Head::End {
-        end: Lsn(7), root: None, chain: [0; 32], basis: RootBasis::Empty,
-        cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() }, last_masking: Lsn(0),
-    };
+    let dropped = dropped_head(7);
     let dropped = LogEnded::checked(CHILD, EndWitness::Drop(&dropped)).unwrap();
     let names_birth = async || match collector(&cell).dispose(&cell.key_retirement, &cell.observer(CHILD), dropped).await {
         Err(error) => error.message.as_deref().is_some_and(|message| message.contains("no birth record")),
@@ -2325,10 +2314,9 @@ async fn a_dropped_database_without_its_birth_record_is_kept_unless_its_disposal
     assert!(!names_birth().await);
 }
 
-/// A fork that ended at its cut never wrote. Its register still tells whether it was born, and a birth has a record.
+/// A fork that ended at position zero of its own log never wrote. Its register still tells whether it was born, and a birth has a record.
 #[tokio::test]
 async fn a_fork_that_ended_unwritten_is_kept_without_its_birth_record_only_if_it_was_born() {
-    use logkeeper_contract::{Lsn, RootBasis};
     use rtdb_log::ended::LogEnded;
 
     for born in [true, false] {
@@ -2336,11 +2324,7 @@ async fn a_fork_that_ended_unwritten_is_kept_without_its_birth_record_only_if_it
         if born {
             lineage::record_child(store.as_ref(), DATABASE, CHILD, lineage::Birth::Fork { at: 7, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
         }
-        let head = Head::End {
-            end: Lsn(7), root: None, chain: [0; 32], basis: RootBasis::Empty,
-            cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() }, last_masking: Lsn(0),
-        };
-        let ended = LogEnded::unsealed_fork(CHILD, &head, Lsn(7)).unwrap();
+        let ended = LogEnded::unsealed_fork(CHILD, &dropped_head(0)).unwrap();
         let judged = collector(&cell).dispose(&cell.key_retirement, &cell.observer(CHILD), ended).await;
         let names_birth = judged.is_err_and(|error| error.message.as_deref().is_some_and(|message| message.contains("no birth record")));
         assert_eq!(names_birth, born);
@@ -2369,7 +2353,6 @@ async fn a_reader_without_a_root_owes_its_rewrite_until_its_end_is_recorded() {
 /// the loss is recorded, and all of them go after it, also a replacement that only the keyring of another object names.
 #[tokio::test]
 async fn a_final_retirement_of_a_loss_waits_for_its_cut() {
-    use logkeeper_contract::{DurablePoint, Lsn};
     use rtdb_keys::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::claims::Claimant;
@@ -2400,12 +2383,7 @@ async fn a_final_retirement_of_a_loss_waits_for_its_cut() {
     let link = NonEmptySuccessors::one(PageSuccessor { page: 0, successor, over: Default::default() });
     store.keys().erase(seal.ring(), std::num::NonZeroU64::MIN, &[ObjectErasure::successors(replaced.clone(), seal, link, None)]).await.unwrap();
 
-    let head = Head::End {
-        end: Lsn(1), root: None, chain: [0; 32],
-        basis: unverified_loss(DurablePoint::Fork { parent: Box::new(unrooted_checkpoint(cell.observer(PARENT).db.clone(), 1)), cap: Lsn(1) }),
-        cause: EndCause::Lost { successor: Some(rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE)) },
-        last_masking: Lsn(0),
-    };
+    let head = lost_head(checkpoint_at(cell.observer(CHILD).log_ref(), 1, [3; 32]), Some(DATABASE));
     let lost = LostEnd::checked(CHILD, &head).unwrap();
     let release = async || { cell.reclamation(CHILD).release_lost(lost).await.unwrap(); };
     // What a release records once its verdict allows it. The verdict needs a certified range, which this fork never stored.
@@ -2434,7 +2412,6 @@ async fn a_final_retirement_of_a_loss_waits_for_its_cut() {
 /// released and no cut is recorded at a made-up one. Nothing that a log record can name goes.
 #[tokio::test]
 async fn a_loss_whose_start_is_unknown_keeps_everything_and_records_no_cut() {
-    use logkeeper_contract::{DurablePoint, Lsn};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::claims::Claimant;
 
@@ -2449,12 +2426,7 @@ async fn a_loss_whose_start_is_unknown_keeps_everything_and_records_no_cut() {
         records.claim(CHILD, Claimant::LogTail { position: *position, projected: rtdb_value::coord::Version(0) }, None, object.clone()).await.unwrap();
     }
 
-    let unrooted = unrooted_checkpoint(log.db.clone(), 5);
-    let head = Head::End {
-        end: Lsn(5), root: None, chain: [0; 32], basis: unverified_loss(DurablePoint::Checkpoint(Box::new(unrooted))),
-        cause: EndCause::Lost { successor: Some(rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE)) },
-        last_masking: Lsn(0),
-    };
+    let head = lost_head(checkpoint_at(log.log_ref(), 5, logkeeper_contract::NO_ROOT), Some(DATABASE));
     let lost = LostEnd::checked(CHILD, &head).unwrap();
     assert_eq!((lost.end(), lost.durable()), (5, None));
 
@@ -2477,7 +2449,7 @@ async fn a_loss_whose_start_is_unknown_keeps_everything_and_records_no_cut() {
     assert_eq!(pass.read_loss::<LostEnd>(CHILD, Err(damaged)).unwrap_err().code, rtdb_log::errors::REFUSED_FAULT);
     assert_eq!(alerts() - before, 3);
     assert_eq!(pass.read_loss(CHILD, Ok(None::<LostEnd>)).unwrap(), None, "a database that is not lost waits for nothing");
-    let known = LostEnd::checked(CHILD, &log.head().await.unwrap().value).unwrap();
+    let known = LostEnd::checked(CHILD, &log.head().await.unwrap()).unwrap();
     assert!(known.durable().is_some());
     assert_eq!(pass.read_loss(CHILD, Ok(known)).unwrap(), known);
     assert_eq!(alerts() - before, 3, "a start that is known tells nobody");
@@ -2552,7 +2524,7 @@ async fn a_writer_that_wakes_before_the_cut_stores_its_file_and_one_that_wakes_a
     let log = cell.lose(CHILD).await;
     records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
     let head = log.head().await.unwrap();
-    let lost = log.surviving(&head, LostEnd::checked(CHILD, &head.value).unwrap()).await.unwrap();
+    let lost = log.surviving(&head, LostEnd::checked(CHILD, &head).unwrap()).await.unwrap();
     cell.reclamation(CHILD).release_lost(lost).await.unwrap();
     assert!(records.has_final_retirement(CHILD).await.unwrap(), "the loss is released");
     assert_eq!(records.lost_cut(CHILD).await.unwrap(), None);
@@ -2582,7 +2554,7 @@ async fn a_loss_closes_its_claims_once_its_cut_is_recorded() {
     records.close_claims(CHILD, DisposalEnd::DeclaredLoss).await.unwrap();
     assert!(open().await, "no cut is recorded yet");
     let head = log.head().await.unwrap();
-    let lost = log.surviving(&head, LostEnd::checked(CHILD, &head.value).unwrap()).await.unwrap();
+    let lost = log.surviving(&head, LostEnd::checked(CHILD, &head).unwrap()).await.unwrap();
     records.record_lost_cut(lost, FrameCoordinates::default()).await.unwrap();
     records.close_claims(CHILD, DisposalEnd::DeclaredLoss).await.unwrap();
     assert!(!open().await);
@@ -2809,9 +2781,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
     );
-    let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
-    roots.read_objects(Arc::clone(&store)).unwrap();
-    let cell = Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, incidents, wall, erasure, key_retirement };
+    let cell = Fixture { world, store: Arc::clone(&store), raw: Raw(blob), incidents, wall, erasure, key_retirement };
 
     cell.create(CHILD).await;
     let collection = CollectionRecords::new(store.as_ref());
@@ -4551,7 +4521,7 @@ mod erase_retirement {
         lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
         cell.create_log(CHILD).await;
-        assert!(matches!(cell.observer(CHILD).head().await.unwrap().value, Head::Cold(_)));
+        assert!(matches!(cell.observer(CHILD).head().await.unwrap().value, Head::Sealed { .. }));
         assert!(CollectionRecords::new(&cell.store).read_root_register(CHILD).await.unwrap().is_none());
 
         let position = 8;

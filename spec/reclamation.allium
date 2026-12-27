@@ -2,7 +2,7 @@
 -- Logkeeper admits only segment key envelope v5, which records and authenticates the wrapping pool.
 -- A database-wide listing spans its pools in the same domain and each key retains its own wrapping pool.
 -- Orphan collection keeps the parked predecessor and follows a moved edge for covered deletion.
--- Unreadable moved targets or split successors prevent coverage from being established.
+-- An unreadable moved target or successor prevents coverage from being established.
 -- Releasing a split parent requires a complete successor walk that no longer names it and a verified root of the successor itself.
 -- A well-signed checkpoint inside an invalid loss declaration cannot release the parent.
 -- Reclamation covers reachability-based collection, logical and physical erasure, and disposal.
@@ -22,8 +22,8 @@
 -- A process that cannot destroy that series refuses to dispose of the database and leaves its tombstone.
 -- A pending ending has no series grant, even when its owned prefixes are already empty.
 -- A retry reads the terminal, unborn, or declared-loss ending from its durable admission record.
--- An unsealed fork can skip initial coverage only when its checked end agrees with the cut in its lineage birth.
--- The end must also equal the fork cap in the selected log basis.
+-- An unsealed fork can skip initial coverage only when its checked end is position zero of its own log.
+-- The cut in its lineage birth is a position of the parent's log and is never compared with that end.
 -- A child of an imported parent can reach the parent's recorded version after writing records of its own.
 -- The puncture deadline is the erase deadline less the key lease.
 -- A keeper witness whose upper bound is at or before that limit proves the landing on time.
@@ -266,6 +266,7 @@ entity ReclamationState {
 }
 
 -- A checked declared loss with a rooted successor can retire a predecessor that has a lineage manifest but no root objects.
+-- The lost log is retired only once that successor is settled, by a published root of its own or by its admitted disposal.
 -- Collection binds the checked head to the database of the log that supplied it.
 -- A loss must have a final-retirement marker before collection, and a checked loss can establish that marker only through its release guards.
 -- Subsequent collection sweeps the predecessor after its last child and fork edge leave.
@@ -291,7 +292,7 @@ entity KeeperRelease {
     -- A retry must match the pool, segment, issue time and roster and preserves partial and complete settlement.
     -- A final read distinguishes unpaid, paid and sealed. A seal supplies no handover receipt, even for a delayed create.
     -- A segment of an ended database gets the same row, a declared loss and a segment known only by name included.
-    -- Before any key creation or keeper request for a new segment, installed-keepers records its pool and members in the head's annex.
+    -- Before any key creation or keeper request for a new segment, installed-keepers records its pool and members beside the head, under registers/rtdb/keepers/<domain>/<database>/.
     -- Only an installed segment can take its first record.
     -- Even a failed swap leaves that entry until the journal and pending index take over.
     -- A sweep that finds a key only by listing learns no member from it. It turns the record into a row before it deletes the key. A listed segment without a record or a row was never installed and never held a record.
@@ -336,7 +337,7 @@ entity KeeperRelease {
     -- Disposal waits for all pending indexes and all segment keys to settle (release::drops_complete). Its root objects do not wait for the keepers.
     -- After a move, the old pool remains responsible for every installed-keepers entry naming it, even outside the public chain.
     -- Hold cleanup checks the live chain, then installed-keepers, then the pending index.
-    -- A parked terminal head at zero on an empty basis or at its inherited fork cap has no local chain.
+    -- A parked terminal head at position zero of its own log has no local chain, whether its basis is empty or a fork.
     -- The final inventory advances the installation directory revision to exclude delayed registrations.
     -- A pass handles at most eight holds and advances each inventory by at most 32 entries including failed attempts.
     -- The old pool journals each candidate and hands over confirmed rosters at the end of each installation page.
@@ -444,7 +445,7 @@ entity SegmentRetirement {
     -- The exact catalog at its physical position must still be covered on recheck. An installed seal additionally requires its complete image digest.
     -- A protected catalog and a published image are different observations. Only the latter carries the register's installed seal.
     -- A retained fork, restore or loss birth must satisfy every installed seal and exact checkpoint selected along that attempt.
-    -- Comparing two checkpoint references includes the original placement, position, chain, image digest and masking frontier.
+    -- Comparing two checkpoint references includes the original placement, position, chain and image digest.
     -- A weaker later edge observation cannot remove a stronger constraint. A different seal invalidates the attempt even at an identical catalog.
     -- For a disposed member the latest registered publication wins a tie with an older catalog protected by a fork at the same position.
     -- Count the scanned entries through the first exact catalog match or all covered entries on a miss. An image mismatch after a match does not require another scan.
@@ -473,8 +474,8 @@ entity SegmentRetirement {
     -- That head's seal is the publication, so a parked drop needs neither a RootPublish nor a RootCovered row.
     -- It still needs the register to select that checkpoint's exact sealed object, and a pending root, another object at the cut or a catalog-only entry does not.
     -- A park that stopped between its seal and its register write leaves the root pending, so a wake or a restore registers the seal before it drops the parked segment.
-    -- A park that stopped between its seal and its root object leaves the root in the parked head alone.
-    -- A wake stores that object before its own seal replaces the head, so a wake that stops after its seal leaves the next writer a root to open from.
+    -- A park stores its root object and reads it back before its seal, so a sealed head always names an object that was stored.
+    -- A park that stopped between its root object and its seal leaves the head as it was and an object that no head names, which goes with its upload claim.
     -- A restore drops the parked segment before it claims its private view. A pending claim makes the public head unreadable, so a resumed claim relies on the drop its first attempt made.
     -- The writer's own pass over a deferred parked segment requires the same selection before its first root is published.
     -- A successor that opens over a deferred parked segment never waits for that selection. When the register has moved past the park's seal, it records the drop as outstanding, opens, and drops the segment under its own newer root.
@@ -558,7 +559,8 @@ entity SegmentRetirement {
 -- A birth-attempt fork edge carries a unique attempt token and keeper-witnessed expiry; its attempt-scoped due item closes only that attempt after keeper-witnessed expiry, and parent collection or disposal prunes expired BirthAttempt edges under the same keeper lapse law (rtdb_value::lapse::lapsed) so a delayed open or lost timer never strands an edge.
 -- A caller without the attempt closes a fork edge only where the child's own register shows that no birth needs it: the id is spent, the birth is of another parent, or the parent lists the child. The edge of a birth that was recorded and not yet linked stays, because a closed parent links only a child whose edge is open.
 -- A birth reference goes only where the child's register shows that nobody reads through it: the id is spent, the recorded birth does not lead to the owner, or the database lives without a recorded birth. A disposing child leaves its parent's family only on its own settled disposal.
--- A birth whose head was never created is durably completed via Logkeeper retire_unborn (HeadSlot::RetiredUnborn), which blocks any delayed birth head and drives EndKind::Unborn storage and register disposal; an unsealed fork ended at its inherited cut with no root register disposes via EndKind::UnsealedFork.
+-- A birth whose head was never created is durably completed by RTDB's create-only tombstone at the head key, which blocks any delayed birth head and drives EndKind::Unborn storage and register disposal.
+-- An unsealed fork ends at position zero of its own log with no root register and disposes via EndKind::UnsealedFork.
 -- A reference whose child's manifest records no parent belongs to a birth that was never admitted, and a reference whose child was admitted under a disjoint lineage owner is a stale loser reference.
 -- Once nothing else keeps an unadmitted birth's root, a collection pass refuses that birth in the child's manifest first and removes the reference second; a disjoint-owner loser reference is released from the losing parent alone without touching the winning child.
 -- A child that was born and lost both its lineage manifest and its birth record keeps its parent's catalog until it publishes a root of its own, because nothing else says when it stops reading. Each pass of the parent that meets it warns with the child's id.
@@ -744,7 +746,7 @@ rule EraseFrameDestruction {
     -- The hosted observer needs the unbounded wait, every requested pair with pending false, a matching seat recheck and actual delivery.
     -- Behind a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is untiled in the drop journal, a seated writer may retire strictly pre-barrier keys only through a sealed `PreBarrierAuthorization` binding a verified covering published root, active `drop_limit`, purged barrier probe, fresh `Hot` head ownership (excluding `Cold`, `End`, and declared `LostEnd`), Logkeeper's own admission of the keys older than the chain needed above `drop_limit`, and automatic birth, restore, checkpoint, and held protections.
     -- Pre-barrier key retirement re-checks fresh installed head ownership after discovery and before any delete (`rtdb/no-writer` on interleaving head change), bounds discovery pages (`<= 64`) and deletes (`<= 16`) with a durable restartable `KeySweepCursor` (`collection/key-sweep/<db>`), settles primary-only partial tombstones via `SegmentKeys::follow_retirement`, fails closed on secondary-only tombstones (`Diverged`) and missing regional inventory, and records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases` for any unjournalled pre-barrier key retired.
-    -- Both `frames_through` and `certify_history_collection` respect `RetiredKeyLeases::holds_unbounded(now)` and keep an honest hold whenever an unrecoverable missing extent behind an externally purged barrier prevents tiling; terminal `LogKeysRetired` finality applies only to a `Head::End` log and never discharges a live database.
+    -- Both `frames_through` and `certify_history_collection` respect `RetiredKeyLeases::holds_unbounded(now)` and keep an honest hold whenever an unrecoverable missing extent behind an externally purged barrier prevents tiling; terminal `LogKeysRetired` finality applies only to an ended log and never discharges a live database.
     -- Each `finish_segment_drops` turn reads one provider page of at most 16 rows from `collection/segment-drops/<db>`.
     -- The writer and collector resume independently, including across restart, so collection never consumes the evidence needed to forget a settled writer prefix.
     -- A page dispatches its existing decisions in extent order and drives their replies together.
@@ -780,6 +782,9 @@ rule EraseFrameDestruction {
     -- A stored range conflict stops the pass before any local key deletion.
     -- Without earlier authenticated evidence the named predecessor leaves its own ancestry unknown.
     -- A checked dropped or unsealed-fork ending whose disposal is admitted (retention hold elapsed and tombstone written) blocks read entry points and retires its own dropped log segments immediately during Sweep while keeping patches and lineage links needed by live forks until Gone (F13-9).
+    -- An end that names successors, a Split or a declared loss, retires them only once each of those successors is settled by a published root of its own register or by its admitted disposal.
+    -- An ordinary fork is no successor and delays no key.
+    -- The disposal deletes the segment evidence of the database last, except the object that its last head names, which stays with that head.
     -- Terminal segment disposal retires local segments oldest-first so interrupted passes retire older predecessors before newer segments.
     -- The log of a released or dropped database is over, so every key left under its name may be deleted.
     -- Where the chain does not account for the whole log, the pass advances a bounded, restartable two-region `KeySweepCursor` (`collection/key-sweep/<db>`) through pages of at most 64 raw names per region (including corrupt 12-byte and one-region objects), deleting at most 64 keys per pass with two-region tombstone confirmation.
@@ -861,7 +866,7 @@ rule EraseImageRetirement {
     -- Release a disposing-child marker only on the exact child's settled disposal.
     -- A parent visit attempts completion for every listed child and retries markers left after interruption.
     -- Missing preparation, remaining tombstones, final retirement, registered or listed roots and pending segments prevent fresh completion.
-    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. A holder of the last head can write a copy of a damaged birth root as late. A root that a dead writer sent can land as late. Once completion is prepared and no tombstone is left, completion removes every root object that is listed, so they hold neither the receipt nor an erase of the family.
+    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. A root that a dead writer sent can land as late. Once completion is prepared and no tombstone is left, completion removes every root object that is listed, so they hold neither the receipt nor an erase of the family.
     -- Completion closes the name of the birth root even where none is stored, so an attempt that is later still stores none. The two root objects go through the provider's retirement like every other, on the completion read after the probe of each name.
     -- A create without an answer holds no such name. A late root whose name is written again while it closes holds the receipt until the next pass.
     -- A root that lands after the receipt stays, because nothing lists a settled database again. No reader takes it. It shows ids, log positions, times and digests in the clear, and no row, name or range.
@@ -1014,11 +1019,14 @@ rule CollectUnreachableObjects {
     -- A retired file or an ended upload whose stored header does not decode stops no other deletion. It stays, with every object that leads to it and with its record or claim, and each pass reports it by name, as it reports one that is gone without a removal.
     -- A disposal leaves such a file, reports it and is not finished before the bytes of the file are restored.
     -- A damaged file that a live root reaches still refuses the walk, because the files that replaced it are live and only its keyring names them.
-    -- Where the object of the newest published root is damaged, nothing is collected against it, and an erase waits. A parked database is woken: its head holds the root and its checkpoint, so the wake stores the object again under its own epoch, and the park after it cuts the next root. The writer of an awake database is told which root it is, wherever it runs, and cuts one new root in its place with no write to wait for. It reads no root object for that: only the collection that met the damage did.
-    -- The birth object of a database that has published no root can be damaged too. The head of a parked database holds that root, so its collection, or its wake, stores a copy of it under a name of its own, since no stored name is written over. A database that is awake cuts its first root. A pass over a relative that reads this root stops and arms the collection of the damaged member, so neither an erase nor a deletion in the family waits for a visit that never comes.
+    -- Where the object of the newest published root is damaged, nothing is collected against it, and an erase waits.
+    -- The writer of an awake database is told which root it is, wherever it runs, and cuts one new root in its place with no write to wait for. It reads no root object for that: only the collection that met the damage did.
+    -- A parked database whose only root object is damaged cannot be repaired from its head. The head holds the digest of the root and none of its bytes, and the park released the older roots and dropped the log below the root.
+    -- Its wake is refused as damaged and seals nothing. Only the same bytes put back under the same name, from a version of the bucket or a recovery copy, open it again. A Drop still ends it.
+    -- The same holds of the birth object of a parked database that has published no root. A database that is awake cuts its first root in its place. A pass over a relative that reads this root stops and arms the collection of the damaged member, so neither an erase nor a deletion in the family waits for a visit that never comes.
     -- A disposal that fails on damaged bytes tells an operator which object it is, or the code where the error names none. It is tried again with a growing pause, and only restored bytes let it go on.
     -- A damaged birth object does not hold the deletion of its own database: a disposal reads it by name, and the birth reference says where the history of a fork begins.
-    -- Three cases still wait for a person. A writer that stops after a wake and before its first root, when the birth object was damaged after the wake, cannot be recovered, and neither can one whose parked root was damaged after its wake, before a later root. A fork with a projected catalog of its own, dropped in that same state, keeps an uncertified range.
+    -- These cases still wait for a person. A parked database whose only root object is damaged waits for its bytes. A writer that stops after a wake and before its first root, when the birth object was damaged after the wake, cannot be recovered, and neither can one whose parked root was damaged after its wake, before a later root. A fork with a projected catalog of its own, dropped in that same state, keeps an uncertified range.
     -- From one margin before the deadline of the erase on, the alerts of what is still held name every root object of the database that does not open.
     -- A withdrawn root whose catalog cannot be read could name any file. Collection reports it, and files wait until its object goes, which is at the end of its upload claim.
     -- An upload claims its root object, then writes it only while the register holds the root under no later epoch.
@@ -1119,7 +1127,6 @@ rule CollectBelowARaisedFloor {
     -- Before sealing and when reading a pack, require both declared endpoints and its exact plaintext length to agree with the object and selected range.
     -- A pack stored by an interrupted attempt is the pack of its range: a retry whose batches were signed again at a later commit adopts it once its frames agree and its seals verify.
     -- The birth is found by its position, so a birth that follows an empty first segment is copied before its records go.
-    -- A legacy annex without that position must obtain a signed opening for its floor before retiring archive packs.
     -- Before closing a segment or recovering its covered prefix the writer skips new packs only where the archive manifest already covers the range, never because the floor passed them.
     -- A pack below the floor stays until the receipt retention after its last timed frame lies at or before a keeper-witnessed lower bound on now, so no retry within its horizon loses its frame.
     -- Without a witness it stays, and an upload the manifest does not name yet stays too.

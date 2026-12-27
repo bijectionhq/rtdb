@@ -1,6 +1,6 @@
 //! Standalone parked-database retention-floor reader independent of the writer pipeline and opener.
 //!
-//! Collection and erasure passes need to inspect a parked (`Head::Cold`) database's retention floor
+//! Collection and erasure passes need to inspect a parked (`Head::Sealed`) database's retention floor
 //! and domain metadata without constructing a writer or calling back into [`crate::DatabaseOpener`].
 
 #[path = "parked_floor_step.rs"]
@@ -16,7 +16,7 @@ use bijection_effects::{Monotonic, WallClock};
 use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
 use rtdb_fold_persisted::{
     catalog::{PageCache, roots::Catalogs},
-    durable_roots::ColdImage,
+    durable_roots::{ColdImage, StoredRoots},
     head::HeadState,
     meta::HeadLimits,
 };
@@ -201,7 +201,7 @@ impl ParkedFloor {
     }
 
     /// Computes the retention floor a keeper witness permits a parked collector to publish
-    /// from the checked cold head alone, without opening a writer or seat.
+    /// from the checked parked head and its root object alone, without opening a writer or seat.
     /// A moving head takes no floor until its move is finished, so its floor in force is the answer.
     pub async fn retention_floor(
         &self,
@@ -224,16 +224,16 @@ impl ParkedFloor {
         snapshot.project(through, window, witnessed, lane).await
     }
 
-    /// The history window that the root of the checked cold `head` declares.
+    /// The history window that the root of the checked parked `head` declares.
     pub async fn readable_window(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Duration> {
         let (state, _) = self.committed(log, head).await?;
         Ok(state.transactions.head().meta.readable_window())
     }
 
-    /// The state that the root of the checked cold `head` holds, and the pool that reads its files.
+    /// The state that the root of the checked parked `head` holds, and the pool that reads its files.
     async fn committed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<(Committed, Arc<BufferPool>)> {
         rtdb_log::checked_head(log, &head.value)?;
-        let image = parked_image(&head.value)?;
+        let image = parked_image(&StoredRoots(self.store.as_ref()), log, head).await?;
         let root = image.opened()?;
         let db_id = log.database();
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
@@ -281,11 +281,10 @@ impl ParkedFloor {
     }
 }
 
-fn parked_image(head: &Head) -> Result<ColdImage> {
-    let image = match head {
-        Head::Cold(..) => step::cold_image(ColdImage::of_cold_head(head)),
-        Head::End { cause, .. } => Err(step::end_refusal(matches!(cause, logkeeper_contract::EndCause::Split { .. }))),
-        Head::Hot { .. } => Err(step::Refusal::NoWriter),
+async fn parked_image(roots: &StoredRoots<'_>, log: &DatabaseLog, head: &Versioned<Head>) -> Result<ColdImage> {
+    let image = match rtdb_log::ended::head_end(head).map_err(log_error)? {
+        Some(end) => Err(step::end_refusal(matches!(end, rtdb_log::ended::HeadEnd::Split { .. }))),
+        None => step::cold_image(roots.image_of_head(&log.db, head).await?),
     };
     image.map_err(|reason| match reason {
         step::Refusal::NoWriter => rtdb_log::no_writer(),
@@ -370,7 +369,7 @@ mod tests {
         let _writer = cell.writer(DATABASE, 1).await;
         let log = cell.logs.observer(DATABASE);
         let head = log.head().await.unwrap();
-        assert!(matches!(head.value, Head::Hot { .. }));
+        assert!(matches!(head.value, Head::Open { .. }));
 
         let error = cell
             .storage

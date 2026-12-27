@@ -238,7 +238,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 
 /// A fork child's head: a registered parent root, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
-/// The child's head, catalog and live index stand at the version of that root, never at its log position.
+/// The child's head, catalog and live index stand at the version of that root, never at its position in the parent's log.
 /// The child's fold metadata inherits the version chosen by History on the pinned parent root.
 /// History compares the selected data time and version to the root's own floors.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
@@ -989,7 +989,9 @@ mod tests {
         let birth_time = Timestamp(900);
         let head = open_pinned_fork(pin, &catalogs).await.unwrap();
         let image = catalogs.checkpoint(head.catalog(), &head.meta).unwrap();
-        let (root, _) = write_root(&image, head.catalog(), pin.root_lsn, &catalogs.store).await.unwrap();
+        // The child's own log reaches the parent's position later, and a root of its own is named there then.
+        let (root, _) = write_root(&image, head.catalog(), Lsn(0), &catalogs.store).await.unwrap();
+        assert_ne!(root.name, root_name(database_id(CHILD), pin.root_lsn));
         let projected = |position| ColdRoot::Fork(ForkRoot {
             parent: PARENT, at: pin.root_lsn.0, frontier: parent.head().basis.version(), root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
             depth: 1, window: parent.readable_window(), birth_time, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),

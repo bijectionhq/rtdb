@@ -2,6 +2,7 @@
 
 extern crate self as logkeeper_contract;
 extern crate self as logkeeper_law;
+extern crate self as rtdb_log;
 extern crate self as rtdb_value;
 
 // The law is read from the immutable, common Logkeeper revision in
@@ -19,8 +20,7 @@ mod batch_wire;
 mod append_claim;
 mod batch_seal;
 mod positions;
-mod database;
-mod root_reference;
+mod log_ref;
 mod clock_bounds;
 mod identity_fields;
 mod segment_header;
@@ -38,11 +38,21 @@ pub use segment::{
     ResealAdmission, SealSpan, cutoff_valid, reseal_admission, seal_holds, seal_link,
     seal_span_valid, seals_equivocate, stamp_in_ends,
 };
-pub use database::DbRef;
-pub use root_reference::RootReference;
+pub use log_ref::LogRef;
 pub use segment_header::SegmentHeader;
 pub use fence_check::FenceCertificate;
 pub use checkpoint_record::{Checkpoint, CheckpointEvidence, NO_ROOT};
+/// The cut of a sealed log, as `logkeeper_contract::SealedCut` holds it. Its own module needs the whole head, so the three
+/// fields are stated here.
+#[derive(Clone, Copy)]
+pub struct SealedCut {
+    pub through: Lsn,
+    pub chain: Digest32,
+    pub opaque_root_digest: Digest32,
+}
+pub mod physical {
+    pub use crate::{SealedCut, digest_eq};
+}
 // As in the Logkeeper roots harness, the header fields carrying the
 // feed key and writer node are opaque. No decoder or decision consumes
 // their representations here.
@@ -658,7 +668,7 @@ fn boundary_retry(
         out matches Some((winner, _)) ==> final(register).occupant(root.0) == Some(winner),
         out matches Some((_, accepted)) ==> accepted == match old(register).occupant(root.0) {
             Some(held) => register::allows(old(register).lookup(held), candidate),
-            None => candidate == checkpoint.root,
+            None => candidate == checkpoint.opaque_root_digest,
         },
 {
     if !register.valid_entries() { return None; }
@@ -705,16 +715,16 @@ fn installed_checkpoint(
         out.is_some() ==> final(register).consistent() && final(register).epoch == epoch,
         out matches Some((winner, _)) ==> final(register).occupant(root.0) == Some(winner),
         out matches Some((winner, accepted)) ==> if park {
-            &&& winner == root && accepted == (candidate == checkpoint.root)
+            &&& winner == root && accepted == (candidate == checkpoint.opaque_root_digest)
             &&& final(register).pending@.len() == 0
             &&& final(register).covered@ == seq![CoveredRoot {
-                root, evidence: Coverage::Seal { object: checkpoint.root },
+                root, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest },
             }.observation()]
         } else {
             &&& winner == old(register).answer(root)
             &&& accepted == match old(register).occupant(root.0) {
                 Some(held) => register::allows(old(register).lookup(held), candidate),
-                None => candidate == checkpoint.root,
+                None => candidate == checkpoint.opaque_root_digest,
             }
         },
 {
@@ -1315,7 +1325,7 @@ fn successor_coverage(
         out matches Some((accepted, replayed)) ==> {
             &&& accepted == publication::observes(old(publications)@, cut, (published, root))
             &&& coverage::installs(roots@, replayed@,
-                CoveredRoot { root: winner, evidence: Coverage::Seal { object: checkpoint.root } })
+                CoveredRoot { root: winner, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest } })
         },
 {
     publication::trim(publications, floor);
@@ -1967,7 +1977,7 @@ fn private_start(
 {
     let room = restore::wake_room(base.version, base.through);
     let plan = head::transition(
-        HeadShape::Cold { through: base.through }, head::NextShape::Hot { handover: None }, head::Recovered::NotRun,
+        HeadShape::Sealed { through: base.through }, head::NextShape::Open { handover: None }, head::Recovered::NotRun,
     );
     assert(room == (base.version + 3 <= u64::MAX && plan is Ok));
     let Ok(head::Transition::Install { base: first }) = plan else { return None; };
@@ -1991,10 +2001,10 @@ fn private_replacement(
         out is Some ==> recovered.through + 1 == hot.0,
         out matches Some((writer, again)) ==> writer == epoch && (again == (version + 4 <= u64::MAX)),
 {
-    let wake = head::NextShape::Hot { handover: None };
-    let initial = head::transition(HeadShape::Hot, wake, head::Recovered::NotRun);
+    let wake = head::NextShape::Open { handover: None };
+    let initial = head::transition(HeadShape::Open, wake, head::Recovered::NotRun);
     assert(initial == Ok(head::Transition::Fence));
-    let plan = head::transition(HeadShape::Hot, wake, head::Recovered::Fenced(recovered));
+    let plan = head::transition(HeadShape::Open, wake, head::Recovered::Fenced(recovered));
     let Ok(head::Transition::Install { base: first }) = plan else { return None; };
     let result = private_writer(pending, base, version, epoch, Some(hot), first, recovered_mask, working);
     let empty = restore::empty(hot.0, recovered.through);
@@ -2025,9 +2035,9 @@ fn fenced_park(
         },
 {
     let park = head::NextShape::Park { cut: ask };
-    let initial = head::transition(HeadShape::Hot, park, head::Recovered::NotRun);
+    let initial = head::transition(HeadShape::Open, park, head::Recovered::NotRun);
     assert(initial == Ok(head::Transition::Fence));
-    let plan = head::transition(HeadShape::Hot, park, head::Recovered::Fenced(recovered));
+    let plan = head::transition(HeadShape::Open, park, head::Recovered::Fenced(recovered));
     let Ok(head::Transition::Park { through }) = plan else { return None; };
     let raised = if masking < recovered_mask { recovered_mask } else { masking };
     let installed = if through < raised { through } else { raised };
@@ -2035,42 +2045,7 @@ fn fenced_park(
     private_park(pending, base, version, epoch, hot.0, hot.1, through, installed, ask.chain, working, batch)
 }
 
-/// Every accepted word has the required control bit, no unknown bits
-/// and no pending append without a neutral digest. Readback is canonical.
-fn bounded_control_word(flags: u16) {
-    let read = control::read_control_flags(flags);
-    proof {
-        assert((flags & 0xf700u16 == 0x0200u16 || flags & 0xf700u16 == 0x0300u16
-            || flags & 0xf700u16 == 0x0700u16) == (
-            flags & 0xf000u16 == 0 && flags & 0x0200u16 != 0
-                && (flags & 0x0400u16 != 0 ==> flags & 0x0100u16 != 0)
-        )) by (bit_vector);
-        assert((read is Some) == (flags & 0xf000u16 == 0 && flags & 0x0200u16 != 0
-            && (flags & 0x0400u16 != 0 ==> flags & 0x0100u16 != 0)));
-    }
-    if let Some(pending) = read {
-        let bits = control::control_flags(pending);
-        assert(bits == flags & 0xf700u16);
-    }
-}
-
-/// Neither collection, deadlines nor an end order can affect this field.
-fn bounded_control_roundtrip(pending: Option<bool>, other: u16)
-    requires other & 0xf700u16 == 0,
-{
-    let bits = control::control_flags(pending);
-    let flags = other | bits;
-    proof {
-        assert((other | bits) & 0xf700u16 == bits && (other | bits) & 0x08ffu16 == other)
-            by (bit_vector) requires
-                bits == 0x0200u16 || bits == 0x0300u16 || bits == 0x0700u16, other & 0xf700u16 == 0;
-        assert(flags & 0x08ffu16 == other);
-    }
-    let recovered = control::read_control_flags(flags);
-    assert(recovered == Some(pending));
-}
-
-/// The kind octet in a bounded annex and in its control record
+/// The kind octet in an annex and in its control record
 /// determines exactly which preparation the register must check.
 fn control_octet(
     value: u8, moving: bool, ending: bool, resuming: bool,
@@ -2167,8 +2142,8 @@ fn control_basis(
     ensures
         result is Some <==> (
             stored == observed && same_pool && same_head && same_annex && same_cut
-            && current == expected && !(shape is End) && (shape is Cold || current is Resuming)
-            && stored.0 + 1 + control::kept(kind, current is Moving, shape is Cold) <= u64::MAX && old == new
+            && current == expected && !(shape is Ended) && (shape is Sealed || current is Resuming)
+            && stored.0 + 1 + control::kept(kind, current is Moving, shape is Sealed) <= u64::MAX && old == new
         ),
         result matches Some(v) ==> v == observed.0 + 1,
 {
@@ -2178,18 +2153,18 @@ fn control_basis(
     }
     let keep = head::transition(shape, head::NextShape::SetAnnex, head::Recovered::NotRun);
     let authorized = annex_step::selects(
-        current, expected, matches!(shape, head::HeadShape::Cold { .. }), matches!(shape, head::HeadShape::End { .. }),
+        current, expected, matches!(shape, head::HeadShape::Sealed { .. }), matches!(shape, head::HeadShape::Ended { .. }),
     );
     proof {
         assert(observed == stored);
         assert(authorized == (current == expected && keep == Ok(head::Transition::KeepHead)
-            && (shape is Cold || current is Resuming)));
+            && (shape is Sealed || current is Resuming)));
     }
     if !authorized {
         return None;
     }
     if !control::has_room(
-        stored.0, kind, matches!(current, annex_step::ControlBasis::Moving(_)), matches!(shape, head::HeadShape::Cold { .. }),
+        stored.0, kind, matches!(current, annex_step::ControlBasis::Moving(_)), matches!(shape, head::HeadShape::Sealed { .. }),
     ) || !annex_step::sealed(Some(old), new) {
         return None;
     }
@@ -2197,7 +2172,7 @@ fn control_basis(
     // fits the byte limit independently of the selection.
     proof {
         assert(head::reserved(head::kept_state(shape))
-            <= control::kept(kind, current is Moving, shape is Cold));
+            <= control::kept(kind, current is Moving, shape is Sealed));
     }
     match prepare_annex(shape, stored.0, observed.0, encoded_len) {
         Ok(next) => Some(next),
@@ -2227,7 +2202,7 @@ spec fn answers<D, K, H>(
     view: spec_fn(H) -> HeadShape, reply: Verdict<CasDecision>,
 ) -> bool {
     let next = observed.version.0 == version;
-    let matched = observed.nonce == nonce && !(view(observed.head) is End) && requested == observed.annex@;
+    let matched = observed.nonce == nonce && !(view(observed.head) is Ended) && requested == observed.annex@;
     &&& (reply == Verdict::Decided(CasDecision::Won)) == (next && matched)
     &&& (reply == Verdict::Decided(CasDecision::Lost)) == (next && !matched)
     &&& (reply == Verdict::<CasDecision>::Pending) == !next
@@ -2259,14 +2234,14 @@ fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadSha
     ensures
         head::annex_status(view(original.head), original.version.0, expected.0,
             requested@.len() as usize, match out { Ok(_) => Ok(()), Err(r) => Err(r) }),
-        out.is_ok() == (!(view(original.head) is End) && original.version == expected
+        out.is_ok() == (!(view(original.head) is Ended) && original.version == expected
             && requested@.len() <= head::MAX_HEAD_ANNEX
             && expected.0 + 1 + head::reserved(head::kept_state(view(original.head))) <= u64::MAX),
         out matches Ok((accepted, reply)) ==> {
             &&& accepted == (
                 deliveries::matches_source(view(current.head), (current.version.0, current.nonce),
                     (original.version.0, original.nonce))
-                && current.db == original.db && current.feed_key == original.feed_key
+                && current.log_ref == original.log_ref && current.feed_key == original.feed_key
                 && current.head == original.head && annex_step::permitted(prior, new)
             )
             &&& answers((expected.0 + 1) as u64, original.nonce, requested@, observed, view, reply)
@@ -2277,12 +2252,12 @@ fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadSha
     let now = shape(&current.head);
     let admitted = annex_step::accepts(
         (current.version.0, current.nonce), (sent.version.0, sent.nonce),
-        matches!(now, HeadShape::End { .. }),
-        current.db == sent.db, current.feed_key == sent.feed_key, current.head == sent.head,
+        matches!(now, HeadShape::Ended { .. }),
+        current.log_ref == sent.log_ref, current.feed_key == sent.feed_key, current.head == sent.head,
     );
     proof {
-        assert(admitted == (!(now is End) && current.version.0 == expected.0
-            && current.nonce == sent.nonce && current.db == sent.db && current.feed_key == sent.feed_key
+        assert(admitted == (!(now is Ended) && current.version.0 == expected.0
+            && current.nonce == sent.nonce && current.log_ref == sent.log_ref && current.feed_key == sent.feed_key
             && current.head == sent.head));
     }
     let accepted = admitted && annex_step::direct(prior, new);
@@ -2291,9 +2266,9 @@ fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadSha
 }
 
 fn open_shape(parked: &Option<u64>) -> (s: HeadShape)
-    ensures s == match parked { Some(at) => HeadShape::Cold { through: *at }, None => HeadShape::Hot },
+    ensures s == match parked { Some(at) => HeadShape::Sealed { through: *at }, None => HeadShape::Open },
 {
-    match parked { Some(at) => HeadShape::Cold { through: *at }, None => HeadShape::Hot }
+    match parked { Some(at) => HeadShape::Sealed { through: *at }, None => HeadShape::Open }
 }
 
 /// The two receiver paths have opposite nonce requirements. For any
@@ -2308,13 +2283,13 @@ fn competing_successor<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> He
         told_by_eq::<D>(), told_by_eq::<K>(), told_by_eq::<H>(),
         reflects_shape(shape, view),
     ensures
-        out.is_ok() == (!(view(current.head) is End) && requested@.len() <= head::MAX_HEAD_ANNEX
+        out.is_ok() == (!(view(current.head) is Ended) && requested@.len() <= head::MAX_HEAD_ANNEX
             && current.version.0 + 1 + head::reserved(head::kept_state(view(current.head))) <= u64::MAX),
         out matches Ok((accepted, reply)) ==> {
             &&& accepted == (observed.version.0 == current.version.0 + 1 && if sealed {
                 observed.nonce != current.nonce
             } else {
-                observed.nonce == current.nonce && observed.db == current.db
+                observed.nonce == current.nonce && observed.log_ref == current.log_ref
                     && observed.feed_key == current.feed_key && observed.head == current.head
             })
             &&& accepted ==> reply == Verdict::Decided(
@@ -2323,14 +2298,14 @@ fn competing_successor<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> He
             &&& answers((current.version.0 + 1) as u64, current.nonce, requested@, observed, view, reply)
         },
 {
-    let ended = matches!(shape(&current.head), HeadShape::End { .. });
+    let ended = matches!(shape(&current.head), HeadShape::Ended { .. });
     let accepted = if sealed {
         annex_step::successor(current.version.0, observed.version.0, ended)
             && current.prepare_nonce(observed.nonce).is_some()
     } else {
         annex_step::accepts(
             (current.version.0, current.nonce), (observed.version.0, observed.nonce), ended,
-            current.db == observed.db, current.feed_key == observed.feed_key, current.head == observed.head,
+            current.log_ref == observed.log_ref, current.feed_key == observed.feed_key, current.head == observed.head,
         )
     };
     let expected = current.version;
@@ -2358,24 +2333,24 @@ fn seal_probe<I>(
             && answer(project(draw)) == out.2 ==> project(source) != project(draw),
 {
     let ghost view = |parked: Option<u64>| match parked {
-        Some(through) => HeadShape::Cold { through },
-        None => HeadShape::Hot,
+        Some(through) => HeadShape::Sealed { through },
+        None => HeadShape::Open,
     };
     let original = HeadRecord {
-        db: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
+        log_ref: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
     };
     let current = HeadRecord {
-        db: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
+        log_ref: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
     };
     let direct = HeadRecord {
-        db: 3u64, feed_key: 5u64, version: HeadVersion(2), nonce: source, head: Some(through), annex: Vec::new(),
+        log_ref: 3u64, feed_key: 5u64, version: HeadVersion(2), nonce: source, head: Some(through), annex: Vec::new(),
     };
     let none = History { floor: 0, collected: 0, held: None };
     let result = annex_delivery(
         original, HeadVersion(1), Vec::new(), &current, direct, open_shape, Ghost(view), none, none,
     );
     assert(result == Ok::<_, Refusal>((true, Verdict::Decided(CasDecision::Won))));
-    let next = if wake { head::NextShape::Hot { handover: None } } else { head::NextShape::Move };
+    let next = if wake { head::NextShape::Open { handover: None } } else { head::NextShape::Move };
     let plan = head::transition(open_shape(&current.head), next, head::Recovered::NotRun);
     assert(plan == Ok::<_, Refusal>(if wake {
         head::Transition::Install { base: (through + 1) as u64 }
@@ -2384,7 +2359,7 @@ fn seal_probe<I>(
     }));
     let ready = current.prepare_nonce(draw).is_some();
     let rival = HeadRecord {
-        db: if wake { 3u64 } else { 4u64 }, feed_key: 5u64, version: HeadVersion(2), nonce: draw,
+        log_ref: if wake { 3u64 } else { 4u64 }, feed_key: 5u64, version: HeadVersion(2), nonce: draw,
         head: if wake { None } else { Some(through) }, annex: Vec::new(),
     };
     let Ok((accepted, reply)) = competing_successor(
@@ -2657,8 +2632,8 @@ fn record(
     (reply, collected, pending)
 }
 
-/// Either head layout reopens the exact pair, including a signed
-/// deadline. Bits and bytes for other sections survive the bounded read.
+/// The section reopens to the exact pair, including a signed
+/// deadline. Bits and bytes for other sections survive the read.
 fn reopen(
     floor: u64, before: u64, pending: Pending, suffix: &[u8], other_flags: u16,
 ) -> (decoded: (u64, Pending))
@@ -2674,22 +2649,6 @@ fn reopen(
         assert(bits & 96u16 == bits && (other_flags | bits) & 96u16 == bits)
             by (bit_vector) requires
                 bits == 0u16 || bits == 32u16 || bits == 96u16, other_flags & 96u16 == 0;
-        collection::recover(before, pending, floor, Seq::empty(), bits);
-        assert(data@ =~= collection::body(before, pending) + Seq::<u8>::empty());
-    }
-    let inline = collection::inline(data.as_slice(), floor);
-    proof {
-        assert(inline == Some((before, pending))) by {
-            let from_length = if data@.len() == 0 { 0u16 } else if data@.len() == 8 {
-                collection::COLLECTED
-            } else {
-                collection::COLLECTED | collection::CANDIDATE
-            };
-            assert(from_length == bits);
-            assert(inline is Some);
-            let alternate = inline->0;
-            collection::recover(alternate.0, alternate.1, floor, Seq::empty(), bits);
-        }
     }
     data.extend_from_slice(suffix);
     proof {

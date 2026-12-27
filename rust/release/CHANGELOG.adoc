@@ -396,7 +396,8 @@ A message without one of these fields is refused now, and nothing is applied. A 
 * In `rtdb.cell.v1`: both times of `ArmedDeadlinesRequest`, and in the recovery view the time, each reader's expiry and the restorable floor of a bucket.
 
 `ReadIndexReply` names its database and its position itself (fields 6 and 7), and its `cut` is gone.
-`Dropped.unreadable_by_micros`, `ForksPage.withheld` and `ParkedHead.last_masking` have presence. RTDB always sends them, and a caller that finds one missing must not read it as zero.
+`Dropped.unreadable_by_micros` and `ForksPage.withheld` have presence. RTDB always sends them, and a caller that finds one missing must not read it as zero.
+`ParkedHead` and `PoolWatchEnded` have no `root`, `basis` or `last_masking` any more, and their numbers are reserved. Read `opaque_root_digest` (8 and 12) and `proof` (9 and 13) instead. `PoolWatchEnded.Split.last_segment` (2) is new.
 
 === A watch ends when the account behind it is withdrawn
 

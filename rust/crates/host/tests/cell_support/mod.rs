@@ -58,11 +58,12 @@ use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, Objects, Tag};
 use logkeeper_testkit::MemoryKeepers;
 use rtdb_log::keeper::LogTier;
 use logkeeper_contract::HeadRecord;
-use logkeeper_contract::{DbRef, DomainId, Key32, ListedSegmentKey, SegmentKeyError, SegmentKeys};
+use logkeeper_contract::{Key32, ListedSegmentKey, LogRef, SegmentKeyError, SegmentKeys};
 use logkeeper_contract::SegmentKey as ContractSegmentKey;
-use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, PoolId, Record, SegmentId, SegmentRef, TimeWitness};
-use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
-use rtdb_log::{CellLimits, PoolLog};
+use logkeeper_contract::{BoxFuture, Checkpoint, ClusterId, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, Record, SegmentId, SegmentRef, TimeWitness};
+use logkeeper_contract::{KeyDigest, ReadResult, WriteResult};
+use rtdb_domain::placement::{PoolId, Scope};
+use rtdb_log::{CellLimits, PoolLog, log_address};
 use rtdb_cell::agent::admission::AdmissionOptions;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::{InUse, WakeKind}};
 use rtdb_cell::PoolLogs;
@@ -109,7 +110,7 @@ use tokio_util::sync::CancellationToken;
 // Built:
 // - Head with version: `Node::head_version(db)`, `log.head(db)` through the node's Logkeeper log handle.
 // - Key home: `Cell::segment_key(pool, db, segment)`, K_S read through keyhome's `SegmentKeys` client (absent, present
-//   with the key, or retired by a tombstone), and `Cell::segment_keys()` listing every `keys/e2e/db/<db>/seg/` object.
+//   with the key, or retired by a tombstone), and `Cell::segment_keys()` listing every `keys/e2e/log/<log>/seg/` object.
 // - Keeper bytes: `Cell::stored(pool, keeper, segment)`, the records one keeper holds, read raw at that keeper.
 // - Segment bounds: `NodeOptions::segment_lifetime` (D_SEG) and `NodeOptions::max_segment_records` (the per-K_S
 //   encryption bound), Logkeeper's `LogConfig` fields.
@@ -168,7 +169,7 @@ const PGWIRE_TLS_NAME: &str = "localhost";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SegmentKey {
     Absent,
-    /// The key, opened under its pool's key-encryption key.
+    /// The key, opened under the key-encryption key of its pool's owner group.
     Present(keyhome::Key32),
     /// Deleted: a tombstone retired the path.
     Retired,
@@ -383,8 +384,8 @@ impl Cell {
     pub fn with_keepers(keepers: u128) -> Self {
         // Keepers answer witness requests only for their own cell, as production keepers do.
         let keepers = MemoryKeepers::at_wall_epoch(keepers, 3, LIMITS.quiet_ms(), now_micros())
-            .in_cell(CellId::new(CELL).expect("a valid cell name"))
-            .expect("fresh keepers take a cell");
+            .in_cluster(ClusterId::new(CELL).expect("a valid cluster name"))
+            .expect("fresh keepers take a cluster");
         let key_files = tempdir::Dir::new();
         keepers.read_keys(rtdb_log::memory::file_key_copies(&key_files.0));
         let register_store = rtdb_store::register::RegisterStore::in_memory();
@@ -657,10 +658,9 @@ impl Cell {
         );
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let me = identity.key().digest();
-        let cell = CellId::new(CELL).expect("a valid cell name");
-        let pool = fixture_pool_id(&options.pool)?;
+        let scope = fixture_scope(&options.pool)?;
         let port: Arc<dyn KeeperPort> = Arc::new(KeeperFaultLink {
-            port: self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool.clone()),
+            port: self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool)),
             omit: Arc::clone(&self.omit_drop),
             short: Arc::clone(&self.short_genesis),
             returns: Arc::clone(&self.returns_at_fence),
@@ -680,19 +680,18 @@ impl Cell {
             home: kept_keys,
             created: Arc::clone(&self.created_keys),
         });
-        // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
-        // takes it at construction (API-v1: no `set_root_fetch`).
-        let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
-        let (own, own_keepers) = (pool.clone(), Arc::clone(&port));
+        // The log's checkpoints name roots by digest, and the node's databases share the one resolver of them.
+        let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::reading(self.keepers.identities()));
+        let own_keepers = Arc::clone(&port);
         let mut log_ports = rtdb_log::keeper::node_ports(&rtdb_effects::system::effects());
         log_ports.entropy = self.draws.clone();
         let tier = LogTier::new(
             rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Static(placed)),
-            self.head_registers(), cell.clone(), pool, LIMITS.quiet_ms(), config,
-            self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>, log_ports)
+            self.head_registers(), scope.cell.clone(), scope.pool.clone(), LIMITS.quiet_ms(), config,
+            self.keepers.identities(), segment_keys, log_ports)
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
-        let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, own, own_keepers, cell, verifier: self.keepers.identities() });
+        let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, own: scope, own_keepers, verifier: self.keepers.identities() });
 
         let yaml = format!("compactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
         let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
@@ -828,10 +827,10 @@ impl Cell {
     }
 
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
-    /// (`keyhome::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/db/<db>/seg/<segment>`.
+    /// (`keyhome::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/log/<log>/seg/<segment>`.
     pub async fn segment_key(&self, pool: &str, db: Db, segment: SegmentId) -> Result<SegmentKey> {
         let (home, kms) = self.key_home().await?;
-        match keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms).segment_key(pool, logkeeper_contract::DbId(db.0.as_u128()), segment).await {
+        match keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms).segment_key(pool, log_address::log_id(db.0), segment).await {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
             Err(keyhome::Error::NotFound(_)) => Ok(SegmentKey::Absent),
@@ -843,7 +842,7 @@ impl Cell {
     pub fn head_cases(&self, db: Db) -> HeadCases {
         let cases = self.head_cases.lock().unwrap();
         let of = |records: &[HeadRecord]| -> Vec<HeadRecord> {
-            records.iter().filter(|record| record.db.db == logkeeper_contract::DbId(db.0.as_u128())).cloned().collect()
+            records.iter().filter(|record| record.log_ref.log == log_address::log_id(db.0)).cloned().collect()
         };
         let mut applied = of(&cases.applied);
         // Two nodes' puts may push out of the order the store applied them in; a register's versions are that order.
@@ -858,25 +857,27 @@ impl Cell {
     /// recorded before it is written, so every key file's create is here once the file exists.
     pub fn created_keys(&self) -> Vec<(SegmentId, [u8; 32])> { self.created_keys.lock().unwrap().clone() }
 
-    fn head_registers(&self) -> Arc<HeadRegisters> {
-        Arc::new(HeadRegisters { store: self.heads.clone(), cases: Arc::clone(&self.head_cases) })
+    /// The heads, and beside them in the cell's registers what a node keeps of each, as a process of the host sees them.
+    fn head_registers(&self) -> Arc<dyn Objects> {
+        let heads = Arc::new(HeadRegisters { store: self.heads.clone(), cases: Arc::clone(&self.head_cases) });
+        Arc::new(rtdb_host::head_objects::HeadObjects::new(heads, self.register_store.space().clone()))
     }
 
-    /// Every database and segment with an object under `keys/e2e/db/<db>/seg/` in the key home's primary bucket,
+    /// Every database and segment with an object under `keys/e2e/log/<log>/seg/` in the key home's primary bucket,
     /// tombstones included. The raw home listing includes every key object.
     pub async fn segment_keys(&self) -> Result<Vec<(Db, SegmentId)>> {
         use logkeeper_proto::Bucket as _;
         let primary = keyhome::FileKeyBucket::new("primary", self.key_files.0.join("primary"));
         let home = logkeeper_proto::key_home_prefix(DOMAIN);
-        let names = primary.list(&format!("{home}db/")).await
+        let names = primary.list(&format!("{home}log/")).await
             .map_err(|error| Anomaly::from_code(KEY_HOME, format!("{error:?}")))?;
         let mut keys = Vec::new();
         for name in names {
             let invalid = || Anomaly::from_code(KEY_HOME, format!("invalid segment name {name:?}"));
             let path = name.strip_prefix(&home).ok_or_else(invalid)?;
-            let id = path.strip_prefix("db/").and_then(|name| name.split_once('/'))
+            let id = path.strip_prefix("log/").and_then(|name| name.split_once('/'))
                 .and_then(|(id, _)| u128::from_str_radix(id, 16).ok()).ok_or_else(invalid)?;
-            let prefix = keyhome::seg_prefix(logkeeper_contract::DbId(id));
+            let prefix = keyhome::seg_prefix(logkeeper_contract::LogId(id));
             let segment = keyhome::parse_canonical_segment_name(&prefix, path).ok_or_else(invalid)?;
             keys.push((Db(uuid::Uuid::from_u128(id)), segment));
         }
@@ -934,17 +935,16 @@ impl Cell {
 
     /// Keeper-witnessed time for the cell, as a node of `pool` asks it (`LogApi::witness`): no write, no segment.
     pub async fn witness(&self, pool: &str) -> Result<TimeWitness> {
-        let cell = CellId::new(CELL).expect("a valid cell name");
-        let pool = fixture_pool_id(pool)?;
-        let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), cell.clone(), pool.clone());
+        let group = log_address::group_ref(&fixture_scope(pool)?);
+        let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), group.cluster.clone(), group.owner.clone());
         let (home, kms) = self.key_home().await?;
         let log = logkeeper::Log::new(
             port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms)),
-            logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
-            self.keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
+            logkeeper::KeeperSet::new(self.keepers.members()), group.cluster.clone(), group.owner.clone(), LogConfig::new(Q),
+            self.keepers.identities(),
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).map_err(|error| Anomaly::from_code(WITNESS_2, error))?;
-        let witnessed = log.witness(&logkeeper_contract::Scope { cell, pool }).await
+        let witnessed = log.witness(&group).await
             .map_err(|error| Anomaly::from_code(WITNESS, format!("{error:?}")))?;
         Ok(witnessed.time)
     }
@@ -1051,17 +1051,19 @@ pub struct RawKeeper(Arc<dyn KeeperPort>);
 impl RawKeeper {
     /// `writes` is the access a data-pool certificate states (B29); a control or ingress certificate names no caller.
     fn new(keepers: &MemoryKeepers, key: [u8; 32], node: KeeperNodeId, cell: &str, pool: &str, writes: bool) -> Result<Self> {
-        let cell = CellId::new(cell).ok_or_else(|| Anomaly::from_code(CELL_2, "not a cell name"))?;
-        use logkeeper_contract::{PoolName, Role, Zone};
+        use logkeeper_contract::{OwnerGroup, Role, Zone};
+
+        let cluster = ClusterId::new(cell).ok_or_else(|| Anomaly::from_code(CELL_2, "not a cell name"))?;
+        let group = |pool| Ok::<_, Anomaly>(log_address::group_id(&fixture_scope(pool)?.pool));
         let role = match pool {
-            PoolName::KEEPERS => Role::Keeper(Zone::new("use1-az1").unwrap()),
+            OwnerGroup::KEEPERS => Role::Keeper(Zone::new("use1-az1").unwrap()),
             rtdb_identity::CONTROL_POOL | rtdb_identity::INGRESS_POOL => {
                 return Err(Anomaly::from_code(POOL_2, "a control or ingress certificate reaches no keeper"));
             }
-            _ if writes => Role::Writer(fixture_pool_id(pool)?),
-            _ => Role::Reader(fixture_pool_id(pool)?),
+            _ if writes => Role::Writer(group(pool)?),
+            _ => Role::Reader(group(pool)?),
         };
-        Ok(Self(keepers.port_in(key, node, cell, role)))
+        Ok(Self(keepers.port_in(key, node, cluster, role)))
     }
 
     /// One request to `keeper`.
@@ -1072,27 +1074,24 @@ impl RawKeeper {
     }
 }
 
-fn fixture_pool_id(pool: &str) -> Result<PoolId> {
+fn fixture_scope(pool: &str) -> Result<Scope> {
     rtdb_cell_records::pool_name::data_pool(pool)?;
-    let name = logkeeper_contract::PoolName::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
-    Ok(PoolId::new(DomainId::new(DOMAIN).unwrap(), name))
+    Ok(Scope { cell: CELL.to_owned().try_into()?, pool: PoolId::new(DOMAIN.to_owned().try_into()?, pool.to_owned().try_into()?) })
 }
 
 struct TierLogs {
     tier: LogTier,
-    own: PoolId,
+    own: Scope,
     own_keepers: Arc<dyn logkeeper::KeeperPort>,
-    cell: CellId,
     verifier: Arc<logkeeper_testkit::TestIdentities>,
 }
 
 #[async_trait::async_trait]
 impl PoolLogs for TierLogs {
     async fn of(&self, pool: &Pool) -> Result<PoolLog> {
-        let pool = fixture_pool_id(pool.as_str())?;
+        let scope = fixture_scope(pool.as_str())?;
         let log = self.tier.log().map_err(|error| Anomaly::from_code(LOG_TIER, error.to_string()))?;
-        let own = pool == self.own;
-        let scope = LogScope { cell: self.cell.clone(), pool };
+        let own = scope == self.own;
         let log = PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::EvidenceVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads());
         Ok(if own { log.with_own_keepers(Arc::clone(&self.own_keepers)) } else { log })
     }
@@ -1114,68 +1113,68 @@ struct CreatedKeys {
 
 impl SegmentKeys for CreatedKeys {
     fn retirement_inventory<'a>(
-        &'a self, domain: &'a logkeeper_contract::DomainId,
+        &'a self, scope: &'a logkeeper_contract::ScopeId,
     ) -> std::result::Result<Option<Box<dyn logkeeper_contract::RetirementInventory + 'a>>, logkeeper_contract::SegmentKeyObservationError> {
-        self.home.retirement_inventory(domain)
+        self.home.retirement_inventory(scope)
     }
 
-    fn create<'a>(&'a self, db: &'a DbRef, segment: SegmentId, expected: HeadVersion, key: &'a Key32) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
+    fn create<'a>(&'a self, log: &'a LogRef, segment: SegmentId, expected: HeadVersion, key: &'a Key32) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
         self.created.lock().unwrap().push((segment, *key.as_bytes()));
-        self.home.create(db, segment, expected, key)
+        self.home.create(log, segment, expected, key)
     }
 
-    fn get<'a>(&'a self, db: &'a DbRef, segment: SegmentId) -> BoxFuture<'a, std::result::Result<ContractSegmentKey, SegmentKeyError>> {
-        self.home.get(db, segment)
+    fn get<'a>(&'a self, log: &'a LogRef, segment: SegmentId) -> BoxFuture<'a, std::result::Result<ContractSegmentKey, SegmentKeyError>> {
+        self.home.get(log, segment)
     }
 
     fn delete<'a>(&'a self, key: &'a logkeeper_contract::DeadKey) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
         self.home.delete(key)
     }
 
-    fn retirement_database<'a>(
-        &'a self, domain: &'a logkeeper_contract::DomainId, after: Option<logkeeper_contract::DbId>,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::DbId>, logkeeper_contract::SegmentKeyObservationError>> {
-        self.home.retirement_database(domain, after)
+    fn retirement_log<'a>(
+        &'a self, scope: &'a logkeeper_contract::ScopeId, after: Option<logkeeper_contract::LogId>,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_contract::SegmentKeyObservationError>> {
+        self.home.retirement_log(scope, after)
     }
 
     fn list_page<'a>(
-        &'a self, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
+        &'a self, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
-        self.home.list_page(db, after, limit, remaining)
+        self.home.list_page(log, after, limit, remaining)
     }
 
     fn inspect_live<'a>(
-        &'a self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+        &'a self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
-        self.home.inspect_live(db, segment)
+        self.home.inspect_live(log, segment)
     }
 
     fn retirement_candidates<'a>(
-        &'a self, domain: &'a logkeeper_contract::DomainId, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
+        &'a self, scope: &'a logkeeper_contract::ScopeId, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_contract::SegmentKeyObservationError>> {
-        self.home.retirement_candidates(domain, db, after, limit)
+        self.home.retirement_candidates(scope, log, after, limit)
     }
 
     fn follow_retirement<'a>(
         &'a self,
-        domain: &'a logkeeper_contract::DomainId,
-        db: logkeeper_contract::DbId,
+        scope: &'a logkeeper_contract::ScopeId,
+        log: logkeeper_contract::LogId,
         segment: SegmentId,
     ) -> BoxFuture<'a, std::result::Result<bool, logkeeper_contract::SegmentKeyObservationError>> {
-        self.home.follow_retirement(domain, db, segment)
+        self.home.follow_retirement(scope, log, segment)
     }
 
     fn observe_retirement<'a>(
         &'a self,
-        domain: &'a logkeeper_contract::DomainId,
-        db: logkeeper_contract::DbId,
+        scope: &'a logkeeper_contract::ScopeId,
+        log: logkeeper_contract::LogId,
         segment: SegmentId,
     ) -> BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKeyRetirement, logkeeper_contract::SegmentKeyObservationError>> {
-        self.home.observe_retirement(domain, db, segment)
+        self.home.observe_retirement(scope, log, segment)
     }
 
-    fn list<'a>(&'a self, db: logkeeper_contract::DbId) -> BoxFuture<'a, std::result::Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
-        self.home.list(db)
+    fn list<'a>(&'a self, log: logkeeper_contract::LogId) -> BoxFuture<'a, std::result::Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
+        self.home.list(log)
     }
 }
 
@@ -1272,7 +1271,7 @@ impl Node {
     /// The pool this node serves.
     pub fn pool(&self) -> Pool { Pool::new(self.pool.as_str()) }
 
-    /// The key a `Hot` head names this node by.
+    /// The key an open head names this node by.
     pub fn writer_key(&self) -> KeyDigest { self.me }
 
     /// `db`'s head and its version, read through this node's Logkeeper log of its own pool.
@@ -1336,8 +1335,9 @@ impl Node {
     pub async fn drop_segment(&self, cell: &Cell, segment: &SegmentRef, coverage: &Checkpoint) -> WriteResult<()> {
         let store = cell.objects();
         let roots = rtdb_fold_persisted::durable_roots::StoredRoots(store.as_ref());
-        let log = self.log().database(rtdb_log::log_address::database(segment.db()));
-        let named = log.name_checkpoint(coverage, &roots).await?;
+        let log = self.log().database(log_address::database_id(segment.log_ref().log));
+        let root = rtdb_log::ProvenRoot::of_checkpoint(&roots, coverage).await?;
+        let named = log.name_checkpoint(coverage, &root).await?;
         log.drop_segment_fixture(segment, &named).await
     }
 
@@ -1348,11 +1348,11 @@ impl Node {
 
     /// Forces a root of `db` whose checkpoint covers the head, and returns that checkpoint's `through`. The served
     /// writer exposes no flush to the harness, so this parks `db`: the park cuts a root exact at the recovered end, drops
-    /// every segment that root covers, and seals `Cold` on its checkpoint.
+    /// every segment that root covers, and seals the head on its checkpoint.
     pub async fn checkpoint(&self, db: Db) -> Result<Lsn> {
         self.park(db).await?;
         match self.head_version(db).await?.0 {
-            Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) => Ok(through),
+            Head::Sealed { cut, .. } => Ok(cut.through),
             other => Err(Anomaly::from_code(CHECKPOINT, format!("the park left {other:?}"))),
         }
     }

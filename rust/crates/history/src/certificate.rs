@@ -137,9 +137,9 @@ impl CertifiedSegment {
 
     pub fn id(&self) -> [u8; 16] { self.0.id().0.to_be_bytes() }
 
-    pub fn cell(&self) -> &str { self.0.db.cell.as_str() }
+    pub fn cell(&self) -> &str { self.0.log_ref.cluster.as_str() }
 
-    pub fn database(&self) -> [u8; 16] { self.0.db.db.0.to_be_bytes() }
+    pub fn database(&self) -> [u8; 16] { self.0.log_ref.log.0.to_be_bytes() }
 
     /// The identity of the writer that signs this segment.
     pub fn writer(&self) -> [u8; 32] { self.0.writer }
@@ -148,7 +148,7 @@ impl CertifiedSegment {
     pub fn opened_after(&self) -> u64 { self.0.predecessor_end().0 }
 
     fn require_hosted(&self) -> Result<(), Invalid> {
-        if is_local_cell(&self.0.db.cell) { Err(Invalid::Downgrade) } else { Ok(()) }
+        if is_local_cell(&self.0.log_ref.cluster) { Err(Invalid::Downgrade) } else { Ok(()) }
     }
 
     /// Versions that the end of the batch `seal` signs and the commit signed with it have reached at least. A seal names log
@@ -249,7 +249,7 @@ impl SealedFrame {
         }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
         let birth = facts.birth(&verified)?.and_then(crate::lineage::Birth::forked).ok_or_else(|| Invalid::Malformed.anomaly())?;
-        if !crate::frame_header::commitment::birth_matches_database(&birth.child().0, &self.genesis.db.db.0.to_be_bytes()) {
+        if !crate::frame_header::commitment::birth_matches_database(&birth.child().0, &self.genesis.log_ref.log.0.to_be_bytes()) {
             return Err(Invalid::Identity.anomaly());
         }
         Ok(birth)
@@ -298,22 +298,22 @@ impl SealedFrame {
         if !step::first_batch(self.seal.last.0, self.genesis.base.0, self.seal.previous_last.0, self.genesis.predecessor_end().0) {
             return Err(Invalid::Seal);
         }
-        if !crate::frame_header::commitment::birth_matches_database(&birth.database().0, &self.genesis.db.db.0.to_be_bytes()) {
+        if !crate::frame_header::commitment::birth_matches_database(&birth.database().0, &self.genesis.log_ref.log.0.to_be_bytes()) {
             return Err(Invalid::Identity);
         }
         if !step::predecessor_allowed(
             matches!(birth, crate::lineage::Birth::Created { .. }),
-            matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty),
+            matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
         ) {
             return Err(Invalid::Seal);
         }
         Ok(())
     }
 
-    /// The digest of the root object the frame's segment begins on, when its genesis names one.
+    /// The digest of the root that the database was born on, if the frame's segment is the first of its log.
     pub fn genesis_root(&self) -> Option<[u8; 32]> {
         match &self.genesis.predecessor {
-            logkeeper_contract::Predecessor::Root { digest, .. } => Some(*digest),
+            logkeeper_contract::Predecessor::Empty { opaque_root_digest } => Some(*opaque_root_digest),
             _ => None,
         }
     }
@@ -331,13 +331,13 @@ impl SealedFrame {
     pub fn open(&self) -> Result<OpenedFrame, Invalid> {
         let at = self.authenticate()?;
         let header = self.opening.header.clone();
-        if is_local_cell(&self.genesis.db.cell) != matches!(header, FrameHeader::Local(_)) { return Err(Invalid::Identity); }
+        if is_local_cell(&self.genesis.log_ref.cluster) != matches!(header, FrameHeader::Local(_)) { return Err(Invalid::Identity); }
         match &header {
             FrameHeader::Continuing(_) | FrameHeader::Local(_) => {}
             FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),
             FrameHeader::Genesis { birth, .. } => self.require_birth_place(*birth)?,
         }
-        OpenedFrame::from_authenticated(at, header, self.genesis.db.db.0.to_be_bytes())
+        OpenedFrame::from_authenticated(at, header, self.genesis.log_ref.log.0.to_be_bytes())
     }
 }
 
@@ -594,10 +594,10 @@ mod tests {
     use std::collections::BTreeMap;
 
     use logkeeper_contract::{
-        BatchSeal, Caller, CellId, ClockBounds, DbId, DbRef, DomainId, ED25519, FeedKey,
+        BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, ClockBounds, FenceCertificate, LogId, LogRef, ScopeId, ED25519, FeedKey,
         IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member,
-        NodeId, PlainCommitmentPath, PoolId, PoolName, PositionState, Predecessor, Replication,
-        RootBasis, SegmentGenesis, SegmentHeader, SegmentId, SignKind, SignedPosition, Signer,
+        NodeId, PlainCommitmentPath, GroupId, OwnerGroup, PositionState, Predecessor, Replication,
+        SegmentGenesis, SegmentHeader, SegmentId, SignKind, SignedPosition, Signer,
         Stamps, ZERO_NONCE, Zone, plain_root, verify_signature,
     };
     use rtdb_domain::cell::CellRange;
@@ -726,7 +726,7 @@ mod tests {
         fn verify_keeper_node(
             &self,
             _keeper: KeeperId,
-            _cell: &CellId,
+            _cluster: &ClusterId,
             _at_ms: u64,
             _kind: SignKind,
             _bytes: &[u8],
@@ -758,9 +758,9 @@ mod tests {
         }
 
         fn kept_keeper_node(
-            &self, id: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+            &self, id: KeeperId, cluster: &ClusterId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
         ) -> bool {
-            self.verify_keeper_node(id, cell, at_ms, kind, bytes, signature)
+            self.verify_keeper_node(id, cluster, at_ms, kind, bytes, signature)
         }
 
         fn kept_caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
@@ -768,11 +768,11 @@ mod tests {
         }
     }
 
-    fn db_ref(db_u128: u128) -> DbRef {
-        DbRef {
-            cell: CellId::new("cell").unwrap(),
-            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
-            db: DbId(db_u128),
+    fn log_ref(db_u128: u128) -> LogRef {
+        LogRef {
+            cluster: ClusterId::new("cell").unwrap(),
+            owner: GroupId::new(ScopeId::new("dom").unwrap(), OwnerGroup::new("pool").unwrap()),
+            log: LogId(db_u128),
         }
     }
 
@@ -784,16 +784,21 @@ mod tests {
         segment_signer: &Signer,
         members: Vec<Member>,
     ) -> SegmentGenesis {
-        let db = db_ref(db_u128);
+        let log_ref = log_ref(db_u128);
+        let root = [0x11; 32];
         let predecessor = if base == Lsn(1) {
-            Predecessor::Empty
+            Predecessor::Empty { opaque_root_digest: root }
         } else {
-            Predecessor::Root {
-                digest: [0x11; 32],
+            let parked = test_genesis(db_u128, Lsn(1), last_allowed, nonce, segment_signer, members.clone());
+            Predecessor::Checkpoint(Box::new(Checkpoint {
+                log_ref: log_ref.clone(),
                 through: Lsn(base.0 - 1),
                 chain: [0x22; 32],
-                basis: RootBasis::Empty,
-            }
+                opaque_root_digest: root,
+                evidence: CheckpointEvidence::Sealed {
+                    genesis: parked.header(), fence_certificate: FenceCertificate { replies: Vec::new() }, tip: None,
+                },
+            }))
         };
         let writer_binding = IdentitySignature::new(
             vec![segment_signer.public_key().to_vec()],
@@ -804,8 +809,8 @@ mod tests {
         SegmentGenesis {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_database(db.db),
-            db,
+            feed_key: FeedKey::for_log(log_ref.log),
+            log_ref,
             writer: [0x33; 32],
             writer_node: NodeId(42),
             writer_binding,
@@ -813,7 +818,6 @@ mod tests {
             base,
             predecessor,
             members,
-            masking_base: Lsn(0),
             nonce,
             last_allowed,
         }
@@ -1758,7 +1762,7 @@ mod tests {
         let mut members = verifier.members();
         members.truncate(1);
         let mut genesis = test_genesis(db_u128, Lsn(1), Lsn(1000), 1, signer, members);
-        genesis.db.cell = CellId::new(LOCAL_CELL).unwrap();
+        genesis.log_ref.cluster = ClusterId::new(LOCAL_CELL).unwrap();
         genesis
     }
 
@@ -1817,7 +1821,7 @@ mod tests {
         let genesis = local_genesis(7, &signer);
         assert!(matches!(
             crate::writer_evidence::WriterSegment::decode(
-                genesis.db.db.0.to_be_bytes(), genesis.id().0.to_be_bytes(), &genesis.bytes(),
+                genesis.log_ref.log.0.to_be_bytes(), genesis.id().0.to_be_bytes(), &genesis.bytes(),
             ),
             Err(Invalid::Downgrade),
         ));

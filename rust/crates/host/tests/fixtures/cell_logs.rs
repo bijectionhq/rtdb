@@ -1,15 +1,16 @@
 //! One cell's databases over one storage domain, logged on in-process keepers, for tests.
 //!
-//! Databases are born `Cold`, a writer is woken or failed over by a seal of its own key, and a reader opens from the
+//! Databases are born parked, a writer is woken or failed over by a seal of its own key, and a reader opens from the
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{
-    CellId, Clock, DbRef, Ending, Feed, Head, Heads, EvidenceVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
+    Clock, Ending, EvidenceVerifier, Feed, Head, HeadReads, Heads, KeyDigest, Lsn, Maintenance, Next, Record, SealEnvelope, Sealed, SegmentReads, Versioned,
 };
-use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
+use rtdb_domain::placement::Scope;
+use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -88,8 +89,7 @@ impl CellLogs {
     }
 
     /// `store` is the store `storage` was opened over, which holds every database's root objects, and `jobs` plans and
-    /// builds the domain's compactions. The register fetches the roots its checkpoints name from `storage`'s root
-    /// objects, as a node's log does.
+    /// builds the domain's compactions.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         Self::over(KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start"), storage, jobs, store)
     }
@@ -171,7 +171,7 @@ impl CellLogs {
 
     /// The cell and pool every database of this register lives in.
     pub fn scope() -> Scope {
-        Scope { cell: CellId::new("cell").expect("a valid cell name"), pool: logkeeper_testkit::test_pool("pool") }
+        rtdb_log::memory::named("cell", "pool")
     }
 
     /// The verifier of the register's keepers' identities, as the cell CA's.
@@ -181,7 +181,7 @@ impl CellLogs {
 
     /// A fresh log client of node `node`.
     pub fn handle(&self, node: u8) -> logkeeper::Log {
-        self.keepers.handle(node, self.storage.parent_roots())
+        self.keepers.handle(node)
     }
 
     /// `db_id`'s log, as node `node` calls the register through `log`.
@@ -189,7 +189,7 @@ impl CellLogs {
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        let claims = self.keepers.claims(log.log_node(), self.storage.parent_roots());
+        let claims = self.keepers.claims(log.log_node());
         let mut pool = rtdb_log::PoolLog::over(Arc::clone(&self.monotonic), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
             .with_claims(claims);
         if let Some(capacity) = &self.capacity { pool = pool.with_append_capacity(Arc::clone(capacity)); }
@@ -204,9 +204,7 @@ impl CellLogs {
 
     fn default_log(&self, node: u8, db_id: Uuid) -> DatabaseLog {
         if self.scoped_heads {
-            let (log, registers) = self.keepers.scoped_handle(
-                node, self.storage.parent_roots(), rtdb_fold_persisted::durable_roots::cold_root_time,
-            );
+            let (log, registers) = self.keepers.scoped_handle(node);
             return self.database_log(log, db_id).pool().with_scoped_heads(registers).database(db_id);
         }
         if let Some(faulty) = self.faulty.as_ref().filter(|_| node == FaultyAppends::NODE) {
@@ -233,7 +231,7 @@ impl CellLogs {
     pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
         struct UnreachableClock;
         impl Clock for UnreachableClock {
-            fn witness<'a>(&'a self, _scope: &'a Scope) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
+            fn witness<'a>(&'a self, _group: &'a logkeeper_contract::GroupRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
                 Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) })
             }
         }
@@ -246,12 +244,12 @@ impl CellLogs {
         self.observer(db_id).head().await.map_err(log_anomaly)
     }
 
-    /// Creates `db_id`'s head, born `Cold` on the empty root with the default window.
+    /// Creates `db_id`'s head, born parked on the empty root with the default window.
     pub async fn create(&self, db_id: Uuid) -> Result<Versioned<Head>> {
         self.create_windowed(db_id, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await
     }
 
-    /// Creates `db_id`'s head, born `Cold` on the empty root keeping `window`, as its creator does: its root object
+    /// Creates `db_id`'s head, born parked on the empty root keeping `window`, as its creator does: its root object
     /// first, then its head.
     pub async fn create_windowed(&self, db_id: Uuid, window: std::time::Duration) -> Result<Versioned<Head>> {
         self.bear(db_id, &ColdImage::empty(window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?).await
@@ -265,8 +263,8 @@ impl CellLogs {
     }
 
     /// Creates `child` parked on `parent`'s root published through `at` with top-page digest `root`, read as `cut`, one
-    /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
-    /// `RootBasis::Fork` over the checkpoint `parent`'s root object at `at` carries, capped there.
+    /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head. The log of
+    /// `child` starts at position 0, and its root keeps the checkpoint that `parent`'s root object at `at` carries.
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
         let inherited = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), parent, Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(root)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
@@ -275,11 +273,11 @@ impl CellLogs {
         let ColdRoot::Root(source) = inherited.decode()? else { panic!("a fork inherits a root that its parent published") };
         let frontier = source.root_publish.frontier;
         let depth = inherited.depth()? + 1;
-        let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
+        let basis = RootBasis::Fork { parent: checkpoint };
         let fork = ForkRoot { parent, at, frontier, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time: rtdb_value::timestamp::Timestamp(0), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None };
-        let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
+        let cold = ColdImage::of(&ColdRoot::Fork(fork), basis)?;
         rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), child, &cold, None).await?;
-        self.observer(child).adopt_fork(cold.root.clone(), basis).await.map_err(write_anomaly)?;
+        self.observer(child).create(cold.root.clone()).await.map_err(write_anomaly)?;
         Ok(cold)
     }
 
@@ -288,17 +286,17 @@ impl CellLogs {
     /// an empty memo, at the parked head's `through`.
     pub async fn end(&self, db_id: Uuid) -> Result<rtdb_log::ended::LogEnded> {
         let mut current = self.head(db_id).await?;
-        if let Head::Hot { .. } = current.value {
+        if let Head::Open { .. } = current.value {
             let writer = self.writer(db_id, ENDING_NODE).await?;
             let parked = writer.park_cold().await?;
             current = writer.seal_parked(parked).await?;
         }
-        if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = current.value {
+        if let Head::Sealed { cut, .. } = &current.value {
             let log = self.observer(db_id);
-            let end = Next::End(Ending::Terminal { expected_end: through, memo: bytes::Bytes::new() });
-            current = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, end)).await.map_err(write_anomaly)?.into_head();
+            let end = Next::End(Ending::Closed { expected_end: cut.through, memo: bytes::Bytes::new() });
+            current = log.heads().seal(SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
         }
-        rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current.value))
+        rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current))
     }
 
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
@@ -314,11 +312,6 @@ impl CellLogs {
             }
         }
         Ok(())
-    }
-
-    /// Where `db` lives in this cell, as Logkeeper names it.
-    pub fn parent_ref(&self, db: Uuid) -> DbRef {
-        self.observer(db).db
     }
 
     /// What `db_id`'s history has committed: its segment's committed end while it is awake, what its head records
@@ -355,23 +348,23 @@ impl CellLogs {
         let current = log.head().await.map_err(log_anomaly)?;
         checked_head(&log, &current.value)?;
         let won = match current.value.clone() {
-            Head::Cold(..) => {
-                let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
+            Head::Sealed { .. } => {
+                let sealed = log.heads().seal(SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
-                let root = ColdImage::of_cold_head(&current.value).ok_or_else(no_writer)?;
+                let root = self.storage.parent_roots().image_of_head(&log.db, &current).await?.ok_or_else(no_writer)?;
                 Won { log, writer, version: head.version, root, tail: Vec::new() }
             }
-            Head::Hot { writer, segment, .. } => {
+            Head::Open { writer, segment, .. } => {
                 if writer != Self::key(node) {
                     self.keepers.silence(segment, writer).await;
                 }
                 let checkpoint = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.store.as_ref(), db_id, segment).await?
                     .map(|published| published.into_checkpoint());
-                let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = log.heads().seal(SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?
             }
-            Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
+            Head::Ended { .. } => return Err(Anomaly::gone("The database has ended")),
         };
         let won = match &self.faulty {
             Some(faulty) if node == FaultyAppends::NODE => faulty.wrap(won),
@@ -388,7 +381,7 @@ impl CellLogs {
     /// The committed record at `at`, from the change feed of `db_id`; `None` past the committed end.
     pub async fn record(&self, db_id: Uuid, at: Lsn) -> Result<Option<Record>> {
         let log = self.observer(db_id);
-        match log.head_reads().feed(&log.db, at, 1).await.map_err(log_anomaly)? {
+        match log.head_reads().feed(&log.log_ref(), at, 1).await.map_err(log_anomaly)? {
             Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
             Feed::History { .. } => {
                 Err(Anomaly::from_code(BELOW_ROOT, "The position lies under a root"))
@@ -396,7 +389,7 @@ impl CellLogs {
         }
     }
 
-    /// A reader of `db_id` that never appends. It opens from the root a `Cold` head names; while the database is awake,
+    /// A reader of `db_id` that never appends. It opens from the root a parked head names; while the database is awake,
     /// from the newest root object and every committed record of the segments above it. Its fresh reads ask the
     /// register.
     pub async fn reader(&self, db_id: Uuid) -> Result<WriterHandle> {

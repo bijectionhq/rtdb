@@ -19,8 +19,8 @@ theorem link_prefix_stands (owns suspect live : Bool) :
     prefix_stands owns suspect live ↔ ConfirmedPrefix.stands owns suspect live := by
   cases owns <;> cases suspect <;> cases live <;> simp [prefix_stands, ConfirmedPrefix.stands]
 
-theorem link_prefix_covers (through target masking : Nat) :
-    prefix_covers through target masking ↔ ConfirmedPrefix.covers through target masking := by
+theorem link_prefix_covers (through target : Nat) :
+    prefix_covers through target ↔ ConfirmedPrefix.covers through target := by
   unfold prefix_covers ConfirmedPrefix.covers
   omega
 

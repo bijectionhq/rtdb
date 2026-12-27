@@ -7,6 +7,7 @@ use super::roll_run::{self, Act, End, Told, Unfinished};
 use super::seat_run::{self, Order, Unfinished as Unseated};
 use super::super::ledger_loss::LedgerReads;
 use rtdb_effects::plan::{drive, lent};
+use rtdb_log::seat::Continued;
 use rtdb_writer::{WriterHandle, recovery::Withdrawn};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -18,6 +19,8 @@ pub(super) struct Looked {
     database: WriterHandle,
     way: Way,
     head: Head,
+    /// The root that a parked head stands on, read back.
+    parked: Option<RootImage>,
 }
 
 /// The look of a seat that was refused because the old writer is not silent, for the next try over the same head. It lives as
@@ -48,11 +51,16 @@ struct Answer {
     epoch: u64,
 }
 
+/// A head as it was read, with the root that it names where it is parked.
+struct ReadHead {
+    current: HeadObservation,
+    parked: Option<RootImage>,
+}
+
 /// The head that was judged, with what a writer opens from below it.
 struct Below {
     current: HeadObservation,
     looked: Looked,
-    loss_predecessor: Option<DatabaseId>,
 }
 
 /// One takeover seal of `db` over the head `decided`.
@@ -61,7 +69,7 @@ struct HotSeal<'a> {
     log: &'a DatabaseLog,
     over: &'a SealOver,
     decided: &'a Versioned<Head>,
-    loss_predecessor: Option<DatabaseId>,
+    continues: Option<Continued<'a>>,
 }
 
 /// The head that the seal of a seat installed, with the only capability that writes its segment.
@@ -80,8 +88,8 @@ struct Fresh {
     recorded: u64,
 }
 
-type SeatAct = seat_run::Act<HeadObservation, SealOver, Below, WonHead, Fresh>;
-type SeatTold = seat_run::Told<HeadObservation, SealOver, Below, WonHead, Fresh, Answer, rtdb_writer::EquivocationReport, Anomaly>;
+type SeatAct = seat_run::Act<ReadHead, SealOver, Below, WonHead, Fresh>;
+type SeatTold = seat_run::Told<ReadHead, SealOver, Below, WonHead, Fresh, Answer, rtdb_writer::EquivocationReport, Anomaly>;
 
 /// What a roll holds for the sessions of its database while no writer is seated.
 struct Gap {
@@ -97,7 +105,7 @@ struct Reopened {
 }
 
 impl Seats {
-    /// Seals `db`'s head at `expected_version` to `Hot{me}` and opens its writer under the grant `next_standing`
+    /// Seals `db`'s head at `expected_version` to `Open{me}` and opens its writer under the grant `next_standing`
     /// admits ([`seat_kind`], [`seat_grant`]). `next_standing` is the standing its caller read and decided on: a seat
     /// never writes one, and the seal refuses a head whose standing changed since. A writer already held here answers the committed head while that head names its tenure: a wake keeps it. One whose
     /// tenure ended is released, and the seat seals onward from the head. The seat refuses an epoch below
@@ -151,42 +159,38 @@ impl Seats {
             Act::Read => {
                 let current = self.observe(db).await?.ok_or_else(no_head)?;
                 let ledgers = LedgerReads::of(self.databases.opener());
-                let buffers = self.databases.opener().buffers();
-                let (moving, refusal, kept_root) = bijection_effects::join3(
+                let roots = self.databases.opener().parent_roots();
+                // Logkeeper seals over a root that it cannot read, so the root of a parked head is read back here, before any seal.
+                let (moving, refusal, parked) = bijection_effects::join3(
                     log.require_not_moving(&current.head), ledgers.refusal(db, &current.head.value),
-                    rtdb_writer::recovery::keep_parked_root(buffers.object_store(), log.database(), &current.head),
+                    roots.image_of_head(&log.db, &current.head),
                 ).await;
                 moving.map_err(log_error)?;
+                let (parked, unkept) = match parked {
+                    Ok(parked) => (parked, None),
+                    Err(unread) => (None, Some(unread)),
+                };
                 let found = Found {
                     version: current.head.version.0,
                     standing: Standing::read_live(&log, &current.head).await? == *standing,
-                    ended: matches!(decide::place(&current.head, self.me, &self.pool), Place::Ended { .. }),
+                    ended: matches!(decide::place(&current.head, self.me, &self.pool)?, Place::Ended { .. }),
                     // An entry that cannot be read stops the seat too, for now or for good: the open would refuse over a head
-                    // that is `Hot` then. Nothing else is decided by this read. The open judges every other state, and puts a
+                    // that is `Open` then. Nothing else is decided by this read. The open judges every other state, and puts a
                     // lost mark back.
                     lost: match refusal { Ok(refused) => refused, Err(_) => None },
                     over: self.seal_over(db, &current.head, permit),
-                    unkept: kept_root.err(),
+                    unkept,
                 };
-                Told::Head(current, found)
+                Told::Head(ReadHead { current, parked }, found)
             }
-            Act::Look(current) => {
-                // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over
-                // it, and the parking node, which alone cached them, may be gone.
-                if let Head::Cold(..) = &current.head.value {
-                    self.databases.opener().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
-                }
-                let loss_predecessor = match &current.head.value {
-                    Head::Cold(image) => loss_predecessor(image)?,
-                    _ => None,
-                };
+            Act::Look(ReadHead { current, parked }) => {
                 let looked = match kept.take_at(current.head.version) {
                     Some(looked) => looked,
-                    None => self.look(db, &log, &current.head).await?,
+                    None => self.look(db, &log, &current.head, parked).await?,
                 };
-                Told::Looked(Below { current, looked, loss_predecessor })
+                Told::Looked(Below { current, looked })
             }
-            Act::Seal { look: Below { current, looked, loss_predecessor }, over } => {
+            Act::Seal { look: Below { current, looked }, over } => {
                 let sealed = if order.resuming {
                     use rtdb_log::database_scope::ResumeSeat;
                     match log.resume_seat_at(&current).await.map_err(write_error)? {
@@ -198,7 +202,8 @@ impl Seats {
                         }
                     }
                 } else {
-                    match self.seal_hot(db, over, &current.head, &looked.way, loss_predecessor).await? {
+                    let continues = continued_loss(looked.parked.as_ref())?;
+                    match self.seal_hot(db, over, &current.head, &looked.way, continues).await? {
                         Ok(sealed) => sealed,
                         Err(refusal) => {
                             if matches!(refusal, Refusal::NotSilent { .. }) { kept.0 = Some(looked); }
@@ -256,38 +261,38 @@ impl Seats {
     }
 
     /// Reads what a seat over `head` opens from, down to a root that this build decodes, and changes nothing.
-    async fn look(&self, db: Db, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Looked> {
+    async fn look(&self, db: Db, log: &DatabaseLog, head: &Versioned<Head>, parked: Option<RootImage>) -> Result<Looked> {
         let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
         let way = database.look(log.clone(), head.clone()).await.inspect_err(|refused| self.report_damaged_root(db, refused))?;
-        Ok(Looked { database, way, head: head.value.clone() })
+        Ok(Looked { database, way, head: head.value.clone(), parked })
     }
 
     /// The permission to seal over `head`, which must be the head `permit` covers.
     pub(super) fn seal_over(&self, db: Db, head: &Versioned<Head>, permit: Permit) -> Result<SealOver> {
         let hot = match &head.value {
-            Head::Hot { writer, .. } => Some(*writer),
+            Head::Open { writer, .. } => Some(*writer),
             _ => None,
         };
         SealOver::admit(&self.me, head.version.0, hot, permit)
             .ok_or_else(|| head_moved(db, "the evidence covers another head version or writer"))
     }
 
-    /// The `Hot` seal of `db` with the permission `over`, over the head `decided` its caller judged. A seal Logkeeper could not
+    /// The `Open` seal of `db` with the permission `over`, over the head `decided` its caller judged. A seal Logkeeper could not
     /// settle is never answered as a refusal (API-v1 §5.3): [`hot_run`] says what follows, and [`hot_act`] carries it out. A
     /// wake's seal prepares itself again over annex writes unless they changed the standing in `decided`, which answers
     /// `HeadMoved`. A handoff seal is exact at the handed-off version, so an annex write there answers `HeadMoved` too.
     ///
-    /// No selection identifies a `Hot`, and one that landed gives this node nothing, so a definite refusal of a resend
+    /// No selection identifies an `Open`, and one that landed gives this node nothing, so a definite refusal of a resend
     /// after an unknown send is the caller's answer as it is (Logkeeper `SealSends` is not needed here): a delayed
     /// original that lands later is an orphan the next seal fences, never a writer this node believes it holds.
     ///
     /// `way` is the look at `decided`, without which nothing is sealed.
     pub(super) async fn seal_hot(
-        &self, db: Db, over: SealOver, decided: &Versioned<Head>, way: &Way, loss_predecessor: Option<DatabaseId>,
+        &self, db: Db, over: SealOver, decided: &Versioned<Head>, way: &Way, continues: Option<Continued<'_>>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
         if !way.is_of(decided.version) { return Err(head_moved(db, "the look before the seal was at another head")); }
         let log = self.log(db);
-        let seal = &HotSeal { db, log: &log, over: &over, decided, loss_predecessor };
+        let seal = &HotSeal { db, log: &log, over: &over, decided, continues };
         // Once for the whole takeover, within `FENCE_WAIT`: the seal below fences the segment whatever this found.
         log.keep_open_votes(&decided.value).await;
         let begun = hot_run::begin::<_, _, _, Anomaly>(SEAL_ATTEMPTS - 1, over.pinned());
@@ -303,27 +308,26 @@ impl Seats {
         }
     }
 
-    /// Opens a writer on the `Hot` head `won` this node's seal installed. A wake opens from the `Cold` head it
+    /// Opens a writer on the `Open` head `won` this node's seal installed. A wake opens from the `Sealed` head it
     /// sealed, with no tail; a failover or planned move opens from the newest root object, with the fenced
     /// segments above it. `writer` is the only capability that appends to the segment `won` names; any refusal
     /// here drops it, which zeroizes its keys.
     pub(super) async fn open(
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, looked: Looked, grant: SeatGrant,
     ) -> Result<(Arc<Seat>, Opened)> {
-        let Looked { database, way, head: previous } = looked;
+        let Looked { database, way, head: previous, parked } = looked;
         opens_on(&won.value, writer.as_ref())?;
         rtdb_log::checked_head(&log, &previous)?;
-        if let Head::Cold(image) = &previous { continues_parked(&won.value, image)?; }
         let won = match previous {
-            cold @ Head::Cold(..) => Won {
-                log, writer, version: won.version,
-                root: RootImage::of_cold_head(&cold).ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::OPEN, "A Cold head names no root"))?,
-                tail: Vec::new(),
-            },
-            Head::Hot { .. } => {
+            Head::Sealed { .. } => {
+                let root = parked.ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::OPEN, "The root of a parked head was not read back"))?;
+                continues_parked(&won.value, &root)?;
+                Won { log, writer, version: won.version, root, tail: Vec::new() }
+            }
+            Head::Open { .. } => {
                 self.failed_over(db, log, writer, won, Some(&way)).await?
             }
-            Head::End { .. } => return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "An ended head has no writer to open")),
+            Head::Ended { .. } => return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "An ended head has no writer to open")),
         };
         self.open_won(db, database, won, grant).await
     }
@@ -512,7 +516,7 @@ impl Seats {
     }
 }
 
-/// Whether this node owes the database a writer: its `Hot` head names this node, and it is to be served. A parked, moved or
+/// Whether this node owes the database a writer: its `Open` head names this node, and it is to be served. A parked, moved or
 /// ended one, one of another node's writer, and one that is suspended or quarantined get none.
 fn owes_writer(place: &Place, standing: &Standing) -> bool {
     let (serving, quarantined) = match standing {
@@ -555,13 +559,12 @@ fn opens_on(won: &Head, writer: &dyn LogWriter) -> Result<()> {
 }
 
 /// Refuses a woken head `won` whose segment does not continue the end and the chain of the `parked` one.
-fn continues_parked(won: &Head, parked: &logkeeper_contract::ColdImage) -> Result<()> {
-    let (end, chain) = (parked.cut.through, parked.cut.chain);
+fn continues_parked(won: &Head, parked: &RootImage) -> Result<()> {
+    let logkeeper_contract::SealedCut { through: end, chain, opaque_root_digest: root } = parked.cut();
     let link = won.segment().map_or(Link::Segment, |segment| match &segment.genesis.predecessor {
-        Predecessor::Empty => Link::Start,
+        Predecessor::Empty { opaque_root_digest } if *opaque_root_digest == root => Link::Start,
         Predecessor::Checkpoint(checkpoint) => Link::At { through: checkpoint.through.0, same_chain: checkpoint.chain == chain },
-        Predecessor::Root { through, chain: continued, .. } => Link::At { through: through.0, same_chain: *continued == chain },
-        Predecessor::Segment { .. } => Link::Segment,
+        Predecessor::Empty { .. } | Predecessor::Segment { .. } => Link::Segment,
     });
     if seating_step::continues_end(link, end.0) { return Ok(()); }
     Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The woken segment does not continue the parked head's end and chain"))
@@ -583,14 +586,14 @@ fn rolled_to(db: Db, end: std::result::Result<End, Unfinished<Anomaly>>, gap: Ga
 /// Carries out one act of a takeover seal.
 async fn hot_act(seal: &HotSeal<'_>, act: hot_run::Act) -> Result<hot_run::Told<Sealed, Versioned<Head>, Refusal, Anomaly>> {
     use hot_run::Told;
-    let HotSeal { db, log, over, decided, loss_predecessor } = *seal;
+    let HotSeal { db, log, over, decided, continues } = *seal;
     let expected = HeadVersion(over.version());
     Ok(match act {
         hot_run::Act::Send => {
             let result = if over.pinned() {
                 log.seal_hot_at(expected).await
             } else {
-                rtdb_log::seat::Seat::seal_hot(log, decided, loss_predecessor).await?
+                rtdb_log::seat::Seat::seal_hot(log, decided, continues).await?
             };
             match result {
                 Ok(sealed) => Told::Won(sealed),
@@ -608,7 +611,7 @@ async fn hot_act(seal: &HotSeal<'_>, act: hot_run::Act) -> Result<hot_run::Told<
         hot_run::Act::Look => {
             let observed = log.observe_head().await.map_err(log_error)?;
             rtdb_log::checked_head(log, &observed.head.value)?;
-            let next = Next::Hot { checkpoint: None, last_allowed: None };
+            let next = Next::Open { checkpoint: None, last_allowed: None };
             let says = crate::lifecycle::pool_heads::settlement(next.settle_unknown(expected, &observed.head, observed.last_seal));
             Told::Seen { says, head: observed.into_head() }
         }
@@ -646,14 +649,14 @@ mod tests {
         for standing in [&suspended, &quarantined] { assert!(!owes_writer(&Place::Here, standing)); }
         for place in [
             Place::Writer([7; 32]), Place::Ended { moved: None }, Place::Ended { moved: Some(Pool::new("other")) },
-            Place::Parked { version: HeadVersion(5), root: Bytes::new() },
+            Place::Parked { version: HeadVersion(5) },
         ] {
             assert!(!owes_writer(&place, &serving), "{place:?}");
         }
     }
 
-    /// No writer opens over a lost entry. A parked head stays parked, where a Suspend and a Drop need no writer, and a Hot head
-    /// keeps its epoch. A Drop of the Hot head installs one empty segment and no writer.
+    /// No writer opens over a lost entry. A parked head stays parked, where a Suspend and a Drop need no writer, and an Open head
+    /// keeps its epoch. A Drop of the Open head installs one empty segment and no writer.
     #[tokio::test]
     async fn a_wake_over_a_lost_erase_entry_is_refused_before_it_moves_the_head() {
         for hot in [false, true] {
@@ -676,7 +679,7 @@ mod tests {
                 residency: Arc::new(Residency::new(8, 4)),
             });
             let permit = match &before.head.value {
-                Head::Hot { writer, .. } => Permit::Absent { version: before.head.version.0, writer: *writer },
+                Head::Open { writer, .. } => Permit::Absent { version: before.head.version.0, writer: *writer },
                 _ => Permit::Own,
             };
             let refused = seats.seat(db, before.head.version.0, permit, 0, &standing, &mut KeptLook::default()).await.err().expect("no writer opens");

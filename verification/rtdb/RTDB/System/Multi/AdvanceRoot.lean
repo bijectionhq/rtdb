@@ -7,6 +7,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.MultiRoot.Advance
 
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object Opens RootPolicy RootRef Transfer barrier delivered_barrier receiveMany receiver select successive uploaded_transfer)
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open RTDB.Repr.Catalog.Pages
 open CheckpointMaterial (required)
@@ -584,8 +585,9 @@ end RTDB.System.Multi.MultiRoot.Advance
 namespace RTDB.System.Multi.MultiRoot.Advance
 
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object RootPolicy RootRef Transfer barrier receiver selected_iff successive uploaded_transfer)
+open RTDB.Log.RootObservation (Scope exact_read observe)
 open _root_.Logkeeper.Ideal
-open _root_.Logkeeper.RegisterObservation (Scope observe exact_read)
 open RTDB.Repr.Catalog.Pages (Codec)
 open RecoveredImage (Header Register)
 
@@ -601,7 +603,7 @@ The catalog and settled debts must still be justified by the application fold. -
 def header20 : Header (List R) :=
   ⟨20, 60, min mark 18, (written r codec mark).catalog, []⟩
 
-def candidate20 := _root_.Logkeeper.RecurringPublication.checkpoint r.material.db
+def candidate20 := RTDB.Log.RootRecurrence.checkpoint r.material.db
   (r.material.digest (header20 r codec mark)) (min mark 18) r.material.maskingBase 2
   (PublicationReentry.seal20 r.row r.first r.data (suffix r codec control))
 

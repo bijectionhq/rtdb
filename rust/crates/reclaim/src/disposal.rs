@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{
     admission::UnreadAdmission,
     condemned::CondemnedSeries,
-    evidence::{CheckedEnding, Coverage, EndingKind, LineageEvidence, Witness},
+    evidence::{BIRTH_POSITION, CheckedEnding, Coverage, EndingKind, LineageEvidence, Witness},
     kernel_step::{self, EndedBranch, StatementDigest, LaterHolds},
 };
 
@@ -98,7 +98,7 @@ pub enum DisposalVerdict {
 }
 
 /// The ending preserved in a durable final retirement or disposal tombstone.
-/// An unsealed fork records its verified inherited cut as its end.
+/// The end is a position of the database's own log, so an unsealed fork ends where that log was born.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordedEnding {
     Terminal { end: u64 },
@@ -167,14 +167,14 @@ fn ending_step(admission: &DisposalAdmission) -> kernel_step::EndingStep<Option<
             EndingKind::Dropped { .. } => kernel_step::EndingStep::Dropped,
             EndingKind::Lost { successor } => kernel_step::EndingStep::Lost(Some(successor)),
             EndingKind::Unborn => kernel_step::EndingStep::Unborn,
-            EndingKind::UnsealedFork { inherited_cut } => kernel_step::EndingStep::UnsealedFork {
-                end_position: ending.end_position(), inherited_cut,
+            EndingKind::UnsealedFork => kernel_step::EndingStep::UnsealedFork {
+                end_position: ending.end_position(), inherited_cut: BIRTH_POSITION,
             },
         },
         DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned(ending) => match ending {
             RecordedEnding::Terminal { .. } => kernel_step::EndingStep::Dropped,
             RecordedEnding::UnsealedFork { end } => kernel_step::EndingStep::UnsealedFork {
-                end_position: *end, inherited_cut: *end,
+                end_position: *end, inherited_cut: BIRTH_POSITION,
             },
             RecordedEnding::Unborn => kernel_step::EndingStep::Unborn,
             RecordedEnding::DeclaredLoss => kernel_step::EndingStep::Lost(None),
@@ -194,7 +194,7 @@ pub fn retention_hold_active(
 ) -> Option<Timestamp> {
     let dropped_until = match ending.kind() {
         EndingKind::Dropped { retain_until } => retain_until.map(|until| until.0),
-        EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,
+        EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork => None,
     };
     let witness_lower = witness.map(|witness| witness.lower.0);
     kernel_step::retention_hold_step(dropped_until, tombstone_present, lineage_destroyed, witness_lower).map(Timestamp)
@@ -356,17 +356,18 @@ mod tests {
     }
 
     #[test]
-    fn only_a_fork_end_at_the_inherited_cut_skips_coverage() {
-        assert!(CheckedEnding::unsealed_fork(DB, 8, 7).is_none());
-        assert!(CheckedEnding::unsealed_fork(DB, 6, 7).is_none());
-        let fork = CheckedEnding::unsealed_fork(DB, 7, 7).unwrap();
+    fn only_a_child_without_a_record_of_its_own_skips_coverage() {
+        assert!(CheckedEnding::unsealed_fork(DB, 1).is_none());
+        let fork = CheckedEnding::unsealed_fork(DB, 0).unwrap();
         let mut fork_store = store(fork);
         assert!(matches!(verdict(&fork_store), DisposalVerdict::Retire(_)));
-        let ending = RecordedEnding::UnsealedFork { end: 7 };
+        let ending = RecordedEnding::UnsealedFork { end: 0 };
         fork_store.0.admission = DisposalAdmission::Retired(ending);
         assert!(matches!(verdict(&fork_store), DisposalVerdict::Retire(_)));
         fork_store.0.admission = DisposalAdmission::Tombstoned(ending);
         assert!(matches!(verdict(&fork_store), DisposalVerdict::Gone(_)));
+        fork_store.0.admission = DisposalAdmission::Retired(RecordedEnding::UnsealedFork { end: 7 });
+        assert_eq!(verdict(&fork_store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
         assert_eq!(verdict(&store(CheckedEnding::dropped(DB, 7, None))),
             DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
     }

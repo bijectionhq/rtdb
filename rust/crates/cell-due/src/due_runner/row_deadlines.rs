@@ -11,6 +11,7 @@ use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneWor
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
 use rtdb_writer::due::NamedDeadlines;
 
+use rtdb_cell_records::pool_name::holder;
 use crate::database_dues::DatabaseDue;
 use crate::due_queue::{DueKind, DueMarker, ListedDeadline};
 use crate::pacing::pacing_millis;
@@ -306,7 +307,7 @@ async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, 
     for _ in 0..8 {
         let copies = StoredCopies::list(registers, pool, db).await?;
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        let (elsewhere, ended) = (observed.pool.name.as_str() != pool.as_str(), matches!(observed.value, Head::End { .. }));
+        let (elsewhere, ended) = (holder(&observed)? != *pool, matches!(observed.value, Head::Ended { .. }));
         if clearing(elsewhere, ended, false) == Clearing::All {
             if clear_unnamed(registers, &copies.timers.iter().collect::<Vec<_>>(), &copies.fired.iter().collect::<Vec<_>>()).await? { return Ok(()); }
             continue;
@@ -408,7 +409,8 @@ pub async fn holds_deadline_of(
 ) -> Result<NamedDeadlines> {
     let head = match log.head().await {
         Ok(head) => head,
-        Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(NamedDeadlines::NotKnown),
+        Err(Refusal::NotFound) => return Ok(NamedDeadlines::NotKnown),
+        Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => return Ok(NamedDeadlines::NotKnown),
         Err(error) => return Err(rtdb_log::log_error(error)),
     };
     if log.move_control(&head).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(NamedDeadlines::Held); }
@@ -429,7 +431,8 @@ async fn clear_copies(
     let head = match log {
         Some(log) => match log.head().await {
             Ok(head) => Some(head),
-            Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => None,
+            Err(Refusal::NotFound) => None,
+            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => None,
             Err(error) => return Err(rtdb_log::log_error(error)),
         },
         None => None,
@@ -441,7 +444,7 @@ async fn clear_copies(
             // No End passes a selected move, and a finished move left copies in the head's pool only. A caller without the
             // log clears the index, which is stored by database. A node can list only its own pool, so when the head was in
             // another one, the disposal there lists the timers for the last time.
-            let pool = head.map_or_else(|| local.clone(), |head| Pool::new(head.pool.name.as_str()));
+            let pool = head.as_ref().map(holder).transpose()?.unwrap_or_else(|| local.clone());
             forget_copies(registers, &pool, cell, unread, memory).await?;
             return Ok(EndedCopies::Cleared);
         }
@@ -450,13 +453,13 @@ async fn clear_copies(
     let route_cell = Cell::new(cell);
     let mut from = None;
     for _ in 0..8 {
-        let pool = Pool::new(head.pool.name.as_str());
+        let pool = holder(&head)?;
         if registers.control_records().holds_incoming_dues(&route_cell, &pool, db).await? { return Ok(EndedCopies::Stored); }
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         // Until the selected move is finished, the pool that gave the head away still holds copies.
         if log.move_control(&head).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }
         let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
-        let ended = matches!(head.value, Head::End { .. });
+        let ended = matches!(head.value, Head::Ended { .. });
         if annex.has_pending_row_deadline_append() {
             if ended { return Ok(EndedCopies::Stored); }
             match log.settle_row_deadline_append(head).await {
@@ -491,8 +494,8 @@ async fn clear_copies(
         let copies = StoredCopies::list(registers, &pool, db).await?;
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-        let now_ended = matches!(observed.value, Head::End { .. });
-        if row_deadlines_w29_step::listing_void(observed.pool.name == head.pool.name, ended, now_ended) { head = observed; continue; }
+        let now_ended = matches!(observed.value, Head::Ended { .. });
+        if row_deadlines_w29_step::listing_void(observed.owner == head.owner, ended, now_ended) { head = observed; continue; }
         if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }
         let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
         // The next round settles an undecided append.
@@ -573,7 +576,7 @@ async fn forget_unpublished_fire(
 ) -> Result<()> {
     let listed = registers.fired_dues().listed(pool, FiredDue { db, timer: due.clone() }).await?;
     let observed = log.head().await.map_err(rtdb_log::log_error)?;
-    if observed.pool != log.db.pool { return Ok(()); }
+    if !log.holds_pool(&observed) { return Ok(()); }
     for roots in log.nameable_row_deadline_roots(&observed).await.map_err(rtdb_log::log_error)? {
         if index.named_slot(roots, due.id).await?.is_some() { return Ok(()); }
     }
@@ -615,13 +618,13 @@ async fn fire_timer(
 
     for _ in 0..8 {
         log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-        if observed.pool != log.db.pool {
+        if !log.holds_pool(&observed) {
             let records = registers.control_records();
             let cell = Cell::new(log.db.cell.as_str());
-            let routed = records.read_route(&cell, db).await?.map(|route| route.value.pool.as_str() == observed.pool.name.as_str());
+            let routed = records.read_route(&cell, db).await?.map(|route| Ok::<_, Anomaly>(route.value.pool == holder(&observed)?)).transpose()?;
             return Ok(ends_with_the_move(routed));
         }
-        if matches!(observed.value, Head::End { .. }) { return Ok(true); }
+        if matches!(observed.value, Head::Ended { .. }) { return Ok(true); }
         rtdb_cell_records::standing::Standing::read_live(&log, &observed).await?.require_due_work(&log)?;
         let roots = match RowDeadlineHead::from_head(&observed) {
             Ok(RowDeadlineHead::Open(roots)) => roots,
@@ -718,7 +721,7 @@ pub async fn convert_wakeup_due(
     let buffers = opener.buffers();
     for _ in 0..8 {
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        if observed.pool != log.db.pool { return Err(rtdb_log::log_error(Refusal::Busy)); }
+        if !log.holds_pool(&observed) { return Err(rtdb_log::log_error(Refusal::Busy)); }
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Ok(false); };
         // The fire that follows ends the timer of a slot that is gone.
@@ -780,7 +783,7 @@ pub async fn convert_wakeup_firings(
     enrollment: uuid::Uuid, generation: rtdb_value::coord::Version,
 ) -> Result<super::FireOutcome> {
     let observed = log.head().await.map_err(rtdb_log::log_error)?;
-    if observed.pool != log.db.pool { return Ok(super::FireOutcome::Rerouted); }
+    if !log.holds_pool(&observed) { return Ok(super::FireOutcome::Rerouted); }
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
         else { return Ok(super::FireOutcome::Superseded); };
     let index = RowDeadlineIndex::new(registers.deadlines(), &opener.settings().memory, log.db.cell.as_str(), db);

@@ -29,8 +29,8 @@ from a newly installed checkpoint rests only on premises owned outside RTDB's ow
   its decoded basis and content digest (`matched`), and the masking admission
   `readback::admits_masking` that `durable_roots::ColdImage` decides for every owned root
   on the writer's encoding and on recovery's decoding (linked to
-  `CheckpointReadback.admitsMasking`). `Opened.raised` and `Opened.sealedRaise` are
-  derived from that decision (`Completion.raised`, `Completion.sealedRaise`). No Logkeeper
+  `CheckpointReadback.admitsMasking`). `Opened.raised` is
+  derived from that decision (`Completion.raised`). No Logkeeper
   root completion runs on this path and none is assumed.
 * `placed`: a recovery `Placement` built from those decisions alone.
 
@@ -52,6 +52,7 @@ Premises that remain, by owner:
 namespace RTDB.System.Multi.NativeOpening
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 open RecoveredImage
 open RTDB.Recovery
 
@@ -173,19 +174,12 @@ structure StoreRead (store : Store A D) (ref : RootRef Nat D) where
   pages : Pages A
   available : store.pages returned.fetched.bytes.catalog = some pages
 
-/-- Whether checkpoint evidence is a committed batch seal (`CheckpointEvidence::Committed`),
-the flag `durable_roots::ColdImage` passes to `readback::admits_masking`. -/
-def committedEvidence : _root_.Logkeeper.Ideal.Evidence D → Bool
-  | .committed _ _ => true
-  | .sealed _ => false
-
 /-- What own-database recovery checks of the object a committed `RootPublish` names: the
 object authenticates the reference by its decoded basis and content digest, and its own
 masking position passes `readback::admits_masking` against the reference. -/
 structure Completion (store : Store A D) (ref : RootRef Nat D) (r : Returned D) : Prop where
   matched : ref.Matches store.hash store.noRoot r.fetched
-  masking : CheckpointReadback.admitsMasking r.fetched.bytes.mask ref.lastMasking ref.through
-    (committedEvidence r.stored.evidence) = true
+  masking : CheckpointReadback.admitsMasking r.fetched.bytes.mask ref.lastMasking ref.through = true
 
 /-- The header's masking marker never passes the reference's: the admission decision. -/
 theorem Completion.raised {store : Store A D} {ref : RootRef Nat D} {r : Returned D} (done : Completion store ref r) :
@@ -194,72 +188,36 @@ theorem Completion.raised {store : Store A D} {ref : RootRef Nat D} {r : Returne
   simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at h
   exact h.1
 
-/-- A raised marker stands only on sealed evidence: the admission refuses it on a committed
-batch seal. -/
-theorem Completion.sealedRaise {store : Store A D} {ref : RootRef Nat D} {r : Returned D} (done : Completion store ref r)
-    (lt : r.fetched.bytes.mask < ref.lastMasking) : ∃ seg, r.stored.evidence = .sealed seg := by
-  have h := done.masking
-  simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at h
-  rcases h.2.2 with same | sealed
-  · exfalso
-    omega
-  · cases e : r.stored.evidence with
-    | committed S batch =>
-      simp [e, committedEvidence] at sealed
-    | sealed S => exact ⟨S, rfl⟩
-
-/-- Fault control: a raised marker on a committed batch seal is refused. -/
-theorem Completion.committed_raise_refused {store : Store A D} {ref : RootRef Nat D} {r : Returned D}
-    {S : Nat} {batch} (committed : r.stored.evidence = .committed S batch)
-    (lt : r.fetched.bytes.mask < ref.lastMasking) : ¬ Completion store ref r := by
-  intro done
-  obtain ⟨seg, sealed⟩ := done.sealedRaise lt
-  rw [committed] at sealed
-  cases sealed
+/-- Fault control: a frontier below the marker that the root records is refused. -/
+theorem Completion.lowered_refused {store : Store A D} {ref : RootRef Nat D} {r : Returned D}
+    (lt : ref.lastMasking < r.fetched.bytes.mask) : ¬ Completion store ref r :=
+  fun done => Nat.not_lt.mpr done.raised lt
 
 /-- What the writer's encoding decides of an owned root before it writes it:
 `durable_roots::ColdImage::of` (`check_reference`) refuses the root unless
-`readback::admits_masking` holds of the root's own masking position `mask`, the checkpoint's
-`named` and its cut `n`, on the checkpoint's evidence. The same decision recovery takes
-(`Completion.masking`). -/
-def ColdImageAdmits (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (mask named n : Nat) : Prop :=
-  CheckpointReadback.admitsMasking mask named n (committedEvidence cp.evidence) = true
+`readback::admits_masking` holds of the root's own masking position `mask`, the frontier
+`named` of the head and the cut `n`. The same decision recovery takes (`Completion.masking`). -/
+def ColdImageAdmits (mask named n : Nat) : Prop :=
+  CheckpointReadback.admitsMasking mask named n = true
 
-/-- The root's own masking position never passes the checkpoint's. -/
-theorem ColdImageAdmits.raised {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {mask named n : Nat}
-    (admits : ColdImageAdmits cp mask named n) : mask ≤ named := by
+/-- The root's own masking position never passes the head's frontier. -/
+theorem ColdImageAdmits.raised {mask named n : Nat}
+    (admits : ColdImageAdmits mask named n) : mask ≤ named := by
   unfold ColdImageAdmits at admits
   simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at admits
   exact admits.1
 
-/-- The checkpoint's masking position lies at or below its cut. -/
-theorem ColdImageAdmits.bounded {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {mask named n : Nat}
-    (admits : ColdImageAdmits cp mask named n) : named ≤ n := by
+/-- The head's masking frontier lies at or below the cut. -/
+theorem ColdImageAdmits.bounded {mask named n : Nat}
+    (admits : ColdImageAdmits mask named n) : named ≤ n := by
   unfold ColdImageAdmits at admits
   simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at admits
-  exact admits.2.1
+  exact admits.2
 
-/-- A raised masking position stands only on sealed evidence (a park). -/
-theorem ColdImageAdmits.park {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {mask named n : Nat}
-    (admits : ColdImageAdmits cp mask named n) (lt : mask < named) : ∃ seg, cp.evidence = .sealed seg := by
-  unfold ColdImageAdmits at admits
-  simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at admits
-  rcases admits.2.2 with same | sealed
-  · exfalso
-    omega
-  · cases e : cp.evidence with
-    | committed S batch => simp [e, committedEvidence] at sealed
-    | sealed S => exact ⟨S, rfl⟩
-
-/-- Fault control: the writer's decision refuses a raised masking position on a committed
-batch seal, so `park` is not vacuous. -/
-theorem ColdImageAdmits.committed_raise_refused {cp : _root_.Logkeeper.Ideal.Checkpoint D B}
-    {mask named n S : Nat} {batch} (committed : cp.evidence = .committed S batch) (lt : mask < named) :
-    ¬ ColdImageAdmits cp mask named n := by
-  intro admits
-  obtain ⟨seg, sealed⟩ := admits.park lt
-  rw [committed] at sealed
-  cases sealed
+/-- Fault control: a frontier past the cut is refused, so `bounded` is not vacuous. -/
+theorem ColdImageAdmits.past_the_cut_refused {mask named n : Nat} (past : n < named) :
+    ¬ ColdImageAdmits mask named n :=
+  fun admits => Nat.not_lt.mpr admits.bounded past
 
 /-- The header and page codecs accepted the bytes returned. -/
 structure Decoded (store : Store A D) {ref : RootRef Nat D} (read : StoreRead store ref) : Prop where
@@ -364,7 +322,6 @@ def assemble [DecidableEq D] (read : StoreRead store ref) (done : Completion sto
   found := read.found
   matched := done.matched
   raised := done.raised
-  sealedRaise := done.sealedRaise
   pages := read.pages
   available := read.available
   checked := checked_of_accepts obs accepted
@@ -430,21 +387,20 @@ writes (`ColdImageAdmits`), not premises of their own. -/
 def Protected.ofColdImage {store : Store A D} {s : Image A} {ref : RootRef Nat D}
     (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (verified : cp.Verified H d0 (states i))
     (through : cp.through = n) (frontier : Nat) (mapped : src.basis.version n = some frontier)
-    (mask : Nat) (admits : ColdImageAdmits cp mask ref.lastMasking n)
+    (mask : Nat) (admits : ColdImageAdmits mask ref.lastMasking n)
     (emitted : ref = certify store src.db cp s frontier mask ref.lastMasking)
     (canonical : store.validHeader (header store s cp.through frontier mask))
     (encoded : store.validPages (writePages s))
     (registered : (store.register src.db n).protects (store.digest (writePages s))) :
     Protected line src store i n s ref :=
-  ⟨cp, verified, through, frontier, mapped, mask, admits.raised, admits.bounded, admits.park,
+  ⟨cp, verified, through, frontier, mapped, mask, admits.raised, admits.bounded,
     emitted, canonical, encoded, registered⟩
 
 /-- What `durable_roots::ColdImage::of` checks of the reference an owned root is published under
 before it writes the root (`require_owner`, `check_reference`, `chain`): the checkpoint is of this
-database (`cp.db.db == db`), its cut and masking position are the image's (`cp.through ==
-self.through`, `cp.last_masking == self.last_masking`), the image's chain is the checkpoint's
-(`basis_chain` of `RootBasis::Checkpoint`), and the checkpoint names the root bytes it carries
-(`cp.names(&self.root)`), which are `ColdRoot::Root(own).encode()` with `own.through` the cut
+database (`cp.log_ref.log.0`), its cut is the image's (`cp.through == self.through`), the image's
+chain is the checkpoint's (`RootBasis::cut`), and the checkpoint names the digest of the root bytes
+(`names_root`), which are `ColdRoot::Root(own).encode()` with `own.through` the cut
 (checked), `own.last_masking` the root's own masking position `mask`, and the catalog digest,
 frontier and owed set of the image written. -/
 structure ColdImageReference (store : Store A D) (src : Source B V A)
@@ -474,35 +430,34 @@ theorem ColdImageReference.other_root_refused {store : Store A D}
 
 /-- `catalog::readback::reference_agrees` (link area `cold_image_reference`), the decision
 `durable_roots::ColdImage::check_reference` takes on every owned root, on the writer's encoding
-and on recovery's decoding: the checkpoint names the root bytes (`namesRoot`, `cp.names(&self.root)`),
-the root's own cut, the image's cut and the checkpoint's cut are one position, and the
-checkpoint's masking position is the image's. -/
-def referenceAgrees (namesRoot : Bool) (ownThrough through cpThrough cpMasking masking : Nat) : Bool :=
-  namesRoot && ownThrough == through && cpThrough == through && cpMasking == masking
+and on recovery's decoding: the checkpoint names the root bytes (`namesRoot`, `names_root`), and
+the root's own cut, the image's cut and the checkpoint's cut are one position. -/
+def referenceAgrees (namesRoot : Bool) (ownThrough through cpThrough : Nat) : Bool :=
+  namesRoot && ownThrough == through && cpThrough == through
 
-/-- `ColdImageReference` from the production decision. `names` reads `cp.names(&self.root)`: the
+/-- `ColdImageReference` from the production decision. `names` reads `names_root(cp, &self.root)`: the
 checkpoint's root digest is the hash of the root bytes, which encode the header at the root's own
-cut. `owner` is `require_owner` (`cp.db.db == db`), and `point`/`chain` say the reference is the
-checkpoint's own cut and chain (`basis_chain` of `RootBasis::Checkpoint` is `cp.chain`). The
+cut. `owner` is `require_owner`, and `point`/`chain` say the reference is the
+checkpoint's own cut and chain (`RootBasis::cut`). The
 decision places the header at the checkpoint's cut. -/
 theorem ColdImageReference.ofAgrees {store : Store A D}
     {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {s : Image A}
-    {frontier mask ownThrough through cpMasking masking : Nat} {ref : RootRef Nat D}
+    {frontier mask ownThrough through : Nat} {ref : RootRef Nat D}
     {namesRoot : Bool}
-    (agrees : referenceAgrees namesRoot ownThrough through cp.through cpMasking masking = true)
+    (agrees : referenceAgrees namesRoot ownThrough through cp.through = true)
     (names : namesRoot = true → ref.root = store.hash (header store s ownThrough frontier mask))
     (owner : ref.db = src.db) (point : ref.through = cp.through) (chain : ref.chain = cp.chain) :
     ColdImageReference store src cp s frontier mask ref := by
   simp only [referenceAgrees, Bool.and_eq_true, beq_iff_eq] at agrees
-  obtain ⟨⟨⟨named, own⟩, cut⟩, _⟩ := agrees
+  obtain ⟨⟨named, own⟩, cut⟩ := agrees
   refine ⟨owner, point, chain, ?_⟩
   rw [names named, own, cut]
 
 /-- Fault control: a root whose own cut is not the image's is refused by the decision, so the
 header the reference names cannot sit at another cut. -/
-theorem referenceAgrees_other_cut {namesRoot : Bool} {ownThrough through cpThrough cpMasking masking : Nat}
+theorem referenceAgrees_other_cut {namesRoot : Bool} {ownThrough through cpThrough : Nat}
     (other : ownThrough ≠ through) :
-    referenceAgrees namesRoot ownThrough through cpThrough cpMasking masking = false := by
+    referenceAgrees namesRoot ownThrough through cpThrough = false := by
   simp [referenceAgrees, other]
 
 /-- `Protected` with every field but the run's own checkpoint and its register protection taken
@@ -514,7 +469,7 @@ answer; on the publication path `RootPublication.published` derives it from the 
 def Protected.ofWriter {store : Store A D} {s : Image A} {ref : RootRef Nat D} {c : Codecs A D}
     (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (verified : cp.Verified H d0 (states i))
     (through : cp.through = n) (frontier : Nat) (mapped : src.basis.version n = some frontier)
-    (mask : Nat) (admits : ColdImageAdmits cp mask ref.lastMasking n)
+    (mask : Nat) (admits : ColdImageAdmits mask ref.lastMasking n)
     (written : ColdImageReference store src cp s frontier mask ref)
     (reads : c.Reads store) (headerTrip : CanonicalPages.RoundTrips c.header)
     (pagesTrip : CanonicalPages.RoundTrips c.pages)
@@ -558,7 +513,7 @@ def Protected.ofReplay {store : Store A D} {s : Image A} {ref : RootRef Nat D} {
     (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (verified : cp.Verified H d0 (states i))
     (through : cp.through = n) (frontier applied : Nat)
     (streamed : onStream n applied frontier (src.basis.version n) = true)
-    (mask : Nat) (admits : ColdImageAdmits cp mask ref.lastMasking n)
+    (mask : Nat) (admits : ColdImageAdmits mask ref.lastMasking n)
     (written : ColdImageReference store src cp s frontier mask ref)
     (reads : c.Reads store) (headerTrip : CanonicalPages.RoundTrips c.header)
     (pagesTrip : CanonicalPages.RoundTrips c.pages)

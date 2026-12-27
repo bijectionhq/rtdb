@@ -32,7 +32,7 @@ fn seats(cell: &HostedCell, databases: impl WriterDatabases + 'static) -> Seats 
 }
 
 fn absent(hot: &Versioned<Head>) -> Permit {
-    let Head::Hot { writer, .. } = &hot.value else { panic!("the head is Hot") };
+    let Head::Open { writer, .. } = &hot.value else { panic!("the head is Hot") };
     Permit::Absent { version: hot.version.0, writer: *writer }
 }
 

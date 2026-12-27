@@ -1524,6 +1524,11 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The pool feed and feed position are bound to no writer epoch, and naming one is refused Forbidden.
 -- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
+-- A parked head and an ended change carry the chain digest at their cut, the digest of the root reference and the proof that the head register holds.
+-- The proof is empty for a log that holds no record. Otherwise it is the checkpoint, which names that root digest, position and chain.
+-- The server answers both from the head and reads no root object. A client verifies them offline from these fields and the evidence.
+-- They carry no root, no basis and no masking position.
+-- An ended change is classified from the annex of its head, by the one judgment of an end. The page does not advance past a change that cannot be classified.
 -- An ended head is told as dropped only where its End is a drop. A terminal seal is told as continued, a split as split and a loss as lost, by the same reading of the End as every other answer.
 -- An End that cannot be read fails the page and is never told as a drop.
 -- RTDB accepts only data pool names for destinations and split successors in a pool watch cursor.
@@ -1981,14 +1986,14 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- A split checks each signed branch against its source and filter in request order. SplitChildRejected carries the first failing child and cause (NotReserved, WrongCut or WrongFilter) across pool dispatch.
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
     -- That predecessor must hold the full history on Home's log.
-    -- LifecycleActs stages create-only TerminalSealEvidenceRecord under the database and that predecessor's head version, and brackets the exact-version End CAS with cover and exact due reports.
+    -- LifecycleActs stores the terminal evidence create-only under its content digest beside the head, and brackets the exact-version End CAS with cover and exact due reports.
     -- An equal or higher cover joins an existing report at its stored position.
     -- If the first report is a cover and the seal fails, a lower confirmed serving report joins it without lowering its position.
     -- A higher confirmed seal replaces the stored set, while an equal or lower report against a confirmed seal cannot replace it.
     -- An annex change moves the predecessor just as a seal does.
     -- The predecessor travels explicitly to the conditional write, and a successor or split End without it leaves the order indeterminate.
     -- The seal envelope carries the selected terminal annex and exact predecessor through Logkeeper's sole seal entry.
-    -- Only a committed terminal End selects the evidence at its own predecessor, so losing evidence cannot block a later version's terminal seal.
+    -- Only a committed terminal End names the evidence, and the evidence names the End's exact predecessor. Evidence that lost its race is named by no head and cannot block a later version's terminal seal.
     -- Fresh terminal orders have no write port for historical terminal decision or seal records.
     -- Historical receipts and drop evidence cannot establish a terminal End without matching the keeper head.
     -- The terminal order's expected time is checked against the observation that reports its recorded physical end.
@@ -2288,8 +2293,8 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 
 rule PoolMoveWithinSameDomain {
     -- The route journal durably admits the destination before the source parks at a full checkpoint.
-    -- A Hot source selects the exact Move envelope in the same keeper CAS that parks and fences its writer.
-    -- A Cold source compares its checked parked predecessor and selects the same envelope by annex CAS.
+    -- A Hot source selects the exact Move in the annex, in the same keeper CAS that parks and fences its writer.
+    -- A Cold source compares its checked parked predecessor and selects the same Move by annex CAS.
     -- From the keeper fence until matching route publication and source cleanup, the selected Move blocks fresh serving, erasure, due fire, Resume, Restore, Drop, terminal and loss seals, floor publication, other head maintenance, suspension, and unrelated Moves.
     -- An authorized retry opens its original receipt first, and a competing keyed act with an unresolved prior effect remains indeterminate.
     -- Historical forks use an authenticated parent observation and refuse cuts above the Move fence.
@@ -2385,7 +2390,7 @@ rule AttachPublishesAReservedFork {
     -- Then it is refused BirthEndedUnborn or Gone with the cause where the birth record or the signed birth names the parent, the cut and the birth key of the order, and as a conflict where they name another fork.
     -- Where nothing names the fork any more it is refused ForkIdSpent, which is true of the id and says nothing of the fork. The end that disposal keeps holds the parent and a digest of the birth key and not the cut, so it alone never shows that the fork is the one.
     -- Before the child seals a birth, DiscardFork binds the registered birth image to the checked head and compares the requested version with the ancestry opened from that image.
-    -- Its EndedBeforeBirthSeal fence requires the child's checked drop to end at the physical position of that registered birth image.
+    -- Its EndedBeforeBirthSeal fence requires the child's checked drop to end at position zero of the child's own log.
     -- A child is born to continue its database or to branch from it, and the birth fixes which.
     -- The fork request names the purpose. A request that names none is refused, a replay under another purpose does not reopen the birth, and a child that continues its parent takes no filter.
     -- A named fork and the undone history a restore keeps are branches, and a loss successor continues.

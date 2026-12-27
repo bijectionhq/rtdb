@@ -143,7 +143,7 @@ pub fn adopt_disposition_closed(disposition: ForkDispositionTag) -> bool {
     }
 }
 
-/// Whether an adopted child head is already `Head::End` and thus refuses the claim.
+/// Whether an adopted child head has already ended and thus refuses the claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> is_end_head,
 ))]

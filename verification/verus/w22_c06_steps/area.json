@@ -58,11 +58,9 @@
     "proof::laws::first_excess_score_fits": "verification/verus/w22_c06_steps/laws.rs",
     "proof::cell_step::fence_micros": "rust/crates/identity/src/network_caps/cell_step.rs",
     "proof::boundary_step::is_seated": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-    "proof::boundary_step::later": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
     "proof::boundary_step::reader_floor": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
     "proof::boundary_step::checkpoint_agrees": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
     "proof::boundary_step::cut_covers": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-    "proof::boundary_step::page_records": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
     "proof::moved::Moved::read": "rust/crates/typed/src/judge/bounds/moved.rs",
     "proof::moved::Moved::parent": "rust/crates/typed/src/judge/bounds/moved.rs",
     "proof::moved::Moved::blocks": "rust/crates/typed/src/judge/bounds/moved.rs",
@@ -86,7 +84,6 @@
     "proof::laws::a_fraction_is_a_number": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_fence_never_outlives_its_certificate": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_checkpoint_is_the_boundary_of_one_end": "verification/verus/w22_c06_steps/laws.rs",
-    "proof::laws::a_derived_boundary_is_found_again": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_sealed_end_is_continued_at_one_place": "verification/verus/w22_c06_steps/laws.rs"
   },
   "controls": {
@@ -520,23 +517,6 @@
         }
       ]
     },
-    "w22_c06_boundary_later": {
-      "defect": "Keeps the earlier of two erases.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "    if one < other { other } else { one }\n}\n\n/// The floor",
-          "replace": "    if one < other { one } else { other }\n}\n\n/// The floor"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "function": "later",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c06_boundary_reader_floor": {
       "defect": "Raises the floor above that of the newest root.",
       "mutate": [
@@ -559,8 +539,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "masked >= floor && evident",
-          "replace": "masked >= floor"
+          "find": "same_log && through == end && evident",
+          "replace": "same_log && through == end"
         }
       ],
       "expect": [
@@ -584,23 +564,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
           "function": "cut_covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c06_boundary_page_records": {
-      "defect": "Stops one record before the sealed end.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "find": "{ after as usize + 1 } else { limit }",
-          "replace": "{ if after == 0 { 1 } else { after as usize } } else { limit }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
-          "function": "page_records",
           "category": "postcondition not satisfied"
         }
       ]

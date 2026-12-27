@@ -248,7 +248,7 @@ impl Placed {
     /// Parks `name` to a cold head, detaches & shuts down the writer, then wakes it from cold storage.
     pub async fn park_and_wake(&self, name: &str) -> Arc<Database> {
         let parked = self.seat(name).maintenance().park_cold().await.unwrap();
-        assert!(matches!(parked.value, logkeeper_contract::Head::Cold(_)));
+        assert!(matches!(parked.value, logkeeper_contract::Head::Sealed { .. }));
         self.node.detach_local(name.into()).await.unwrap();
         self.seat(name).shutdown().await.unwrap();
         self.attach(name).await

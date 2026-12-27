@@ -26,11 +26,11 @@ pub(super) fn horizon(floor: i64, hold: Option<i64>, pin: Option<i64>) -> i64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!cutting && planned < at)))]
 pub(super) fn follows_its_plan(planned: u64, at: u64, cutting: bool) -> bool { !cutting && planned < at }
 
-/// Whether the record at `at` is the first of a fork: directly after the parent's records through `inherited`, on a state
-/// that ends there and opened from no root of its own.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!rooted && inherited + 1 == at && head == inherited)))]
-pub(super) fn opens_fork(rooted: bool, inherited: u64, head: u64, at: u64) -> bool {
-    !rooted && inherited < at && at - inherited == 1 && head == inherited
+/// Whether the record at `at` is the first of a fork: the first of the child's own log, on a state that applied no record
+/// and opened from no root of its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!rooted && at == 1 && head == 0)))]
+pub(super) fn opens_fork(rooted: bool, head: u64, at: u64) -> bool {
+    !rooted && at == 1 && head == 0
 }
 
 /// What a restore's scope says of its own place, beside the record that carries it.

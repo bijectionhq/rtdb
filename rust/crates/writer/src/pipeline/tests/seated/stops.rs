@@ -25,7 +25,7 @@ enum Act {
     Drop,
     Park,
     Wake,
-    /// A wake from a park that sealed its head and stored no root object.
+    /// A wake from a park that sealed its head and did not register the root.
     WakeAfterHalfAPark,
     Restore,
     FloorRaise,
@@ -182,7 +182,7 @@ impl World {
         let mut world = Self { cell, log, faults, handle, writer: Some(writer), receipts };
         match act {
             Act::Wake | Act::Restore => world.park().await.unwrap(),
-            Act::WakeAfterHalfAPark => world.seal_without_an_object().await,
+            Act::WakeAfterHalfAPark => world.seal_without_registering().await,
             Act::Collect => world.raise_floor().await.unwrap(),
             Act::Flush | Act::Roll | Act::Drop | Act::Park | Act::FloorRaise => {}
         }
@@ -229,30 +229,20 @@ impl World {
         lifecycle.seal_parked(parked).await.map(drop).map_err(told)
     }
 
-    async fn seal_without_an_object(&mut self) {
-        let parked = self.seated().seat_lifecycle().park_cold().await.unwrap();
-        let version = self.handle.head().await.unwrap().version;
-        self.handle.seal_parked(version, parked.root.park(parked.end).unwrap(), parked.recorded).await.unwrap();
-        self.writer = None;
+    async fn seal_without_registering(&mut self) {
+        let mut writer = self.writer.take().expect("a seated writer");
+        park_stopped_before_registration(&self.cell, &mut writer).await;
     }
 
     async fn wake(&mut self) -> Stopped {
         let parked = self.handle.head().await.unwrap();
-        let units = self.cell.storage.writer_state(DATABASE).await.map_err(told)?.store.clone();
-        crate::recovery::keep_parked_root(units.as_ref(), DATABASE, &parked).await.map_err(told)?;
-        self.remember_root(&self.handle, &parked);
-        let next = Next::Hot { checkpoint: None, last_allowed: None };
-        let envelope = logkeeper_contract::SealEnvelope::new(&self.handle.db, parked.version, next);
+        let root = self.cell.storage.parent_roots().image_of_head(&self.handle.db, &parked).await.map_err(told)?.expect("a parked root");
+        let next = Next::Open { checkpoint: None, last_allowed: None };
+        let envelope = logkeeper_contract::SealEnvelope::new(&self.handle.log_ref(), parked.version, next);
         let Sealed::Hot { head, writer } = self.handle.heads().seal(envelope).await.map_err(told)? else {
-            panic!("a seal to Hot installs a writer")
+            panic!("an opening seal installs a writer")
         };
-        let won = woken(&self.handle, writer, head.version, &parked.value);
-        self.open(won).await
-    }
-
-    /// Gives the log the root bytes that a parked head names, as a wake does before its seal.
-    fn remember_root(&self, handle: &DatabaseLog, parked: &Versioned<Head>) {
-        self.cell.storage.parent_roots().remember(handle.db.clone(), &parked.value, handle.verifier.as_ref());
+        self.open(Won { log: self.handle.clone(), writer, version: head.version, root, tail: Vec::new() }).await
     }
 
     async fn open(&mut self, won: Won) -> Stopped {
@@ -299,9 +289,7 @@ impl World {
         self.log.limit_appends(KEY, usize::MAX);
         let handle = self.log.log(&self.cell, [2; 32], DATABASE);
         let head = handle.head().await.unwrap();
-        let mut writer = if matches!(head.value, Head::Cold(_)) {
-            crate::recovery::keep_parked_root(self.cell.store.as_ref(), DATABASE, &head).await.unwrap();
-            self.remember_root(&handle, &head);
+        let mut writer = if matches!(head.value, Head::Sealed { .. }) {
             super::wake(&self.cell, &handle, head).await
         } else {
             fail_over(&self.cell, &self.log, [2; 32]).await.0

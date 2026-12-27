@@ -340,9 +340,9 @@ impl SealedSubmits {
     fn new(segments: usize) -> Self {
         let segments = (0..segments).map(|index| {
             let signer = logkeeper_contract::Signer::generate().unwrap();
-            let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
-            genesis.db.db = logkeeper_contract::DbId(u128::from_be_bytes(DATABASE));
-            genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+            let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, crate::protocol::seal_evidence::tests::empty());
+            genesis.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
+            genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
             let genesis = logkeeper_testkit::bind_writer(genesis);
             (signer, genesis)
         }).collect();
@@ -2878,8 +2878,9 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         version: 1,
         head: Some(proto::head_evidence::Head::Parked(proto::ParkedHead {
             through: 0,
-            last_masking: Some(0),
             chain: Bytes::from_static(&[0; 32]),
+            opaque_root_digest: Bytes::from_static(&[1; 32]),
+            proof: Bytes::from_static(&[0]),
             ..Default::default()
         })),
         frame_digest: None,

@@ -86,7 +86,7 @@ impl DatabaseLog {
         let head = observed.into_head();
         self.check_head(&head.value)?;
         self.require_not_moving(&head).await?;
-        if !matches!(&head.value, Head::Hot { .. }) { return Err(Refusal::NotWriter.into()); }
+        if !matches!(&head.value, Head::Open { .. }) { return Err(Refusal::NotWriter.into()); }
         let mut open = self.open_annex(head).await?;
         let version = open.over().version;
         let annex = open.value();
@@ -113,7 +113,7 @@ impl DatabaseLog {
     /// A later pass can certify its prefix once the stored lease deadline is definitely past.
     pub async fn record_collection(&self, head: &Versioned<Head>, candidate: u64) -> WriteResult<RetainedHistory> {
         self.require_not_moving(head).await?;
-        if let Head::End { .. } = &head.value {
+        if let Head::Ended { .. } = &head.value {
             return Err(Refusal::Ended { current: Box::new(head.clone()) }.into());
         }
         let mut annex = self.open_annex(head.clone()).await?;
@@ -168,15 +168,15 @@ impl DatabaseLog {
                 }
             };
             let image_through = match &head.value {
-                Head::Cold(image) => Some(image.cut.through.0),
-                Head::Hot { .. } | Head::End { .. } => None,
+                Head::Sealed { cut, .. } => Some(cut.through.0),
+                Head::Open { .. } | Head::Ended { .. } => None,
             };
             let found = raise::Found {
                 floor: RestorableFloor::from_head(&head)?.position,
-                ended: matches!(head.value, Head::End { .. }),
+                ended: matches!(head.value, Head::Ended { .. }),
                 same_authority: raise::same_authority(authority),
                 directly_parked: raise::direct_park(
-                    matches!(original.value, Head::Hot { .. }), image_through, original.version.0, observed.last_seal.0,
+                    matches!(original.value, Head::Open { .. }), image_through, original.version.0, observed.last_seal.0,
                 ),
                 image_through,
             };

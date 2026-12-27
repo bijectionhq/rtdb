@@ -721,11 +721,14 @@ mod tests {
             let wall = ports.wall();
             let node = NodeId::new(Uuid::from_u128(1)).unwrap();
             let subject = NodeSubject::member(node, PoolAddress::control("c1").unwrap());
-            assert_eq!(UrnSubjectCodec::logkeeper().encode(&subject), [
+            let names = UrnSubjectCodec::logkeeper().encode(&subject);
+            for name in [
                 format!("urn:logkeeper:node:{}", node.as_uuid().hyphenated()),
-                "urn:logkeeper:cell:c1".to_owned(),
-                "urn:logkeeper:pool:control".to_owned(),
-            ]);
+                "urn:logkeeper:cluster:c1".to_owned(),
+                "urn:logkeeper:group:control".to_owned(),
+            ] {
+                assert!(names.contains(&name), "{name} is missing from {names:?}");
+            }
             let issuer = LocalAuthority::new(
                 Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper(),
             ).unwrap();

@@ -46,7 +46,8 @@ pub enum EndedBirth {
 }
 
 /// A hosted deadline is a positive keeper timestamp. A local control
-/// frame can have a logical timestamp of zero or earlier.
+/// frame can have a logical timestamp of zero or earlier. A hosted child has a log of its own, which begins at one, and
+/// `position` is the end of that log. A local child goes on with the positions of its parent.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct EndedFork {
     pub head_version: u64,
@@ -58,9 +59,9 @@ pub struct EndedFork {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (ended.head_version > 0 && match ended.birth {
-        EndedBirth::BeforeSeal => ended.position == ended.parent_cut && ended.unreadable_by > 0,
+        EndedBirth::BeforeSeal => ended.position == 0 && ended.unreadable_by > 0,
         EndedBirth::Sealed { inherits_all, filtered } =>
-            ended.position > ended.parent_cut && filtered != inherits_all && ended.unreadable_by > 0,
+            ended.position > 0 && filtered != inherits_all && ended.unreadable_by > 0,
         EndedBirth::Control { inherits_all, filtered, first_frame } =>
             ended.parent_cut < first_frame && first_frame <= ended.position && filtered != inherits_all,
     }),
@@ -68,9 +69,9 @@ pub struct EndedFork {
 pub fn ended_as_ordered(ended: &EndedFork) -> bool {
     if ended.head_version == 0 { return false; }
     match &ended.birth {
-        EndedBirth::BeforeSeal => ended.position == ended.parent_cut && ended.unreadable_by > 0,
+        EndedBirth::BeforeSeal => ended.position == 0 && ended.unreadable_by > 0,
         EndedBirth::Sealed { inherits_all, filtered } =>
-            ended.position > ended.parent_cut && *filtered != *inherits_all && ended.unreadable_by > 0,
+            ended.position > 0 && *filtered != *inherits_all && ended.unreadable_by > 0,
         EndedBirth::Control { inherits_all, filtered, first_frame } =>
             ended.parent_cut < *first_frame && *first_frame <= ended.position && *filtered != *inherits_all,
     }
@@ -78,14 +79,14 @@ pub fn ended_as_ordered(ended: &EndedFork) -> bool {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn every_frame_past_the_parent_cut_needs_birth_evidence() {
+fn every_frame_of_a_child_needs_birth_evidence() {
     let ended = |position, unreadable_by, birth| ended_as_ordered(&EndedFork {
         head_version: 1, unreadable_by, position, parent_cut: 7, birth,
     });
     let sealed = || EndedBirth::Sealed { inherits_all: true, filtered: false };
     let control = |first_frame| EndedBirth::Control { inherits_all: false, filtered: true, first_frame };
-    assert!(ended(8, 1, sealed()) && ended(7, 1, EndedBirth::BeforeSeal));
-    assert!(!ended(7, 1, sealed()) && !ended(8, 1, EndedBirth::BeforeSeal) && !ended(6, 1, EndedBirth::BeforeSeal));
+    assert!(ended(1, 1, sealed()) && ended(0, 1, EndedBirth::BeforeSeal));
+    assert!(!ended(0, 1, sealed()) && !ended(1, 1, EndedBirth::BeforeSeal) && !ended(7, 1, EndedBirth::BeforeSeal));
     assert!(!ended(8, 1, EndedBirth::Sealed { inherits_all: true, filtered: true }));
     assert!(!ended(8, 0, sealed()));
     assert!(ended(11, 0, control(11)) && !ended(11, 0, control(7)) && !ended(11, 0, control(12)));

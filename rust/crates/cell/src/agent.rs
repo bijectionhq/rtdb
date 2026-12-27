@@ -203,7 +203,7 @@ impl NodePresence {
         }
     }
 
-    /// The standing of the writer a checked `Hot` predecessor of this pool names, within the caller's budget.
+    /// The standing of the writer a checked `Open` predecessor of this pool names, within the caller's budget.
     pub(super) async fn writer_standing(&self, cell: &Cell, subject: HotWriter, budget: &DispatchBudget) -> NamedWriter {
         if budget.expired() { return NamedWriter::Unknown; }
         self.membership.writer_standing(

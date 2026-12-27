@@ -21,17 +21,6 @@ pub open spec fn cut_at(position: u64, recorded: u64, time: Option<i64>, observe
 
 }
 
-/// What the control says of an earlier control of the same move.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Amendment<D> {
-    /// The control is the first of its move.
-    First,
-    /// Only a move that its destination adopted has an amended control.
-    Refused,
-    /// The first control has this digest and must select the same move.
-    Amends(D),
-}
-
 /// The id of a move that a digest names: its first 16 bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|i: int| 0 <= i < 16 ==> #[trigger] out@[i] == digest@[i]))]
 pub(super) fn id_bytes(digest: &[u8; 32]) -> [u8; 16] {
@@ -78,23 +67,10 @@ pub(super) fn may_move(cold: bool, ended: bool) -> bool {
     cold && !ended
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is First <==> original is None,
-    out is Refused <==> original is Some && !adopted,
-    out is Amends <==> original is Some && adopted,
-    out matches Amendment::Amends(digest) ==> original == Some(digest),
-))]
-pub(super) fn amendment<D>(original: Option<D>, adopted: bool) -> Amendment<D> {
-    match original {
-        None => Amendment::First,
-        Some(digest) => if adopted { Amendment::Amends(digest) } else { Amendment::Refused },
-    }
-}
-
-/// Whether a control is the first of the move that another one amends. No amended control is amended again.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (id == amended && !is_amended && same_selection)))]
-pub(super) fn is_first(id: u128, amended: u128, is_amended: bool, same_selection: bool) -> bool {
-    id == amended && !is_amended && same_selection
+/// Only a move that its destination adopted has an amended control.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!amended || adopted)))]
+pub(super) fn may_amend(amended: bool, adopted: bool) -> bool {
+    !amended || adopted
 }
 
 /// Whether two controls select one move: between the same pools, by one authority, from one head at one cut.
@@ -132,8 +108,7 @@ mod tests {
 
     #[test]
     fn only_an_adopted_move_has_an_amended_control() {
-        assert!(matches!(amendment(None::<u8>, false), Amendment::First));
-        assert!(matches!(amendment(Some(3), false), Amendment::Refused));
-        assert!(matches!(amendment(Some(3), true), Amendment::Amends(3)));
+        assert!(may_amend(false, false) && may_amend(true, true));
+        assert!(!may_amend(true, false));
     }
 }

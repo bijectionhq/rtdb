@@ -567,7 +567,7 @@ impl Authority {
                 Err(error) => {
                     if let Some((issuer, stood)) = gate.long_standing().await {
                         tracing::warn!(database = %self.db_log.database, %issuer, seconds = stood.as_secs(), code = %error.code.name,
-                            "A retention-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once the custodian of the retention holds decides about that (`decide_loss_holds`, or the statement in the drop's order)");
+                            "A retention-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once RTDB has settled the end of the ancestor's log");
                     }
                     return Sending::Refused(AttemptError::BeforeAppend(error), batch);
                 }
@@ -1463,12 +1463,12 @@ mod tests {
     #[tokio::test]
     async fn each_send_takes_the_bound_the_cell_allows_at_that_send() {
         use std::sync::atomic::{AtomicI64, Ordering};
-        use logkeeper_contract::{BoxFuture, CellId, ReadResult};
+        use logkeeper_contract::{BoxFuture, ReadResult};
 
         struct Until(AtomicI64);
 
         impl rtdb_log::database_scope::CellWriteFence for Until {
-            fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> { Box::pin(async { Ok(()) }) }
+            fn check(&self, _: &rtdb_domain::names::CellName) -> BoxFuture<'_, ReadResult<()>> { Box::pin(async { Ok(()) }) }
 
             fn append_ceiling(&self) -> Option<i64> { Some(self.0.load(Ordering::SeqCst)) }
         }
@@ -1969,7 +1969,6 @@ mod tests {
         use std::sync::Mutex;
 
         use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteError};
-        use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{
             PoolLog,
             seat::test_support::{AckRewrite, InterceptAck},
@@ -1987,10 +1986,10 @@ mod tests {
         )
         .database(DATABASE);
         let current = log.head().await.unwrap();
-        let root = ColdImage::of_cold_head(&current.value).unwrap();
+        let root = cell.logs.image_of(DATABASE, &current).await;
         let Sealed::Hot { head, writer } = log
             .heads()
-            .seal(SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .seal(SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
             .unwrap()
         else {

@@ -4,6 +4,8 @@
 //! Only the roots may be less than half full, so a u64 slot space bounds
 //! both the height and the size of the redo data even for a sparse census.
 
+use rtdb_domain::names::PoolName;
+
 use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -14,8 +16,8 @@ pub(in super::super) const CAPACITY: usize = tree_w31_step::CAPACITY;
 const _: () = assert!(tree_w31_step::MIN == CAPACITY / 2 && tree_w31_step::MAX_STAGED == 4 * CAPACITY * (tree_w31_step::MAX_DEPTH as usize + 1));
 pub(super) const PAGE: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers-page/v4\0");
 
-pub(super) fn page_key(db: &DbRef, slot: u64) -> String {
-    logkeeper::locator::head_annex_key(db, &format!("installed-keepers-{slot:016x}"))
+pub(super) fn page_key(db: &LogRef, slot: u64) -> String {
+    log_sidecar_key(db, &format!("installed-keepers-{slot:016x}"))
 }
 
 #[derive(Default, serde::Deserialize, serde::Serialize)]
@@ -141,24 +143,24 @@ impl Protection {
 }
 
 impl Installation {
-    fn pool_name(&self, db: &DbRef, id: Uuid) -> Result<String, RegisterError> {
+    fn pool_name(&self, db: &LogRef, id: Uuid) -> Result<String, RegisterError> {
         let roster = matches!(self.segment, InstalledSegment::Roster(_));
         if !tree_w31_step::origin_admitted(self.origin.stated(id), roster) { return Err(malformed()); }
         match &self.segment {
             InstalledSegment::Roster(roster) => {
-                if crate::log_address::data_pool(roster.pool.clone()).is_none() { return Err(malformed()); }
+                if !PoolName::accepts(&roster.pool) { return Err(malformed()); }
                 Ok(roster.pool.clone())
             }
             InstalledSegment::Empty(bytes) => {
                 let genesis = InstalledSegment::open(bytes, db, SegmentId(id.as_u128())).map_err(|_| malformed())?;
-                Ok(genesis.db.pool.name.as_str().to_owned())
+                Ok(genesis.log_ref.owner.group.as_str().to_owned())
             }
         }
     }
 }
 
 impl Node {
-    fn validate_segments(&self, db: &DbRef) -> Result<(), RegisterError> {
+    fn validate_segments(&self, db: &LogRef) -> Result<(), RegisterError> {
         if let Self::Segments(page) = self {
             for (&id, entry) in &page.segments { entry.pool_name(db, id)?; }
         }
@@ -250,7 +252,7 @@ fn reach_of_pools(pools: &BTreeMap<String, usize>) -> Result<Reach, RegisterErro
     let last = pools.keys().next_back().ok_or_else(malformed)?;
     let mut count = 0usize;
     for (name, value) in pools {
-        if *value == 0 || crate::log_address::data_pool(name.clone()).is_none() { return Err(malformed()); }
+        if *value == 0 || !PoolName::accepts(name) { return Err(malformed()); }
         count = count.checked_add(*value).ok_or_else(malformed)?;
     }
     Ok(Reach { first: Key::Pool(first.clone()), last: Key::Pool(last.clone()), depth: 0, pages: 1, count })
@@ -292,7 +294,7 @@ impl Directory {
         let ordered = match (&edge.first, &edge.last) {
             (Key::Segment(first), Key::Segment(last)) => tree_w31_step::spans(first.as_u128(), last.as_u128(), edge.count),
             (Key::Pool(first), Key::Pool(last)) => first <= last
-                && crate::log_address::data_pool(first.clone()).is_some() && crate::log_address::data_pool(last.clone()).is_some(),
+                && PoolName::accepts(first) && PoolName::accepts(last),
             _ => false,
         };
         if !ordered || !tree_w31_step::edge_sized(edge.count, edge.depth, edge.pages, self.next) { return Err(malformed()); }
@@ -333,7 +335,7 @@ impl Directory {
         Ok(tree_w31_step::node_filled(node.len(), root) && self.describe(edge.slot, node)? == *edge)
     }
 
-    pub(super) fn validate(&self, db: &DbRef) -> Result<(), RegisterError> {
+    pub(super) fn validate(&self, db: &LogRef) -> Result<(), RegisterError> {
         let count = |root: &Option<Edge>| root.as_ref().map(|edge| edge.count);
         if !tree_w31_step::directory_sized(count(&self.segments), count(&self.pools), self.pending.len())
             || !tree_w31_step::slots_balance(self.accounted()?, self.next, self.free.is_some(), self.vacancies)
@@ -361,7 +363,7 @@ impl Directory {
         Ok(accounted)
     }
 
-    fn validate_paths(&self, db: &DbRef, referenced: &mut std::collections::BTreeSet<u64>) -> Result<(), RegisterError> {
+    fn validate_paths(&self, db: &LogRef, referenced: &mut std::collections::BTreeSet<u64>) -> Result<(), RegisterError> {
         let mut edges: Vec<_> = self.segments.iter().chain(&self.pools).map(|edge| (edge, true)).collect();
         while let Some((edge, root)) = edges.pop() {
             if !referenced.insert(edge.slot.number) { return Err(malformed()); }
@@ -401,7 +403,7 @@ impl Directory {
     pub(in super::super) fn changed(&self) -> bool { !self.pending.is_empty() }
 
     async fn load(
-        &self, registers: &ScopedHeadRegisters, db: &DbRef, slot: Slot,
+        &self, registers: &ScopedHeadRegisters, db: &LogRef, slot: Slot,
     ) -> Result<(Address, Node), RegisterError> {
         self.check_slot(slot)?;
         let (page, prior) = if let Some(edit) = self.pending.get(&slot.number) {
@@ -419,7 +421,7 @@ impl Directory {
     }
 
     async fn read_node(
-        &self, registers: &ScopedHeadRegisters, db: &DbRef, edge: &Edge, root: bool,
+        &self, registers: &ScopedHeadRegisters, db: &LogRef, edge: &Edge, root: bool,
     ) -> Result<(Address, Node), RegisterError> {
         let (address, node) = self.load(registers, db, edge.slot).await?;
         if !self.describes(edge, &node, root)? { return Err(malformed()); }
@@ -427,7 +429,7 @@ impl Directory {
         Ok((address, node))
     }
 
-    async fn allocate(&mut self, registers: &ScopedHeadRegisters, db: &DbRef) -> Result<Address, RegisterError> {
+    async fn allocate(&mut self, registers: &ScopedHeadRegisters, db: &LogRef) -> Result<Address, RegisterError> {
         if let Some(slot) = self.free {
             let (address, Node::Free(next)) = self.load(registers, db, slot).await? else { return Err(malformed()); };
             self.vacancies = tree_w31_step::reuse(self.vacancies, next.is_some()).ok_or_else(malformed)?;
@@ -459,7 +461,7 @@ impl Directory {
     }
 
     async fn find(
-        &self, registers: &ScopedHeadRegisters, db: &DbRef, key: &Key,
+        &self, registers: &ScopedHeadRegisters, db: &LogRef, key: &Key,
     ) -> Result<Option<Path>, RegisterError> {
         let root = match key { Key::Segment(_) => &self.segments, Key::Pool(_) => &self.pools };
         let Some(mut edge) = root.clone() else { return Ok(None); };
@@ -478,7 +480,7 @@ impl Directory {
     /// Underflow combines adjacent siblings. If together they exceed the
     /// capacity, divide them evenly using the same two addresses.
     async fn balance(
-        &mut self, registers: &ScopedHeadRegisters, db: &DbRef,
+        &mut self, registers: &ScopedHeadRegisters, db: &LogRef,
         mut address: Address, mut node: Node, mut parents: Vec<Parent>,
     ) -> Result<Option<Edge>, RegisterError> {
         while let Some(parent) = parents.pop() {
@@ -489,7 +491,7 @@ impl Directory {
 
     /// Stores a changed node, with the half that it splits off, and returns its parent with the new edges.
     async fn settle_child(
-        &mut self, registers: &ScopedHeadRegisters, db: &DbRef, address: Address, node: Node, parent: Parent,
+        &mut self, registers: &ScopedHeadRegisters, db: &LogRef, address: Address, node: Node, parent: Parent,
     ) -> Result<(Address, Node), RegisterError> {
         let Parent { address: above, mut children, index } = parent;
         children.remove(index);
@@ -508,7 +510,7 @@ impl Directory {
 
     /// Joins a node that is less than half full with its left sibling, or with the right one if it is the first child.
     async fn fill(
-        &mut self, registers: &ScopedHeadRegisters, db: &DbRef,
+        &mut self, registers: &ScopedHeadRegisters, db: &LogRef,
         mut address: Address, mut node: Node, children: &mut Vec<Edge>, index: usize,
     ) -> Result<Filled, RegisterError> {
         if tree_w31_step::node_filled(node.len(), false) { return Ok(Filled { address, node, index, spare: None }); }
@@ -527,7 +529,7 @@ impl Directory {
     }
 
     async fn settle_root(
-        &mut self, registers: &ScopedHeadRegisters, db: &DbRef, address: Address, mut node: Node,
+        &mut self, registers: &ScopedHeadRegisters, db: &LogRef, address: Address, mut node: Node,
     ) -> Result<Option<Edge>, RegisterError> {
         match tree_w31_step::root_form(node.len(), matches!(node, Node::Branch(_))) {
             RootForm::Empty => {
@@ -550,7 +552,7 @@ impl Directory {
     }
 
     async fn change(
-        &mut self, registers: &ScopedHeadRegisters, db: &DbRef, key: Key,
+        &mut self, registers: &ScopedHeadRegisters, db: &LogRef, key: Key,
         update: impl FnOnce(&mut Node) -> Result<bool, RegisterError>,
     ) -> Result<(), RegisterError> {
         let path = self.find(registers, db, &key).await?;
@@ -572,7 +574,7 @@ impl Directory {
     }
 
     pub(in super::super) async fn change_page(
-        &mut self, registers: &ScopedHeadRegisters, db: &DbRef, id: Uuid,
+        &mut self, registers: &ScopedHeadRegisters, db: &LogRef, id: Uuid,
         change: impl FnOnce(&mut InstalledKeepers) -> Result<bool, RegisterError>,
     ) -> Result<(), RegisterError> {
         let pool = |page: &InstalledKeepers| page.segments.get(&id).map(|entry| entry.pool_name(db, id)).transpose();
@@ -589,7 +591,7 @@ impl Directory {
     }
 
     pub(in super::super) async fn forget(
-        &mut self, registers: &ScopedHeadRegisters, db: &DbRef, receipts: &[KeeperJournaled<SegmentKeepers>],
+        &mut self, registers: &ScopedHeadRegisters, db: &LogRef, receipts: &[KeeperJournaled<SegmentKeepers>],
     ) -> Result<(), RegisterError> {
         for receipt in receipts {
             let id = Uuid::from_u128(receipt.roster().segment.0);
@@ -599,16 +601,16 @@ impl Directory {
     }
 
     pub(in super::super) async fn clear(
-        &self, registers: &ScopedHeadRegisters, db: &DbRef,
+        &self, registers: &ScopedHeadRegisters, db: &LogRef,
     ) -> Result<bool, RegisterError> {
-        let name = db.pool.name.as_str();
+        let name = db.owner.group.as_str();
         let Some(path) = self.find(registers, db, &Key::Pool(name.to_owned())).await? else { return Ok(true); };
         let Node::Pools(pools) = path.leaf else { return Err(malformed()); };
         Ok(!pools.contains_key(name))
     }
 
     pub(in super::super) async fn entries(
-        &self, registers: &ScopedHeadRegisters, db: &DbRef, after: Option<DepartureCursor>, limit: usize, only: Option<Uuid>,
+        &self, registers: &ScopedHeadRegisters, db: &LogRef, after: Option<DepartureCursor>, limit: usize, only: Option<Uuid>,
     ) -> Result<(Vec<(Uuid, Installation)>, Option<DepartureCursor>), RegisterError> {
         let Some(root) = &self.segments else { return Ok((Vec::new(), None)); };
         let Key::Segment(last) = &root.last else { return Err(malformed()); };
@@ -627,7 +629,7 @@ impl Directory {
     }
 
     async fn entry(
-        &self, registers: &ScopedHeadRegisters, db: &DbRef, id: Uuid, last: Uuid,
+        &self, registers: &ScopedHeadRegisters, db: &LogRef, id: Uuid, last: Uuid,
     ) -> Result<Vec<(Uuid, Installation)>, RegisterError> {
         if id > last { return Ok(Vec::new()); }
         let mut page = self.segments_at(registers, db, id).await?;
@@ -636,7 +638,7 @@ impl Directory {
 
     /// The leaf that holds `id`, or where it would stand.
     async fn segments_at(
-        &self, registers: &ScopedHeadRegisters, db: &DbRef, id: Uuid,
+        &self, registers: &ScopedHeadRegisters, db: &LogRef, id: Uuid,
     ) -> Result<InstalledKeepers, RegisterError> {
         let path = self.find(registers, db, &Key::Segment(id)).await?.ok_or_else(malformed)?;
         let Node::Segments(page) = path.leaf else { return Err(malformed()); };
@@ -744,7 +746,7 @@ mod tests {
         assert!(directory.pools.unwrap().depth >= 1);
         counted.counts.take();
         assert!(!registers.installations_clear(&db).await.unwrap());
-        assert!(counted.counts.take()["annex_get"] <= 4);
+        assert!(counted.counts.take()["get"] <= 5);
         let mut after = None;
         let mut expected = 1;
         loop {

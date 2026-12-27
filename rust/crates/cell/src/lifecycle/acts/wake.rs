@@ -2,7 +2,7 @@
 //! writer, the successor's half of an adapter handoff, and the writer's roll (Pass C §3.2, §3.4, T18).
 //!
 //! A wake keeps the writer this node holds, admits itself against [`Residency`](crate::residency::Residency)'s
-//! bounds, takes the turn, reads where the head is and seats `Hot{me}` under the grant the committed `Standing`
+//! bounds, takes the turn, reads where the head is and seats `Open{me}` under the grant the committed `Standing`
 //! admits. The seat report is the exact report of that seal: it lands before the wake answers, so before the
 //! agent starts the serving region (the view, sources and jobs) over the seated writer. A wake whose exact report
 //! fails releases the writer it seated: no writer serves before its report.
@@ -42,25 +42,25 @@ use turn_step::Note;
 /// on this node's own segment is not an attempt; [`decide::SILENCE_WAITS`] bounds those.
 const WAKE_ATTEMPTS: usize = 4;
 
-/// The pinned Hot head a handoff left after fencing its segment.
+/// The pinned Open head a handoff left after fencing its segment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Handed {
     pub version: u64,
     pub last_writer: KeyDigest,
 }
 
-/// What a wake may seal over besides a parked head or this node's own `Hot` head.
+/// What a wake may seal over besides a parked head or this node's own `Open` head.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WakeBasis {
-    /// Demand or maintenance: another node's `Hot` writer answers a redirect, and this node keeps the writer it holds.
+    /// Demand or maintenance: another node's `Open` writer answers a redirect, and this node keeps the writer it holds.
     Ordinary,
     /// The awake timer's reevaluation: this node's writer that storage withdrew (a handoff whose successor never
-    /// sealed) is dropped and its `Hot` head sealed onward. Another node's `Hot` writer answers a redirect.
+    /// sealed) is dropped and its `Open` head sealed onward. Another node's `Open` writer answers a redirect.
     Reevaluate,
     /// The prepared fork child's birth seat, over the head at `version` that carried no signed birth when the
     /// preparation read it. Nothing says that an earlier preparation's writer is gone: see [`Permit::Unborn`].
     UnpublishedChild { version: u64 },
-    /// A settled exact-key absence of the writer the checked `Hot` predecessor names. It seals over that exact
+    /// A settled exact-key absence of the writer the checked `Open` predecessor names. It seals over that exact
     /// predecessor only: a changed head version or writer discards it, and the keeper compares the same version.
     Absent(WriterAbsence),
 }
@@ -172,7 +172,7 @@ impl LifecycleActs {
     }
 
     /// Releases the writer this node holds of `db`, under the turn: a serving region that could not start leaves
-    /// the head `Hot{me}` with no writer here, which the next wake seals onward.
+    /// the head `Open{me}` with no writer here, which the next wake seals onward.
     pub async fn release(&self, db: Db) {
         let tenancy = self.residency.tenancy(db);
         {

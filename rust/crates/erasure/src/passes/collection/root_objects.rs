@@ -178,10 +178,9 @@ pub(super) async fn retire_root_objects(
 /// The pruned root must have become a checked recovery basis before it can replace an older one.
 fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRef) -> Result<bool> {
     match &head.value {
-        Head::Hot { genesis, .. } => follows_checkpoint_of(&genesis.predecessor, newest),
-        Head::Cold(image) => Ok(image.cut.through == newest.through
-            && image.root == ColdRoot::Root(newest.clone()).encode()?),
-        Head::End { .. } => Ok(false),
+        Head::Open { genesis, .. } => follows_checkpoint_of(&genesis.predecessor, newest),
+        Head::Sealed { cut, .. } => names_image(cut.through, &cut.opaque_root_digest, newest),
+        Head::Ended { .. } => Ok(false),
     }
 }
 
@@ -192,9 +191,14 @@ fn follows_checkpoint_of(predecessor: &rtdb_log::physical::Predecessor, newest: 
         | rtdb_log::physical::Predecessor::Segment { checkpoint: Some(checkpoint), .. } => checkpoint,
         _ => return Ok(false),
     };
+    names_image(checkpoint.through, &checkpoint.opaque_root_digest, newest)
+}
+
+/// Whether a cut at `through` that states `digest` is the one of `newest`.
+fn names_image(through: rtdb_log::physical::Lsn, digest: &rtdb_log::physical::Digest32, newest: &durable_roots::RootRef) -> Result<bool> {
     let body = ColdRoot::Root(newest.clone()).encode()?;
-    let same_root = checkpoint.root == rtdb_log::physical::root_digest(&body);
-    Ok(root_objects_step::is_checkpoint(checkpoint.through.0, newest.through.0, same_root))
+    let same_root = rtdb_log::physical::digest_eq(digest, &rtdb_log::physical::root_digest(&body));
+    Ok(root_objects_step::is_checkpoint(through.0, newest.through.0, same_root))
 }
 
 /// The roots that open fork edges pin and those that births name, from the whole list of births.

@@ -5,17 +5,18 @@
 //! change still reaches whoever names one. Add nothing here that an RTDB type can say. [`crate::head_snapshot`] is that
 //! type for a caller that decides by a head's revision and annex alone.
 
-/// Addresses and positions.
-pub use logkeeper_contract::{DbId, DbRef, HeadVersion, KeyDigest, Lsn, PoolId, PoolName, SegmentId};
-/// Heads, and the cuts and endings they record.
-pub use logkeeper_contract::{ColdImage, Cut, DurablePoint, EndCause, Head, MAX_SPLIT_SUCCESSORS, Predecessor, RootBasis, Versioned};
+/// Versions, keys and positions. RTDB names a database by [`rtdb_domain::placement::DbRef`].
+pub use logkeeper_contract::{HeadVersion, KeyDigest, Lsn, SegmentId};
+/// Heads, and the cuts and endings they record. [`crate::ended`] says what an end is to RTDB, and [`crate::RootBasis`] what a
+/// root stands on.
+pub use logkeeper_contract::{DurablePoint, EndCause, Head, NO_ROOT, Predecessor, SealedCut, Versioned};
 /// Signed evidence of segments, batches and checkpoints.
 pub use logkeeper_contract::{
     BATCH_SEAL_BYTES, BatchSeal, Checkpoint, CheckpointEvidence, Digest32, DurableTimeFact, EMPTY_CHAIN, EvidenceVerifier,
     MAX_APPEND_RECORDS, PlainCommitmentPath, Replication, SegmentGenesis, SegmentRef, chain_base, digest_eq, root_digest,
 };
-/// The port through which Logkeeper asks for a root, and its answers.
-pub use logkeeper_contract::{BoxFuture, FetchedRoot, HeadReads, RootFetch, RootLookup, RootReference};
+/// The port that heads are read through.
+pub use logkeeper_contract::{BoxFuture, HeadReads};
 /// Refusals, which [`crate::refusal`] maps to anomalies.
 pub use logkeeper_contract::{Refusal, WriteError};
 /// What a test support module needs to seat a writer.

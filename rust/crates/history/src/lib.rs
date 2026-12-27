@@ -41,6 +41,7 @@ pub mod row_deadline;
 mod section_family;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod succession;
+pub mod unborn;
 pub mod writer_evidence;
 
 mod proto {

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for result pages, fence admission, edge offers, custody observations, neutral annexes and plan allocation.",
+  "summary": "Pure decisions for result pages, fence admission, edge offers, custody observations, head annexes and plan allocation.",
   "caller_sources": [
     "rust/crates/query-operators/src/result.rs",
     "rust/crates/tx/src/transact/fences.rs",
@@ -53,15 +53,11 @@
     "proof::custody_edep_step::restore_stamp": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
     "proof::head_annex_step::standing_payload": "rust/crates/log/src/head_annex_step.rs",
     "proof::laws::tagged_standing_round_trip": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::head_annex_step::pending_append": "rust/crates/log/src/head_annex_step.rs",
-    "proof::head_annex_step::collection_prefix": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::namespace_bytes": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::append_tag": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::read_tag": "rust/crates/log/src/head_annex_step.rs",
-    "proof::head_annex_step::namespace_chunk": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::first_difference": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::namespace_before": "rust/crates/log/src/head_annex_step.rs",
-    "proof::head_annex_step::neutral_present": "rust/crates/log/src/head_annex_step.rs",
     "proof::head_annex_step::selects": "rust/crates/log/src/head_annex_step.rs",
     "proof::allocation_step::expanded_bytes": "rust/crates/plan/src/allocation_step.rs",
     "proof::allocation_step::owned_bytes": "rust/crates/plan/src/allocation_step.rs",
@@ -79,9 +75,8 @@
     "proof::laws::a_closed_node_has_no_reply": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::a_first_observation_may_record_zero": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::skipping_an_intermediate_observation_preserves_both_orders": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::laws::inline_collection_and_retained_slots_round_trip": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::laws::neutral_append_tags_round_trip": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::laws::accepted_neutral_tags_are_canonical": "verification/verus/w23_c17_steps/laws.rs"
+    "proof::laws::append_tags_round_trip": "verification/verus/w23_c17_steps/laws.rs",
+    "proof::laws::accepted_append_tags_are_canonical": "verification/verus/w23_c17_steps/laws.rs"
   },
   "controls": {
     "result_conformance_drops_owner": {
@@ -512,23 +507,6 @@
         }
       ]
     },
-    "w23_c17_head_annex_pending_append": {
-      "defect": "Ignores an append retained by the neutral digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "find": "    inline || matches!(neutral, Some(true))\n",
-          "replace": "    inline\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "function": "pending_append",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w23_c17_head_annex_append_tag": {
       "defect": "Reverses the neutral append tag.",
       "mutate": [
@@ -559,23 +537,6 @@
         {
           "file": "rust/crates/log/src/head_annex_step.rs",
           "function": "read_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_head_annex_namespace_chunk": {
-      "defect": "Accepts a partial namespace as the end of the body.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "find": "    else if remaining < 32 { None }\n",
-          "replace": "    else if remaining < 32 { Some(false) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "function": "namespace_chunk",
           "category": "postcondition not satisfied"
         }
       ]
@@ -614,36 +575,14 @@
         }
       ]
     },
-    "w23_c17_head_annex_neutral_present": {
-      "defect": "Requires both neutral sections.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "find": "    append || namespaces != 0\n",
-          "replace": "    append && namespaces != 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex_step.rs",
-          "function": "neutral_present",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w23_c17_standing_body": {
       "defect": "A wrong tag is mistaken for the default standing.",
       "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"if equal { Some(Some(body)) } else { None }","replace":"if equal { Some(Some(body)) } else { Some(None) }"}],
       "expect": [{"file":"rust/crates/log/src/head_annex_step.rs","function":"standing_payload","category":"postcondition not satisfied"}]
     },
-    "w23_c17_head_annex_collection_prefix": {
-      "defect": "A retained digest hides the deadline claim ahead of it.",
-      "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"24 | 56 => Some(24),","replace":"24 | 56 => Some(8),"}],
-      "expect": [{"file":"rust/crates/log/src/head_annex_step.rs","function":"collection_prefix","category":"postcondition not satisfied"}]
-    },
     "w23_c17_head_annex_namespace_bytes": {
-      "defect": "An empty namespace prefix is accepted.",
-      "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"if count == 0 || bytes > available","replace":"if bytes > available"}],
+      "defect": "Namespaces that reach past the annex are accepted.",
+      "mutate": [{"file":"rust/crates/log/src/head_annex_step.rs","find":"if bytes > available { None }","replace":"if count as usize > available { None }"}],
       "expect": [{"file":"rust/crates/log/src/head_annex_step.rs","function":"namespace_bytes","category":"postcondition not satisfied"}]
     },
     "w23_c17_head_annex_selects": {

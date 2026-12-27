@@ -52,7 +52,7 @@ pub(super) async fn leave_settled_rows(
     reader.leave_settled(chain, Some(Root { at: root.through.0, digest: root.root_publish.root }), published).await;
 }
 
-/// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the
+/// The open tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the
 /// writer epoch `epoch`.
 pub(super) struct HotTenure<'a> {
     pub(super) log: &'a rtdb_log::DatabaseLog,
@@ -65,7 +65,7 @@ impl HotTenure<'_> {
     async fn require_standing(&self) -> Result<()> {
         let observed = self.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if erasure_step::standing_tenure_matches(
-            self.segment.genesis.db == self.log.db,
+            self.segment.genesis.log_ref == self.log.log_ref(),
             observed.matches_recorded_tenure(&self.segment, self.epoch.epoch, self.log.scoped_heads().is_some()),
         ) {
             return Ok(());
@@ -760,7 +760,7 @@ impl ErasureView<'_> {
             let probe = log.sibling(id);
             let head = probe.head().await.map_err(rtdb_log::log_error)?;
             probe.check_head(&head.value).map_err(rtdb_log::log_error)?;
-            if !matches!(head.value, Head::End { .. }) { return Ok(false); }
+            if !matches!(head.value, Head::Ended { .. }) { return Ok(false); }
         }
         Ok(true)
     }

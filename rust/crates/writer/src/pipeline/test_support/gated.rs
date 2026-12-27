@@ -90,8 +90,8 @@ impl Writer for GatedWriter {
             outcome.await
         })))
     }
-    fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-        self.inner.checkpoint(through, root, last_masking)
+    fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
+        self.inner.checkpoint(through, root)
     }
     fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
     fn settle_live(&self) -> BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {

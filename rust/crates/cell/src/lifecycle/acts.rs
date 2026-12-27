@@ -30,6 +30,7 @@ use rtdb_cell_records::records::{
     AdmittedRestore, MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, RestoreStatement,
     SuspensionOrder, TerminalSealEvidenceRecord,
 };
+use rtdb_log::EvidenceDigest;
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::{HeadView, LostErases};
 use crate::lifecycle::pool_heads::RetireOutcome;
@@ -125,7 +126,7 @@ pub enum SealOp {
     /// Seat a successor writer at `writer_epoch` under `next_standing` (e.g. `Resuming` during
     /// Amendment 8 resume, before `CompleteResume` transitions to `Serving`).
     Seat { expected_version: u64, permit: Permit, writer_epoch: u64, next_standing: Standing },
-    /// Park a seated database into `Cold` carrying `next_standing`.
+    /// Park a seated database into `Sealed` carrying `next_standing`.
     Park { expected_version: u64, standing: Standing },
     /// Ends the specified serving epoch and publishes its suspension at the Park seal.
     Suspend { expected_version: u64, identity: SuspensionId },
@@ -141,7 +142,7 @@ pub enum SealOp {
     },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
-    /// Restore the database to `target_position`, `Cold{R} -> Cold{R'}` once its writer has parked. `admitted` says that
+    /// Restore the database to `target_position`, `Sealed{R} -> Sealed{R'}` once its writer has parked. `admitted` says that
     /// the order was judged over this head, and whether the restored head ends its suspension. `target_time` is the time
     /// that the order names for the cut. Another recorded time refuses the restore before its record.
     Restore {
@@ -161,7 +162,7 @@ pub enum SealOp {
     RefuseMove { to_pool: Pool, authority: MoveAuthority },
     /// Pull the parked head from the expected source placement and version.
     Adopt { expected_version: u64, from_pool: Pool, authority: MoveAuthority },
-    /// Declare the `Hot` database lost at `end_position` over the operator's `evidence`, with no
+    /// Declare the `Open` database lost at `end_position` over the operator's `evidence`, with no
     /// quorum fence, naming `successor` (already born from its newest durable root).
     DeclareLost { expected_version: u64, end_position: u64, order: Box<LossOrder> },
 }
@@ -245,7 +246,7 @@ pub struct RestoreOrder {
     pub custody_edep: Option<u64>,
 }
 
-/// What a birth seals: the database is born `Cold` with no writer.
+/// What a birth seals: the database is born `Sealed` with no writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its lineage policy and census register.
@@ -287,10 +288,10 @@ pub struct Born {
     pub loss_cut: Option<rtdb_cell_records::records::LossRecord>,
 }
 
-/// The parked cut selected by Resume, with the exact seal of the batch holding it and its frame. The suspension keeps the fence's own.
+/// The parked cut selected by Resume, with the name of the stored exact seal of the batch holding it. The suspension names the fence's own.
 pub struct ResumeCut {
     pub cut: SuspensionCut,
-    pub sealed: Option<KeptSeal>,
+    pub sealed: Option<EvidenceDigest>,
 }
 
 /// Evidence admitted for a loss before the keeper decides its End.
@@ -403,7 +404,7 @@ pub enum AbandonedUnborn {
 /// Standing of a declared-loss predecessor's head relative to one candidate successor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LossSuccessorStatus {
-    /// The lost database's `End{Lost}` accepted this successor; it must never be ended as unbound.
+    /// The lost database's `Ended{Lost}` accepted this successor; it must never be ended as unbound.
     Accepted,
     /// A seal to this successor can still land ([`loss_can_land`](crate::lifecycle::succession::loss_can_land)), so it
     /// must not end.
@@ -454,12 +455,14 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether `evidence` shows the hot segment of `db`'s head at `version` lost, judged before the declaration waits,
     /// births a successor or recovers a root, so a refusal leaves nothing behind.
     async fn admit_loss(&self, db: Db, version: u64, successor: Db, evidence: &LossEvidence) -> Result<()>;
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<&KeptSeal>) -> Result<ResumeCut>;
-    /// Births `db` (`Heads::birth` → `Cold`) under a birth that signs `terms`; create-only, so a retry answers the birth
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<EvidenceDigest>) -> Result<ResumeCut>;
+    /// The seal that a standing of `db` names. A missing or altered one is refused.
+    async fn kept_seal(&self, db: Db, named: Option<EvidenceDigest>) -> Result<Option<KeptSeal>>;
+    /// Births `db` (`Heads::birth` → `Sealed`) under a birth that signs `terms`; create-only, so a retry answers the birth
     /// that stands.
     async fn birth(&self, db: Db, plan: BirthPlan, terms: BirthTerms, admission: BirthAdmission) -> Result<Born>;
     /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
-    /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name. `record` writes the
+    /// evidence and time, arms fork expiry and stages the child's `Sealed{ForkRoot}` without binding a name. `record` writes the
     /// child's birth record. It is awaited once the timer stands and the parent admits the fork, and before anything of the
     /// child is in storage.
     async fn prepare_fork(
@@ -537,7 +540,7 @@ pub trait HeadAuthority: Send + Sync {
         seal: &[u8],
         expected_version: u64,
     ) -> Result<u64>;
-    /// Verifies terminal evidence and returns the exact Cold head version it is prepared against,
+    /// Verifies terminal evidence and returns the exact Sealed head version it is prepared against,
     /// parking a held writer first if necessary. A split is verified over the parked head alone, whose recorded position
     /// can be past the cut of its children.
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64>;

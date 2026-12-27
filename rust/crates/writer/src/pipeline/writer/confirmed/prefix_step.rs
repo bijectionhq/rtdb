@@ -14,8 +14,6 @@ pub(super) struct Asked {
     pub(super) through: u64,
     /// The position the read has to see.
     pub(super) target: u64,
-    /// The last record of the cut that hides rows.
-    pub(super) last_masking: u64,
     /// The seat writes the segment that the cut names.
     pub(super) owns_segment: bool,
     /// The seat, now or when the prefix was taken, saw a fence or an append without an answer.
@@ -56,8 +54,8 @@ pub(super) open spec fn prefix_stands(owns: bool, doubted: bool, live: bool) -> 
 }
 
 // lean-link: confirmed_prefix = RTDB.Writer.ConfirmedPrefix.covers
-pub(super) open spec fn prefix_covers(through: u64, target: u64, last_masking: u64) -> bool {
-    target <= through && last_masking <= through
+pub(super) open spec fn prefix_covers(through: u64, target: u64) -> bool {
+    target <= through
 }
 
 impl Asked {
@@ -66,9 +64,9 @@ impl Asked {
         prefix_stands(self.owns_segment, self.doubted, self.live)
     }
 
-    /// The prefix holds every record that the read must see, and every erase of the cut.
+    /// The prefix holds every record that the read must see, and so every erase of the cut.
     pub(super) open spec fn covers(self) -> bool {
-        prefix_covers(self.through, self.target, self.last_masking)
+        prefix_covers(self.through, self.target)
     }
 }
 
@@ -96,7 +94,7 @@ impl Asked {
     pub(super) fn answers(self) -> Answers {
         if !self.owns_segment || self.doubted || !self.live { return Answers::Never; }
         if self.through < self.target { return if self.in_flight { Answers::Later } else { Answers::Never }; }
-        if self.last_masking <= self.through { Answers::Now } else { Answers::Never }
+        Answers::Now
     }
 }
 
@@ -105,7 +103,7 @@ mod tests {
     use super::*;
 
     const AT_TARGET: Asked =
-        Asked { through: 7, target: 7, last_masking: 5, owns_segment: true, doubted: false, live: true, in_flight: false };
+        Asked { through: 7, target: 7, owns_segment: true, doubted: false, live: true, in_flight: false };
 
     #[test]
     fn a_prefix_keeps_its_exact_end_and_neither_stand_can_clear_the_other() {
@@ -123,7 +121,7 @@ mod tests {
         assert_eq!(AT_TARGET.answers(), Answers::Now);
         for doubted in [
             Asked { owns_segment: false, ..AT_TARGET }, Asked { doubted: true, ..AT_TARGET }, Asked { live: false, ..AT_TARGET },
-            Asked { last_masking: 8, ..AT_TARGET }, Asked { target: 8, ..AT_TARGET },
+            Asked { target: 8, ..AT_TARGET },
         ] {
             assert_eq!(doubted.answers(), Answers::Never);
         }
@@ -134,6 +132,5 @@ mod tests {
         let behind = Asked { target: 8, in_flight: true, ..AT_TARGET };
         assert_eq!(behind.answers(), Answers::Later);
         assert_eq!(Asked { doubted: true, ..behind }.answers(), Answers::Never);
-        assert_eq!(Asked { last_masking: 8, in_flight: true, ..AT_TARGET }.answers(), Answers::Never);
     }
 }

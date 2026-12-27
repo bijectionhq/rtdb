@@ -114,7 +114,7 @@ structure Names (w : Setting Nat W R D X) (q S : Nat) (F : Nat → Bool) (E T de
   signers : w.certified = F
   cut : w.round.cut = E
   successor : w.T = T
-  pool : w.pool = destination
+  pool : w.group = destination
 
 theorem ReplaceCall.places {T : Nat}
     (call : ReplaceCall policy H d0 t c asked left back q S F E (.hot T) destination version lands known)

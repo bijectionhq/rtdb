@@ -45,6 +45,7 @@ pub mod unconfirmed_holds;
 pub mod lost_mark;
 pub mod split_history;
 pub mod owed_erase;
+pub mod settled_children;
 pub mod unread;
 
 use birth_edge::{Above, Below};

@@ -2785,7 +2785,7 @@ These bindings and their mutation controls are unexecuted.
 
 | Binding | Evidence carried | Limit |
 | --- | --- | --- |
-| `logkeeper-frame-commitment` | `Checkpoint::request` authenticates a named cut before lookup. `RootRequest::finish` checks the entire reference and stored basis, including loss quorum. `Checkpoint::verify` keeps a completed miss distinct from unavailability. | A fetched root still needs publication, application decoding and custody. |
+| `logkeeper-checkpoint-made` | `Checkpoint::verify` admits a checkpoint only when it names a root and its evidence holds, including the quorum of a loss. It reads no root. | RTDB reads the stored root back before it names it (`rtdb_log::ProvenRoot`). The root still needs publication, application decoding and custody. |
 | `floor-raise` | A retained checkpoint selector survives through `object_at` and the registered catalog identity check. | An unrelated publisher at the same physical position cannot supply that reference. |
 | `logkeeper-restorable-floor` | A guarded replacement carries one generation, preserves the floor and compares the original primary tag. Closure consumes the current revision and follows the selected result. | A closed generation may have landed earlier. Ambiguous results require reconciliation. |
 | `keyring-lease` | Prepared, range and comparison reads acquire their lease after ciphertext I/O. Cache hits preserve the original deadline and require the active ring. Chunk derivation and return check the lease. Retirement uses the effective rate, post-settlement upper bound and later lower bound. | Reader clock coverage, synchronous process custody and witnessed time remain X-5, X-6 and X-7. |

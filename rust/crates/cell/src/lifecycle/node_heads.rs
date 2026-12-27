@@ -1,10 +1,10 @@
 //! The node's [`HeadAuthority`]: the head-register half [`PoolHeads`] composed with the writer-bound half
 //! [`Seats`] (Pass C §3.2, §4 `seam` row: "one injected storage port stays").
 //!
-//! Each [`SealOp`] goes to the half that owns it. A seal that ends or restores a head this node holds `Hot`
+//! Each [`SealOp`] goes to the half that owns it. A seal that ends or restores a head this node holds `Open`
 //! parks it first through [`Seats`], then seals from the parked version. A Drop fences the head directly instead when it is
 //! quarantined, or when it cannot park, no writer can ever park it and any writer on another node is proved gone. A restore
-//! seals a `Cold` head; a `Standing` the seal carries is then committed by the annex CAS on the head it left.
+//! seals a `Sealed` head; a `Standing` the seal carries is then committed by the annex CAS on the head it left.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -71,8 +71,8 @@ impl NodeHeads {
     pub fn seats(&self) -> &Arc<Seats> { &self.seats }
 
 
-    /// The version of `db`'s head once any `Hot{me}` head this node holds is parked: a seal that ends or
-    /// restores always seals a `Cold` head. A head another node writes is not this node's to seal.
+    /// The version of `db`'s head once any `Open{me}` head this node holds is parked: a seal that ends or
+    /// restores always seals a `Sealed` head. A head another node writes is not this node's to seal.
     async fn parked_version(&self, db: Db, expected_version: u64) -> Result<u64> {
         match self.seats.locate(db).await? {
             Some((version, Place::Here)) if version == expected_version => Ok(self.seats.park(db).await?.head.version.0),
@@ -313,7 +313,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.selected_drop(db, version).await.inspect_err(|unread| self.seats.report_refused_loss(db, unread))
     }
 
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<super::acts::ResumeCut> {
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<rtdb_log::EvidenceDigest>) -> Result<super::acts::ResumeCut> {
         // Only its seat finishes a Resume that has begun, so it does not begin over a ledger that no writer opens on.
         if let Some(committed) = self.heads.read(db).await?
             && let Ok(Some(lost)) = LedgerReads::of(self.seats.opener()).refusal(db, &committed.head.value).await
@@ -321,6 +321,10 @@ impl HeadAuthority for NodeHeads {
             return Err(lost);
         }
         self.seats.resume_cut(db, expected_version, fence, fence_sealed).await
+    }
+
+    async fn kept_seal(&self, db: Db, named: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> {
+        self.seats.kept_seal(db, named).await
     }
 
     async fn selected_loss(&self, db: Db, version: u64) -> Result<super::acts::LossOrder> {

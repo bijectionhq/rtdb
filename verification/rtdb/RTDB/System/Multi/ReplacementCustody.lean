@@ -1,5 +1,5 @@
 import Logkeeper.HistoryReclamation
-import Logkeeper.PublishedCustody
+import RTDB.Log.RootStore
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.HistoryReclamation
 
@@ -62,6 +62,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.ReplacementCustody
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (Object RootDisk RootRef RootWitness Transfer lookup receiver)
 open _root_.Logkeeper.Composition.Published
 open RecoveredImage RootPublication
 
@@ -155,7 +156,7 @@ theorem custody (x : Publication line src store i p image ref) (m : Nat)
     (delivered : ref ∈ keys) {k : Nat} (acked : x.j ≤ k)
     (retained : x.evidence.Retained (states k) ref.through) :
     Custody x (receiver (some ref) durable keys) obj m k :=
-  ⟨(_root_.Logkeeper.InterruptedRecovery.transfer_iff (candidate := candidate x m)
+  ⟨(RTDB.Log.RootStore.delivered_iff (candidate := candidate x m)
       (some ref) keys durable held completed).mpr ⟨rfl, delivered⟩, acked, retained⟩
 
 variable {disk : RootDisk Nat D (Header D)}
@@ -188,7 +189,7 @@ state and says nothing about the object; this is the fact that does. -/
 theorem Custody.kept {x : Publication line src store i p image ref}
     (c : Custody x disk obj m k) : disk.1 = some ref ∧ disk.2 ref = some obj :=
   let selected :=
-    (_root_.Logkeeper.Composition.Published.selected_iff _ _ _ _).mp c.transfer.selected
+    (RTDB.Log.RootStore.selected_iff _ _ _ _).mp c.transfer.selected
   ⟨selected.1, selected.2.2⟩
 
 /-- Pin and basis correspondence. The object the keeper holds is the
@@ -497,7 +498,7 @@ theorem Custody.lifetime {x : Publication line src store i p image ref}
     (c : Custody x disk obj m k) (winner : RootRef Nat D) (changed : winner ≠ ref) :
     disk.2 ref = some obj ∧ lookup (some winner, disk.2) ref = none ∧
     ∀ (Img : Type) (decode : Header D → Option Img) (out : Img),
-      ¬ _root_.Logkeeper.Composition.Published.Opens (some winner, disk.2) store.policy
+      ¬ RTDB.Log.RootStore.Opens (some winner, disk.2) store.policy
         store.hash store.noRoot (candidate x m) decode out :=
   ⟨(c.transfer.superseded (Image := Unit) winner changed).1,
     (c.transfer.superseded (Image := Unit) winner changed).2.2.1,
@@ -527,7 +528,7 @@ theorem uploadAlone (x : Publication line src store i p image ref) (m : Nat)
     (winner : Option (RootRef Nat D)) (other : winner ≠ some ref) (o : Object Nat D (Header D)) :
     ¬ Transfer (receiver winner durable keys) store.policy store.hash store.noRoot
       (candidate x m) o :=
-  _root_.Logkeeper.Composition.Published.no_transfer (.inr other)
+  RTDB.Log.RootStore.no_transfer (.inr other)
 
 /-- Selection alone. The register selects the reference and the request
 was delivered, but the durable name is missing. -/
@@ -536,7 +537,7 @@ theorem missingName (x : Publication line src store i p image ref) (m : Nat)
     (missing : durable ref = none) (o : Object Nat D (Header D)) :
     ¬ Transfer (receiver (some ref) durable keys) store.policy store.hash store.noRoot
       (candidate x m) o :=
-  (_root_.Logkeeper.Composition.Published.missing_name (candidate := candidate x m)
+  (RTDB.Log.RootStore.missing_name (candidate := candidate x m)
     (policy := store.policy) (hash := store.hash) (noRoot := store.noRoot)
     (some ref) keys durable missing).2 o
 

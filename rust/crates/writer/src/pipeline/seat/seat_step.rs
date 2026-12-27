@@ -17,15 +17,6 @@ pub fn look_needs_catch_up(prefix_head: u64, through: u64) -> bool {
     prefix_head < through
 }
 
-/// Whether opening a writer requires persisting the cold checkpoint root object if missing.
-#[cfg_attr(verus_keep_ghost, verus_spec(needed =>
-    ensures
-        needed == (is_root && is_checkpoint_basis),
-))]
-pub fn open_writer_needs_cold_put(is_root: bool, is_checkpoint_basis: bool) -> bool {
-    is_root && is_checkpoint_basis
-}
-
 /// Whether a clean cold wake may preload its own erase ledgers in parallel (depth 0, no declared loss).
 #[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
     ensures
@@ -47,15 +38,6 @@ pub fn parked_drop_is_current(
     has_archive: bool,
 ) -> bool {
     !walked_unretired && !older_outstanding && seal_selected && has_archive
-}
-
-/// Whether a fork child's `RootBasis::Fork` parent database and cap LSN agree with its `ForkRoot`.
-#[cfg_attr(verus_keep_ghost, verus_spec(matches =>
-    ensures
-        matches == (parent_matches && cap == parent_through),
-))]
-pub fn fork_basis_matches(parent_matches: bool, cap: u64, parent_through: u64) -> bool {
-    parent_matches && cap == parent_through
 }
 
 /// Whether the decoded parent root image matches the fork child's inherited publication coordinates.
@@ -98,13 +80,4 @@ pub fn birth_filter_consistent(has_opening: bool, has_staged: bool) -> bool {
 ))]
 pub fn empty_birth_needs_put(is_empty_cold: bool, unwritten: bool) -> bool {
     is_empty_cold && unwritten
-}
-
-/// Whether the non-clean-cold path must execute the deferred cold root object put.
-#[cfg_attr(verus_keep_ghost, verus_spec(needed =>
-    ensures
-        needed == (!clean_cold && needs_cold_put),
-))]
-pub fn fallback_cold_put_needed(clean_cold: bool, needs_cold_put: bool) -> bool {
-    !clean_cold && needs_cold_put
 }

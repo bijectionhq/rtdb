@@ -1,5 +1,5 @@
 import RTDB.System.Multi.RootPublication
-import Logkeeper.RootPromotion
+import RTDB.Log.RootObservation
 
 set_option autoImplicit false
 
@@ -214,7 +214,8 @@ theorem commit (digest : D → Nat) (required : List Nat) (fresh : s.value.epoch
   · simp [attempt, ready, covered]
 
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.RegisterObservation (Scope)
+open RTDB.Log.RootStore (Object RootPolicy RootRef RootWitness Transfer barrier receiver)
+open RTDB.Log.RootObservation (Scope)
 
 /-- The register read used for transfer is the projection after two
 changed edits. A completed upload does not select the pending slot.
@@ -235,7 +236,7 @@ theorem transfer {Db H V : Type} [DecidableEq Db] [DecidableEq H]
     let post := { pre with generation := u.tag }
     let durable := barrier store candidate.ref obj [] [] pending
     let disk := fun expected actual slot =>
-      receiver (_root_.Logkeeper.RegisterObservation.observe expected actual slot resolve candidate.ref)
+      receiver (RTDB.Log.RootObservation.observe expected actual slot resolve candidate.ref)
         durable keys
     t.value ≠ s.value ∧ u.value ≠ t.value ∧
     (¬ Transfer (disk pre pre (t.value.roots n).winner) policy hash noRoot candidate obj) ∧
@@ -254,7 +255,7 @@ theorem transfer {Db H V : Type} [DecidableEq Db] [DecidableEq H]
   obtain ⟨first, second⟩ := changed required fresh unused free
   refine ⟨first, second, ?_⟩
   rw [absent, won, generation]
-  exact _root_.Logkeeper.RootPromotion.crash pre (some catalog) resolve store keys pending
+  exact RTDB.Log.RootObservation.crash pre (some catalog) resolve store keys pending
     database cut completed
 
 end

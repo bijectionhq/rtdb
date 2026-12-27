@@ -12,7 +12,7 @@ by `NativePublication.cas`; `Admitted` names that single equation and every
 consequence is derived from it. The published output is never taken from a
 reply: it is the observed slot winner, resolved through the object that
 carries that catalog (`RegisterObservation.carried`, the Lean image of
-`PublishedCheckpoint::published_reference` in
+`PublishedCheckpoint::published_cut` in
 fold-persisted/src/durable_roots/publication/published.rs).
 
 The register is an instance of the seat (`Logkeeper.Seat`): `register` gives
@@ -33,7 +33,8 @@ Results:
 namespace RTDB.System.Multi.RegisterWinner
 
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.RegisterObservation (Scope observe transfer_iff)
+open RTDB.Log.RootStore (Object Opens RootDisk RootPolicy RootRef RootWitness Transfer publish receiveMany selected_iff stopped syncWrites synced_value)
+open RTDB.Log.RootObservation (Scope observe transfer_iff)
 open NativePublication (Tagged Edit Inventory Proposal Point Reply cas empty)
 open RecoveredImage (Header)
 

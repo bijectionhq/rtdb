@@ -165,7 +165,7 @@ pub struct WriterOptions {
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
     /// Where the writer tells the sizes of each root it writes.
     pub root_sizes: Arc<crate::root_sizes::DatabaseRootSizes>,
-    /// The domain's roots, which the writer remembers fork parents' roots in for Logkeeper's `RootFetch`.
+    /// The domain's roots, read back from the domain's units.
     pub parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     /// The domain's objects across every fork family, unconfined: lineage birth records and the erase ledgers of the
     /// database's lineage chain are read from them.

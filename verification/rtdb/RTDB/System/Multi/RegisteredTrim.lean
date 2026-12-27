@@ -9,7 +9,8 @@ namespace RTDB.System.Multi.RegisteredTrim
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.RegisterObservation (Scope observe exact_read)
+open RTDB.Log.RootStore (RootPolicy RootRef Transfer)
+open RTDB.Log.RootObservation (Scope exact_read observe)
 open RTDB.Repr.Catalog.Pages (Codec)
 open RootPublication (Plan margin)
 open MultiRoot.Advance (plan book candidate object written disk winner selected transfer_iff suffix)
@@ -27,14 +28,14 @@ variable {R : Type} (r : ProducedSuffix.L0 R) (codec : Codec FrozenClock.Clock)
 def scope : Scope Nat :=
   let s := repair18 r.row r.first r.data (suffix r codec control)
   let register := book r codec mark u issued checked
-  ⟨r.material.db, s.pool, 2, s.ver, register.value.epoch, register.tag, register.value.latest⟩
+  ⟨r.material.db, s.group, 2, s.ver, register.value.epoch, register.tag, register.value.latest⟩
 
 /-- Neither the upload clock nor the physical head is the register tag.
 Catching up a slot leaves the same pool, version and segment installed. -/
 theorem generation (room : margin issued checked = true) :
     let s := repair18 r.row r.first r.data (suffix r codec control)
     s.head = .hot 2 ∧ s.gen 2 = some liveGen ∧ liveGen.writer = 2 ∧
-    scope r codec control mark u issued checked = ⟨r.material.db, s.pool, 2, 2, 2, 6, 18⟩ := by
+    scope r codec control mark u issued checked = ⟨r.material.db, s.group, 2, 2, 2, 6, 18⟩ := by
   intro s
   refine ⟨rfl, rfl, rfl, ?_⟩
   have first : r.initial.plan.closed = true :=
@@ -325,6 +326,8 @@ namespace RTDB.System.Multi.RegisteredTrim
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object RootDisk RootPolicy RootRef Transfer)
+open RTDB.Log.RootObservation (Scope observe)
 open _root_.Logkeeper.ControlPackets (report accept)
 open _root_.Logkeeper.TrimRound (plan deliver)
 open SuccessorRun (controlState readyAt liveGen)
@@ -401,7 +404,7 @@ theorem trim20 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
     (received : Transfer old policy hash noRoot
       (PublicationReentry.candidate row boundary b suffix numeric root mask base) prior)
     (fresh : Transfer current policy hash noRoot
-      (_root_.Logkeeper.RecurringPublication.checkpoint numeric next mask base 2
+      (RTDB.Log.RootRecurrence.checkpoint numeric next mask base 2
         (PublicationReentry.seal20 row boundary b suffix)) obj)
     {graph : Reclaim.State} (bound : Reclaim.trimBound graph = 20) :
     let t := tip24 row boundary b suffix first data
@@ -436,7 +439,7 @@ theorem trim20 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
   have installed := PublicationReentry.installed20 row boundary b suffix
   have path := initialSteps.trans delayed
   have step : Step HistoryA.hash [] u v :=
-    deliver (g := liveGen) (k := 1) (S := 2) (q := 20) fresh HistoryA.inj reach installed path
+    deliver (g := liveGen) (k := 1) (S := 2) (q := 20) HistoryA.inj reach installed path
       (by intro loss lost; change none = some loss at lost; cases lost)
       rfl (by decide) send (fun _ _ _ _ answer => answer) (by decide : 19 ≤ 21)
   obtain ⟨_, cover, agree⟩ := fresh.checkpoint HistoryA.inj reach installed (path.tail step)
@@ -454,7 +457,6 @@ theorem trim20 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
     «seal» rfl (by decide : 20 < 22)).2
 
 open MultiRoot.Advance (candidate20 object20 disk20 header20 register20)
-open _root_.Logkeeper.RegisterObservation (Scope observe)
 
 /-- A current census and an independently sampled register.
 The observer may forget every other name on the receiver.

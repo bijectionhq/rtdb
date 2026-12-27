@@ -11,12 +11,6 @@ pub(super) enum Representation {
     Stored,
 }
 
-pub(super) enum BirthRead {
-    Fork,
-    Retained,
-    Earlier,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn agrees(bytes: Seq<u8>, tag: Seq<u8>, n: int) -> bool {
@@ -92,13 +86,4 @@ pub(super) fn predecessor_end(fenced: Option<u64>, inherited: u64) -> u64 {
         Some(last) => last,
         None => inherited,
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Fork) <==> fork,
-        (out is Retained) <==> (!fork && empty),
-        (out is Earlier) <==> (!fork && !empty),
-))]
-pub(super) fn birth_read(fork: bool, empty: bool) -> BirthRead {
-    if fork { BirthRead::Fork } else if empty { BirthRead::Retained } else { BirthRead::Earlier }
 }

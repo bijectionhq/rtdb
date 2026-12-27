@@ -7,6 +7,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.RootOpening
 
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootRef RootWitness)
 open RTDB.Repr.Catalog.Pages
 open CheckpointMaterial
 open RecoveredImage (Header)
@@ -47,9 +48,9 @@ theorem ready_eq (t : Tree) (p : P) : ready (some (t, [p])) = some p := rfl
 
 /-- The selected object's own header is the sole decoder input from the
 register. Acceptance requires the transfer evidence below. -/
-def selected (disk : Published.RootDisk Nat D (Header D)) (ref : RootRef Nat D)
+def selected (disk : Log.RootStore.RootDisk Nat D (Header D)) (ref : RootRef Nat D)
     (decode : Header D → Option P) : Option P :=
-  (Published.select disk ref ref).bind fun o => decode o.bytes
+  (Log.RootStore.select disk ref ref).bind fun o => decode o.bytes
 
 variable {tag : Nat → D} {hash : Bytes → Nat} {enc : Encoding}
   {db through mask floor : Nat} {winner : Option D} {pages : CheckpointPages Nat}
@@ -148,20 +149,20 @@ theorem required_missing {t : Tree} (one : required t = [f])
   unfold rootDigest at restored
   simp [openAt, restored, one, readFile, missing]
 
-variable {disk : Published.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
+variable {disk : Log.RootStore.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
   {digest : Header D → D} {noRoot : D} {candidate : RootWitness Nat D}
-  {obj : Published.Object Nat D (Header D)}
+  {obj : Log.RootStore.Object Nat D (Header D)}
 
 /-- Upgrading evidence does not require the uploaded object to be rewritten. -/
 theorem alternate {other : RootWitness Nat D} {reader : Header D → Option P} {p : P}
-    (opened : Published.Opens disk policy digest noRoot candidate reader p)
+    (opened : Log.RootStore.Opens disk policy digest noRoot candidate reader p)
     (same : other.ref = candidate.ref) (valid : other.Checked policy) :
-    Published.Opens disk policy digest noRoot other reader p := by
+    Log.RootStore.Opens disk policy digest noRoot other reader p := by
   obtain ⟨o, found, complete, read⟩ := opened
   exact ⟨o, by rw [same]; exact found, complete.rewitness same valid, read⟩
 
 theorem selected_ready {reader : Header D → Option (Tree × List P)} {t : Tree} {p : P}
-    (opened : Published.Opens disk policy digest noRoot candidate reader (t, [p])) :
+    (opened : Log.RootStore.Opens disk policy digest noRoot candidate reader (t, [p])) :
     ready (selected disk candidate.ref reader) = some p := by
   obtain ⟨o, found, _, read⟩ := opened
   simp [selected, found, read, ready]
@@ -170,7 +171,7 @@ theorem selected_ready {reader : Header D → Option (Tree × List P)} {t : Tree
 The correspondence of the uploaded header to its digest is local to these
 two objects. In particular a catalog CAS cannot synthesize a certificate. -/
 theorem opened_exact {t : Tree} {p : P} {bytes : Bytes}
-    (transfer : Published.Transfer disk policy digest noRoot candidate obj)
+    (transfer : Log.RootStore.Transfer disk policy digest noRoot candidate obj)
     (scope : candidate.ref.db = db) (position : candidate.ref.through = through)
     (frontier : candidate.ref.lastMasking = mask)
     (emitted : digest h = candidate.ref.root)
@@ -180,7 +181,7 @@ theorem opened_exact {t : Tree} {p : P} {bytes : Bytes}
     (named : h.catalog = tag (rootDigest hash enc t)) (coordinates : t.metadata = (db, through))
     (one : required t = [f]) (fileDigest : f.digest = hash bytes)
     (kept : files f.name = some bytes) (encoded : decode bytes = some p) :
-    Published.Opens disk policy digest noRoot candidate
+    Log.RootStore.Opens disk policy digest noRoot candidate
       (openAt tag hash enc decode candidate.ref.db candidate.ref.through
         candidate.ref.lastMasking floor winner (checkpointPages hash enc t) files) (t, [p]) := by
   apply transfer.opened
@@ -207,7 +208,7 @@ theorem pair_open {bytes : Bytes} {p : P}
     (lineage old mark : Nat)
     (trees : Nat → Option (CheckpointPages Nat))
     (objects : Nat → Nat → Option Bytes) (access : Nat → Repr.Catalog.Cold.Storage)
-    (transfer : Published.Transfer disk policy digest noRoot candidate obj)
+    (transfer : Log.RootStore.Transfer disk policy digest noRoot candidate obj)
     (scope : candidate.ref.db = db) (position : candidate.ref.through = 11)
     (frontier : candidate.ref.lastMasking = min mark 11) (held : floor ≤ 11)
     (fileDigest : f.digest = hash bytes) (kept : objects lineage f.name = some bytes)
@@ -223,7 +224,7 @@ theorem pair_open {bytes : Bytes} {p : P}
     (digest obj.bytes = digest written → obj.bytes = written) →
     winner = (both.value.roots 11).winner →
     trees lineage = some (checkpointPages hash enc t) →
-    Published.Opens disk policy digest noRoot candidate
+    Log.RootStore.Opens disk policy digest noRoot candidate
       (directRead (access lineage) db (fun header => (trees lineage).bind fun media =>
         openAt tag hash enc decode candidate.ref.db candidate.ref.through
           candidate.ref.lastMasking floor winner media (objects lineage) header)) (t, [p]) := by
@@ -275,7 +276,7 @@ open RecoveredImage (directory)
 does not enter the read path. Missing media yields no observation. -/
 theorem selected_retry {A E : Type} {t : Tree} {reader : Header D → Option (Tree × List (Payload A E))}
     (fp : Retained.Request → Core.Digest) (es : List (Retained.Event A)) (effects : List E)
-    (opened : Published.Opens disk policy digest noRoot candidate reader (t, [pack fp es effects]))
+    (opened : Log.RootStore.Opens disk policy digest noRoot candidate reader (t, [pack fp es effects]))
     (r : Retained.Request) (duration : Nat) (available caughtUp : Bool)
     (separate : ∀ p time b, (directory (Retained.project es)).lookup r.slot = some ⟨p, time, some b⟩ →
       caughtUp = true → Retained.reached (Retained.project es).floor r.slot.horizon = false →
@@ -335,7 +336,7 @@ theorem publication_open (project : D → Nat) (fp : Retained.Request → Core.D
     (effects : List E) (codec : Codec (Payload A E)) (lineage predecessorDigest : Nat)
     (trees : Nat → Option (CheckpointPages Nat)) (objects : Nat → Nat → Option Bytes)
     (access : Nat → Repr.Catalog.Cold.Storage)
-    (transfer : Published.Transfer disk store.policy store.hash store.noRoot candidate obj)
+    (transfer : Log.RootStore.Transfer disk store.policy store.hash store.noRoot candidate obj)
     (current : candidate.ref.lastMasking = mask) (held : floor ≤ 11)
     (valid : store.validHeader obj.bytes)
     (binding : ∀ a b, store.validHeader a → store.validHeader b → store.hash a = store.hash b → a = b) :
@@ -352,7 +353,7 @@ theorem publication_open (project : D → Nat) (fp : Retained.Request → Core.D
     (access lineage).permitted 2 = true →
     (access lineage).successor src.db 2 = none →
     (access lineage).metadata 2 = some 2 →
-    Published.Opens disk store.policy store.hash store.noRoot candidate
+    Log.RootStore.Opens disk store.policy store.hash store.noRoot candidate
       (directRead (access lineage) src.db
         (fromRegister project hash enc codec.decode src.db 11 mask floor winner
           (trees lineage) (objects lineage))) (t, [payload]) := by

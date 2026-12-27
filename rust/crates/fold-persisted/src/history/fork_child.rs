@@ -32,12 +32,10 @@ impl DbHead {
         self.birth_edge().map(|edge| (edge.through.0, edge.frontier.0))
     }
 
-    /// The physical predecessor of this fork's first frame, projected from the persisted edge.
-    pub fn birth_root_lsn(&self) -> Option<Lsn> {
-        step::root_lsn(self.birth_coordinates()).map(Lsn)
-    }
+    /// Whether this database was born on the root of a parent. Its own log began at position one all the same.
+    pub fn is_forked(&self) -> bool { self.birth_edge().is_some() }
 
-    /// The version of the root this fork was born on. Its head stands there until its first commit, whatever the log position.
+    /// The version of the root this fork was born on. Its head stands there until its first commit, at position zero of its log.
     pub fn birth_root_version(&self) -> Option<Version> {
         step::root_version(self.birth_coordinates()).map(Version)
     }
@@ -152,7 +150,7 @@ impl DbHead {
     }
 
     /// The first frame follows the version of the root the child is born on, so no version of the child names a row of its
-    /// parent, also where the parent's versions run ahead of its log. It follows every inherited cut and cap too, which a
+    /// parent, though its log begins at `first` = 1. It follows every inherited cut and cap too, which a
     /// replacement keeps without an edge.
     pub fn fork_line_start(&self, first: Lsn) -> Result<Version> {
         let inherited = self.inherited_birth_version().max(self.birth_root_version());
@@ -197,7 +195,7 @@ impl DbHead {
         Self::fork_child_at_root(parent, parent_id, child, Lsn(at), BirthRoot { version: Version(at), time: parent.head().system_time }, cut, None, edge, limits)
     }
 
-    /// Builds a fork child on the root at log position `at`. Its head stands at the root's version and line time, on which the
+    /// Builds a fork child on the root at position `at` of the parent's log. Its head stands at the root's version and line time, on which the
     /// source image and the cut are judged too, and its edge has to name both positions of that root.
     #[allow(clippy::too_many_arguments)]
     pub fn fork_child_at_root(
@@ -388,8 +386,7 @@ impl DbHead {
             .map(|child| child.with_generation_floors(&generation_floors.0))
             .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
             .and_then(|mut child| {
-                let first = at.next().ok_or_else(fork_depth_overflow)?;
-                let opening = child.fork_line_start(first)?;
+                let opening = child.fork_line_start(Lsn(1))?;
                 child.index_mut().revocations = revocations.inherited(opening);
                 Ok(child)
             })
@@ -460,13 +457,13 @@ mod tests {
         let fork = |cut, edge| DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(1), root(), cut, None, edge, HeadLimits::default());
         let child = fork(None, offset(1, 3))?;
         assert_eq!(child.head().basis, Basis::new(CHILD, 3), "the rows of version 3 are not hidden until its first commit");
-        assert_eq!((child.birth_root_lsn(), child.birth_root_version()), (Some(Lsn(1)), Some(Version(3))));
+        assert_eq!((child.is_forked(), child.birth_root_version()), (true, Some(Version(3))));
         assert_eq!(child.lineage().edge(), Some(offset(1, 3)));
         let filtered = |child: DbHead| child.with_filtered_birth_census(crate::census::FilteredBirthCensus {
             position: 3, time: Timestamp(300), aggregate: parent.census_fold().aggregate().clone(),
         });
         for child in [child.clone(), filtered(child), fork(Some(timed(1, 100)), offset(1, 3))?.materialized_through(3)] {
-            assert_eq!(child.fork_line_start(Lsn(2))?, Version(4), "no version of the child names a row of its parent");
+            assert_eq!(child.fork_line_start(Lsn(1))?, Version(4), "no version of the child names a row of its parent");
         }
         let earlier = fork(Some(timed(1, 100)), offset(1, 3))?;
         assert!(earlier.starts_below_root(Version(3)) && !earlier.starts_below_root(Version(1)), "the batch of version 3 is not in its history");

@@ -53,7 +53,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let denied = fixture.bind("other", 2).await;
     for db in [allowed, denied] {
         let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-        fixture.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, image.root)).await.unwrap();
+        fixture.born(db, &image.root).await.unwrap();
     }
     let birth_key = rtdb_log::feed_key::at_birth(&[], allowed.0);
     let coverage = Coverage::Database { id: *allowed.0.as_bytes(), birth_key, labels: LabelCoverage::All };
@@ -124,7 +124,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(matches!(answer[0].outcome.as_ref(), Some(Outcome::Footprint(_))));
     assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::InvalidRequest(_)), .. }))));
     assert!(matches!(answer[2].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
-    let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
+    let current = fixture.log.head(&rtdb_log::log_address::log_ref(&address(allowed))).await.unwrap().unwrap().version.0;
     let lookup = |db, expected_head_version| CensusQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_head_version),
@@ -394,7 +394,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let db_address = address(db);
     let pool = Pool::new("pool");
 
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -534,14 +534,14 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(43));
     let registers = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_root_fetch(DueStore::new(registers.clone()), None, CellHeadsCollaborators {
+    let fixture = Fixture::with_parts(DueStore::new(registers.clone()), CellHeadsCollaborators {
         seal_history: Some(SealHistory::new(store.clone(), "domain".into())), ..Default::default()
     });
     let db = fixture.create("orders", 43).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
 
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -740,7 +740,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     let fixture = Fixture::new();
     let db = fixture.create("orders", 45).await;
     let address = address(db);
-    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
+    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&rtdb_log::log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, b"at floor")]).unwrap().await.unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
@@ -776,7 +776,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let db_address = address(db);
     let pool = Pool::new("pool");
 
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();

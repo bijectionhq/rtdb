@@ -39,11 +39,12 @@ use bytes::{Buf, BufMut, Bytes};
 use following::{Cancellation, End, FeedAct, FeedNews, Following};
 use futures::{FutureExt, future::BoxFuture};
 use logkeeper_contract::{
-    AcceptedPage, BatchSeal, DbRef, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope,
-    SegmentGenesis, SegmentRef, chain_base, root_digest,
+    AcceptedPage, BatchSeal, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, SealedCut, SegmentGenesis,
+    SegmentRef, chain_base,
 };
+use rtdb_domain::placement::{DbRef, Scope};
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
-use rtdb_log::{feed_key::FeedInterval, head_annex::HeadAnnex};
+use rtdb_log::{ended::HeadEnd, feed_key::FeedInterval, head_annex::HeadAnnex, log_address};
 use rtdb_log::scoped_head::{HeadObservation, HeadProjection};
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
 use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
@@ -394,39 +395,30 @@ pub enum FeedChangeKind {
     Quarantined,
     /// Kept per binding Amendment 7: row-deadline fired root advanced.
     RowDue { fired_root: [u8; 32] },
-    Ended(FeedEndKind),
-}
-
-/// The lifecycle notification for an ended head.
-/// The head carries the keeper's end details, and cell lifecycle replay verifies terminal evidence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FeedEndKind {
-    Dropped,
-    Continued,
-    Split,
-    Lost,
+    /// How the database ended. Only a drop says that the data goes. A split and a loss name the databases that carry it on.
+    Ended(HeadEnd),
 }
 
 /// The lifecycle state the control plane projects from the head's standing record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedStanding {
     Serving,
     Suspended,
     Resuming,
     Quarantined,
-    /// How the End of the head says that the database ended. Every ended head comes with it.
-    Ended(FeedEndKind),
+    /// How the End of the head says that the database ended ([`rtdb_log::ended::head_end`]). Every ended head comes with it.
+    Ended(HeadEnd),
 }
 
 fn head_shape(head: &Head) -> feed_step::HeadShape {
     match head {
-        Head::Hot { .. } => feed_step::HeadShape::Hot,
-        Head::Cold(_) => feed_step::HeadShape::Cold,
-        Head::End { .. } => feed_step::HeadShape::End,
+        Head::Open { .. } => feed_step::HeadShape::Hot,
+        Head::Sealed { .. } => feed_step::HeadShape::Cold,
+        Head::Ended { .. } => feed_step::HeadShape::End,
     }
 }
 
-fn standing_tag(standing: FeedStanding) -> feed_step::StandingTag {
+fn standing_tag(standing: &FeedStanding) -> feed_step::StandingTag {
     match standing {
         FeedStanding::Serving => feed_step::StandingTag::Serving,
         FeedStanding::Suspended => feed_step::StandingTag::Suspended,
@@ -438,17 +430,17 @@ fn standing_tag(standing: FeedStanding) -> feed_step::StandingTag {
 
 fn classify_head_error(head: &Head) -> Anomaly {
     let detail = match head {
-        Head::End { .. } => "An ended head came without how it ended",
-        Head::Hot { .. } | Head::Cold(_) => "A head without an End came as ended",
+        Head::Ended { .. } => "An ended head came without how it ended",
+        Head::Open { .. } | Head::Sealed { .. } => "A head without an End came as ended",
     };
     Anomaly::from_code(errors::POOL_FEED_CODEC, detail)
 }
 
-fn materialize_change(change: feed_step::ClassifiedChange, head: &Head, standing: FeedStanding) -> FeedChangeKind {
-    match change {
+fn materialize_change(change: feed_step::ClassifiedChange, head: &Head, standing: &FeedStanding) -> Result<FeedChangeKind> {
+    Ok(match change {
         feed_step::ClassifiedChange::Ended => match standing {
-            FeedStanding::Ended(kind) => FeedChangeKind::Ended(kind),
-            _ => FeedChangeKind::Ended(FeedEndKind::Dropped),
+            FeedStanding::Ended(end) => FeedChangeKind::Ended(end.clone()),
+            _ => return Err(classify_head_error(head)),
         },
         feed_step::ClassifiedChange::Quarantined => FeedChangeKind::Quarantined,
         feed_step::ClassifiedChange::Suspended => FeedChangeKind::Suspended,
@@ -457,7 +449,7 @@ fn materialize_change(change: feed_step::ClassifiedChange, head: &Head, standing
         feed_step::ClassifiedChange::Cold | feed_step::ClassifiedChange::RowDue => {
             FeedChangeKind::Cold { through: head.recorded().0 }
         }
-    }
+    })
 }
 
 /// Pure head classifier (T28): inspects the committed `Head`, `HeadAnnex`, and projected standing. A head and a standing
@@ -469,7 +461,7 @@ pub fn classify_head(
     previous_fired_root: Option<[u8; 32]>,
 ) -> Result<FeedChangeKind> {
     let row_due = position_step::fires_rows(annex.row_deadlines.fired.is_some(), annex.row_deadlines.fired == previous_fired_root);
-    let change = feed_step::classify_head_step(head_shape(head), standing_tag(*standing), row_due)
+    let change = feed_step::classify_head_step(head_shape(head), standing_tag(standing), row_due)
         .ok_or_else(|| classify_head_error(head))?;
     if let feed_step::ClassifiedChange::RowDue = change {
         if let Some(fired_root) = annex.row_deadlines.fired
@@ -478,7 +470,7 @@ pub fn classify_head(
             return Ok(FeedChangeKind::RowDue { fired_root });
         }
     }
-    Ok(materialize_change(change, head, *standing))
+    materialize_change(change, head, standing)
 }
 
 /// One classified head change delivered in a [`FeedPage`].
@@ -553,6 +545,10 @@ pub struct KeeperAdvance {
     pub head: Head,
     pub annex_bytes: Bytes,
     /// The decoded control state, with any decode error retained until this entry is selected.
+    ///
+    /// Logkeeper's feed carries no annex, so the source reads the head of an ended database to say how it ended. A head never
+    /// changes after its End, so the source can keep what it read. A read that failed is an error here, and the page
+    /// does not pass this advance. Where disposal removed the head, the source answers the range as a gap.
     pub standing: Result<FeedStanding>,
     pub previous_fired_root: Option<[u8; 32]>,
     pub source_id: u64,
@@ -1139,19 +1135,18 @@ impl PoolFeedVerifier {
 
     /// Refuses a head that does not verify as `Corrupted`, and one of another replication policy as [`Refusal::OtherReplication`].
     pub fn verify_head(&self, address: &DbRef, observed: &HeadProjection) -> ReadResult<()> {
-        let db = rtdb_log::log_address::database(address);
-        let log = self.log.database(db);
-        if !feed_step::head_binding_matches(&log.db == address, observed.head.pool == address.pool) {
+        let log = self.log.database(address.db);
+        if !feed_step::head_binding_matches(&log.db == address, observed.head.owner == log_address::group_id(&address.pool)) {
             return Err(Refusal::Corrupted);
         }
         match &observed.head.value {
-            Head::Hot { segment, writer, genesis } => {
-                if !feed_step::hot_genesis_matches(genesis.db == *address, genesis.id() == *segment, genesis.writer == *writer) {
+            Head::Open { segment, writer, genesis } => {
+                if !feed_step::hot_genesis_matches(genesis.log_ref == log_address::log_ref(address), genesis.id() == *segment, genesis.writer == *writer) {
                     return Err(Refusal::Corrupted);
                 }
                 return self.verify_genesis(genesis);
             }
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
+            Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } =>
                 self.log.verifier.now().replication().refuse_other(&last.members)?,
             _ => {}
         }
@@ -1162,54 +1157,35 @@ impl PoolFeedVerifier {
     }
 
     /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
-    /// [`Refusal::OtherReplication`]. What the segment names below it is of the same log, so only the parent of a fork can be of
-    /// another policy there.
+    /// [`Refusal::OtherReplication`].
     pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
-        let policy = self.log.verifier.now().replication();
-        policy.refuse_other(&genesis.members)?;
-        if let Predecessor::Root {
-            basis: RootBasis::Fork { parent, .. } | RootBasis::Lost { durable: DurablePoint::Fork { parent, .. }, .. }, ..
-        } = &genesis.predecessor
-        {
-            policy.refuse_other(&parent.genesis().members)?;
-        }
+        self.log.verifier.now().replication().refuse_other(&genesis.members)?;
         if !feed_step::genesis_scope_valid(
             genesis.verify_kept(self.log.verifier.as_ref()).is_ok(),
-            genesis.db.cell == self.log.scope.cell,
-            genesis.db.pool == self.log.scope.pool,
+            genesis.log_ref.cluster == log_address::cluster(&self.log.scope.cell),
+            genesis.log_ref.owner == log_address::group_id(&self.log.scope.pool),
         ) {
             return Err(Refusal::Corrupted);
         }
         Ok(())
     }
 
-    fn links_cold_split(previous: &logkeeper_contract::ColdImage, next: &Head) -> std::result::Result<(), IncompleteHistory> {
-        let logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis } = previous;
-        if let Head::End {
-            end, root: ended_root, chain: ended_chain, basis: ended_basis, last_masking: ended_masking,
-            cause: EndCause::Split { .. },
-        } = next
-            && !feed_step::cold_split_matches(
-                end == through,
-                ended_root.as_ref() == Some(root),
-                ended_chain == chain,
-                ended_basis == basis,
-                ended_masking == last_masking,
-            )
+    /// A closing seal over a sealed head keeps the cut and the proof of that head.
+    fn links_sealed_to_closed(cut: &SealedCut, proof: &DurablePoint, next: &Head) -> std::result::Result<(), IncompleteHistory> {
+        if let Head::Ended { cut: ended, cause: EndCause::Closed { proof: ended_proof, last: None, .. } } = next
+            && !feed_step::sealed_end_matches(ended == cut, ended_proof == proof)
         {
             return Err(IncompleteHistory);
         }
         Ok(())
     }
 
-    fn links_cold_to_hot(previous: &logkeeper_contract::ColdImage, next: &Head) -> std::result::Result<(), IncompleteHistory> {
-        let logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, root, basis } = previous;
-        let Head::Hot { genesis, .. } = next else { return Ok(()); };
+    fn links_sealed_to_open(cut: &SealedCut, proof: &DurablePoint, next: &Head) -> std::result::Result<(), IncompleteHistory> {
+        let Head::Open { genesis, .. } = next else { return Ok(()); };
         let linked = match &genesis.predecessor {
-            Predecessor::Empty => matches!(basis, RootBasis::Empty),
-            Predecessor::Checkpoint(checkpoint) => basis.checkpoint() == Some(checkpoint.as_ref()),
-            Predecessor::Root { digest, through: cut, chain: digest_chain, basis: previous_basis } =>
-                feed_step::cold_root_predecessor_matches(*digest == root_digest(root), cut == through, digest_chain == chain, previous_basis == basis),
+            Predecessor::Empty { opaque_root_digest } =>
+                feed_step::birth_predecessor_matches(matches!(proof, DurablePoint::Empty), *opaque_root_digest == cut.opaque_root_digest),
+            Predecessor::Checkpoint(checkpoint) => proof.checkpoint() == Some(checkpoint.as_ref()),
             Predecessor::Segment { .. } => false,
         };
         if linked { Ok(()) } else { Err(IncompleteHistory) }
@@ -1220,15 +1196,15 @@ impl PoolFeedVerifier {
     ) -> std::result::Result<bool, IncompleteHistory> {
         let held = last.as_ref().filter(|seal| seal.end().segment == previous.id()).map(VerifiedSeal::seal);
         let point = match next {
-            Head::Hot { genesis, .. } if matches!(&genesis.predecessor, Predecessor::Segment { .. }) => {
+            Head::Open { genesis, .. } if matches!(&genesis.predecessor, Predecessor::Segment { .. }) => {
                 match genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref())) {
                     Ok(end) => Some((end.last, end.chain)),
                     Err(ContinuityRefusal::HeldBehind) => return Ok(false),
                     Err(_) => return Err(IncompleteHistory),
                 }
             }
-            Head::Hot { .. } => return Err(IncompleteHistory),
-            Head::Cold(..) | Head::End { .. } => next.checkpoint()
+            Head::Open { .. } => return Err(IncompleteHistory),
+            Head::Sealed { .. } | Head::Ended { .. } => next.checkpoint()
                 .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
         };
         match point {
@@ -1243,21 +1219,28 @@ impl PoolFeedVerifier {
         if is_lost { return Ok(true); }
         let seal_bound = last.as_ref().map(VerifiedSeal::seal).map(|seal| cursor_step::seal_bound(seal.commit.0, seal.last.0));
         match &previous {
-            Some(Head::Cold(cold)) => {
-                Self::links_cold_split(cold, next)?;
-                Self::links_cold_to_hot(cold, next)?;
+            Some(Head::Sealed { cut, proof }) => {
+                Self::links_sealed_to_closed(cut, proof, next)?;
+                Self::links_sealed_to_open(cut, proof, next)?;
             }
-            Some(Head::Hot { genesis, .. }) => {
+            Some(Head::Open { genesis, .. }) => {
                 if !self.links_hot_head(genesis, last, next)? {
                     return Ok(false);
                 }
             }
-            Some(Head::End { .. }) | None => {}
+            Some(Head::Ended { .. }) | None => {}
         }
         if !cursor_step::covers_bound(next.recorded().0, seal_bound) {
             return Err(IncompleteHistory);
         }
         Ok(true)
+    }
+
+    /// Refuses a seal that does not verify, or that is of another feed than `feed_key`.
+    pub fn verify_seal(&self, feed_key: &[u8], genesis: &SegmentGenesis, seal: &BatchSeal) -> ReadResult<VerifiedSeal> {
+        self.verify_genesis(genesis)?;
+        if feed_key != genesis.feed_key.as_bytes() { return Err(Refusal::Corrupted); }
+        VerifiedSeal::verify(genesis, seal).map_err(|_| Refusal::Corrupted)
     }
 
     pub async fn check_seal_step(
@@ -1268,9 +1251,7 @@ impl PoolFeedVerifier {
         genesis: &Arc<SegmentGenesis>,
         seal: &BatchSeal,
     ) -> ReadResult<SealStep> {
-        self.verify_genesis(genesis)?;
-        if feed_key != genesis.feed_key.as_bytes() { return Err(Refusal::Corrupted); }
-        let target = VerifiedSeal::verify(genesis, seal).map_err(|_| Refusal::Corrupted)?;
+        let target = self.verify_seal(feed_key, genesis, seal)?;
         let segment_id = target.end().segment;
         if let Some(step) = non_hot_seal_step(&current, segment_id, seal) {
             return Ok(step);
@@ -1306,7 +1287,7 @@ impl PoolFeedVerifier {
         genesis: &Arc<SegmentGenesis>,
         seal: &BatchSeal,
     ) -> ReadResult<SealStep> {
-        let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
+        let log = self.log.database(log_address::database_id(genesis.log_ref.log));
         let segment = SegmentRef::new(genesis.as_ref().clone());
         loop {
             let page = match log.segments().seals_after(&segment, end.last, segment.genesis.last_allowed, 64).await {
@@ -1321,7 +1302,7 @@ impl PoolFeedVerifier {
     }
 
     pub async fn current_head(&self, address: &DbRef) -> Result<HeadObservation> {
-        let log = self.log.database(rtdb_log::log_address::database(address));
+        let log = self.log.database(address.db);
         log.observe_head().await.map_err(rtdb_log::log_error)
     }
 
@@ -1333,7 +1314,7 @@ impl PoolFeedVerifier {
 
     /// The last batch a keeper quorum holds committed in `genesis`'s segment, `None` when it holds none or was dropped.
     pub async fn segment_end(&self, genesis: &SegmentGenesis) -> Result<Option<BatchSeal>> {
-        let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
+        let log = self.log.database(log_address::database_id(genesis.log_ref.log));
         match log.segments().latest_seal(&SegmentRef::new(genesis.clone())).await {
             Ok(seal) => Ok(seal),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => Ok(None),
@@ -1379,7 +1360,7 @@ impl PoolFeedVerifier {
     }
 
     pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {
-        let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
+        let log = self.log.database(log_address::database_id(genesis.log_ref.log));
         let segment = SegmentRef::new(genesis.clone());
         let floor = position_step::scan_floor(before.0, genesis.predecessor_end().0);
         let mut through = at;
@@ -1418,8 +1399,8 @@ fn non_hot_seal_step(
     segment_id: logkeeper_contract::SegmentId,
     seal: &BatchSeal,
 ) -> Option<SealStep> {
-    let is_lost_end = matches!(current, Some(Head::End { cause: EndCause::Lost { .. }, .. }));
-    let is_hot_here = matches!(current, Some(Head::Hot { segment, .. }) if *segment == segment_id);
+    let is_lost_end = matches!(current, Some(Head::Ended { cause: EndCause::Lost { .. }, .. }));
+    let is_hot_here = matches!(current, Some(Head::Open { segment, .. }) if *segment == segment_id);
     if position_step::still_writes(is_lost_end, is_hot_here) {
         return None;
     }
@@ -1453,11 +1434,16 @@ pub enum WatchTime {
 mod tests {
     use std::collections::{BTreeMap, VecDeque};
 
-    use logkeeper_contract::{CellId, ColdImage, Cut, DbId, EMPTY_CHAIN, Lsn, RootBasis};
+    use logkeeper_contract::{EMPTY_CHAIN, Lsn};
+    use rtdb_domain::placement::PoolId;
     use parking_lot::Mutex;
     use rtdb_log::deadline::RowDeadlineRoots;
 
     use super::*;
+
+    fn cut_at(through: u64) -> SealedCut { SealedCut { through: Lsn(through), chain: EMPTY_CHAIN, opaque_root_digest: [1; 32] } }
+
+    fn sealed_at(through: u64) -> Head { Head::Sealed { cut: cut_at(through), proof: DurablePoint::Empty } }
 
     fn interval(start: &[u8], end: Option<&[u8]>) -> FeedInterval {
         FeedInterval { start: start.to_vec(), end: end.map(|e| e.to_vec()) }
@@ -1481,18 +1467,13 @@ mod tests {
 
     fn advance(feed_key: &[u8], head_version: u64, source_id: u64, source_seq: u64) -> KeeperAdvance {
         KeeperAdvance {
-            db: DbRef {
-                cell: CellId::new("cell").unwrap(),
-                pool: logkeeper_testkit::test_pool("pool"),
-                db: DbId(head_version as u128),
-            },
+            db: Scope {
+                cell: "cell".to_owned().try_into().unwrap(),
+                pool: PoolId::new("domain".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+            }.db(uuid::Uuid::from_u128(head_version.into())),
             feed_key: Bytes::copy_from_slice(feed_key),
             head_version,
-            head: Head::Cold(ColdImage {
-                cut: Cut { through: Lsn(head_version), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
-                root: Bytes::new(),
-                basis: RootBasis::Empty,
-            }),
+            head: sealed_at(head_version),
             annex_bytes: Bytes::new(),
             standing: Ok(FeedStanding::Serving),
             previous_fired_root: None,
@@ -1944,11 +1925,7 @@ mod tests {
 
     #[test]
     fn classify_head_handles_standing_terminal_and_amendment_7_row_due() {
-        let cold = Head::Cold(ColdImage {
-            cut: Cut { through: Lsn(5), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
-            root: Bytes::new(),
-            basis: RootBasis::Empty,
-        });
+        let cold = sealed_at(5);
         let mut annex = HeadAnnex::default();
         annex.row_deadlines = RowDeadlineRoots { slots: None, fired: Some([9; 32]) };
         assert_eq!(
@@ -1959,31 +1936,33 @@ mod tests {
             classify_head(&cold, &annex, &FeedStanding::Serving, Some([9; 32])).unwrap(),
             FeedChangeKind::Cold { through: 5 }
         );
-        let ended = FeedStanding::Ended(FeedEndKind::Dropped);
+        let ended = FeedStanding::Ended(HeadEnd::Dropped);
         assert!(classify_head(&cold, &HeadAnnex::default(), &ended, None).is_err(), "a living database is never told as dropped");
     }
 
-    fn ended_head(cause: EndCause) -> Head {
-        Head::End {
-            end: Lsn(5),
-            root: None,
-            chain: EMPTY_CHAIN,
-            basis: RootBasis::Empty,
-            last_masking: Lsn(0),
-            cause,
-        }
+    fn closed_at(cut: SealedCut, memo: Bytes) -> Head {
+        Head::Ended { cut, cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo } }
+    }
+
+    #[test]
+    fn a_closing_of_a_sealed_head_keeps_its_cut() {
+        let links = |next: &Head| PoolFeedVerifier::links_sealed_to_closed(&cut_at(5), &DurablePoint::Empty, next).is_ok();
+        assert!(links(&closed_at(cut_at(5), Bytes::from_static(b"memo"))));
+        assert!(!links(&closed_at(cut_at(6), Bytes::new())));
+        assert!(!links(&closed_at(SealedCut { opaque_root_digest: [2; 32], ..cut_at(5) }, Bytes::new())));
     }
 
     #[test]
     fn an_ended_head_is_never_classified_without_how_it_ended() {
         for memo in [Bytes::new(), Bytes::from_static(b"memo")] {
-            let head = ended_head(EndCause::Terminal { last: None, held: None, memo });
+            let head = closed_at(cut_at(5), memo);
             assert!(classify_head(&head, &HeadAnnex::default(), &FeedStanding::Serving, None).is_err());
-            let continued = FeedStanding::Ended(FeedEndKind::Continued);
-            assert_eq!(
-                classify_head(&head, &HeadAnnex::default(), &continued, None).unwrap(),
-                FeedChangeKind::Ended(FeedEndKind::Continued)
-            );
+            for end in [HeadEnd::Dropped, HeadEnd::Lost { successor: None }] {
+                assert_eq!(
+                    classify_head(&head, &HeadAnnex::default(), &FeedStanding::Ended(end.clone()), None).unwrap(),
+                    FeedChangeKind::Ended(end),
+                );
+            }
         }
     }
 

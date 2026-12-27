@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use crate::cut_views::CutView;
-use logkeeper_contract::{Head, PoolId};
+use logkeeper_contract::Head;
 use rtdb_database::{delivery::cleared::Cleared, read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles};
 use rtdb_history::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
-use rtdb_domain::{cell::CellRange};
+use rtdb_domain::{cell::CellRange, placement::PoolId};
 use rtdb_writer::{
     DatabaseOpener,
     cut_evidence::{CertifiedHomePage, HOME_OWNER, HomeArchive, owner_certificate_required, single_log_scope_owner},
@@ -38,7 +38,7 @@ impl ArchiveOwnerCertificate {
     pub fn version(&self) -> u64 { self.version }
 
     pub fn owner_database(&self, owner: u32) -> Option<Uuid> {
-        head_access_step::archive_owner(owner, HOME_OWNER).then(|| Uuid::from_u128(self.frame.genesis.db.db.0))
+        head_access_step::archive_owner(owner, HOME_OWNER).then(|| rtdb_log::log_address::database_id(self.frame.genesis.log_ref.log))
     }
 
     pub fn proof(&self) -> ArchiveOwnerProof<'_> {
@@ -107,8 +107,8 @@ impl OwnerArchive {
         let log = self.archive.log();
         let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
         rtdb_log::checked_head(log, &head.value)?;
-        let installed_head = head_access_step::installed_owner_head(matches!(head.value, Head::Hot { .. }), head.version.0);
-        Ok(LiveOwner { ordinal, database: log.database(), pool: head.pool, installed_head })
+        let installed_head = head_access_step::installed_owner_head(matches!(head.value, Head::Open { .. }), head.version.0);
+        Ok(LiveOwner { ordinal, database: log.database(), pool: rtdb_log::log_address::pool_id(&head.owner)?, installed_head })
     }
 
     pub async fn live_owner_head(&self, owner: &LiveOwner) -> Result<CapturedHead> {

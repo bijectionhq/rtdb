@@ -219,7 +219,7 @@ impl EndedNodes {
 
     /// Retires the keys and waits for the pool to settle the keeper journal before forgetting this node.
     async fn release(&self, node: &NodeId, logs: &EndedNodeLogs, log: Which) -> Result<Told> {
-        let log = self.own_log.database(Uuid::from_u128(logs.database(named(log)).db.0));
+        let log = self.own_log.database(logs.database(named(log)).db);
         let ledger = CollectionRecords::new(self.store.as_ref());
         Ok(ended_nodes_step::answer(ledger.release_own_log(&log, log_node(node)?).await?, Told::Released, Told::Not))
     }

@@ -136,7 +136,7 @@ variable {W R X D : Type} {H : ChainHash D R} {d0 : D}
   {old next : Grant} {S T p : Nat}
 
 def Matches (wf : WriterFaithfulTenure s) (grant : Grant) : Prop :=
-  s.head = .hot grant.segment ∧ s.pool = grant.pool ∧
+  s.head = .hot grant.segment ∧ s.group = grant.pool ∧
     wf.ownerOf grant.segment = grant.owner ∧ wf.epochOf grant.segment = grant.epoch
 
 theorem scope_unique (a : Matches ws old) (b : Matches ws next) : old = next := by
@@ -185,7 +185,7 @@ private theorem hot_install (inv : Inv s) (hot : s.head = .hot S) :
 check at a later cut. A revision equality test would be superfluous. -/
 theorem revalidate (inj : ChainInjective H) (reach : Reachable H d0 s)
     (run : TenureHistorySteps H d0 s ws t wt) (seen : Matches ws old)
-    (pool : t.pool = old.pool) (votes : FreshQuorum t old.segment) : Matches wt old := by
+    (pool : t.group = old.pool) (votes : FreshQuorum t old.segment) : Matches wt old := by
   obtain ⟨i, installed⟩ := (hot_install (reachable_inv inj reach) seen.1).1
   exact ⟨fresh_hot (reachable_inv inj (run.steps.reachable reach))
     (run.steps.keeps_installed installed) votes, pool,
@@ -197,7 +197,7 @@ theorem exclusive {r : Sys Nat W R X} {wr : WriterFaithfulTenure r}
     (inj : ChainInjective H) (left : Reachable H d0 s) (right : Reachable H d0 r)
     (first : TenureHistorySteps H d0 s ws t wt) (second : TenureHistorySteps H d0 r wr t wt)
     (a : Matches ws old) (b : Matches wr next)
-    (poolA : t.pool = old.pool) (poolB : t.pool = next.pool)
+    (poolA : t.group = old.pool) (poolB : t.group = next.pool)
     (votesA : FreshQuorum t old.segment) (votesB : FreshQuorum t next.segment) : old = next :=
   scope_unique (revalidate inj left first a poolA votesA)
     (revalidate inj right second b poolB votesB)

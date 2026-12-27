@@ -1,7 +1,7 @@
 //! The source Cell's production [`BarrierReservation`]: the recovery witness's only `reserve_barrier` caller.
 //!
 //! The census includes every routed live database with a birth record, including the Cell catalog root.
-//! Hot databases enter at their durable committed cut. Cold databases enter with the certified image selected by their
+//! Open databases enter at their durable committed cut. Sealed databases enter with the certified image selected by their
 //! exact parked checkpoint. A database whose cut cannot be read enters by name alone, and keeps the certified cut it had: a born
 //! database with no route has no writer authority, and a head or a parked image can fail to answer. A birth record without a
 //! database, whose head slot is proved empty, stays out.
@@ -143,12 +143,12 @@ impl WitnessBarriers {
         };
         let head = observe(&log).await?;
         match &head.head.value {
-            Head::End { .. } => Ok(None),
-            Head::Cold(_) => {
+            Head::Ended { .. } => Ok(None),
+            Head::Sealed { .. } => {
                 let cut = self.certified_park(db, &log, head).await?;
                 Ok(Some(Placed { at: BarrierDatabase::from(&cut), parked: Some(cut) }))
             }
-            Head::Hot { .. } => {
+            Head::Open { .. } => {
                 let cut = self.databases.opener().committed_cut(log, head.into_head()).await?;
                 let at = BarrierDatabase {
                     database: db.0,
@@ -166,7 +166,7 @@ impl WitnessBarriers {
         let Some(log) = self.logs.routed(db).await? else {
             return Ok(barrier_step::still_stands(false, self.unborn(db).await?));
         };
-        Ok(barrier_step::still_stands(matches!(observe(&log).await?.head.value, Head::End { .. }), false))
+        Ok(barrier_step::still_stands(matches!(observe(&log).await?.head.value, Head::Ended { .. }), false))
     }
 
     /// Whether the birth record of `db`, which no route names, has no database behind it. The head slot in the pool of the birth
@@ -181,7 +181,8 @@ impl WitnessBarriers {
         let Some(pool) = pool else { return Ok(false) };
         match self.logs.in_pool(&pool, db).await?.observe_head().await {
             Ok(_) => Ok(false),
-            Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => Ok(true),
+            Err(Refusal::NotFound) => Ok(true),
+            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(true),
             Err(error) => Err(rtdb_log::log_error(error)),
         }
     }
@@ -214,7 +215,7 @@ impl WitnessBarriers {
 
     /// The certified image of a parked database after its refresh.
     /// The reply can be lost after parking, or a candidate can decline before seating. Only the
-    /// Cold head that is actually present may still contribute an eligible certificate.
+    /// Sealed head that is actually present may still contribute an eligible certificate.
     async fn refreshed_park(&self, db: Db, log: &DatabaseLog) -> Result<Option<DatabaseCut>> {
         let Some(log_after) = self.logs.routed(db).await? else { return Err(uncertifiable(db, Uncertifiable::Unrouted)) };
         if log_after.db != log.db {
@@ -257,7 +258,7 @@ async fn observe(log: &DatabaseLog) -> Result<HeadObservation> {
 }
 
 fn park_binding(db: Db, head: &HeadObservation) -> Option<ParkBinding> {
-    let Head::Cold(_) = &head.head.value else { return None };
+    let Head::Sealed { .. } = &head.head.value else { return None };
     let checkpoint = head.head.value.checkpoint()?;
     let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return None };
     Some(ParkBinding {
@@ -334,7 +335,7 @@ impl BarrierReservation for WitnessBarriers {
 enum Uncertifiable {
     /// No route names it, so no log or holder of it can be read.
     Unrouted,
-    /// The latest Cold head has no eligible park publication.
+    /// The latest Sealed head has no eligible park publication.
     Parked,
 }
 

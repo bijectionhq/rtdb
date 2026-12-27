@@ -366,7 +366,7 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
     // A second loss before the first successor wrote a root of its own.
     let next = Uuid::from_u128(0x3002);
     let witnessed = cell.keeper_time(CHILD).witness().await.unwrap();
-    let (cold, _) = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, next, witnessed, None).await.unwrap();
+    let cold = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, next, witnessed, None).await.unwrap();
     let reopened = rtdb_tx::replay::Committed::from_cold(
         next, lost.catalogs(), lost.options.adapter_receipt_retention, &cold.opened().unwrap(),
     ).await.unwrap();
@@ -2001,7 +2001,7 @@ async fn row_expiry_sweep_seeds_a_fork_at_its_capped_prefix() {
     let origin = parent.forks().fork_root(CHILD, ForkFrom::Position(cap)).await.unwrap();
     let birth = parent.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
 
     let mut child = cell.writer(CHILD, 1).await;
     assert_eq!(child.row_expiry_due(), Some(4_000));
@@ -2591,7 +2591,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let parent_files = table_files(parked.head().catalog(), &adapter_table().table_ref()).await;
     assert!(!parent_files.is_empty());
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     let expected = vec![
@@ -2681,7 +2681,7 @@ async fn split_child(
     let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
     let birth = parked.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, terms).await.unwrap();
     put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
-    cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.logs.observer(child).create(birth.root).await.unwrap();
     cell.writer(child, 1).await
 }
 
@@ -2963,7 +2963,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     let filter = adapter_filter([(family(b"left"), None)]);
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
 
     let child = cell.reader(CHILD).await;
     let named = batch_labels(&child).await;
@@ -3036,7 +3036,7 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     assert!(!rtdb_lineage::lineage::has_child(store, DATABASE, CHILD).await.unwrap());
     assert!(rtdb_fold_persisted::durable_roots::birth_object(store, CHILD).await.unwrap().is_none());
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
 
     let child = cell.reader(CHILD).await;
     let head = child.head();
@@ -3105,7 +3105,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     let expected = vec![
@@ -3165,7 +3165,7 @@ async fn the_drop_of_a_lost_birth_segment_takes_the_staged_filter_of_its_fork() 
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     let log = cell.logs.observer(CHILD);
-    log.adopt_fork(birth.root, birth.basis).await.unwrap();
+    log.create(birth.root).await.unwrap();
 
     let mut child = cell.writer(CHILD, 1).await;
     let rows = adapter_rows(&child).await;
@@ -5899,7 +5899,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert_eq!(again.effect(), OutcomeEffect::MayHaveApplied, "a repeat never says that the epoch was not handed off");
 
     let claimed = cell.logs.handle(2)
-        .seal(logkeeper_contract::SealEnvelope::new(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None })).await
+        .seal(logkeeper_contract::SealEnvelope::new(&segment.genesis.log_ref, HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
     assert_eq!(claimed.head().version, HeadVersion(handed.version + 1));
     assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::HandedOff, "a successor's seal elsewhere leaves this database handed off");
@@ -5936,7 +5936,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
-    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap()
+    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
     else { panic!("a seal to Hot returns the writer") };
     let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.seat_lifecycle().open_writer(won).await.unwrap();
@@ -7651,7 +7651,7 @@ async fn a_fork_and_a_register_edit_each_date_the_census_by_their_own_time() {
     assert_eq!(head_origin.birth_time, Timestamp(500_000));
     let head_birth = parent.forks().shared_birth(head_child, &head_origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), head_child, &head_birth, None).await.unwrap();
-    cell.logs.observer(head_child).adopt_fork(head_birth.root, head_birth.basis).await.unwrap();
+    cell.logs.observer(head_child).create(head_birth.root).await.unwrap();
     let head_reader = cell.reader(head_child).await;
     assert_eq!(head_reader.head().meta.census_fold().moment_time(), Timestamp(500_000));
     assert_ne!(head_reader.head().meta.census_fold().time(), Timestamp(500_000));
@@ -7666,7 +7666,7 @@ async fn a_fork_and_a_register_edit_each_date_the_census_by_their_own_time() {
         .with_birth_time(Timestamp(600_000));
     let shared_birth = parked.forks().shared_birth(shared_child, &shared_origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), shared_child, &shared_birth, None).await.unwrap();
-    cell.logs.observer(shared_child).adopt_fork(shared_birth.root, shared_birth.basis).await.unwrap();
+    cell.logs.observer(shared_child).create(shared_birth.root).await.unwrap();
     let shared_reader = cell.reader(shared_child).await;
     assert_eq!(shared_reader.head().meta.census_fold().time(), cut1.system_time);
     assert_eq!(shared_reader.head().meta.census_fold().moment_time(), Timestamp(600_000));
@@ -7678,7 +7678,7 @@ async fn a_fork_and_a_register_edit_each_date_the_census_by_their_own_time() {
     let filter = adapter_filter([(family(b"left"), None)]);
     let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth, None).await.unwrap();
-    cell.logs.observer(filtered_child).adopt_fork(filtered_birth.root, filtered_birth.basis).await.unwrap();
+    cell.logs.observer(filtered_child).create(filtered_birth.root).await.unwrap();
     let filtered_reader = cell.reader(filtered_child).await;
     assert_eq!(filtered_reader.head().meta.filtered_birth_census().unwrap().time, cut1.system_time);
     assert_eq!(filtered_reader.head().meta.census_fold().moment_time(), Timestamp(700_000));
@@ -7956,7 +7956,7 @@ async fn fork_database(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: 
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
-    cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.logs.observer(child).create(birth.root).await.unwrap();
 }
 
 /// Whether a typed put of a row carrying `unit` on `writer` is refused `Erased` naming it; a put that applies answers
@@ -8546,7 +8546,7 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         let birth_ref = &birth;
         let be_born = || async {
             put_birth_root(cell_ref.store.as_ref(), CHILD, birth_ref, None).await.unwrap();
-            cell_ref.logs.observer(CHILD).adopt_fork(birth_ref.root.clone(), birth_ref.basis.clone()).await.unwrap();
+            cell_ref.logs.observer(CHILD).create(birth_ref.root.clone()).await.unwrap();
         };
         if !under_way { be_born().await; }
 
@@ -8777,8 +8777,8 @@ async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_
 
         let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), CHILD);
         let version = log.head().await.unwrap().version;
-        let next = Next::Hot { checkpoint: None, last_allowed: None };
-        let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.db, version, next)).await.unwrap()
+        let next = Next::Open { checkpoint: None, last_allowed: None };
+        let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.log_ref(), version, next)).await.unwrap()
         else { panic!("a seal to Hot installs a writer") };
         drop(writer);
         let observed = log.observe_head().await.unwrap();

@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["bijection-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-effects/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-log-release/verus", "rtdb-store/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-log-release/verus", "rtdb-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
@@ -21,6 +21,7 @@ futures.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-law.workspace = true
 rtdb-blob.workspace = true
+rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
@@ -39,6 +40,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+logkeeper-testkit.workspace = true
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-format.workspace = true

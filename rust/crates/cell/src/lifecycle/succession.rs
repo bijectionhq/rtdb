@@ -35,7 +35,7 @@ pub enum Stand {
     Parked,
 }
 
-/// `in_pool` says that this node's pool holds the head, and `mine` that a `Hot` head names this node.
+/// `in_pool` says that this node's pool holds the head, and `mine` that a `Open` head names this node.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if !in_pool { Stand::Elsewhere } else {
         match stage {
@@ -65,9 +65,9 @@ pub fn stand(in_pool: bool, stage: Stage, mine: bool) -> Stand {
 pub enum EndRoute {
     /// Over the parked root.
     Parked,
-    /// Over the fenced segment of a quarantined `Hot` head.
+    /// Over the fenced segment of a quarantined `Open` head.
     Disputed,
-    /// Over the fenced segment of a `Hot` head that no writer can park.
+    /// Over the fenced segment of a `Open` head that no writer can park.
     LastHot,
     /// Not from this head: it already ended, or its writer must park first.
     Refused,

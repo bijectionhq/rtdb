@@ -17,8 +17,9 @@ this file states it.
   the history with each record of the segment in it.
 * `a_needed_root_is_whole`: how long the first image itself stays. Its files are whole while the register supplies it and no
   newer root is published. After that the newer root answers.
-* `a_birth_continues_its_parent`: a database born on a checkpoint of its parent begins in a state that the model reaches,
-  over the parent's own records. Each later history of the child has them.
+* `a_birth_continues_its_parent`: a child's log is empty at its birth, and its first record is at position 1. The child
+  folds from the image that its birth stored. So each later image of the child is the fold of one line: the parent's
+  history through the cut, then the child's own records (`continued`).
 
 The case `Stored.image` of the closing theorem of `Logkeeper.AcknowledgedRecord` holds an `Admitted`, which is the
 premise here. So this file says that the image of that case is stored.
@@ -37,28 +38,29 @@ the files and the state.
 | `Stored`, `Rooted` | As `RecoveredState` says. |
 | `Named` | `RecoveredState.Certified.in_run`. |
 | `Performed`, `Backed` | As `LogCalls` says. |
-| `start` of `a_child_carries_its_parent` | `ColdImage::cut` refuses a fork whose parent or cap differ from the parent's checkpoint, and takes the cut and the chain from Logkeeper's `fork_child`. That `Heads::birth` writes that image and nothing else is Logkeeper's. Both are read in the source. |
+| `made` of `a_child_carries_its_parent` | The child's root names its parent's checkpoint as `RootBasis::Fork`, and the root was read back and checked before the birth. That the stored image is the one of that checkpoint is read in the source. |
+| `start` of `a_child_carries_its_parent` | Logkeeper's birth: a log starts empty, whatever its caller's root digest is. |
 
 `Backed.images` says that a presented checkpoint folds to its digest. Here that is a conclusion, but `Admitted.kept` takes
 `Backed` whole. As `RecoveredState` says, the two do not support each other, because a deletion rests on a root that was
 certified before it. That order is not stated as an induction over the execution.
 
-A filtered fork is born on records of its own, so `Made` over the parent's history does not hold for it, and
-`a_start_alone_names_no_parent` shows what is left: any records are a start.
+A filtered fork folds from an image that its filter made, so `Made` over the parent's history does not hold for that
+image, and `a_start_alone_names_no_parent` shows what is left: a log starts under any image.
 
 Lean was not run on this file.
 -/
 
 namespace RTDB.System.StandingImage
 
-open _root_.Logkeeper.Ideal hiding Image
-open _root_.Logkeeper.NativeRun (Built Begins ledgerOf one_ideal_run)
+open _root_.Logkeeper.Ideal
+open _root_.Logkeeper.NativeRun (Begins Ledger one_ideal_run)
 open _root_.Logkeeper.NativeMoves (Backed)
 open _root_.Logkeeper.ReplacedWriter (CallsAt ImageFolds inRun)
 open _root_.Logkeeper.DropCalls (Admitted)
 open Compose.CrashRecovery (Image Disk Supplied reach_inv)
 open LogCalls (Performed)
-open RecoveredState (Made Named Rooted Stored span span_take span_holds)
+open RecoveredState (Made Named Rooted Stored span span_append span_take span_holds)
 open WriterReplacement (Execution)
 
 /-! ## A published root is replaced, never lost -/
@@ -183,39 +185,70 @@ theorem a_key_goes_on_an_image_that_stands {policy : _root_.Logkeeper.QuorumMeet
 
 /-! ## The birth of a child -/
 
+/-- The line of a child, in the versions that the child gives to its records: the parent's records through the cut `cap`,
+then the child's own from its position 1. -/
+def continued (parent own : Nat → R) (cap : Nat) : Nat → R :=
+  fun p => if p ≤ cap then parent p else own (p - cap)
+
+theorem continued_agrees (parent own : Nat → R) (cap : Nat) : Agree (continued parent own cap) parent cap :=
+  fun _ _ low => if_pos low
+
+/-- Two spans of equal records are equal. -/
+theorem span_congr {f g : Nat → R} : ∀ (n a b : Nat), (∀ i, i < n → f (a + i + 1) = g (b + i + 1)) →
+    span f a n = span g b n
+  | 0, _, _, _ => rfl
+  | n + 1, a, b, same => by
+    have first : f (a + 1) = g (b + 1) := same 0 (Nat.succ_pos n)
+    have rest := span_congr n (a + 1) (b + 1) (by
+      intro i low
+      have next := same (i + 1) (Nat.succ_lt_succ low)
+      rw [show a + 1 + i + 1 = a + (i + 1) + 1 by omega, show b + 1 + i + 1 = b + (i + 1) + 1 by omega]
+      exact next)
+    show f (a + 1) :: span f (a + 1) n = g (b + 1) :: span g (b + 1) n
+    rw [first, rest]
+
 /-- **A birth continues its parent.** The parent's history is that of `s`, and `q` is a checkpoint whose image the parent's
-folds made. A child that starts on `q` starts in a state that the model reaches. Its image is the fold of the parent's
-history up to the cut, and each later history of the child has the parent's records there. -/
+folds made. The child's log `own` starts at position 0 and the child folds it from that image. Each image of the child is
+then the fold, from the parent's own birth, of the parent's records up to the cut and the child's records after it. -/
 theorem a_birth_continues_its_parent (hash : ChainInjective H) {s : Sys Nat W R X} {step : S → R → S} {origin : Nat}
+    {init state : S} {q : Checkpoint D R} (made : Made H d0 step (history s) origin init q state) {own : Nat → R}
+    {c : Checkpoint D R} {grown : S} (child : Made H d0 step own 0 state c grown) :
+    Agree (continued (history s) own q.through) (history s) q.through ∧
+      grown = (span (continued (history s) own q.through) origin (q.through - origin + c.through)).foldl step init := by
+  obtain ⟨_, started, folded⟩ := made.exact hash
+  obtain ⟨_, _, later⟩ := child.exact hash
+  have before : span (continued (history s) own q.through) origin (q.through - origin) =
+      span (history s) origin (q.through - origin) :=
+    span_congr _ _ _ fun i low => if_pos (by omega)
+  have after : span (continued (history s) own q.through) (origin + (q.through - origin)) c.through =
+      span own 0 c.through :=
+    span_congr _ _ _ fun i _ => by
+      unfold continued
+      rw [if_neg (by omega), show origin + (q.through - origin) + i + 1 - q.through = 0 + i + 1 by omega]
+  refine ⟨continued_agrees _ _ _, ?_⟩
+  rw [span_append, before, after, List.foldl_append, ← folded]
+  exact later
+
+/-- What Logkeeper asks of a child's execution (`Performed.start`), and what each image of the child then has. The
+execution starts as every log does, empty at position 0. The parent is in the image alone. -/
+theorem a_child_carries_its_parent (hash : ChainInjective H) {s : Sys Nat W R X} {step : S → R → S} {origin : Nat}
     {init state : S} {q : Checkpoint D R} (made : Made H d0 step (history s) origin init q state)
-    (certificate : Named H d0 (history s) q) (ancestors member : Nat) (w : W) (x : X) (round : Nat) :
-    ∃ born : Sys Nat W R X, _root_.Logkeeper.Ideal.Image H d0 born ancestors q.through q.root q.chain round ∧
-      state = (span (history s) origin (q.through - origin)).foldl step init ∧
-      ∀ u, Steps H d0 born u → Agree (history u) (history s) q.through := by
-  obtain ⟨same, _, folded⟩ := made.exact hash
-  obtain ⟨born, image⟩ := image_born (H := H) (d0 := d0) ancestors member w x q.through q.root q.chain
-    (made.folds hash certificate) round
-  exact ⟨born, image, folded, fun u run => (image.history hash run).trans same⟩
+    {child : Execution W R X} {records : Nat → R} {drafts : Nat → Nat → R}
+    (start : child.state 0 = Sys.init records drafts) :
+    Begins H d0 child .blank ∧
+      ∀ (G : Nat → Ledger Nat R X) (n : Nat) (c : Checkpoint D R) (grown : S),
+        Made H d0 step (history (inRun child G n)) 0 state c grown →
+          grown = (span (continued (history s) (history (inRun child G n)) q.through) origin
+            (q.through - origin + c.through)).foldl step init :=
+  ⟨.empty start, fun _ _ _ _ child => (a_birth_continues_its_parent hash made child).2⟩
 
-/-- What Logkeeper asks of a child's execution (`Performed.start`), and what its history then has. The execution starts in
-the state of the birth, and asks no question under the number that the birth used. -/
-theorem a_child_carries_its_parent (hash : ChainInjective H) {s born : Sys Nat W R X} {ancestors cap round : Nat}
-    {records : Nat → R} {chain : D} (image : _root_.Logkeeper.Ideal.Image H d0 born ancestors cap records chain round)
-    (same : Agree records (history s) cap) {child : Execution W R X}
-    (start : child.state 0 = { born with resp := fun _ _ => none })
-    (skips : ∀ i, child.event i ≠ .ask round) :
-    Begins H d0 child (ledgerOf born) ∧
-      ∀ {m : Nat} {G : Nat → _root_.Logkeeper.NativeRun.Ledger Nat R X}, Built H d0 child m G → G 0 = ledgerOf born →
-        ∀ n, n ≤ m → Agree (history (inRun child G n)) (history s) cap := by
-  refine ⟨.image image start skips, fun {m G} b from_ n low => ?_⟩
-  have run := b.between (Nat.zero_le n) low
-  rw [start, from_] at run
-  exact (image.history hash run).trans same
-
-/-- Control: that a start is reached says nothing of a parent. Any records are a start. -/
-theorem a_start_alone_names_no_parent (ancestors member : Nat) (w : W) (x : X) (cap round : Nat) (records : Nat → R) :
-    ∃ born : Sys Nat W R X, _root_.Logkeeper.Ideal.Image H d0 born ancestors cap records (chainTo H d0 records cap) round :=
-  image_born ancestors member w x cap records _ rfl round
+/-- Control: that a log is born says nothing of a parent. The same empty log is a start under any image. -/
+theorem a_start_alone_names_no_parent (step : S → R → S) (state : S) (records : Nat → R) (drafts : Nat → Nat → R)
+    (evidence : Evidence D) :
+    let born : Sys Nat W R X := Sys.init records drafts
+    ∃ c : Checkpoint D R, c.through = 0 ∧ Made H d0 step (history born) 0 state c state :=
+  ⟨⟨0, d0, records, evidence⟩, rfl, .born _ rfl fun _ above below =>
+    absurd (Nat.le_trans above below) (Nat.not_succ_le_zero 0)⟩
 
 end
 

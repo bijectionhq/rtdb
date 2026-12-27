@@ -1,4 +1,5 @@
 use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refusal, SealSends, SegmentReads, Versioned, WriteResult, plain_root};
+use rtdb_domain::placement::DbRef;
 use rtdb_history::writer_evidence::VerifiedSeal;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex, staged::Staged};
@@ -136,9 +137,9 @@ impl RowDeadlineHead {
 
     fn at_head(head: &Head, roots: RowDeadlineRoots) -> Self {
         let end = match head {
-            Head::End { end, cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } => Some((end.0, false)),
-            Head::End { end, .. } => Some((end.0, true)),
-            Head::Hot { .. } | Head::Cold(_) => None,
+            Head::Ended { cut, cause: EndCause::Closed { .. } } => Some((cut.through.0, false)),
+            Head::Ended { cut, cause: EndCause::Lost { .. } } => Some((cut.through.0, true)),
+            Head::Open { .. } | Head::Sealed { .. } => None,
         };
         match pending::stands(end) {
             pending::Stands::Open => Self::Open(roots),
@@ -191,7 +192,7 @@ impl DatabaseLog {
         let (observed, step) = staged.into_parts();
         self.check_head(&observed.value)?;
         self.require_not_moving(&observed).await?;
-        if matches!(observed.value, Head::End { .. }) {
+        if matches!(observed.value, Head::Ended { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
         let mut open = self.open_annex(observed).await?;
@@ -208,7 +209,7 @@ impl DatabaseLog {
     pub async fn publish_fired_roots(&self, staged: HeadRoots) -> WriteResult<Versioned<Head>> {
         let (observed, next) = (staged.over(), staged.roots());
         self.require_not_moving(observed).await?;
-        if matches!(observed.value, Head::End { .. }) {
+        if matches!(observed.value, Head::Ended { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed.clone()) }.into());
         }
         let current = self.read_annex(observed).await?.row_deadlines;
@@ -240,10 +241,10 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
         match &observed.value {
-            Head::End { .. } => return Err(Refusal::Ended { current: Box::new(observed) }.into()),
-            Head::Cold(_) => return Err(Refusal::NotWriter.into()),
-            Head::Hot { genesis, .. } if !append_step::within_segment(append.at.0, genesis.base.0) => return Err(Refusal::InvalidBasis.into()),
-            Head::Hot { .. } => {}
+            Head::Ended { .. } => return Err(Refusal::Ended { current: Box::new(observed) }.into()),
+            Head::Sealed { .. } => return Err(Refusal::NotWriter.into()),
+            Head::Open { genesis, .. } if !append_step::within_segment(append.at.0, genesis.base.0) => return Err(Refusal::InvalidBasis.into()),
+            Head::Open { .. } => {}
         }
         let mut open = self.open_annex(observed).await?;
         match append_step::reserving(open.value().row_deadline_append.map(|held| held == append)) {
@@ -278,7 +279,7 @@ impl DatabaseLog {
     async fn cancel_over_head(
         &self, sends: &mut SealSends, head: Versioned<Head>, append: RowDeadlineAppend,
     ) -> WriteResult<Option<Versioned<Head>>> {
-        if !matches!(head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        if !matches!(head.value, Head::Open { .. }) { return Err(Refusal::InvalidBasis.into()); }
         let mut open = self.open_annex(head).await?;
         match append_step::cancelling(open.value().row_deadline_append.map(|held| held == append)) {
             Cancelling::Nothing => return Ok(Some(open.into_parts().0)),
@@ -301,7 +302,7 @@ impl DatabaseLog {
     /// no publication in progress. Empty for an ended head.
     pub async fn nameable_row_deadline_roots(&self, observed: &Versioned<Head>) -> ReadResult<Vec<RowDeadlineRoots>> {
         self.check_head(&observed.value)?;
-        let ended = matches!(observed.value, Head::End { .. });
+        let ended = matches!(observed.value, Head::Ended { .. });
         if ended { return Ok(Vec::new()); }
         let annex = self.read_annex(observed).await?;
         let append = annex.row_deadline_append;
@@ -348,7 +349,7 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
         self.require_not_moving(&observed).await?;
-        if matches!(observed.value, Head::End { .. }) {
+        if matches!(observed.value, Head::Ended { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
         let mut open = self.open_annex(observed).await?;
@@ -374,7 +375,7 @@ impl DatabaseLog {
 
     /// The deadline roots of `head`, whose pending append is decided against the end of its log.
     async fn roots_decided_at(&self, head: &Head, annex: &HeadAnnex) -> ReadResult<RowDeadlineRoots> {
-        let through = deadline_w35_step::is_closed(matches!(head, Head::Hot { .. })).then(|| head.recorded());
+        let through = deadline_w35_step::is_closed(matches!(head, Head::Open { .. })).then(|| head.recorded());
         decided_row_deadline_roots(
             self.segments().as_ref(), &self.db, head, through, annex, self.verifier.now().replication(),
         ).await
@@ -385,14 +386,14 @@ impl DatabaseLog {
 pub(crate) fn reserved_within(append: RowDeadlineAppend, base: Lsn) -> bool { append_step::within_segment(append.at.0, base.0) }
 
 pub(crate) async fn decided_row_deadline_roots(
-    segments: &dyn SegmentReads, db: &logkeeper_contract::DbRef,
+    segments: &dyn SegmentReads, db: &DbRef,
     head: &Head, through: Option<Lsn>, annex: &HeadAnnex, replication: logkeeper_contract::Replication,
 ) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
     if pending::ends_below(append.at.0, through.map(|end| end.0)) {
         return Ok(annex.row_deadlines);
     }
-    let (segment, segment_end) = match crate::database_scope::resolve_history_holding(segments, db, head, append.at).await? {
+    let (segment, segment_end) = match crate::database_scope::resolve_history_holding(segments, &crate::log_address::log_ref(db), head, append.at).await? {
         crate::HistoryHolding::Segment { segment, end } => (segment, end),
         crate::HistoryHolding::Released(_) => return Err(Refusal::Busy),
         crate::HistoryHolding::Lost(loss) => return Err(loss.into_refusal()),
@@ -438,7 +439,7 @@ pub(crate) async fn decided_row_deadline_roots(
 pub(crate) fn roots_at_durable_point(head: &Head, annex: &HeadAnnex, durable: Option<Lsn>) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
     let hot_base = match head {
-        Head::Hot { genesis, .. } => Some(genesis.base.0),
+        Head::Open { genesis, .. } => Some(genesis.base.0),
         _ => None,
     };
     match pending::after_loss(append.at.0, durable.map(|durable| durable.0), hot_base) {
@@ -469,19 +470,19 @@ mod tests {
         use std::time::Duration;
         use bytes::Bytes;
         use logkeeper_contract::{
-            Birth, CellId, Next, NodeId, NoRoots, Replication, Scope, SealEnvelope, Sealed,
-            WriteError, Writer as _,
+            Birth, Next, NodeId, Replication, SealEnvelope, Sealed,
+            WriteError, Writer as _, root_digest,
         };
         use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
-        use crate::{CellLimits, PoolLog};
+        use crate::{CellLimits, PoolLog, log_address::{cluster, group_id}};
 
         let db = uuid::Uuid::from_u128(905);
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
         let keys = world.lock().unwrap().segment_keys();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = crate::memory::named("test", "pool");
         let inner = MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool),
         );
         let faults = Arc::new(FaultLog::new(inner));
         let db_log = PoolLog::over(
@@ -489,17 +490,18 @@ mod tests {
             Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
+        let log_ref = db_log.log_ref();
         let cold = db_log.heads().birth(
-            &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+            &db_log.db, Birth::empty(log_ref.log, root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log_ref, cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
-        w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [7; 32])])
+        w1.send(Lsn(1), vec![Record::new(Bytes::from_static(b"r1"), [7; 32])])
             .unwrap().await.unwrap();
         let Sealed::Hot { head: second, writer: w2 } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log_ref, first.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
 
         let mut annex = HeadAnnex::default();
@@ -569,8 +571,8 @@ mod tests {
         // The same lookup after replacement must still open the old generation.
         let next = RowDeadlineRoots { slots: Some([3; 32]), fired: Some([4; 32]) };
         let group = [
-            (Lsn(2), Record::plain(Bytes::from_static(b"r2"), [8; 32])),
-            (Lsn(3), Record::plain(Bytes::from_static(b"r3"), [9; 32])),
+            (Lsn(2), Record::new(Bytes::from_static(b"r2"), [8; 32])),
+            (Lsn(3), Record::new(Bytes::from_static(b"r3"), [9; 32])),
         ];
         w2.send(Lsn(2), group.iter().map(|(_, record)| record.clone()).collect())
             .unwrap().await.unwrap();
@@ -579,7 +581,7 @@ mod tests {
             faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
         ).await, Err(Refusal::Busy));
         let Sealed::Hot { head: third, .. } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log_ref, second.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let original = faults.plain_batch(&s1, Lsn(1)).await.unwrap();
         assert!(original.seal().verifies_batch(&s1.genesis.header()));

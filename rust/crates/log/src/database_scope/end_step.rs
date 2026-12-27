@@ -56,7 +56,7 @@ pub(super) enum Route<H, S, F> {
     Seal,
     /// A takeover of the head whose control section the caller read.
     Decided,
-    /// The hand-off wake at one Hot revision.
+    /// The hand-off wake at one open revision.
     HandOff,
     /// The successor of a quarantined writer. The seal ends at the batch that a keeper held.
     Recover(H),
@@ -175,7 +175,7 @@ pub(super) fn standing(unstarted: bool, working: Working) -> Standing {
 }
 
 /// Whether a head may only be written by the sender that puts its control into the same write. `scoped` says that heads carry
-/// controls. A wake over a Hot head selects none.
+/// controls. A wake over an open head selects none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (scoped && !(after is Hot))))]
 pub(super) fn needs_its_control(scoped: bool, after: After) -> bool {
     match after {
@@ -207,35 +207,6 @@ pub(super) fn takes(write: Write, over: After) -> bool {
     match (write, over) {
         (Write::Suspend, After::Parked) | (Write::Resumed | Write::HandOff | Write::Stamp, After::Hot) => true,
         (Write::Suspend | Write::Resumed | Write::HandOff | Write::Stamp, _) => false,
-    }
-}
-
-/// Where a head keeps the standing that is written.
-pub(super) enum Form {
-    /// The default one has no record, as on a head that never had another one.
-    Default,
-    Record,
-    /// In the annex itself, where heads carry no records.
-    Inline,
-    /// The head names a record that nobody here can write.
-    Refused,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Default <==> empty,
-        out is Record <==> !empty && scoped,
-        out is Inline <==> !empty && !scoped && !named,
-))]
-pub(super) fn form(empty: bool, scoped: bool, named: bool) -> Form {
-    if empty {
-        Form::Default
-    } else if scoped {
-        Form::Record
-    } else if !named {
-        Form::Inline
-    } else {
-        Form::Refused
     }
 }
 

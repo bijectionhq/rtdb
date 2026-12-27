@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use logkeeper_law::claim_survives_loss;
-use logkeeper_contract::{DbId, Lsn, SegmentId};
+use logkeeper_contract::{LogId, Lsn, SegmentId};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
@@ -36,7 +36,7 @@ pub struct ServedClaim {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RevocationIncident {
-    pub db: DbId,
+    pub db: LogId,
     pub segment: SegmentId,
     pub claim: ServedClaim,
     pub frontier: Lsn,
@@ -49,18 +49,18 @@ pub struct RevocationIncident {
 pub enum ServedRecord {
     /// The reader serves `segment` of `db`, whose first position is `base`,
     /// through `position`. Appended before the position is served.
-    Claim { db: DbId, segment: SegmentId, base: Lsn, position: Lsn },
+    Claim { db: LogId, segment: SegmentId, base: Lsn, position: Lsn },
     /// The segment's surviving end keeps every claim through `through`; a
     /// claim above it stays open.
-    Kept { db: DbId, segment: SegmentId, through: Lsn },
+    Kept { db: LogId, segment: SegmentId, through: Lsn },
     /// A declared loss of the segment with `frontier` revokes the claim.
-    Revoked { db: DbId, segment: SegmentId, frontier: Lsn },
+    Revoked { db: LogId, segment: SegmentId, frontier: Lsn },
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ServedRecord {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == record_key(*self).0))]
-    pub fn db(&self) -> DbId {
+    pub fn db(&self) -> LogId {
         match self {
             ServedRecord::Claim { db, .. } | ServedRecord::Kept { db, .. } | ServedRecord::Revoked { db, .. } => *db,
         }
@@ -93,7 +93,7 @@ pub enum State {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub type Key = (DbId, SegmentId);
+pub type Key = (LogId, SegmentId);
 
 pub open spec fn record_key(record: ServedRecord) -> Key {
     match record {
@@ -614,7 +614,7 @@ impl ServedLedger {
         requires self.invariant(),
         ensures out == self.cell((db.0, segment.0))
     ))]
-    fn lookup(&self, db: DbId, segment: SegmentId) -> State {
+    fn lookup(&self, db: LogId, segment: SegmentId) -> State {
         match self.tails.get(&(db.0, segment.0)) {
             Some(row) => row.state(),
             None => State::Empty,
@@ -628,7 +628,7 @@ impl ServedLedger {
             Some(ServedRecord::Claim { db, segment, base, position })
         } else { None })
     ))]
-    pub fn claim(&self, db: DbId, segment: SegmentId, base: Lsn, position: Lsn) -> Option<ServedRecord> {
+    pub fn claim(&self, db: LogId, segment: SegmentId, base: Lsn, position: Lsn) -> Option<ServedRecord> {
         if self.lookup(db, segment).owes_claim(position) {
             Some(ServedRecord::Claim { db, segment, base, position })
         } else {
@@ -644,7 +644,7 @@ impl ServedLedger {
             _ => None,
         }
     ))]
-    pub fn above_loss(&self, db: DbId, segment: SegmentId, position: Lsn) -> Option<Lsn> {
+    pub fn above_loss(&self, db: LogId, segment: SegmentId, position: Lsn) -> Option<Lsn> {
         match self.lookup(db, segment).loss() {
             Some(f) if !claim_survives_loss(f.0, position.0) => Some(f),
             _ => None,

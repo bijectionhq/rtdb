@@ -1969,8 +1969,8 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
 
 #[tokio::test]
 async fn unborn_fork_disposal_keeps_the_tag_and_refuses_a_late_staging_write() {
-    use logkeeper_contract::{CellId, FeedKey, RetireUnborn, Scope};
-    use rtdb_log::ended::LogEnded;
+    use logkeeper_contract::FeedKey;
+    use rtdb_log::{ended::LogEnded, unborn::RetireUnborn};
     use rtdb_store::register::Db;
     use rtdb_unit_store::publication::UploadTag;
     use rtdb_unit_store::publication::claims::Claimant;
@@ -1983,9 +1983,9 @@ async fn unborn_fork_disposal_keeps_the_tag_and_refuses_a_late_staging_write() {
     let staged = cell.erasure().fork_staging(Db(CHILD)).unwrap();
     let attempt = Uuid::from_u128(42);
     let writer = staged.start(staged.prepare(attempt, 50).await.unwrap()).await.unwrap();
-    let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+    let scope = rtdb_log::memory::named("cell", "pool");
     let retirement = RetireUnborn {
-        child: rtdb_log::log_address::db_ref(&scope, CHILD),
+        child: scope.db(CHILD),
         feed_key: FeedKey::new(CHILD.as_bytes().to_vec()).unwrap(),
         reservation: [1; 32],
         decision: [2; 32],
@@ -1998,7 +1998,7 @@ async fn unborn_fork_disposal_keeps_the_tag_and_refuses_a_late_staging_write() {
     let erasure = cell.erasure();
     let collector = Collector::over(&erasure, cell.keeper_time(DATABASE));
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
-    collector.dispose(&cell.key_retirement, &cell.logs.observer(CHILD), LogEnded::retired_unborn(&retirement, &retirement.receipt()).unwrap()).await.unwrap();
+    collector.dispose(&cell.key_retirement, &cell.logs.observer(CHILD), LogEnded::retired_unborn(&retirement, &retirement.clone().receipt()).unwrap()).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
@@ -2026,8 +2026,8 @@ const TERMINAL_RETENTION_UNTIL: Timestamp = Timestamp(35 * 86_400_000_000 + 3_00
 
 async fn retained_end(
     cell: &Cell, db: Uuid, until: Timestamp,
-) -> (rtdb_log::PoolLog, rtdb_log::terminal_register::Registers, rtdb_store::register::Cell, logkeeper_contract::Head) {
-    use logkeeper_contract::{Next, Lsn};
+) -> (rtdb_log::PoolLog, rtdb_log::terminal_register::Registers, rtdb_store::register::Cell, logkeeper_contract::Versioned<logkeeper_contract::Head>) {
+    use logkeeper_contract::{Ending, Next};
     use rtdb_value::coord::TerminalCut;
     use rtdb_log::{ended::LogEnded, terminal_register::{Registers, ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at}};
     use rtdb_store::register::{CasOutcome, Cell as CellName, Db, Pool};
@@ -2042,8 +2042,8 @@ async fn retained_end(
         retain_for: TERMINAL_RETENTION_SECONDS,
         ..TerminalDecision::successor(Db(OTHER), TerminalCut { position: through.0, time_micros: None }, [7; 32])
     };
-    let end = Next::End(rtdb_log::terminal::decision(Lsn(through.0), decision.memo().unwrap().encode()));
-    let ended = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, parked.version, end)).await.unwrap().into_head();
+    let end = Next::End(Ending::Closed { expected_end: through, memo: decision.memo().unwrap().encode().into_bytes() });
+    let ended = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), parked.version, end)).await.unwrap().into_head();
     let registers = Registers::in_memory();
     let cell_name = CellName::new(scope.cell.as_str());
     let key = TerminalRegisters::terminal_key(&cell_name, Db(db)).unwrap();
@@ -2053,10 +2053,10 @@ async fn retained_end(
     let CasOutcome::Applied(tag) = cas_at(registers.objects(), rtdb_store::register::Expected::at(&key, None).unwrap(), &sealed, 6).await.unwrap() else {
         panic!("the terminal record fixture must be vacant");
     };
-    assert!(LogEnded::read(&registers, &cell_name, db, &ended.value).await.is_err());
+    assert!(LogEnded::read(&registers, &cell_name, db, &ended).await.is_err());
     let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed };
     assert!(matches!(cas_at(registers.objects(), rtdb_store::register::Expected::held(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
-    (pool, registers, cell_name, ended.value)
+    (pool, registers, cell_name, ended)
 }
 
 #[tokio::test]
@@ -2358,7 +2358,7 @@ async fn an_erase_waits_for_the_selection_of_a_sleeping_filtered_fork_and_destro
         let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
         let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, terms).await.unwrap();
         put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
-        cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
+        cell.logs.observer(child).create(birth.root).await.unwrap();
     }
     cell.at(2_000);
     erase_unit(&cell, &mut parent, DATABASE, &[0x11; 16]).await;
@@ -4215,20 +4215,20 @@ async fn dropped_with_an_owed_erase_above_a_root(quarantined: bool, forked: bool
 
     let log = cell.logs.observer(DATABASE);
     let hot = log.head().await.unwrap();
-    let ending = |end| Next::End(Ending::Terminal { expected_end: end, memo: bytes::Bytes::new() });
+    let ending = |end| Next::End(Ending::Closed { expected_end: end, memo: bytes::Bytes::new() });
     let dropped = if quarantined {
         let held = log.segments().latest_seal(&hot.value.segment().unwrap()).await.unwrap().expect("the batch of the erase");
-        let drop = SealEnvelope::new(&log.db, hot.version, ending(held.last)).recovering(held);
+        let drop = SealEnvelope::new(&log.log_ref(), hot.version, ending(held.last)).recovering(held);
         let dropped = log.heads().seal(drop).await.unwrap().into_head();
-        assert!(dropped.value.matches_held_terminal(&log.db, &held));
+        assert!(dropped.value.matches_held_terminal(&log.log_ref(), &held));
         dropped
     } else {
-        let fenced = log.heads().seal(SealEnvelope::new(&log.db, hot.version, Next::Hot { checkpoint: None, last_allowed: None }))
+        let fenced = log.heads().seal(SealEnvelope::new(&log.log_ref(), hot.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await.unwrap().into_head();
         let end = fenced.value.segment().unwrap().genesis.predecessor_end();
-        log.heads().seal(SealEnvelope::new(&log.db, fenced.version, ending(end))).await.unwrap().into_head()
+        log.heads().seal(SealEnvelope::new(&log.log_ref(), fenced.version, ending(end))).await.unwrap().into_head()
     };
-    let ended = rtdb_log::ended::LogEnded::checked(DATABASE, rtdb_log::ended::EndWitness::Drop(&dropped.value)).unwrap();
+    let ended = rtdb_log::ended::LogEnded::checked(DATABASE, rtdb_log::ended::EndWitness::Drop(&dropped)).unwrap();
 
     (cell, log, ended, (at, root))
 }
@@ -5657,6 +5657,36 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     );
 }
 
+/// The head of `lost` as a declared loss above its root at `at` leaves it, continued by `successor`. Nothing seals it.
+async fn lost_after(
+    cell: &Cell, lost: Uuid, at: u64, successor: Uuid,
+) -> logkeeper_contract::Versioned<logkeeper_contract::Head> {
+    use logkeeper_contract::{DurablePoint, EndCause, FenceCertificate, Head, LossCertificate, LossEvidence, Lsn};
+    use rtdb_log::{head_annex::HeadAnnex, succession::{Succession, Successor}};
+
+    let image = rtdb_fold_persisted::durable_roots::newest_object_through(cell.store.as_ref(), lost, Some(Lsn(at))).await.unwrap().unwrap();
+    let checkpoint = image.basis.own_checkpoint().unwrap().clone();
+    let mut head = cell.logs.head(lost).await.unwrap();
+    let segment = head.value.segment().unwrap();
+    let evidence = LossEvidence {
+        keepers: segment.genesis.members.iter().map(|member| member.keeper).collect(), statement: bytes::Bytes::from_static(b"lost quorum"),
+    };
+    let mut annex = HeadAnnex::default();
+    annex.succession = Some(Succession::Lost { successor: Some(Successor { pool: super::cell_logs::CellLogs::scope().pool, db: successor }) });
+    head.annex = annex.encode().unwrap();
+    head.value = Head::Ended {
+        cut: image.cut(),
+        cause: EndCause::Lost {
+            durable: DurablePoint::Checkpoint(Box::new(checkpoint)),
+            certificate: LossCertificate {
+                segment: segment.id, round: head.version.0, members: segment.genesis.members.clone(), evidence,
+                fences: FenceCertificate { replies: Vec::new() },
+            },
+        },
+    };
+    head
+}
+
 /// Hot-epoch staging (unrun): after a declared loss whose successor is live (`is_disposed(L) == false`), an unheld
 /// hot-epoch `StagedPayloadKey` carrying a closed unit blocks erasure settlement (`ERASE_STAGING_HELD`) until
 /// collection retires it without waiting for the successor to end. Collection does so only after the cut of the loss is
@@ -5708,13 +5738,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
     // Once it is, collecting the lost database retires its unheld hot-epoch staged payload while CHILD stays live.
-    let end = logkeeper_contract::Head::End {
-        end: logkeeper_contract::Lsn(at), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        last_masking: logkeeper_contract::Lsn(0),
-        cause: logkeeper_contract::EndCause::Lost {
-            successor: Some(rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), CHILD)),
-        },
-    };
+    let end = lost_after(&cell, DATABASE, at, CHILD).await;
     cell.logs.record_loss(rtdb_log::lost_end::LostEnd::checked(DATABASE, &end).unwrap()).await.unwrap();
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(records.staged_payload_page(DATABASE, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().is_empty());

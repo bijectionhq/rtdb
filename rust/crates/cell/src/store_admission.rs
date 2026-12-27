@@ -12,8 +12,9 @@
 use std::{sync::Arc, time::Duration};
 
 use bijection_effects::{Monotonic, Tick};
-use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal};
+use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
 use rtdb_cell_records::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
+use rtdb_domain::names::CellName;
 use rtdb_log::{KeeperTime, database_scope::CellWriteFence};
 use rtdb_store::register::Cell;
 use rtdb_value::error::{Anomaly, Result};
@@ -120,7 +121,7 @@ impl StoreAdmission {
 }
 
 impl CellWriteFence for StoreAdmission {
-    fn check(&self, cell: &CellId) -> BoxFuture<'_, ReadResult<()>> {
+    fn check(&self, cell: &CellName) -> BoxFuture<'_, ReadResult<()>> {
         let enrollment = self.enrollment.as_ref().map(|enrollment| enrollment.check(cell));
         let own = cell.as_str() == self.cell.as_str();
         Box::pin(async move {

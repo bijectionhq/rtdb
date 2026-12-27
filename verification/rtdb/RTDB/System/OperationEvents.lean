@@ -21,7 +21,6 @@ The first column is Logkeeper's CONTRACT 9.5, read at the pinned revision.
 | Operation | Shipped code | Its events (`kinds`) | What links an event to `Act` |
 | --- | --- | --- | --- |
 | `birth` | `Heads::birth` | none. An execution starts at the birth of its database, and a second birth finds the slot taken (`Condition::Absent`) | `birth_is_silent` |
-| `retireUnborn` | `Heads::retire_unborn` | none. It takes only a slot that no head ever had, so there is no execution | `retire_is_silent` |
 | `annex` | `Heads::set_annex` | `annex` | `Event.act`. At most one: `lands_once` |
 | `fence` | `Maintenance::fence`, `FenceRound::recover` | `ask`, `look`, `fence`, `repair` | `FenceCalls` |
 | `release` | `Maintenance::release` | `fence`, `bytes` | `FenceCalls.Shut`, `DropCalls.Released` |
@@ -136,7 +135,6 @@ inductive Kind where
 /-- The kinds of event that an operation makes, prompt or late. -/
 def kinds : Operation → List Kind
   | .birth => []
-  | .retireUnborn => []
   | .annex => [.annex]
   | .fence => [.ask, .look, .fence, .repair]
   | .release => [.fence, .bytes]
@@ -222,7 +220,7 @@ inductive Event (policy : _root_.Logkeeper.QuorumMeet.Policy) (H : ChainHash D R
   | movePool {through version destination : Nat} {root : Nat → R} (event : t.event n = .move)
       (head : c.head n n (.cold through root) version)
       (after : t.state (n + 1) = { t.state n with
-        pool := destination, ver := (t.state n).ver + 1, now := (t.state n).now + 1 }) :
+        group := destination, ver := (t.state n).ver + 1, now := (t.state n).now + 1 }) :
       Event policy H d0 t c n .movePool
   | lose {S version before left : Nat} {g : Genesis Nat W} {named : List Nat} {p : Checkpoint D R}
       (event : t.event n = .move) (order : left ≤ n) (head : c.head n n (.hot S) version) (body : c.named left S g)
@@ -385,11 +383,6 @@ theorem Makes.act {op : Operation} (made : Makes policy H d0 t c op n) (silent :
 
 /-- A birth makes no event. The execution of the database starts there. -/
 theorem birth_is_silent : ¬ Makes policy H d0 t c .birth n := by
-  rintro ⟨_, inside, _⟩
-  simp [kinds] at inside
-
-/-- Nor does the receipt that takes the slot of a database that was never born. -/
-theorem retire_is_silent : ¬ Makes policy H d0 t c .retireUnborn n := by
   rintro ⟨_, inside, _⟩
   simp [kinds] at inside
 

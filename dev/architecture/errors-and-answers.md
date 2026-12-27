@@ -100,7 +100,7 @@ A row can name several functions that ask one question.
 | `log/src/database_scope/keeper_release.rs` | `ask_empty`, `keeps_segments_in_this_pool` | `MemberAbsence::Silent`, `Err(_) => Ok(true)` | Does this keeper hold nothing? | safe | Silence leaves a duty outstanding unless an operator recorded that store destroyed. A replacement must authenticate its own store. |
 | `log/src/segment_log/commitment.rs` | `birth_evidence` | `from_batch(..).ok()` | Is the first frame a birth? | safe | Runs only on a log without scoped registers. A production log has them and returns before this line, where a birth that does not decode is `Corrupted`. |
 | `log/src/scoped_head.rs` | `seal_read_head` | `try_with(..).ok()` | Did this task already read the head? | cannot fail | The error means "outside such a task". An ordinary read follows. |
-| `log/src/scoped_head/annex_records.rs` | `keep_votes` | `Err(Denied) => absent` | Which votes are recorded? | safe | The write that follows is conditional on absence, so it cannot replace recorded votes. |
+| `log/src/scoped_head/seal_preparations.rs` | `keep_votes` | `Err(Denied) => absent` | Which votes are recorded? | safe | The write that follows is conditional on absence, so it cannot replace recorded votes. |
 | `log/src/held_votes.rs` | `kept_votes` | `.ok().flatten()` | Which votes were kept? | safe | Kept votes only add evidence. Without them the keepers are asked. |
 | `log/src/memory.rs` | `note` | `Err(Denied)` | Can this register be read? | safe | Answers `Unread`. |
 | `log/src/seat.rs` | `settle_live` | `if let Ok`, `Err(_) => Fence` | May the live segment be settled without a fence? | safe | Without a witness or a deadline the segment is fenced. |

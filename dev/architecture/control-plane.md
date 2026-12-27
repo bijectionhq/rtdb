@@ -257,7 +257,7 @@ A spent id by itself establishes neither a parent relation nor that the original
 
 Terminal evidence is create-only at the database and Cold predecessor version.
 The terminal CAS uses that exact predecessor, and the committed End selects the evidence used for replay.
-Logkeeper's `Heads::seal` commits the terminal transition and selected annex together through one exact-predecessor `SealEnvelope`.
+Logkeeper's `Heads::seal` commits the terminal transition and the exact annex together through one exact-predecessor `SealEnvelope`. The annex names the stored evidence by its digest.
 A lifecycle retry key starts with its issue time, 8 big-endian bytes in Unix milliseconds, and `ReceiptKey::issued` refuses a key without one (`rtdb.multi/retry-key-time`) instead of choosing a time for it.
 Its receipt ages from that time, and an expired key answers `KeyExpired` with prior use unknown.
 An operator declares a loss under a retry key of their own: 8 big-endian bytes with its issue time in Unix milliseconds, then 24 random bytes.
@@ -1450,6 +1450,10 @@ The feed classifies ended heads for lifecycle notifications and carries the keep
 Cell lifecycle replay reads and verifies the selected terminal evidence record.
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
 Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.
+`ParkedHead` (fields 8 and 9) and `PoolWatchEnded` (fields 12 and 13) carry `opaque_root_digest` and `proof` from the head register, and no root, basis or masking position. The numbers and names of those three are reserved.
+`PoolWatchEnded.Split.last_segment` holds the seal evidence of a log that was awake at its split, as in `Terminal`.
+A client verifies them offline with the evidence, and the server reads no root object to answer.
+The source reads the head of an ended database and classifies its end from the annex (`rtdb_log::ended::head_end`). A read that failed is an error, and the page does not pass that change.
 Even on the first observation, Logkeeper authenticates the retained genesis and its predecessor evidence.
 For a roll this includes the prior writer's final packet or the empty segment's initial chain, the fence at that exact end and any checkpoint.
 The feed checks the address and selection and compares the result with any head and seal it already holds.

@@ -589,10 +589,11 @@ async fn a_retired_park_without_a_journal_tile_still_needs_the_history_writer() 
     let checkpoint = cold.value.checkpoint().unwrap();
     // A direct admitted Logkeeper drop supplies no RTDB journal entry.
     let roots = cell.storage.parent_roots();
-    let named = log.name_checkpoint(checkpoint, roots.as_ref()).await.unwrap();
+    let root = rtdb_log::ProvenRoot::of_checkpoint(roots.as_ref(), checkpoint).await.unwrap();
+    let named = log.name_checkpoint(checkpoint, &root).await.unwrap();
     log.drop_segment_fixture(&active, &named).await.unwrap();
     log.release_fixture(&active).await.unwrap();
-    assert!(matches!(log.probe_parked_retirement(checkpoint, roots.as_ref()).await.unwrap(),
+    assert!(matches!(log.probe_parked_retirement(checkpoint, Some(&root)).await.unwrap(),
         Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None })));
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     let rows = records.segment_retirements(DATABASE).await.unwrap();

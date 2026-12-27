@@ -41,7 +41,7 @@ never lets an older one through.
 | `Store.replaced`, field `keeps` | `a_merge_keeps`, from Verus `compaction_step::a_merge_loses_only_what_an_erase_hides`. A flush keeps every row: Verus `rewrite_verdict` and `slices_kept`. |
 | `masks` through `mark` | Verus `erase_mark` (`decision::counted`): a reader takes every erase through the mark that it read, and no other. |
 | `reached` | A root is published only over erases that the mark had reached (Verus `erase_mark`, `told_through`), and the mark only rises. That a reader takes its mark after its store is read in the source. Where it does not (`protected_answer`, a follower), `a_page_under_an_earlier_mark` says what the page can lack. |
-| `Store.fork`, fields `kept`, `same`, `old` | `StandingImage.a_child_carries_its_parent` gives the records. That a fork's cut lies at or above the horizon of its parent's merges, and that a reader takes the marks of the whole chain (`read_masks`, `AncestorMarks::Fresh`), are read in the source (`restorable_range`). |
+| `Store.fork`, fields `kept`, `same`, `old` | `StandingImage.a_child_carries_its_parent` gives the records: `f` is the line `StandingImage.continued`, and `continued_agrees` is `same`. That a fork's cut lies at or above the horizon of its parent's merges, and that a reader takes the marks of the whole chain (`read_masks`, `AncestorMarks::Fresh`), are read in the source (`restorable_range`). |
 | `rows` | The rows that `stage_record` writes for a record: Verus `decided_once::stages_each_row`. |
 | `Served` | `Read.PageLaws.served_by`, through the link area `served_page`. |
 | `Acknowledged`, `Performed`, `Backed`, `kept` | As `CommitStep` says. |
@@ -452,8 +452,8 @@ theorem Store.wider [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → 
       same_when_wider (hidden_mono wider (Nat.le_refl _)) (keeps.2 cut above inside t)⟩
 
 /-- **The store of a fork begins with its parent's rows.** The parent held `held` after `n` records of `g`. The fork takes the
-cut `cap`, which the parent's merges still kept and no later restore of the parent took back, and its log has the parent's
-records there (`StandingImage.a_child_carries_its_parent`). Then the parent's rows through the cut are a store of the fork.
+cut `cap`, which the parent's merges still kept and no later restore of the parent took back. Its own log starts at zero, and
+its line `f` has the parent's records through the cut (`StandingImage.continued`). Then the parent's rows through the cut are a store of the fork.
 The fork's readers hide what the parent's erases took, through a mark that had reached those that its merges applied. -/
 theorem Store.fork [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → List (Write K V)}
     {masks : Rec → K → Version V → Bool} {old : Version V → Bool} {f g : Nat → Rec} {k : K}

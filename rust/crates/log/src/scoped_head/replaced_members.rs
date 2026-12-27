@@ -15,7 +15,8 @@ mod replaced_members_step;
 use std::sync::{Arc, Mutex};
 
 use logkeeper::RegisterError;
-use logkeeper_contract::{DbRef, HeadRecord};
+use logkeeper_contract::HeadRecord;
+use rtdb_domain::placement::DbRef;
 
 use super::ScopedHeadRegisters;
 use crate::database_scope::{DatabaseLog, refuting_keeper};
@@ -61,7 +62,7 @@ impl ScopedHeadRegisters {
             let (_, log) = &askers.bound[at];
             let bound = &log.db;
             if replaced_members_step::can_ask(bound.cell == db.cell, bound.pool.domain == db.pool.domain,
-                bound.pool.name == db.pool.name, bound.db.0, db.db.0) {
+                bound.pool.name == db.pool.name, bound.db.as_u128(), db.db.as_u128()) {
                 return Some(log.clone());
             }
             end = at;
@@ -73,11 +74,12 @@ impl ScopedHeadRegisters {
     /// was judged under the statement before the seal. Every refusal here is definite: nothing was written.
     pub(super) async fn refuse_an_answering_member(&self, next: &HeadRecord) -> Result<(), RegisterError> {
         let Some(given_up) = next.head.unrooted_segment() else { return Ok(()) };
-        let log = self.loss_asker(&next.db).ok_or_else(|| RegisterError::Refused {
+        let db = crate::log_address::database(&next.log_ref).map_err(|_| super::malformed())?;
+        let log = self.loss_asker(&db).ok_or_else(|| RegisterError::Refused {
             code: crate::errors::REFUSED_UNAVAILABLE.name.to_owned(),
             detail: "No handle can ask the keepers of the segment that this End gives up".into(),
         })?;
-        let owing = log.inspect_members(&given_up.db, given_up.id(), given_up.members.as_slice(), given_up.issued_ms())
+        let owing = log.inspect_members(&given_up.log_ref, given_up.id(), given_up.members.as_slice(), given_up.issued_ms())
             .await.map_err(|refusal| RegisterError::Refused {
                 code: crate::errors::LOG_SCOPE.name.to_owned(),
                 detail: format!("The keepers of the segment that this End gives up cannot be asked: {refusal:?}"),
@@ -104,7 +106,7 @@ mod tests {
     #[test]
     fn wrapping_the_handle_counter_never_unbinds_another_seal() {
         crate::scoped_head::tests::with_scoped_cell(async |cell| {
-            let (log, registers) = cell.scoped_handle(1, Arc::new(logkeeper_contract::NoRoots), |_| Ok(None));
+            let (log, registers) = cell.scoped_handle(1);
             let pool = crate::PoolLog::new(log, cell.verifier(), crate::CellLimits::TEST_DEFAULT, cell.scope());
             let first = pool.database(Uuid::from_u128(1));
             let second = pool.database(Uuid::from_u128(2));

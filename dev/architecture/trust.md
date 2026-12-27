@@ -206,7 +206,7 @@ A certificate names `{node, cell, pool}` and, for a read follower or a stateless
 The right to write is stated, never inferred: a data-pool certificate carries `urn:logkeeper:role:writer` for a member and `urn:logkeeper:role:reader` for the two reading roles, and one that states neither, both or the wrong one is refused at decode (`pool_role::stated`).
 Verus `pool_role` states these decisions: a role is read only from exactly the names that its own certificate has, and a node or a worker runs only under a certificate that states the writer's access (`only_a_member_runs_a_writer`).
 The processes of the reserved pools `control`, `ingress` and `keepers` have kinds of their own (`PoolRole::of_pool`), so no check for `PoolRole::Member` admits them, and `NodeIdentity::member` gives them no right to write.
-A data-pool certificate also carries `urn:logkeeper:domain:<d>` (Logkeeper R88 §1), and RTDB, as Logkeeper, reads no identity from one that lacks it.
+A data-pool certificate also carries `urn:logkeeper:scope:<d>` for its storage domain, and RTDB, as Logkeeper, reads no identity from one that lacks it.
 The local authority names the domain `local` where the subject names none.
 It states its Logkeeper access once, `urn:logkeeper:role:writer` for a pool member and `urn:logkeeper:role:reader` for a follower or an analytical reader, and a keeper refuses one that states none.
 The keeper transport checks this domain against the node's key home before it opens.

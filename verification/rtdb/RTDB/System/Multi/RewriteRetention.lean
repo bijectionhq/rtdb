@@ -329,6 +329,7 @@ theorem forget_destination (state : Nat → Gate × Option Nat)
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (RootDisk RootPolicy Transfer)
 open PhysicalRetirement (wipe one_loss)
 set_option maxRecDepth 8192
 set_option maxHeartbeats 8000000

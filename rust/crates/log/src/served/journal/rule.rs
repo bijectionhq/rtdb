@@ -18,9 +18,9 @@ pub(super) use rule_step::{Ended, Room, Seat, asks_nothing, room, seat_after, ta
 
 /// What a writer says about the segment that it holds.
 pub(super) struct Held<'a, D, P, H> {
-    pub(super) db: &'a D,
-    /// The pool and the value of the head that installed it.
-    pub(super) pool: &'a P,
+    pub(super) log: &'a D,
+    /// The owner group and the value of the head that installed it.
+    pub(super) owner: &'a P,
     pub(super) value: &'a H,
     /// The value that a head with exactly this segment has.
     pub(super) hot: &'a H,
@@ -28,7 +28,7 @@ pub(super) struct Held<'a, D, P, H> {
     pub(super) consistent: bool,
 }
 
-/// Whether the writer is this log's own: for its database in its pool, and
+/// Whether the writer is this log's own: for its log in its owner group, and
 /// installed by the very head that names its segment. A head that is read
 /// later could be of another generation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -37,15 +37,15 @@ pub(super) struct Held<'a, D, P, H> {
         call_requires(same_head, (held.value, held.hot)),
     ensures
         exists|same_h: bool| #[trigger] call_ensures(same_head, (held.value, held.hot), same_h)
-            && out == (ties(*held.db, *db) && ties(*held.pool, *pool) && same_h && held.consistent),
+            && out == (ties(*held.log, *log) && ties(*held.owner, *owner) && same_h && held.consistent),
 ))]
 pub(super) fn is_own<D: PartialEq, P: PartialEq, H, F: FnOnce(&H, &H) -> bool>(
-    held: Held<'_, D, P, H>, db: &D, pool: &P, same_head: F,
+    held: Held<'_, D, P, H>, log: &D, owner: &P, same_head: F,
 ) -> bool {
     let same_h = same_head(held.value, held.hot);
     #[cfg(verus_keep_ghost)]
     proof! { assert(call_ensures(same_head, (held.value, held.hot), same_h)); }
-    rule_step::owns(held.consistent, same(held.db, db), same(held.pool, pool), same_h)
+    rule_step::owns(held.consistent, same(held.log, log), same(held.owner, owner), same_h)
 }
 
 /// Whether the log takes a writer that a seal gave: it is the log's own, and

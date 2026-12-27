@@ -1,4 +1,8 @@
 //! The fixed entry tag chooses the record codec. No byte in the record is reserved.
+//!
+//! `tag 4 ‖ masking 1 ‖ epoch 8 ‖ witness count 4 ‖ witnesses 24 each ‖ payload`. The masking byte says whether the record
+//! hides something that an earlier one shows, an erase for one. It is 0 or 1, and every other value refuses the frame. The
+//! whole frame is sealed under the segment's key and bound by its plaintext commitment, so nobody but the writer sets it.
 
 #![allow(unexpected_cfgs)]
 
@@ -7,9 +11,9 @@ use rtdb_value::big_endian;
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const RAW: &[u8; 4] = &[b'R', b'T', b'E', 4];
+pub(super) const RAW: &[u8; 4] = &[b'R', b'T', b'E', 5];
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const PACKED: &[u8; 4] = &[b'R', b'T', b'Z', 4];
+pub(super) const PACKED: &[u8; 4] = &[b'R', b'T', b'Z', 5];
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const MAX_DECODED_RECORD_BYTES: usize = 64 * 1024 * 1024;
 
@@ -30,10 +34,15 @@ verus! {
 pub(super) type Project<T> = spec_fn(T) -> Witness;
 
 pub(super) open spec fn count(data: Seq<u8>) -> int {
-    big_endian::value32(data.subrange(12, 16)) as int
+    big_endian::value32(data.subrange(13, 17)) as int
 }
 
-pub(super) open spec fn start(n: int) -> int { 16 + 24 * n }
+pub(super) open spec fn start(n: int) -> int { 17 + 24 * n }
+
+pub(super) open spec fn mask_byte(masking: bool) -> u8 { if masking { 1 } else { 0 } }
+
+/// The masking byte that `data` holds is one of the two that exist.
+pub(super) open spec fn marked(data: Seq<u8>) -> bool { data[4] == 0 || data[4] == 1 }
 
 pub(super) open spec fn row(data: Seq<u8>, i: int) -> Witness {
     let pos = start(i);
@@ -41,10 +50,11 @@ pub(super) open spec fn row(data: Seq<u8>, i: int) -> Witness {
         big_endian::value(data.subrange(pos + 16, pos + 24)) as i64)
 }
 
-pub(super) open spec fn header(data: Seq<u8>, epoch: u64, n: int, packed: bool) -> bool {
+pub(super) open spec fn header(data: Seq<u8>, masking: bool, epoch: u64, n: int, packed: bool) -> bool {
     &&& start(n) <= data.len()
     &&& data.take(4) == (if packed { PACKED@ } else { RAW@ })
-    &&& big_endian::value(data.subrange(4, 12)) == epoch
+    &&& data[4] == mask_byte(masking)
+    &&& big_endian::value(data.subrange(5, 13)) == epoch
     &&& count(data) == n
 }
 
@@ -90,13 +100,15 @@ proof fn keep_prefix(before: Seq<u8>, after: Seq<u8>, n: int)
     requires n >= 0, start(n) <= before.len() <= after.len(), after.take(before.len() as int) == before,
     ensures
         after.take(4) == before.take(4),
-        big_endian::value(after.subrange(4, 12)) == big_endian::value(before.subrange(4, 12)),
+        after[4] == before[4],
+        big_endian::value(after.subrange(5, 13)) == big_endian::value(before.subrange(5, 13)),
         count(after) == count(before),
         forall |i: int| 0 <= i < n ==> #[trigger] row(after, i) == row(before, i),
 {
     assert(after.take(4) =~= before.take(4));
-    assert(after.subrange(4, 12) =~= before.subrange(4, 12));
-    assert(after.subrange(12, 16) =~= before.subrange(12, 16));
+    assert(after.take(before.len() as int)[4] == after[4]);
+    assert(after.subrange(5, 13) =~= before.subrange(5, 13));
+    assert(after.subrange(13, 17) =~= before.subrange(13, 17));
     assert forall |i: int| 0 <= i < n implies #[trigger] row(after, i) == row(before, i) by {
         let p = start(i);
         assert(after.subrange(p, p + 8) =~= before.subrange(p, p + 8));
@@ -134,14 +146,14 @@ proof fn last_row(data: Seq<u8>, n: int, w: Witness)
     ensures
         (out is Some) == fits(witnesses@.len() as int, raw@, candidate),
         out matches Some(data) ==> {
-            &&& header(data@, epoch, witnesses@.len() as int, smaller(raw@, candidate))
+            &&& header(data@, masking, epoch, witnesses@.len() as int, smaller(raw@, candidate))
             &&& forall |i: int| 0 <= i < witnesses@.len() ==> #[trigger] row(data@, i) == project(witnesses@[i])
             &&& data@.skip(start(witnesses@.len() as int)) == payload(raw@, candidate)
             &&& data@.len() == start(witnesses@.len() as int) + payload(raw@, candidate).len()
         },
 ))]
 pub(super) fn encode<T, F: Fn(&T) -> Witness>(
-    epoch: u64, witnesses: &[T], wire: F, raw: &[u8], candidate: Option<&[u8]>,
+    masking: bool, epoch: u64, witnesses: &[T], wire: F, raw: &[u8], candidate: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
     let n = witnesses.len();
     if n > u32::MAX as usize || raw.len() > MAX_DECODED_RECORD_BYTES { return None; }
@@ -150,15 +162,19 @@ pub(super) fn encode<T, F: Fn(&T) -> Witness>(
         _ => (RAW, raw, false),
     };
     let body_len = if packed { body.len() + 4 } else { body.len() };
-    if n > (isize::MAX as usize - 16 - body_len) / 24 { return None; }
-    let mut data = Vec::with_capacity(16 + n * 24 + body_len);
+    if n > (isize::MAX as usize - 17 - body_len) / 24 { return None; }
+    let mut data = Vec::with_capacity(17 + n * 24 + body_len);
     data.extend_from_slice(tag);
+    data.push(if masking { 1 } else { 0 });
     data.extend_from_slice(&big_endian::encode(epoch));
     data.extend_from_slice(&length(n as u32));
     #[cfg(verus_keep_ghost)]
     proof! {
         big_endian::value_bytes(epoch);
         big_endian::value_bytes32(n as u32);
+        assert(data@.take(4) =~= tag@);
+        assert(data@.subrange(5, 13) =~= big_endian::bytes(epoch));
+        assert(data@.subrange(13, 17) =~= big_endian::bytes32(n as u32));
     };
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -166,7 +182,8 @@ pub(super) fn encode<T, F: Fn(&T) -> Witness>(
             i <= n == witnesses@.len(),
             data@.len() == start(i as int),
             data@.take(4) == tag@,
-            big_endian::value(data@.subrange(4, 12)) == epoch,
+            data@[4] == mask_byte(masking),
+            big_endian::value(data@.subrange(5, 13)) == epoch,
             count(data@) == n,
             forall |w: &T| #[trigger] wire.requires((w,)),
             forall |w: &T, row: Witness| #[trigger] wire.ensures((w,), row) ==> row == project(*w),
@@ -212,8 +229,9 @@ pub(super) open spec fn can_store<T>(n: int) -> bool {
 }
 
 pub(super) open spec fn readable<T>(data: Seq<u8>, restore: Restore<T>) -> bool {
-    &&& data.len() >= 16
+    &&& data.len() >= 17
     &&& data.take(4) == RAW@ || data.take(4) == PACKED@
+    &&& marked(data)
     &&& start(count(data)) <= data.len()
     &&& can_store::<T>(count(data))
     &&& forall |i: int| 0 <= i < count(data) ==> #[trigger] restore(row(data, i)) is Some
@@ -270,9 +288,10 @@ fn select_frame(plain: bool, rest: &[u8]) -> Option<Frame<'_>> {
         (out is Ok) == (readable(data@, project) && bounded(data@)),
         (out == Err(Issue::Entry)) == !readable(data@, project),
         (out == Err(Issue::Compression)) == (readable(data@, project) && !bounded(data@)),
-        out matches Ok((epoch, items, frame)) ==> {
-            &&& data@.len() >= 16
-            &&& epoch == big_endian::value(data@.subrange(4, 12))
+        out matches Ok((masking, epoch, items, frame)) ==> {
+            &&& data@.len() >= 17
+            &&& data@[4] == mask_byte(masking)
+            &&& epoch == big_endian::value(data@.subrange(5, 13))
             &&& items@.len() == count(data@)
             &&& forall |i: int| 0 <= i < items@.len() ==> project(row(data@, i)) == Some(#[trigger] items@[i])
             &&& describes(data@, frame)
@@ -280,19 +299,25 @@ fn select_frame(plain: bool, rest: &[u8]) -> Option<Frame<'_>> {
 ))]
 fn split<'a, T, F: Fn(Witness) -> Option<T>>(
     data: &'a [u8], restore: F,
-) -> Result<(u64, Vec<T>, Frame<'a>), Issue> {
-    if data.len() < 16 { return Err(Issue::Entry); }
+) -> Result<(bool, u64, Vec<T>, Frame<'a>), Issue> {
+    if data.len() < 17 { return Err(Issue::Entry); }
     let plain = data.starts_with(RAW);
     if !plain && !data.starts_with(PACKED) { return Err(Issue::Entry); }
-    let Some((epoch, rest)) = big_endian::split(&data[4..]) else { return Err(Issue::Entry) };
+    let masking = match data[4] {
+        0 => false,
+        1 => true,
+        _ => return Err(Issue::Entry),
+    };
+    let Some((epoch, rest)) = big_endian::split(&data[5..]) else { return Err(Issue::Entry) };
     let Some((declared, mut rest)) = split_length(rest) else { return Err(Issue::Entry) };
     #[cfg(verus_keep_ghost)]
     proof! {
-        field(data@, 4, epoch);
-        big_endian::bytes_value32(data@.skip(12));
+        field(data@, 5, epoch);
+        assert(data@.skip(5).skip(8) =~= data@.skip(13));
+        big_endian::bytes_value32(data@.skip(13));
         big_endian::value_bytes32(declared);
-        assert(data@.skip(12).take(4) =~= data@.subrange(12, 16));
-        assert(rest@ =~= data@.skip(16));
+        assert(data@.skip(13).take(4) =~= data@.subrange(13, 17));
+        assert(rest@ =~= data@.skip(17));
         if plain { assert(data@.take(4) =~= RAW@); }
         else { assert(data@.take(4) =~= PACKED@); assert(PACKED@[2] != RAW@[2]); }
     };
@@ -302,7 +327,8 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
     let mut items = Vec::with_capacity(n);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            data@.len() >= 16,
+            data@.len() >= 17,
+            data@[4] == mask_byte(masking),
             data@.take(4) == RAW@ || data@.take(4) == PACKED@,
             items@.len() <= n == count(data@),
             start(n as int) <= data@.len(),
@@ -341,7 +367,7 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
         }
     };
     let Some(frame) = select_frame(plain, rest) else { return Err(Issue::Compression) };
-    Ok((epoch, items, frame))
+    Ok((masking, epoch, items, frame))
 }
 
 #[cfg(verus_keep_ghost)]
@@ -409,8 +435,9 @@ pub(super) open spec fn record(data: Seq<u8>, expand: Inflate) -> Option<Seq<u8>
         (out is Ok) == (readable(data@, project) && record(data@, expand) is Some),
         (out == Err(Issue::Entry)) == !readable(data@, project),
         (out == Err(Issue::Compression)) == (readable(data@, project) && record(data@, expand) is None),
-        out matches Ok((epoch, items, bytes)) ==> {
-            &&& epoch == big_endian::value(data@.subrange(4, 12))
+        out matches Ok((masking, epoch, items, bytes)) ==> {
+            &&& data@[4] == mask_byte(masking)
+            &&& epoch == big_endian::value(data@.subrange(5, 13))
             &&& items@.len() == count(data@)
             &&& forall |i: int| 0 <= i < items@.len() ==> project(row(data@, i)) == Some(#[trigger] items@[i])
             &&& record(data@, expand) == Some(bytes@)
@@ -418,11 +445,11 @@ pub(super) open spec fn record(data: Seq<u8>, expand: Inflate) -> Option<Seq<u8>
 ))]
 pub(super) fn decode<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<Vec<u8>>>(
     data: &[u8], restore: F, inflate: G,
-) -> Result<(u64, Vec<T>, Vec<u8>), Issue> {
+) -> Result<(bool, u64, Vec<T>, Vec<u8>), Issue> {
     #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(project)))]
-    let (epoch, items, frame) = split(data, restore)?;
+    let (masking, epoch, items, frame) = split(data, restore)?;
     #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(expand)))]
     let body = unpack(frame, inflate);
     let Some(bytes) = body else { return Err(Issue::Compression); };
-    Ok((epoch, items, bytes))
+    Ok((masking, epoch, items, bytes))
 }

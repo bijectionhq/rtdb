@@ -155,7 +155,7 @@
     },
     "parked_name_defers_drops_lapsed": {
       "defect": "Lapsed refusal fails parked probe instead of deferring.",
-      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    root_absent || not_found || punctured || lapsed\n}", "replace": ") -> bool {\n    root_absent || not_found || punctured\n}"}],
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    not_found || punctured || lapsed\n}", "replace": ") -> bool {\n    not_found || punctured\n}"}],
       "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "parked_name_defers", "category": "postcondition not satisfied"}]
     },
     "lineage_stamp_ignores_epoch": {

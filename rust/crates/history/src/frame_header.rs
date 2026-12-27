@@ -236,7 +236,7 @@ pub fn derive_idle_witness(
     for round in appends {
         let segment = round.stamps.segment;
         let header = if segment == genesis.id() { genesis } else { tail?.get(&segment)? };
-        if !header.db.same_database(&genesis.db) {
+        if !header.log_ref.same_log(&genesis.log_ref) {
             return None;
         }
         let bound = judge.append_bound(&round.stamps, header, floor).ok()?;
@@ -340,9 +340,9 @@ impl FrameOpening {
         let birth = self.header.birth();
         if let Some(birth) = birth
             && !placement::origin(
-                genesis.db.db.0, u128::from_be_bytes(birth.database().0),
+                genesis.log_ref.log.0, u128::from_be_bytes(birth.database().0),
                 birth.created().map(|(_, epoch)| epoch.0),
-                matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty),
+                matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
             )
         {
             return None;
@@ -675,8 +675,8 @@ mod tests {
 
     fn verified_test_opening(mut header: FrameHeader, at: Lsn) -> crate::frame_facts::VerifiedOpening {
         use logkeeper_contract::{
-            CellId, DbId, DbRef, DomainId, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch,
-            PoolId, PoolName, Predecessor, Signer, Zone, chain_base, plain_root,
+            ClusterId, LogId, LogRef, ScopeId, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch,
+            GroupId, OwnerGroup, Predecessor, Signer, Zone, chain_base, plain_root,
         };
 
         let signer = Signer::from_seed(&[1; 32]);
@@ -684,15 +684,14 @@ mod tests {
             writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("pool").unwrap()), db: DbId(1) },
-            feed_key: FeedKey::for_database(DbId(1)),
+            log_ref: LogRef { cluster: ClusterId::new("cell").unwrap(), owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new("pool").unwrap()), log: LogId(1) },
+            feed_key: FeedKey::for_log(LogId(1)),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
             base: Lsn(1),
-            predecessor: Predecessor::Empty,
+            predecessor: Predecessor::Empty { opaque_root_digest: [0x11; 32] },
             members: (1..=3).map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("euw1-az{n}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(n)) }).collect(),
-            masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         };

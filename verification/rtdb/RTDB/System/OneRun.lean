@@ -48,7 +48,7 @@ nothing.
 | `InOrder.known`, `early` | RTDB, log and recovery | A call takes its checkpoint as an argument. A park and a restore are bound by type: every sender of a park takes a `ParkedRoot`, which holds a `ComparedEnd`, and only the comparison of a fence with an image and the comparison of a restore record with its seal make that end. The writer's `CutRoot`, which only `cut_root` makes, is the one source of a `ParkedRoot`. A declared loss is bound by the type `Continued`, made by the comparison with its successor's birth. The source rule `checkpoint-made` binds how those values are made and which image is compared, and that no other code builds the seal of a park. It alone binds a roll, which takes only the newest published root of its segment. Its Logkeeper part says that a checkpoint is fetched from the store before a fence, a drop or an `End`. A drop's basis is bound by `restorable-floor`. A rule matches text. That the text means `shown` is a reading. |
 | `Evidence.grown` | RTDB, recovery | The folds behind an image, each with the comparison at its end (`ImageChain.Consumed`, link area `image_end`). |
 | `Certificate` | Logkeeper | `confirm` found the evidence, and the writer hashed its log as it signed it. |
-| `Birth` | RTDB, forks | An empty database is born at 0. A child is born from the image of its parent, whose records the ghost segment of `DeclaredLoss.Image` holds. |
+| `Grown.born`, `zero` | RTDB, forks | Every database is born on an empty log of its own, at position 0 (`Log.RootBasis.a_birth_stands_at_zero`). A child differs only in `init`, the image that its birth stored. |
 | `Evidence.kept`, the `lost` premises of `Holds.committed` and `Holds.once`, `Available` | Operator | A declared loss kept these positions, and enough members are there. Without a loss the first three hold of themselves. |
 | `Counted`, `records` | RTDB, log | Each head write takes the next version, and `sealed_epoch` chose the epoch. Verus and the link area `seat_ownership` for the choice. |
 | `Shown` of `Holds.refused` | Store | A read of the register returns an object that it held. |
@@ -237,33 +237,11 @@ theorem Certificate.named (held : HeldTo H d0 t c m) {far j : Nat} (native : Nat
   exact Certified.in_run held.hash b low (certified_of_judged judged) hashed
     (loss_in_run b (Nat.le_refl m) kept)
 
-/-- The records that the database was born with, through `origin`. A database born from an image has the ghost segment
-of its ancestors, sealed there. -/
-def Birth (t : Execution W R X) (origin : Nat) (root : Nat → R) : Prop :=
-  origin = 0 ∨ ∃ P sr, (t.state 0).sealed P = some sr ∧ sr.E = origin ∧ Agree ((t.state 0).log P) root origin
-
-/-- Each later history begins with them. -/
-theorem Birth.holds (hash : ChainInjective H) (b : Built H d0 t m G) {origin : Nat} {root : Nat → R}
-    (birth : Birth t origin root) : Agree root (history (inRun t G m)) origin := by
-  rcases birth with empty | ⟨P, sr, there, cut, agrees⟩
-  · intro p positive low
-    exact absurd low (by omega)
-  · have start := Nat.zero_le m
-    obtain ⟨sr', found, same⟩ := (b.fits 0 start).is_sealed there
-    have ends : sr'.E = origin := same.trans cut
-    have from_ : Agree ((inRun t G 0).log P) root sr'.E := by
-      rw [ends]
-      exact agrees
-    obtain ⟨_, kept, still⟩ := (b.between start (Nat.le_refl m)).keeps_birth hash (b.reachable start) found from_
-    have whole := ((reachable_inv hash (b.reachable (Nat.le_refl m))).history_agree kept).1
-    rw [ends] at still whole
-    exact (whole.trans still).symm
-
 /-- The folds behind an image, as they stood at instant `j`. This is `RecoveredState.Made` with the evidence that each
 fold was compared with, in the place of the history. -/
 inductive Grown (H : ChainHash D R) (d0 : D) (t : Execution W R X) (c : CallsAt Nat Nat W R D X)
     (step : St → R → St) (origin : Nat) (init : St) (j : Nat) : Checkpoint D R → St → Prop
-  | born (p : Checkpoint D R) (here : p.through = origin) (birth : Birth t origin p.root) :
+  | born (p : Checkpoint D R) (here : p.through = origin) (zero : origin = 0) :
       Grown H d0 t c step origin init j p init
   | fold {p q : Checkpoint D R} {parent state : St} {base : D} {seen : List R}
       (before : Grown H d0 t c step origin init j p parent)
@@ -282,9 +260,9 @@ theorem Grown.made (held : HeldTo H d0 t c m) {far j : Nat} (native : NativeTo H
     (∀ S L, (t.state m).lost S = some L → p.through ≤ L.through) →
       Made H d0 step (history (inRun t G m)) origin init p state := by
   induction grown with
-  | born p here birth =>
+  | born p here zero =>
     intro _
-    exact .born p here (birth.holds held.hash b)
+    exact .born p here fun i positive low => absurd low (by omega)
   | @fold p q parent state base seen before kept above consumed walked certificate ih =>
     intro loss
     have position : p.through + seen.length = q.through := consumed.position

@@ -10,7 +10,7 @@ use rtdb_value::error::{BusyKind, Kind};
 use uuid::Uuid;
 
 use super::*;
-use crate::lifecycle::{desk::{ForksView, HeadView}, fork_list_step::ForkGrowth};
+use crate::lifecycle::{desk::{ForksView, HeadView, SealedView}, fork_list_step::ForkGrowth};
 
 /// A pool that keeps its databases in memory. Each names its parent and its state.
 #[derive(Default)]
@@ -50,9 +50,9 @@ impl ActDispatcher for Tree {
             .map(|(child, (_, state))| ForkEntry { child: *child, birth: None, state: *state }).collect();
         let next = (forks.len() > 1).then(|| forks[0].child);
         forks.truncate(1);
-        let head = HeadView {
+        let head = SealedView::of(HeadView {
             version: 1, position: rtdb_value::coord::Lsn(1), time_micros: None, writer_epoch: 1, standing: Standing::default(),
-        };
+        }, None)?;
         Ok(LifecycleReadAnswer::Forks(Some(ForksView { head, growth: ForkGrowth::Never, forks, next })))
     }
 

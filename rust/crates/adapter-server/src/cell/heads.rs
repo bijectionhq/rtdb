@@ -19,10 +19,11 @@ pub fn confirmed(
         ConfirmedKind::Awake { genesis, restorable_floor } => (Kind::Awake(proto::AwakeHead {
             sealed: Some(seal_evidence(&genesis, None, proto::SealKind::Covering)),
         }), restorable_floor),
-        ConfirmedKind::Parked { through, chain, root, basis, last_masking, evidence, restorable_floor } => {
+        ConfirmedKind::Parked { through, chain, opaque_root_digest, proof, evidence, restorable_floor } => {
             use proto::parked_head::Evidence;
             (Kind::Parked(proto::ParkedHead {
-                through, chain: Bytes::copy_from_slice(&chain), root, basis: basis_bytes(&basis), last_masking: Some(last_masking),
+                through, chain: Bytes::copy_from_slice(&chain), opaque_root_digest: Bytes::copy_from_slice(&opaque_root_digest),
+                proof: proof_bytes(&proof),
                 evidence: evidence.map(|evidence| match evidence {
                     ParkedEvidence::Exact(kept) => exact_evidence(&kept).map(Evidence::Exact),
                     ParkedEvidence::FenceBacked(fenced) => Ok(Evidence::FenceBacked(fence_backed(fenced))),
@@ -93,10 +94,9 @@ pub(crate) fn floor_evidence(
     Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }), evidence: Some(evidence), exact_frame })
 }
 
-pub fn basis_bytes(basis: &rtdb_log::physical::RootBasis) -> Bytes {
-    let mut out = Vec::new();
-    basis.put(&mut out);
-    Bytes::from(out)
+/// The proof of a head as every message carries it.
+pub fn proof_bytes(proof: &rtdb_log::physical::DurablePoint) -> Bytes {
+    rtdb_history::fence_evidence::durable_point_bytes(proof).into()
 }
 
 /// A database that moved to another pool, at that pool's route generation.

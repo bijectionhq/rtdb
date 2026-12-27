@@ -1,19 +1,19 @@
 //! The root that a park seals, and the end of the log that it was compared with.
 //!
-//! A head that goes `Cold` names one position and the keeper chain there, and the keepers may then drop the records
+//! A sealed head names one position and the keeper chain there, and the keepers may then drop the records
 //! below it. So the end is compared first: a park compares the end that its fence recovered with the image that the
 //! root was cut from, and a restore compares the packet that holds its record with that record's own acknowledgement.
 //! The receipt of a restore keeps that second comparison with its evidence ([`KeptEnd`]).
 //! Only those two comparisons make a [`ComparedEnd`], and every seal that parks takes one inside a [`ParkedRoot`].
 
-use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Checkpoint, CheckpointEvidence, Digest32, FenceCertificate, EvidenceVerifier, Lsn, NO_ROOT, Next, ParkCheckpoint, ReadResult,
-    SegmentId, SegmentRef,
+    SealedCut, SegmentId, SegmentRef,
 };
 use rtdb_value::error::Result;
 
 use crate::database_scope::{DatabaseLog, fenced_end};
+use crate::proven_root::ProvenRoot;
 use crate::segment_log::ImageEnd;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -112,13 +112,11 @@ impl KeptEnd {
 
 impl DatabaseLog {
     /// The compared `end` of a restore's `segment`, with the evidence that a receipt keeps.
-    /// The rewind masks its own position. Its receipt and the root cut from
-    /// it both carry that position even if the previous image masked less.
     pub fn keep_end(
         &self, segment: &SegmentRef, end: ComparedEnd, seal: BatchSeal, certificate: FenceCertificate,
     ) -> Option<KeptEnd> {
         let fence = Checkpoint::sealed(
-            segment, end.through, end.chain, NO_ROOT, end.through, certificate, Some(seal),
+            segment, end.through, end.chain, NO_ROOT, certificate, Some(seal),
         );
         let park = ParkCheckpoint::verify_now(segment, fence, self.verifier.now()).ok()?;
         KeptEnd::of(segment, seal.previous_last, end.through, park)
@@ -131,24 +129,30 @@ impl DatabaseLog {
     }
 }
 
-/// What a park seals: the encoded root, exact at an end that was compared.
+/// What a park seals: the digest of a root that was read back, exact at an end that was compared, and the masking frontier
+/// that the head shows with it.
 ///
-/// This crate cannot read the root's bytes, so [`Self::cut`] takes their position from the caller. Only the writer's
-/// `CutRoot::park` calls it, on a root that only the writer cuts, and a source rule refuses any other caller.
+/// Only the writer's `CutRoot::store` calls [`Self::cut`], on a root that only the writer cuts, and a source rule refuses any
+/// other caller.
 #[derive(Clone, Debug)]
 pub struct ParkedRoot {
-    root: Bytes,
+    opaque_root_digest: Digest32,
     last_masking: Lsn,
     end: ComparedEnd,
 }
 
 impl ParkedRoot {
-    /// `None` when `root`, exact at `through`, was cut at another position than `end`.
-    pub fn cut(root: Bytes, through: Lsn, last_masking: Lsn, end: ComparedEnd) -> Option<Self> {
-        closing::ends_there(through.0, end.through.0).then_some(Self { root, last_masking, end })
+    /// `None` when `root` was cut at another position than `end`, or over another chain.
+    pub fn cut(root: &ProvenRoot, last_masking: Lsn, end: ComparedEnd) -> Option<Self> {
+        let cut = root.cut();
+        closing::ends_there(cut.through.0, end.through.0, cut.chain == end.chain)
+            .then_some(Self { opaque_root_digest: cut.opaque_root_digest, last_masking, end })
     }
 
     pub(crate) fn through(&self) -> Lsn { self.end.through }
+
+    /// The last record at or below the end that masks earlier ones. The head's annex takes it with the park.
+    pub(crate) fn last_masking(&self) -> Lsn { self.last_masking }
 
     /// A rewind masks the packet it just committed. An inherited masking
     /// position belongs to a stamp and cannot finish a rewind.
@@ -156,15 +160,17 @@ impl ParkedRoot {
         rewind_step::ends_rewind(self.end == kept.end(), self.last_masking.0, self.end.through.0)
     }
 
-    /// The seal that parks the head on this root. The log gives the root its basis.
+    /// The seal that parks the head on this root.
     pub(crate) fn into_next(self) -> Next {
-        Next::Park { root: self.root, through: self.end.through, chain: self.end.chain, last_masking: self.last_masking }
+        Next::Park { cut: SealedCut {
+            through: self.end.through, chain: self.end.chain, opaque_root_digest: self.opaque_root_digest,
+        } }
     }
 
     /// A root that a test parks on with no comparison.
     #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn assumed(root: Bytes, through: Lsn, chain: Digest32, last_masking: Lsn) -> Self {
-        Self { root, last_masking, end: ComparedEnd::assumed(through, chain) }
+    pub fn assumed(root: bytes::Bytes, through: Lsn, chain: Digest32, last_masking: Lsn) -> Self {
+        Self { opaque_root_digest: logkeeper_contract::root_digest(&root), last_masking, end: ComparedEnd::assumed(through, chain) }
     }
 }
 
@@ -186,8 +192,13 @@ mod tests {
     #[test]
     fn a_root_parks_only_at_the_end_that_was_compared() {
         let end = ComparedEnd::assumed(Lsn(6), CHAIN);
-        assert!(ParkedRoot::cut(Bytes::new(), Lsn(5), Lsn(0), end).is_none());
-        let next = ParkedRoot::cut(Bytes::from_static(b"root"), Lsn(6), Lsn(2), end).unwrap().into_next();
-        assert!(matches!(next, Next::Park { through: Lsn(6), chain: CHAIN, last_masking: Lsn(2), .. }));
+        let db = crate::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1));
+        let root = |through, chain| ProvenRoot::assumed(db.clone(), Lsn(through), chain, b"root");
+        assert!(ParkedRoot::cut(&root(5, CHAIN), Lsn(0), end).is_none());
+        assert!(ParkedRoot::cut(&root(6, [8; 32]), Lsn(0), end).is_none());
+        let proven = root(6, CHAIN);
+        let parked = ParkedRoot::cut(&proven, Lsn(2), end).unwrap();
+        assert_eq!(parked.last_masking(), Lsn(2));
+        assert!(matches!(parked.into_next(), Next::Park { cut } if cut == *proven.cut()));
     }
 }

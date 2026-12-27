@@ -207,9 +207,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         |_, _, _| Ok((placed, ())),
     )).await?;
     let opened = async {
-        let own_log = logs.lifecycle_logs().pools.of(&pool).await?;
-        let parent_roots = logs.lifecycle_logs().parent_roots
-            .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
+        let lifecycle = logs.lifecycle_logs();
+        let own_log = lifecycle.pools.of(&pool).await?;
+        let parent_roots = crate::process::root_resolver(&lifecycle)?;
         let opener = follower_opener(
             &storage_configuration, storage, &memory, server.disk_cache(), &effects,
             PoolSeat { replication: own_log.verifier.now().replication(), registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
@@ -226,6 +226,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             return Err(error);
         }
     };
+    heads.bind_seal_history(rtdb_cell_records::seal_history::SealHistory::new(
+        opener.buffers().object_store().clone(), opener.domain_name().into(),
+    ));
     // A follower's one cut-view opener, for its family member reads; its bound is the databases it may follow at once.
     let views = rtdb_cell::cut_views::CutViews::new(
         pool.clone(), own_log, opener.clone(), Arc::clone(&opener.settings().memory),

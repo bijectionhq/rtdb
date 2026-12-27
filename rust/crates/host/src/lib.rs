@@ -35,6 +35,7 @@ pub mod database_runtime;
 mod worker;
 #[cfg(feature = "servers")]
 mod follower;
+pub mod head_objects;
 mod key_births;
 pub mod pool_kek;
 mod firing_authority;

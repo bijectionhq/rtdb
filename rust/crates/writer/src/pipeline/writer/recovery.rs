@@ -63,7 +63,7 @@ pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Vers
 
 /// The opening of a seat from `image`, whose oldest kept segment is `oldest`. A segment that woke from a parked or lost head
 /// must name `image` itself in its genesis, and the image's basis must verify: Logkeeper's recovery theorem starts at a
-/// sealed segment and says nothing below a wake. The loss that bore a database is checked against its predecessor's `End`
+/// sealed segment and says nothing below a wake. The loss that bore a database is checked against its predecessor's end
 /// before the seal (`rtdb_log::seat::Seat::seal_hot`).
 pub(in crate::pipeline) fn opened_from(
     log: &rtdb_log::DatabaseLog, oldest: &logkeeper_contract::SegmentRef, image: &rtdb_fold_persisted::durable_roots::ColdImage,
@@ -78,8 +78,7 @@ pub(in crate::pipeline) fn opened_from(
         rtdb_fold_persisted::errors::ROOT_MISMATCH, "The image a writer opens from is not the one its oldest segment continues",
     ))?;
     if opening.parked() {
-        image.basis.check(&log.db, image.through, &image.chain(), image.last_masking, Some(&image.root), log.verifier.as_ref())
-            .map_err(rtdb_log::basis_refused)?;
+        crate::recovery::check_replay_base(log, image)?;
     }
     Ok(opening)
 }
@@ -654,10 +653,8 @@ impl Writes<'_> {
         let SeatRun { seat, from, roll_error, .. } = run;
         let seat = seat.as_ref().ok_or_else(no_writer)?;
         let from = from.ok_or_else(no_writer)?;
-        let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(
-                        self.database.store.as_ref(), self.database.options.database, from,
-        ).await?;
-        let outcome = match seat.writer.roll(from, published.map(|published| published.into_checkpoint())).await {
+        let handover = crate::recovery::newest_rooted(self.database.store.as_ref(), self.database.options.database, from).await?;
+        let outcome = match seat.writer.roll(from, handover).await {
             Ok(_) => RollOutcome::Rolled,
             Err(error) => {
                 let error = self.unsettled_write(error).await?;
@@ -1142,7 +1139,6 @@ mod tests {
         use std::sync::{Arc, Mutex};
 
         use logkeeper_contract::{Next, SealEnvelope, Sealed};
-        use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
 
         use crate::pipeline::tests::put;
@@ -1159,9 +1155,9 @@ mod tests {
             crate::pipeline::test_support::cell_logs::CellLogs::scope(),
         ).database(DATABASE);
         let current = log.head().await.unwrap();
-        let root = ColdImage::of_cold_head(&current.value).unwrap();
+        let root = cell.logs.image_of(DATABASE, &current).await;
         let Sealed::Hot { head, writer } = log.heads().seal(
-            SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot seal") };
         let script = Arc::new(Mutex::new(VecDeque::new()));
         let (wrapped, _) = InterceptAck::new(writer, Arc::clone(&script));
@@ -1352,7 +1348,6 @@ mod tests {
         use std::sync::Mutex;
 
         use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed};
-        use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{
             PoolLog,
             seat::test_support::{AckRewrite, InterceptAck},
@@ -1393,10 +1388,10 @@ mod tests {
             )
             .database(DATABASE);
             let current = log_a.head().await.unwrap();
-            let root = ColdImage::of_cold_head(&current.value).unwrap();
+            let root = cell.logs.image_of(DATABASE, &current).await;
             let Sealed::Hot { head: head_a, writer: writer_a } = log_a
                 .heads()
-                .seal(SealEnvelope::new(&log_a.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }))
+                .seal(SealEnvelope::new(&log_a.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }))
                 .await
                 .unwrap()
             else {

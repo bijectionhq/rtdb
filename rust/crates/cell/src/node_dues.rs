@@ -6,10 +6,10 @@ use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use logkeeper_contract::{EndCause, Head, Refusal};
+use logkeeper_contract::{Head, Refusal, Versioned};
 use bijection_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error};
-use rtdb_log::ended::LogEnded;
+use rtdb_log::ended::{HeadEnd, LogEnded};
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, Kind, Result};
@@ -194,14 +194,14 @@ pub trait PoolDueWork: Send + Sync {
     async fn serve_woken(&self, db: Db);
 }
 
-/// What the awake timer does with a `Hot` head.
+/// What the awake timer does with a `Open` head.
 #[derive(Debug, PartialEq, Eq)]
 enum AwakeAct {
     /// Ask the live writer for what the due was armed for.
     Ask,
     /// Wake under this basis.
     Wake(WakeBasis),
-    /// Seat over the exact `Hot` revision whose segment a certified quorum fence confirmed.
+    /// Seat over the exact `Open` revision whose segment a certified quorum fence confirmed.
     Recover(ConfirmedSegmentFence),
 }
 
@@ -339,8 +339,8 @@ impl NodePoolDueWork {
                 || collector.owes_puncture_record(issuer.0, position, member.0).await?)
         };
         match (&head.value, &self.family_peers) {
-            (Head::Cold(..), Some(mover)) => self.wake_parked(mover, member, writer_helps()).await?,
-            (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await?,
+            (Head::Sealed { .. }, Some(mover)) => self.wake_parked(mover, member, writer_helps()).await?,
+            (Head::Open { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await?,
             _ => {}
         }
         held_back
@@ -612,7 +612,7 @@ impl NodePoolDueWork {
     }
 
     async fn drive_history_writer(
-        &self, db: Db, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<Head>, mover: &crate::agent::mover::Mover,
+        &self, db: Db, log: &rtdb_log::DatabaseLog, head: &Versioned<Head>, mover: &crate::agent::mover::Mover,
     ) -> Result<()> {
         use rtdb_erasure::HistoryWriter;
         let collection = self.databases.collection();
@@ -620,10 +620,10 @@ impl NodePoolDueWork {
         match (collection.history_writer_needed(opener, log, head).await?, &head.value) {
             (HistoryWriter::NotNeeded, _) => {}
             // The writer cannot know which root is damaged: only this pass read the object. It can sit on another node.
-            (HistoryWriter::ReplaceRoot(root), Head::Hot { .. }) => {
+            (HistoryWriter::ReplaceRoot(root), Head::Open { .. }) => {
                 mover.maintain(db, &MaintenanceWork::ReplaceDamagedRoot { root }).await?;
             }
-            (HistoryWriter::Prune, Head::Hot { .. }) => {
+            (HistoryWriter::Prune, Head::Open { .. }) => {
                 mover.maintain(db, &MaintenanceWork::PruneHistory).await?;
             }
             (_, _) => mover.prune_parked_history(db).await?,
@@ -638,7 +638,7 @@ impl NodePoolDueWork {
             Err(Refusal::NotFound) => return Ok(()),
             Err(error) => return Err(log_error(error)),
         };
-        if matches!(head.value, Head::Hot { .. } | Head::Cold(..)) {
+        if matches!(head.value, Head::Open { .. } | Head::Sealed { .. }) {
             self.arm_live_retired_segments(db, &log).await?;
         }
         self.drive_history_writer(db, &log, &head, mover).await
@@ -745,7 +745,7 @@ impl PoolDueWork for NodePoolDueWork {
         let log = self.log.database(db.0);
         let head = log.head().await.map_err(log_error)?;
         // One that is still being suspended has a writer, which resolves the erase as it parks.
-        let (Head::Cold(..), Some(mover)) = (&head.value, &self.family_peers) else { return Ok(()) };
+        let (Head::Sealed { .. }, Some(mover)) = (&head.value, &self.family_peers) else { return Ok(()) };
         let storage = self.databases.collection().erasure(self.databases.opener());
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
         self.wake_parked(mover, db, collector.writer_due(db.0)).await
@@ -754,13 +754,13 @@ impl PoolDueWork for NodePoolDueWork {
     async fn parked_window(&self, db: Db) -> Result<Option<std::time::Duration>> {
         let log = self.log.database(db.0);
         let head = log.head().await.map_err(log_error)?;
-        if !matches!(&head.value, Head::Cold(..)) { return Ok(None); }
+        if !matches!(&head.value, Head::Sealed { .. }) { return Ok(None); }
         self.databases.opener().parked_floor().readable_window(&log, &head).await.map(Some)
     }
 
     async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool> {
         let head = self.log.database(db.0).head().await.map_err(log_error)?;
-        let (Head::Cold(..), Some(mover)) = (&head.value, &self.family_peers) else { return Ok(false) };
+        let (Head::Sealed { .. }, Some(mover)) = (&head.value, &self.family_peers) else { return Ok(false) };
         let turn = self.wake_turn(db);
         let _turn = had_turn(&turn).await;
         mover.finish_parked_erases(db).await
@@ -1144,7 +1144,7 @@ impl NodeDueExecutor {
         Ok(Self::head_state_from_standing(&view.standing, place.as_ref().map(|(_, p)| p)))
     }
 
-    /// What the awake timer does with `db`'s `Hot` head. This node's own head is reevaluated. Another node's writer
+    /// What the awake timer does with `db`'s `Open` head. This node's own head is reevaluated. Another node's writer
     /// first takes the exact read of its own advertisement, chosen by the genesis's verified writer binding: live at
     /// read start redirects, and a settled absence fences. Only a writer neither live nor settled absent (as after a
     /// handoff that fenced its segment and failed) is recovered, over a certified quorum fence of its segment; an
@@ -1319,9 +1319,11 @@ impl NodeDueExecutor {
         let head = match log.head().await {
             Ok(head) => {
                 rtdb_log::checked_head(&log, &head.value)?;
-                head.value
+                head
             }
-            Err(Refusal::RetiredUnborn { receipt }) => {
+            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => {
+                // Nothing replaces the fence that this read found.
+                let receipt = log.unborn_receipt().await.map_err(log_error)?.ok_or_else(|| log_error(Refusal::Corrupted))?;
                 let ended = LogEnded::from_unborn_receipt(&log.db, &receipt)?;
                 return match self.work.dispose(ended).await? {
                     None => Ok(FireOutcome::Done),
@@ -1334,9 +1336,9 @@ impl NodeDueExecutor {
         self.dispose_head(db, head, since).await
     }
 
-    async fn dispose_head(&self, db: Db, head: Head, since: Millis) -> Result<FireOutcome> {
-        match head {
-            head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } => {
+    async fn dispose_head(&self, db: Db, head: Versioned<Head>, since: Millis) -> Result<FireOutcome> {
+        match crate::head_evidence::feed_end(&head)? {
+            Some(HeadEnd::Dropped | HeadEnd::Decided(_) | HeadEnd::Split { .. }) => {
                 self.end_family(db).await?;
                 match LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await {
                     Ok(ended) => match self.work.dispose(ended).await? {
@@ -1352,8 +1354,8 @@ impl NodeDueExecutor {
                     Err(error) => Err(error),
                 }
             }
-            Head::Hot { .. } | Head::Cold(..) => self.look_at_unended(db, since).await,
-            Head::End { .. } => Ok(FireOutcome::Superseded),
+            None => self.look_at_unended(db, since).await,
+            Some(HeadEnd::Lost { .. }) => Ok(FireOutcome::Superseded),
         }
     }
 
@@ -1633,7 +1635,7 @@ impl DueExecutor for NodeDueExecutor {
             Err(Refusal::NotFound) => return Ok(DuePlace::Here),
             Err(error) => return Err(log_error(error)),
         };
-        let holder = Pool::new(head.pool.name.as_str());
+        let holder = rtdb_cell_records::pool_name::holder(&head)?;
         if holder == self.pool {
             let moving = log.move_control(&head).await.map_err(log_error)?.is_some();
             return Ok(if moving { DuePlace::Held } else { DuePlace::Here });

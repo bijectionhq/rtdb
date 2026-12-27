@@ -30,7 +30,7 @@ pub(super) open spec fn ordered<T>(
 }
 }
 
-/// This digest binds the bytes and masking bits before encryption.
+/// This digest binds the bytes and commitments before encryption.
 /// The positioned plaintext root independently binds the count and commitments.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall |prior: &Digest32, row: &T| #[trigger] step.requires((prior, row)),

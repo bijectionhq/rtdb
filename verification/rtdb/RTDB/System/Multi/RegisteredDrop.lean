@@ -95,6 +95,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.RegisteredDrop
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (Object RootDisk RootRef lookup)
 open _root_.Logkeeper.Composition.Published
 open RecoveredImage RootPublication ReplacementCustody
 open _root_.Logkeeper.Licence (Later Stable Duty World)

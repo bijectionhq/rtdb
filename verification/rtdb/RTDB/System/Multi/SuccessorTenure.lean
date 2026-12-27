@@ -76,7 +76,7 @@ theorem fresh_only :
       initial.epoch < winner.epoch ∧
       (∀ {s : Sys Nat Nat R Nat} {ws : WriterFaithfulTenure s} {grant : Grant},
         Reachable HistoryA.hash [] s → TenureHistorySteps HistoryA.hash [] s ws (takeover row) wf →
-        Matches ws grant → (takeover row).pool = grant.pool →
+        Matches ws grant → (takeover row).group = grant.pool →
         FreshQuorum (takeover row) grant.segment → grant = winner) ∧
       ∀ {u}, Steps HistoryA.hash [] (takeover row) u →
         (∀ p, Committed u 1 p → p ≤ 6) ∧ ¬ FreshQuorum u 1 := by

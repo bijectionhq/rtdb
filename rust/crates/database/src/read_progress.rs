@@ -673,10 +673,10 @@ fn withdrawal_preserves_shadowed_shared_and_translated_postings() {
 
 #[cfg(test)]
 #[test]
-fn mirror_evidence_rejects_a_regressed_head_and_reports_new_masking() {
-    let evidence = MirrorEvidence(QuorumHead { head: Lsn(12), last_masking: Lsn(10) });
-    assert!(evidence.agrees_through(Lsn(10)).unwrap());
-    assert!(!evidence.agrees_through(Lsn(9)).unwrap());
+fn mirror_evidence_rejects_a_regressed_head_and_reports_records_above_the_mirror() {
+    let evidence = MirrorEvidence(QuorumHead { head: Lsn(12) });
+    assert!(evidence.agrees_through(Lsn(12)).unwrap());
+    assert!(!evidence.agrees_through(Lsn(10)).unwrap());
     assert_eq!(evidence.agrees_through(Lsn(13)).unwrap_err().code.name, "rtdb/log-regressed");
 }
 

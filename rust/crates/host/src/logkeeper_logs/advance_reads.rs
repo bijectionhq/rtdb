@@ -9,7 +9,7 @@
 //! This is sharing below the port `rtdb_pool_feed::KeeperAdvanceSource`, and no broker: it subscribes to nothing, keeps no
 //! answer after its read lands, and wakes nobody except by the keepers' answer. Who decides what:
 //!
-//! - `logkeeper::PoolFeed::await_advance` holds one read at the owner and view that it is told. It never looks routes up,
+//! - `logkeeper_contract::GroupFeed::await_advance` holds one read at the owner and view that it is told. It never looks routes up,
 //!   so an owner that moved and one at its cap both answer `Busy`.
 //! - [`held_wait`] tells those two apart by the routes, and holds again only where they changed. It never waits before it asks.
 //! - `rtdb_pool_feed::FeedSubscription` alone backs off, and alone reads the pages.
@@ -22,10 +22,11 @@ use std::{collections::HashMap, hash::Hash, sync::{Arc, Weak}, time::Duration};
 
 use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use logkeeper_contract::{
-    AdvanceRouting, AdvanceStream, DbRef, FeedKeyRange, HeldAdvance, KeeperId, Lsn, MAX_ADVANCE_HOLD_MS, OwnerCursor, PoolFeed,
-    ReadResult, Refusal, SegmentId,
+    AdvanceRouting, AdvanceStream, FeedKeyRange, GroupFeed, HeldAdvance, KeeperId, Lsn, MAX_ADVANCE_HOLD_MS, OwnerCursor, ReadResult,
+    Refusal, SegmentId,
 };
 use parking_lot::Mutex;
+use rtdb_domain::placement::DbRef;
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_pool_feed::{AdvanceWait, ReadRangeError};
 
@@ -72,17 +73,17 @@ pub(super) trait OwnerTails: Send + Sync {
     /// The routes of `range`, keeping `stream` while it is still held.
     fn routes<'a>(&'a self, range: &'a FeedKeyRange, stream: &'a AdvanceStream) -> BoxFuture<'a, ReadResult<AdvanceRouting>>;
 
-    /// One held read at `cursor.owner` under pool view `view`, for at most `bound`.
+    /// One held read at `cursor.owner` under group view `view`, for at most `bound`.
     fn hold<'a>(&'a self, view: u64, cursor: &'a OwnerCursor, bound: Duration) -> BoxFuture<'a, ReadResult<HeldAdvance>>;
 }
 
 impl OwnerTails for logkeeper::Log {
     fn routes<'a>(&'a self, range: &'a FeedKeyRange, stream: &'a AdvanceStream) -> BoxFuture<'a, ReadResult<AdvanceRouting>> {
-        PoolFeed::advance_routes(self, range, std::slice::from_ref(stream))
+        GroupFeed::advance_routes(self, range, std::slice::from_ref(stream))
     }
 
     fn hold<'a>(&'a self, view: u64, cursor: &'a OwnerCursor, bound: Duration) -> BoxFuture<'a, ReadResult<HeldAdvance>> {
-        PoolFeed::await_advance(self, view, cursor, bound)
+        GroupFeed::await_advance(self, view, cursor, bound)
     }
 }
 

@@ -23,20 +23,21 @@ places where RTDB writes the head object itself.
 
 | Handle | Its only holder in production | What it can send |
 | --- | --- | --- |
-| Logkeeper's `Heads` | `HeadActs` (`log/src/database_scope/head_acts.rs`) | `replace`, with a Rust `Route` for each case of `SuccessorCut.Route` but `reseal`; `birth`; `retire_unborn`; `set_annex` |
+| Logkeeper's `Heads` | `HeadActs` (`log/src/database_scope/head_acts.rs`) | `replace`, with a Rust `Route` for each case of `SuccessorCut.Route` but `reseal`; `birth`; `set_annex` |
 | Logkeeper's `Writer` | the seat (`log/src/seat.rs`, `writer/src/recovery.rs`) | `append` and `reseal`. The writer keeps its key private, so RTDB has no copy of it |
 | `SegmentKeys::delete` | `DatabaseLog::delete_segment_key` (`dead_keys.rs`) | the delete of a `DeadKey`, which only Logkeeper makes |
 | `Maintenance` | `DatabaseLog` | `fence`, `drop_segment_past`, `release` |
 | `HeadReads`, `SegmentReads` | `DatabaseLog` | reads |
 | Logkeeper's own `Log`, kept as `native` | `PoolLog` and `DatabaseLog` (`log/src/database_scope.rs`) | `probe_keys` and `wake_retirements` |
-| The store of the head objects | `ScopedHeadRegisters` (`log/src/scoped_head.rs`) | what Logkeeper's operations carry, and three writes of its own: `commit_exact_control`, `write_head` for evidence, and `write_head` for the claim, the cancel and the publication of a private restore |
+| The store of the head objects | `ScopedHeadRegisters` (`log/src/scoped_head.rs`) | what Logkeeper's operations carry, and four writes of its own: the tombstone of `retire_unborn`, `commit_exact_control`, `write_head` for evidence, and `write_head` for the claim, the cancel and the publication of a private restore |
 | `KeeperInspection` | `OwnKeepers` (`keeper_release.rs`), `SegmentShipper` (`recovery_history/segments.rs`) | `absence` and authenticated ciphertext reads |
 
 `OwnKeepers::ask_empty` asks Logkeeper whether a member stores nothing of a segment whose key may still live.
 RTDB supplies the deadline. Logkeeper decides whether a reply started before the deadline.
 The question is a read (`law::absence_answer`). The store after the answer is the store before it, so it makes no event.
 
-RTDB writes the head object itself in three cases. A control write (`Call.control`) keeps the head and takes the next
+RTDB writes the head object itself in four cases. An unborn retirement (`Call.retireUnborn`) creates a tombstone in a slot
+that no head ever had, so no execution of that database exists and it makes no event of one (`Log.UnbornFence`). A control write (`Call.control`) keeps the head and takes the next
 version, which is the event of `set_annex` (`ControlWritten`). Evidence of a birth or a restore (`Call.evidence`) keeps
 the head and the version. A private restore (`Call.restore`) changes what only the restore sees. Every other event of
 a call is made by an operation of Logkeeper.
@@ -94,7 +95,6 @@ variable {W R D X : Type} {H : ChainHash D R} {d0 : D}
 inductive Operation where
   | seal
   | birth
-  | retireUnborn
   | annex
   | append
   | fence
@@ -114,7 +114,7 @@ inductive Call where
   | replace (route : SuccessorCut.Route)
   /-- `HeadActs::birth`. -/
   | birth
-  /-- `HeadActs::retire_unborn`. -/
+  /-- `ScopedHeadRegisters::retire_unborn`: RTDB's tombstone, put create-only at the head key. -/
   | retireUnborn
   /-- `HeadActs::set_annex`. -/
   | annex
@@ -151,7 +151,7 @@ operations too, but of the restore's own execution. -/
 def Call.operation : Call → Option Operation
   | .replace _ => some .seal
   | .birth => some .birth
-  | .retireUnborn => some .retireUnborn
+  | .retireUnborn => none
   | .annex => some .annex
   | .append => some .append
   | .fence => some .fence
@@ -166,15 +166,16 @@ def Call.operation : Call → Option Operation
   | .restore => none
   | .askEmpty _ _ => none
 
-/-- What goes past Logkeeper's client. The question to a keeper is a read, so `Made` has no case for it. The others
-are `Made.control` and `Made.rested`. -/
+/-- What goes past Logkeeper's client. The question to a keeper is a read, and a
+tombstone stands only where no execution ever begins, so `Made` has no case for them. The others are `Made.control` and `Made.rested`. -/
 theorem direct_calls {call : Call} (direct : call.operation = none) :
-    call = .control ∨ call = .evidence ∨ call = .restore ∨ ∃ k S, call = .askEmpty k S := by
+    call = .retireUnborn ∨ call = .control ∨ call = .evidence ∨ call = .restore ∨ ∃ k S, call = .askEmpty k S := by
   cases call with
-  | control => exact .inl rfl
-  | evidence => exact .inr (.inl rfl)
-  | restore => exact .inr (.inr (.inl rfl))
-  | askEmpty k S => exact .inr (.inr (.inr ⟨k, S, rfl⟩))
+  | retireUnborn => exact .inl rfl
+  | control => exact .inr (.inl rfl)
+  | evidence => exact .inr (.inr (.inl rfl))
+  | restore => exact .inr (.inr (.inr (.inl rfl)))
+  | askEmpty k S => exact .inr (.inr (.inr (.inr ⟨k, S, rfl⟩)))
   | _ => cases direct
 
 /-! ## Who made an event -/

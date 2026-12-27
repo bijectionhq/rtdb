@@ -50,9 +50,7 @@
 //! (`Append.holder_counts_no_revoked_store`): it reads the lost segment only
 //! through the `End` ([`logkeeper_contract::AppendExpectation::settle`]).
 
-use logkeeper_contract::{DbId, Head, Predecessor, SegmentGenesis, SegmentHeader, SegmentId};
-#[cfg(test)]
-use logkeeper_contract::RootBasis;
+use logkeeper_contract::{Head, LogId, Predecessor, SegmentGenesis, SegmentHeader, SegmentId};
 
 #[allow(clippy::indexing_slicing, reason = "The record layout fixes each field's bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -71,12 +69,13 @@ pub(super) use tail_end::{TailEnd, TailSettled};
 impl TailEnd {
     /// The end of `segment` as the checked head `head` records it.
     ///
-    /// - `Hot` naming `segment`: open.
-    /// - any other `Hot`: what its genesis predecessor says
+    /// - `Open` naming `segment`: open.
+    /// - any other `Open`: what its genesis predecessor says
     ///   ([`Self::of_predecessor`]).
-    /// - `Cold`, and an `End` by declared loss, split, or a terminal seal of
-    ///   a parked head: what its root basis says ([`Self::in_basis`]).
-    /// - `End` by a terminal seal of a `Hot` head: the fenced final segment
+    /// - `Sealed`, and `Ended` by a close of a sealed head: what the evidence of
+    ///   its cut says ([`Self::in_durable`]).
+    /// - `Ended` by declared loss: [`Self::in_loss`].
+    /// - `Ended` by a close of an `Open` head: the fenced final segment
     ///   recovered every acknowledged position, so a claim on it survives;
     ///   another segment is judged by that segment's predecessor.
     pub fn of(segment: SegmentId, head: &Head) -> Self {
@@ -89,26 +88,9 @@ impl TailEnd {
     /// - `Segment` naming another: further back, at that segment.
     /// - `Checkpoint` (a wake from a park): the park's checkpoint
     ///   ([`TailEnd::in_checkpoint`]).
-    /// - `Root` (a wake from a loss or a fork): its basis.
     /// - `Empty`: the lineage starts here.
     pub fn of_predecessor(segment: SegmentId, predecessor: &Predecessor) -> Self {
         Self::in_predecessor(segment, predecessor, SegmentHeader::id, Vec::clone)
-    }
-
-    /// The end of `segment` as a root basis records it.
-    ///
-    /// - `Lost` with a certificate naming `segment`: that loss's frontier,
-    ///   the same frontier [`logkeeper_contract::LostClaim::covered`] is computed over by
-    ///   [`logkeeper_contract::claim_survives_loss`].
-    /// - `Lost` naming another segment, over a `Sealed` checkpoint of
-    ///   `segment`: its recorded end. The lost segment had replaced it, and
-    ///   its keepers may all be gone.
-    /// - `Lost` naming another segment: further back, at the lost segment.
-    /// - `Checkpoint`: [`TailEnd::in_checkpoint`].
-    /// - `Empty`, `Fork`: the lineage starts here.
-    #[cfg(test)]
-    pub fn of_basis(segment: SegmentId, basis: &RootBasis) -> Self {
-        Self::in_basis(segment, basis, SegmentHeader::id, Vec::clone)
     }
 }
 
@@ -133,19 +115,19 @@ impl Default for ServedLedger {
 
 impl ServedLedger {
     /// The tails of `db` still owed a settlement.
-    pub fn open(&self, db: DbId) -> impl Iterator<Item = &ServedTail> {
+    pub fn open(&self, db: LogId) -> impl Iterator<Item = &ServedTail> {
         let (first, last) = span(db.0);
         self.tails.range(first..=last).filter_map(|(_, row)| row.open())
     }
 
     /// Every database with a tail still owed a settlement.
-    pub fn open_databases(&self) -> Vec<DbId> {
+    pub fn open_databases(&self) -> Vec<LogId> {
         let rows: Vec<u128> = self.tails.iter().filter_map(|((db, _), row)| row.open().map(|_| *db)).collect();
-        each_once(&rows).into_iter().map(DbId).collect()
+        each_once(&rows).into_iter().map(LogId).collect()
     }
 
     /// The record that settles `tail` of `db` by `end`, if `end` decides it.
-    pub fn settlement(db: DbId, tail: &ServedTail, end: &TailEnd) -> Option<ServedRecord> {
+    pub fn settlement(db: LogId, tail: &ServedTail, end: &TailEnd) -> Option<ServedRecord> {
         let segment = tail.segment();
         tail.judge(end).recorded(
             |through| ServedRecord::Kept { db, segment, through },
@@ -156,11 +138,13 @@ impl ServedLedger {
 
 #[cfg(test)]
 mod tests {
-    use super::{DbId, Head, Predecessor, RevocationIncident, RootBasis, SegmentId, ServedClaim, ServedLedger, ServedRecord, ServedTail, TailEnd, TailSettled};
+    use logkeeper_contract::{DurablePoint, EndCause, SealedCut};
+
+    use super::{Head, LogId, Predecessor, RevocationIncident, SegmentId, ServedClaim, ServedLedger, ServedRecord, ServedTail, TailEnd, TailSettled};
     use logkeeper_contract::Lsn;
     use super::codec::SERVED_FORMAT;
 
-    const DB: DbId = DbId(3);
+    const DB: LogId = LogId(3);
 
     fn claim(segment: u128, position: u64) -> ServedRecord {
         ServedRecord::Claim { db: DB, segment: SegmentId(segment), base: Lsn(1), position: Lsn(position) }
@@ -207,7 +191,7 @@ mod tests {
     #[test]
     fn first_loss_before_any_claim_already_bounds_service_and_survives_replay() {
         let segment = SegmentId(7);
-        let other = DbId(4);
+        let other = LogId(4);
         let mut ledger = ServedLedger::replay(&[revoked(7, 5), revoked(7, 9)]);
         assert_eq!(ledger.above_loss(DB, segment, Lsn(8)), Some(Lsn(5)));
         assert_eq!(ledger.above_loss(other, segment, Lsn(8)), None);
@@ -358,25 +342,23 @@ mod tests {
     }
 
     #[test]
-    fn a_basis_born_on_a_loss_names_its_frontier_only_for_the_lost_segment() {
-        let lost = |segment| RootBasis::Lost { durable: logkeeper_contract::DurablePoint::Empty, certificate: certificate(segment) };
-        assert_eq!(TailEnd::of_basis(SegmentId(7), &lost(7)), TailEnd::Lost { frontier: Lsn(0) });
+    fn a_declared_loss_names_its_frontier_only_for_the_lost_segment() {
+        let lost = |segment| Head::Ended {
+            cut: SealedCut::empty([1; 32]),
+            cause: EndCause::Lost { durable: DurablePoint::Empty, certificate: certificate(segment) },
+        };
+        assert_eq!(TailEnd::of(SegmentId(7), &lost(7)), TailEnd::Lost { frontier: Lsn(0) });
         assert_eq!(
-            TailEnd::of_basis(SegmentId(7), &lost(6)),
+            TailEnd::of(SegmentId(7), &lost(6)),
             TailEnd::Before { segment: SegmentId(6), members: Vec::new() },
             "a loss of another segment sends the walk to that segment",
         );
-        assert_eq!(TailEnd::of_basis(SegmentId(7), &RootBasis::Empty), TailEnd::Unrelated);
     }
 
     #[test]
-    fn a_cold_head_born_on_a_loss_settles_by_its_frontier() {
-        let cold = Head::Cold(logkeeper_contract::ColdImage {
-            root: bytes::Bytes::new(),
-            cut: logkeeper_contract::Cut { through: Lsn(0), chain: logkeeper_contract::EMPTY_CHAIN, last_masking: Lsn(0) },
-            basis: RootBasis::Lost { durable: logkeeper_contract::DurablePoint::Empty, certificate: certificate(7) },
-        });
-        assert_eq!(TailEnd::of(SegmentId(7), &cold), TailEnd::Lost { frontier: Lsn(0) });
+    fn a_sealed_head_without_a_checkpoint_settles_nothing() {
+        let sealed = Head::Sealed { cut: SealedCut::empty([1; 32]), proof: DurablePoint::Empty };
+        assert_eq!(TailEnd::of(SegmentId(7), &sealed), TailEnd::Unrelated);
     }
 
     #[test]
@@ -392,12 +374,10 @@ mod tests {
             checkpoint: None,
             header: Box::new(logkeeper_contract::SegmentHeader {
                 format: logkeeper_contract::LOG_FORMAT,
-                db: logkeeper_contract::DbRef {
-                    cell: logkeeper_contract::CellId::new("c").unwrap(),
-                    pool: logkeeper_contract::PoolId::new(
-                        logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("p").unwrap(),
-                    ),
-                    db: logkeeper_contract::DbId(7),
+                log_ref: logkeeper_contract::LogRef {
+                    cluster: logkeeper_contract::ClusterId::new("c").unwrap(),
+                    owner: logkeeper_testkit::test_group("p"),
+                    log: LogId(7),
                 },
                 feed_key: logkeeper_contract::FeedKey::default(),
                 writer: [1; 32],
@@ -407,7 +387,6 @@ mod tests {
                 base: Lsn(1),
                 predecessor_digest: [0; 32],
                 members: Vec::new(),
-                masking_base: Lsn(0),
                 nonce: id,
                 last_allowed: Lsn(100),
                 admission: 0,
@@ -420,6 +399,6 @@ mod tests {
             TailEnd::Before { segment: SegmentId(8), members: Vec::new() },
             "a later segment's base is no end of an earlier one: a loss rewinds positions",
         );
-        assert_eq!(TailEnd::of_predecessor(SegmentId(7), &Predecessor::Empty), TailEnd::Unrelated);
+        assert_eq!(TailEnd::of_predecessor(SegmentId(7), &Predecessor::Empty { opaque_root_digest: [1; 32] }), TailEnd::Unrelated);
     }
 }

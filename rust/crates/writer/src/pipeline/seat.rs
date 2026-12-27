@@ -1,4 +1,4 @@
-//! The writer's entry points on the head register (IDEAL §2, SPEC r4 §3): a writer is installed on a `Hot` head whose
+//! The writer's entry points on the head register (IDEAL §2, SPEC r4 §3): a writer is installed on an open head whose
 //! CAS it won, and appends only to that head's segment.
 
 use rtdb_unit_store::unit_store::UnitStore;
@@ -8,10 +8,10 @@ use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, TenureEvidence, TenureSigner, Unknown,
+    Head, HeadVersion, Lsn, Predecessor, Refusal, TenureEvidence, TenureSigner, Unknown,
     UnknownCause, Versioned, WriteError,
 };
-use rtdb_log::{DatabaseLog, checked_head, log_anomaly, write_anomaly, seat::{RecoveryError, Seat}, segment_log::SeatedLog};
+use rtdb_log::{DatabaseLog, RootBasis, checked_head, log_anomaly, write_anomaly, seat::{RecoveryError, Seat}, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
@@ -553,6 +553,12 @@ impl WriterCore {
         Ok(())
     }
 
+    /// The root that a parked `head` names, read back from its object. `None`: the head is not parked.
+    async fn parked_image(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<ColdImage>> {
+        if !matches!(head.value, Head::Sealed { .. }) { return Ok(None); }
+        self.options.parent_roots.image_of_head(&log.db, head).await
+    }
+
     async fn hydrate_reader(&mut self, database: Uuid, image: ColdImage) -> Result<(OpeningRoot, Committed)> {
         let opening = OpeningRoot { root: image.opened()?, last_masking: image.last_masking, looked: false };
         let state = Committed::from_cold(
@@ -564,10 +570,10 @@ impl WriterCore {
 
 impl SeatLifecycle<'_> {
     async fn reader_recorded_cut(log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_log::scoped_head::RecordedCut>> {
-        if matches!(head.value, Head::Cold(_)) && let Some(registers) = log.scoped_heads() {
+        if matches!(head.value, Head::Sealed { .. }) && let Some(registers) = log.scoped_heads() {
             let observed = registers.observe_restore_basis(&log.db).await.map_err(log_anomaly)?;
             if observed.head != *head {
-                return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The cold head changed before its recorded cut was opened"));
+                return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The parked head changed before its recorded cut was opened"));
             }
             return Ok(Some(observed.cut));
         }
@@ -607,18 +613,24 @@ impl SeatLifecycle<'_> {
         Ok(())
     }
 
-    /// Opens a read-only seat from the checked Cold head or the root selected by the Hot predecessor walk. A reader of the
+    /// Opens a read-only seat from the root of the checked parked head, or from the root that the walk below an open head selects. A reader of the
     /// latest head holds every commit that was acknowledged before it opened, or refuses `rtdb/head-moved` where its segment
     /// was replaced since `head` was read. The caller then reads the head again: this head can answer no more.
     pub(crate) async fn open_reader(
         &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore,
         read_head: ReadHead,
     ) -> Result<()> {
+        match rtdb_log::ended::head_end(&head).map_err(log_anomaly)? {
+            Some(rtdb_log::ended::HeadEnd::Split { .. }) => return Err(Anomaly::ended()),
+            Some(_) => return Err(Anomaly::gone("The database has ended")),
+            None => {}
+        }
         let recorded_cut = Self::reader_recorded_cut(&log, &head).await?;
         let database = &mut *self.database;
+        let parked = database.parked_image(&log, &head).await?;
         let (root, recorded) = match head.value {
-            cold @ Head::Cold(..) => (ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?, cold.recorded()),
-            Head::Hot { segment: id, writer, genesis } => {
+            Head::Sealed { cut, .. } => (parked.ok_or_else(rtdb_log::no_writer)?, cut.through),
+            Head::Open { segment: id, writer, genesis } => {
                 if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
                 let segment = logkeeper_contract::SegmentRef { id, genesis };
                 let (root, tail) = match read_head {
@@ -634,8 +646,7 @@ impl SeatLifecycle<'_> {
                 database.db_log = database.db_log.seated(seat);
                 (root, recorded)
             }
-            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
-            Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
+            Head::Ended { .. } => return Err(Anomaly::gone("The database has ended")),
         };
         let observed = database.db_log.observe();
         let (opening, mut state) = database.hydrate_reader(log.database(), root).await?;
@@ -658,16 +669,14 @@ impl SeatLifecycle<'_> {
         let database = &mut *self.database;
         let version = head.version;
         let epoch = WriterEpoch(version.0);
+        let parked = database.parked_image(&log, &head).await?;
         let (root, below, through, way) = match head.value {
-            cold @ Head::Cold(..) => {
-                let root = ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?;
-                rtdb_fold_persisted::durable_roots::restore_birth_object(
-                    database.store.as_ref(), log.database(), epoch.0, &root,
-                ).await?;
+            Head::Sealed { .. } => {
+                let root = parked.ok_or_else(rtdb_log::no_writer)?;
                 let through = root.through;
                 (root, through, through, crate::recovery::Way::parked(version))
             }
-            Head::Hot { segment: id, writer, genesis } => {
+            Head::Open { segment: id, writer, genesis } => {
                 if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
                 let below = genesis.predecessor_end();
                 let segment = logkeeper_contract::SegmentRef { id, genesis };
@@ -679,7 +688,7 @@ impl SeatLifecycle<'_> {
                 });
                 (looked.root, below, looked.through, looked.way)
             }
-            Head::End { .. } => return Err(rtdb_log::no_writer()),
+            Head::Ended { .. } => return Err(rtdb_log::no_writer()),
         };
         let observed = database.db_log.observe();
         let (opening, state) = database.hydrate_reader(log.database(), root).await?;
@@ -708,19 +717,20 @@ impl SeatLifecycle<'_> {
     ) -> Result<()> {
         let database = &mut *self.database;
         let incomplete = || Anomaly::from_code(crate::errors::INCOMPLETE, "The ended member has no settled readable suffix");
-        let (image, suffix) = match ColdImage::of_end_head(&head.value) {
+        let (image, suffix) = match database.options.parent_roots.image_of_head(&log.db, &head).await? {
             Some(image) => (image, None),
             None => {
                 let TerminalRead::EndedMember = read else {
                     return Err(Anomaly::gone("The database has no retained sealed root"));
                 };
-                let Head::End { end, .. } = &head.value else { return Err(rtdb_log::no_writer()); };
-                let (segment, _) = log.segment_holding_from(&head.value, *end).await.map_err(rtdb_log::log_error)?
+                let Head::Ended { cut, .. } = &head.value else { return Err(rtdb_log::no_writer()); };
+                let end = cut.through;
+                let (segment, _) = log.segment_holding_from(&head.value, end).await.map_err(rtdb_log::log_error)?
                     .into_segment_or_loss()?
                     .ok_or_else(incomplete)?;
                 let store = database.options.domain_objects.as_ref();
-                let (image, tail) = walk_through_for_read(&log, store, &segment, Some(*end)).await?;
-                (image, Some((*end, segment, tail)))
+                let (image, tail) = walk_through_for_read(&log, store, &segment, Some(end)).await?;
+                (image, Some((end, segment, tail)))
             }
         };
         let observed = database.db_log.observe();
@@ -786,7 +796,7 @@ impl SeatLifecycle<'_> {
         Ok(super::Drained { through })
     }
 
-    /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.
+    /// Installs this database as the writer of the open head `won` names, and reports the position it opened at.
     ///
     /// It reads the head first and refuses `rtdb/no-writer` unless the head names the segment `won.writer` writes: a
     /// writer appends nothing until it has observed its own CAS (SPEC r4 §2.3). The segment identifies the tenure, since
@@ -794,8 +804,7 @@ impl SeatLifecycle<'_> {
     /// recorded its own version. A self-seal kept the epoch of the writer it continues at a higher version, and an
     /// annex write moves the version alone. The seat's grant is admitted at that epoch. It opens from `won.root`, replays the
     /// records above it from `won.tail` and its own segment, settles what a previous writer left
-    /// pending, and only then appends. A fork child's first writer appends `Forked` as the first record of its own,
-    /// right after the parent root's `through`.
+    /// pending, and only then appends. A fork child's first writer appends `Forked` at position 1, the first of its own log.
     /// A segment that woke from a parked or lost head must name the root in its genesis, on a basis that verifies
     /// (`opened_from`). What a fork's basis cannot show is checked by [`SeatLifecycle::check_root_basis`].
     pub async fn open_writer(&mut self, won: Won) -> Result<Version> {
@@ -856,15 +865,7 @@ impl SeatLifecycle<'_> {
         // Changing the birth set afterwards would invalidate the merged masks.
         self.database.hold_birth_erases(cold)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
-        // What follows reads a birth root from the store, and so will a recovery of this tenure.
-        rtdb_fold_persisted::durable_roots::restore_birth_object(
-            self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root,
-        ).await?;
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
-        let needs_cold_put = seat_step::open_writer_needs_cold_put(
-            matches!(cold, ColdRoot::Root(_)),
-            matches!(root.basis, RootBasis::Checkpoint(_)),
-        );
         let census_fence = census_fence(
             self.database.options.census_fence_reader.clone(),
             rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
@@ -930,22 +931,14 @@ impl SeatLifecycle<'_> {
                     None => Ok(None),
                 }
             };
-            let cold_put_fut = async {
-                if needs_cold_put {
-                    rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(
-                        store.as_ref(), db_id, writer_epoch.epoch.0, &root,
-                    ).await?;
-                }
-                Ok::<(), Anomaly>(())
-            };
 
             // Every load runs to its end; the first failure in this order is the one reported.
-            let ((state, claim, (limits, census_fence)), (ledgers_preloaded, parked, cold_put)) = bijection_effects::join2(
+            let ((state, claim, (limits, census_fence)), (ledgers_preloaded, parked)) = bijection_effects::join2(
                 bijection_effects::join3(state_fut, claim_fut, policy_fut),
-                bijection_effects::join3(ledger_fut, parked_fut, cold_put_fut),
+                bijection_effects::join2(ledger_fut, parked_fut),
             ).await;
             let (state, claim, limits, census_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, census_fence?);
-            let (ledgers_preloaded, parked, ()) = (ledgers_preloaded?, parked?, cold_put?);
+            let (ledgers_preloaded, parked) = (ledgers_preloaded?, parked?);
             if let Some(limits) = limits {
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
@@ -1008,7 +1001,7 @@ impl SeatLifecycle<'_> {
         if work.archive {
             self.database.recover_archive_prefix(opened).await?;
         }
-        // On a clean Cold wake `tail` is empty (so `recover_archive_prefix` has no tail segments);
+        // On a clean wake `tail` is empty (so `recover_archive_prefix` has no tail segments);
         // only replay if the segment already holds records above `opened`.
         if work.replay {
             self.database.catch_up(through).await?;
@@ -1038,9 +1031,6 @@ impl SeatLifecycle<'_> {
         if seat_step::empty_birth_needs_put(matches!(cold, ColdRoot::Empty { .. }), unwritten) {
             // An empty birth has no inherited catalog to register before it opens.
             rtdb_fold_persisted::durable_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
-        }
-        if seat_step::fallback_cold_put_needed(clean_cold, needs_cold_put) {
-            rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let is_birth = !matches!(cold, ColdRoot::Root(_));
         // An unwritten birth appends its genesis first, whose birth root is the basis at the boundary its segment may
@@ -1147,19 +1137,18 @@ impl SeatLifecycle<'_> {
                 self.database.store.as_ref(),
                 fork.parent,
                 parent.through,
-                rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&parent.reference()),
+                rtdb_fold_persisted::durable_roots::RootNamed::Cut(&rtdb_fold_persisted::durable_roots::checkpoint_cut(parent)),
             ).await,
         }
     }
 
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:
-    /// - a fork child's `RootBasis::Fork` caps the parent checkpoint at its own `through`, and the parent root object
-    ///   that checkpoint names holds the publication the child's `ForkRoot` inherits ([`FORK_ROOT_BASIS`]); the object, read
-    ///   from the store, is remembered for Logkeeper's `RootFetch`, and an open whose read of it fails is refused;
+    /// the parent root object that a fork child's `RootBasis::Fork` names by its checkpoint holds the publication that the
+    /// child's `ForkRoot` inherits ([`crate::errors::FORK_BASIS`]). An open whose read of that object fails is refused.
     async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
         match (cold, basis) {
-            (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap }) => {
-                if !seat_step::fork_basis_matches(Uuid::from_u128(parent.db.db.0) == fork.parent, cap.0, parent.through.0) {
+            (ColdRoot::Fork(fork), RootBasis::Fork { parent }) => {
+                if rtdb_log::log_address::database_id(parent.log_ref.log) != fork.parent {
                     return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 let image = self.load_fork_parent_image(fork, parent).await?;
@@ -1169,13 +1158,12 @@ impl SeatLifecycle<'_> {
                     ),
                     _ => false,
                 };
-                if !parent.names(&image.root) || !inherited {
+                if parent.opaque_root_digest != logkeeper_contract::root_digest(&image.root) || !inherited {
                     return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
-                self.database.options.parent_roots.remember_object(parent.db.clone(), &image);
                 Ok(())
             }
-            (ColdRoot::Fork(_), _) => Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's head is not on a `RootBasis::Fork`")),
+            (ColdRoot::Fork(_), _) => Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's root is not on a `RootBasis::Fork`")),
             _ => Ok(()),
         }
     }
@@ -1236,8 +1224,8 @@ impl SeatLifecycle<'_> {
                 Err(refusal @ (Refusal::Unreachable | Refusal::Busy)) => return Err(rtdb_log::log_error(refusal)),
                 Ok(false) | Err(_) => return Ok(Roll::Fenced),
             }
-            let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
-            match seat.writer.roll_onward(segment.id, published.map(|published| published.into_checkpoint())).await {
+            let handover = crate::recovery::newest_rooted(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
+            match seat.writer.roll_onward(segment.id, handover).await {
                 Ok(end) => Ok(Some(rtdb_log::seat::Recovered::Rolled { end })),
                 Err(error) => Self::settle_roll_onward_error(seat, segment.id, error).await,
             }
@@ -1396,7 +1384,7 @@ impl SeatStatus<'_> {
     }
 }
 
-/// Reuses a pre-warmed read-only [`Committed`] prefix when promoting onto a won `Hot` head only if its root
+/// Reuses a pre-warmed read-only [`Committed`] prefix when promoting onto a won open head only if its root
 /// identity and branch continuity guarantee exact agreement with the won log branch.
 fn take_reusable_prewarmed(
     phase: &mut SeatPhase,
@@ -1435,10 +1423,6 @@ pub(super) async fn seat_version(seat: &SeatedLog) -> Result<HeadVersion> {
     }
     Ok(observed.head.version)
 }
-
-/// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
-pub const FORK_ROOT_BASIS: &str = "rtdb/fork-basis";
-
 
 #[cfg(test)]
 #[tokio::test]
@@ -1653,7 +1637,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
     let sealed = log_b
         .heads()
-        .seal(SealEnvelope::new(&log_b.db, fenced.version(), Next::Hot { checkpoint: None, last_allowed: None }))
+        .seal(SealEnvelope::new(&log_b.log_ref(), fenced.version(), Next::Open { checkpoint: None, last_allowed: None }))
         .await
         .unwrap();
     let Sealed::Hot { head, writer } = sealed else { panic!("expected Hot seal") };
@@ -1704,7 +1688,7 @@ async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
     let head = log_b.head().await.unwrap();
     let segment = head.value.segment().expect("hot head carries segment");
     log_b.fence(&segment).await.unwrap();
-    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Hot { checkpoint: None, last_allowed: None })
+    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Open { checkpoint: None, last_allowed: None })
         .await
         .unwrap();
 
@@ -1772,9 +1756,9 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     let logkeeper_contract::Sealed::Hot { head, writer } = log_b
         .heads()
         .seal(logkeeper_contract::SealEnvelope::new(
-            &log_b.db,
+            &log_b.log_ref(),
             fenced_2.version(),
-            logkeeper_contract::Next::Hot { checkpoint: None, last_allowed: None },
+            logkeeper_contract::Next::Open { checkpoint: None, last_allowed: None },
         ))
         .await
         .unwrap()
@@ -1834,7 +1818,7 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     let head = log_b.head().await.unwrap();
     let segment = head.value.segment().expect("hot head carries segment");
     log_b.fence(&segment).await.unwrap();
-    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Hot { checkpoint: None, last_allowed: None })
+    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Open { checkpoint: None, last_allowed: None })
         .await
         .unwrap();
 

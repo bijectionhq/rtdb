@@ -1295,7 +1295,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     #[cfg(feature = "sim")]
     {
         let (segment, through) = node_handle.simulated_writer(&attachment).await.unwrap();
-        assert_eq!(segment.genesis.db.db.0.to_be_bytes(), *id.0.as_bytes());
+        assert_eq!(segment.genesis.log_ref.log.0.to_be_bytes(), *id.0.as_bytes());
         assert!(through >= segment.genesis.predecessor_end());
         assert!(control_handle.simulated_writer(&attachment).await.is_err());
     }
@@ -1516,7 +1516,7 @@ async fn an_operator_replaces_a_pool_kek_once_however_often_the_request_is_repea
     // The node created the successor and died, so its answer never reached Control.
     let lost = records.order_pool_kek(&cell, &pool, 0, "earlier", 5).await.unwrap();
     let keys = media.log_keys.segment_keys().await.unwrap();
-    assert_eq!(keys.rotate_pool_kek(pool.as_str(), 0).await.unwrap(), keyhome::Rotation::Replaced { by: 1 });
+    assert_eq!(keys.rotate_group_kek(pool.as_str(), 0).await.unwrap(), keyhome::Rotation::Replaced { by: 1 });
     assert_eq!(operator.request_admin(&address, read()).await.unwrap(),
         Reply::PoolKek { pool: pool.clone(), generation: 1, created_by: Some(lost.clone()), unsettled: None });
     let finished = operator.request_admin(&address, rotate(0)).await.unwrap();
@@ -1524,7 +1524,7 @@ async fn an_operator_replaces_a_pool_kek_once_however_often_the_request_is_repea
     assert_eq!((order.replaced, order.successor, &order.ordered), (0, 1, &lost.ordered));
     assert!(order.settled.as_ref().is_some_and(|settled| settled.by.ends_with(".tester")), "{order:?}");
     assert_eq!(other.request_admin(&address, rotate(0)).await.unwrap(), finished);
-    assert_eq!(keys.pool_kek_generation(pool.as_str()).await.unwrap(), 1, "a repeat rotates nothing");
+    assert_eq!(keys.group_kek_generation(pool.as_str()).await.unwrap(), 1, "a repeat rotates nothing");
 
     // A rotation that Control orders itself, and then an outdated generation.
     let Reply::PoolKekRotated { order } = other.request_admin(&address, rotate(1)).await.unwrap()
@@ -1536,7 +1536,7 @@ async fn an_operator_replaces_a_pool_kek_once_however_often_the_request_is_repea
     // Two rotations stand and Control never heard of the first. Its refusal of the outdated repeat settles that order.
     records.order_pool_kek(&cell, &pool, 2, "earlier", 6).await.unwrap();
     for from in [2, 3] {
-        keys.rotate_pool_kek(pool.as_str(), from).await.unwrap();
+        keys.rotate_group_kek(pool.as_str(), from).await.unwrap();
     }
     assert_eq!(operator.request_admin(&address, rotate(2)).await.unwrap_err().kind, moved);
     assert!(records.pool_kek_order(&cell, &pool, 2).await.unwrap().unwrap().settled.is_some());

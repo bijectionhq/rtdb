@@ -39,7 +39,6 @@
     "proof::commitment_step::page_segment": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::commitment_step::accepted_index": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::commitment_step::predecessor_end": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-    "proof::commitment_step::birth_read": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::signed_time_step::wire_bounds": "rust/crates/log/src/signed_time/signed_time_step.rs",
     "proof::signed_time_step::persisted_interval": "rust/crates/log/src/signed_time/signed_time_step.rs",
     "proof::signed_time_step::reuse_fact": "rust/crates/log/src/signed_time/signed_time_step.rs",
@@ -465,23 +464,6 @@
         {
           "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
           "function": "predecessor_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c02_commitment_step_birth_read": {
-      "defect": "Walks past the first batch of an empty log.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-          "find": "    if fork { BirthRead::Fork } else if empty { BirthRead::Retained } else { BirthRead::Earlier }",
-          "replace": "    if fork { BirthRead::Fork } else if !empty { BirthRead::Retained } else { BirthRead::Earlier }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-          "function": "birth_read",
           "category": "postcondition not satisfied"
         }
       ]

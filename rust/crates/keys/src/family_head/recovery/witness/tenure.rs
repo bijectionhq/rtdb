@@ -68,7 +68,7 @@ impl KeeperTenures {
         let tenure = proven
             .ok_or_else(|| fault("Writer tenure evidence does not verify under the source Cell's trust anchors"))?;
         match record_step::check_tenure(
-            tenure.db.pool.domain.as_str() == domain, tenure.db.db.0, database.as_u128(), tenure.holds(Lsn(through)),
+            tenure.log_ref.owner.scope.as_str() == domain, tenure.log_ref.log.0, database.as_u128(), tenure.holds(Lsn(through)),
         ) {
             record_step::TenureCheck::Foreign => Err(fault("Writer tenure evidence names another database")),
             record_step::TenureCheck::Outside => Err(fault("The certified cut lies outside the writer's keeper-authenticated tenure")),

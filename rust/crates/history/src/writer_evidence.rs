@@ -91,9 +91,9 @@ impl WriterSegment {
         cell: &str, database: [u8; 16], segment: [u8; 16], bytes: &[u8], trust: &dyn crate::certificate::EvidenceVerifier,
     ) -> Result<Self, Invalid> {
         let writer = Self::decode(database, segment, bytes)?;
-        let named = &writer.0.db;
+        let named = &writer.0.log_ref;
         admit_segment(
-            cell.as_bytes(), &database, named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(),
+            cell.as_bytes(), &database, named.cluster.as_str().as_bytes(), &named.log.0.to_be_bytes(),
             Invalid::Identity, || crate::certificate::verify_writer(&writer.0, trust),
         )?;
         Ok(writer)
@@ -104,10 +104,10 @@ impl WriterSegment {
         let genesis = SegmentGenesis::decode(bytes).ok_or(Invalid::Malformed)?;
         // WriterSegment opens hosted receipts. Local decisions use SealedFrame
         // and must establish the kind of decision before naming a version.
-        if crate::frame_header::is_local_cell(&genesis.db.cell) { return Err(Invalid::Downgrade); }
+        if crate::frame_header::is_local_cell(&genesis.log_ref.cluster) { return Err(Invalid::Downgrade); }
         let replication = segment_replication(&genesis)?;
         if !crate::frame_header::commitment::segment_identity_matches(
-            &genesis.id().0.to_be_bytes(), &segment, &genesis.db.db.0.to_be_bytes(), &database,
+            &genesis.id().0.to_be_bytes(), &segment, &genesis.log_ref.log.0.to_be_bytes(), &database,
         ) {
             return Err(Invalid::Identity);
         }
@@ -115,10 +115,10 @@ impl WriterSegment {
     }
 
     pub fn cell(&self) -> &str {
-        self.0.db.cell.as_str()
+        self.0.log_ref.cluster.as_str()
     }
     pub fn pool(&self) -> &str {
-        self.0.db.pool.name.as_str()
+        self.0.log_ref.owner.group.as_str()
     }
     pub fn feed_key(&self) -> &[u8] {
         self.0.feed_key.as_bytes()
@@ -132,9 +132,10 @@ impl WriterSegment {
     pub fn genesis_chain(&self) -> [u8; 32] {
         chain_base(self.0.id())
     }
-    pub fn is_create(&self) -> bool {
+    /// Whether this is the first segment of its log. A created and an inherited log both begin with one.
+    pub fn opens_log(&self) -> bool {
         crate::frame_header::commitment::is_create_segment(
-            matches!(self.0.predecessor, logkeeper_contract::Predecessor::Empty),
+            matches!(self.0.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
             self.first_position(),
         )
     }
@@ -143,7 +144,7 @@ impl WriterSegment {
         let batch = BatchSeal::decode(bytes).ok_or(Invalid::Malformed)?;
         let seal = VerifiedSeal::verify(&self.0, &batch).map_err(|_| Invalid::Seal)?;
         Ok(VerifiedBatch {
-            database: self.0.db.db.0.to_be_bytes(),
+            database: self.0.log_ref.log.0.to_be_bytes(),
             seal,
         })
     }

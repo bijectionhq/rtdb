@@ -599,12 +599,12 @@ mod tests {
         let owner_db = uuid::Uuid::from_u128(2);
         let mut seat = LiveOwner {
             ordinal: 0, database: owner_db,
-            pool: logkeeper_testkit::test_pool("third"), installed_head: Some(5),
+            pool: rtdb_log::memory::named("cell", "third").pool, installed_head: Some(5),
         };
         assert_eq!(authority.require_local_owner(&seat, "owner"), Err(Reason::Moved(proto::refusal::Moved {
             pool: "third".into(), route_generation: 3,
         })));
-        seat.pool = logkeeper_testkit::test_pool("owner");
+        seat.pool = rtdb_log::memory::named("cell", "owner").pool;
         authority.require_local_owner(&seat, "owner").unwrap();
         seat.installed_head = None;
         assert!(matches!(authority.require_local_owner(&seat, "owner"), Err(Reason::Unavailable(_))));

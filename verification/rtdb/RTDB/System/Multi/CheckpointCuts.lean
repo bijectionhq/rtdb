@@ -7,6 +7,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.RecoveredImage
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 open RTDB.Core.Resolve
 
 noncomputable section

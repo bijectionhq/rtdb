@@ -27,8 +27,6 @@
     "proof::unnamed_label_step::put_facts": "rust/crates/tx/src/transact/unnamed_label_step.rs",
     "proof::unnamed_label_step::is_standing": "rust/crates/tx/src/transact/unnamed_label_step.rs",
     "proof::floor_step::is_empty_image": "rust/crates/cell-records/src/floor_step.rs",
-    "proof::floor_step::is_first_segment": "rust/crates/cell-records/src/floor_step.rs",
-    "proof::floor_step::first_segment": "rust/crates/cell-records/src/floor_step.rs",
     "proof::union_step::needs_nullable": "rust/crates/columnar/src/documents/union_step.rs",
     "proof::union_step::replaces_children": "rust/crates/columnar/src/documents/union_step.rs",
     "proof::placed::placed_step::has_room": "rust/crates/history/src/audit/placed_step.rs",
@@ -38,7 +36,6 @@
     "proof::laws::a_page_begins_with_a_read_inside_its_budget": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::adjoining_parts_have_the_room_of_the_whole": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::only_a_declaration_is_unknown_without_a_history": "verification/verus/w28_c13_steps/laws.rs",
-    "proof::laws::an_empty_image_is_no_first_segment": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::replacement_ignores_the_order_of_legs": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::a_stated_cache_size_is_kept": "verification/verus/w28_c13_steps/laws.rs"
   },
@@ -226,40 +223,6 @@
         {
           "file": "rust/crates/cell-records/src/floor_step.rs",
           "function": "is_empty_image",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c13_floor_is_first_segment": {
-      "defect": "Takes a later segment for the first one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/floor_step.rs",
-          "find": "    same_database && base == 1\n",
-          "replace": "    same_database\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/floor_step.rs",
-          "function": "is_first_segment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c13_floor_first_segment": {
-      "defect": "Looks the first segment up for a hot head and gives up on a cold one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/floor_step.rs",
-          "find": "        Some(false) | None => if is_cold {",
-          "replace": "        Some(false) | None => if !is_cold {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/floor_step.rs",
-          "function": "first_segment",
           "category": "postcondition not satisfied"
         }
       ]

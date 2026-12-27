@@ -225,7 +225,7 @@ impl Reclamation<'_> {
         let read = log.head().await;
         let absent = matches!(&read, Err(rtdb_log::physical::Refusal::NotFound));
         let Some(head) = step::unless_absent(read, absent).map_err(rtdb_log::log_error)? else { return Ok(None) };
-        let lost = rtdb_log::lost_end::LostEnd::checked(database, &head.value)?;
+        let lost = rtdb_log::lost_end::LostEnd::checked(database, &head)?;
         let lost = self.read_loss(database, log.surviving(&head, lost).await)?;
         if !self.retire_lost_log(log, lost).await? { return Ok(None); }
         let deadline = match CollectionRecords::new(self.storage.store().as_ref()).lost_log(log, &head).await? {

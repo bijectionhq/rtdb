@@ -4,10 +4,10 @@
 #[path = "trim_basis_step.rs"]
 mod trim_basis_step;
 
-use logkeeper_contract::{Checkpoint, DbRef, Lsn, NamedCheckpoint, ReadResult, RootFetch, SegmentRef};
+use logkeeper_contract::{Checkpoint, LogRef, Lsn, NamedCheckpoint, ReadResult, SegmentRef};
 use rtdb_log_release::TrimCut;
 
-use crate::{DatabaseLog, ReleasedRecord};
+use crate::{DatabaseLog, ReleasedRecord, proven_root::ProvenRoot};
 
 /// The durable checkpoint that log records are let go below. It joins the ledger's decision ([`TrimCut`]) to Logkeeper's own
 /// permission to reclaim ([`NamedCheckpoint`]).
@@ -21,6 +21,7 @@ use crate::{DatabaseLog, ReleasedRecord};
 pub struct TrimBasis {
     cut: TrimCut,
     named: NamedCheckpoint,
+    root: ProvenRoot,
 }
 
 impl TrimBasis {
@@ -28,12 +29,15 @@ impl TrimBasis {
 
     pub fn named(&self) -> &NamedCheckpoint { &self.named }
 
-    /// Whether `db`'s records through `through` may go.
-    pub fn covers(&self, db: &DbRef, through: Lsn) -> bool { self.cut.covers(db, through) }
+    /// The proof that the root of [`Self::checkpoint`] was read back.
+    pub fn root(&self) -> &ProvenRoot { &self.root }
+
+    /// Whether the records of `log` through `through` may go.
+    pub fn covers(&self, log: &LogRef, through: Lsn) -> bool { self.cut.covers(log, through) }
 
     /// Lets `segment`'s record at `at` go, if the segment's id is that of its genesis and the cut covers the record.
     pub(crate) fn release(&self, segment: &SegmentRef, at: Lsn) -> Option<ReleasedRecord> {
-        ReleasedRecord::of(&self.cut, segment.consistent(), segment.db(), at)
+        ReleasedRecord::of(&self.cut, segment.consistent(), segment.log_ref(), at)
     }
 
     /// The last position at or below `most` whose record may go.
@@ -47,9 +51,9 @@ impl DatabaseLog {
     /// it on the chain that the public head names. Only the ledger can make a [`TrimCut`], and `TrimBasis` never gives its
     /// own back, so no other caller has one to pass.
     pub async fn confirm_trim(
-        &self, cut: TrimCut, roots: &dyn RootFetch, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, cut: TrimCut, root: &ProvenRoot, unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> ReadResult<TrimBasis> {
-        let named = self.name_checkpoint_past(cut.checkpoint(), roots, unheld).await?;
-        Ok(TrimBasis { cut, named })
+        let named = self.name_checkpoint_past(cut.checkpoint(), root, unheld).await?;
+        Ok(TrimBasis { cut, named, root: root.clone() })
     }
 }

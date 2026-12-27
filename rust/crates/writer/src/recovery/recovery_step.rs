@@ -32,9 +32,6 @@ pub open spec fn looked(last: Option<u64>, below: u64) -> u64 {
     }
 }
 
-/// A root image is the one that a genesis names, where all that the genesis states of it agrees.
-pub open spec fn identical(digest: bool, chain: bool, basis: bool) -> bool { digest && chain && basis }
-
 }
 
 /// Whether a look at the head of version `look` is one at the head that a seal replaces.
@@ -124,23 +121,18 @@ pub(super) fn overtaken(bounded: bool, owner: Option<(bool, u64)>, through: u64)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (named == through)))]
 pub(super) fn names_position(named: u64, through: u64) -> bool { named == through }
 
-/// Whether an image stands for an empty birth. Such a birth has no digest, so only the empty basis does.
+/// Whether an image stands for the birth of a log, which is at position 0. `digest` says that it is the root that the head took
+/// for the birth, and `birth` that the image cuts no record of this log.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> through == 0,
-        out matches Some(same) ==> same == empty,
+        out matches Some(same) ==> same == (digest && birth),
 ))]
-pub(super) fn empty_named(through: u64, empty: bool) -> Option<bool> {
-    if through == 0 { Some(empty) } else { None }
+pub(super) fn birth_named(through: u64, digest: bool, birth: bool) -> Option<bool> {
+    if through == 0 { Some(digest && birth) } else { None }
 }
 
-/// Whether the image at a birth root's position is that root.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == identical(digest, chain, basis)))]
-pub(super) fn root_named(digest: bool, chain: bool, basis: bool) -> bool {
-    digest && chain && basis
-}
-
-/// Whether the image at a parked checkpoint's position is that checkpoint's root. `reference` compares the two references,
+/// Whether the image at a parked checkpoint's position is that checkpoint's root. `reference` compares the two cuts,
 /// and is none where the image has no checkpoint.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (root && reference == Some(true))))]
 pub(super) fn checkpoint_named(root: bool, reference: Option<bool>) -> bool {

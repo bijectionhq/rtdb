@@ -253,7 +253,7 @@ impl Seats {
     /// unknown, as a committed send does that the read does not show.
     async fn landing(&self, adoption: &MoveAdoption<'_>, cut: u64, adopted: &HeadObservation) -> Result<Landing> {
         let MoveAdoption { log, old, fence, .. } = *adoption;
-        let settlement = Next::Move { to: log.db.pool.clone() }.settle_unknown(HeadVersion(cut), &adopted.head, adopted.last_seal);
+        let settlement = Next::Move { to: log_address::group_id(&log.db.pool) }.settle_unknown(HeadVersion(cut), &adopted.head, adopted.last_seal);
         use movement_step::Review;
         match movement_step::settlement(settlement_read(settlement)) {
             Review::Control => {
@@ -296,8 +296,8 @@ impl Seats {
     async fn move_membership(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<MoveMembership> {
         let opener = self.databases.opener();
         let reader = match &head.value {
-            Head::End { .. } => opener.sealed_reader_at_head(log.clone(), head.clone()).await?,
-            Head::Cold(_) | Head::Hot { .. } => opener.recorded_reader_at_head(log.clone(), head.clone()).await?,
+            Head::Ended { .. } => opener.sealed_reader_at_head(log.clone(), head.clone()).await?,
+            Head::Sealed { .. } | Head::Open { .. } => opener.recorded_reader_at_head(log.clone(), head.clone()).await?,
         };
         let read = opener.runtime(Arc::new(reader)).await?.read;
         let folded = read.applied_frontier().await?;
@@ -368,10 +368,10 @@ impl Seats {
                     }));
                 }
                 let place = match &observed.head.value {
-                    Head::End { .. } => Place::Ended,
-                    _ if observed.head.pool != log.db.pool => Place::Elsewhere,
-                    Head::Hot { .. } => Place::Hot,
-                    Head::Cold(_) => Place::Parked,
+                    Head::Ended { .. } => Place::Ended,
+                    _ if !log.holds_pool(&observed.head) => Place::Elsewhere,
+                    Head::Open { .. } => Place::Hot,
+                    Head::Sealed { .. } => Place::Parked,
                 };
                 Told::Seen { place, head: observed }
             }
@@ -454,7 +454,7 @@ impl Seats {
             Act::Read => {
                 guard.check().await?;
                 let adopted = destination.observe_head().await.map_err(log_error)?;
-                if adopted.head.pool != destination.db.pool { return Err(log_error(Refusal::Busy)); }
+                if !destination.holds_pool(&adopted.head) { return Err(log_error(Refusal::Busy)); }
                 match MoveFence::open(destination, &adopted).await? {
                     None => Told::Unselected,
                     Some((fence, step)) => {
@@ -568,7 +568,7 @@ pub(super) mod tests {
         let epoch_a2 = obs_a2.writer_epoch.0;
         assert!(epoch_a2 > epoch_a1);
         let me = match &obs_a2.head.value {
-            Head::Hot { writer, .. } => *writer,
+            Head::Open { writer, .. } => *writer,
             other => panic!("expected Hot A2, got {other:?}"),
         };
 

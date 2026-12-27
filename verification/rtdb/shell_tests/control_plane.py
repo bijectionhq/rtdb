@@ -3867,10 +3867,11 @@ class ControlPlaneShellTests(ShellCase):
         for original, replacement in (
             ("Ok(_) => {\n                let end = ", "Ok(_) | Err(_) => {\n                let end = "),
             ("HeadProof::Ended { told: end.is_some() }", "HeadProof::Ended { told: true }"),
-            ("None => (HeadProof::Absent, None, None),", "None => (HeadProof::Unborn, None, None),"),
-            ("RegistersNext::Keep => DropProof::Unproven,", "RegistersNext::Keep => DropProof::Disposed,"),
-            ("DropProof::Disposed => Ok(()),\n            DropProof::Unproven => Err(",
-             "DropProof::Disposed | DropProof::Unproven => Ok(()),\n            _ => Err("),
+            ("None => ((HeadProof::Absent, None, None), None),", "None => ((HeadProof::Unborn, None, None), None),"),
+            ("(RegistersNext::Disposed, None) | (RegistersNext::Keep, _) => DropProof::Unproven,",
+             "(RegistersNext::Keep, Some(head)) => DropProof::Disposed { head },\n            _ => DropProof::Unproven,"),
+            ("DropProof::Unproven => Err(", "DropProof::Unproven if true => Ok(()),\n            DropProof::Unproven => Err("),
+            ("self.delete_evidence(cell, pool, db, LastHead::Ended(&head)).await", "self.delete_evidence(cell, pool, db, LastHead::Unborn).await"),
             ("if bound_pool != *pool && self.names_as_its_own(&bound_pool, name, db).await? {", "if false {"),
             ("        if let Some(elsewhere) = named_elsewhere {\n            return Err(", "        if let Some(elsewhere) = named_elsewhere {\n            let _ = ("),
         ):
@@ -6527,8 +6528,8 @@ class ControlPlaneShellTests(ShellCase):
         law = "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)"
         for original, mutant in (
             ("observed.writer_epoch != writer_epoch", "false"),
-            (".lineage_stamps.insert(namespace)", ".lineage_stamps.contains(&namespace)"),
-            ("self.open_annex(observed.head).await?;\n            if !annex", "self.open_annex(a_previous_head).await?;\n            if !annex"),
+            ("!annex.value_mut().stamp_lineage(namespace)?", "annex.value_mut().stamp_lineage(namespace)?"),
+            ("self.open_annex(observed.into_head()).await?;\n            if !annex", "self.open_annex(a_previous_head).await?;\n            if !annex"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

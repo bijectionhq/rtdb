@@ -177,15 +177,16 @@ impl<R> InMemoryHostedHarness<R> {
             ports: PoolPorts { masking_marks: Some(marks), ..PoolPorts::isolated() },
         }).unwrap();
         let log = DatabaseLog::open(
-            Arc::new(keepers.handle(1, storage.parent_roots())), keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), ID,
+            Arc::new(keepers.handle(1)), keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), ID,
         );
         let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         durable_roots::put_birth_root(storage.store(), ID, &cold, None).await.unwrap();
         let current = log.create(cold.root.clone()).await.unwrap();
-        let seal = SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None });
+        let root = storage.parent_roots().image_of_head(&log.db, &current).await.unwrap().unwrap();
+        let seal = SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None });
         let Sealed::Hot { head, writer } = log.heads().seal(seal).await.unwrap() else { panic!("expected writer seat") };
         let won = rtdb_writer::recovery::Won {
-            log, writer, version: head.version, root: ColdImage::of_cold_head(&current.value).unwrap(), tail: Vec::new(),
+            log, writer, version: head.version, root, tail: Vec::new(),
         };
         let writer = Arc::new(storage.writer_database(ID).await.unwrap());
         writer.open_writer(won).await.unwrap();

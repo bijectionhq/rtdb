@@ -1,5 +1,5 @@
-import Logkeeper.PublishedCustody
-import Logkeeper.RegisterObservation
+import RTDB.Log.RootStore
+import RTDB.Log.RootObservation
 import RTDB.System.Multi.FirstPublication
 import RTDB.System.Multi.ProducedPackets
 import RTDB.System.Multi.UploadedSuccessor
@@ -14,8 +14,9 @@ open UploadedSuccessor (predecessorObject firstStore)
 open _root_.RTDB.System.Multi.RegisterObservation (carried)
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootRef Transfer receiver uploaded_transfer)
+open RTDB.Log.RootObservation (Scope exact_read observe)
 open _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.RegisterObservation (Scope observe exact_read)
 open RootPublication
 open PublishedSuccessor (Input)
 
@@ -156,7 +157,7 @@ theorem installed (mark₆ : Nat) :
     old.bytes.catalog = x.tag x.old ∧ old.witness.ref.lastMasking = min mark₆ 6 :=
   ⟨.fence 1 ⟨6, HistoryA.votes, 39⟩ rfl, rfl, rfl⟩
 
-def scope : Scope Nat := ⟨x.db, (state x).pool, 2, (state x).ver, 2, x.prior.tag, 6⟩
+def scope : Scope Nat := ⟨x.db, (state x).group, 2, (state x).ver, 2, x.prior.tag, 6⟩
 
 /-- The caller samples the actual pool, head, register and optional pin together.
 Neither the earlier reply nor a free resolver occurs in the transfer criterion.
@@ -171,7 +172,7 @@ theorem transfer [DecidableEq R]
     let selected := observe (scope run.input) actual ((read run.input).bind fun slot => slot.winner)
       (fun _ => carried old pin) old.witness.ref
     Transfer (receiver selected (firstStore run.input mark₆) keys) policy run.input.digest noRoot old.witness old ↔
-      actual = ⟨run.input.db, (state run.input).pool, 2, 2, 2, 2, 6⟩ ∧
+      actual = ⟨run.input.db, (state run.input).group, 2, 2, 2, 2, 6⟩ ∧
       (pin = none ∨ pin = some old.witness.ref.root) ∧ old.witness.ref ∈ keys := by
   intro old selected
   have r := completed run

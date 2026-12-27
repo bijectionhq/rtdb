@@ -1,4 +1,5 @@
 import Logkeeper.SealPlan
+import RTDB.Log.RootStore
 import RTDB.System.Multi.Record
 
 set_option autoImplicit false
@@ -6,6 +7,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootFetch RootPolicy RootRef RootWitness)
 open Core.Resolve
 
 private theorem opened_member {α β : Type} (f : α → Option β)
@@ -268,19 +270,26 @@ def source : ImageBinding := ⟨2, 2, digest 20, digest 21, 40, 40, 0, [(3, 5, d
 
 def installed : ImportedRoot := ⟨source, digest 30⟩
 
+/-- The log was woken from its birth. The predecessor carries the opaque
+    digest of the parked cut. Logkeeper reads nothing under it, so the
+    digest alone is no proof of a root and is not compared here. -/
+def wokenAtBirth : Option _root_.Logkeeper.SealPlan.Predecessor → Bool
+  | some (.empty _) => true
+  | _ => false
+
 /-- Empty is an observed Logkeeper predecessor, distinct from an absent
     opening. The singleton carries the coordinates, independently of the
     certified version used to compute the expected alignment. -/
 def openSingleton (predecessor : Option _root_.Logkeeper.SealPlan.Predecessor)
     (position : Nat) (header : Option FrameCoordinates) (frontier : Nat)
     (signed : Option Birth) : Option Birth :=
-  if predecessor = some .empty ∧ position = 1 ∧ header.isSome ∧
+  if wokenAtBirth predecessor = true ∧ position = 1 ∧ header.isSome ∧
       header = (StreamBasis.alignedAt 0 frontier).map StreamBasis.coordinates
   then signed else none
 
 theorem opened_predecessor {pred pos header frontier signed birth}
     (hit : openSingleton pred pos header frontier signed = some birth) :
-    pred = some .empty ∧ pos = 1 ∧ header.isSome ∧
+    wokenAtBirth pred = true ∧ pos = 1 ∧ header.isSome ∧
     header = (StreamBasis.alignedAt 0 frontier).map StreamBasis.coordinates ∧ signed = some birth := by
   unfold openSingleton at hit
   split at hit
@@ -292,7 +301,7 @@ theorem opened_predecessor {pred pos header frontier signed birth}
     or a missing genesis observation cannot supply the predecessor. -/
 def birthAt (d : Core.Digest) : Option Birth :=
   if d = digest 1 then
-    openSingleton (some .empty) (batch1 Record.ExampleA.row).last (coordinates d) source.version
+    openSingleton (some (.empty 0)) (batch1 Record.ExampleA.row).last (coordinates d) source.version
       (some (.succeedsLoss 2 ⟨⟨1, 2, 40, some 0⟩, none⟩ installed))
   else none
 
@@ -346,7 +355,7 @@ def Transfer.opening (a : Transfer) (image : ImageBinding) (root : ImportedRoot)
 theorem transfer_opening_iff {a : Transfer} {image root owner signed stream} :
     a.opening image root owner signed = some stream ↔
     a.authorized owner root ∧ root.image = image ∧ owner ≠ 0 ∧ owner ≠ image.source ∧
-    0 < image.version ∧ stream.offset = image.version ∧ a.predecessor = some .empty ∧
+    0 < image.version ∧ stream.offset = image.version ∧ wokenAtBirth a.predecessor = true ∧
     a.position = 1 ∧ a.header = some stream.coordinates ∧ signed = some (.succeedsLoss image.source
       ⟨⟨owner, image.source, image.version, some image.recorded⟩, none⟩ root) := by
   have aligned : StreamBasis.alignedAt 0 image.version = some stream ↔ stream.offset = image.version := by
@@ -380,7 +389,7 @@ theorem transfer_opening_iff {a : Transfer} {image root owner signed stream} :
 theorem transfer_address_iff {a : Transfer} {image root owner signed stream} :
     a.opening image root owner signed = some stream ↔
     a.authorized owner root ∧ root.image = image ∧ owner ≠ 0 ∧ owner ≠ image.source ∧
-    a.predecessor = some .empty ∧
+    wokenAtBirth a.predecessor = true ∧
     (a.header.bind fun coords =>
       Log.FrameAddress.acceptsGenesis (.imported image.version) coords a.position) =
         some stream.coordinates ∧
@@ -403,7 +412,7 @@ theorem transfer_address_iff {a : Transfer} {image root owner signed stream} :
 
 theorem transfer_opening {a : Transfer} {image root owner signed stream}
     (hit : a.opening image root owner signed = some stream) :
-    a.authorized owner root ∧ root.image = image ∧ a.predecessor = some .empty ∧
+    a.authorized owner root ∧ root.image = image ∧ wokenAtBirth a.predecessor = true ∧
     a.position = 1 ∧ signed = some (.succeedsLoss image.source
       ⟨⟨owner, image.source, image.version, some image.recorded⟩, none⟩ root) := by
   obtain ⟨authority, same, _, _, _, _, pred, pos, _, birth⟩ := transfer_opening_iff.mp hit
@@ -482,7 +491,7 @@ def admittedTransfer : Transfer where
   namedAt := 5
   openedAt := 6
   routedAt := 7
-  predecessor := some .empty
+  predecessor := some (.empty 0)
   position := (batch1 Record.ExampleA.row).last
   header := coordinates (digest 1)
 
@@ -499,10 +508,10 @@ theorem interrupted_transfers :
 theorem interrupted_import :
     let signed := birthAt (digest 1)
     openSingleton none 1 (coordinates (digest 1)) 40 signed = none ∧
-    openSingleton (some .empty) 1 none 40 signed = none ∧
-    openSingleton (some .empty) 1 (coordinates (digest 1)) 41 signed = none ∧
-    openSingleton (some .empty) 1 (coordinates (digest 1)) 40 none = none ∧
-    openSingleton (some .empty) 1 (coordinates (digest 1)) 40 signed = signed :=
+    openSingleton (some (.empty 0)) 1 none 40 signed = none ∧
+    openSingleton (some (.empty 0)) 1 (coordinates (digest 1)) 41 signed = none ∧
+    openSingleton (some (.empty 0)) 1 (coordinates (digest 1)) 40 none = none ∧
+    openSingleton (some (.empty 0)) 1 (coordinates (digest 1)) 40 signed = signed :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 open Record.ExampleA

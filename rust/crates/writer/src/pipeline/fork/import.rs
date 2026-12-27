@@ -44,7 +44,8 @@ use rtdb_value::{
     error::{Anomaly, IncorrectKind, Kind, Result},
     schema::Schema as _,
 };
-use logkeeper_contract::{Lsn, RootBasis};
+use logkeeper_contract::Lsn;
+use rtdb_log::RootBasis;
 
 use crate::image_export::answered_erases;
 use super::{Projection, Selection, WriterCore};

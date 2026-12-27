@@ -35,11 +35,6 @@
     "proof::witnesses_step::due_times": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
     "proof::witnesses_step::restore_times": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
     "proof::witnesses_step::next_deadline": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::fresh_step::hot": "rust/crates/log/src/fresh_step.rs",
-    "proof::fresh_step::cold": "rust/crates/log/src/fresh_step.rs",
-    "proof::fresh_step::position": "rust/crates/log/src/fresh_step.rs",
-    "proof::fresh_step::last_masking": "rust/crates/log/src/fresh_step.rs",
-    "proof::fresh_step::quorum": "rust/crates/log/src/fresh_step.rs",
     "proof::fresh_step::committed_cut": "rust/crates/log/src/fresh_step.rs",
     "proof::fresh_step::settled_cut": "rust/crates/log/src/fresh_step.rs",
     "proof::fresh_step::upgrade_probe": "rust/crates/log/src/fresh_step.rs",
@@ -73,12 +68,10 @@
     "proof::laws::distinct_floor_maps_always_refuse_the_opening": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::whole_coverage_precludes_later_exact_additions": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::rescheduling_the_wake_keeps_the_premise": "verification/verus/w22_c15_steps/laws.rs",
-    "proof::laws::parking_at_the_same_cut_preserves_both_mirror_positions": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::every_query_starts_an_implicit_transaction": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::only_rewrites_can_name_a_different_ledger": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::stripping_the_archive_turn_preserves_the_owner": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::a_later_version_cannot_exclude_an_admitted_group": "verification/verus/w22_c15_steps/laws.rs",
-    "proof::laws::a_parked_mirror_sees_the_same_grouped_admissions": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::a_single_admission_at_the_cut_forms_a_complete_checkpoint": "verification/verus/w22_c15_steps/laws.rs"
   },
   "controls": {
@@ -380,91 +373,6 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
           "function": "next_deadline",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_fresh_hot": {
-      "defect": "Uses the masking position as the committed target.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "find": "    Point::Hot(target, last)\n",
-          "replace": "    Point::Hot(last, target)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "function": "hot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_fresh_cold": {
-      "defect": "Exchanges the parked cut and its last masking position.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "find": "    Point::Cold(through, last)\n",
-          "replace": "    Point::Cold(last, through)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "function": "cold",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_fresh_position": {
-      "defect": "Reports only the last masking record of a hot segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "find": "pub(crate) fn position(point: Point) -> u64 {\n    match point {\n        Point::Hot(target, _) => target,\n        Point::Cold(through, _) => through,\n    }\n",
-          "replace": "pub(crate) fn position(point: Point) -> u64 {\n    match point {\n        Point::Hot(_, last) => last,\n        Point::Cold(through, _) => through,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "function": "position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_fresh_last_masking": {
-      "defect": "Treats the whole parked prefix as masked.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "find": "pub(crate) fn last_masking(point: Point) -> u64 {\n    match point {\n        Point::Hot(_, last) => last,\n        Point::Cold(_, last) => last,\n    }\n",
-          "replace": "pub(crate) fn last_masking(point: Point) -> u64 {\n    match point {\n        Point::Hot(_, last) => last,\n        Point::Cold(through, _) => through,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "function": "last_masking",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c15_fresh_quorum": {
-      "defect": "Forgets the independent masking position of the mirror.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "find": "    (position(point), last_masking(point))\n",
-          "replace": "    (position(point), position(point))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/fresh_step.rs",
-          "function": "quorum",
           "category": "postcondition not satisfied"
         }
       ]

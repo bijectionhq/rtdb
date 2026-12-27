@@ -1911,3 +1911,39 @@ fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_wha
         assert_eq!(DropScope::ordered(db, &ended, named).unwrap(), DropScope::Ordinary, "the first drop ended it");
     }
 }
+
+#[test]
+fn a_view_of_a_suspension_carries_exactly_the_seal_that_its_standing_names() {
+    use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
+
+    let seal = |byte| KeptSeal { seal: vec![byte; 40], frame: vec![byte; 8] };
+    let suspended = |named| {
+        let identity = SuspensionId {
+            database_id: Uuid::from_u128(1), writer_epoch: 2, retry_key: vec![1; 16], began_by: SuspensionParty::caller("owner"),
+        };
+        let cut = SuspensionCut {
+            head_position: 10, cut_version: Version(10), head_version: 4, time_micros: Some(10), frame_digest: Some([3; 32]),
+        };
+        Standing::default().suspend_at(identity, cut, named).unwrap()
+    };
+    let view = |standing| HeadView { version: 4, position: Lsn(10), time_micros: None, writer_epoch: 2, standing };
+    let named = view(suspended(Some(seal(1).digest().unwrap())));
+    let refused = |view: &HeadView, given: Option<KeptSeal>| {
+        let refused = SealedView::of(view.clone(), given.clone()).unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::READ_ANSWER);
+        // The receiver of an answer refuses the same as the node that built it.
+        let wire = serde_json::to_vec(&SealedParts { view: view.clone(), fence_seal: given }).unwrap();
+        assert!(serde_json::from_slice::<SealedView>(&wire).is_err());
+        refused.message.unwrap().to_string()
+    };
+
+    assert!(refused(&named, None).contains("none was given"));
+    assert!(refused(&named, Some(seal(2))).contains("not the one"));
+    assert!(refused(&view(Standing::default()), Some(seal(1))).contains("names none"));
+
+    let sealed = SealedView::of(named.clone(), Some(seal(1))).unwrap();
+    assert_eq!((sealed.view(), sealed.fence_seal()), (&named, Some(&seal(1))));
+    let wire = serde_json::to_vec(&LifecycleReadAnswer::Suspension(Some(sealed.clone()))).unwrap();
+    assert_eq!(serde_json::from_slice::<LifecycleReadAnswer>(&wire).unwrap(), LifecycleReadAnswer::Suspension(Some(sealed)));
+    assert_eq!(SealedView::of(view(Standing::default()), None).unwrap().fence_seal(), None);
+}

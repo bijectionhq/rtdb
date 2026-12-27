@@ -35,10 +35,8 @@ proof fn a_read_cannot_settle_a_rotation(answer: pool_kek_step::Observation)
     }
 }
 
-proof fn birth_coordinates_recover_the_edge(through: u64, version: u64)
-    ensures
-        fork_child_step::predecessor(Some((through, version))) == Some(through),
-        fork_child_step::frontier(Some((through, version))) == Some(version),
+proof fn a_birth_recovers_the_version_of_its_edge(through: u64, version: u64)
+    ensures fork_child_step::frontier(Some((through, version))) == Some(version),
 {
 }
 

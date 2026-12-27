@@ -3,12 +3,21 @@
 //! The field of [`CutRoot`] is private to this module, so nothing outside it parks the head on a root that
 //! [`FlushWriter::cut_root`] did not cut.
 
+use logkeeper_contract::root_digest;
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, StoredRoots, publication::put_cold};
+
 use super::*;
 
 /// A root that this writer cut exact at the head, with every row at or below its end in files that it names. Only
 /// [`FlushWriter::cut_root`] makes one, and a park seals nothing else.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CutRoot(RootRef);
+
+/// The root of a park, and the object that holds it.
+pub(in crate::pipeline) struct StoredCut {
+    pub(in crate::pipeline) image: ColdImage,
+    pub(in crate::pipeline) object: ParkedObject,
+}
 
 impl std::ops::Deref for CutRoot {
     type Target = RootRef;
@@ -17,18 +26,32 @@ impl std::ops::Deref for CutRoot {
 }
 
 impl CutRoot {
-    /// The seal that parks the head on this root at `end`, which was compared with the image that the root is cut from.
-    pub(in crate::pipeline) fn park(&self, end: rtdb_log::ComparedEnd) -> Result<rtdb_log::ParkedRoot> {
-        let root = rtdb_fold_persisted::durable_roots::ColdRoot::Root(self.0.clone()).encode()?;
-        rtdb_log::ParkedRoot::cut(root, self.through, self.last_masking, end)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The parked root ends at another position than the log's compared end"))
+    /// This root on `fence`, a checkpoint of the fenced end that names no root yet. The evidence of a checkpoint proves the
+    /// end and its chain, and says nothing of the root that it names.
+    pub(in crate::pipeline) fn on(&self, fence: logkeeper_contract::Checkpoint) -> Result<ColdImage> {
+        let root = ColdRoot::Root(self.0.clone());
+        let checkpoint = logkeeper_contract::Checkpoint { opaque_root_digest: root_digest(&root.encode()?), ..fence };
+        ColdImage::of(&root, rtdb_log::RootBasis::Checkpoint(Box::new(checkpoint)))
+    }
+
+    /// Stores the object of this root as `image` under `epoch` and reads it back. The answer holds the only seal that parks
+    /// the head at `end` on this root: `end` was compared with the image that the root is cut from.
+    pub(in crate::pipeline) async fn store(
+        &self, store: &UnitStore, log: &rtdb_log::DatabaseLog, epoch: AppendAuthority, image: ColdImage, end: rtdb_log::ComparedEnd,
+    ) -> Result<(rtdb_log::ParkedRoot, StoredCut)> {
+        let object = put_cold(store, log.database(), epoch.epoch.0, &image).await?;
+        let proven = ProvenRoot::read_back(&StoredRoots(store), &log.db, image.cut()).await.map_err(rtdb_log::log_error)?;
+        let park = rtdb_log::ParkedRoot::cut(&proven, self.last_masking, end)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The parked root ends at another position than the log's compared end"))?;
+        Ok((park, StoredCut { image, object }))
     }
 }
 
 impl FlushWriter<'_> {
-    /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
-    /// seal that installs it gives it a basis ([`rtdb_fold_persisted::durable_roots::publication::put_cold`]). `chain` is the log's frame chain, which must stand at `end` and which the root's `RootPublish` names; the log's
-    /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
+    /// Cuts a root of the head exact at `end`, with nothing appended, and returns it. Its object is written once the
+    /// fence of its segment gives it a checkpoint ([`CutRoot::store`]), and before the seal that installs it. `chain` is
+    /// the log's frame chain, which must stand at `end` and which the root's `RootPublish` names. The log's record chain
+    /// there is the sealed head's, not the root's. Every row must already be in files.
     /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
     /// A parked restore supplies the reopened checkpoint's lane hold, and a park supplies the current lane hold.
     /// `owed` is the family erases the root still owes ([`RootRef::owed`]): none under a writer, which resolved them before

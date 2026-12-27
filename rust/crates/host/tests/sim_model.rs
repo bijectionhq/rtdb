@@ -1612,7 +1612,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>, swarm: SwarmProfile) ->
                 let seat = world.placed.seat(DB);
                 match seat.maintenance().park_cold().await {
                     Ok(parked) => {
-                        assert!(matches!(parked.value, logkeeper_contract::Head::Cold(_)));
+                        assert!(matches!(parked.value, logkeeper_contract::Head::Sealed { .. }));
                         world.placed.node.detach_local(DB.into()).await.unwrap();
                         seat.shutdown().await.unwrap();
                         world.placed.attach(DB).await;
@@ -2838,7 +2838,7 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
         world.sync_keeper_clock();
         let seat = world.placed.seat(DB);
         let parked = seat.maintenance().park_cold().await.unwrap();
-        assert!(matches!(parked.value, logkeeper_contract::Head::Cold(_)));
+        assert!(matches!(parked.value, logkeeper_contract::Head::Sealed { .. }));
         world.placed.node.detach_local(DB.into()).await.unwrap();
         seat.shutdown().await.unwrap();
         world.placed.attach(DB).await;

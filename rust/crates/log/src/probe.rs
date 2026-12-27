@@ -14,12 +14,13 @@ mod probe_step;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
 use bijection_effects::Monotonic;
-use logkeeper_contract::{Birth, CellId, DbRef, HeadReads, Heads, Lsn, Next, NodeId, PoolId, SealEnvelope, SegmentId};
+use logkeeper_contract::{Birth, Digest32, HeadReads, Heads, Lsn, Next, NodeId, SealEnvelope, SegmentId};
+use rtdb_domain::{names::CellName, placement::{DbRef, PoolId}};
 use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::log_address;
 use crate::node_heads::NodeHeads;
 use crate::served::Revocations;
 use pace::{LastRoll, Reply, reply};
@@ -33,11 +34,11 @@ const ROLL_WITHIN: Duration = Duration::from_secs(20);
 /// Its hash domain. Neither this nor the served log's is a prefix of the other, so the two IDs of a node differ.
 const DOMAIN: &[u8] = b"rtdb/probe-log\0";
 
-/// The bytes that the birth of a probe log names. Nobody reads them.
-const PROBE_ROOT: &[u8] = b"probe";
+/// The digest that the birth of a probe log states. No root is behind it.
+const PROBE_ROOT: Digest32 = *b"rtdb/probe-log has no state root";
 
 /// The probe log of the node named `node`. Its ID is the first 16 bytes of `SHA-256(DOMAIN ‖ cell ‖ "\0" ‖ node)`.
-pub(crate) fn node_probe_log(cell: CellId, pool: PoolId, node: NodeId) -> DbRef {
+pub(crate) fn node_probe_log(cell: CellName, pool: PoolId, node: NodeId) -> DbRef {
     crate::served::node_log(DOMAIN, cell, pool, node)
 }
 
@@ -57,17 +58,18 @@ impl ProbeLog {
     /// part this time.
     pub async fn roll(&self) -> Result<SegmentId> {
         let db = self.heads.probe();
-        let head = match self.reads.head(db).await.map_err(crate::log_error)? {
+        let log = log_address::log_ref(db);
+        let head = match self.reads.head(&log).await.map_err(crate::log_error)? {
             Some(head) => head,
-            None => match self.heads.birth(db, Birth::empty(db.db, Bytes::from_static(PROBE_ROOT))).await {
+            None => match self.heads.birth(&log, Birth::empty(log_address::log_id(db.db), PROBE_ROOT)).await {
                 Ok(head) => head,
                 // Another roll can have won the birth, or this one landed without an answer.
-                Err(error) => probe_step::after_birth(self.reads.head(db).await.map_err(crate::log_error)?, error)
+                Err(error) => probe_step::after_birth(self.reads.head(&log).await.map_err(crate::log_error)?, error)
                     .map_err(crate::write_error)?,
             },
         };
-        let empty = Next::Hot { checkpoint: None, last_allowed: probe_step::empty_end().map(Lsn) };
-        let sealed = self.heads.seal(SealEnvelope::new(db, head.version, empty)).await.map_err(crate::write_error)?;
+        let empty = Next::Open { checkpoint: None, last_allowed: probe_step::empty_end().map(Lsn) };
+        let sealed = self.heads.seal(SealEnvelope::new(&log, head.version, empty)).await.map_err(crate::write_error)?;
         let (installed, writer) = sealed.into_parts();
         let named = installed.value.segment().map(|segment| segment.id.0);
         let written = writer.as_ref().map(|owner| owner.segment().id.0);
@@ -132,17 +134,16 @@ fn no_word(why: &'static str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::DomainId;
-
     use super::*;
 
     #[test]
     fn a_node_has_two_logs_and_another_node_has_two_others() {
-        let cell = || CellId::new("cell").unwrap();
-        let pool = || logkeeper_testkit::pool_in(DomainId::new("d1").unwrap(), "p1");
-        let logs = |node| [node_probe_log(cell(), pool(), node), crate::served::node_served_log(cell(), pool(), node)];
+        let at = || crate::memory::named("cell", "p1");
+        let logs = |node| {
+            [node_probe_log(at().cell, at().pool, node), crate::served::node_served_log(at().cell, at().pool, node)]
+        };
         let ids: std::collections::BTreeSet<_> =
-            [NodeId(1), NodeId(2)].into_iter().flat_map(logs).map(|log| log.db.0).collect();
+            [NodeId(1), NodeId(2)].into_iter().flat_map(logs).map(|log| log.db).collect();
         assert_eq!(ids.len(), 4);
     }
 }

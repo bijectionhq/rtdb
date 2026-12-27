@@ -28,7 +28,6 @@
     "proof::roots_step::root_depth_for": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::key_within_through": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::admitted_key_action": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-    "proof::roots_step::birth_copy_candidate": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::birth_admit_rollback": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::birth_source_required": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::inherited_fork_obligations_match": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
@@ -342,23 +341,6 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
           "function": "admitted_key_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "birth_copy_candidate_includes_primary": {
-      "defect": "Primary birth object path is treated as secondary copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "find": "{\n    is_birth_name && !same_as_primary\n}",
-          "replace": "{\n    let _ = same_as_primary; is_birth_name\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "function": "birth_copy_candidate",
           "category": "postcondition not satisfied"
         }
       ]

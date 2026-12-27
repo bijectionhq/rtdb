@@ -1,4 +1,4 @@
-import Logkeeper.RegisterObservation
+import RTDB.Log.RootObservation
 import RTDB.System.Multi.PublishedSuccessor
 
 set_option autoImplicit false
@@ -6,7 +6,8 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.RegisterObservation
 
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.RegisterObservation (Scope observe)
+open RTDB.Log.RootStore (Object RootPolicy RootRef Transfer receiveMany stopped syncWrites synced_transfer synced_value)
+open RTDB.Log.RootObservation (Scope observe)
 open PublishedSuccessor RootPublication
 open NativePublication (Tagged Edit cas write)
 open RecoveredImage (Header)
@@ -230,13 +231,13 @@ installation. Physical sampling and the absence of an intervening edit
 at the read are external. The Ideal version here has no annex changes. -/
 def scope : Scope Nat :=
   let s := SuccessorRun.through15 x.row x.first x.data x.suffix
-  ⟨x.db, s.pool, 2, s.ver, (book x).value.epoch, (book x).tag, (book x).value.latest⟩
+  ⟨x.db, s.group, 2, s.ver, (book x).value.epoch, (book x).tag, (book x).value.latest⟩
 
 theorem head (h : Decoded x) :
     let a := SuccessorRun.through11 x.row x.first x.data x.suffix
     let b := SuccessorRun.through15 x.row x.first x.data x.suffix
-    a.head = .hot 2 ∧ b.head = a.head ∧ b.pool = a.pool ∧ b.ver = a.ver ∧
-    scope x = ⟨x.db, a.pool, 2, 2, 2, 4, 11⟩ := by
+    a.head = .hot 2 ∧ b.head = a.head ∧ b.group = a.group ∧ b.ver = a.ver ∧
+    scope x = ⟨x.db, a.group, 2, 2, 2, 4, 11⟩ := by
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   unfold scope book
   rw [Plan.finish, ite_eq_left h.late, first x h]
@@ -272,11 +273,11 @@ def install {V A : Type} (h : Decoded x)
 
 variable [DecidableEq R]
 
-/-- PublishedCheckpoint::published_reference in
+/-- PublishedCheckpoint::published_cut in
 `fold-persisted/src/durable_roots/publication/published.rs`.
 The optional sealed-object identity is a separate register projection,
 absent from NativePublication.Inventory. It must come from the same read.
-The reference is taken from the carried object, never the request. -/
+The cut is taken from the carried object, never the request. -/
 def carried (obj : Object Nat (List R) (Header (List R))) (pin : Option (List R))
     (catalog : List R) : Option (RootRef Nat (List R)) :=
   if obj.bytes.catalog = catalog ∧ (pin = none ∨ pin = some obj.witness.ref.root)
@@ -290,22 +291,22 @@ theorem two_reads (h : Decoded x)
     (db : old.witness.ref.db = x.db) (cut : old.witness.ref.through = 6)
     (catalog : old.bytes.catalog = x.tag x.old) :
     let a := SuccessorRun.through11 x.row x.first x.data x.suffix
-    let initial : Scope Nat := ⟨x.db, a.pool, 2, a.ver, x.prior.value.epoch,
+    let initial : Scope Nat := ⟨x.db, a.group, 2, a.ver, x.prior.value.epoch,
       x.prior.tag, x.prior.value.latest⟩
-    observe ⟨x.db, a.pool, 2, 2, 2, 2, 6⟩ initial (x.prior.value.roots 6).winner
+    observe ⟨x.db, a.group, 2, 2, 2, 2, 6⟩ initial (x.prior.value.roots 6).winner
       (fun _ => carried old none) old.witness.ref = some old.witness.ref ∧
-    observe ⟨x.db, a.pool, 2, 2, 2, 4, 11⟩ (scope x) ((book x).value.roots 11).winner
+    observe ⟨x.db, a.group, 2, 2, 2, 4, 11⟩ (scope x) ((book x).value.roots 11).winner
       (fun _ => carried x.object none) x.candidate.ref = some x.candidate.ref := by
   intro a initial
-  have prior : initial = ⟨x.db, a.pool, 2, 2, 2, 2, 6⟩ := by
+  have prior : initial = ⟨x.db, a.group, 2, 2, 2, 2, 6⟩ := by
     unfold initial
     rw [first x h]
     simp only [Plan.registered, boundaryClosed, ite_true] <;> rfl
   constructor
-  · apply _root_.Logkeeper.RegisterObservation.exact_read.mpr
+  · apply RTDB.Log.RootObservation.exact_read.mpr
     rw [prior, (transition x h).1]
     exact ⟨rfl, db, cut, by simp [carried, catalog]⟩
-  · apply _root_.Logkeeper.RegisterObservation.exact_read.mpr
+  · apply RTDB.Log.RootObservation.exact_read.mpr
     rw [(head x h).2.2.2.2]
     exact ⟨rfl, rfl, rfl, selected x h (carried x.object none) (by
       simp [carried, Input.object])⟩
@@ -337,7 +338,7 @@ theorem refetch (h : Decoded x) (sample : Scope Nat) (pin : Option (List R))
   have held : durable x.candidate.ref = some x.object :=
     synced_value store x.candidate.ref x.object before after pending kept
   unfold pointer
-  rw [_root_.Logkeeper.RegisterObservation.transfer_iff _ _ _ _ keys durable held written.completed,
+  rw [RTDB.Log.RootObservation.transfer_iff _ _ _ _ keys durable held written.completed,
     (transition x h).2.2.2.2.2]
   have resolved : carried x.object pin x.written.catalog = some x.candidate.ref ↔
       pin = none ∨ pin = some x.candidate.ref.root := by
@@ -366,7 +367,7 @@ Fenced and uncommitted reads supply no sample. This is separate from
 the erase-ledger comparison in Checks. -/
 def putScope : Scope Nat :=
   let s := SuccessorRun.through11 x.row x.first x.data x.suffix
-  ⟨x.db, s.pool, 2, s.ver, (stagedBook x).value.epoch, (stagedBook x).tag, 11⟩
+  ⟨x.db, s.group, 2, s.ver, (stagedBook x).value.epoch, (stagedBook x).tag, 11⟩
 
 /-- Resolver for UploadedSuccessor.transfer_iff. The pending sample and
 the later register read have different generation coordinates. -/
@@ -389,11 +390,11 @@ theorem sampled (h : Decoded x) (freshHead : Scope Nat → Option Nat)
     resolveAt x sample pin x.written.catalog = some x.candidate.ref := by
   refine ⟨?_, ?_, ?_, rfl, ?_⟩
   · let state := SuccessorRun.through11 x.row x.first x.data x.suffix
-    exact stagedGeneration (putScope x) x.db state.pool state.ver (stagedBook x) rfl (sends x h).2.1
+    exact stagedGeneration (putScope x) x.db state.group state.ver (stagedBook x) rfl (sends x h).2.1
   · rw [same, (head x h).2.2.2.2]
   · rw [held] <;> rfl
   · unfold resolveAt
-    apply _root_.Logkeeper.RegisterObservation.exact_read.mpr
+    apply RTDB.Log.RootObservation.exact_read.mpr
     rw [same, (head x h).2.2.2.2]
     refine ⟨rfl, rfl, rfl, ?_⟩
     change carried x.object pin x.written.catalog = some x.candidate.ref

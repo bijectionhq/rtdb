@@ -1226,25 +1226,20 @@ async fn an_id_that_an_import_holds_takes_no_other_birth() {
 
 #[tokio::test]
 async fn a_departed_database_is_gone_only_at_its_end_and_a_stale_pool_learns_the_current_one() {
-    use logkeeper_contract::{ColdImage, Cut, EndCause, Head, HeadVersion, Lsn, RootBasis, Versioned};
+    use rtdb_log::physical::{DurablePoint, EMPTY_CHAIN, EndCause, Head, HeadVersion, Lsn, SealedCut, Versioned};
 
     let (records, cell) = records();
     let (from, middle, to) = (Pool::new("p1"), Pool::new("p2"), Pool::new("p3"));
     let database = db(9);
+    let cut = SealedCut { through: Lsn(0), chain: EMPTY_CHAIN, opaque_root_digest: [0; 32] };
     let head_in = |pool: &str, ended: bool| Versioned {
-        pool: logkeeper_testkit::test_pool(pool),
+        owner: logkeeper_testkit::test_group(pool),
         version: HeadVersion(9),
         annex: Default::default(),
         value: if ended {
-            Head::End {
-                end: Lsn(3), root: None, chain: [0; 32], basis: RootBasis::Empty,
-                cause: EndCause::Terminal { last: None, held: None, memo: Default::default() }, last_masking: Lsn(0),
-            }
+            Head::Ended { cut, cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo: Default::default() } }
         } else {
-            Head::Cold(ColdImage {
-                cut: Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) },
-                root: b"root".as_slice().into(), basis: RootBasis::Empty,
-            })
+            Head::Sealed { cut, proof: DurablePoint::Empty }
         },
     };
     let code = |answer: Result<Departure>| answer.unwrap_err().code;

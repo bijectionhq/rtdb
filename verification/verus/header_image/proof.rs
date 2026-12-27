@@ -44,9 +44,9 @@ mod carried {
     #[derive(Clone, Copy)]
     pub struct SegmentId(pub u128);
 
-    pub struct CellId(pub String);
+    pub struct ClusterId(pub String);
 
-    impl CellId { pub fn as_str(&self) -> &str { self.0.as_str() } }
+    impl ClusterId { pub fn as_str(&self) -> &str { self.0.as_str() } }
 
     #[derive(Clone, Copy, PartialEq, Eq, Structural)]
     pub struct ClockBounds { pub max_behind_us: u64, pub max_ahead_us: u64, pub max_rate_ppm: u32 }
@@ -101,7 +101,7 @@ mod carried {
     pub const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = 125;
     }
 }
-pub use carried::{CellId, ClockBounds, SegmentHeader, SegmentId};
+pub use carried::{ClusterId, ClockBounds, SegmentHeader, SegmentId};
 use carried::{
     CONTINUING_FRAME_HEADER_MAX_BYTES, extension_unsupported, malformed, misaligned, own_history, unaligned_cut, unfit_import,
     unheld_version, unknown_lineage_policy, unmapped_version, unread_birth, unset_statement, unsupported_stream,

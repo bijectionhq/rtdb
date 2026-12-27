@@ -1120,7 +1120,8 @@ pub enum EndingStep<S> {
     UnsealedFork { end_position: u64, inherited_cut: u64 },
 }
 
-/// Only an unborn database and an unsealed fork that ended at its inherited cut skip coverage (law 6).
+/// Only an unborn database and an unsealed fork that ended at its inherited cut skip coverage (law 6). `inherited_cut` is where the
+/// log of the child was born.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == skips_coverage(*ending),
 ))]

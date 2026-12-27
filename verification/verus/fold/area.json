@@ -1927,8 +1927,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
-          "find": "    names_root && own_through == through && cp_through == through && cp_masking == masking\n}",
-          "replace": "    names_root && cp_through == through && cp_masking == masking\n}"
+          "find": "    names_root && own_through == through && cp_through == through\n}",
+          "replace": "    names_root && cp_through == through\n}"
         }
       ],
       "expect": [
@@ -3113,13 +3113,13 @@
         }
       ]
     },
-    "masking_raise_committed": {
-      "defect": "Admit a raised masking position on a committed batch seal.",
+    "masking_past_the_cut_admitted": {
+      "defect": "A root names a mark past its own cut, and the mark is admitted.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
-          "find": "    own <= named && named <= through && (named == own || !committed)\n}",
-          "replace": "    own <= named && named <= through\n}"
+          "find": "    own <= named && named <= through\n}",
+          "replace": "    own <= named\n}"
         }
       ],
       "expect": [

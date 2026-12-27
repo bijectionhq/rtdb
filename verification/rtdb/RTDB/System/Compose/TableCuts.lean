@@ -11,7 +11,7 @@ namespace RTDB.System.Compose.TableCuts
 
 open Multi Multi.RecoveredImage Core.Resolve
 open _root_.Logkeeper.Ideal (Sys ChainInjective)
-open _root_.Logkeeper.Composition (RootRef)
+open RTDB.Log.RootStore (RootRef)
 
 variable {B V A W D X : Type}
 

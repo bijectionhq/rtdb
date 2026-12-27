@@ -182,7 +182,7 @@ theorem checkpoint {A W' D X' : Type} {H : _root_.Logkeeper.Ideal.ChainHash D (S
     {line : Log.Logkeeper.Timeline H d0 key states}
     {src : Source (Slot V) V A} {store : Multi.RecoveredImage.Store A D}
     {i cut : Nat} {xs : List (Chunk V A)} {m : Material}
-    {ref : _root_.Logkeeper.Composition.RootRef Nat D}
+    {ref : RTDB.Log.RootStore.RootRef Nat D}
     (injective : _root_.Logkeeper.Ideal.ChainInjective H)
     (prior : Multi.RecoveredImage.Run line src i cut xs)
     (folded : materialize src xs = some m)

@@ -80,7 +80,7 @@ impl RecoveryFixture {
                 "keeper": keeper_id, "listen": "[::1]:0", "local_single_keeper": true, "quiet_ms": 1000,
                 "data": root.join("keeper-segments"), "certificate": keeper_identity.certificate,
                 "private_key": keeper_identity.pem_key, "ca": ca_path,
-                "hints": { "cell": CELL, "directory": root.join("logkeeper") },
+                "hints": { "cluster": CELL, "directory": root.join("logkeeper") },
                 "key_buckets": { "directory": root.join("keys/log") },
             }))?,
         )?;
@@ -246,8 +246,8 @@ fn write_identity(
     })?;
     for (kind, name) in [
         ("node", id.to_string()),
-        ("cell", CELL.into()),
-        ("pool", pool.into()),
+        ("cluster", CELL.into()),
+        ("group", pool.into()),
     ] {
         params
             .subject_alt_names
@@ -257,7 +257,7 @@ fn write_identity(
     }
     // A data-pool node states its access (B29): this fixture's node writes.
     let scope: &[(&str, &str)] = match pool {
-        POOL => &[("domain", POOL), ("role", "writer")],
+        POOL => &[("scope", POOL), ("role", "writer")],
         "keepers" => &[("zone", ZONE)],
         _ => &[],
     };

@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
+use logkeeper_contract::{Digest32, Lsn, MAX_HEAD_ANNEX, Refusal};
+use rtdb_value::{coord::Version, end_order::EndOrder, field, format_tag};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
-use logkeeper_contract::Lsn;
-
-use rtdb_value::{coord::Version, end_order::EndOrder};
-
-use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
+use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor, scoped_head::EvidenceDigest, succession::Succession};
 
 #[allow(clippy::indexing_slicing, reason = "The namespace comparison proves every index is in bounds.")]
 #[path = "head_annex_step.rs"]
@@ -14,7 +14,6 @@ use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, 
 mod head_annex_step;
 use head_annex_step as step;
 
-mod bounded;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -23,29 +22,85 @@ pub(crate) mod control;
 mod optional;
 use optional::{put_optional, read_optional};
 mod standing;
-pub use bounded::ControlDigest;
+mod succession;
 pub use control::ControlKind;
 pub use standing::{STANDING_TAG, quarantined, suspension_fence};
-pub(crate) use bounded::NeutralDigest;
 
-/// The tag of an annex that carries no version ceiling: every annex RTDB wrote before R60, and every annex of a database
-/// of one shard, which has no home to raise a ceiling (R60 §8: N = 1 is unchanged byte for byte).
-const TAG: &[u8] = b"rtdb/head-annex/v4\0";
-/// The tag of an annex that carries a version ceiling (R60 RV2): the ceiling, then the v4 body unchanged.
-/// Decoded since the ceiling's first writer shipped; written only while a ceiling is set.
-const TAG_V5: &[u8] = b"rtdb/head-annex/v5\0";
-/// A nonempty namespace set, followed by the otherwise unchanged v4 or v5 annex.
-const TAG_V6: &[u8] = b"rtdb/head-annex/v6\0";
-/// A checked floor's physical archive boundary, followed by its annex.
-const TAG_V7: &[u8] = b"rtdb/head-annex/v7\0";
-// Reserved annex prefixes: rtdb/head-annex/v8 and rtdb/head-annex/v9.
+/// The tag of the one annex layout. Any other tag is refused.
+const TAG: &[u8] = format_tag::named(b"rtdb/head-annex/v11\0");
+const CONTROL: &[u8] = format_tag::named(b"rtdb/annex-control/v1\0");
+/// The most lineage namespaces that one head lists. Callers choose the names of lineages, so without a bound one of them could
+/// fill the annex, and then no park, suspension, move, quarantine or End could be written. At this bound the largest control
+/// or the largest succession still fits beside every other section at its largest.
+pub const MAX_LINEAGE_STAMPS: usize = 16;
+/// The bytes that every annex has left for the body of its control, whatever its other sections hold. The crate that owns a
+/// body tests its largest value against this.
+pub const CONTROL_ROOM: usize = 3_200;
+/// The kind of an annex without a control.
+const NO_CONTROL: u8 = 0;
+
+/// The control section of a head: what the cell decided over it.
+///
+/// The bytes belong to whichever crate owns their type. Standing and Resume are `cell-records`' `Standing`, and Move is
+/// `cell`'s `MoveFence` behind its id ([`Control::moving`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Control {
+    Standing(Bytes),
+    Move(Bytes),
+    Resume(Bytes),
+    /// The record that the End selected, by its digest ([`crate::DatabaseLog::terminal_evidence`]). It never lies in the
+    /// annex, because the evidence of a loss does not fit one.
+    Terminal { digest: EvidenceDigest },
+}
+
+impl Control {
+    /// The standing that `body` encodes. `None` for the default one, which an annex leaves out.
+    pub fn standing(body: Bytes) -> Option<Self> { (!body.is_empty()).then_some(Self::Standing(body)) }
+
+    /// The Move that has `id`.
+    pub fn moving(id: Uuid, body: &[u8]) -> Self { Self::Move([id.as_bytes().as_slice(), body].concat().into()) }
+
+    /// The id and the body of a Move.
+    pub fn as_move(&self) -> Option<(Uuid, Bytes)> {
+        let Self::Move(bytes) = self else { return None };
+        let (id, _) = bytes.split_first_chunk::<16>()?;
+        Some((Uuid::from_bytes(*id), bytes.slice(16..)))
+    }
+
+    pub fn kind(&self) -> ControlKind {
+        match self {
+            Self::Standing(_) => ControlKind::Standing,
+            Self::Move(_) => ControlKind::Move,
+            Self::Resume(_) => ControlKind::Resume,
+            Self::Terminal { .. } => ControlKind::Terminal,
+        }
+    }
+
+    /// What follows the kind in the annex.
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Standing(body) | Self::Move(body) | Self::Resume(body) => body,
+            Self::Terminal { digest } => digest.bytes(),
+        }
+    }
+
+    /// Names this control in a register input.
+    pub fn digest(&self) -> Digest32 {
+        let mut digest = Sha256::new();
+        digest.update(CONTROL);
+        digest.update([self.kind().wire()]);
+        digest.update(self.bytes());
+        digest.finalize().into()
+    }
+}
 
 /// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
 /// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
 ///
-/// `rtdb-log` frames and transports `control`, and interprets only its quarantine mark ([`quarantined`]) and the fence of
-/// its suspension ([`suspension_fence`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Every section lies in the annex itself, so one write of a head changes them together. `rtdb-log` frames and transports
+/// `control`, and interprets only its quarantine mark ([`quarantined`]) and the fence of its suspension
+/// ([`suspension_fence`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadAnnex {
     pub floor: RestorableFloor,
     pub(crate) floor_lsn: Option<Lsn>,
@@ -55,206 +110,151 @@ pub struct HeadAnnex {
     pub collection_candidate: Option<(u64, WitnessedDeadline)>,
     pub row_deadlines: RowDeadlineRoots,
     pub row_deadline_append: Option<RowDeadlineAppend>,
-    /// The final slot root of a terminal or split head, available only as retained fork evidence.
+    /// The final slot root of an ended head, available only as retained fork evidence.
     pub retained_deadline_slots: Option<[u8; 32]>,
-    /// Opaque control-plane section owned by `rtdb-cell` (encodes `Standing`).
-    pub control: Bytes,
-    pub(crate) control_digest: Option<ControlDigest>,
-    pub(crate) neutral_digest: Option<NeutralDigest>,
+    /// `None` is the default standing.
+    pub control: Option<Control>,
     /// The order that made the End, in the write that ended the database. `None` on a head that lives, and where no drop order
     /// ended it. An ended head takes no other write, so no later order changes it.
     pub end_order: Option<EndOrder>,
     /// R60 RV2: no version of the database's line above it was ever granted. Home raises it by compare-and-set, in strides
     /// of [`crate::version_ceiling::VERSION_CEILING_STRIDE`], before any version lease passes it, and a home-loss successor
     /// reads it from the ended head to place its first version above every version the lost home could have granted.
-    /// `None` on every database home never leased for, a database of one shard included: its annex uses the v4 body.
-    /// A ledger stamp namespace set may prefix that body with v6.
+    /// `None` on every database home never leased for, a database of one shard included.
     pub version_ceiling: Option<Version>,
-    /// Namespaces for which this database is a ledger with a started stamp append.
+    /// Namespaces for which this database is a ledger with a started stamp append, at most [`MAX_LINEAGE_STAMPS`].
+    /// [`Self::stamp_lineage`] adds one.
     pub lineage_stamps: BTreeSet<[u8; 32]>,
+    /// The last record of the log that masks earlier ones, as the write that parked or ended the head knew it. It can pass
+    /// the mark of the root that the head stands on. While a segment is open, the fold of its records knows a later one.
+    pub last_masking: Lsn,
+    /// Which databases continue this one. Only the write that ends a head states it.
+    pub succession: Option<Succession>,
+}
+
+impl Default for HeadAnnex {
+    fn default() -> Self {
+        Self {
+            floor: RestorableFloor::default(), floor_lsn: None, collected_before: 0, collection_candidate: None,
+            row_deadlines: RowDeadlineRoots::default(), row_deadline_append: None, retained_deadline_slots: None,
+            control: None, end_order: None, version_ceiling: None, lineage_stamps: BTreeSet::new(),
+            last_masking: Lsn(0), succession: None,
+        }
+    }
 }
 
 impl HeadAnnex {
+    /// The annex that [`Self::encode`] wrote as `bytes`, and `None` for any other bytes.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if let Some(body) = bounded::body(bytes) {
-            return bounded::decode(body);
-        }
-        if bytes.is_empty() {
-            return Some(Self::default());
-        }
-        let (floor_lsn, bytes) = if let Some(remaining) = bytes.strip_prefix(TAG_V7) {
-            let (at, remaining) = remaining.split_first_chunk::<8>()?;
-            (Some(Lsn(u64::from_be_bytes(*at))), remaining)
-        } else {
-            (None, bytes)
-        };
-        let mut lineage_stamps = BTreeSet::new();
-        let bytes = if let Some(remaining) = bytes.strip_prefix(TAG_V6) {
-            let (count, remaining) = remaining.split_first_chunk::<2>()?;
-            let length = step::namespace_bytes(u16::from_be_bytes(*count), remaining.len())?;
-            let (namespaces, remaining) = remaining.split_at_checked(length)?;
-            for entry in namespaces.chunks_exact(32) {
-                let namespace: [u8; 32] = entry.try_into().ok()?;
-                if lineage_stamps.last().is_some_and(|last| !step::namespace_before(last, &namespace)) {
-                    return None;
-                }
-                lineage_stamps.insert(namespace);
-            }
-            remaining
-        } else {
-            bytes
-        };
-        let (version_ceiling, body) = match bytes.strip_prefix(TAG_V5) {
-            Some(v5) => {
-                let (ceiling, body) = v5.split_first_chunk::<8>()?;
-                (Some(Version(u64::from_be_bytes(*ceiling))), body)
-            }
-            None => (None, bytes.strip_prefix(TAG)?),
-        };
-        let (position, mut remaining) = body.split_first_chunk::<8>()?;
-        let position = u64::from_be_bytes(*position);
-        let time_micros = read_optional(&mut remaining)?.map(i64::from_be_bytes);
-        let row_deadlines = read_roots(&mut remaining)?;
-        let (&order, rest) = remaining.split_first()?;
-        remaining = rest;
-        let row_deadline_append = match step::read_tag(order)? {
-            false => None,
-            true => {
-                let (at, rest) = remaining.split_first_chunk::<8>()?;
-                let (commitment, rest) = rest.split_first_chunk::<32>()?;
-                remaining = rest;
-                let at = Lsn(u64::from_be_bytes(*at));
-                let next = read_roots(&mut remaining)?;
-                Some(RowDeadlineAppend::new(at, *commitment, next)?)
-            }
-        };
-        let (control_len, rest) = remaining.split_first_chunk::<2>()?;
-        let control_len = u16::from_be_bytes(*control_len) as usize;
-        let (control, rest) = rest.split_at_checked(control_len)?;
-        let (rest, retained) = rest.split_at_checked(step::collection_prefix(rest.len())?)?;
-        let retained_deadline_slots = match retained {
-            [] => None,
-            digest => Some(digest.try_into().ok()?),
-        };
-        let (collected_before, collection_candidate) = collection::inline(rest, position)?;
-        if !control::complete(0, position, floor_lsn.is_some(), time_micros.is_some()) {
-            return None;
-        }
+        if bytes.is_empty() { return Some(Self::default()); }
+        if bytes.len() > MAX_HEAD_ANNEX { return None; }
+        let input = &mut bytes.strip_prefix(TAG)?;
+        let position = read_word(input)?;
+        let floor_lsn = read_optional(input)?.map(u64::from_be_bytes).map(Lsn);
+        let time_micros = read_optional(input)?.map(i64::from_be_bytes);
+        let row_deadlines = read_roots(input)?;
+        let row_deadline_append = read_append(input)?;
+        let retained_deadline_slots = read_optional(input)?;
+        let version_ceiling = read_optional(input)?.map(u64::from_be_bytes).map(Version);
+        let last_masking = Lsn(read_word(input)?);
+        let [flags] = field::array::<1>(input)?;
+        let flags = u16::from(flags);
+        if flags & !(collection::COLLECTED | collection::CANDIDATE) != 0 { return None; }
+        let (collected_before, collection_candidate, rest) = collection::read(input, position, flags)?;
+        *input = rest;
+        let end_order = read_optional(input)?.map(EndOrder::named);
+        let lineage_stamps = read_namespaces(input)?;
+        let control = read_control(input)?;
+        let succession = succession::read(input)?;
+        if !control::complete(input.len(), position, floor_lsn.is_some(), time_micros.is_some()) { return None; }
         let value = Self {
-            floor: RestorableFloor { position, time_micros },
-            floor_lsn,
-            collected_before,
-            collection_candidate,
-            row_deadlines,
-            row_deadline_append,
-            retained_deadline_slots,
-            control: Bytes::copy_from_slice(control),
-            version_ceiling,
-            lineage_stamps,
-            control_digest: None,
-            neutral_digest: None,
-            end_order: None,
+            floor: RestorableFloor { position, time_micros }, floor_lsn, collected_before, collection_candidate, row_deadlines,
+            row_deadline_append, retained_deadline_slots, control, end_order, version_ceiling, lineage_stamps, last_masking,
+            succession,
         };
-        (value != Self::default()).then_some(value)
+        (value.admissible() && value != Self::default()).then_some(value)
     }
 
-    pub fn has_pending_row_deadline_append(&self) -> bool {
-        step::pending_append(self.row_deadline_append.is_some(), self.neutral_digest.map(|neutral| neutral.pending_append))
-    }
-
-    pub(crate) fn append_neutral(&self, out: &mut Vec<u8>) {
-        out.push(step::append_tag(self.row_deadline_append.is_some()));
-        if let Some(append) = self.row_deadline_append {
-            out.extend_from_slice(&append.at().0.to_be_bytes());
-            out.extend_from_slice(&append.commitment());
-            put_roots(out, append.next());
+    /// Adds `namespace` to the ledger's marks, and answers whether it was absent. A full set refuses one more for good, with
+    /// [`crate::errors::LINEAGE_STAMPS_FULL`], and nothing else of the database is refused by it.
+    pub fn stamp_lineage(&mut self, namespace: [u8; 32]) -> Result<bool, Refusal> {
+        if self.lineage_stamps.contains(&namespace) { return Ok(false); }
+        if self.lineage_stamps.len() >= MAX_LINEAGE_STAMPS {
+            return Err(Refusal::JudgeRefused {
+                code: crate::errors::LINEAGE_STAMPS_FULL.name.to_owned(),
+                detail: format!("This database already keeps the fences of {MAX_LINEAGE_STAMPS} lineages"),
+            });
         }
-        for namespace in &self.lineage_stamps {
-            out.extend_from_slice(namespace);
+        Ok(self.lineage_stamps.insert(namespace))
+    }
+
+    pub fn has_pending_row_deadline_append(&self) -> bool { self.row_deadline_append.is_some() }
+
+    /// The control of this annex, where it is of the required kind.
+    pub fn selected_control(&self, kind: ControlKind) -> Option<&Control> {
+        self.control.as_ref().filter(|control| step::selects(control.kind().wire(), kind.wire()))
+    }
+
+    /// The body of the control of the required kind. An annex without a control has the default standing, whose body is empty.
+    /// A Terminal has no body here.
+    pub fn control_body(&self, kind: ControlKind) -> Result<Bytes, Refusal> {
+        match (&self.control, kind) {
+            (None, ControlKind::Standing) => Ok(Bytes::new()),
+            (Some(Control::Standing(body)), ControlKind::Standing) | (Some(Control::Move(body)), ControlKind::Move)
+            | (Some(Control::Resume(body)), ControlKind::Resume) => Ok(body.clone()),
+            _ => Err(Refusal::Corrupted),
         }
     }
 
-    pub(crate) fn open_neutral(&mut self, body: &[u8]) -> Option<()> {
-        let (&kind, mut body) = body.split_first()?;
-        self.row_deadline_append = match step::read_tag(kind)? {
-            false => None,
-            true => {
-                let (at, rest) = body.split_first_chunk::<8>()?;
-                let (commitment, rest) = rest.split_first_chunk::<32>()?;
-                body = rest;
-                Some(RowDeadlineAppend::new(Lsn(u64::from_be_bytes(*at)), *commitment, read_roots(&mut body)?)?)
-            }
+    /// Whether the sections agree. Only the end of a drop shows an order, and only an end names successors.
+    fn admissible(&self) -> bool {
+        let ending = self.selected_control(ControlKind::Terminal).is_some();
+        let ordered = match &self.control {
+            None => self.end_order.is_none(),
+            Some(control) => control::valid_order(control.kind(), self.end_order.is_some(), self.row_deadlines.slots.is_some()),
         };
-        while step::namespace_chunk(body.len())? {
-            let (namespace, rest) = body.split_first_chunk::<32>()?;
-            if self.lineage_stamps.last().is_some_and(|last| !step::namespace_before(last, namespace)) { return None; }
-            self.lineage_stamps.insert(*namespace);
-            body = rest;
-        }
-        step::neutral_present(self.row_deadline_append.is_some(), self.lineage_stamps.len()).then_some(())
+        let default_standing = matches!(&self.control, Some(Control::Standing(body)) if body.is_empty());
+        ordered && !default_standing && self.succession.as_ref().is_none_or(|next| ending && succession::admissible(next))
     }
 
-    /// The control record selected by this annex for the required kind.
-    pub fn selected_control(&self, kind: ControlKind) -> Option<ControlDigest> {
-        self.control_digest.filter(|control| step::selects(control.kind.wire(), kind.wire()))
-    }
-
-    /// The annex's bytes. `TooLarge` when the inline control section or the lineage stamps exceed the `u16` their
-    /// lengths are written in, and `InvalidBasis` for an order on a head that no drop ended: an annex that cannot be read back
-    /// is never written.
-    pub fn encode(&self) -> Result<Bytes, logkeeper_contract::Refusal> {
-        if let Some(control) = self.control_digest {
-            if !control::valid_order(control.kind, self.end_order.is_some(), self.row_deadlines.slots.is_some()) {
-                return Err(logkeeper_contract::Refusal::InvalidBasis);
-            }
-            return Ok(bounded::encode(self, control));
-        }
-        if self.end_order.is_some() {
-            return Err(logkeeper_contract::Refusal::InvalidBasis);
-        }
-        if *self == Self::default() {
-            return Ok(Bytes::new());
-        }
-        let too_large = || logkeeper_contract::Refusal::TooLarge { max: usize::from(u16::MAX) };
-        let control_len = u16::try_from(self.control.len()).map_err(|_| too_large())?;
-        let mut bytes = Vec::new();
-        if let Some(at) = self.floor_lsn {
-            bytes.extend_from_slice(TAG_V7);
-            bytes.extend_from_slice(&at.0.to_be_bytes());
-        }
-        if !self.lineage_stamps.is_empty() {
-            let count = u16::try_from(self.lineage_stamps.len()).map_err(|_| too_large())?;
-            bytes.extend_from_slice(TAG_V6);
-            bytes.extend_from_slice(&count.to_be_bytes());
-            for namespace in &self.lineage_stamps {
-                bytes.extend_from_slice(namespace);
+    /// The annex's bytes. [`Refusal::TooLarge`] where they pass [`MAX_HEAD_ANNEX`], and [`Refusal::InvalidBasis`] where the
+    /// sections disagree: an annex that cannot be read back is never written.
+    pub fn encode(&self) -> Result<Bytes, Refusal> {
+        if !self.admissible() { return Err(Refusal::InvalidBasis); }
+        if *self == Self::default() { return Ok(Bytes::new()); }
+        let too_large = || Refusal::TooLarge { max: MAX_HEAD_ANNEX };
+        if self.lineage_stamps.len() > MAX_LINEAGE_STAMPS { return Err(too_large()); }
+        let mut out = TAG.to_vec();
+        out.extend_from_slice(&self.floor.position.to_be_bytes());
+        put_optional(&mut out, self.floor_lsn.map(|at| at.0.to_be_bytes()));
+        put_optional(&mut out, self.floor.time_micros.map(i64::to_be_bytes));
+        put_roots(&mut out, self.row_deadlines);
+        put_append(&mut out, self.row_deadline_append);
+        put_optional(&mut out, self.retained_deadline_slots);
+        put_optional(&mut out, self.version_ceiling.map(|ceiling| ceiling.0.to_be_bytes()));
+        out.extend_from_slice(&self.last_masking.0.to_be_bytes());
+        let mut collected = Vec::new();
+        // The two flags are the bits 5 and 6.
+        out.push(collection::append(&mut collected, self.collected_before, self.collection_candidate) as u8);
+        out.extend_from_slice(&collected);
+        put_optional(&mut out, self.end_order.map(|order| *order.bytes()));
+        out.extend_from_slice(&u16::try_from(self.lineage_stamps.len()).map_err(|_| too_large())?.to_be_bytes());
+        for namespace in &self.lineage_stamps { out.extend_from_slice(namespace); }
+        match &self.control {
+            None => out.push(NO_CONTROL),
+            Some(control) => {
+                out.push(control.kind().wire());
+                out.extend_from_slice(&u16::try_from(control.bytes().len()).map_err(|_| too_large())?.to_be_bytes());
+                out.extend_from_slice(control.bytes());
             }
         }
-        match self.version_ceiling {
-            None => bytes.extend_from_slice(TAG),
-            Some(ceiling) => {
-                bytes.extend_from_slice(TAG_V5);
-                bytes.extend_from_slice(&ceiling.0.to_be_bytes());
-            }
-        }
-        bytes.extend_from_slice(&self.floor.position.to_be_bytes());
-        put_optional(&mut bytes, self.floor.time_micros.map(i64::to_be_bytes));
-        put_roots(&mut bytes, self.row_deadlines);
-        bytes.push(step::append_tag(self.row_deadline_append.is_some()));
-        if let Some(append) = self.row_deadline_append {
-            bytes.extend_from_slice(&append.at().0.to_be_bytes());
-            bytes.extend_from_slice(&append.commitment());
-            put_roots(&mut bytes, append.next());
-        }
-        bytes.extend_from_slice(&control_len.to_be_bytes());
-        bytes.extend_from_slice(&self.control);
-        collection::append(&mut bytes, self.collected_before, self.collection_candidate);
-        if let Some(retained) = self.retained_deadline_slots {
-            bytes.extend_from_slice(&retained);
-        }
-        Ok(bytes.into())
+        succession::put(&mut out, self.succession.as_ref());
+        if out.len() > MAX_HEAD_ANNEX { return Err(too_large()); }
+        Ok(out.into())
     }
 }
+
+fn read_word(input: &mut &[u8]) -> Option<u64> { field::array(input).map(u64::from_be_bytes) }
 
 fn read_roots(input: &mut &[u8]) -> Option<RowDeadlineRoots> {
     Some(RowDeadlineRoots { slots: read_optional(input)?, fired: read_optional(input)? })
@@ -265,252 +265,244 @@ fn put_roots(bytes: &mut Vec<u8>, roots: RowDeadlineRoots) {
     put_optional(bytes, roots.fired);
 }
 
+fn read_append(input: &mut &[u8]) -> Option<Option<RowDeadlineAppend>> {
+    let [tag] = field::array::<1>(input)?;
+    if !step::read_tag(tag)? { return Some(None); }
+    let at = Lsn(read_word(input)?);
+    let commitment = field::array(input)?;
+    Some(Some(RowDeadlineAppend::new(at, commitment, read_roots(input)?)?))
+}
+
+fn put_append(out: &mut Vec<u8>, append: Option<RowDeadlineAppend>) {
+    out.push(step::append_tag(append.is_some()));
+    let Some(append) = append else { return };
+    out.extend_from_slice(&append.at().0.to_be_bytes());
+    out.extend_from_slice(&append.commitment());
+    put_roots(out, append.next());
+}
+
+fn read_namespaces(input: &mut &[u8]) -> Option<BTreeSet<[u8; 32]>> {
+    let count = u16::from_be_bytes(field::array(input)?);
+    if usize::from(count) > MAX_LINEAGE_STAMPS { return None; }
+    let namespaces = field::take(input, step::namespace_bytes(count, input.len())?)?;
+    let mut read = BTreeSet::new();
+    for entry in namespaces.chunks_exact(32) {
+        let namespace: [u8; 32] = entry.try_into().ok()?;
+        if read.last().is_some_and(|last| !step::namespace_before(last, &namespace)) { return None; }
+        read.insert(namespace);
+    }
+    Some(read)
+}
+
+fn read_control(input: &mut &[u8]) -> Option<Option<Control>> {
+    let [kind] = field::array::<1>(input)?;
+    if kind == NO_CONTROL { return Some(None); }
+    let kind = control::decode(kind)?;
+    let length = u16::from_be_bytes(field::array(input)?);
+    let body = field::take(input, usize::from(length))?;
+    Some(Some(match kind {
+        ControlKind::Standing => Control::Standing(Bytes::copy_from_slice(body)),
+        ControlKind::Move => Control::Move(Bytes::copy_from_slice(body)),
+        ControlKind::Resume => Control::Resume(Bytes::copy_from_slice(body)),
+        ControlKind::Terminal => Control::Terminal { digest: EvidenceDigest::stored(body.try_into().ok()?) },
+    }))
+}
+
 #[cfg(test)]
 mod tests {
+    use rtdb_domain::placement::PoolId;
+
     use super::*;
+    use crate::succession::{MAX_SPLIT_SUCCESSORS, SplitChild, Successor};
 
-    #[test]
-    fn inline_collection_lengths_separate_the_claim_from_the_retained_digest() {
-        for (before, claim, width) in [(0, None, 0), (7, None, 8), (0, Some((8, WitnessedDeadline::from_micros(-5))), 24)] {
-            for digest in [None, Some([17; 32])] {
-                let annex = HeadAnnex {
-                    collected_before: before,
-                    collection_candidate: claim,
-                    retained_deadline_slots: digest,
-                    ..full()
-                };
-                let bytes = annex.encode().unwrap();
-                assert_eq!(bytes.len(), v4_bytes().len() + width + if digest.is_some() { 32 } else { 0 });
-                assert_eq!(HeadAnnex::decode(&bytes), Some(annex));
-                assert_eq!(HeadAnnex::decode(&bytes[..bytes.len() - 1]), None);
-            }
-        }
-        for width in 0..=64 {
-            assert_eq!(step::collection_prefix(width).is_some(), matches!(width, 0 | 8 | 24 | 32 | 40 | 56));
+    fn full() -> HeadAnnex {
+        HeadAnnex {
+            floor: RestorableFloor { position: 9, time_micros: Some(-1) },
+            floor_lsn: Some(Lsn(5)),
+            collected_before: 7,
+            collection_candidate: Some((8, WitnessedDeadline::from_micros(-5))),
+            row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },
+            row_deadline_append: RowDeadlineAppend::new(
+                Lsn(10), [3; 32], RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) },
+            ),
+            retained_deadline_slots: Some([6; 32]),
+            control: Control::standing(Bytes::from_static(b"standing-payload")),
+            end_order: None,
+            version_ceiling: Some(Version(1 << 32)),
+            lineage_stamps: BTreeSet::from([[2; 32], [7; 32]]),
+            last_masking: Lsn(4),
+            succession: None,
         }
     }
 
-    #[test]
-    fn both_annexes_keep_signed_collection_deadlines_and_reject_invalid_claims() {
-        for control_digest in [None, Some(ControlDigest { kind: ControlKind::Move, digest: [1; 32] })] {
-            for micros in [i64::MIN, -1, 0, i64::MAX] {
-                let deadline = WitnessedDeadline::from_micros(micros);
-                let mut annex = HeadAnnex {
-                    floor: RestorableFloor { position: 9, time_micros: None },
-                    collection_candidate: Some((9, deadline)),
-                    retained_deadline_slots: Some([2; 32]),
-                    control_digest,
-                    ..HeadAnnex::default()
-                };
-                assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), Some(annex.clone()));
-                annex.collected_before = 9;
-                assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), None);
-                annex.collection_candidate = Some((10, deadline));
-                assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), None);
-            }
+    fn child(db: u128, name: &str) -> SplitChild {
+        let pool = PoolId::new("a".repeat(63).try_into().unwrap(), name.to_owned().try_into().unwrap());
+        SplitChild { successor: Successor { pool, db: Uuid::from_u128(db) }, filter: [9; 32] }
+    }
+
+    fn split(children: usize) -> Succession {
+        Succession::Split { children: (1..=children as u128).map(|db| child(db, &"p".repeat(63))).collect() }
+    }
+
+    fn ended(succession: Succession) -> HeadAnnex {
+        HeadAnnex {
+            row_deadlines: RowDeadlineRoots { slots: None, fired: Some([2; 32]) }, row_deadline_append: None,
+            control: Some(Control::Terminal { digest: EvidenceDigest::stored([8; 32]) }), end_order: Some(EndOrder::named([6; 32])), succession: Some(succession),
+            ..full()
         }
     }
 
     #[test]
-    fn an_annex_whose_sections_exceed_their_length_field_refuses_to_encode() {
-        let control = HeadAnnex { control: Bytes::from(vec![0; usize::from(u16::MAX) + 1]), ..HeadAnnex::default() };
-        assert_eq!(control.encode(), Err(logkeeper_contract::Refusal::TooLarge { max: usize::from(u16::MAX) }));
-        let stamps = (0..=u32::from(u16::MAX)).map(|n| {
-            let mut namespace = [0; 32];
-            namespace[..4].copy_from_slice(&n.to_be_bytes());
-            namespace
-        }).collect();
-        let stamped = HeadAnnex { lineage_stamps: stamps, ..HeadAnnex::default() };
-        assert_eq!(stamped.encode(), Err(logkeeper_contract::Refusal::TooLarge { max: usize::from(u16::MAX) }));
+    fn every_section_round_trips_and_no_prefix_or_suffix_of_an_annex_is_one() {
+        let lost = |successor| Succession::Lost { successor };
+        for annex in [
+            full(), ended(split(2)), ended(split(MAX_SPLIT_SUCCESSORS)), ended(lost(None)), ended(lost(Some(child(3, "orders").successor))),
+            HeadAnnex { last_masking: Lsn(3), ..HeadAnnex::default() }, HeadAnnex { control: Some(Control::moving(Uuid::from_u128(4), b"fence")), ..full() },
+        ] {
+            let bytes = annex.encode().unwrap();
+            assert_eq!(HeadAnnex::decode(&bytes), Some(annex));
+            for end in 1..bytes.len() { assert_eq!(HeadAnnex::decode(&bytes[..end]), None, "{end}"); }
+            assert_eq!(HeadAnnex::decode(&[&bytes[..], &[0]].concat()), None);
+        }
+        assert!(HeadAnnex::default().encode().unwrap().is_empty(), "an empty annex stays empty");
+        assert_eq!(HeadAnnex::decode(&[]), Some(HeadAnnex::default()));
     }
 
     #[test]
-    fn a_raised_floor_round_trips_its_physical_archive_bound_separately() {
-        let mut annex = full();
-        let legacy = HeadAnnex::decode(&annex.encode().unwrap()).unwrap();
-        assert_eq!(legacy.floor.position, 9);
-        assert_eq!(legacy.floor_lsn, None);
+    fn an_annex_of_another_tag_is_refused() {
+        let body = full().encode().unwrap().slice(TAG.len()..);
+        for tag in [b"rtdb/head-annex/v4\0".as_slice(), b"rtdb/head-annex/v7\0", b"rtdb/head-annex/v10", b"rtdb/head-annex/v12\0", b""] {
+            assert_eq!(HeadAnnex::decode(&[tag, &body].concat()), None);
+        }
+    }
 
-        annex.floor_lsn = Some(Lsn(5));
-        let encoded = annex.encode().unwrap();
-        assert!(encoded.starts_with(TAG_V7));
-        assert_eq!(HeadAnnex::decode(&encoded), Some(annex));
+    #[test]
+    fn an_annex_that_passes_the_limit_of_a_head_is_refused_and_not_shortened() {
+        let too_large = Err(Refusal::TooLarge { max: MAX_HEAD_ANNEX });
+        let room = MAX_HEAD_ANNEX - HeadAnnex { control: Control::standing(Bytes::from_static(b"s")), ..HeadAnnex::default() }.encode().unwrap().len() + 1;
+        let with = |length: usize| HeadAnnex { control: Control::standing(vec![1; length].into()), ..HeadAnnex::default() };
+        assert_eq!(with(room).encode().unwrap().len(), MAX_HEAD_ANNEX);
+        assert_eq!(HeadAnnex::decode(&with(room).encode().unwrap()), Some(with(room)));
+        for length in [room + 1, usize::from(u16::MAX) + 1] { assert_eq!(with(length).encode(), too_large); }
+    }
+
+    fn stamps(count: usize) -> BTreeSet<[u8; 32]> { (0..count).map(|n| [n as u8; 32]).collect() }
+
+    #[test]
+    fn a_full_set_of_stamps_refuses_one_more_and_keeps_the_ones_it_has() {
+        let mut annex = HeadAnnex { lineage_stamps: stamps(MAX_LINEAGE_STAMPS - 1), ..HeadAnnex::default() };
+        assert_eq!(annex.stamp_lineage([99; 32]), Ok(true));
+        let full = annex.clone();
+        assert_eq!(annex.stamp_lineage([99; 32]), Ok(false), "a stamp that stands is no new one");
+        let refused = annex.stamp_lineage([98; 32]).unwrap_err();
+        assert_eq!(crate::log_error(refused).code, crate::errors::LINEAGE_STAMPS_FULL);
+        assert_eq!(annex, full);
+
+        let bytes = annex.encode().unwrap();
+        assert_eq!(HeadAnnex::decode(&bytes), Some(annex));
+        let over = HeadAnnex { lineage_stamps: stamps(MAX_LINEAGE_STAMPS + 1), ..HeadAnnex::default() };
+        assert_eq!(over.encode(), Err(Refusal::TooLarge { max: MAX_HEAD_ANNEX }));
+        let at = bytes.windows(2).rposition(|count| count == (MAX_LINEAGE_STAMPS as u16).to_be_bytes()).unwrap();
+        let last = at + 2 + 32 * MAX_LINEAGE_STAMPS;
+        let more = [&bytes[..at], &(MAX_LINEAGE_STAMPS as u16 + 1).to_be_bytes(), &bytes[at + 2..last], &[255; 32], &bytes[last..]].concat();
+        assert_eq!(HeadAnnex::decode(&more), None);
+    }
+
+    /// Every section but the control and the succession at its largest.
+    fn largest() -> HeadAnnex { HeadAnnex { lineage_stamps: stamps(MAX_LINEAGE_STAMPS), ..full() } }
+
+    #[test]
+    fn the_largest_control_fits_beside_every_other_section_at_its_largest() {
+        let body = Bytes::from(vec![255; CONTROL_ROOM]);
+        for control in [Control::Standing(body.clone()), Control::Move(body.clone()), Control::Resume(body)] {
+            let annex = HeadAnnex { control: Some(control), ..largest() };
+            assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), Some(annex));
+        }
+    }
+
+    #[test]
+    fn the_largest_split_fits_beside_every_other_section_at_its_largest() {
+        let end = HeadAnnex { lineage_stamps: stamps(MAX_LINEAGE_STAMPS), ..ended(split(MAX_SPLIT_SUCCESSORS)) };
+        assert_eq!(HeadAnnex::decode(&end.encode().unwrap()), Some(end));
+    }
+
+    #[test]
+    fn a_collection_claim_lies_between_the_collected_position_and_the_floor() {
+        for micros in [i64::MIN, -1, 0, i64::MAX] {
+            let deadline = WitnessedDeadline::from_micros(micros);
+            let mut annex = HeadAnnex {
+                floor: RestorableFloor { position: 9, time_micros: None }, collection_candidate: Some((9, deadline)), ..HeadAnnex::default()
+            };
+            assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), Some(annex.clone()));
+            annex.collected_before = 9;
+            assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), None);
+            annex.collection_candidate = Some((10, deadline));
+            assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), None);
+        }
+        let mut collected = HeadAnnex {
+            floor: RestorableFloor { position: 9, time_micros: Some(19) }, collected_before: 7, ..HeadAnnex::default()
+        };
+        assert_eq!(HeadAnnex::decode(&collected.encode().unwrap()), Some(collected.clone()));
+        collected.collected_before = 10;
+        assert_eq!(HeadAnnex::decode(&collected.encode().unwrap()), None);
+    }
+
+    #[test]
+    fn a_raised_floor_keeps_its_physical_archive_bound() {
         let head = logkeeper_contract::Versioned {
-            pool: logkeeper_testkit::test_pool("pool"),
+            owner: logkeeper_testkit::test_group("pool"),
             version: logkeeper_contract::HeadVersion(10),
-            annex: encoded,
-            value: logkeeper_contract::Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+            annex: full().encode().unwrap(),
+            value: logkeeper_contract::Head::Sealed {
+                cut: logkeeper_contract::SealedCut::empty([1; 32]), proof: logkeeper_contract::DurablePoint::Empty,
+            },
         };
         assert_eq!(RestorableFloor::recorded_lsn(&head), Ok(Some(Lsn(5))));
     }
 
     #[test]
-    fn the_head_annex_v4_round_trips_control_section_and_refuses_older_versions() {
-        let value = full();
-        let retired = HeadAnnex {
-            row_deadlines: RowDeadlineRoots { slots: None, fired: value.row_deadlines.fired },
-            row_deadline_append: None,
-            retained_deadline_slots: value.row_deadlines.slots,
-            ..value.clone()
-        };
-        let terminal = retired.encode().unwrap();
-        assert!(terminal.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
-        assert_eq!(HeadAnnex::decode(&terminal), Some(retired));
-
-        let encoded = value.encode().unwrap();
-        assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
-        assert_eq!(HeadAnnex::decode(&encoded), Some(value));
-        assert_eq!(HeadAnnex::decode(&encoded[..encoded.len() - 1]), None);
-        let mut trailing = encoded.to_vec();
-        trailing.push(0);
-        assert_eq!(HeadAnnex::decode(&trailing), None);
-
-        let mut floor_only = b"rtdb/restorable-floor/v1\0".to_vec();
-        floor_only.extend_from_slice(&9u64.to_be_bytes());
-        assert_eq!(HeadAnnex::decode(&floor_only), None);
-
-        for legacy in [b"rtdb/head-annex/v3\0".as_slice(), b"rtdb/head-annex/v2\0".as_slice(), b"rtdb/head-annex/v1\0".as_slice()] {
-            let old = [legacy, &encoded[TAG.len()..]].concat();
-            assert_eq!(HeadAnnex::decode(&old), None);
+    fn namespaces_stand_in_one_order_only() {
+        let annex = HeadAnnex { lineage_stamps: BTreeSet::from([[2; 32], [7; 32]]), ..HeadAnnex::default() };
+        let bytes = annex.encode().unwrap();
+        let first = bytes.windows(32).position(|word| word == [2; 32]).unwrap();
+        for byte in [7, 8] {
+            let mut other = bytes.to_vec();
+            other[first..first + 32].fill(byte);
+            assert_eq!(HeadAnnex::decode(&other), None);
         }
     }
 
     #[test]
-    fn the_collection_bound_round_trips_and_cannot_exceed_the_restorable_floor() {
-        let mut annex = HeadAnnex {
-            floor: RestorableFloor { position: 9, time_micros: Some(19) },
-            collected_before: 7,
-            ..HeadAnnex::default()
-        };
-        assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), Some(annex.clone()));
-        annex.collected_before = 10;
-        assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), None);
-        annex.collected_before = 0;
-        assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), Some(annex));
-    }
-
-    /// The v4 bytes of `full()`, written out by hand from the v4 layout as RTDB wrote it before R60: the bytes an annex with
-    /// no ceiling must still encode to (R60 §8).
-    fn v4_bytes() -> Vec<u8> {
-        let mut bytes = b"rtdb/head-annex/v4\0".to_vec();
-        bytes.extend_from_slice(&9u64.to_be_bytes());
-        bytes.push(1);
-        bytes.extend_from_slice(&(-1i64).to_be_bytes());
-        for root in [[1u8; 32], [2; 32]] {
-            bytes.push(1);
-            bytes.extend_from_slice(&root);
-        }
-        bytes.push(1);
-        bytes.extend_from_slice(&10u64.to_be_bytes());
-        bytes.extend_from_slice(&[3; 32]);
-        for root in [[4u8; 32], [5; 32]] {
-            bytes.push(1);
-            bytes.extend_from_slice(&root);
-        }
-        bytes.extend_from_slice(&16u16.to_be_bytes());
-        bytes.extend_from_slice(b"standing-payload");
-        bytes
-    }
-
-    fn full() -> HeadAnnex {
-        HeadAnnex {
-            floor: RestorableFloor { position: 9, time_micros: Some(-1) },
-            floor_lsn: None,
-            collected_before: 0,
-            collection_candidate: None,
-            row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },
-            row_deadline_append: RowDeadlineAppend::new(
-                Lsn(10),
-                [3; 32],
-                RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) },
-            ),
-            retained_deadline_slots: None,
-            control: Bytes::from_static(b"standing-payload"),
-            version_ceiling: None,
-            lineage_stamps: BTreeSet::new(),
-            ..HeadAnnex::default()
+    fn only_an_end_names_an_order_or_a_successor() {
+        let end = ended(split(2));
+        let slots = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
+        let named_twice = Succession::Split { children: vec![child(1, "p"), child(1, "q")] };
+        for annex in [
+            HeadAnnex { control: full().control, ..end.clone() },
+            HeadAnnex { control: None, ..end.clone() },
+            HeadAnnex { end_order: None, control: full().control, ..end.clone() },
+            HeadAnnex { row_deadlines: slots, ..end.clone() },
+            HeadAnnex { succession: Some(split(1)), ..end.clone() },
+            HeadAnnex { succession: Some(split(MAX_SPLIT_SUCCESSORS + 1)), ..end.clone() },
+            HeadAnnex { succession: Some(named_twice), ..end },
+        ] {
+            assert_eq!(annex.encode(), Err(Refusal::InvalidBasis));
         }
     }
 
     #[test]
-    fn an_annex_without_a_version_ceiling_encodes_the_v4_bytes_unchanged() {
-        assert_eq!(full().encode().unwrap().as_ref(), v4_bytes().as_slice());
-        assert_eq!(HeadAnnex::decode(&v4_bytes()), Some(full()));
-        let floor_only = HeadAnnex { floor: RestorableFloor { position: 3, time_micros: None }, ..HeadAnnex::default() };
-        let mut v4 = b"rtdb/head-annex/v4\0".to_vec();
-        v4.extend_from_slice(&3u64.to_be_bytes());
-        v4.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
-        assert_eq!(floor_only.encode().unwrap().as_ref(), v4.as_slice());
-        assert!(HeadAnnex::default().encode().unwrap().is_empty(), "an empty annex stays empty");
-    }
-
-    #[test]
-    fn the_head_annex_v5_round_trips_the_version_ceiling_over_the_v4_body() {
-        let ceiling = Version(1 << 32);
-        let value = HeadAnnex { version_ceiling: Some(ceiling), ..full() };
-        let encoded = value.encode().unwrap();
-        assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
-        let mut expected = b"rtdb/head-annex/v5\0".to_vec();
-        expected.extend_from_slice(&ceiling.0.to_be_bytes());
-        expected.extend_from_slice(&v4_bytes()[TAG.len()..]);
-        assert_eq!(encoded.as_ref(), expected.as_slice(), "v5 is the ceiling, then the v4 body");
-        assert_eq!(HeadAnnex::decode(&encoded), Some(value.clone()));
-        assert_eq!(HeadAnnex::decode(&encoded[..TAG_V5.len() + 7]), None, "a truncated ceiling is refused");
-        let mut trailing = encoded.to_vec();
-        trailing.push(0);
-        assert_eq!(HeadAnnex::decode(&trailing), None);
-
-        let ceiling_only = HeadAnnex { version_ceiling: Some(ceiling), ..HeadAnnex::default() };
-        assert_eq!(HeadAnnex::decode(&ceiling_only.encode().unwrap()), Some(ceiling_only));
-        let dropped = HeadAnnex { version_ceiling: None, ..value };
-        assert_eq!(dropped.encode().unwrap().as_ref(), v4_bytes().as_slice());
-    }
-
-    #[test]
-    fn lineage_stamp_annex_is_sparse_and_canonical_over_earlier_annex_versions() {
-        let namespaces = BTreeSet::from([[2; 32], [7; 32]]);
-        let tag_and_count = b"rtdb/head-annex/v6\0\0\x02";
-        let prefix = [tag_and_count.as_slice(), &[2; 32], &[7; 32]].concat();
-        let default_body = [b"rtdb/head-annex/v4\0".as_slice(), &[0; 14]].concat();
-        let v4 = v4_bytes();
-        let mut v5 = b"rtdb/head-annex/v5\0\x01\x02\x03\x04\x05\x06\x07\x08".to_vec();
-        v5.extend_from_slice(v4.strip_prefix(b"rtdb/head-annex/v4\0".as_slice()).unwrap());
-        let ceiled = HeadAnnex { version_ceiling: Some(Version(0x0102_0304_0506_0708)), ..full() };
-        for (original, body) in [(HeadAnnex::default(), default_body), (full(), v4), (ceiled, v5)] {
-            let stamped = HeadAnnex { lineage_stamps: namespaces.clone(), ..original.clone() };
-            let expected = [prefix.as_slice(), body.as_slice()].concat();
-            assert_eq!(stamped.encode().unwrap().as_ref(), expected.as_slice());
-            assert_eq!(HeadAnnex::decode(&expected), Some(stamped));
-            assert_eq!(HeadAnnex::decode(&expected[..prefix.len()]), None);
-            let empty_prefix = [b"rtdb/head-annex/v6\0\0\0".as_slice(), body.as_slice()].concat();
-            assert_eq!(HeadAnnex::decode(&empty_prefix), None);
-            let first_namespace = tag_and_count.len();
-            for first_namespace_byte in [7, 8] {
-                let mut noncanonical = expected.clone();
-                noncanonical[first_namespace..first_namespace + 32].fill(first_namespace_byte);
-                assert_eq!(HeadAnnex::decode(&noncanonical), None);
-            }
-            assert!(!original.encode().unwrap().starts_with(TAG_V6));
-        }
-    }
-
-    #[test]
-    fn retired_v8_prefix_is_refused_over_a_valid_annex() {
-        let surviving = full().encode().unwrap();
-        let retired = b"rtdb/head-annex/v8\0\0\x01\0\0\0\0\0\0\0\x01\0\x08external";
-        assert!(HeadAnnex::decode(&[retired.as_slice(), surviving.as_ref()].concat()).is_none());
-    }
-
-    #[test]
-    fn retired_v9_prefix_is_refused_over_a_valid_annex() {
-        let surviving = full().encode().unwrap();
-        let retired = [
-            b"rtdb/head-annex/v9\0\0\x01".as_slice(),
-            &[2; 16],
-            &4u64.to_be_bytes(),
-            &[3; 32],
-            surviving.as_ref(),
-        ].concat();
-        assert_eq!(HeadAnnex::decode(&retired), None);
+    fn the_default_standing_has_one_encoding_and_a_control_answers_only_for_its_kind() {
+        assert_eq!(Control::standing(Bytes::new()), None);
+        let explicit = Control::Standing(Bytes::new());
+        assert_eq!(HeadAnnex { control: Some(explicit), ..HeadAnnex::default() }.encode(), Err(Refusal::InvalidBasis));
+        assert_eq!(HeadAnnex::default().control_body(ControlKind::Standing), Ok(Bytes::new()));
+        assert_eq!(HeadAnnex::default().control_body(ControlKind::Resume), Err(Refusal::Corrupted));
+        let moving = Control::moving(Uuid::from_u128(4), b"fence");
+        let annex = HeadAnnex { control: Some(moving.clone()), ..HeadAnnex::default() };
+        assert_eq!(annex.selected_control(ControlKind::Move).and_then(Control::as_move), Some((Uuid::from_u128(4), Bytes::from_static(b"fence"))));
+        assert_eq!(annex.control_body(ControlKind::Standing), Err(Refusal::Corrupted));
+        let resume = Control::Resume(annex.control_body(ControlKind::Move).unwrap());
+        assert_eq!(resume.as_move(), None);
+        assert_ne!(resume.digest(), moving.digest(), "the digest names the kind");
     }
 }

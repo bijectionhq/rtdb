@@ -28,7 +28,7 @@ set_option autoImplicit false
 namespace RTDB.System.Compose
 
 open Multi.RecoveredImage
-open _root_.Logkeeper.Composition (RootRef)
+open RTDB.Log.RootStore (RootRef)
 
 /-- Where the recovery store's objects live in the object store, and how their bytes decode. -/
 structure Reading (A D : Type) where
@@ -39,7 +39,7 @@ structure Reading (A D : Type) where
   digest : Pages A → D
   hash : Header D → D
   noRoot : D
-  policy : _root_.Logkeeper.Composition.RootPolicy Nat D
+  policy : RTDB.Log.RootStore.RootPolicy Nat D
   register : Nat → Nat → Register D
   validHeader : Header D → Prop
   validPages : Pages A → Prop

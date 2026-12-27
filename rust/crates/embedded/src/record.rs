@@ -38,7 +38,7 @@ pub(crate) fn compose(
     let length = u32::try_from(header.len()).map_err(io::Error::other)?;
     let bytes = record_step::record_bytes(&salt, &length.to_be_bytes(), &header, body);
     if !record_step::frame_fits(bytes.len(), body.len(), OVERHEAD) { return Err(invalid("the frame header is too long")); }
-    Ok((Record::plain(bytes, opening.commitment().map_err(io::Error::other)?), opening))
+    Ok((Record::new(bytes, opening.commitment().map_err(io::Error::other)?), opening))
 }
 
 /// A record whose header, leaf and body agree with its commitment.
@@ -113,7 +113,7 @@ mod tests {
 
         let mut other = record.bytes.to_vec();
         *other.last_mut().unwrap() ^= 1;
-        assert!(Frame::read(SEGMENT, Lsn(9), &Record::plain(other, record.plain_commit)).is_err());
+        assert!(Frame::read(SEGMENT, Lsn(9), &Record::new(other, record.plain_commit)).is_err());
     }
 
     #[test]

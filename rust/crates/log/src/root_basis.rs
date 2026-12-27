@@ -1,0 +1,45 @@
+//! What a root of a database is exact over. Logkeeper stores the digest of a root and nothing of its origin.
+
+use logkeeper_contract::{Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, LossCertificate, Lsn};
+
+/// The origin of a root. The root object holds it beside the root's reference bytes.
+///
+/// A birth stands at position zero of its own log, whatever it inherits: `Empty` and `Fork` alike.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RootBasis {
+    /// The birth of a database that inherits nothing.
+    Empty,
+    /// A parked or flushed root of this database.
+    Checkpoint(Box<Checkpoint>),
+    /// The birth of a child on the root that `parent` proves. The child's versions follow that root's, and its log is new.
+    Fork { parent: Box<Checkpoint> },
+    /// The end of a database whose keepers lost the segment above `durable`.
+    Lost { durable: DurablePoint, certificate: LossCertificate },
+}
+
+impl RootBasis {
+    /// The checkpoint of this database's own log at the root's cut.
+    pub fn own_checkpoint(&self) -> Option<&Checkpoint> {
+        match self {
+            Self::Checkpoint(checkpoint) => Some(checkpoint),
+            Self::Lost { durable, .. } => durable.checkpoint(),
+            Self::Empty | Self::Fork { .. } => None,
+        }
+    }
+
+    /// The checkpoint of the parent that a child was born on.
+    pub fn parent(&self) -> Option<&Checkpoint> {
+        match self {
+            Self::Fork { parent } => Some(parent),
+            Self::Empty | Self::Checkpoint(_) | Self::Lost { .. } => None,
+        }
+    }
+
+    /// Where a root on this basis stands in the log of its database.
+    pub fn cut(&self) -> (Lsn, Digest32) {
+        match self.own_checkpoint() {
+            Some(checkpoint) => (checkpoint.through, checkpoint.chain),
+            None => (Lsn(0), EMPTY_CHAIN),
+        }
+    }
+}

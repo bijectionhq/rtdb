@@ -99,7 +99,7 @@ impl Frame<'_> {
         if !receipt_step::genesis_is_bound(alone, birth.database().0 == frame.database, frame.database == [0; 16]) {
             return Err(Invalid::Identity);
         }
-        let created = self.segment.is_create();
+        let created = self.segment.opens_log();
         let placed = match birth {
             Birth::Created { writer_epoch, .. } =>
                 receipt_step::created_is_placed(created, writer_epoch.0, address == FrameCoordinates::default()),
@@ -237,7 +237,7 @@ fn recorded_fork(frame: &OpenedFrame, created: bool) -> Result<ForkedBirth, Inva
     let Some(Birth::Forked(birth)) = frame.header.birth() else { return Err(Invalid::Identity) };
     let address = frame.header.coordinates().map_err(|_| Invalid::Malformed)?;
     if !step::birth_is_placed(birth.imported_root().is_some(), created, birth.open_import(frame.at, address).is_some(),
-        address == FrameCoordinates::default())
+        birth.opens_line(frame.at, address))
     {
         return Err(Invalid::Identity);
     }
@@ -248,7 +248,7 @@ fn inherited(scope: Scope<'_>, cut: Cut, proof: Frame<'_>) -> Result<Origin, Inv
     if !step::is_birth_batch(proof.segment.starts_with(proof.batch), proof.batch.end(), proof.segment.first_position()) {
         return Err(Invalid::Seal);
     }
-    let birth = recorded_fork(&proof.open(scope)?, proof.segment.is_create())?;
+    let birth = recorded_fork(&proof.open(scope)?, proof.segment.opens_log())?;
     let point = birth.point().ok_or(Invalid::Identity)?.cut;
     let (parent, origin) = match birth.origin() {
         ForkOrigin::Branch { .. } => (point.basis.database_id(), Origin::Branch),

@@ -8,6 +8,7 @@ namespace RTDB.System.Multi.PhysicalRetirement
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (RootDisk RootPolicy Transfer lookup)
 open SuccessorRun (through15 liveGen)
 open Reclaim.Replacement (Handoff finished)
 

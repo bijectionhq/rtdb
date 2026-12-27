@@ -19,14 +19,14 @@ fn a_name_reads_back(name: &RootName, text: &[u8]) -> (out: Option<RootName>)
     out
 }
 
-/// ROOT-NAME-2: only a birth root and its copies are read as a birth. A root that a writer cut is read as one, also at position
+/// ROOT-NAME-2: only a birth root is read as a birth. A root that a writer cut is read as one, also at position
 /// zero, and so is never taken for the state before every record.
 fn a_cut_root_is_no_birth(name: &RootName, text: &[u8]) -> (out: bool)
     requires text@ == text_of(*name),
-    ensures out == (*name is Birth || *name is BirthCopy),
+    ensures out == (*name is Birth),
 {
     match a_name_reads_back(name, text) {
-        Some(RootName::Birth) | Some(RootName::BirthCopy { .. }) => true,
+        Some(RootName::Birth) => true,
         _ => false,
     }
 }

@@ -721,7 +721,7 @@ rule LeafLivesAtMostFiveMinutes {
 -- An owed erase in an incident's text counts the rows and units it removed. Only its record names them.
 -- Development Flight TLS binds only to loopback addresses.
 
--- A data-pool certificate issued by the cell's AWS issuer carries the URI SAN `urn:logkeeper:domain:<d>`.
+-- A data-pool certificate issued by the cell's AWS issuer carries the URI SAN `urn:logkeeper:scope:<d>`.
 -- It also states exactly one Logkeeper access: `urn:logkeeper:role:writer` for a pool member and `urn:logkeeper:role:reader` for a follower or an analytical reader.
 -- A keeper refuses a data-pool certificate that states none, and gives a reader no request that writes, fences, repairs or releases.
 -- The host selects a reader boundary for every process without a Member certificate, including local single-keeper processes.

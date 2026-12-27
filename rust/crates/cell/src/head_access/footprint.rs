@@ -6,8 +6,8 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 
 use futures::StreamExt;
-use logkeeper_contract::{Lsn, RootBasis};
-use rtdb_fold_persisted::{catalog, durable_roots::{self, ColdImage, ColdRoot}};
+use rtdb_log::RootBasis;
+use rtdb_fold_persisted::{catalog, durable_roots::{self, ColdImage, ColdRoot, StoredRoots}};
 use rtdb_blob::{error::Error as StoreError};
 use rtdb_store::ObjectRead;
 use rtdb_blob::key::ObjectKey;
@@ -46,6 +46,14 @@ pub struct FootprintInventory(pub(super) DatabaseOpener);
 
 impl FootprintInventory {
     pub fn new(opener: DatabaseOpener) -> Self { Self(opener) }
+
+    /// The bytes that the root of a parked `head` retains. `None` where its object cannot be found.
+    async fn measure_head(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<FootprintBound>> {
+        match StoredRoots(self.0.store().as_ref()).image_of_head(&log.db, head).await? {
+            Some(image) => self.measure(log.database(), &image).await,
+            None => Ok(None),
+        }
+    }
 
     async fn measure(&self, database: Uuid, image: &ColdImage) -> Result<Option<FootprintBound>> {
         let cold = image.decode()?;
@@ -178,12 +186,12 @@ impl HeadAccess {
         let log = pool.database(database);
         let observed = head_evidence::observe(&pool, db).await?;
         let head = &observed.head;
-        self.ended_or_moved(&here, db, &head).await?;
-        let floor = super::floors::own_floor(&observed, &log)?;
+        self.ended_or_moved(&here, db, head).await?;
+        let floor = super::floors::own_floor(&observed, &log, inventory.map(|inventory| inventory.0.store().as_ref())).await?;
         let bytes = if self.footprint_quarantined(db).await? {
             FootprintBound::Unknown(WriterQuarantined)
-        } else if let Some(image) = ColdImage::of_cold_head(&head.value) {
-            self.cold_bound(database, &log, head.version.0, inventory, &image).await?
+        } else if matches!(head.value, Head::Sealed { .. }) {
+            self.cold_bound(&log, head, inventory).await?
         } else {
             FootprintBound::Unknown(Awake)
         };
@@ -200,18 +208,18 @@ impl HeadAccess {
     }
 
     async fn cold_bound(
-        &self, database: Uuid, log: &DatabaseLog, version: u64, inventory: Option<&FootprintInventory>, image: &ColdImage,
+        &self, log: &DatabaseLog, head: &Versioned<Head>, inventory: Option<&FootprintInventory>,
     ) -> Result<FootprintBound> {
         use FootprintUnknown::*;
         let measured = match inventory {
-            Some(inventory) => inventory.measure(database, image).await.ok().flatten(),
+            Some(inventory) => inventory.measure_head(log, head).await.ok().flatten(),
             None => None,
         };
-        if self.footprint_quarantined(Db(database)).await? {
+        if self.footprint_quarantined(Db(log.database())).await? {
             return Ok(FootprintBound::Unknown(WriterQuarantined));
         }
         let observed = log.observe_head().await.map_err(keeper_refusal)?;
-        if footprint_step::changed(version, observed.head.version.0) {
+        if footprint_step::changed(head.version.0, observed.head.version.0) {
             return Ok(FootprintBound::Unknown(HeadChanged));
         }
         Ok(footprint_step::available(measured, FootprintBound::Unknown(InventoryUnavailable)))

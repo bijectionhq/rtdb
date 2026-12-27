@@ -143,7 +143,7 @@ pub struct Created {
 
 impl LifecycleActs {
     /// Births `db` under its turn, records its create-only birth binding and claims the pool name and route.
-    /// It then reports the exact `Cold` birth and runs hygiene. There is no cover: nothing stood before a birth. A
+    /// It then reports the exact `Sealed` birth and runs hygiene. There is no cover: nothing stood before a birth. A
     /// declared loss's successor takes the lost database's name only once the loss is sealed.
     pub(super) async fn execute_birth(
         &self,
@@ -434,7 +434,7 @@ impl LifecycleActs {
         }
     }
 
-    /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its lineage policy, fixed for the database's life.
+    /// Create: births `db` `Sealed(Empty)` under its window and census register, and binds `name` to it with its lineage policy, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
         let Created { window, custody, lineage_policy, census, access, statement, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
@@ -454,7 +454,7 @@ impl LifecycleActs {
         })
     }
 
-    /// Fork: births `child` `Cold{ForkRoot}` from `parent` at `cut_position`, filtered to admitted
+    /// Fork: births `child` `Sealed{ForkRoot}` from `parent` at `cut_position`, filtered to admitted
     /// key ranges, and binds `name` with the fork source. A restore that another caller left pending on `parent` is ended
     /// first. [`Self::fork_kept_by`] does not do that: a restore calls it under the turn of `parent`.
     pub async fn fork(

@@ -14,30 +14,21 @@ use super::*;
 use rtdb_cell_records::records::NameRecord;
 use rtdb_cell_due::due_queue::DueMarker;
 
-#[test]
-fn reaching_the_imported_parents_version_does_not_make_a_written_fork_empty() {
-    use disposal_step::unwritten_fork;
-
-    assert!(unwritten_fork(8, 8, 8));
-    assert!(!unwritten_fork(8, 108, 108));
-    assert!(!unwritten_fork(8, 8, 108));
-    assert!(!unwritten_fork(8, 9, 8));
-}
-
 #[tokio::test]
-async fn only_a_fork_still_at_its_birth_cut_without_a_root_can_skip_coverage() {
+async fn only_a_fork_that_wrote_nothing_and_has_no_root_can_skip_coverage() {
     use lineage::{Birth, BornOn};
     let [parent, child, loss] = [1, 2, 3].map(Uuid::from_u128);
     let store = rtdb_unit_store::memory::units();
-    assert_eq!(unwritten_cut(&store, Db(child), 8, 8).await.unwrap(), None);
+    assert!(!unwritten_fork(&store, Db(child), 0).await.unwrap());
     lineage::record_loss(&store, parent, loss, 8, None, BornOn::default()).await.unwrap();
-    assert_eq!(unwritten_cut(&store, Db(loss), 8, 8).await.unwrap(), None);
+    assert!(!unwritten_fork(&store, Db(loss), 0).await.unwrap());
     lineage::record_child(&store, parent, child, Birth::Fork { at: 8, as_of: None }, None, BornOn::default()).await.unwrap();
-    assert_eq!(unwritten_cut(&store, Db(child), 8, 8).await.unwrap(), Some(8));
-    assert_eq!(unwritten_cut(&store, Db(child), 8, 108).await.unwrap(), None);
+    assert!(unwritten_fork(&store, Db(child), 0).await.unwrap());
+    assert!(!unwritten_fork(&store, Db(child), 1).await.unwrap());
+    assert!(!unwritten_fork(&store, Db(child), 8).await.unwrap(), "the cut in the log of the parent is no position of the child");
     rtdb_reclaim_ledger::collection::CollectionRecords::new(&store)
         .write_root_register(child, 1, [(8, [9; 32])], None).await.unwrap();
-    assert_eq!(unwritten_cut(&store, Db(child), 8, 8).await.unwrap(), None);
+    assert!(!unwritten_fork(&store, Db(child), 0).await.unwrap());
 }
 
 struct TestDatabases {
@@ -70,8 +61,8 @@ impl DatabaseHeads for LogHeads {
     async fn head(&self, _pool: &Pool, db: Db) -> Result<Option<ObservedHead>> {
         match self.0.database(db.0).head().await {
             Ok(head) => Ok(Some(ObservedHead::Head { head, drop: None })),
-            Err(logkeeper_contract::Refusal::RetiredUnborn { receipt }) => Ok(Some(ObservedHead::RetiredUnborn(*receipt))),
-            Err(logkeeper_contract::Refusal::NotFound) => Ok(None),
+            Err(refusal) if is_retired_unborn(&refusal) => Ok(Some(ObservedHead::RetiredUnborn)),
+            Err(Refusal::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -94,6 +85,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let records = registers.control_records();
     let cell = Cell::new("c");
     let pool = Pool::new("p");
+    bind_pools(&records, &[&pool]).await;
     let node = NodeId::new("n");
     let db = Db(Uuid::from_u128(1));
     let neighbour = Db(Uuid::from_u128(2));
@@ -112,11 +104,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     }
     let neighbour_key = records.terminal_evidence_key(&cell, neighbour, 1).unwrap();
     records.terminal_evidence().create(&neighbour_key, &TerminalSealEvidenceRecord { database: neighbour, ..evidence.clone() }).await.unwrap();
-    let head = FinalHead(test_head(&pool, selected + 1, Head::End {
-        end: logkeeper_contract::Lsn(cut.position), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        cause: EndCause::Terminal { last: None, held: None, memo: decision.memo().unwrap().encode().into_bytes() },
-        last_masking: logkeeper_contract::Lsn(0),
-    }));
+    let head = FinalHead(test_head(&pool, selected + 1, closed_end(decision.memo().unwrap().encode().into_bytes())));
     let terminal_key = TerminalRegisters::terminal_key(&cell, db).unwrap();
     let fixture = ScopedTerminalRecord {
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Dropped(decision), retain_until: None,
@@ -137,6 +125,109 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     }
 }
 
+/// Puts evidence where a node keeps it, in the registers of the cell.
+async fn keep_beside_heads(
+    store: &RegisterStore, address: &rtdb_domain::placement::DbRef, kind: rtdb_log::EvidenceKind, body: bytes::Bytes,
+) -> rtdb_log::EvidenceDigest {
+    use logkeeper::Objects as _;
+    use rtdb_log::scoped_head::{ScopedHeadRegisters, sidecar_key};
+    let kept = Arc::new(logkeeper::MemoryRegisters::new());
+    let digest = ScopedHeadRegisters::new(kept.clone()).keep_evidence(address, kind, body).await.unwrap();
+    let key = sidecar_key(address, &format!("evidence/{}", rtdb_value::ordered_hex::hex_bytes(digest.bytes())));
+    let (object, _) = kept.get(&key).await.unwrap().unwrap();
+    let space = store.space();
+    space.create(&rtdb_blob::ObjectKey::new(key).unwrap().strip_prefix(space.prefix()).unwrap(), object).await.unwrap();
+    digest
+}
+
+/// The registers of a node as it reads them: the heads of Logkeeper, and the cell's own registers beside them.
+struct NodeObjects {
+    heads: Arc<dyn logkeeper::Objects>,
+    beside: BesideHeads,
+}
+
+impl logkeeper::Objects for NodeObjects {
+    fn get<'a>(
+        &'a self, key: &'a str,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+        let beside = key.strip_prefix(self.beside.0.prefix().as_str()).is_some_and(|below| below.starts_with('/'));
+        if beside { logkeeper::Objects::get(&self.beside, key) } else { self.heads.get(key) }
+    }
+
+    fn put_if<'a>(
+        &'a self, key: &'a str, bytes: bytes::Bytes, condition: logkeeper::Condition,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
+        logkeeper::Objects::put_if(&self.beside, key, bytes, condition)
+    }
+}
+
+struct OneLog(PoolLog);
+
+#[async_trait::async_trait]
+impl crate::PoolLogs for OneLog {
+    async fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+}
+
+#[tokio::test]
+async fn an_ended_head_keeps_its_evidence_through_the_disposal_and_answers_the_same_after_it() {
+    use crate::lifecycle::pool_heads::PoolHeads;
+    use rtdb_cell_records::standing::Standing;
+    use rtdb_log::{EvidenceKind, scoped_head::{HeadCensus, ScopedHeadRegisters}};
+
+    let (cell, pool, node) = (Cell::new("cell"), Pool::new("pool"), NodeId::new("n"));
+    let store = RegisterStore::in_memory();
+    let registers = DueStore::new(store.space().clone());
+    let records = registers.control_records();
+    bind_pools(&records, &[&pool]).await;
+    let fixture = HostedCell::new(Arc::new(|| Timestamp(0))).with_scoped_heads();
+    let (logs, db) = (fixture.logs(), Db(Uuid::from_u128(1)));
+    fixture.create(db.0).await;
+    logs.end(db.0).await.unwrap();
+    records.create_named(&cell, db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    let address = CellLogs::scope().db(db.0);
+    let bucket = rtdb_keys::memory::register_bucket("heads");
+    let slot = logkeeper::locator::head_key(&log_address::log_ref(&address));
+    bucket.put_if(&slot, logs.head_bytes(db.0).await, logkeeper::Condition::Absent).await.unwrap();
+    let heads = HeadRegisters::new(cell.clone(), Arc::new(HeadCensus::new(bucket.clone())), registers.control_records());
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+    registers.timers().arm(&marker, "node").await.unwrap();
+    let key = claimed(&registers, &marker, &node).await.marker.key();
+    let requester = DisposalRequester { pool: &pool, node: &node };
+
+    let unread = RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 80, &key).await
+        .expect_err("nothing says what the End was decided on");
+    assert_eq!(unread.code, rtdb_log::errors::EVIDENCE_MISSING);
+    assert!(records.named(&cell, db).await.unwrap().is_some());
+    assert!(records.ended(&cell, db).await.unwrap().is_none());
+
+    let log = logs.observer(db.0);
+    let head = log.head().await.unwrap();
+    let end = keep_beside_heads(&store, &address, EvidenceKind::Terminal, log.terminal_evidence(&head).await.unwrap()).await;
+    keep_beside_heads(&store, &address, EvidenceKind::FenceSeal, bytes::Bytes::from_static(b"fence")).await;
+    let evidence = |set: BTreeSet<String>| set.into_iter().filter(|key| key.contains("/evidence/")).collect::<Vec<_>>();
+    assert_eq!(evidence(keys(&store).await).len(), 2);
+
+    let node_objects = NodeObjects { heads: bucket, beside: BesideHeads(store.space().clone()) };
+    let own = logs.observer_pool().with_scoped_heads(Arc::new(ScopedHeadRegisters::new(Arc::new(node_objects))));
+    let read = PoolHeads::new(cell.clone(), pool.clone(), own.clone(), Arc::new(OneLog(own)), registers.control_records());
+    let before = (read.read(db).await.unwrap().unwrap().standing, read.selected_drop(db, head.version.0).await.unwrap());
+    assert!(matches!(&before.0, Standing::Ended(rtdb_cell_records::standing::TerminalDecision::Dropped { .. })));
+
+    RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 81, &key).await.unwrap();
+    let left = evidence(keys(&store).await);
+    assert!(matches!(&left[..], [only] if only.ends_with(&rtdb_value::ordered_hex::hex_bytes(end.bytes()))), "{left:?}");
+    let answers = async || (read.read(db).await.unwrap().unwrap().standing, read.selected_drop(db, head.version.0).await.unwrap());
+    assert_eq!(answers().await, before);
+    let recorded = records.ended(&cell, db).await.unwrap();
+    assert_eq!(recorded.as_ref().and_then(|ended| ended.at).and_then(|at| at.unreadable_by_micros), Some(10));
+
+    RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 82, &key).await
+        .expect("a repeat finds the end recorded");
+    assert_eq!(records.ended(&cell, db).await.unwrap(), recorded);
+    assert_eq!(evidence(keys(&store).await), left);
+    assert_eq!(answers().await, before);
+}
+
 async fn keys(store: &RegisterStore) -> BTreeSet<String> {
     store.list_all("").await.unwrap().into_iter().collect()
 }
@@ -147,10 +238,9 @@ async fn a_disposal_that_clears_an_unbound_timer_arms_the_late_birth_timer_first
     let scope = CellLogs::scope();
     let (cell, pool) = (Cell::new(scope.cell.as_str()), Pool::new(scope.pool.name.as_str()));
     let registers = DueStore::new(RegisterStore::in_memory().space().clone());
-    let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), registers.directory().shared().clone());
+    let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), registers.directory().shared().clone()).with_scoped_heads();
     let logs = cell_fixture.logs();
-    let log = PoolLog::new(Arc::new(logs.handle(1)), logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
-        .with_own_keepers(logs.own_keepers());
+    let log = logs.observer_pool();
     let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell, pool.clone(), registers.clone(), log, Arc::new(TestDatabases::of(&cell_fixture)));
     let timers = registers.timers();
     for (id, attempted) in [(1, true), (2, false)] {
@@ -159,7 +249,7 @@ async fn a_disposal_that_clears_an_unbound_timer_arms_the_late_birth_timer_first
         if attempted {
             timers.arm_named(&DueMarker::of_db(pool.clone(), 50, DueKind::Unbound, db), "node", Some("50000")).await.unwrap();
         }
-        let drop = rtdb_cell_records::records::DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+        let drop = crate::test_support::cell_logs::unordered_drop();
         registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
         logs.set_time(rtdb_cell_due::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
         let ended = logs.end(db.0).await.unwrap();
@@ -180,11 +270,11 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let store = RegisterStore::in_memory();
     let registers = DueStore::new(store.space().clone());
     let shared = registers.directory().shared();
-    let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone());
+    let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone()).with_scoped_heads();
     let objects = shared.objects();
+    bind_pools(&registers.control_records(), &[&pool]).await;
     let fixture_logs = cell_fixture.logs();
-    let log = PoolLog::new(Arc::new(fixture_logs.handle(1)), fixture_logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
-        .with_own_keepers(fixture_logs.own_keepers());
+    let log = fixture_logs.observer_pool();
     let storage = cell_fixture.storage().clone();
     let domain = storage.domain_name().to_owned();
     let db = Db(Uuid::from_u128(1));
@@ -248,7 +338,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let old_name = registers.control_records().name(&former, name).await.unwrap().unwrap();
     registers.control_records().put_name(&former, name, Some(&old_name), &NameRecord::Moved { db, pool: pool.clone() }).await.unwrap();
 
-    let drop = rtdb_cell_records::records::DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+    let drop = crate::test_support::cell_logs::unordered_drop();
     let drop_key = registers.control_records().drop_key(&pool, db).unwrap().into_string();
     registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
     fixture_logs.set_time(rtdb_cell_due::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
@@ -272,7 +362,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     restarted.timers().settle(&claim, 0).await.unwrap();
     let after = keys(&store).await;
     assert!(registers.control_records().quarantine(&cell, neighbour).await.unwrap().is_some());
-    assert!(matches!(log.database(db.0).head().await.unwrap().value, Head::End { .. }));
+    assert!(matches!(log.database(db.0).head().await.unwrap().value, Head::Ended { .. }));
     assert!(before.contains(&former_name) && !after.contains(&former_name));
     assert!(before.contains(&local_name) && !after.contains(&local_name));
     assert!(before.contains(&current_route) && !after.contains(&current_route));
@@ -398,7 +488,7 @@ mod drop_record_tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use logkeeper_contract::{BoxFuture, Clock, NoRoots, ReadResult, Refusal, Scope, Witnessed as KeeperWitnessed};
+    use logkeeper_contract::{BoxFuture, Clock, GroupRef, ReadResult, Refusal, Witnessed as KeeperWitnessed};
     use rtdb_log::{CellLimits, DatabaseLog, KeeperTime, memory::KeeperCell};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
@@ -411,7 +501,7 @@ mod drop_record_tests {
     struct UnreachableClock;
 
     impl Clock for UnreachableClock {
-        fn witness<'a>(&'a self, _scope: &'a Scope) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
+        fn witness<'a>(&'a self, _group: &'a GroupRef) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
             Box::pin(async { Err(Refusal::Unreachable) })
         }
     }
@@ -426,7 +516,7 @@ mod drop_record_tests {
         drops.record_drop(&pool, db, &record).await.unwrap();
 
         let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
-        let handle = Arc::new(keepers.handle(1, Arc::new(NoRoots)));
+        let handle = Arc::new(keepers.handle(1));
         let log = DatabaseLog::open(handle, keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), db.0);
         let keeper_time = KeeperTime::new(&log);
         let mut unreachable_log = log;
@@ -464,7 +554,7 @@ mod drop_record_tests {
         registers.timers().arm(&expiry, "node").await.unwrap();
 
         let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
-        let handle = Arc::new(keepers.handle(1, Arc::new(NoRoots)));
+        let handle = Arc::new(keepers.handle(1));
         let mut unreachable_log = DatabaseLog::open(handle, keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), db.0);
         unreachable_log.set_fixture_clock(Arc::new(UnreachableClock));
         let unavailable = KeeperTime::new(&unreachable_log);

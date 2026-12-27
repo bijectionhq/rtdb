@@ -246,6 +246,7 @@ section Publication
 
 open Compose.Database
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 
 variable {W D X : Type} {H : ChainHash D (Slot V)} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W (Slot V) X} {journal : Journal V}

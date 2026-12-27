@@ -1,5 +1,5 @@
 use rtdb_log::physical::{Head, Versioned};
-use rtdb_fold_persisted::{durable_roots::{ColdRoot, ParentRoots, RootRef}, history::{DbHead, RaisedFloor}};
+use rtdb_fold_persisted::{durable_roots::{ColdRoot, RootRef, StoredRoots}, history::{DbHead, RaisedFloor}};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_reclaim_ledger::collection::segment_collection_frontier;
 use rtdb_value::coord::Version;
@@ -30,15 +30,15 @@ pub enum HistoryWriter {
 
 impl ByReachability {
     /// A due wakes a cold database only when an explicit raise needs writer work, or when the object of its newest root is
-    /// damaged: the wake stores that root again from the head, and the park after it cuts the next one. A database that is
-    /// awake cuts a new root when its writer learns which one is damaged.
+    /// damaged: the head names that root by its digest alone, so only a writer can cut a new one. A database that is
+    /// awake cuts it when its writer learns which one is damaged.
     ///
     /// A parked segment that no keeper describes is judged as the writer judges it: from the archive, once its keepers'
     /// stores are proven gone. Without that proof no writer could drop it, so none is woken, and the collection stays owed.
     pub async fn history_writer_needed(
         &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
     ) -> Result<HistoryWriter> {
-        if matches!(head.value, Head::End { .. }) { return Ok(HistoryWriter::NotNeeded); }
+        if matches!(head.value, Head::Ended { .. }) { return Ok(HistoryWriter::NotNeeded); }
         let store = storage.store().as_ref();
         let db = log.database();
         let cut = read_cut(store, db).await?;
@@ -77,14 +77,16 @@ impl Reclamation<'_> {
         let storage = self.storage;
         let store = storage.store().as_ref();
         let barrier = if let Some(checkpoint) = head.value.checkpoint() {
-            // A park can stop before its root object is stored, and then only the head holds the root.
-            let roots = ParentRoots::cached();
-            roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());
-            roots.read_objects(Arc::clone(storage.store()))?;
+            // The object of a parked root goes once a newer root replaces it. Every other failure to read it back stays one.
+            let root = match rtdb_log::ProvenRoot::of_checkpoint(&StoredRoots(store), checkpoint).await {
+                Ok(root) => Some(root),
+                Err(rtdb_log::physical::Refusal::NotFound) => None,
+                Err(error) => return Err(rtdb_log::log_error(error)),
+            };
             let descriptions = rtdb_reclaim_ledger::segment_description::SegmentDescriptions {
                 store, domain: storage.domain_name(), destroyed,
             };
-            match descriptions.probe_parked(log, checkpoint, &roots, &descriptions.source(log)).await.map_err(rtdb_log::log_error)? {
+            match descriptions.probe_parked(log, checkpoint, root.as_ref(), &descriptions.source(log)).await.map_err(rtdb_log::log_error)? {
                 None => None,
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => Some(checkpoint),
                 Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(HistoryWriter::Prune),
@@ -164,7 +166,7 @@ impl Reclamation<'_> {
         &'b self, log: &'b DatabaseLog, head: &'b Versioned<Head>, retirements_pending: usize,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'b>> {
         Box::pin(async move {
-            if matches!(head.value, Head::End { .. }) { return Ok(false); }
+            if matches!(head.value, Head::Ended { .. }) { return Ok(false); }
             let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
             if history_floor_step::caught_up(history.in_force.position, history.collected_before) { return Ok(false); }
             let db = log.database();

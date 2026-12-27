@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    BoxFuture, DbId, DbRef, DomainId, HeadVersion, Key32, ListedSegmentKey, SegmentId, SegmentKey, SegmentKeyError,
+    BoxFuture, HeadVersion, Key32, ListedSegmentKey, LogId, LogRef, ScopeId, SegmentId, SegmentKey, SegmentKeyError,
     SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys,
 };
 use rtdb_effects::Effects;
@@ -54,13 +54,13 @@ struct FaultyInventory<'a> {
 
 impl logkeeper_contract::RetirementInventory for FaultyInventory<'_> {
     fn unretired_page(
-        &self, db: logkeeper_contract::DbId, after: Option<SegmentId>, limit: usize,
+        &self, log: logkeeper_contract::LogId, after: Option<SegmentId>, limit: usize,
     ) -> BoxFuture<'_, std::result::Result<logkeeper_contract::UnretiredSegmentPage, SegmentKeyObservationError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "unretired_page", db.0.to_string());
+            let site = CallSite::new("segment-keys", "unretired_page", log.0.to_string());
             let lose_ack = self.keys.consultation.consult_call_async(&self.keys.process, &site).await
                 .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
-            let result = self.inner.unretired_page(db, after, limit).await?;
+            let result = self.inner.unretired_page(log, after, limit).await?;
             if lose_ack {
                 return Err(SegmentKeyObservationError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost unretired_page ack".into(),
@@ -73,27 +73,27 @@ impl logkeeper_contract::RetirementInventory for FaultyInventory<'_> {
 
 impl SegmentKeys for FaultySegmentKeys {
     fn retirement_inventory<'a>(
-        &'a self, domain: &'a logkeeper_contract::DomainId,
+        &'a self, scope: &'a logkeeper_contract::ScopeId,
     ) -> std::result::Result<Option<Box<dyn logkeeper_contract::RetirementInventory + 'a>>, SegmentKeyObservationError> {
-        let Some(inner) = self.inner.retirement_inventory(domain)? else { return Ok(None) };
+        let Some(inner) = self.inner.retirement_inventory(scope)? else { return Ok(None) };
         Ok(Some(Box::new(FaultyInventory { keys: self, inner })))
     }
 
     fn create<'a>(
         &'a self,
-        db: &'a DbRef,
+        log: &'a LogRef,
         segment: SegmentId,
         expected: HeadVersion,
         key: &'a Key32,
     ) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "create", format!("{}/{:?}", db.db.0, segment));
+            let site = CallSite::new("segment-keys", "create", format!("{}/{:?}", log.log.0, segment));
             let lose_ack = self
                 .consultation
                 .consult_call_async(&self.process, &site)
                 .await
                 .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
-            self.inner.create(db, segment, expected, key).await?;
+            self.inner.create(log, segment, expected, key).await?;
             if lose_ack {
                 return Err(SegmentKeyError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost create ack".into(),
@@ -105,17 +105,17 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn get<'a>(
         &'a self,
-        db: &'a DbRef,
+        log: &'a LogRef,
         segment: SegmentId,
     ) -> BoxFuture<'a, std::result::Result<SegmentKey, SegmentKeyError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "get", format!("{}/{:?}", db.db.0, segment));
+            let site = CallSite::new("segment-keys", "get", format!("{}/{:?}", log.log.0, segment));
             let lose_ack = self
                 .consultation
                 .consult_call_async(&self.process, &site)
                 .await
                 .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
-            let key = self.inner.get(db, segment).await?;
+            let key = self.inner.get(log, segment).await?;
             if lose_ack {
                 return Err(SegmentKeyError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost get ack".into(),
@@ -130,7 +130,7 @@ impl SegmentKeys for FaultySegmentKeys {
         key: &'a logkeeper_contract::DeadKey,
     ) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "delete", format!("{}/{:?}", key.db().db.0, key.segment()));
+            let site = CallSite::new("segment-keys", "delete", format!("{}/{:?}", key.log_ref().log.0, key.segment()));
             let lose_ack = self
                 .consultation
                 .consult_call_async(&self.process, &site)
@@ -146,17 +146,17 @@ impl SegmentKeys for FaultySegmentKeys {
         })
     }
 
-    fn retirement_database<'a>(
-        &'a self, domain: &'a logkeeper_contract::DomainId, after: Option<logkeeper_contract::DbId>,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::DbId>, logkeeper_contract::SegmentKeyObservationError>> {
+    fn retirement_log<'a>(
+        &'a self, scope: &'a logkeeper_contract::ScopeId, after: Option<logkeeper_contract::LogId>,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_contract::SegmentKeyObservationError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "retirement_database", domain.as_str().to_owned());
+            let site = CallSite::new("segment-keys", "retirement_log", scope.as_str().to_owned());
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
                 .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
-            let result = self.inner.retirement_database(domain, after).await?;
+            let result = self.inner.retirement_log(scope, after).await?;
             if lose_ack {
                 return Err(SegmentKeyObservationError::Unavailable(
-                    "rtdb.segment-keys/ack-lost: deterministic fault lost retirement_database ack".into(),
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost retirement_log ack".into(),
                 ));
             }
             Ok(result)
@@ -164,15 +164,15 @@ impl SegmentKeys for FaultySegmentKeys {
     }
 
     fn list_page<'a>(
-        &'a self, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
+        &'a self, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
         Box::pin(async move {
             let start = self.clock.now();
-            let site = CallSite::new("segment-keys", "list_page", db.0.to_string());
+            let site = CallSite::new("segment-keys", "list_page", log.0.to_string());
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
                 .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
             let remaining = remaining.saturating_sub(self.clock.now().saturating_duration_since(start));
-            let result = self.inner.list_page(db, after, limit, remaining).await?;
+            let result = self.inner.list_page(log, after, limit, remaining).await?;
             if lose_ack {
                 return Err(SegmentKeyError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost list_page ack".into(),
@@ -183,13 +183,13 @@ impl SegmentKeys for FaultySegmentKeys {
     }
 
     fn inspect_live<'a>(
-        &'a self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+        &'a self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "inspect_live", format!("{}/{:?}", db.0, segment));
+            let site = CallSite::new("segment-keys", "inspect_live", format!("{}/{:?}", log.0, segment));
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
                 .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
-            let result = self.inner.inspect_live(db, segment).await?;
+            let result = self.inner.inspect_live(log, segment).await?;
             if lose_ack {
                 return Err(SegmentKeyError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost inspect_live ack".into(),
@@ -200,13 +200,13 @@ impl SegmentKeys for FaultySegmentKeys {
     }
 
     fn retirement_candidates<'a>(
-        &'a self, domain: &'a logkeeper_contract::DomainId, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
+        &'a self, scope: &'a logkeeper_contract::ScopeId, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_contract::SegmentKeyObservationError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "retirement_candidates", db.0.to_string());
+            let site = CallSite::new("segment-keys", "retirement_candidates", log.0.to_string());
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
                 .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
-            let result = self.inner.retirement_candidates(domain, db, after, limit).await?;
+            let result = self.inner.retirement_candidates(scope, log, after, limit).await?;
             if lose_ack {
                 return Err(SegmentKeyObservationError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost retirement_candidates ack".into(),
@@ -218,18 +218,18 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn follow_retirement<'a>(
         &'a self,
-        domain: &'a DomainId,
-        db: DbId,
+        scope: &'a ScopeId,
+        log: LogId,
         segment: SegmentId,
     ) -> BoxFuture<'a, std::result::Result<bool, SegmentKeyObservationError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "follow_retirement", format!("{}/{:?}", db.0, segment));
+            let site = CallSite::new("segment-keys", "follow_retirement", format!("{}/{:?}", log.0, segment));
             let lose_ack = self
                 .consultation
                 .consult_call_async(&self.process, &site)
                 .await
                 .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
-            let state = self.inner.follow_retirement(domain, db, segment).await?;
+            let state = self.inner.follow_retirement(scope, log, segment).await?;
             if lose_ack {
                 return Err(SegmentKeyObservationError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost follow_retirement ack".into(),
@@ -241,18 +241,18 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn observe_retirement<'a>(
         &'a self,
-        domain: &'a DomainId,
-        db: DbId,
+        scope: &'a ScopeId,
+        log: LogId,
         segment: SegmentId,
     ) -> BoxFuture<'a, std::result::Result<SegmentKeyRetirement, SegmentKeyObservationError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "observe_retirement", format!("{}/{:?}", db.0, segment));
+            let site = CallSite::new("segment-keys", "observe_retirement", format!("{}/{:?}", log.0, segment));
             let lose_ack = self
                 .consultation
                 .consult_call_async(&self.process, &site)
                 .await
                 .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
-            let state = self.inner.observe_retirement(domain, db, segment).await?;
+            let state = self.inner.observe_retirement(scope, log, segment).await?;
             if lose_ack {
                 return Err(SegmentKeyObservationError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost observe_retirement ack".into(),
@@ -264,16 +264,16 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn list<'a>(
         &'a self,
-        db: DbId,
+        log: LogId,
     ) -> BoxFuture<'a, std::result::Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "list", format!("{}", db.0));
+            let site = CallSite::new("segment-keys", "list", format!("{}", log.0));
             let lose_ack = self
                 .consultation
                 .consult_call_async(&self.process, &site)
                 .await
                 .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
-            let listed = self.inner.list(db).await?;
+            let listed = self.inner.list(log).await?;
             if lose_ack {
                 return Err(SegmentKeyError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost list ack".into(),

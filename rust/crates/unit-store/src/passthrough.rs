@@ -62,12 +62,6 @@ impl Passthrough {
     /// The one root object a database is born with, written before any writer of it exists.
     pub fn birth_root(database: Uuid) -> Result<Self> { Self::root_object(database, &RootName::Birth) }
 
-    /// The copy that the holder of the head's `version` stores of a birth root whose object does not open. A stored name is
-    /// never written over, so the copy takes a name of its own, below every root a writer can name.
-    pub fn birth_copy(database: Uuid, version: u64) -> Result<Self> {
-        Self::root_object(database, &RootName::BirthCopy { version })
-    }
-
     /// `<register>/<name>`: one register object, replaced only by tag-CAS, or an index entry written once.
     pub fn register_entry(register: Register, name: &str) -> Result<Self> {
         Self::publication(format!("{}/{}", register.root(), segment(name)?))

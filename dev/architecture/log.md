@@ -68,11 +68,17 @@ Only decimal publisher names in the u64 writer epoch range enter this order.
 An object certified at 4 carrying a catalog from 3 can still answer its own checkpoint lookup.
 It cannot cover a registration at 4 even if the top page digest is unchanged.
 An installed seal independently fixes the root bytes, so the selected object must also pass the catalog comparison.
+RTDB owns its roots, and Logkeeper names a root by an opaque digest that it never reads.
+`ProvenRoot` is the proof that the object of a root is stored, for one database and one cut, and only a read of that object makes one.
+A checkpoint is confirmed, and a log is opened or woken on a root, only with that proof.
 The passive domain root source serves exact reference hits from its bounded cache.
 On a miss it admits up to sixteen caller-owned reads, each with a ten-second deadline per attempt and one retry for timeouts or retryable outages.
-It consults the current Cold head only after a store miss or when no store is attached.
+A completed miss is `NotFound`, and an object that differs is `Corrupted`. A head holds no root bytes that could stand in for the object.
+So a parked database whose only root object is damaged can't be repaired from its head ([writer](writer.md#a-root-object-that-does-not-open)).
+The root object has layout 24, and the frame around a stored root has format 3. A build refuses every other number by name and decodes no older one.
 Cancellation drops the future and releases its permit, and saturation reports unavailability.
 The request retains its verifier through completion and checks the independently decoded basis, including declared loss.
+The basis is RTDB's own `RootBasis`: empty, a checkpoint, a fork of a parent, or lost under a loss certificate.
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.
 A live point obtains one validated Logkeeper commitment vector and asks for one record at the requested LSN.
 For n commitments the vector contains 32n digest bytes plus the seal, before framing.
@@ -173,8 +179,8 @@ Two Hot installs can share a database and keeper IDs while naming different keys
 An unavailable control withholds these actions without reversing the recorded loss.
 A writer signs the canonical Logkeeper binding with the node identity its keeper port presents.
 Keepers verify the writer binding before storing a genesis and RTDB checks it before using the writer node in head or history evidence.
-Logkeeper's typed locators supply the head census, annex keys and IAM paths.
-RTDB supplies only its annex leaf names.
+Logkeeper's typed locators supply the head census, its own annex keys and the IAM paths.
+RTDB keys the objects that it keeps beside a head under `registers/rtdb/keepers/<domain>/<database>/`. The key names no pool, so a move keeps them. They lie in the cell's registers and not in the bucket that holds the heads.
 RTDB creates the tagged seal preparation object before publishing the database's create-only head.
 The scoped head register is RTDB's Logkeeper `HeadRegister`: every head read and seal of a client passes its judge, and the plain object store below it is never handed to a client as a register.
 `SegmentReads::quorum_fence` gives a read-only, offline-verifiable proof that a quorum of a segment's members is fenced; RTDB acts only on a certified proof that it verifies again where it is used.
@@ -222,7 +228,7 @@ A private restore uses its published base for this bound until it exposes its wo
 After exposure, the closed claim can have no further private readback.
 Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
-The census lists the head prefix. Preparations, the members of installed segments and retained content-addressed annex evidence live under the separate head-annex prefix.
+The census lists the head prefix. The preparations, the members of installed segments, the held votes and the segment evidence live under `registers/rtdb/keepers/`.
 The [production pool handle](../../rust/crates/log/src/database_scope.rs) constructs head writes and installation reads from the same bound Logkeeper tier.
 Pool and sibling conversions carry the restore turn with the bound ports. Returning to the claimed database restores the same private view, including its refusal of public maintenance.
 Only fixtures can omit this register. A missing provisioned directory stops recovery.
@@ -232,7 +238,7 @@ Recovery can instead withdraw it under the same directory comparison. An absent,
 Logkeeper reopens the exact withdrawal before retiring even a missing key, so a delayed create meets a tombstone.
 Only the regional retirement receipt can close the withdrawal for journal handover.
 
-[Birth](../../rust/crates/log/src/scoped_head/birth_gate.rs) wins a create-only comparison on the head key before touching the four permanent annex slots.
+[Birth](../../rust/crates/log/src/scoped_head/birth_gate.rs) wins a create-only comparison on the head key before touching its two permanent slots, the seal preparations and the installed keepers.
 The gate contains the exact initial head. A scoped read or census returns that head from the gate and writes nothing.
 The next write over the head, the read that starts its seal, a losing birth or a recovery finishes interrupted provisioning.
 A denial or a busy answer on the way is reported as itself, although the head may already be readable from its gate.
@@ -542,7 +548,7 @@ An annex edit, wake or pool move does not invalidate this exclusion. The logical
 Logkeeper reopens the exact exclusion and checks the public references and key envelope before retirement.
 The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) constructs this route for arbitrary draft payloads whenever its counters fit.
 It assumes successful comparisons for the constructed route. Concurrent delays and failed comparisons can prevent progress.
-Each replacement must still start at the same physical position and carry the same masking base.
+Each replacement must still start at the same physical position.
 If the old writer appended a frame, its successor would start one position later, so the register refuses the replacement.
 The parked seal closes this sequence.
 An attempt at the current version must pass these checks before any new fence and again under the conditional write.
@@ -552,7 +558,7 @@ The same claim supplies authority for a private birth and exposure.
 A new birth must open the working segment's genesis.
 When a dependency stamp is the genesis frame, the writer attaches that birth to the prepared cut.
 The proof occupies the suffix after the three optional fields of the cut.
-The register verifies its genesis against the matched working head and its frame digest, masking base, singleton extent and final chain against the image.
+The register verifies its genesis against the matched working head and its frame digest, masking mark, singleton extent and final chain against the image.
 One conditional head write then installs both cut and birth.
 This saves one head revision and one complete rewrite of the private wrapper.
 Until preparation retirement, the temporary object also contains the encoded birth.
@@ -601,13 +607,13 @@ Whoever finishes a committed restore derives the standing of the restored head f
 `HeadObservation::shows_restore` says whether a visible head lists a restore, never listed it, or lists a later one that may have dropped it.
 
 An explicit seal always follows seal admission.
-A [bounded control](../../rust/crates/log/src/head_annex/control.rs) uses one kind byte in the annex.
-The immutable record it selects opens with a tag that names the kind and the version of the body, and the digest covers the tag.
+A [control](../../rust/crates/log/src/head_annex/control.rs) is one kind byte and its body in the annex.
+A control names segment evidence by its digest, and the digest covers the tag of the evidence's kind.
 A direct update may carry standing data.
 A move, terminal or resume selection requires the corresponding prepared operation.
-An otherwise valid direct successor cannot reserve a move by copying a prepared digest.
-A birth carries the exact Cold image, feed key and bounded annex in one create-only request at version one.
-Only inherited deadline roots and an optional immutable Standing reference are admitted.
+An otherwise valid direct successor cannot reserve a move by copying a prepared control.
+A birth carries the exact Cold image, feed key and annex in one create-only request at version one, at position zero on the empty chain.
+Only inherited deadline roots and an optional Standing are admitted.
 The collection section is empty at floor zero.
 RTDB settles a pending deadline reservation before the seal that leaves its segment, and Logkeeper asks no register for an annex.
 `DatabaseLog` fences the segment, decides the reservation at that end and names the settled annex in the envelope, over exactly the head version it read.
@@ -670,19 +676,35 @@ The adjacent check needs no randomness assumption.
 The async callers, nonadjacent seal identities and the single-register compare-and-set contract remain separate obligations.
 An indistinguishable write of the very same annex witnesses the proposed result without identifying a network delivery.
 
-An empty head annex is encoded as zero bytes.
-A nondefault annex without a version ceiling or stamp namespaces starts with `rtdb/head-annex/v4\0`.
-An annex with a ceiling uses `rtdb/head-annex/v5\0` followed by the eight-byte big-endian ceiling and the same body.
-Head-annex prefixes `rtdb/head-annex/v8\0` and `rtdb/head-annex/v9\0` are reserved and refused.
-A nonempty ledger namespace set prefixes either encoding with `rtdb/head-annex/v6\0`, a two-byte big-endian count, and the 32-byte namespaces in strictly ascending order.
+An empty head annex is encoded as zero bytes, and any other encoding of it is refused.
+Every other annex starts with `rtdb/head-annex/v11\0` and has at most 4096 bytes. A reader refuses any other tag.
+Its sections have one order: the floor with its log position and time, the row deadline roots, a pending deadline append, the retained deadline slots, the version ceiling, the last masking position, the collection section, the order of a drop, the lineage stamp namespaces, the control and the succession.
+One conditional write of the head changes all of them, and no section spills into another object.
+Only the end of a drop states an order, and only a Terminal control goes with a succession.
 
-Both layouts use [one collection section](../../rust/crates/log/src/head_annex/collection.rs).
+Nothing that a caller chooses can fill the annex, because then no park, suspension, move, quarantine or End could be written.
+Callers name the lineages, so a head lists at most 16 stamp namespaces (`MAX_LINEAGE_STAMPS`), which is 512 bytes.
+One more is refused for good with `rtdb.log/lineage-stamps-full`, and no other write of the database is refused by it.
+The other sections take 333 bytes at most, so at least 3200 bytes (`CONTROL_ROOM`) stay for the body of the control.
+The largest body is a Move of 3078 bytes: it carries the standing of a quarantined database with its last Resume, and the receipt of a prepared fork.
+A split of 16 children takes 2816 bytes and stands only beside a Terminal control, which is a digest.
+A test in `rtdb-log` builds every other section at its largest, and `rtdb-cell-records` and `rtdb-cell` build the largest standings and Moves.
+These bodies write each byte field as one unpadded URL-safe Base64 text, and refuse any other form.
+
+[Segment evidence](../../rust/crates/log/src/scoped_head/kept_evidence.rs) never goes in the annex, whatever its size, because a genesis carries certificate chains.
+The evidence of an End and the seal that a suspension keeps are create-only objects `evidence/<digest>` of one family.
+Each is stored before the head write that names it, and a reader checks it against the digest. A missing or different object is a refusal and never means that there is no evidence.
+The disposal of the database deletes them, except the one that its last head names.
+That head stays for good, so a drop that is ordered again, and every other read of the End, still opens its evidence.
+A head that stops naming one does not: the same cut can be suspended again, which gives the same digest, and a late delete would remove an object that a head names.
+
+The annex has [one collection section](../../rust/crates/log/src/head_annex/collection.rs).
 An empty section means no collected history or pending claim.
 A collected position alone occupies eight bytes.
 An armed claim always occupies twenty-four bytes, including a zero collected position if necessary.
 Its three big-endian words are the collected position, the higher claimed position and the signed lease deadline.
-The bounded flags select the section and the inline decoder infers it from length.
-Both reject claims crossing the committed floor.
+The annex flags select the section.
+A claim that crosses the committed floor is refused.
 [Reopening](../../verification/rtdb/dependencies/segment_collection/proof.rs) recovers the exact pair and consumes no bytes from the next bounded section.
 The proof starts at that section, with the other flags and the optional retained digest already identified by the caller.
 
@@ -713,7 +735,7 @@ Observation transfers the packet identity, stamps and original covering links fr
 The sender partitions the prepared vector into maximal contiguous groups under the keeper count and RTDB byte limits before reserving or sending any group.
 `PacketSettlement::settled_end` independently reconstructs those boundaries and uses Logkeeper's `AppendExpectation::for_positioned_records` and `refine` for each group.
 The sending stand supplies the segment and the prepared vector supplies every position and ordered commitment.
-The sender and settlement also fold the input bytes and masking bits in order before comparing digests.
+The sender and settlement also fold the input bytes in order before comparing digests. The masking byte of a frame is one of those bytes.
 `Prepared::acknowledge` calls `SeatedLog::settle_prepared` to check the immutable evidence and sample each revocable sending authority.
 Publication rechecks authority because cancellation or replacement can invalidate the opening without changing that claim.
 A direct roll joins the old chain at its exact installed cut and starts the new chain from the successor genesis.
@@ -791,7 +813,7 @@ The continuing-frame bound remains tighter, and both bounds include the opened f
 Settling through a fence or terminal cut selects those roots only for the exact append at or below the recovered end.
 An immutable database's segment keepers must lie in a failure domain no mutable database's segment uses; Logkeeper's keeper placement does not yet take the lineage policy, so this is owed (`ImmutableReplicasApartFromMutable`).
 Created and empty-loss genesis frames use offset zero.
-A fork's birth, filtered or not, uses the offset between the version and the log position of the root it is born on, and its filter is staged at that same address.
+A fork's birth, filtered or not, uses the version of the root it is born on as its offset, because every log begins at position zero, and its filter is staged at that same address.
 Before a declared-loss successor first seats, the log checks its cold root basis against the exact durable checkpoint or birth basis of the predecessor's checked `End`.
 An invalid annex on that same `End` prevents the successor from acquiring its first Hot seat.
 The successor genesis authenticates the logical cut in the inherited fold.
@@ -862,7 +884,7 @@ Record authentication, floor evidence and async reads are outside both proofs.
 The passive [segment shipper](../../rust/crates/log/src/recovery_history/segments.rs) uses Logkeeper's `KeeperInspection` on the pool port.
 It binds the installed successor to its predecessor and compares the certified end and digest before considering an existing manifest.
 Logkeeper checks the retained fence, reads the ciphertext through the full chain and checks each returned chunk against that chain.
-Both passes check signed writer batches with their masking bits and positioned plaintext commitments, including batches spanning archive objects.
+Both passes check signed writer batches with their positioned plaintext commitments, including batches spanning archive objects.
 The second pass must reproduce both the chain and the commitments at each boundary.
 RTDB writes the archive's 16-record objects and publishes their v2 manifest last.
 A previous manifest cannot acknowledge an export under this rule.
@@ -909,3 +931,44 @@ A weaker answer can stop the attempt without revoking an earlier observation.
 A crash before completion leaves the certification unavailable and no inferred retry authority.
 The passive read retains at most one packet of openings plus a page before path construction.
 At one member per successful page it requires at most one successful read per member, excluding retries and the original batch lookup.
+
+## What RTDB owns between two logs
+
+Logkeeper opens, seals and ends one log, and knows no other.
+RTDB composes the lifecycle of a database from those acts, and states in the annex of an ended head what continues the database.
+[`head_end`](../../rust/crates/log/src/ended.rs) is the one judgment of an end, over its cause, its order and its succession.
+A reader of `EndCause` alone cannot tell a split from a decision to close.
+An ended head whose cause and annex disagree is `Corrupted`, and is never read as a drop.
+
+Every log begins at position zero on the empty chain.
+`ForkRoot.at` and the surviving cut of a loss are positions of the parent's log. They name what the child was born on and order nothing in the child's log.
+A child that never sealed ends at zero.
+A floor that it inherits stands at zero of its log (`Committed::floor_lsn`), below every record of its own.
+The control record of a loss names where its successor starts: a position, its chain and the database whose log the position is in (`Survivor`).
+That is the database which the lost one was born of, where the lost one had no root of its own yet.
+
+Each transition stores what it names before the write that names it.
+
+| Transition | Order of its writes | What a crash before the deciding write leaves |
+| --- | --- | --- |
+| Fork | the parent's root pinned in the edge, the child's root, the child's head, the link | An edge without a head. A retry creates the head, or the edge expires and refuses the birth. |
+| Split | the children born and published, the evidence, the End of the parent with their names | A live parent, children that are its ordinary forks, and evidence that no head names. |
+| Declared loss | the successor born, the evidence, the End of the lost log with its name | A successor that serves nothing. A repeat takes it again, or its timer ends it. |
+| Unborn retirement | one create-only tombstone at the head key | An empty slot, where a birth can still win. |
+
+The tombstone (`rtdb/unborn-head/v1`) names the cell, domain, pool, database, feed key, reservation and decision.
+It is the one RTDB object at a head key, and so in Logkeeper's bucket, because it has to race the birth on the same slot.
+It stands where a head would stand, so a birth and a retirement race on one key and exactly one wins for good.
+Every read of it as a head is refused as retired unborn.
+
+The segment keys of an ended log go once each successor that its end names is settled: the children of a split and the successor of a declared loss.
+A published root of the successor's own register settles it, and so does its admitted disposal.
+A pending root settles nothing, and a successor that cannot be read is unsettled, whether or not the lineage manifest links it.
+`SettledChildren` carries that judgment to the drop, which answers `Busy` until it holds.
+An ordinary fork is no successor. It begins on a stored root and reads its parent's patches, and never its log.
+
+## Names
+
+RTDB names a database by cell, domain, pool and id (`rtdb_domain::placement`), and Logkeeper names a log by cluster, scope, owner group and log.
+[`log_address`](../../rust/crates/log/src/log_address.rs) is the one place that maps between them.
+It is total towards Logkeeper, and it checks each name that it reads back.

@@ -24,9 +24,9 @@ The shell `format-tags` binds each reader below to its tag.
 | Object | Tag | Reader | On mismatch |
 | --- | --- | --- | --- |
 | Durable local family | `rtdb/typed-memory/durable-family/v17` | `typed-memory` `FamilyDirectory::open` | Invalid data before decryption |
-| Annex control record | `rtdb/annex-standing/v1`, `rtdb/annex-move/v1`, `rtdb/annex-terminal/v1`, `rtdb/annex-resume/v1` | `log` `annex_records::checked_control_body` | `Corrupted` |
-| Annex neutral record | `rtdb/annex-neutral/v1` | `log` `annex_records::open_annex` | malformed register |
-| Seal preparations | `rtdb/seal-preparations/v1` | `log` `annex_records::read_preparations` | malformed register |
+| Segment evidence | `rtdb/evidence-terminal/v1`, `rtdb/evidence-fence-seal/v1` | `log` `kept_evidence`, `ScopedHeadRegisters::evidence` | `Corrupted` |
+| Seal preparations | `rtdb/seal-preparations/v1` | `log` `seal_preparations::read_preparations` | malformed register |
+| Head slot of a database retired before its birth | `rtdb/unborn-head/v1` | `history` `UnbornFenceReceipt::decode` | malformed register |
 | Unpublished head | `rtdb/birth-gate/v1` | `log` `birth_gate::open_gate` | malformed register |
 | Inactive annex slot | `rtdb/birth-slot/v1` | `log` `birth_gate::finish_birth` | malformed register |
 | Installed keeper directory | `rtdb/installed-keepers/v8` | `log` `installed_keepers::pages` directory | malformed register |
@@ -47,7 +47,7 @@ The shell `format-tags` binds each reader below to its tag.
 A fork upload token is kept in the `fork-staging` register, so an attempt that was staged before the tags cannot be drained.
 Only tests were found to call the codec of a scan fragment.
 The other node evaluates its predicates, so once a host sends fragments, a change of what a predicate answers takes a new tag.
-The names of an annex control record and a progress record digest the tag with the body.
+The names of a segment evidence object and a progress record digest the tag with the body.
 The layout of a scan position is Logkeeper's, and RTDB writes and checks it only through Logkeeper's functions.
 A retirement directory in the earlier layout is replaced on the next turn.
 A database's own position in that layout is never read or replaced, so each process scans that database from its own place until the database is created again.
@@ -57,8 +57,8 @@ A database's own position in that layout is never read or replaced, so each proc
 | Object | Version | Crate and check |
 | --- | --- | --- |
 | Head | `rtdb/head-current/v3`, `rtdb/head-pending/v2` | `log` `scoped_head/evidence.rs`, `scoped_head/restore.rs` |
-| Head annex | `rtdb/head-annex/v4` to `v7` inline, `v10` bounded; `v8` and `v9` refused; no bytes is the empty annex | `log` `head_annex.rs` |
-| Standing, held votes | `rtdb/standing/v4`, `rtdb/held-votes/v1` | `log` `standing.rs`, `held_votes.rs` |
+| Head annex | `rtdb/head-annex/v11`, at most 4096 bytes; every other tag refused; no bytes is the empty annex | `log` `head_annex.rs` |
+| Standing, held votes | `rtdb/standing/v5`, `rtdb/held-votes/v1` | `log` `standing.rs`, `held_votes.rs` |
 | Recovery segment | `rtdb/recovery-segment/v2` | `log` `recovery_history/segments.rs` |
 | Terminal register, memo | 6, 1 | `log` `terminal_register.rs`, `terminal_memo.rs` |
 | Log record | `RTDB-RECORD`, frame header 10, entry schema 18 | `log` `segment_log`, `history` `frame_header.rs`, `entry/wire.rs` |

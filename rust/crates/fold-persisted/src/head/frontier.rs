@@ -1,5 +1,5 @@
 use rtdb_typed::fence::FenceRegister;
-use rtdb_value::coord::{Lsn, TimedCut as Cut, Version};
+use rtdb_value::coord::{TimedCut as Cut, Version};
 
 use super::HeadState;
 
@@ -13,7 +13,8 @@ pub struct AppliedFrontier {
     /// The newest version that anything but RTDB's own expiry sweeps can have decided ([`crate::history::DecidedThrough`]).
     pub decided_through: Option<Version>,
     pub inherited_birth_version: Option<Version>,
-    pub birth_root_lsn: Option<Lsn>,
+    /// Whether the database was born on the root of a parent.
+    pub forked: bool,
     pub fence_floors: FenceRegister,
     pub holds_full_history: bool,
     /// How many owner counters the head still owes to their receivers ([`crate::history::DbHead::owed_owner_counters`]).
@@ -27,7 +28,7 @@ impl HeadState {
             version: self.applied_version(),
             decided_through: self.meta.decided_through(),
             inherited_birth_version: self.meta.inherited_birth_version(),
-            birth_root_lsn: self.meta.birth_root_lsn(),
+            forked: self.meta.is_forked(),
             fence_floors: self.meta.fence_floors().clone(),
             holds_full_history: self.holds_full_history(),
             owed_owner_counters: self.meta.owed_owner_counters(),

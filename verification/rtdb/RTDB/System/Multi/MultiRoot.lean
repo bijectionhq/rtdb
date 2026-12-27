@@ -8,6 +8,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.MultiRoot
 
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object Opens RootDisk RootPolicy RootRef RootWitness Transfer barrier receiver successive uploaded_transfer)
 open _root_.Logkeeper.Ideal (history Committed chainTo)
 open RTDB.Repr.Catalog.Pages
 open RootPublication

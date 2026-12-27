@@ -1,11 +1,12 @@
 //! Park on the head register (SPEC r4 §3.3, §9 Q3): stop, flush, cut a root exact at the head, fence only to learn the
-//! recovered end, then `seal(Cold { root, through })`. Nothing touches the log between the fence and the seal.
+//! recovered end, store the root object and read it back, then seal the head on it. Nothing touches the log between the
+//! fence and the seal.
 
 use crate::due::{Disposition, DueSet};
-use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef, publication::put_cold};
+use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef};
 use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, Refusal, TenureEvidence, TenureSigner, Versioned, WriteError};
+use logkeeper_contract::{Checkpoint, Head, HeadVersion, KeyDigest, Lsn, NO_ROOT, Refusal, TenureEvidence, TenureSigner, Versioned, WriteError};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
@@ -23,12 +24,14 @@ fn tail_moving() -> Anomaly {
         "The fence recovered an end past the parked root, which a fenced writer cannot fold; fail the database over")
 }
 
-/// What `seal(Cold { root, through, chain })` installs, and what the parked database owes. The end is the recovered end
+/// What the park's seal installs, and what the parked database owes. The end is the recovered end
 /// of the writer's segment, with the log's chain digest there, which the fence certificate binds.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ColdParked {
-    /// The root the head parks on; its object is written once the seal gives it a basis.
+    /// The root the head parks on.
     pub root: CutRoot,
+    /// The root on the checkpoint that the fence gave it, as its object holds it.
+    pub(super) image: ColdImage,
     pub end: ComparedEnd,
     pub due: DueSet,
     pub owes_maintenance: bool,
@@ -88,7 +91,7 @@ impl FencedForMove {
     }
 }
 
-/// The checked Hot predecessor and recovered end of a confirmed voluntary fence.
+/// The checked open predecessor and recovered end of a confirmed voluntary fence.
 #[derive(Debug)]
 pub struct MoveCut {
     version: HeadVersion,
@@ -161,13 +164,12 @@ impl SeatLifecycle<'_> {
             self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
             let end = self.database.require_prefix()?.head;
             let non_erase_at = self.database.write_view().non_erase_through(end).await?;
-            // The register's own refusal would come once the head is Cold, where every later wake would meet it again.
+            // The register's own refusal would come once the head is sealed, where every later wake would meet it again.
             let admission = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
                 .admit_park(self.database.options.database, writer_epoch, end.0).await?;
             let through = self.database.require_prefix()?.stream.version(end)?;
             let chain = self.database.flush_read().chain_at(through).await?;
-            let masking = self.database.flush_read().last_masking().await?;
-            let last_masking = Lsn(park_step::masked_through(masking.0, end.0));
+            let last_masking = Lsn(park_step::masked_through(self.database.require_prefix()?.last_masking().0, end.0));
             let history_floor = super::flush::history_floor_in_force(&seat.log).await?;
             let applied = &self.database.require_prefix()?.transactions.head().meta;
             let (reached, window) = (applied.head().system_time, applied.readable_window());
@@ -207,8 +209,9 @@ impl SeatLifecycle<'_> {
             }
             self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &seat.segment(), end).await?;
             seat.stand().mark_fenced();
-            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),
-                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+            let segment = seat.segment();
+            let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;
+            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &segment, fence.clone())?;
             self.database.writes().withdraw_writer();
             if fenced.end() != end {
                 return Err(tail_moving());
@@ -216,7 +219,8 @@ impl SeatLifecycle<'_> {
             let Some(end) = fenced.compared(&self.database.require_prefix()?.consumed()) else {
                 return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The park's fence names another history than its image holds"));
             };
-            Ok(ColdParked { due, root, end, owes_maintenance, non_erase_at, recorded, admission })
+            let image = root.on(Checkpoint::sealed(&segment, end.through(), end.chain(), NO_ROOT, fence, None))?;
+            Ok(ColdParked { due, root, image, end, owes_maintenance, non_erase_at, recorded, admission })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {
@@ -275,7 +279,7 @@ impl SeatLifecycle<'_> {
         })
     }
 
-    /// Seals the head to `parked` and writes its root object on the basis the seal gave it. A seal whose own fence
+    /// Writes the root object of `parked`, reads it back and seals the head on it. A seal whose own fence
     /// recovers an end past the root, which a keeper that accepted a record after this writer's fence can cause, refuses
     /// `rtdb/park-tail-moving`, and one the log refuses for a chain digest other than the recovered one
     /// `rtdb/chain-mismatch`.
@@ -292,7 +296,11 @@ impl SeatLifecycle<'_> {
         // Another writer's cut: its admission says nothing for this one, and its root lies below this one's segment.
         if !admission.belongs_to(own.epoch.0) { return Err(no_writer()); }
         let version = super::seat::seat_version(&seat).await?;
-        let next = parked.root.park(parked.end)?;
+        // The seal expects the head's current version, which an annex change (a raised restorable floor) or a
+        // roll in place moves past the seat's own. The parked root and its certification are this writer's, so
+        // they go under the epoch it installed, as every record it certified did.
+        debug_assert!(park_step::follows_install(version.0, own.epoch.0), "head versions only grow");
+        let (next, stored) = parked.root.store(self.database.store.as_ref(), &seat.log, own, parked.image, parked.end).await?;
         let sealed = match prepared {
             Some(ParkControl::Suspension { expected, standing }) => {
                 seat.log.seal_parked_with_standing(expected, next, parked.recorded, standing).await
@@ -306,15 +314,6 @@ impl SeatLifecycle<'_> {
             Ok(head) => {
                 self.database.seat.unseat();
                 // The head is sealed, so no failure from here on says that it is not.
-                //
-                // The seal expects the head's current version, which an annex change (a raised restorable floor) or a
-                // roll in place moves past the seat's own. The parked root and its certification are this writer's, so
-                // they go under the epoch it installed, as every record it certified did.
-                debug_assert!(park_step::follows_install(version.0, own.epoch.0), "head versions only grow");
-                let image = ColdImage::of_cold_head(&head.value)
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head").with_prior_use_unknown())?;
-                let stored = put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await
-                    .map_err(Anomaly::with_prior_use_unknown)?;
                 self.database.flush_read().register_parked_root(own, &head, admission, stored).await.map_err(Anomaly::with_prior_use_unknown)?;
                 Ok(head)
             }
@@ -323,8 +322,8 @@ impl SeatLifecycle<'_> {
         }
     }
 
-    /// Drops every rolled segment before the Cold seal, below the boundary roots the park's flush loop published: the
-    /// Cold head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it. It
+    /// Drops every rolled segment before the seal, below the boundary roots the park's flush loop published: the
+    /// sealed head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it. It
     /// neither publishes nor rolls. Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered
     /// `Needed` or `Pending` leaves it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {

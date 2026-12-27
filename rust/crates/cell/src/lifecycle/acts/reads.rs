@@ -15,7 +15,7 @@ use super::LifecycleActs;
 use super::replay_run::{self, Act, Heard, Told, Unheard};
 use crate::lifecycle::dispatch_unavailable;
 use super::verbs::over;
-use crate::lifecycle::desk::{ForkEntry, ForkState, ForksView, LifecycleRead, LifecycleReadAnswer, TerminalReplay};
+use crate::lifecycle::desk::{ForkEntry, ForkState, ForksView, LifecycleRead, LifecycleReadAnswer, SealedView, TerminalReplay};
 use crate::lifecycle::fork_list_step::{self, ParentStands};
 use rtdb_cell_records::records::DatabaseEnd;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
@@ -104,7 +104,7 @@ impl LifecycleActs {
             }
             LifecycleRead::Suspension { db } => {
                 self.settle_hidden_restore(db).await?;
-                LifecycleReadAnswer::Head(self.heads.head_view(db).await?)
+                LifecycleReadAnswer::Suspension(self.sealed_view(db).await?)
             }
             LifecycleRead::Forks { db, after } => {
                 self.settle_hidden_restore(db).await?;
@@ -180,12 +180,19 @@ impl LifecycleActs {
         })
     }
 
+    /// The committed head of `db` with the seal of its suspension fence. A seal that is missing or altered fails the read.
+    async fn sealed_view(&self, db: Db) -> Result<Option<SealedView>> {
+        let Some(view) = self.heads.head_view(db).await? else { return Ok(None) };
+        let fence_seal = self.heads.kept_seal(db, view.standing.fence_sealed()).await?;
+        SealedView::of(view, fence_seal).map(Some)
+    }
+
     /// One page of the databases born of `parent`, in the order of their ids. The head is read before the lineage register
     /// ([`fork_list_step`]). `None` before the parent's birth.
     async fn forks(&self, parent: Db, after: Option<Db>) -> Result<Option<ForksView>> {
-        let Some(head) = self.heads.head_view(parent).await? else { return Ok(None) };
+        let Some(head) = self.sealed_view(parent).await? else { return Ok(None) };
         let recorded = self.heads.recorded_forks(parent).await?;
-        let growth = fork_list_step::growth(parent_stands(&head.standing), recorded.closed);
+        let growth = fork_list_step::growth(parent_stands(&head.view().standing), recorded.closed);
         let after = after.map(|after| after.0.as_u128());
         let mut page: Vec<_> = recorded.forks.into_iter().map(|(child, birth)| (Db(child), birth))
             .filter(|(child, _)| reads_step::is_after(child.0.as_u128(), after))

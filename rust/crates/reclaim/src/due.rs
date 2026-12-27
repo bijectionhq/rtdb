@@ -61,7 +61,7 @@ fn push_erases(evidence: &DueEvidence, items: &mut Vec<DueItem>) {
 fn push_disposal(evidence: &DueEvidence, ending: CheckedEnding, items: &mut Vec<DueItem>) {
     let due = match ending.kind() {
         EndingKind::Dropped { retain_until } => retain_until,
-        EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,
+        EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork => None,
     };
     items.push(DueItem::Dispose { database: evidence.database, due });
 }
@@ -113,7 +113,7 @@ mod tests {
         for ending in [
             CheckedEnding::lost(DB, 9, Some(ANCESTOR)).unwrap(),
             CheckedEnding::unborn(DB),
-            CheckedEnding::unsealed_fork(DB, 9, 9).unwrap(),
+            CheckedEnding::unsealed_fork(DB, 0).unwrap(),
         ] {
             let items = due_items(&DueEvidence {
                 database: DB,

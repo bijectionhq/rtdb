@@ -7,6 +7,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.HistoryReclamation
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 open _root_.Logkeeper.HistoryReclamation
 open RecoveredImage Reclaim.Replacement
 
@@ -74,7 +75,7 @@ def reopen (read : Opened store ref) (visited : D → Prop)
   let live : needed store db cut read.fetched.bytes.catalog :=
     .inr ⟨ref, _, found, rfl⟩
   ⟨read.fetched, read.stored, read.loss, found,
-    read.matched, read.raised, read.sealedRaise, read.pages,
+    read.matched, read.raised, read.pages,
     (retained (pages := store.pages) (visited := visited) live).trans read.available,
     read.checked, read.canonical, read.decoded⟩
 
@@ -83,7 +84,7 @@ its complete publication evidence unchanged. No new election occurs. -/
 def republish (pub : Published line src store i cut s ref) (visited : D → Prop) :
     Published line src (during store src.db cut visited) i cut s ref :=
   ⟨⟨pub.cp, pub.verified, pub.through, pub.frontier, pub.mapped, pub.mask, pub.raised,
-    pub.bounded, pub.park, pub.emitted, pub.canonical, pub.encoded, pub.registered⟩, pub.won⟩
+    pub.bounded, pub.emitted, pub.canonical, pub.encoded, pub.registered⟩, pub.won⟩
 
 theorem bindingDuring (binding : Binding store) (db cut : Nat) (visited : D → Prop) :
     Binding (during store db cut visited) :=

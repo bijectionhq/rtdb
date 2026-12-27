@@ -191,6 +191,10 @@
 -- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.
 -- A park that flushes pending writes reports maintenance debt before installing the cold head.
 -- An idle park tolerates annex edits after its expected version while the selected local writer seal and Standing still hold.
+-- The writer stores a root and reads the object back before it parks on it, hands it over to the next segment or trims under it.
+-- The proof of that read (`ProvenRoot`, rtdb-log) is an argument of each of the three, so none of them rests on a root that was only sent.
+-- A root that a newer one replaced reads as absent. It is then no basis, and nothing is trimmed under it.
+-- The log of a database that is created, forked, or succeeds a declared loss starts at position 0, and its first record, the birth, is at position 1.
 -- A reader's demand at the end of the Home owner page can enter the ordered writer queue and reserve one existing Beacon.
 -- A one-second idle interval must elapse after seating, committing a write or appending the previous idle Beacon.
 -- The writer samples the seated segment with a fresh Stamp round when processing idle demand.
@@ -306,7 +310,7 @@
 -- It keeps every batch time through its cut, and of each batch's labels only those of the rows and samples the filter selects, a selected row's older labels included in every later batch that changed it, so no excluded row's label is named or counted in a projected basis.
 -- A replacement's birth and a writerless boundary keep each table's latest erase, with or without a file of the table.
 -- A rebuilt root's files hold every selected version the state could read, archived ones included, under the caps, masks and filter in force, so its head names no archived run: a kept archive would bring back what those hid.
--- A filtered fork's birth takes over none: it starts its own version line at a log position, below versions that an imported parent already used.
+-- A filtered fork's birth takes over none. Its own versions start above every version that it inherits, while its own log begins at position zero.
 -- A replay that meets a published root over such a kept batch time opens over it, and releases no log segment for that root.
 -- A file record is encoded only beside the names of the objects stored for it: one that this writer put, or one that it found at the provider when a maintenance worker put it. A record naming any other object is refused.
 -- The manifest that an offload or a cold manifest's successor installs is one of these objects, and its stored content must be the one the record states.
@@ -1306,7 +1310,7 @@ rule FlushOnBytesOrAge {
     -- The following register edit projects replayed coverage without consuming a log position.
     -- A catalog winner alone does not determine the full stored reference or establish continuing custody of the object.
     -- A replacement completes a root request only from the delivered object under the exact selected reference.
-    -- The certified reference and fetched header carry the last masking position sampled at upload clipped to the cut, independently of the erase ledger refresh.
+    -- The root carries the last masking position sampled at upload clipped to the cut, independently of the erase ledger refresh. Its certified reference carries only its digest.
     -- With that same root and its pages, omission of a required file still prevents opening the catalog.
     -- A replacement still needs surviving catalog pages and the file bytes must match the digest in the restored descriptor.
     -- The root object binds the last masking position observed at its put, clipped at its own physical cut.

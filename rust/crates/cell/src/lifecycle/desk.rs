@@ -41,7 +41,7 @@ mod genesis;
 
 use desk_step::{self as step, Order, Plan};
 pub use genesis::{GenesisCreator, GenesisDatabase};
-use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_records::standing::{KeptSeal, ReceiptKey};
 use rtdb_cell_records::records::{
     ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
     HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RestoreStatement, RouteGeneration,
@@ -779,7 +779,7 @@ pub enum LifecycleRead {
     /// What became of the restore order `retry_digest`. A restore whose record is committed is finished first. This starts
     /// none.
     ReplayRestore { db: Db, retry_digest: [u8; 32] },
-    /// The committed head of `db`, answered as a [`LifecycleReadAnswer::Head`] once a restore that hides it is settled.
+    /// The committed head of `db` with the seal of its suspension fence, once a restore that hides it is settled.
     Suspension { db: Db },
     /// The erases of dropped relatives that `db` never got.
     LostErases { db: Db },
@@ -836,7 +836,7 @@ pub struct LostErases {
 #[serde(deny_unknown_fields)]
 pub struct ForksView {
     /// The parent as it stood before its register was read.
-    pub head: HeadView,
+    pub head: SealedView,
     pub growth: crate::lifecycle::fork_list_step::ForkGrowth,
     /// By id.
     pub forks: Vec<ForkEntry>,
@@ -880,6 +880,57 @@ pub struct HeadView {
     pub standing: rtdb_cell_records::standing::Standing,
 }
 
+/// A committed head with the seal of the suspension fence that its standing names. The node that answers a client holds no log
+/// of the pool, so the seal travels in the answer of the pool's node.
+///
+/// `fence_seal` is `None` only where the standing names none. One that crosses a wire is checked again where it arrives.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "SealedParts", into = "SealedParts")]
+pub struct SealedView {
+    view: HeadView,
+    fence_seal: Option<KeptSeal>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SealedParts {
+    view: HeadView,
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    fence_seal: Option<KeptSeal>,
+}
+
+impl SealedView {
+    /// Refuses a seal that is not exactly the one that the standing in `view` names, and a named one that is not given.
+    pub fn of(view: HeadView, fence_seal: Option<KeptSeal>) -> Result<Self> {
+        let refused = |detail: &str| Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, detail.to_owned());
+        match (view.standing.fence_sealed(), &fence_seal) {
+            (None, None) => {}
+            (Some(_), None) => return Err(refused("The standing names the seal of its suspension fence, and none was given")),
+            (None, Some(_)) => return Err(refused("A seal of a suspension fence was given, and the standing names none")),
+            (Some(named), Some(seal)) => {
+                if seal.digest()? != named {
+                    return Err(refused("The seal is not the one that the standing names for its suspension fence"));
+                }
+            }
+        }
+        Ok(Self { view, fence_seal })
+    }
+
+    pub fn view(&self) -> &HeadView { &self.view }
+
+    pub fn fence_seal(&self) -> Option<&KeptSeal> { self.fence_seal.as_ref() }
+}
+
+impl TryFrom<SealedParts> for SealedView {
+    type Error = Anomaly;
+
+    fn try_from(SealedParts { view, fence_seal }: SealedParts) -> Result<Self> { Self::of(view, fence_seal) }
+}
+
+impl From<SealedView> for SealedParts {
+    fn from(SealedView { view, fence_seal }: SealedView) -> Self { Self { view, fence_seal } }
+}
+
 /// A read-only answer about one complete preparation order. Only the two
 /// final cases exclude an earlier publication by Attach.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -895,6 +946,8 @@ pub enum ForkResolution {
 pub enum LifecycleReadAnswer {
     /// `None` before the database's birth.
     Head(Option<HeadView>),
+    /// `None` before the database's birth.
+    Suspension(Option<SealedView>),
     RestorePoints(rtdb_cell_records::restore_points::RestorePoints),
     /// The signed birth of the child. For a read that names the parent, `None` says that nothing tells of such a fork. For
     /// any other it says only that no head of this pool carries the birth.

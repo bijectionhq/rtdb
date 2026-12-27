@@ -271,9 +271,10 @@ theorem crossed (version : E → Nat) (a b : Payload A E) (c : Cold V)
   exact ite_eq_right (fun ok => mismatch ok.2.2)
 
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootRef)
 
 variable [DecidableEq (Slot V)]
-  {disk : Published.RootDisk Nat (List (Slot V)) (Header (List (Slot V)))}
+  {disk : Log.RootStore.RootDisk Nat (List (Slot V)) (Header (List (Slot V)))}
   {policy : RootPolicy Nat (List (Slot V))} {noRoot : List (Slot V)}
 
 /-- Specialize to the candidate whose evidence refers to this very prefix.
@@ -281,7 +282,7 @@ MultiRoot.opened supplies the typed transfer and both object reads. -/
 theorem cold (version : E → Nat)
     {reader : Header (List (Slot V)) → Option (Tree × List (Payload A E))}
     {a b : Payload A E}
-    (media : Published.Opens disk policy r.material.digest noRoot (MultiRoot.candidate r)
+    (media : Log.RootStore.Opens disk policy r.material.digest noRoot (MultiRoot.candidate r)
       reader (catalog r, [a,b]))
     (same : r.codec = NativeControl.codec e)
     (auth : ∀ n, 12 ≤ n → n ≤ 15 → ∀ f, rows r n = some f →

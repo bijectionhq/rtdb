@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{annex_records_step, decoded_cache_step, geodesy_step, layout_step, outcome_step, spatial_step};
+use crate::{seal_preparations_step, decoded_cache_step, geodesy_step, layout_step, outcome_step, spatial_step};
 use vstd::prelude::*;
 
 verus! {
@@ -45,8 +45,8 @@ proof fn an_admitted_entry_stays_admitted_under_a_larger_limit(limit: usize, lar
 proof fn published_versions_follow_their_seals(earlier: u64, later: u64)
     requires 0 < earlier < later,
     ensures
-        annex_records_step::published(earlier)->Some_0 < annex_records_step::published(later)->Some_0,
-        annex_records_step::published(later)->Some_0 >= earlier,
+        seal_preparations_step::published(earlier)->Some_0 < seal_preparations_step::published(later)->Some_0,
+        seal_preparations_step::published(later)->Some_0 >= earlier,
 {
 }
 

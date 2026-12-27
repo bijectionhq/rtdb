@@ -61,14 +61,14 @@ impl ParkedHead {
 }
 
 impl Seats {
-    /// Park of the `Hot{me}` head this node holds (`Hot{me} → Cold{R′}`): the writer rolls first when it must
+    /// Park of the `Open{me}` head this node holds (`Open{me} → Sealed{R′}`): the writer rolls first when it must
     /// (Logkeeper refuses an expired segment's appends before the tick rolls it), then storage stops, flushes,
-    /// fences and cuts a root exact at the recovered end and seals it. Once the `Cold` head is confirmed the
-    /// parker keeps the exact seal of its cut and drops the segment the `Hot` head named. The writer is released
+    /// fences and cuts a root exact at the recovered end and seals it. Once the `Sealed` head is confirmed the
+    /// parker keeps the exact seal of its cut and drops the segment the `Open` head named. The writer is released
     /// after the fence. A recovery refusal before the fence leaves the writer available for a retry, for every
     /// [`ParkPurpose`], and so does a roll of an expired segment that left its writer where it was: as in
     /// [`FencedForMove`](rtdb_writer::FencedForMove), a writer goes on only when no fence was sent.
-    /// A failed fence or seal leaves the head `Hot{me}` for the next wake to seal onward. At the terminal reserve no wake
+    /// A failed fence or seal leaves the head `Open{me}` for the next wake to seal onward. At the terminal reserve no wake
     /// fits, so there a seal that failed for a moment is retried with the root already cut before the writer is released.
     pub(in crate::lifecycle) async fn park(&self, db: Db) -> Result<ParkedHead> {
         self.park_for(db, ParkPurpose::Idle).await
@@ -79,8 +79,8 @@ impl Seats {
         let log = self.log(db);
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
-        let here = matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here);
-        if !is_selected(observed.head.pool == log.db.pool, here, observed.last_seal.0, expected.0, observed.head.version.0)
+        let here = matches!(decide::place(&observed.head, self.me, &self.pool)?, Place::Here);
+        if !is_selected(log.holds_pool(&observed.head), here, observed.last_seal.0, expected.0, observed.head.version.0)
             || Standing::read_live(&log, &observed.head).await? != *standing
         {
             return Err(head_moved(db, "the writer or Standing selected for Park changed"));
@@ -95,7 +95,7 @@ impl Seats {
         let log = self.log(db);
         let before = self.observe(db).await?.ok_or_else(no_head)?;
         let standing = self.suspendable(db, &log, &before, expected_version, &identity).await?;
-        if matches!(&before.head.value, Head::Cold(_)) {
+        if matches!(&before.head.value, Head::Sealed { .. }) {
             let writer_epoch = before.writer_epoch.0;
             return Ok(ParkedHead { head: self.suspend_parked(db, &log, &before, identity, standing).await?, writer_epoch });
         }
@@ -106,7 +106,7 @@ impl Seats {
     async fn suspendable(
         &self, db: Db, log: &DatabaseLog, before: &HeadObservation, expected_version: u64, identity: &SuspensionId,
     ) -> Result<Standing> {
-        if before.head.version.0 != expected_version || before.head.pool != log.db.pool || identity.database_id != db.0 {
+        if before.head.version.0 != expected_version || !log.holds_pool(&before.head) || identity.database_id != db.0 {
             return Err(head_moved(db, "the head to suspend has changed"));
         }
         if log.scoped_heads().is_none() { return Err(log_error(Refusal::InvalidBasis)); }
@@ -174,8 +174,8 @@ impl Seats {
     pub(in crate::lifecycle) async fn is_unopened(&self, db: Db) -> Result<bool> {
         let Some(observed) = self.observe(db).await? else { return Ok(false) };
         let head = &observed.head.value;
-        if !matches!(head, Head::Cold(_)) || head.checkpoint().is_some() { return Ok(false); }
-        let Some(line) = crate::head_access::observed_line(&self.log(db), &observed).await? else { return Ok(false) };
+        if !matches!(head, Head::Sealed { .. }) || head.checkpoint().is_some() { return Ok(false); }
+        let Some(line) = self.line_at(&self.log(db), &observed).await? else { return Ok(false) };
         Ok(line.version(head.recorded())? != Version(0))
     }
 
@@ -339,7 +339,7 @@ impl Seats {
         }
     }
 
-    /// Whether the writer still holds the `Hot` head it fenced and no later writer could cut this root again. A head that
+    /// Whether the writer still holds the `Open` head it fenced and no later writer could cut this root again. A head that
     /// cannot be read keeps the answer from before the fence: the reserve never grows back.
     async fn holds_last_root(&self, db: Db, ready: &Ready) -> bool {
         match self.observe(db).await {
@@ -350,7 +350,7 @@ impl Seats {
         }
     }
 
-    /// Reports the due work of a cut root and seals it `Cold`, answering the frame at the writer's settled head beside it. A failure
+    /// Reports the due work of a cut root and seals it `Sealed`, answering the frame at the writer's settled head beside it. A failure
     /// leaves the writer seated, so the same root can be sealed again.
     async fn seal_cut_root(&self, db: Db, cut: &CutRoot) -> Result<(Versioned<Head>, Option<SealedFrame>)> {
         let CutRoot { ready: Ready { serving, purpose, .. }, parked } = cut;
@@ -425,18 +425,19 @@ impl Seats {
         Ok(rtdb_writer::ParkControl::Move { expected: current.head.version, id: fence.id()?, envelope: fence.encode()? })
     }
 
-    /// `parked` as the cut of a suspension of `db`, with the exact seal of the batch that holds its end and the frame there: the
+    /// `parked` as the cut of a suspension of `db`, with the name of the exact seal of the batch that holds its end and the frame
+    /// there, which it stores before any head can name it. The seal is the
     /// writer's own at its settled head, else the one that the keepers or the archive hold. The frame states the version of the
     /// cut. A suspension without them could never be answered, so it is refused here, before the head parks under it. No batch
     /// holds position zero.
     pub(super) async fn suspension_cut(
         &self, db: Db, current: &rtdb_log::scoped_head::HeadObservation, parked: ParkedCut, settled: Option<&SealedFrame>,
-    ) -> Result<(SuspensionCut, Option<KeptSeal>)> {
+    ) -> Result<(SuspensionCut, Option<EvidenceDigest>)> {
         let unsealed = || Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The suspension fence has no exact frame");
         let log = self.log(db);
         let at = Lsn(parked.head_position);
         if at == Lsn(0) {
-            let line = crate::head_access::observed_line(&log, current).await?.ok_or_else(unsealed)?;
+            let line = self.line_at(&log, current).await?.ok_or_else(unsealed)?;
             // No frame states a version here, and a receipt without a frame is good for version zero only.
             if line.version(at)? != Version(0) { return Err(unsealed()); }
             return Ok((parked.suspended_at(Version(0)), None));
@@ -447,7 +448,7 @@ impl Seats {
             None => self.cut_frame_at_observation(db, &log, current, at).await?.ok_or_else(unsealed)?,
         };
         let version = frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())?;
-        Ok((parked.suspended_at(version), Some(KeptSeal::of(&frame)?)))
+        Ok((parked.suspended_at(version), Some(crate::kept_seal::keep(&log, &KeptSeal::of(&frame)?).await?)))
     }
 
     pub(super) async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {
@@ -455,14 +456,14 @@ impl Seats {
         keep_parked_seal(&self.registers, &self.cell, db, &ParkedSeal::Exact { writer_epoch, sealed }).await
     }
 
-    /// The parker is the dropper of the segment a park leaves behind (IDEAL §0.1): once the `Cold` head is
+    /// The parker is the dropper of the segment a park leaves behind (IDEAL §0.1): once the `Sealed` head is
     /// confirmed, Logkeeper's `drop_segment` deletes the segment under the park's own checkpoint as coverage. The
-    /// drop fails closed and its refusal is the park's: the head stays `Cold`, and the next writer drops it.
+    /// drop fails closed and its refusal is the park's: the head stays `Sealed`, and the next writer drops it.
     async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
-        let Head::Cold(..) = &parked.value else { return Ok(()) };
+        let Head::Sealed { .. } = &parked.value else { return Ok(()) };
         let coverage = parked.value.checkpoint()
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
-        let log = self.own.database(log_address::database(segment.db()));
+        let log = self.own.database(log_address::database_id(segment.log_ref().log));
         let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
         reader.drop_parked_history(&log, segment, coverage).await
     }

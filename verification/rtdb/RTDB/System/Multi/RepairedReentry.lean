@@ -9,6 +9,8 @@ namespace RTDB.System.Multi.RepairedReentry
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object RootDisk RootPolicy RootRef Transfer)
+open RTDB.Log.RootRecurrence (Advanced advance nextRequest)
 open SuccessorRun (controlState readyAt)
 open RecoveryLoss (partialState)
 open PublicationReentry (candidate)
@@ -227,7 +229,7 @@ theorem reopen (scope : Nat → Core.Incarnation)
   rw [← partialHistory row boundary b suffix]
   exact kept
 
-open _root_.Logkeeper.RecurringPublication (Reentry Advanced nextRequest reportedPair survivor)
+open _root_.Logkeeper.RecurringPublication (Reentry reportedPair survivor)
 open _root_.Logkeeper.ControlPackets (report «seal»)
 open _root_.Logkeeper.HotPublication (nextState Opened)
 
@@ -320,13 +322,14 @@ theorem repeated (scope : Nat → Core.Incarnation)
         ∃ packet, PacketRun.Holds [«seal» HistoryA.hash [] cut 3 24 tail] 25 packet := by
   intro s v cut tip u final
   obtain ⟨input, chain, wf, key, start⟩ := reentry18 row boundary b suffix permission received
-  have actual := start.advance (T := 3) (q' := 3) HistoryA.inj 49 3 3 first data tail
+  have actual := advance (T := 3) start (q' := 3) HistoryA.inj 49 3 3 first data tail
     input.fresh input.absent input.unused (by rw [input.version]; decide)
     (by decide) (by decide) rfl received rfl chain bytes mark lower named valid
   refine ⟨wf, key, actual, ?_⟩
-  unfold _root_.Logkeeper.RecurringPublication.Advanced at actual
-  obtain ⟨_, _, _, _, _, _, _, _, _, at23, at24, at25, _, kept,
-    mid, path, sameKey, _, _, again⟩ := actual
+  obtain ⟨_, _, log⟩ := actual
+  unfold _root_.Logkeeper.RecurringPublication.Advanced at log
+  obtain ⟨_, _, _, _, _, _, _, at23, at24, at25, _, kept,
+    mid, path, sameKey, _, _, again⟩ := log
   obtain ⟨opened, _, ⟨next, more, epoch, encoding⟩, inherited⟩ :=
     again 4 49 4 4 rfl rfl (show 4 ∉ [3,2,1] by decide)
       (show 3 < _root_.Logkeeper.HeadAnnex.lastVersion by decide)

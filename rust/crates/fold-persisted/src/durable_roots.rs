@@ -1,4 +1,4 @@
-//! Root objects and the root a `Cold` head names (SPEC r4 §3.1, §6.1, §9 Q16 and Q17).
+//! Root objects and the root that a head names (SPEC r4 §3.1, §6.1, §9 Q16 and Q17).
 //!
 //! Writer roots sort by position and publishing epoch. The last part of the name holds the digest of the catalog the root
 //! publishes, then the digest of the complete object. The register names a root by its position and catalog, so the
@@ -11,15 +11,17 @@
 //! segment's genesis takes its `masking_base`, and the database's fork depth, which no other record keeps once a fork
 //! child has a root of its own.
 //! Every root names its `RootBasis` (IDEAL §0.2): a flush root the `Committed` checkpoint its writer took at its
-//! `through`, an empty database's birth root `Empty`, or a fork child's `Fork` over its parent's checkpoint and cap.
+//! `through`, a parked root the checkpoint of the fence under it, an empty database's birth root `Empty`, or a fork
+//! child's `Fork` over its parent's checkpoint.
 //! A checkpoint names its root by digest, so the
 //! basis is kept beside the root bytes in the root object rather than inside them ([`RootObject`]), and the history's
 //! chain digest at the root's `through` is the basis's.
+//! A head names a root by its cut and digest and holds none of its bytes. [`fetch`] is the one way from there to the bytes,
+//! and it checks the object before it gives them.
 //! A birth root, an empty database's or a fork child's `ForkRoot`, is its root object at key position zero, written
-//! before its head exists: a failover's genesis walk names a root by digest alone, so the bytes of every root a head
-//! ever held are sought in the object directory and the mirrored admissions.
-//! A fork child's log starts a fresh chain at its cap, the position of the parent publication it inherits, so the
-//! child's positions are its parent's up to the cap and its own after it.
+//! before its head exists.
+//! A fork child has a log of its own, which begins at position one. Its versions go on above those of the parent
+//! publication that it inherits ([`ForkRoot::line`]).
 //! A regional replacement's birth root, `Imported`, is on `Empty` at position zero: it names the certified image binding
 //! it was born under in place of a source checkpoint, which the replacement Cell never holds, and the replacement's own
 //! catalog at the certified cut, which its aligned stream continues ([`ImportedRoot`]).
@@ -29,6 +31,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_order;
+mod basis_codec;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -56,7 +59,7 @@ mod durable_roots_w33_step;
 pub mod staged_selection;
 mod stored;
 
-pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
+pub use fetch::{ParentRoots, StoredRoots};
 
 use birth_order::{Attempt, Done, Step};
 use birth_step::{Begins, Birth, Descent, Family, Named, Stray, family_of};
@@ -64,8 +67,8 @@ use fork_catalog::{CatalogFacts, CutFacts, Point, SharedFacts, Unsound};
 use object_frame::Unframed;
 use root_choice::{Found, OwnedRoot, RootSearch, Standing, newest_owned};
 use root_evidence::{
-    Beside, Borrows, Files, Listed, Read, beside, borrows, carries, forks_at, hands_on, inherits_birth, is_kept, listed, needs_copy,
-    ordered, still_owned,
+    Beside, Borrows, Files, Listed, Read, beside, borrows, carries, forks_at, hands_on, inherits_birth, is_kept, listed, ordered,
+    still_owned,
 };
 use root_identity::{
     Held, Import, Misfiled, ReadTime, genesis_cap, is_parent_root, misfiled, owned_by, reads_as_of, stands_as, window_admitted,
@@ -82,10 +85,8 @@ use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, LineagePolicy};
 use rtdb_unit_store::passthrough::{Passthrough, root_name::{self, RootName}};
 use rtdb_blob::key::ObjectKey;
-use rtdb_log::physical::{
-    Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, RootBasis, root_digest,
-};
-use rtdb_log::{Witnessed, fork_child};
+use rtdb_log::physical::{Checkpoint, Digest32, Lsn, SealedCut, digest_eq, root_digest};
+use rtdb_log::{RootBasis, Witnessed};
 use rtdb_reclaim_ledger::collection::RootRegister;
 use rtdb_value::codec::{CanonicalCodec as _, image};
 use rtdb_value::{byte_reader::Reader, schema::Schema as _};
@@ -94,7 +95,7 @@ use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{
 use uuid::Uuid;
 use crate::history::{HeadWitness, inherited_bound};
 
-/// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
+/// The format of a root's reference bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
 /// history window; format 4 a log chain digest, which the head's `RootBasis` now carries instead; format 5 a fork root
 /// with neither the parent root's digest nor the last masking position at the cut; format 6 a fork root whose log
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
@@ -105,6 +106,7 @@ use crate::history::{HeadWitness, inherited_bound};
 /// Format 21 carried no birth statement on birth roots. Its first roots were also named without the catalog they publish,
 /// with birth objects that ended in no digest: a head holding one would open over objects that no listing finds.
 /// Format 22 carried no audience digest on birth roots.
+/// In format 23 the log of a fork child went on from its parent's position, and a projected catalog was named there.
 /// An imported birth root is a kind of its own, so adding it changed no other kind's bytes.
 /// So is the prefix of a root or fork root whose database still owes family erases: a root that owes none keeps its bytes.
 const FORMAT: u8 = root_layout::FORMAT;
@@ -172,8 +174,8 @@ fn unsound_catalog(why: Unsound) -> Anomaly {
 }
 
 /// A fork child's root: `parent`'s publication at `at` with top-page digest `root`, which the child inherits, read as of
-/// its `cut`. The child's `RootBasis::Fork` names the checkpoint of the parent root object holding that publication and
-/// caps it at `at`, the one copy of the cap; the child's log starts a fresh chain there.
+/// its `cut`. The child's `RootBasis::Fork` names the checkpoint of the parent root object holding that publication, which
+/// ends at `at`. The child's own log begins at position one, whatever `at` is.
 /// `depth` counts the inherited chain before any projection into a child-owned catalog.
 /// `window` is the history window the creator chose for the child.
 /// `owed` holds the family erases the parent root it inherits still owed ([`RootRef::owed`]): the child holds them from
@@ -181,9 +183,11 @@ fn unsound_catalog(why: Unsound) -> Anomaly {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkRoot {
     pub parent: Uuid,
+    /// Where the inherited root lies in the log of the PARENT. It names the parent's catalog and cut, and no position of
+    /// the child.
     pub at: u64,
-    /// The version the inherited root covers, which the child's own line of versions follows. `at` is the log position of
-    /// that root, which the child's log follows. The two differ where the parent descends from an import.
+    /// The version the inherited root covers, which the child's own line of versions follows. It differs from `at` where
+    /// the parent is itself a fork or an import.
     pub frontier: Version,
     pub root: Digest,
     pub cut: ForkCut,
@@ -208,7 +212,7 @@ pub struct CappedFork {
     pub time: Timestamp,
 }
 
-/// The projected catalog and the exact cut it reads. The parent's checkpoint bytes supply RootFetch even after its
+/// The projected catalog and the exact cut it reads. The bytes of the parent's root stay readable here after its
 /// catalog has been collected. A declared-loss successor keeps the same projected catalog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilteredFork {
@@ -252,14 +256,21 @@ impl ForkRoot {
 
 
 impl ForkRoot {
-    /// The line of a child born on this root: its log follows `at` and its versions follow `frontier`.
+    /// The line of a child born on this root: its log begins at one and its versions follow `frontier`.
     pub fn line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
-        rtdb_history::frame_header::FrameCoordinates::aligned_at(Lsn(self.at), self.frontier)
+        rtdb_history::frame_header::FrameCoordinates::aligned_at(Lsn(0), self.frontier)
     }
 
     /// Where the birth record of a child born on this root is sealed, and with it the child's staged selection.
     pub fn birth_address(&self) -> Result<rtdb_history::frame_header::FrameAddress> {
-        self.line()?.address(rtdb_log::segment_log::next(Lsn(self.at))?)
+        self.line()?.address(Lsn(1))
+    }
+
+    /// The position that the catalog the child opens is named at. An inherited catalog is the parent's, at the parent's
+    /// position. A projected one is the child's own and stands where its log begins, below every root that the child cuts.
+    pub fn catalog_at(&self) -> rtdb_value::coord::Lsn {
+        let projected = self.filtered.is_some() || self.shared.is_some();
+        rtdb_value::coord::Lsn(if projected { 0 } else { self.at })
     }
 
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.
@@ -311,7 +322,7 @@ impl ForkRoot {
 
     pub fn catalog_root(&self) -> rtdb_value::object::ObjectRef {
         rtdb_value::object::ObjectRef {
-            name: crate::catalog::root_name(crate::catalog::database_id(self.catalog_owner()), rtdb_value::coord::Lsn(self.at)),
+            name: crate::catalog::root_name(crate::catalog::database_id(self.catalog_owner()), self.catalog_at()),
             digest: self.filtered.as_ref().map(|image| image.digest)
                 .or_else(|| self.shared.as_ref().map(|image| image.digest)).unwrap_or(self.root),
         }
@@ -320,7 +331,7 @@ impl ForkRoot {
     pub fn checkpoint_image(&self, parent: &Checkpoint) -> Result<Option<ColdImage>> {
         let Some(image) = &self.filtered else { return Ok(None); };
         let root = ColdRoot::decode(&image.parent_root)?;
-        if !parent.names(&image.parent_root)
+        if !names_root(parent, &image.parent_root)
             || !matches!(&root, ColdRoot::Root(root) if is_parent_root(
                 (root.root_publish.through.0, root.root_publish.root), root.root_publish.frontier.0, (self.at, self.root), self.frontier.0))
         {
@@ -446,7 +457,7 @@ impl ImportedRoot {
     }
 }
 
-/// What a `Cold` head's root bytes decode to.
+/// What the reference bytes of a root decode to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColdRoot {
     /// A database created empty, keeping superseded versions for `window` from its first cut.
@@ -469,14 +480,20 @@ pub enum ColdRoot {
 /// [`ColdRoot::opened_birth`] reads this build's own encoding of a birth root back through the same decoder. So no state
 /// that a base of another encoder names is ever opened, whatever variant of [`ColdRoot`] a caller builds by hand.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Opened<T>(T);
+pub struct Opened<T> {
+    root: T,
+    last_masking: Lsn,
+}
 
 impl<T> Opened<T> {
     /// The root that was opened.
-    pub fn root(&self) -> &T { &self.0 }
+    pub fn root(&self) -> &T { &self.root }
+
+    /// The last masking position at or below the cut that the root covers. A head can name a later one than its root does.
+    pub fn last_masking(&self) -> Lsn { self.last_masking }
 }
 
-/// Decodes a `Cold` head's root bytes through [`ColdRoot::decode`] and returns its committed system time,
+/// Decodes a root's reference bytes through [`ColdRoot::decode`] and returns its committed system time,
 /// propagating decode errors instead of swallowing them.
 pub fn cold_root_time(bytes: &[u8]) -> Result<Option<i64>> {
     let time = match ColdRoot::decode(bytes)? {
@@ -502,8 +519,8 @@ pub struct RootObject {
 
 impl RootObject {
     pub fn encode(&self) -> Result<Bytes> {
-        let mut basis = Vec::new();
-        self.basis.put(&mut basis);
+        let basis = basis_codec::bytes(&self.basis)
+            .ok_or_else(|| malformed("a root object stands on a birth or on a checkpoint of its database"))?;
         object_frame::join(&self.root, &basis).map(Bytes::from).ok_or_else(|| malformed("a root exceeds the object range"))
     }
 
@@ -513,7 +530,7 @@ impl RootObject {
             Unframed::Format(format) => object_format(format),
         })?;
         let root = Bytes::copy_from_slice(root);
-        let basis = RootBasis::decode(basis).ok_or_else(|| malformed("a root object's basis does not decode"))?;
+        let basis = basis_codec::read(basis).ok_or_else(|| malformed("a root object's basis does not decode"))?;
         let object = Self { root, basis };
         // The frame and basis codecs would otherwise read an object from bytes that are not its encoding. Accepting only
         // the writer's encoding gives every object one stored form (the decision catalog pages end with).
@@ -604,27 +621,29 @@ fn birth_digest(db: Uuid, framed: &[u8]) -> [u8; 32] {
     Sha256::new_with_prefix(b"rtdb/birth-root/1").chain_update(db.as_bytes()).chain_update(framed).finalize().into()
 }
 
-/// The history's chain digest at the `through` of a root on `basis`.
-pub fn basis_chain(basis: &RootBasis) -> Digest32 {
-    match basis {
-        RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => EMPTY_CHAIN,
-        RootBasis::Checkpoint(checkpoint) | RootBasis::Lost { durable: DurablePoint::Checkpoint(checkpoint), .. } => checkpoint.chain,
-        RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. } => fork_child(parent, *cap).chain,
-    }
+/// The cut that `checkpoint` proves, as a head would state it.
+pub fn checkpoint_cut(checkpoint: &Checkpoint) -> SealedCut {
+    SealedCut { through: checkpoint.through, chain: checkpoint.chain, opaque_root_digest: checkpoint.opaque_root_digest }
 }
 
-/// The value of a `Cold` head, and what `seal(Cold { root, through, last_masking })` installs: the root bytes, the
-/// basis they are exact over, and the position and last masking position there.
+/// Whether `checkpoint` is over exactly the reference bytes `root`.
+pub fn names_root(checkpoint: &Checkpoint, root: &[u8]) -> bool {
+    digest_eq(&checkpoint.opaque_root_digest, &root_digest(root))
+}
+
+/// The root at a cut of a database: its reference bytes, the basis they are exact over, and the position and last masking
+/// position there. A head names it by [`Self::cut`] and never holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdImage {
     pub root: Bytes,
     pub basis: RootBasis,
     pub through: Lsn,
+    /// The root's own last masking position, or the later one that the head standing on it states ([`Self::masked_through`]).
     pub last_masking: Lsn,
 }
 
 impl ColdImage {
-    /// The `Cold { empty }` head a database is created with, keeping superseded versions for `window` from its first
+    /// The root that a database is created with, keeping superseded versions for `window` from its first
     /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
     /// is written.
     pub fn empty(window: Duration, terms: BirthTerms) -> Result<Self> {
@@ -644,66 +663,70 @@ impl ColdImage {
         Self::of(&root, self.basis)
     }
 
-    /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
+    /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where the log of the child begins.
     pub fn of(root: &ColdRoot, basis: RootBasis) -> Result<Self> {
-        let (through, last_masking) = Self::cut(root, &basis)?;
-        let image = Self { root: root.encode()?, basis, through, last_masking };
+        let through = Self::position(root, &basis)?;
+        let image = Self { root: root.encode()?, basis, through, last_masking: root.last_masking() };
         image.check_reference(root)?;
         Ok(image)
     }
 
-    fn cut(root: &ColdRoot, basis: &RootBasis) -> Result<(Lsn, Lsn)> {
+    fn position(root: &ColdRoot, basis: &RootBasis) -> Result<Lsn> {
         match roots_step::cut_basis_kind(root.kind_tag(), basis_kind_tag(basis)) {
-            roots_step::CutBasisDecision::OwnedCheckpoint => {
-                let cp = basis.checkpoint().ok_or_else(|| malformed("an owned root requires its checkpoint"))?;
-                Ok((cp.through, cp.last_masking))
-            }
-            roots_step::CutBasisDecision::OwnedNeedsCheckpoint => Err(malformed("an owned root requires its checkpoint")),
-            roots_step::CutBasisDecision::EmptyBirth => Ok((Lsn(0), Lsn(0))),
+            roots_step::CutBasisDecision::OwnedCheckpoint => {}
+            roots_step::CutBasisDecision::OwnedNeedsCheckpoint => return Err(malformed("an owned root requires its checkpoint")),
+            roots_step::CutBasisDecision::EmptyBirth => {}
             roots_step::CutBasisDecision::ForkBirth => {
-                let (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. }) = (root, basis) else {
+                let (ColdRoot::Fork(fork), RootBasis::Fork { parent }) = (root, basis) else {
                     return Err(malformed("a birth root is not on its birth basis"));
                 };
-                fork_basis_cut(fork, parent, *cap)
+                check_fork_basis(fork, parent)?;
             }
-            roots_step::CutBasisDecision::BirthBasisMismatch => Err(malformed("a birth root is not on its birth basis")),
+            roots_step::CutBasisDecision::BirthBasisMismatch => return Err(malformed("a birth root is not on its birth basis")),
         }
+        Ok(basis.cut().0)
     }
 
     fn require_owner(&self, db: Uuid) -> Result<()> {
         if self.is_owned_by(db) { Ok(()) } else { Err(malformed(OWNED_ELSEWHERE)) }
     }
 
-    fn is_owned_by(&self, db: Uuid) -> bool { owned_by(db.as_u128(), self.basis.checkpoint().map(|cp| cp.db.db.0)) }
+    fn is_owned_by(&self, db: Uuid) -> bool { owned_by(db.as_u128(), self.basis.own_checkpoint().map(|cp| cp.log_ref.log.0)) }
 
     fn check_reference(&self, root: &ColdRoot) -> Result<()> {
+        if !crate::catalog::readback::admits_masking(root.last_masking().0, self.last_masking.0, self.through.0) {
+            return Err(malformed("the head disagrees with its root's masking position"));
+        }
         if let ColdRoot::Root(own) = root {
-            let Some(cp) = self.basis.checkpoint() else {
+            let Some(cp) = self.basis.own_checkpoint() else {
                 return Err(malformed("an owned root requires its checkpoint"));
             };
-            let committed = matches!(cp.evidence, rtdb_log::physical::CheckpointEvidence::Committed { .. });
-            if !crate::catalog::readback::admits_masking(own.last_masking.0, self.last_masking.0, self.through.0, committed) {
-                return Err(malformed("the head disagrees with its root's masking position"));
-            }
             if !crate::catalog::readback::reference_agrees(
-                cp.names(&self.root), own.through.0, self.through.0, cp.through.0, cp.last_masking.0, self.last_masking.0,
+                names_root(cp, &self.root), own.through.0, self.through.0, cp.through.0,
             ) {
-                return Err(malformed("the checkpoint disagrees with its root bytes, cut or masking position"));
+                return Err(malformed("the checkpoint disagrees with its root bytes or cut"));
             }
         }
         Ok(())
     }
 
-    /// The image a `Cold` head records.
-    pub fn of_head(root: Bytes, basis: RootBasis, through: Lsn, last_masking: Lsn) -> Self {
-        Self { root, basis, through, last_masking }
+    /// This image under a head whose last masking record is at `frontier`. The head's can pass the root's, since a record
+    /// above the root's own mark can mask, and never falls below it.
+    pub fn masked_through(self, frontier: Lsn) -> Result<Self> {
+        let image = Self { last_masking: frontier, ..self };
+        image.decode()?;
+        Ok(image)
     }
 
-    /// The root a `Cold` head names. The register keeps the larger of a seal's `last_masking` and what recovery found,
-    /// so the head's may pass the root's but never fall below it.
+    /// How a head states this root.
+    pub fn cut(&self) -> SealedCut {
+        SealedCut { through: self.through, chain: self.chain(), opaque_root_digest: root_digest(&self.root) }
+    }
+
+    /// The root that the bytes hold, checked against the basis and the cut.
     pub fn decode(&self) -> Result<ColdRoot> {
         let root = ColdRoot::decode(&self.root)?;
-        if Self::cut(&root, &self.basis)? != (self.through, self.last_masking) {
+        if Self::position(&root, &self.basis)? != self.through {
             return Err(malformed("the head disagrees with its basis"));
         }
         self.check_reference(&root)?;
@@ -712,7 +735,7 @@ impl ColdImage {
 
     /// [`Self::decode`], kept as the evidence that this build opened the root (see [`Opened`]).
     pub fn opened(&self) -> Result<Opened<ColdRoot>> {
-        self.decode().map(Opened)
+        Ok(Opened { root: self.decode()?, last_masking: self.last_masking })
     }
 
     /// Extract the identity from a sealed head or the exact checkpoint a wake continued.
@@ -735,7 +758,7 @@ impl ColdImage {
 
     /// The history's chain digest at `through`.
     pub fn chain(&self) -> Digest32 {
-        basis_chain(&self.basis)
+        self.basis.cut().1
     }
 
     /// This image as a root object.
@@ -743,7 +766,7 @@ impl ColdImage {
         RootObject { root: self.root.clone(), basis: self.basis.clone() }
     }
 
-    /// The object of this image, a publication by `publisher` or a birth without one, with its bytes, once a read of it gives this image back. A recovery
+    /// The object of this image, a publication by `publisher` or a birth without one, with its bytes, once a read of it gives this root back. A recovery
     /// refuses an object that reads as anything else, so none is written.
     fn named_object(&self, db: Uuid, publisher: Option<u64>) -> Result<(Passthrough, Bytes)> {
         let bytes = self.stored_bytes(db)?;
@@ -751,7 +774,7 @@ impl ColdImage {
             Some(publisher) => root_object(db, self.through, publisher, self.catalog()?, &bytes)?,
             None => birth_object_path(db)?,
         };
-        if RootObject::stored(db, object.key(), &bytes)? != *self {
+        if RootObject::stored(db, object.key(), &bytes)?.object() != self.object() {
             return Err(malformed("a root object does not read back as its image"));
         }
         Ok((object, bytes))
@@ -773,26 +796,6 @@ impl ColdImage {
         }
     }
 
-    /// The image of the `Cold` head a seal installed, which carries the basis the log gave it; `None` for any other head.
-    pub fn of_cold_head(head: &Head) -> Option<Self> {
-        match head {
-            Head::Cold(rtdb_log::physical::ColdImage { cut: rtdb_log::physical::Cut { through, last_masking, .. }, root, basis }) => {
-                Some(Self::of_head(root.clone(), basis.clone(), *through, *last_masking))
-            }
-            _ => None,
-        }
-    }
-
-    /// The image of a terminally sealed `End` head that retains its closing root; `None` for any other head.
-    pub fn of_end_head(head: &Head) -> Option<Self> {
-        match head {
-            Head::End { end, root: Some(root), basis, last_masking, .. } => {
-                Some(Self::of_head(root.clone(), basis.clone(), *end, *last_masking))
-            }
-            _ => None,
-        }
-    }
-
     /// How many forks deep the database this root belongs to is.
     pub fn depth(&self) -> Result<u32> {
         Ok(self.decode()?.depth())
@@ -806,6 +809,14 @@ impl ColdImage {
 }
 
 impl ColdRoot {
+    /// The last masking position at or below the root's cut, in the log of its database. A birth stands before every record.
+    fn last_masking(&self) -> Lsn {
+        match self {
+            Self::Root(root) => root.last_masking,
+            Self::Empty { .. } | Self::Fork(_) | Self::Imported(_) => Lsn(0),
+        }
+    }
+
     /// How far the versions of a database on this root lie above its log positions.
     pub fn version_line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
         use rtdb_history::frame_header::FrameCoordinates;
@@ -952,7 +963,8 @@ impl ColdRoot {
 
     /// Stored root bytes as a root this build opens: [`Self::decode`], kept as evidence.
     pub fn open(bytes: &[u8]) -> Result<Opened<Self>> {
-        Self::decode(bytes).map(Opened)
+        let root = Self::decode(bytes)?;
+        Ok(Opened { last_masking: root.last_masking(), root })
     }
 
     /// A birth root this build made, opened as a stored one would be: its own encoding, which names this build's fold
@@ -1054,9 +1066,11 @@ fn build_filtered_fork(
 
 fn basis_kind_tag(basis: &RootBasis) -> roots_step::BasisKindTag {
     match basis {
-        RootBasis::Checkpoint(_) | RootBasis::Lost { durable: DurablePoint::Checkpoint(_), .. } => roots_step::BasisKindTag::Checkpoint,
-        RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => roots_step::BasisKindTag::Empty,
-        RootBasis::Fork { .. } | RootBasis::Lost { durable: DurablePoint::Fork { .. }, .. } => roots_step::BasisKindTag::Fork,
+        RootBasis::Checkpoint(_) => roots_step::BasisKindTag::Checkpoint,
+        RootBasis::Empty => roots_step::BasisKindTag::Empty,
+        RootBasis::Fork { .. } => roots_step::BasisKindTag::Fork,
+        // A loss is what ended a head. The root that survives it stands on the basis of its own object.
+        RootBasis::Lost { .. } => roots_step::BasisKindTag::Other,
     }
 }
 
@@ -1068,17 +1082,16 @@ fn parked_check_err(check: roots_step::ParkedCheck) -> Anomaly {
     })
 }
 
-fn fork_basis_cut(fork: &ForkRoot, parent: &Checkpoint, cap: Lsn) -> Result<(Lsn, Lsn)> {
-    if !forks_at(fork.parent.as_u128(), fork.at, parent.db.db.0, parent.through.0, cap.0) {
-        return Err(malformed("a fork names another parent or physical cap"));
+fn check_fork_basis(fork: &ForkRoot, parent: &Checkpoint) -> Result<()> {
+    if !forks_at(fork.parent.as_u128(), fork.at, parent.log_ref.log.0, parent.through.0) {
+        return Err(malformed("a fork names another parent or another position of it"));
     }
     if let Some(embedded) = fork.checkpoint_image(parent)?
         && embedded.decode()?.owed() != fork.owed.as_slice()
     {
         return Err(malformed("a filtered birth changed its parent checkpoint obligations"));
     }
-    let rtdb_log::physical::Cut { through, last_masking, .. } = fork_child(parent, cap);
-    Ok((through, last_masking))
+    Ok(())
 }
 
 fn apply_witnessed_floor(root: &mut ColdRoot, witnessed_floor: Option<u64>) -> Result<()> {
@@ -1370,7 +1383,7 @@ pub async fn read_open_root(store: &UnitStore, key: &ObjectKey, read: ObjectRead
     Ok(Some(bytes))
 }
 
-/// The root a publication's name records, as the register names it; `None` for a birth root or its copy and for a key
+/// The root a publication's name records, as the register names it; `None` for a birth root and for a key
 /// that names no root object of `db`. It needs no read, so it also answers for an object that cannot be read or decoded.
 /// [`RootObject::stored`] admits an object only under the name its content gives, so an object that opens is this root.
 pub fn root_key_identity(db: Uuid, key: &ObjectKey) -> Option<rtdb_reclaim_ledger::collection::RegisteredRoot> {
@@ -1378,7 +1391,7 @@ pub fn root_key_identity(db: Uuid, key: &ObjectKey) -> Option<rtdb_reclaim_ledge
     Some((position.0, catalog?))
 }
 
-/// Whether `key` names the birth root of `db` or a copy of it.
+/// Whether `key` names a birth root of `db`.
 fn names_birth(db: Uuid, key: &ObjectKey) -> bool {
     matches!(named_root(db, key), Some((_, None)))
 }
@@ -1386,7 +1399,7 @@ fn names_birth(db: Uuid, key: &ObjectKey) -> bool {
 /// The position and the catalog that `key` names. A birth root stands at position zero and names no catalog.
 fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
     read_name(db, key).map(|name| match name {
-        RootName::Birth | RootName::BirthCopy { .. } => (Lsn(0), None),
+        RootName::Birth => (Lsn(0), None),
         RootName::Own { position, catalog, .. } => (Lsn(position), Some(catalog)),
     })
 }
@@ -1397,13 +1410,13 @@ fn read_name(db: Uuid, key: &ObjectKey) -> Option<RootName> {
     root_name::read(name.as_bytes())
 }
 
-/// How a by-position lookup names the root object it wants: the digest of its root bytes, which a `Checkpoint` names,
-/// the catalog root a `RootPublish` names, or that whole `RootPublish`. Two objects at one position can carry one catalog
+/// How a by-position lookup names the root object it wants: the digest of its root bytes, the cut that a head or a
+/// checkpoint states, the catalog root a `RootPublish` names, or that whole `RootPublish`. Two objects at one position can carry one catalog
 /// under different publications, so only [`Self::Publication`] tells a published object from an overtaken twin.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RootNamed<'a> {
     Object(Digest32),
-    Checkpoint(&'a rtdb_log::physical::RootReference),
+    Cut(&'a SealedCut),
     Catalog([u8; 32]),
     Publication(&'a RootPublish),
     /// Any image that carries a checkpoint.
@@ -1413,40 +1426,30 @@ pub enum RootNamed<'a> {
 impl RootNamed<'_> {
     fn names(self, image: &ColdImage) -> Result<bool> {
         Ok(match self {
-            Self::Checkpoint(reference) => matches_checkpoint(image, reference),
-            Self::Object(digest) => rtdb_log::physical::root_digest(&image.root) == digest,
+            Self::Cut(cut) => image.cut() == *cut,
+            Self::Object(digest) => root_digest(&image.root) == digest,
             Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root)
                 if stands_as((root.root_publish.through.0, root.root_publish.root), image.through.0, (image.through.0, digest))),
             Self::Publication(publish) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish == *publish),
-            Self::Checkpointed => image.basis.checkpoint().is_some(),
+            Self::Checkpointed => image.basis.own_checkpoint().is_some(),
         })
     }
 }
 
-fn matches_checkpoint(image: &ColdImage, reference: &rtdb_log::physical::RootReference) -> bool {
-    image.basis.checkpoint().is_some_and(|cp| &cp.reference() == reference)
-}
-
-/// What survives `db` whatever its keepers lose (IDEAL §0.2, Logkeeper's ruling 5), and the root bytes it names: its
-/// newest owned checkpoint and that root object, or, with none, its birth basis and birth root. `None` before its birth
-/// root is written.
+/// The root that survives `db` whatever its keepers lose (IDEAL §0.2, Logkeeper's ruling 5): its newest owned root, or,
+/// with none, its birth root. The loss of `db` rests on the checkpoint in its basis, and on no record where that is a birth.
+/// `None` before its birth root is written.
 ///
 /// Only a root `db` owns by record is eligible ([`newest_owned_root`]). A root object's presence, position and certificate
 /// prove that its cut committed, not that the root was published: an erase that overtakes a cut leaves a certified
 /// object behind, beside its replacement or above every published root, and its files may hold what the erase hides. The same set holds every root a fork child can be born from
 /// ([`retained::RegisteredRetainedRoot::pin_fork`]), so the point never falls below a child's birth, where the child
 /// would keep history the loss successor lacks.
-pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(DurablePoint, Bytes)>> {
-    if let Some((checkpoint, root)) = newest_owned_checkpoint(store, db).await? {
-        return Ok(Some((DurablePoint::Checkpoint(Box::new(checkpoint)), root)));
-    }
+pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<ColdImage>> {
+    if let Some(image) = newest_owned_image(store, db).await? { return Ok(Some(image)); }
     let Some(birth) = birth_object(store, db).await? else { return Ok(None); };
-    let point = match birth.basis {
-        RootBasis::Empty => DurablePoint::Empty,
-        RootBasis::Fork { parent, cap } => DurablePoint::Fork { parent, cap },
-        _ => return Err(malformed("a birth root object is not on a birth basis")),
-    };
-    Ok(Some((point, birth.root)))
+    if birth.basis.own_checkpoint().is_some() { return Err(malformed("a birth root object is not on a birth basis")); }
+    Ok(Some(birth))
 }
 
 /// The newest of the roots `db` owns by record: each one its root register publishes and each one a live fork edge of its lineage
@@ -1471,20 +1474,20 @@ fn owned_roots(
         .collect()
 }
 
-/// The checkpoint of the newest root `db` owns ([`newest_owned_root`]) with that root's bytes, or `None` when `db` owns
+/// The newest root `db` owns ([`newest_owned_root`]) on its checkpoint, or `None` when `db` owns
 /// none. An owned root whose object carries no checkpoint is malformed, so it cannot lower the point. An owned root
 /// whose object cannot be found refuses `BASIS_UNRETAINED`
 /// while it is still the newest one: the point would otherwise fall below a root a child may have been born from. A root
 /// retired between the two reads no longer constrains the point (13 C05-3). The search then starts over from the later
 /// read, since the publication that retired the root can stand above every root of the earlier one.
-async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(Checkpoint, Bytes)>> {
-    checkpoint_since(store, db, newest_owned_root(store, db).await?).await
+async fn newest_owned_image(store: &UnitStore, db: Uuid) -> Result<Option<ColdImage>> {
+    owned_since(store, db, newest_owned_root(store, db).await?).await
 }
 
-/// [`newest_owned_checkpoint`] from what `earlier` read of the records, which may have changed since.
-async fn checkpoint_since(
+/// [`newest_owned_image`] from what `earlier` read of the records, which may have changed since.
+async fn owned_since(
     store: &UnitStore, db: Uuid, earlier: (Option<OwnedRoot>, Option<RootRegister>),
-) -> Result<Option<(Checkpoint, Bytes)>> {
+) -> Result<Option<ColdImage>> {
     let (mut newest, mut register) = earlier;
     while let Some(OwnedRoot { through, digest, .. }) = newest {
         let catalog = RootNamed::Catalog(digest);
@@ -1499,7 +1502,8 @@ async fn checkpoint_since(
         if matches!(selector, RootNamed::Object(_)) && !catalog.names(&image)? {
             return Err(malformed("the selected seal names another catalog"));
         }
-        return Ok(Some(extract_owned_checkpoint(image, Lsn(through))?));
+        carried_checkpoint(&image, Lsn(through))?.ok_or_else(|| malformed("an owned root has no checkpoint"))?;
+        return Ok(Some(image));
     }
     Ok(None)
 }
@@ -1517,18 +1521,11 @@ async fn reload_missing_owned(
     Ok(later)
 }
 
-fn extract_owned_checkpoint(image: ColdImage, through: Lsn) -> Result<(Checkpoint, Bytes)> {
-    let root = image.root.clone();
-    let checkpoint = carried_checkpoint(image, through)?
-        .ok_or_else(|| malformed("an owned root has no checkpoint"))?;
-    Ok((checkpoint, root))
-}
-
 /// The checkpoint the root object `image` at `through` carries for exactly its own bytes, or `None` when it carries
 /// none. A checkpoint naming another position or other root bytes is malformed.
-fn carried_checkpoint(image: ColdImage, through: Lsn) -> Result<Option<Checkpoint>> {
-    let checkpoint = match image.basis { RootBasis::Checkpoint(checkpoint) => Some(*checkpoint), _ => None };
-    let certified = checkpoint.as_ref().map(|checkpoint| (checkpoint.through.0, checkpoint.root == root_digest(&image.root)));
+fn carried_checkpoint(image: &ColdImage, through: Lsn) -> Result<Option<&Checkpoint>> {
+    let checkpoint = image.basis.own_checkpoint();
+    let certified = checkpoint.map(|checkpoint| (checkpoint.through.0, names_root(checkpoint, &image.root)));
     match beside(certified, through.0) {
         Beside::Own => Ok(checkpoint),
         Beside::Absent => Ok(None),
@@ -1602,7 +1599,7 @@ fn publication_prefix(key: &ObjectKey) -> &str {
 }
 
 fn sealed(image: &ColdImage) -> bool {
-    image.basis.checkpoint().is_some_and(|checkpoint| matches!(checkpoint.evidence, rtdb_log::physical::CheckpointEvidence::Sealed { .. }))
+    image.basis.own_checkpoint().is_some_and(|checkpoint| matches!(checkpoint.evidence, rtdb_log::physical::CheckpointEvidence::Sealed { .. }))
 }
 
 /// The image [`select_listed`] finds among all of `keys`. A damaged object is refused unless another object answers.
@@ -1721,7 +1718,7 @@ async fn probe_admitted_keys(
     Ok(())
 }
 
-/// The birth root of `db`, from its object or, where that one does not open, from a copy of it ([`restore_birth_object`]).
+/// The birth root of `db`.
 pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImage>> {
     open_birth(store, db).await?.transpose()
 }
@@ -1729,49 +1726,11 @@ pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImag
 /// [`birth_object`], with the damage of an object that is stored and does not open apart from a read that failed.
 pub async fn open_birth(store: &UnitStore, db: Uuid) -> Result<Option<Result<ColdImage>>> {
     let path = birth_object_path(db)?;
-    let damaged = match read_listed(store, path.key(), true).await {
-        Listed::Open(bytes) => match RootObject::stored(db, path.key(), &bytes) {
-            Ok(image) => return Ok(Some(Ok(image))), Err(error) => error,
-        },
-        Listed::Gone(_) => return Ok(None), Listed::Unread(error) => return Err(error.into()),
-    };
-    warn_damaged(db, path.key(), &damaged);
-    for key in birth_copy_keys(store, db, path.key()).await?.iter().rev() {
-        match read_listed(store, key, true).await {
-            Listed::Open(bytes) => match RootObject::stored(db, key, &bytes) {
-                Ok(image) => return Ok(Some(Ok(image))), Err(error) => warn_damaged(db, key, &error),
-            },
-            Listed::Gone(_) => {}
-            Listed::Unread(error) => return Err(error.into()),
-        }
+    match read_listed(store, path.key(), true).await {
+        Listed::Open(bytes) => Ok(Some(RootObject::stored(db, path.key(), &bytes).inspect_err(|error| warn_damaged(db, path.key(), error)))),
+        Listed::Gone(_) => Ok(None),
+        Listed::Unread(error) => Err(error.into()),
     }
-    Ok(Some(Err(damaged)))
-}
-
-async fn birth_copy_keys(store: &UnitStore, db: Uuid, primary: &ObjectKey) -> Result<Vec<ObjectKey>> {
-    let mut copies: Vec<_> = root_keys(store, db).await?.into_iter()
-        .filter(|key| roots_step::birth_copy_candidate(names_birth(db, key), key == primary))
-        .collect();
-    copies.sort();
-    Ok(copies)
-}
-
-/// Stores a copy of the birth root of `db` from `held`, the image of the head at `version`, where a birth object is stored
-/// and none opens. The head is signed, so nothing is taken from the damaged object. A head that holds a later root, or a
-/// birth object that opens or is absent, needs no copy. Every reader of a birth root finds the copy ([`birth_object`]),
-/// and the damaged object leaves as every birth root does, once a root of `db` replaces it.
-pub async fn restore_birth_object(store: &UnitStore, db: Uuid, version: u64, held: &ColdImage) -> Result<()> {
-    let holds_birth = !matches!(held.decode()?, ColdRoot::Root(_));
-    let opens = if holds_birth { open_birth(store, db).await?.map(|birth| birth.is_ok()) } else { None };
-    if !needs_copy(holds_birth, opens) { return Ok(()); }
-    let bytes = held.stored_bytes(db)?;
-    let copy = Passthrough::birth_copy(db, version)?;
-    if RootObject::stored(db, copy.key(), &bytes)?.object() != held.object() {
-        return Err(malformed("a copy of a birth root does not read back as the head's image"));
-    }
-    copy.write(store, bytes).await?;
-    tracing::warn!(database = %db, object = %copy.key(), "Stored a copy of a birth root whose object does not open, from the head");
-    Ok(())
 }
 
 /// The birth object of `child` for a caller that reports `child` as born. An object can land after the birth was refused for
@@ -1805,14 +1764,14 @@ pub async fn newest_root(store: &UnitStore, db: Uuid) -> Result<Option<RootRef>>
     })
 }
 
-/// Registers, under `authority`, the root a wake of `db` continued from `parked`, the checkpoint its hot segment's genesis
+/// Registers, under `authority`, the root a wake of `db` continued from `parked`, the checkpoint its open segment's genesis
 /// names. The parked head published that root, and a park or a wake that stopped before its register write left it
 /// pending. A checkpoint whose root object names no root of `db`'s own is malformed, and a cut whose registered winner is
 /// another root is refused.
 pub async fn register_woken_root(
     store: &UnitStore, db: Uuid, authority: rtdb_log::AppendAuthority, parked: &Checkpoint,
 ) -> Result<()> {
-    let image = object_at(store, db, parked.through, RootNamed::Checkpoint(&parked.reference())).await?;
+    let image = object_at(store, db, parked.through, RootNamed::Cut(&checkpoint_cut(parked))).await?;
     let registered = image.parked_publication(db)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
         .wake_checkpoint(db, authority, registered, parked)
@@ -1827,7 +1786,7 @@ pub async fn register_woken_root(
 pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Checkpoint>> {
     let keys = root_keys_through(store, db, None).await?;
     let image = select_image(store, db, keys, Some(RootNamed::Checkpointed)).await?;
-    Ok(image.and_then(|image| image.basis.checkpoint().cloned()))
+    Ok(image.and_then(|image| image.basis.own_checkpoint().cloned()))
 }
 
 /// Every listed root object of `db`, oldest first, with its basis. An object that is gone or does not open keeps its place
@@ -1899,9 +1858,8 @@ pub fn malformed(detail: &str) -> Anomaly {
 }
 
 /// Writes a database's birth root, a fork child's `ForkRoot` on its `Fork` basis or an empty database's root on
-/// `Empty`, as its root object at key position zero, before its `Cold` head is created: the head will name the root by
-/// digest alone once the database wakes, and a failover that walks back to it finds the bytes, and the window they
-/// carry, here.
+/// `Empty`, as its root object at key position zero, before its head is created: the head names the root by digest
+/// alone, and whoever opens it finds the bytes, and the window they carry, here.
 /// Its birth record goes first: it outlives this object, and is what places it in a fork family.
 /// Like every root object it carries no upload tag; collection retires it once the child has a root at or below its
 /// read floor, and the child's disposal sweeps it otherwise.
@@ -2058,7 +2016,7 @@ fn borrowed_catalog(child: Uuid, root: &ColdRoot) -> Option<(Uuid, u64, [u8; 32]
         ColdRoot::Empty { .. } | ColdRoot::Root(_) => Files::None,
     };
     match (borrows(files, child.as_u128()), root) {
-        (Borrows::Catalog, ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
+        (Borrows::Catalog, ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.catalog_at().0, fork.catalog_root().digest)),
         (Borrows::ParentRoot, ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
         (Borrows::Catalog, ColdRoot::Imported(imported)) => Some((imported.owner, 0, imported.root_publish.root)),
         _ => None,
@@ -2072,7 +2030,7 @@ fn inherits(root: &ColdRoot) -> Inherits {
             Inherits::Root(NamedRoot { owner: fork.parent, at: fork.at, digest: fork.root })
         }
         ColdRoot::Fork(fork) => {
-            Inherits::Root(NamedRoot { owner: fork.catalog_owner(), at: fork.at, digest: fork.catalog_root().digest })
+            Inherits::Root(NamedRoot { owner: fork.catalog_owner(), at: fork.catalog_at().0, digest: fork.catalog_root().digest })
         }
         ColdRoot::Imported(imported) => {
             Inherits::Root(NamedRoot { owner: imported.owner, at: 0, digest: imported.root_publish.root })
@@ -2095,7 +2053,7 @@ async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, b
         ColdRoot::Fork(fork) => match fork.cut {
             ForkCut::DeclaredLoss { lost, .. } if inherits_birth(fork.parent.as_u128(), Some(lost.as_u128())) => registered_inherited_loss(store, lost, fork, basis).await,
             _ => {
-                let RootBasis::Fork { parent, .. } = basis else { return Err(retained::unregistered()); };
+                let RootBasis::Fork { parent } = basis else { return Err(retained::unregistered()); };
                 retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root)
                     .await?.at_checkpoint(parent)?;
                 Ok(())
@@ -2185,7 +2143,7 @@ async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &For
     }
     let version = fork_catalog::read_version(fork.catalog_facts())
         .ok_or_else(|| malformed("a loss birth needs the selected version of its exact source root"))?;
-    let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
+    let RootBasis::Fork { parent } = &cold.basis else { return Err(retained::unregistered()); };
     let registered = retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root).await?;
     let basis = registered.open_checkpoint_basis(store, parent).await?;
     let frontier = basis.cut().version();
@@ -2221,16 +2179,16 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 }
 
 /// Writes the root a declared-loss successor of `lost`, which no checkpoint covers, is born on, before the cell adopts
-/// or creates its head, and returns it with the basis that head takes: `lost`'s own birth basis.
+/// or creates its head, and returns it on `lost`'s own birth basis.
 /// A fork child's successor inherits `lost`'s fork root, cut `DeclaredLoss` naming `lost`, on the same
-/// `Fork { parent, cap }`. It opens no edge on that parent, which never lists it as a child: `lost`'s birth reference
+/// `Fork { parent }`. It opens no edge on that parent, which never lists it as a child: `lost`'s birth reference
 /// holds the catalog until the successor's own does ([`put_birth_root`]). One created empty is created empty again,
 /// naming `lost` too.
 /// A regional replacement's successor inherits its imported root, naming `lost` and reading `lost`'s imported catalog.
 /// Each is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(
     store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed, custody_edep: Option<u64>,
-) -> Result<(ColdImage, RootBasis)> {
+) -> Result<ColdImage> {
     let birth = birth_object(store, lost).await?.ok_or_else(|| malformed("the lost database has no birth root"))?;
     let cold = match (birth.decode()?, &birth.basis) {
         (ColdRoot::Empty { window, terms, lineage_policy, census, custody_edep: inherited, .. }, RootBasis::Empty) =>
@@ -2249,8 +2207,7 @@ pub async fn put_unflushed_loss_successor(
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
     put_birth_root(store, successor, &cold, Some(witnessed)).await?;
-    let basis = cold.basis.clone();
-    Ok((cold, basis))
+    Ok(cold)
 }
 
 /// Records `database`'s place in its fork family from the root it is born on, before that root or its head is
@@ -2335,7 +2292,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn cold_roots_round_trip_through_their_head_bytes() {
+    fn roots_round_trip_through_their_reference_bytes() {
         let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
         history.publish(4, (1, [1; 32])).unwrap();
         history.cover(5, 4, (1, [1; 32])).unwrap();
@@ -2555,10 +2512,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_root_from_before_named_catalogs_and_birth_digests_is_refused() {
-        assert_eq!(FORMAT, 23);
+    fn a_root_from_before_named_catalogs_birth_digests_and_positions_from_zero_is_refused() {
+        assert_eq!(FORMAT, 24);
         for kind in [EMPTY, ROOT, FORK, STAMPED_BIRTH, IMPORTED, OWING, WITNESSED_FLOOR] {
-            for old in [21, 22] {
+            for old in [21, 22, 23] {
                 assert_eq!(ColdRoot::decode(&[old, kind]).unwrap_err().code, crate::errors::ROOT_FORMAT);
             }
         }
@@ -2573,26 +2530,6 @@ pub(crate) mod tests {
         birth_object_path(db).unwrap().write(store.as_ref(), old.into()).await.unwrap();
         assert_eq!(birth_object(store.as_ref(), db).await.unwrap_err().code, crate::errors::ROOT_FORMAT);
         assert_eq!(newest_object(store.as_ref(), db).await.unwrap_err().code, crate::errors::ROOT_FORMAT);
-    }
-
-    #[tokio::test]
-    async fn a_damaged_birth_object_is_answered_by_the_copy_its_head_gives() {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let db = Uuid::from_u128(1);
-        let image = ColdImage::empty(DAY, terms()).unwrap();
-        restore_birth_object(store.as_ref(), db, 3, &image).await.unwrap();
-        assert!(birth_object(store.as_ref(), db).await.unwrap().is_none(), "an absent object is no damaged one");
-
-        birth_object_path(db).unwrap().write(store.as_ref(), Bytes::from_static(b"damaged")).await.unwrap();
-        assert!(birth_object(store.as_ref(), db).await.is_err());
-        Passthrough::birth_copy(db, 4).unwrap().write(store.as_ref(), Bytes::from_static(b"damaged too")).await.unwrap();
-        restore_birth_object(store.as_ref(), db, 5, &image).await.unwrap();
-        assert_eq!(birth_object(store.as_ref(), db).await.unwrap().unwrap().object(), image.object());
-        assert_eq!(newest_replay_base(store.as_ref(), db, None).await.unwrap().undamaged().unwrap().unwrap().object(), image.object());
-        put_birth_root(store.as_ref(), db, &image, None).await.unwrap();
-
-        restore_birth_object(store.as_ref(), db, 6, &image).await.unwrap();
-        assert_eq!(root_keys(store.as_ref(), db).await.unwrap().len(), 3, "a birth that opens gets no other copy");
     }
 
     /// A fork that owns its files or an import can have lost its birth object. Only the old names then say it has roots.
@@ -2718,11 +2655,10 @@ pub(crate) mod tests {
             assert_eq!(root_key_position(db, &ObjectKey::new(malformed).unwrap()), None);
         }
         assert_eq!(root_key_position(db, birth_object_path(db).unwrap().key()), Some(Lsn(0)));
-        let copy = Passthrough::birth_copy(db, 12).unwrap();
-        assert_eq!(root_key_position(db, copy.key()), Some(Lsn(0)));
-        assert_eq!(root_key_identity(db, copy.key()), None);
-        assert!(birth_object_path(db).unwrap().key().as_str() < copy.key().as_str() && copy.key().as_str() < nine.as_str());
-        let elsewhere = ObjectKey::new(copy.key().as_str().replacen(&format!("{:020}", 0), &format!("{:020}", 1), 1)).unwrap();
+        let birth = birth_object_path(db).unwrap();
+        assert!(birth.key().as_str() < nine.as_str());
+        let elsewhere = ObjectKey::new(birth.key().as_str().replacen(&format!("{:020}", 0), &format!("{:020}", 1), 1)).unwrap();
+        assert_ne!(&elsewhere, birth.key());
         assert_eq!(root_key_position(db, &elsewhere), None, "a birth root lies at position zero");
         assert_eq!(root_key_position(Uuid::from_u128(2), &ten), None, "another database's root names no position here");
         assert_eq!(root_key_position(db, &roots_prefix_key(db).unwrap()), None);
@@ -2772,19 +2708,63 @@ pub(crate) mod tests {
         use std::time::Duration;
 
         use bytes::Bytes;
-        use logkeeper_contract::{CellId, Head, HeadVersion, Lsn, Next, NodeId, NoRoots, Record, Scope, Sealed, Versioned, Writer as LogWriter};
+        use logkeeper_contract::{Birth, Head, HeadVersion, Lsn, Next, NodeId, Record, SealEnvelope, Sealed, Versioned, Writer as LogWriter};
         use logkeeper_testkit::MemoryLog;
-        use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
+        use rtdb_domain::placement::{DbRef, Scope};
+        use rtdb_log::{CellLimits, DatabaseLog, PoolLog, log_address, memory::named};
         use rtdb_unit_store::memory::MemoryUnits;
         use uuid::Uuid;
 
         use super::*;
 
         async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-            match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+            match log.heads().seal(SealEnvelope::new(&log.log_ref(), expected, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
                 Sealed::Hot { head, writer } => (head, writer),
                 Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
             }
+        }
+
+        fn scope() -> Scope { named("test", "pool") }
+
+        pub(crate) fn db_ref(db: Uuid) -> DbRef {
+            let Scope { cell, pool } = scope();
+            DbRef { cell, pool, db }
+        }
+
+        pub(crate) fn empty() -> ColdImage {
+            ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap()
+        }
+
+        fn new_log(db: Uuid) -> DatabaseLog {
+            let world = MemoryLog::world(Duration::from_millis(50));
+            let verifier = world.lock().unwrap().identities();
+            let scope = scope();
+            let handle = Arc::new(MemoryLog::handle(
+                &world, [1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool),
+            ));
+            let keys = world.lock().unwrap().segment_keys();
+            PoolLog::over(rtdb_effects::system::monotonic(), handle, keys, verifier, CellLimits::TEST_DEFAULT, scope).database(db)
+        }
+
+        async fn create(log: &DatabaseLog, birth: &ColdImage) -> Versioned<Head> {
+            log.heads().birth(&log.db, Birth::empty(log.log_ref().log, root_digest(&birth.root))).await.unwrap()
+        }
+
+        /// A database whose store holds its root at `through`, on the checkpoint of its writer.
+        pub(crate) async fn stored_root(through: u64) -> (DbRef, Arc<UnitStore>, ColdImage) {
+            let (_, db, store, image) = retirable_root(through).await;
+            (db, store, image)
+        }
+
+        /// [`stored_root`], with the units that can lose the object again.
+        pub(crate) async fn retirable_root(through: u64) -> (MemoryUnits, DbRef, Arc<UnitStore>, ColdImage) {
+            let (units, db) = (MemoryUnits::new(), Uuid::from_u128(1));
+            let (store, _, writer) = records_in(&units, db, through).await;
+            let root = root_at(through, 3);
+            let checkpoint = certified(writer.as_ref(), &root);
+            publication::put_unstaged_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            let image = ColdImage::of(&ColdRoot::Root(root), RootBasis::Checkpoint(Box::new(checkpoint))).unwrap();
+            (units, db_ref(db), store, image)
         }
 
         #[tokio::test]
@@ -2795,22 +2775,16 @@ pub(crate) mod tests {
             use rtdb_value::{coord::Version, timestamp::Timestamp};
 
             let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
-            let world = MemoryLog::world(Duration::from_millis(50));
-            let verifier = world.lock().unwrap().identities();
-            let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
-            let handle = Arc::new(MemoryLog::handle(
-                &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
-            ));
-            let log = PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(parent);
+            let log = new_log(parent);
             let store = rtdb_unit_store::memory::writer();
             let window = crate::meta::DEFAULT_HISTORY_WINDOW;
             let empty = ColdImage::empty(window, terms()).unwrap();
             put_birth_root(store.as_ref(), parent, &empty, None).await.unwrap();
-            let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
+            let created = create(&log, &empty).await;
             let (_, writer) = wake_as(&log, created.version).await;
             let physical = Lsn(7);
             let version = Version(47);
-            writer.send(Lsn(1), (0..physical.0).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
+            writer.send(Lsn(1), (0..physical.0).map(|_| Record::new(Bytes::from_static(b"record"), [0; 32])).collect())
                 .unwrap().await.unwrap();
             let published = rtdb_catalog::publish::RootPublish {
                 frontier: version, through: rtdb_value::coord::Lsn(physical.0), root: [3; 32],
@@ -2819,14 +2793,14 @@ pub(crate) mod tests {
             };
             let root = RootRef { history: Default::default(), root_publish: published, through: physical, last_masking: Lsn(0), depth: 0, owed: Vec::new() };
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
-            let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
+            let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes)).unwrap();
             publication::put_unstaged_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store.as_ref()).wake_checkpoint(parent, AppendAuthority::fixture(1), (physical.0, [3; 32]), &checkpoint).await.unwrap().unwrap();
             let registered = crate::durable_roots::retained::RegisteredRetainedRoot::require(
                 store.as_ref(), parent, physical, [3; 32],
             ).await.unwrap();
             let mut wrong = checkpoint.clone();
-            wrong.root = [4; 32];
+            wrong.opaque_root_digest = [4; 32];
             assert!(registered.open_checkpoint_basis(store.as_ref(), &wrong).await.unwrap_err()
                 .is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
             let fork = ForkRoot {
@@ -2834,13 +2808,19 @@ pub(crate) mod tests {
                 depth: 1, window, birth_time: Timestamp(120), terms: terms(), filtered: None, shared: None,
                 owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             };
-            let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: physical };
+            let basis = RootBasis::Fork { parent: Box::new(checkpoint) };
             for named in [physical.0, version.0 - 1, version.0 + 1] {
                 let wrong = ColdImage::of(&ColdRoot::Fork(ForkRoot { frontier: Version(named), ..fork.clone() }), basis.clone()).unwrap();
                 assert_eq!(put_birth_root(store.as_ref(), child, &wrong, None).await.unwrap_err().code, crate::errors::ROOT_MALFORMED,
                     "the root covers version {version:?}, not {named}");
             }
             let head = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
+            assert_eq!((head.through, head.last_masking), (Lsn(0), Lsn(0)), "the log of a child is its own");
+            assert_eq!(head.cut(), SealedCut::empty(root_digest(&head.root)));
+            let first = fork.birth_address().unwrap();
+            assert_eq!(first, fork.line().unwrap().address(Lsn(1)).unwrap());
+            assert_eq!(first.version, Version(version.0 + 1), "the first version of the child is above every version that it inherits");
+            assert_eq!(fork.catalog_at(), rtdb_value::coord::Lsn(physical.0), "the catalog it reads is still the parent's");
             put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
             assert_eq!(lineage::child_birth(store.as_ref(), parent, child).await.unwrap(),
                 lineage::ChildBirth::Forked { at: version.0, as_of: None });
@@ -2862,7 +2842,7 @@ pub(crate) mod tests {
         pub(crate) async fn certified_image(db: Uuid, root: RootRef) -> ColdImage {
             let (_, _, writer) = records(db, root.through.0).await;
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
-            let cp = writer.checkpoint(root.through, root_digest(&bytes), root.last_masking).unwrap();
+            let cp = writer.checkpoint(root.through, root_digest(&bytes)).unwrap();
             ColdImage::of(&ColdRoot::Root(root), RootBasis::Checkpoint(Box::new(cp))).unwrap()
         }
 
@@ -2872,20 +2852,14 @@ pub(crate) mod tests {
 
         /// A log of `count` records, each a batch of its own, since a checkpoint names only the end of a batch.
         async fn records_in(units: &MemoryUnits, db: Uuid, count: u64) -> (Arc<UnitStore>, DatabaseLog, Box<dyn LogWriter>) {
-            let world = MemoryLog::world(Duration::from_millis(50));
-            let verifier = world.lock().unwrap().identities();
-            let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
-            let handle = Arc::new(MemoryLog::handle(
-                &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
-            ));
-            let log = PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
+            let log = new_log(db);
             let store = Arc::clone(units.writer());
-            let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
+            let empty = empty();
             crate::durable_roots::put_birth_root(store.as_ref(), db, &empty, None).await.unwrap();
-            let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
+            let created = create(&log, &empty).await;
             let (_, writer) = wake_as(&log, created.version).await;
             for at in 1..=count {
-                writer.send(Lsn(at), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
+                writer.send(Lsn(at), vec![Record::new(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
             }
             (store, log, writer)
         }
@@ -2905,14 +2879,14 @@ pub(crate) mod tests {
 
         fn certified(writer: &dyn LogWriter, root: &RootRef) -> Checkpoint {
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
-            writer.checkpoint(root.through, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap()
+            writer.checkpoint(root.through, logkeeper_contract::root_digest(&bytes)).unwrap()
         }
 
         /// The ledger's evidence for an object under `checkpoint`. Its bytes play no part in the register's decision.
         async fn parked_object(
             records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>, db: Uuid, epoch: u64, checkpoint: &Checkpoint,
         ) -> rtdb_reclaim_ledger::collection::ParkedObject {
-            let bytes = Bytes::from(checkpoint.root.to_vec());
+            let bytes = Bytes::from(checkpoint.opaque_root_digest.to_vec());
             let object = root_object(db, checkpoint.through, epoch, [0; 32], &bytes).unwrap();
             records.store_parked(db, epoch, checkpoint, &object, bytes).await.unwrap()
         }
@@ -2967,12 +2941,11 @@ pub(crate) mod tests {
             assert!(staged.publication(registered).is_none());
             let mut history = RootHistory::default();
             for bad in [
-                Checkpoint { root: logkeeper_contract::NO_ROOT, ..checkpoint.clone() },
+                Checkpoint { opaque_root_digest: logkeeper_contract::NO_ROOT, ..checkpoint.clone() },
                 Checkpoint { through: Lsn(8), ..checkpoint.clone() },
-                Checkpoint { last_masking: Lsn(8), ..checkpoint.clone() },
                 {
                     let mut other = checkpoint.clone();
-                    other.db.db.0 = 2;
+                    other.log_ref.log.0 = 2;
                     other
                 },
             ] {
@@ -2992,7 +2965,7 @@ pub(crate) mod tests {
             }
             let landed = records.read_root_register(db).await.unwrap().unwrap();
             assert!(landed.pending().is_empty());
-            assert!(landed.published_image(registered, &checkpoint.root).is_some());
+            assert!(landed.published_image(registered, &checkpoint.opaque_root_digest).is_some());
             assert!(history.covers(registered));
         }
 
@@ -3021,7 +2994,7 @@ pub(crate) mod tests {
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             };
-            let basis = RootBasis::Fork { parent, cap: Lsn(7) };
+            let basis = RootBasis::Fork { parent };
             for cut in [ForkCut::Head, ForkCut::DeclaredLoss { lost: db, inherited: None }] {
                 let root = ColdRoot::Fork(ForkRoot { cut, ..fork.clone() });
                 let birth = ColdImage::of(&root, basis.clone()).unwrap();
@@ -3043,7 +3016,7 @@ pub(crate) mod tests {
             let cp = certified(writer.as_ref(), &root);
             publication::put_unstaged_root(&store, db, 1, &root, cp.clone()).await.unwrap();
             CollectionRecords::new(&store).wake_checkpoint(db, AppendAuthority::fixture(1), (7, [3; 32]), &cp).await.unwrap().unwrap();
-            let parent = object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&cp.reference())).await.unwrap();
+            let parent = object_at(&store, db, Lsn(7), RootNamed::Cut(&checkpoint_cut(&cp))).await.unwrap();
             let mut fork = ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 0,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
@@ -3053,7 +3026,7 @@ pub(crate) mod tests {
                 }),
                 shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             };
-            let basis = RootBasis::Fork { parent: Box::new(cp.clone()), cap: Lsn(7) };
+            let basis = RootBasis::Fork { parent: Box::new(cp.clone()) };
             let birth = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
             put_birth_root(&store, child, &birth, None).await.unwrap();
             let key = root_key(db, Lsn(7), 1, [3; 32], &parent.object().encode().unwrap()).unwrap();
@@ -3090,7 +3063,7 @@ pub(crate) mod tests {
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 filtered: None, shared: None, owed: later.owed, custody_edep: None, witnessed_floor: None,
             };
-            let basis = RootBasis::Fork { parent: Box::new(request), cap: Lsn(7) };
+            let basis = RootBasis::Fork { parent: Box::new(request) };
             let wrong = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
             assert!(put_birth_root(&store, child, &wrong, None).await.is_err());
             assert!(birth_object(&store, child).await.unwrap().is_none());
@@ -3121,7 +3094,7 @@ pub(crate) mod tests {
             publication::put_unstaged_root(&store, db, 2, &twin, certified(writer.as_ref(), &twin)).await.unwrap();
             let (twin_image, retrieved) = registered.image(&store).await.unwrap();
             assert_eq!(retrieved, twin, "protection alone has no installed image constraint");
-            let twin_cp = twin_image.basis.checkpoint().unwrap();
+            let twin_cp = twin_image.basis.own_checkpoint().unwrap();
             let published = RegisteredRetainedRoot::require_published(&store, db, Lsn(7), [3; 32]).await.unwrap();
             let newest = RegisteredRetainedRoot::newest_published(&store, db).await.unwrap().unwrap();
             for winner in [&published, &newest] {
@@ -3139,7 +3112,7 @@ pub(crate) mod tests {
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             });
-            let parent_basis = |cp: &Checkpoint| RootBasis::Fork { parent: Box::new(cp.clone()), cap: Lsn(7) };
+            let parent_basis = |cp: &Checkpoint| RootBasis::Fork { parent: Box::new(cp.clone()) };
             assert_eq!(require_birth_source(&store, child, &borrowed, &parent_basis(twin_cp)).await.unwrap_err().code,
                 crate::errors::BASIS_RETIRED);
             require_birth_source(&store, child, &borrowed, &parent_basis(&checkpoint)).await.unwrap();
@@ -3148,7 +3121,7 @@ pub(crate) mod tests {
             rtdb_lineage::lineage::withdraw_edge(&store, db, child).await.unwrap();
             let (image, restored) = selected.image(&store).await.unwrap();
             assert_eq!(restored, root);
-            assert_eq!(durable_point(&store, db).await.unwrap().unwrap().1, image.root);
+            assert_eq!(durable_point(&store, db).await.unwrap().unwrap(), image);
             let bytes = image.object().encode().unwrap();
             let key = root_key(db, Lsn(7), 1, [3; 32], &bytes).unwrap();
             let other = Uuid::from_u128(2);
@@ -3167,19 +3140,19 @@ pub(crate) mod tests {
             assert!(unbacked.decode().is_err());
             assert!(registered.bind(&unbacked).is_err());
             let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
-            assert!(ColdImage::of_head(empty.root, image.basis.clone(), image.through, image.last_masking).decode().is_err());
+            assert!(ColdImage { root: empty.root, ..image.clone() }.decode().is_err());
             let mut altered = checkpoint.clone();
             altered.chain[0] ^= 1;
             assert!(registered.at_checkpoint(&altered).unwrap().image(&store).await.is_err());
-            let mut changed = checkpoint.reference();
-            changed.last_masking = Lsn(1);
-            assert!(object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&changed)).await.is_err());
-            assert_eq!(object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&checkpoint.reference())).await.unwrap(), image);
+            let mut changed = checkpoint_cut(&checkpoint);
+            changed.chain[0] ^= 1;
+            assert!(object_at(&store, db, Lsn(7), RootNamed::Cut(&changed)).await.is_err());
+            assert_eq!(object_at(&store, db, Lsn(7), RootNamed::Cut(&checkpoint_cut(&checkpoint))).await.unwrap(), image);
             let mut object = image.object();
             object.basis = RootBasis::Checkpoint(Box::new(altered));
             assert!(RootObject::stored(db, &key, &object.encode().unwrap()).is_err());
-            let changed_mask = Checkpoint { last_masking: Lsn(1), ..checkpoint.clone() };
-            assert!(ColdImage::of(&ColdRoot::Root(root), RootBasis::Checkpoint(Box::new(changed_mask))).is_err());
+            assert_eq!(image.clone().masked_through(Lsn(7)).unwrap().last_masking, Lsn(7), "a head can say more than its root");
+            assert!(image.clone().masked_through(Lsn(8)).is_err(), "no masking record lies above the cut");
             assert!(ColdImage::of(&ColdRoot::Root(twin), RootBasis::Checkpoint(Box::new(checkpoint))).is_err());
             units.retire(&key).await.unwrap();
             assert!(selected.image(&store).await.is_err());
@@ -3190,10 +3163,9 @@ pub(crate) mod tests {
 
         /// What `durable_point` answers for a database with a checkpoint: its position and catalog.
         async fn point_of(store: &UnitStore, db: Uuid) -> Option<(u64, [u8; 32])> {
-            let (point, bytes) = crate::durable_roots::durable_point(store, db).await.unwrap().expect("a birth root was written");
-            let checkpoint = point.checkpoint()?;
-            assert!(checkpoint.names(&bytes), "the root bytes are the ones the checkpoint names");
-            let ColdRoot::Root(root) = ColdRoot::decode(&bytes).unwrap() else { panic!("a checkpoint names a root of the database's own") };
+            let point = crate::durable_roots::durable_point(store, db).await.unwrap().expect("a birth root was written");
+            let checkpoint = point.basis.own_checkpoint()?;
+            let ColdRoot::Root(root) = point.decode().unwrap() else { panic!("a checkpoint names a root of the database's own") };
             Some((checkpoint.through.0, root.root_publish.root))
         }
 
@@ -3404,7 +3376,7 @@ pub(crate) mod tests {
         /// The records are read, then a publication retires the root they named and a collection deletes its object.
         #[tokio::test]
         async fn a_durable_point_follows_a_publication_between_its_two_reads() {
-            use crate::durable_roots::{checkpoint_since, newest_owned_root, publication};
+            use crate::durable_roots::{newest_owned_root, owned_since, publication};
             use rtdb_reclaim_ledger::collection::CollectionRecords;
 
             let db = Uuid::from_u128(1);
@@ -3426,11 +3398,11 @@ pub(crate) mod tests {
             for key in object_keys_at(store, db, Lsn(4)).await.unwrap() { units.retire(&key).await.unwrap(); }
 
             install(7, [8; 32]).await;
-            let (checkpoint, _) = checkpoint_since(store, db, before_publication).await.unwrap().expect("the later root is owned");
-            assert_eq!(checkpoint.through, Lsn(7));
+            let later = owned_since(store, db, before_publication).await.unwrap().expect("the later root is owned");
+            assert_eq!(later.through, Lsn(7));
 
             records.write_root_register(db, 1, [], None).await.unwrap();
-            assert!(checkpoint_since(store, db, before_release).await.unwrap().is_none(), "no root is owned any more, so the birth is the point");
+            assert!(owned_since(store, db, before_release).await.unwrap().is_none(), "no root is owned any more, so the birth is the point");
         }
 
         #[tokio::test]
@@ -3457,7 +3429,7 @@ pub(crate) mod tests {
             assert_eq!(PublishedCheckpoint::of(&store, db, &exact.root_publish).await.unwrap().unwrap().checkpoint(), &checkpoint);
             let handover = PublishedCheckpoint::newest_in(&store, db, segment).await.unwrap().unwrap();
             assert_eq!(handover.checkpoint(), &checkpoint);
-            assert_eq!(durable_point(&store, db).await.unwrap().unwrap().0.checkpoint(), Some(&checkpoint));
+            assert_eq!(durable_point(&store, db).await.unwrap().unwrap().basis.own_checkpoint(), Some(&checkpoint));
             let exact_image = object_at(&store, db, Lsn(4), RootNamed::Catalog([3; 32])).await.unwrap();
             let bytes = exact_image.object().encode().unwrap();
             units.retire(&root_key(db, Lsn(4), 1, [3; 32], &bytes).unwrap()).await.unwrap();
@@ -3465,7 +3437,7 @@ pub(crate) mod tests {
             assert!(PublishedCheckpoint::newest_in(&store, db, segment).await.unwrap().is_none());
             assert!(durable_point(&store, db).await.is_err());
             // The other image remains readable under its own exact reference.
-            assert!(object_at(&store, db, Lsn(4), RootNamed::Checkpoint(&other.reference())).await.is_ok());
+            assert!(object_at(&store, db, Lsn(4), RootNamed::Cut(&checkpoint_cut(&other))).await.is_ok());
         }
 
         #[tokio::test]
@@ -3482,7 +3454,7 @@ pub(crate) mod tests {
         }
 
         /// A park sealed its head and a wake continued it, and neither reached its register write: the root is pending,
-        /// and the checkpoint the hot genesis names is the evidence that publishes it.
+        /// and the checkpoint the open genesis names is the evidence that publishes it.
         #[tokio::test]
         async fn a_woken_root_left_pending_is_registered_from_the_checkpoint_its_genesis_names() {
             use crate::durable_roots::{publication, register_woken_root};
@@ -3501,7 +3473,7 @@ pub(crate) mod tests {
                 assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
             }
             let mut absent = checkpoint;
-            absent.root = [1; 32];
+            absent.opaque_root_digest = [1; 32];
             assert!(register_woken_root(store, db, AppendAuthority::fixture(2), &absent).await.is_err(), "a checkpoint whose root object is gone registers nothing");
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
         }
@@ -3570,7 +3542,7 @@ pub(crate) mod tests {
             let stored = parked_object(&records, db, 2, &covering).await;
             records.park_checkpoint(db, AppendAuthority::fixture(2), first, &covering, admission, stored).await.unwrap();
             let register = records.read_root_register(db).await.unwrap().unwrap();
-            assert_eq!(stale.published_reference(&register), None);
+            assert_eq!(stale.published_cut(&register), None);
             assert_eq!(of(&twin.root_publish).await, None);
             assert_eq!(of(&published.root_publish).await.unwrap().checkpoint(), &covering);
             assert_eq!(handover(segment).await.unwrap().checkpoint(), &covering);
@@ -3600,7 +3572,7 @@ pub(crate) mod tests {
             let checkpoint = certified(writer.as_ref(), &root);
             publication::put_unstaged_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store.as_ref()).wake_checkpoint(parent, AppendAuthority::fixture(1), (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
-            let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(7) };
+            let basis = RootBasis::Fork { parent: Box::new(checkpoint) };
 
             let base_fork = ForkRoot {
                 parent, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
@@ -3610,7 +3582,7 @@ pub(crate) mod tests {
             };
             let lost_fork_birth = ColdImage::of(&ColdRoot::Fork(base_fork.clone()), basis.clone()).unwrap();
             put_birth_root(store.as_ref(), lost_fork, &lost_fork_birth, None).await.unwrap();
-            let (succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), lost_fork, fork_succ, witnessed, None).await.unwrap();
+            let succ_cold = put_unflushed_loss_successor(store.as_ref(), lost_fork, fork_succ, witnessed, None).await.unwrap();
             let ColdRoot::Fork(succ_fork) = succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(succ_fork.witnessed_floor, Some(witnessed.lower()));
 
@@ -3619,7 +3591,7 @@ pub(crate) mod tests {
             let other = certified(writer.as_ref(), &twin);
             publication::put_unstaged_root(store.as_ref(), parent, 2, &twin, other.clone()).await.unwrap();
             let substituted = ColdImage::of(&ColdRoot::Fork(succ_fork),
-                RootBasis::Fork { parent: Box::new(other), cap: Lsn(7) }).unwrap();
+                RootBasis::Fork { parent: Box::new(other) }).unwrap();
             assert_eq!(
                 put_birth_root(store.as_ref(), Uuid::from_u128(16), &substituted, Some(witnessed)).await.unwrap_err().code,
                 crate::errors::BASIS_RETIRED,
@@ -3638,7 +3610,7 @@ pub(crate) mod tests {
                 witnessed_floor: Some(higher), ..base_fork
             }), basis).unwrap();
             put_birth_root(store.as_ref(), fork_high, &high_fork_birth, None).await.unwrap();
-            let (high_succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), fork_high, fork_high_succ, witnessed, None).await.unwrap();
+            let high_succ_cold = put_unflushed_loss_successor(store.as_ref(), fork_high, fork_high_succ, witnessed, None).await.unwrap();
             let ColdRoot::Fork(high_succ_fork) = high_succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(high_succ_fork.witnessed_floor, Some(higher));
 
@@ -3646,7 +3618,7 @@ pub(crate) mod tests {
             let low_imp_birth = ColdImage::of(&ColdRoot::Imported(low_imported.clone()), RootBasis::Empty).unwrap();
             inherit(store.as_ref(), REPLACEMENT).await;
             put_birth_root(store.as_ref(), REPLACEMENT, &low_imp_birth, None).await.unwrap();
-            let (imp_succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), REPLACEMENT, imp_succ, witnessed, None).await.unwrap();
+            let imp_succ_cold = put_unflushed_loss_successor(store.as_ref(), REPLACEMENT, imp_succ, witnessed, None).await.unwrap();
             let ColdRoot::Imported(succ_imp) = imp_succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(succ_imp.witnessed_floor, Some(witnessed.lower()));
 
@@ -3661,7 +3633,7 @@ pub(crate) mod tests {
             let high_imp = ImportedRoot { owner: imp_high, witnessed_floor: Some(higher), ..imported() };
             let high_imp_birth = ColdImage::of(&ColdRoot::Imported(high_imp), RootBasis::Empty).unwrap();
             put_birth_root(store.as_ref(), imp_high, &high_imp_birth, None).await.unwrap();
-            let (high_imp_succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), imp_high, imp_high_succ, witnessed, None).await.unwrap();
+            let high_imp_succ_cold = put_unflushed_loss_successor(store.as_ref(), imp_high, imp_high_succ, witnessed, None).await.unwrap();
             let ColdRoot::Imported(high_succ_imp) = high_imp_succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(high_succ_imp.witnessed_floor, Some(higher));
         }
@@ -3685,7 +3657,7 @@ pub(crate) mod tests {
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10), terms: terms(),
                 filtered: None, shared: None, owed: Vec::new(), custody_edep: Some(9), witnessed_floor: None,
             };
-            let on_parent = RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(7) };
+            let on_parent = RootBasis::Fork { parent: Box::new(checkpoint) };
             let imported = ImportedRoot { custody_edep: Some(9), ..imported() };
             let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap()
                 .with_birth_custody_edep(Some(9)).unwrap();
@@ -3698,7 +3670,7 @@ pub(crate) mod tests {
             let mut fresh = (40..).map(Uuid::from_u128);
             for (lost, birth) in births {
                 put_birth_root(store, lost, &birth, None).await.unwrap();
-                let (successor, _) = put_unflushed_loss_successor(store, lost, fresh.next().unwrap(), witnessed, Some(4)).await.unwrap();
+                let successor = put_unflushed_loss_successor(store, lost, fresh.next().unwrap(), witnessed, Some(4)).await.unwrap();
                 let stated = |dependency| {
                     let mut root = successor.decode().unwrap();
                     match &mut root {
@@ -3791,7 +3763,7 @@ pub(crate) mod tests {
         // A protobuf field that no reader knows. The publication decodes without it.
         let padded = [&root[..], &[0xf8, 0x7f, 0]].concat();
         assert!(ColdRoot::decode(&padded).is_err());
-        assert!(ColdImage::of_head(padded.into(), RootBasis::Empty, Lsn(10), Lsn(8)).decode().is_err());
+        assert!(ColdImage { root: padded.into(), basis: RootBasis::Empty, through: Lsn(10), last_masking: Lsn(8) }.decode().is_err());
     }
 
     #[test]

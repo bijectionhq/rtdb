@@ -1048,9 +1048,9 @@ impl ControlRecords {
     pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db, head: &Versioned<Head>) -> Result<Departure> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?.map(|slot| slot.value);
         let route = slot.as_ref().and_then(|slot| slot.routed());
-        let routed = Self::classify_departure_route(route, here, head.pool.name.as_str());
+        let routed = Self::classify_departure_route(route, here, crate::pool_name::holder(head)?.as_str());
         let left = slot.as_ref().is_some_and(|slot| slot.left(here));
-        match (departure_step(matches!(&head.value, Head::End { .. }), routed, left), route) {
+        match (departure_step(matches!(&head.value, Head::Ended { .. }), routed, left), route) {
             (DepartureStep::Gone, _) => Ok(Departure::Gone),
             (DepartureStep::Moved, Some(route)) => Ok(Departure::Moved(route.clone())),
             (DepartureStep::NotHeld, _) => Err(Anomaly::from_code(

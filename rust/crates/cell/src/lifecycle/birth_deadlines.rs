@@ -45,8 +45,8 @@ pub(super) async fn arm(
     armed_by: &str,
 ) -> Result<()> {
     let memory = &databases.opener().settings().memory;
-    let parked = matches!(head.value, Head::Cold(_));
-    let work = step::plan(step::head(parked, matches!(head.value, Head::Hot { .. })));
+    let parked = matches!(head.value, Head::Sealed { .. });
+    let work = step::plan(step::head(parked, matches!(head.value, Head::Open { .. })));
     if !step::needs_reader(work) { return Ok(()); }
     let roots = if step::needs_slots(work) {
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(head).await.map_err(log_error)? else { return Ok(()) };

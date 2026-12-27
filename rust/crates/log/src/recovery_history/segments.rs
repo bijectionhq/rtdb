@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::{BufMut, Bytes, BytesMut};
 use futures::{StreamExt, TryStreamExt};
 use logkeeper::{FencedExport, KeeperInspection, KeeperPort};
-use logkeeper_contract::{DbRef, Digest32, EvidenceVerifier, FenceCertificate, Lsn, Predecessor, Refusal, SegmentId, SegmentRef};
+use logkeeper_contract::{Digest32, EvidenceVerifier, FenceCertificate, LogId, LogRef, Lsn, Predecessor, Refusal, SegmentId, SegmentRef};
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
 
@@ -41,7 +41,7 @@ impl SegmentShipper {
         let replication = verifier.now().replication();
         let sound = successor.consistent() && successor.genesis.well_formed_with_replication(replication);
         let linked = ship_step::predecessor(
-            segment.db().same_database(successor.db()), segment.id.0, id.0,
+            segment.log_ref().same_log(successor.log_ref()), segment.id.0, id.0,
             segment.genesis.base.0, base.0, members.as_slice() == segment.members(),
         );
         if !linked { return Err(crate::log_error(Refusal::InvalidBasis)); }
@@ -50,7 +50,7 @@ impl SegmentShipper {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
 
-        let keys = SegmentKeys::new(segment.db(), *id);
+        let keys = SegmentKeys::new(segment.log_ref().log, *id);
         let manifest = keys.manifest()?;
         let encoded = manifest_bytes(segment, *end, chain, fence)?;
         if self.history.already_shipped(&manifest, &encoded, false).await? {
@@ -98,10 +98,10 @@ impl SegmentShipper {
     /// One window of the exact journal extent. A prefix marker is itself an irreversible empty
     /// tombstone, published only after every chunk through that boundary has acknowledged deletion.
     /// No marker is needed for the final window, whose receipt is the settled journal row.
-    pub(crate) async fn retire(&self, db: &DbRef, id: SegmentId, base: Lsn, end: Lsn) -> Result<bool> {
+    pub(crate) async fn retire(&self, log: &LogRef, id: SegmentId, base: Lsn, end: Lsn) -> Result<bool> {
         let span = ship_step::extent(base.0, end.0, crate::seal_pack::MAX_RECORDS)
             .ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
-        let keys = SegmentKeys::new(db, id);
+        let keys = SegmentKeys::new(log.log, id);
         self.history.retire(&keys.manifest()?).await?;
         if span.len() == 0 { return Ok(true); }
 
@@ -144,8 +144,8 @@ fn manifest_bytes(segment: &SegmentRef, end: Lsn, chain: &Digest32, fence: &Fenc
 struct SegmentKeys(String);
 
 impl SegmentKeys {
-    fn new(db: &DbRef, segment: SegmentId) -> Self {
-        Self(format!("log/{:032x}/segments/{:032x}", db.db.0, segment.0))
+    fn new(log: LogId, segment: SegmentId) -> Self {
+        Self(format!("log/{:032x}/segments/{:032x}", log.0, segment.0))
     }
 
     fn manifest(&self) -> rtdb_blob::error::Result<ObjectKey> {

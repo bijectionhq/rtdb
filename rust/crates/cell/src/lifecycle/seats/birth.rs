@@ -25,8 +25,8 @@ struct Bearing<'a> {
 
 /// The fork edge of an attempt. A database that starts empty has none.
 type Edge = Option<super::fork::ArmedForkEdge>;
-type BearAct = bear_run::Act<Edge, (Bytes, RootBasis)>;
-type BearTold = bear_run::Told<Edge, (Bytes, RootBasis), HeadObservation, Anomaly>;
+type BearAct = bear_run::Act<Edge, RootImage>;
+type BearTold = bear_run::Told<Edge, RootImage, HeadObservation, Anomaly>;
 
 /// What the birth of `plan` starts from.
 fn kind_of(plan: &crate::lifecycle::acts::BirthPlan) -> BirthKind {
@@ -163,7 +163,7 @@ impl Seats {
     }
 
     /// Writes the birth image of `bearing`.
-    async fn write_birth(&self, bearing: Bearing<'_>) -> Result<(Bytes, RootBasis)> {
+    async fn write_birth(&self, bearing: Bearing<'_>) -> Result<RootImage> {
         use crate::lifecycle::acts::BirthPlan;
         let Bearing { db, plan, terms, .. } = bearing;
         match plan {
@@ -172,7 +172,7 @@ impl Seats {
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
-                Ok((cold.root, RootBasis::Empty))
+                Ok(cold)
             }
             BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, kept_by } => {
                 self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, terms, *kept_by).await
@@ -184,26 +184,25 @@ impl Seats {
 
     /// Creates the cold head over the birth image. A replay finds the head that stands. The inner error says that this
     /// attempt bears nothing, and the outer one that the head was not read.
-    async fn found_birth(&self, bearing: Bearing<'_>, (root, basis): (Bytes, RootBasis)) -> Result<Result<HeadObservation>> {
+    async fn found_birth(&self, bearing: Bearing<'_>, image: RootImage) -> Result<Result<HeadObservation>> {
         let Bearing { db, succession, .. } = bearing;
         let log = self.log(db);
         let created = async {
-            match basis {
+            match image.basis {
                 RootBasis::Empty => {
-                    let deadlines = self.empty_birth_deadlines(bearing, root.clone()).await?;
-                    Ok(log.create_with_deadlines(root, unpublished(&log, deadlines)?).ours().await)
+                    let deadlines = self.empty_birth_deadlines(bearing, &image.root).await?;
+                    Ok(log.create_with_deadlines(image.root, unpublished(&log, deadlines)?).ours().await)
                 }
-                basis => {
+                _ => {
                     // A database created empty has no basis to be a fork of.
                     let succession = succession.ok_or_else(|| log_error(Refusal::Corrupted))?;
-                    let registered = self.registered_fork_image(db, &root, &basis).await?;
+                    let registered = self.registered_fork_image(db, &image).await?;
                     let folded = self.fold_fork_birth(&registered).await?;
                     self.arm_filtered_birth_erasures(&registered, &folded).await?;
                     rtdb_cell_records::fences::FenceEnrollments::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
                         .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
                     let deadlines = self.birth_deadline_roots(&registered, &folded, succession).await?;
-                    let image = registered.image();
-                    Ok(log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), unpublished(&log, deadlines)?).ours().await)
+                    Ok(log.create_with_deadlines(image.root, unpublished(&log, deadlines)?).ours().await)
                 }
             }
         }.await;
@@ -212,11 +211,11 @@ impl Seats {
 
     /// The deadlines of a birth over no files. The successor of a loss takes those that its lost database had not flushed.
     async fn empty_birth_deadlines(
-        &self, Bearing { db, plan, .. }: Bearing<'_>, root: Bytes,
+        &self, Bearing { db, plan, .. }: Bearing<'_>, root: &Bytes,
     ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
         use crate::lifecycle::acts::BirthPlan;
         Ok(match plan {
-            BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, &root).await?,
+            BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, root).await?,
             BirthPlan::Created { .. } | BirthPlan::Forked { .. } => rtdb_log::deadline::RowDeadlineRoots::default(),
         })
     }
@@ -231,7 +230,7 @@ impl Seats {
             Ok(Ok(_)) => Ok(self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?),
             Ok(Err(WriteError::Definite(Refusal::Exists))) => {
                 let existing = self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
-                if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::End { .. }) {
+                if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::Ended { .. }) {
                     Err(decide::claim_refused(&db.to_string(), db, &existing.head.value))
                 } else {
                     // The record of the id and the birth root were compared before, so the head is this order's own.
@@ -260,7 +259,7 @@ impl Seats {
         Ok(())
     }
 
-    /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`, so storage disposal
+    /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced unborn, so storage disposal
     /// sweeps its birth object, unlinks its lineage entry, and releases its parent's birth reference. An attempt that still
     /// runs learns of the fence only at its head, after it wrote its birth root, and the disposal clears its timer. So
     /// `DueKind::LateBirth` is armed first, which no disposal clears.
@@ -350,7 +349,7 @@ impl Seats {
     /// Writes `child`'s birth root object. A retry that finds the object a fork of `parent` published answers it.
     pub(super) async fn publish_birth_root(
         &self, parent: Db, child: Db, cold: RootImage, staging: WritingForkStaging,
-    ) -> Result<(Bytes, RootBasis)> {
+    ) -> Result<RootImage> {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let store = buffers.object_store();
@@ -359,20 +358,13 @@ impl Seats {
         staging.ensure_open_for(child.0).await?;
         let objects = store.with_fork_staging(staging);
         match rtdb_fold_persisted::durable_roots::put_birth_root(&objects, child.0, &cold, Some(witnessed)).await {
-            Ok(()) => Ok((cold.root, cold.basis)),
+            Ok(()) => Ok(cold),
             Err(error) => {
                 let Some(published) = rtdb_fold_persisted::durable_roots::born_object(store.as_ref(), child.0).await? else {
                     return Err(error);
                 };
                 match published.decode()? {
-                    ColdRoot::Fork(fork) if fork.parent == parent.0 => {
-                        if let RootBasis::Fork { parent, .. } = &published.basis
-                            && let Some(image) = fork.checkpoint_image(parent)?
-                        {
-                            storage.parent_roots().remember_object(parent.db.clone(), &image);
-                        }
-                        Ok((published.root, published.basis))
-                    }
+                    ColdRoot::Fork(fork) if fork.parent == parent.0 => Ok(published),
                     _ => Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
                 }
             }

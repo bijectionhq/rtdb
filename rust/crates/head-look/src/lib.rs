@@ -17,28 +17,28 @@ mod look_step;
 pub mod told_end;
 
 use logkeeper::{Objects, RegisterError, locator::head_key};
-use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, Refusal, UnbornFenceReceipt, Versioned};
-use rtdb_log::{head_annex::HeadAnnex, sealed_frame::SealedBirth};
+use logkeeper_contract::{Head, ReadResult, Refusal, Versioned};
+use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, PoolId, Scope}};
+use rtdb_log::{ended::{HeadEnd, head_end}, head_annex::HeadAnnex, log_address, sealed_frame::SealedBirth, unborn::UnbornFenceReceipt};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 use look_step::{BirthDecode, BirthKind, BirthResolution, EndKindTag, HeadState, ReportKindTag};
 use told_end::{EndKind, EndPlace, EndRead, HeadLook, NamedPlace, OwnLook, exit_code, own_look, read_end};
 
-/// How the database of `head` ended, as the End on it says.
-pub fn end_of(head: &Head) -> EndRead {
-    match head {
-        Head::End { cause, .. } => read_cause(cause),
-        Head::Hot { .. } | Head::Cold(..) => EndRead::Silent,
-    }
+/// How the database of `head` ended, as the End and the succession on it say. It refuses a head whose annex cannot be read,
+/// because the annex says whether other databases carry the data on.
+pub fn end_of(head: &Versioned<Head>) -> ReadResult<EndRead> {
+    Ok(head_end(head)?.as_ref().map_or(EndRead::Silent, read_head_end))
 }
 
-/// How a database ended, as the cause of its End says.
-pub fn read_cause(cause: &EndCause) -> EndRead {
-    read_end(match cause {
-        EndCause::Terminal { memo, .. } => EndKind::Terminal { named: !memo.is_empty() },
-        EndCause::Split { .. } => EndKind::Split,
-        EndCause::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
+/// How a database ended, as its classified End says.
+pub fn read_head_end(end: &HeadEnd) -> EndRead {
+    read_end(match end {
+        HeadEnd::Dropped => EndKind::Terminal { named: false },
+        HeadEnd::Decided(_) => EndKind::Terminal { named: true },
+        HeadEnd::Split { .. } => EndKind::Split,
+        HeadEnd::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
     })
 }
 
@@ -50,19 +50,19 @@ impl AskedHead {
     /// `domain` is the storage domain of the pool of the database. A move stays in it.
     pub fn new(cell: &str, domain: &str, database: DatabaseId) -> Result<Self> {
         let invalid = |what: &str, name: &str| Anomaly::from_code(errors::DATABASE_ID, format!("{name} is not the name of a {what}"));
-        Ok(Self(DbRef {
-            cell: CellId::new(cell).ok_or_else(|| invalid("cell", cell))?,
+        let scope = Scope {
+            cell: CellName::try_from(cell.to_owned()).map_err(|_| invalid("cell", cell))?,
             // The key and the check of a head name no pool, because the head says which one holds it.
             pool: PoolId::new(
-                DomainId::new(domain).ok_or_else(|| invalid("storage domain", domain))?,
-                PoolName::new("any").ok_or_else(|| invalid("pool", "any"))?,
+                DomainName::try_from(domain.to_owned()).map_err(|_| invalid("storage domain", domain))?,
+                PoolName::try_from("any".to_owned())?,
             ),
-            db: DbId(database.uuid().as_u128()),
-        }))
+        };
+        Ok(Self(scope.db(database.uuid())))
     }
 
     /// The one object that is read: `head/<domain>/<hh>/<database>` in the bucket of the registers.
-    pub fn key(&self) -> String { head_key(&self.0) }
+    pub fn key(&self) -> String { head_key(&log_address::log_ref(&self.0)) }
 }
 
 /// What a look found. It serializes for a program that acts on it.
@@ -211,7 +211,7 @@ fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
 
 /// Whether the birth that the header states is the creation of another database than the asked one.
 fn names_another(birth: &SealedBirth, asked: &AskedHead) -> bool {
-    look_step::birth_names_other(birth.created().map(|(created, _)| created.0 == asked.0.db.0.to_be_bytes()))
+    look_step::birth_names_other(birth.created().map(|(created, _)| created.0 == *asked.0.db.as_bytes()))
 }
 
 fn unread(error: &RegisterError) -> String {
@@ -239,33 +239,35 @@ fn read(asked: &AskedHead, bytes: &[u8]) -> std::result::Result<Found, String> {
     }
     let record = rtdb_log::scoped_head::decode_public_head(bytes)
         .ok_or("The object is damaged or has a format that this build does not know")?;
-    if !record.db.same_database(&asked.0) { return Err(foreign()); }
+    if !log_address::names(&record.log_ref, &asked.0) { return Err(foreign()); }
     Ok(Found::Settled(record.into()))
 }
 
-fn decode_settled_annex(found: std::result::Result<Found, String>) -> (std::result::Result<Found, String>, Option<String>) {
-    let Ok(Found::Settled(head)) = found else {
-        return (found, None);
-    };
-    let decoded = HeadAnnex::decode(&head.annex);
-    if !look_step::annex_required_ok(true, decoded.is_some()) {
-        return (Err("The annex of the head is damaged or has a format that this build does not know".to_owned()), None);
-    }
-    let order = decoded
-        .and_then(|annex| annex.end_order)
-        .map(|order| rtdb_value::ordered_hex::hex_bytes(order.bytes()));
-    (Ok(Found::Settled(head)), order)
+/// What a report tells of a head.
+enum Shown {
+    Unborn,
+    Settled { at: EndPlace, end: Option<HeadEnd>, order: Option<String> },
 }
 
-fn head_look_and_place(found: &std::result::Result<Found, String>) -> (HeadLook, EndPlace) {
+/// An annex that cannot be read could hide the order or the successors, so nothing is told of such a head.
+fn shown(found: Found) -> std::result::Result<Shown, String> {
+    let Found::Settled(head) = found else { return Ok(Shown::Unborn) };
+    let damaged = || "The annex of the head is damaged or has a format that this build does not know".to_owned();
+    let annex = HeadAnnex::decode(&head.annex);
+    if !look_step::annex_required_ok(true, annex.is_some()) { return Err(damaged()); }
+    Ok(Shown::Settled {
+        at: EndPlace { head_version: head.version.0, position: head.value.recorded().0 },
+        end: head_end(&head).map_err(|_| damaged())?,
+        order: annex.and_then(|annex| annex.end_order).map(|order| rtdb_value::ordered_hex::hex_bytes(order.bytes())),
+    })
+}
+
+fn head_look_and_place(shown: &std::result::Result<Shown, String>) -> (HeadLook, EndPlace) {
     let zero = EndPlace { head_version: 0, position: 0 };
-    match found {
+    match shown {
         Err(_) => (HeadLook::Unread, zero),
-        Ok(Found::Unborn) => (HeadLook::Unborn, zero),
-        Ok(Found::Settled(head)) => (
-            HeadLook::Read(end_of(&head.value)),
-            EndPlace { head_version: head.version.0, position: head.value.recorded().0 },
-        ),
+        Ok(Shown::Unborn) => (HeadLook::Unborn, zero),
+        Ok(Shown::Settled { at, end, .. }) => (HeadLook::Read(end.as_ref().map_or(EndRead::Silent, read_head_end)), *at),
     }
 }
 
@@ -285,18 +287,15 @@ fn reported_kind(end: EndRead) -> ReportedKind {
     }
 }
 
-fn lost_successor(found: &std::result::Result<Found, String>) -> Option<Uuid> {
-    match found {
-        Ok(Found::Settled(Versioned { value: Head::End { cause: EndCause::Lost { successor: Some((_, successor)) }, .. }, .. })) =>
-            Some(Uuid::from_u128(successor.0)),
-        _ => None,
-    }
-}
-
-fn ended_report(end: EndRead, found: &std::result::Result<Found, String>, at: EndPlace, as_named: bool, order: Option<String>) -> HeadReport {
+fn ended_report(kind: EndRead, shown: std::result::Result<Shown, String>, at: EndPlace, as_named: bool) -> HeadReport {
+    let (successor, order) = match shown {
+        Ok(Shown::Settled { end: Some(HeadEnd::Lost { successor }), order, .. }) => (successor.map(|successor| successor.db), order),
+        Ok(Shown::Settled { order, .. }) => (None, order),
+        Ok(Shown::Unborn) | Err(_) => (None, None),
+    };
     HeadReport::Ended {
-        kind: reported_kind(end),
-        successor: lost_successor(found),
+        kind: reported_kind(kind),
+        successor,
         head_version: at.head_version,
         position: at.position,
         as_named,
@@ -305,17 +304,16 @@ fn ended_report(end: EndRead, found: &std::result::Result<Found, String>, at: En
 }
 
 fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looked {
-    // An annex that cannot be read could hide the order, so nothing is told of such a head.
-    let (found, order) = decode_settled_annex(found);
-    let (look, at) = head_look_and_place(&found);
+    let shown = found.and_then(shown);
+    let (look, at) = head_look_and_place(&shown);
     let answer = own_look(look, at, named);
     let report = match answer {
-        OwnLook::Ended(end) => ended_report(end, &found, at, true, order),
-        OwnLook::EndedElsewhere(end) => ended_report(end, &found, at, false, order),
+        OwnLook::Ended(end) => ended_report(end, shown, at, true),
+        OwnLook::EndedElsewhere(end) => ended_report(end, shown, at, false),
         OwnLook::Living => HeadReport::Living,
         OwnLook::NeverBorn => HeadReport::NeverBorn,
         OwnLook::Unreadable => HeadReport::Unreadable {
-            because: match found { Err(because) => because, Ok(_) => "There is no head".to_owned() },
+            because: match shown { Err(because) => because, Ok(_) => "There is no head".to_owned() },
         },
     };
     Looked { report, exit_code: exit_code(answer) }
@@ -324,37 +322,62 @@ fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looke
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{FeedKey, HeadVersion, Lsn, RootBasis};
+    use logkeeper_contract::{DurablePoint, EndCause, FeedKey, HeadVersion, Lsn, SealedCut};
+    use rtdb_log::{EvidenceDigest, head_annex::Control, succession::{SplitChild, Succession, Successor}};
 
     use super::*;
 
     fn asked(n: u128) -> AskedHead { AskedHead::new("cell", "domain", DatabaseId(n.to_be_bytes())).unwrap() }
 
-    fn ended(cause: EndCause) -> std::result::Result<Found, String> {
-        let value = Head::End { end: Lsn(9), root: None, chain: [0; 32], basis: RootBasis::Empty, cause, last_masking: Lsn(0) };
-        Ok(Found::Settled(Versioned { value, version: HeadVersion(4), annex: Bytes::new(), pool: asked(7).0.pool }))
+    fn successor(n: u128) -> Successor { Successor { pool: asked(n).0.pool, db: Uuid::from_u128(n) } }
+
+    fn closed(memo: Bytes, succession: Option<Succession>) -> Versioned<Head> {
+        let control = Some(Control::Terminal { digest: EvidenceDigest::stored([8; 32]) });
+        Versioned {
+            value: Head::Ended {
+                cut: SealedCut { through: Lsn(9), chain: [0; 32], opaque_root_digest: [0; 32] },
+                cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo },
+            },
+            version: HeadVersion(4),
+            annex: HeadAnnex { control, succession, ..HeadAnnex::default() }.encode().unwrap(),
+            owner: log_address::group_id(&asked(7).0.pool),
+        }
+    }
+
+    fn dropped() -> std::result::Result<Found, String> { Ok(Found::Settled(closed(Bytes::new(), None))) }
+
+    fn settled(end: HeadEnd) -> std::result::Result<Shown, String> {
+        Ok(Shown::Settled { at: EndPlace { head_version: 4, position: 9 }, end: Some(end), order: None })
     }
 
     #[test]
     fn an_end_is_reported_with_its_kind_and_a_lost_one_with_its_successor() {
-        let dropped = report(ended(EndCause::Terminal { last: None, held: None, memo: Bytes::new() }), NamedPlace::default());
-        assert_eq!(dropped, Looked { exit_code: 0, report: HeadReport::Ended {
+        assert_eq!(report(dropped(), NamedPlace::default()), Looked { exit_code: 0, report: HeadReport::Ended {
             kind: ReportedKind::Dropped, successor: None, head_version: 4, position: 9, as_named: true, order: None,
         } });
-        let heir = Some((asked(8).0.pool, DbId(8)));
-        let lost = report(ended(EndCause::Lost { successor: heir }), NamedPlace::default());
-        assert_eq!(serde_json::to_value(&lost.report).unwrap(), serde_json::json!({
+        let at = EndPlace { head_version: 4, position: 9 };
+        let lost = |successor| ended_report(read_head_end(&HeadEnd::Lost { successor: Option::clone(&successor) }), settled(HeadEnd::Lost { successor }), at, true);
+        assert_eq!(serde_json::to_value(lost(Some(successor(8)))).unwrap(), serde_json::json!({
             "answer": "ended", "kind": "lost", "successor": "00000000-0000-0000-0000-000000000008",
             "head_version": 4, "position": 9, "as_named": true,
         }));
-        let silent = report(ended(EndCause::Lost { successor: None }), NamedPlace::default());
-        assert!(matches!(silent.report, HeadReport::Ended { kind: ReportedKind::NotStated, successor: None, .. }));
+        assert!(matches!(lost(None), HeadReport::Ended { kind: ReportedKind::NotStated, successor: None, .. }));
+    }
+
+    #[test]
+    fn a_split_is_never_reported_as_a_drop() {
+        let children = [8, 9].map(|child| SplitChild { successor: successor(child), filter: [1; 32] }).to_vec();
+        let split = closed(Bytes::from_static(b"rtdb/split-end/v1\0"), Some(Succession::Split { children }));
+        assert_eq!(end_of(&split).unwrap(), EndRead::Ended);
+        let unread = Versioned { annex: Bytes::from_static(b"damaged"), ..split };
+        assert!(end_of(&unread).is_err());
+        let looked = report(Ok(Found::Settled(unread)), NamedPlace::default());
+        assert!(matches!(looked, Looked { report: HeadReport::Unreadable { .. }, exit_code: 13 }), "{looked:?}");
     }
 
     #[test]
     fn an_end_at_another_place_than_the_named_one_does_not_exit_with_zero() {
-        let end = || ended(EndCause::Terminal { last: None, held: None, memo: Bytes::new() });
-        let named = |head_version, position| report(end(), NamedPlace { head_version, position }).exit_code;
+        let named = |head_version, position| report(dropped(), NamedPlace { head_version, position }).exit_code;
         assert_eq!([named(Some(4), Some(9)), named(Some(4), None), named(None, Some(9))], [0; 3]);
         assert_eq!([named(Some(5), Some(9)), named(Some(4), Some(8)), named(None, Some(8))], [12; 3]);
     }

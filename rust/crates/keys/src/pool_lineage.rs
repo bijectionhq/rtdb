@@ -133,7 +133,7 @@ impl PoolLineageKms {
     }
 
     fn context(&self, path: &str) -> Vec<u8> {
-        format!("rtdb/keyhome/pool-lineage-kek/v1\0keys/{}/{path}", self.home.domain()).into_bytes()
+        format!("rtdb/keyhome/pool-lineage-kek/v1\0keys/{}/{path}", self.home.scope()).into_bytes()
     }
 
     async fn kek(&self, pool: &str, use_: KekUse) -> Result<Key32> {

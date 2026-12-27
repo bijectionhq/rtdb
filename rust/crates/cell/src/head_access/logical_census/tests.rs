@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
+use logkeeper_contract::{HeadVersion, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use rtdb_cell_records::records::ScopeRef;
@@ -47,11 +47,11 @@ impl Fixture {
         Ok(self.access.logical_census("pool", database, None, Some(&self.inventory)).await?.split().0)
     }
 
-    /// Parks as Cell does: seals the head Cold, then drops the sealed segment under the park's own checkpoint.
+    /// Parks as Cell does: seals the head Sealed, then drops the sealed segment under the park's own checkpoint.
     async fn park(&self, writer: &rtdb_writer::WriterHandle) -> Versioned<Head> {
         let log = self.cell.logs().observer(Uuid::from_bytes(writer.database_id()));
-        // A park fences the segment it writes, which the head names while it is Hot.
-        let Head::Hot { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is Hot") };
+        // A park fences the segment it writes, which the head names while it is Open.
+        let Head::Open { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is Open") };
         let sealed = logkeeper_contract::SegmentRef::new(genesis);
         let parked = writer.park_cold().await.unwrap();
         assert_eq!(parked.non_erase_at, None, "a suspended log commits nothing but erasure past its fence");
@@ -427,9 +427,8 @@ async fn logical_census_refuses_an_ended_head_even_while_the_head_carries_suspen
     writer.transact(put(1, 1, "dropped while suspended")).await.unwrap();
     fixture.park(&mut writer).await;
     let (before, _, _) = suspension_fixture(&fixture.log, &[5; 16]).await;
-    fixture.log.seal_terminal_at(before.version, Next::End(Ending::Terminal {
-        expected_end: Lsn(before.value.recorded().0), memo: bytes::Bytes::new(),
-    }), bytes::Bytes::from(serde_json::json!({"predecessor": before.version.0}).to_string())).await.unwrap();
+    let through = before.value.recorded();
+    fixture.log.seal_terminal_at(before.version, rtdb_log::terminal::LogEnding::Drop { through }, through, bytes::Bytes::from(serde_json::json!({"predecessor": before.version.0}).to_string())).await.unwrap();
 
     let ended = fixture.access.logical_census("pool", AdmittedDatabase::unasked(database), Some(before.version.0), Some(&fixture.inventory)).await.unwrap_err();
     assert_eq!(ended.code.name, rtdb_value::error::GONE);
@@ -441,9 +440,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use std::time::Duration;
 
     use logkeeper::LogConfig;
-    use logkeeper_contract::{CellId, NodeId, Scope};
+    use logkeeper_contract::NodeId;
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, ColdRoot, put_birth_root}};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, ColdRoot, StoredRoots, put_birth_root}};
     use rtdb_value::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
     use crate::{databases::WriterDatabases, residency::Residency};
@@ -486,16 +485,15 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let objects = Arc::clone(cell.store());
     let registers = DueStore::in_memory();
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
-    let cell_id = CellId::new("cell").unwrap();
-    let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
+    let scope_of = |pool: &Pool| rtdb_log::memory::named("cell", pool.as_str());
     let raw = Arc::new(logkeeper::MemoryRegisters::new());
-    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(rtdb_log::log_address::cluster(&scope_of(&from).cell)).unwrap();
     let open = |pool: &Pool| {
         let scope = scope_of(pool);
         let tier = LogTier::new(
-            rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
-            raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-            keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+            rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), rtdb_log::log_address::cluster(&scope.cell), rtdb_log::log_address::group_id(&scope.pool)), Placement::Static(keepers.members())),
+            raw.clone(), scope.cell.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()),
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         let handle = tier.log().unwrap();
@@ -618,7 +616,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert_eq!(moved.code.name, rtdb_value::error::MOVED);
     assert_eq!(moved.moved_to(), Some((to.as_str(), route.generation.0)), "the stale pool names the route's pool and generation");
     let adopted = to_db.head().await.unwrap();
-    assert!(matches!(adopted.value, Head::Cold(..)));
+    assert!(matches!(adopted.value, Head::Sealed { .. }));
     assert!(adopted.version > parked.version);
 
     assert_eq!(destination.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
@@ -657,7 +655,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     source.mark_moved(empty_db, None, to.clone(), &authority).await.unwrap();
     let empty_adopted = empty_to_db.head().await.unwrap();
     assert!(matches!(
-        ColdImage::of_cold_head(&empty_adopted.value).unwrap().decode().unwrap(),
+        StoredRoots(cell.storage().store().as_ref()).image_of_head(&empty_to_db.db, &empty_adopted).await.unwrap().unwrap().decode().unwrap(),
         ColdRoot::Empty { census, .. } if census == register
     ));
     assert!(matches!(
@@ -913,7 +911,7 @@ async fn a_census_while_a_writer_reads_the_fence_writes_none() {
     #[async_trait::async_trait]
     impl rtdb_writer::CensusFenceReader for CensusFirst {
         async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
-            assert!(matches!(self.log.head().await.unwrap().value, Head::Hot { .. }), "the head names the writer");
+            assert!(matches!(self.log.head().await.unwrap().value, Head::Open { .. }), "the head names the writer");
             let census = self.access.logical_census("pool", AdmittedDatabase::unasked(db.0), None, Some(&self.inventory))
                 .await?.split().0;
             let Census::At(CensusAt { as_of, .. }) = census else { panic!("expected totals") };

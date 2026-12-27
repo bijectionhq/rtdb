@@ -127,7 +127,7 @@ mod tests {
                 record_leaf: [lsn as u8; 32],
             };
             let commit = opening.commitment().unwrap();
-            (Lsn(lsn), Record::masking(StoredFrame { opening, ciphertext: b"sealed" }.encode().unwrap(), commit))
+            (Lsn(lsn), Record::new(StoredFrame { opening, ciphertext: b"sealed" }.encode().unwrap(), commit))
         }).collect()
     }
 

@@ -12,8 +12,8 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BatchSeal, Digest32, Lsn, SegmentId, BoxFuture, Caller, CellId, ClockBounds, IdentitySignature, EvidenceVerifier, KeeperId,
-    KeyDigest, Member, NodeId, PoolId, Role, SignKind, Signer, StoreIncarnation,
+    BatchSeal, Digest32, Lsn, SegmentId, BoxFuture, Caller, ClockBounds, ClusterId, IdentitySignature, EvidenceVerifier, KeeperId,
+    KeyDigest, Member, NodeId, Role, SignKind, Signer, StoreIncarnation,
 };
 use logkeeper_keeper::{
     ClockReading, Held, KeeperIdentity, RetiredKey, SegmentKeyName, SimAppendTicket, SimDisk, SimDiskFaults,
@@ -22,12 +22,13 @@ use logkeeper_keeper::{
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
 use bijection_effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallClock};
+use rtdb_domain::{names::CellName, placement::PoolId};
 use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::keeper_time::{Elapsed, KeeperTime};
 use super::{KeeperBackend, KeeperSet, KeyReads, SimWalCut, KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
-use crate::keeper::{KeeperBoundary, Placement};
+use crate::{keeper::{KeeperBoundary, Placement}, log_address};
 
 /// The size of a preallocated log file of a simulated keeper. It holds the largest append, as the files of a real keeper do:
 /// a keeper that cannot take a record stops, and its writer then takes no further append.
@@ -197,7 +198,7 @@ struct KeeperSlot {
 }
 
 pub(super) struct SimulatedKeepers {
-    cell: CellId,
+    cluster: ClusterId,
     /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
     /// (STORE-INCARNATION) and replaces its entry, as on the disk backend.
     members: RwLock<Vec<Member>>,
@@ -218,7 +219,7 @@ pub(super) struct SimulatedKeepers {
 
 impl SimulatedKeepers {
     pub(super) fn open(
-        cell: CellId,
+        cell: CellName,
         keeper_count: usize,
         zone_count: usize,
         quiet_ms: u64,
@@ -277,11 +278,12 @@ impl SimulatedKeepers {
             writer_authority: writer_authority.public_key(),
         });
 
+        let cluster = log_address::cluster(&cell);
         let mut slots = BTreeMap::new();
         for (idx, member) in members.iter().enumerate() {
             let identity = KeeperIdentity::signed(
                 member.zone.clone(),
-                Some(cell.clone()),
+                Some(cluster.clone()),
                 signers[&member.keeper].clone(),
                 verifier.clone(),
             );
@@ -309,7 +311,7 @@ impl SimulatedKeepers {
             );
         }
         let shared = Arc::new(Self {
-            cell,
+            cluster,
             members: RwLock::new(members),
             writer_authority,
             verifier,
@@ -331,7 +333,7 @@ impl SimulatedKeepers {
     }
 
     pub(super) fn open_with_effects(
-        cell: CellId,
+        cell: CellName,
         keeper_count: usize,
         zone_count: usize,
         quiet_ms: u64,
@@ -391,7 +393,7 @@ impl SimulatedKeepers {
             }));
         }
         Ok(Arc::new(Self {
-            cell: self.cell.clone(),
+            cluster: self.cluster.clone(),
             members: RwLock::new(self.members()),
             writer_authority: self.writer_authority.clone(),
             verifier: self.verifier.clone(),
@@ -575,8 +577,8 @@ impl SimulatedKeepers {
             caller: Caller {
                 key,
                 node,
-                cell: self.cell.clone(),
-                role: Role::Writer(pool),
+                cluster: self.cluster.clone(),
+                role: Role::Writer(log_address::group_id(&pool)),
             },
         });
         KeeperBoundary::standard(port, Placement::Static(self.members()))
@@ -647,7 +649,7 @@ impl SimulatedKeepers {
         let KeeperSlot { running: Some(running), elapsed: Some(elapsed), .. } = slot else { return Ok(()) };
         if !elapsed.needs_signature() { return Ok(()); }
         let wall_us = running.clock.now().as_micros();
-        let request = SegRequest::Witness { cell: self.cell.clone(), nonce: [0; 32] };
+        let request = SegRequest::Witness { cluster: self.cluster.clone(), nonce: [0; 32] };
         match running.store.step(caller, request, now_ms, wall_us, ClockReading::Synced { wall_us, max_error_us: 0 }) {
             Ok(SegReply::Witnessed(_)) => elapsed.signed(),
             Ok(_) => {}
@@ -744,16 +746,16 @@ impl KeeperPort for SimulatedKeeperPort {
     }
 
     fn sign(&self, kind: SignKind, bytes: &[u8]) -> io::Result<IdentitySignature> {
-        let pool = self
+        let group = self
             .caller
-            .pool()
-            .expect("an in-process port is scoped to a data pool");
+            .group()
+            .expect("an in-process port is scoped to an owner group");
         let identity = serde_json::to_vec(&WriterIdentity {
             key: self.caller.key,
             node: self.caller.node.0,
-            cell: self.caller.cell.as_str().to_owned(),
-            domain: pool.domain.as_str().to_owned(),
-            pool: pool.name.as_str().to_owned(),
+            cluster: self.caller.cluster.as_str().to_owned(),
+            scope: group.scope.as_str().to_owned(),
+            group: group.group.as_str().to_owned(),
         })
         .map_err(io::Error::other)?;
         let signature = self
@@ -842,11 +844,11 @@ fn simulated_member_delivery_requires_the_certified_zone() {
     ).unwrap();
     let keepers = cell.keeper_set();
     let KeeperBackend::Simulated(sim) = &keepers.backend else { unreachable!() };
-    let KeeperBoundary::Standard { port, .. } = sim.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool"))
+    let KeeperBoundary::Standard { port, .. } = sim.boundary([1; 32], NodeId(1), super::named("cell", "pool").pool)
         else { unreachable!() };
     let members = keepers.members();
     let wrong = Member { zone: members[1].zone.clone(), ..members[0].clone() };
-    let request = SegRequest::Witness { cell: sim.cell.clone(), nonce: [1; 32] };
+    let request = SegRequest::Witness { cluster: sim.cluster.clone(), nonce: [1; 32] };
     assert!(matches!(port.call_member(&wrong, request.clone(), &logkeeper::ReplyProgress::default()).await, Err(PortError::Unreachable)));
     assert!(port.call_member(&members[0], request, &logkeeper::ReplyProgress::default()).await.is_ok());
     });
@@ -897,9 +899,10 @@ fn clock_restart_replaces_only_the_faulted_unreadable_store() {
 fn fork_snapshot_replays_signed_replies_and_isolates_media() {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
-    let cell = CellId::new("cell").unwrap();
+    let cell = super::named("cell", "pool").cell;
+    let cluster = log_address::cluster(&cell);
     let caller = Caller {
-        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Writer(logkeeper_testkit::test_pool("pool")),
+        key: [1; 32], node: NodeId(1), cluster: cluster.clone(), role: Role::Writer(logkeeper_testkit::test_group("pool")),
     };
     let original = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
     let branch = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
@@ -912,7 +915,7 @@ fn fork_snapshot_replays_signed_replies_and_isolates_media() {
     let replay = |sim: &SimulatedKeepers, nonce| {
         [KeeperId(1), KeeperId(2)].map(|keeper| {
             let process = sim.admit_process(keeper).unwrap();
-            let request = SegRequest::Witness { cell: cell.clone(), nonce: [nonce; 32] };
+            let request = SegRequest::Witness { cluster: cluster.clone(), nonce: [nonce; 32] };
             let Held::Answer(reply @ SegReply::Witnessed(_)) = sim.step(&process, &caller, keeper, request, None).unwrap()
                 else { panic!("expected signed witness") };
             logkeeper_proto::wire::encode_reply(&reply)
@@ -955,16 +958,17 @@ fn idle_witness_requests_do_not_sync_either_wal_mode() {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
-    let cell = CellId::new("cell").unwrap();
-    let sim = SimulatedKeepers::open_with_effects(cell.clone(), 2, 2, 1000, ClockBounds::DEFAULT, &det.effects()).unwrap();
+    let cell = super::named("cell", "pool").cell;
+    let cluster = log_address::cluster(&cell);
+    let sim = SimulatedKeepers::open_with_effects(cell, 2, 2, 1000, ClockBounds::DEFAULT, &det.effects()).unwrap();
     let caller = Caller {
-        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Writer(logkeeper_testkit::test_pool("pool")),
+        key: [1; 32], node: NodeId(1), cluster: cluster.clone(), role: Role::Writer(logkeeper_testkit::test_group("pool")),
     };
     let before = sim.disk_stats();
     for member in sim.members() {
         let process = sim.admit_process(member.keeper).unwrap();
         for nonce in [1, 2] {
-            let request = SegRequest::Witness { cell: cell.clone(), nonce: [nonce; 32] };
+            let request = SegRequest::Witness { cluster: cluster.clone(), nonce: [nonce; 32] };
             assert!(matches!(sim.step(&process, &caller, member.keeper, request, None), Ok(Held::Answer(_))));
         }
     }
@@ -978,15 +982,16 @@ fn a_retained_restart_rejects_an_already_admitted_attempt() {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
-    let cell = CellId::new("cell").unwrap();
-    let sim = SimulatedKeepers::open_with_effects(cell.clone(), 1, 1, 1000, ClockBounds::DEFAULT, &det.effects()).unwrap();
+    let cell = super::named("cell", "pool").cell;
+    let cluster = log_address::cluster(&cell);
+    let sim = SimulatedKeepers::open_with_effects(cell, 1, 1, 1000, ClockBounds::DEFAULT, &det.effects()).unwrap();
     let member = sim.members().remove(0);
     let old = sim.slots[&member.keeper].lock().running.as_ref().unwrap().process.clone();
     let caller = Caller {
-        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Writer(logkeeper_testkit::test_pool("pool")),
+        key: [1; 32], node: NodeId(1), cluster: cluster.clone(), role: Role::Writer(logkeeper_testkit::test_group("pool")),
     };
     sim.crash_unfsynced(member.keeper, Skew::NONE).unwrap();
     assert_eq!(sim.members(), vec![member.clone()]);
-    let request = SegRequest::Witness { cell, nonce: [1; 32] };
+    let request = SegRequest::Witness { cluster, nonce: [1; 32] };
     assert!(matches!(sim.step(&old, &caller, member.keeper, request, None), Err(PortError::Unreachable)));
 }

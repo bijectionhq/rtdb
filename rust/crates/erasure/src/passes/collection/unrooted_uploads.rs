@@ -123,9 +123,9 @@ async fn tenures_ended(log: &DatabaseLog) -> Result<Option<TenuresEnded>> {
     if log.scoped_heads().is_none() { return Ok(None); }
     let seen = log.observe_head().await.map_err(rtdb_log::log_error)?;
     let below = match &seen.head.value {
-        Head::Hot { .. } => seen.writer_epoch.0,
-        Head::Cold(_) => seen.writer_epoch.0.saturating_add(1),
-        Head::End { .. } => return Ok(None),
+        Head::Open { .. } => seen.writer_epoch.0,
+        Head::Sealed { .. } => seen.writer_epoch.0.saturating_add(1),
+        Head::Ended { .. } => return Ok(None),
     };
     Ok(Some(TenuresEnded { below, through: seen.head.value.recorded().0 }))
 }

@@ -51,7 +51,7 @@ impl Seats {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
         let through = held.last;
         let head = self.observe(db).await?.ok_or_else(no_head)?.into_head();
-        let ended = matches!(decide::place(&head, self.me, &self.pool), Place::Ended { .. });
+        let ended = matches!(decide::place(&head, self.me, &self.pool)?, Place::Ended { .. });
         let on_segment = head.value.segment().as_ref() == Some(&segment);
         let installed = match quarantine_step::installation(head.version.0, expected_version, ended, on_segment) {
             Installation::Moved => return Err(log_error(Refusal::HeadMoved { current: Box::new(head) })),
@@ -92,7 +92,7 @@ impl Seats {
         }
         let segment = SegmentRef::new(SegmentGenesis::decode(&evidence.genesis).ok_or_else(corrupt)?);
         let held = BatchSeal::decode(seal).ok_or_else(corrupt)?;
-        let same_log = segment.db() == &self.log(db).db;
+        let same_log = *segment.log_ref() == self.log(db).log_ref();
         let segment = quarantine_step::matching_segment(segment, same_log).ok_or_else(corrupt)?;
         let sent = BatchSeal::decode(&evidence.sent).ok_or_else(corrupt)?;
         let through = held.last;
@@ -125,7 +125,7 @@ mod tests {
     use super::super::{SeatsParts, movement::tests::TestDatabases};
     use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
 
-    /// The writer that replaced the reporting one, or the reporting one itself, parked at the held batch. The Cold head
+    /// The writer that replaced the reporting one, or the reporting one itself, parked at the held batch. The Sealed head
     /// carries the certificate of that end, so Clear accepts it as it stands, and no other batch.
     #[tokio::test]
     async fn a_clear_accepts_a_cold_head_that_ends_at_the_held_batch_and_no_other() {
@@ -152,7 +152,7 @@ mod tests {
         drop(writer);
         let log = cell.logs().observer(db.0);
         let before = log.observe_head().await.unwrap().into_head();
-        assert!(matches!(&before.value, Head::Cold(_)));
+        assert!(matches!(&before.value, Head::Sealed { .. }));
         let HistoryRead::Held((genesis, held)) = log.seal_holding(before.value.recorded()).await.unwrap()
             else { panic!("the keepers still hold the parked segment") };
         let bytes = |batch: &BatchSeal| { let mut bytes = Vec::new(); batch.put(&mut bytes); bytes };

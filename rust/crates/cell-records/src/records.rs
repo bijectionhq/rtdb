@@ -714,7 +714,7 @@ impl TerminalSealEvidenceRecord {
         let distinct = split_children_distinct(self.database, &self.split_children);
         if !bounds_step::is_a_split(
             self.cut_version.0, self.cut_time_micros.is_some(), distinct, self.split_source.is_some(),
-            self.split_children.len(), logkeeper_contract::MAX_SPLIT_SUCCESSORS,
+            self.split_children.len(), rtdb_log::succession::MAX_SPLIT_SUCCESSORS,
         ) {
             return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split requires a positive timed cut and bounded distinct filtered children"));
         }
@@ -1902,14 +1902,19 @@ impl ControlRecords {
     }
 
     /// Reads the storage domain bound to `pool`, if any.
-    pub async fn log_pool(&self, pool: &Pool) -> Result<logkeeper_contract::PoolId> {
+    pub async fn log_pool(&self, pool: &Pool) -> Result<rtdb_domain::placement::PoolId> {
         crate::pool_name::data_pool(pool.as_str())?;
-        let name = logkeeper_contract::PoolName::new(pool.as_str())
-            .ok_or_else(|| Anomaly::from_code(crate::errors::POOL, format!("{pool} is not a pool name")))?;
+        let name = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?;
         let domain = self.pool_domain(pool).await?
-            .and_then(|binding| logkeeper_contract::DomainId::new(binding.domain.as_str()))
+            .and_then(|binding| rtdb_domain::names::DomainName::try_from(binding.domain.as_str().to_owned()).ok())
             .ok_or_else(|| Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("{pool} has no valid storage domain binding")))?;
-        Ok(logkeeper_contract::PoolId::new(domain, name))
+        Ok(rtdb_domain::placement::PoolId::new(domain, name))
+    }
+
+    /// Where `db` lies in `cell` while `pool` holds it.
+    pub async fn placed(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<rtdb_domain::placement::DbRef> {
+        let cell = rtdb_domain::names::CellName::try_from(cell.as_str().to_owned())?;
+        Ok(rtdb_domain::placement::Scope { cell, pool: self.log_pool(pool).await? }.db(db.0))
     }
 
     /// The storage domain of `pool`.

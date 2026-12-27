@@ -126,7 +126,7 @@ impl WriterImageSource {
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         let segment = observed.head.value.segment().ok_or_else(superseded)?;
         if !step::serving_cut(
-            segment.genesis.db == log.db,
+            segment.genesis.log_ref == log.log_ref(),
             observed.matches_recorded_tenure(&segment, WriterEpoch(at.writer_epoch.get()), log.scoped_heads().is_some()),
         ) {
             return Err(superseded());
@@ -371,7 +371,7 @@ mod tests {
         confirm_segment(&log, epoch, &segment).await.unwrap();
         let next = cell.logs().database_log(Arc::new(cell.logs().handle(2)), db);
         next.heads().seal(SealEnvelope::new(
-            &next.db, observed.head.version, Next::Hot { checkpoint: None, last_allowed: None },
+            &next.log_ref(), observed.head.version, Next::Open { checkpoint: None, last_allowed: None },
         )).await.unwrap();
         let refused = confirm_segment(&log, epoch, &segment).await.unwrap_err();
         assert!(refused.is(&Kind::Conflict(rtdb_value::error::ConflictKind::Fenced)));

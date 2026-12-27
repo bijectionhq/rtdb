@@ -20,12 +20,12 @@ transcribed here for a continuing frame that is neither an idle beacon, a genesi
   fixed frame header, 7 bytes and a 16-byte GCM tag per chunk, and the payload wire.
   The wire is the 32-byte salt and the entry in one chunk, or, when the entry is 64 bytes to 16 MiB and its LZ4 block
   is more than 36 bytes smaller, the salt in one chunk and a 4-byte size and the block in another;
-* the entry (`record_frame::encode`, rust/crates/log/src/segment_log/record_frame.rs): a 4-byte codec tag, the 8-byte
-  writer epoch, a 4-byte witness count and 24 bytes per folded witness, then the record body: raw, or, when the
+* the entry (`record_frame::encode`, rust/crates/log/src/segment_log/record_frame.rs): a 4-byte codec tag, one
+  masking byte, the 8-byte writer epoch, a 4-byte witness count and 24 bytes per folded witness, then the record body: raw, or, when the
   record is at least `APPEND_BYTES / 2` and its zstd block is more than 4 bytes smaller, a 4-byte length and the block.
 
-Uncompressed, a frame charges `242 + 8·timed + 8·placed + 33·restore + 24·witnesses + r` bytes for a record body of
-`r` bytes (`charge_whole`), and every frame charges at least 242 (`charge_floor`): the `max 1` branch of
+Uncompressed, a frame charges `243 + 8·timed + 8·placed + 33·restore + 24·witnesses + r` bytes for a record body of
+`r` bytes (`charge_whole`), and every frame charges at least 243 (`charge_floor`): the `max 1` branch of
 `retained_charge` is unreachable for a framed record (`charge_stored`). Either codec only lowers the charge
 (`lz4_lowers`, `zstd_lowers`, `charge_le_plain`); its outcome is not decided here, since no encoder is run.
 
@@ -134,8 +134,8 @@ structure Frame where
   wire : Wire
   deriving DecidableEq, Repr
 
-/-- `record_frame::encode`: tag, epoch, witness count, witnesses, body. -/
-def Frame.entry (f : Frame) : Nat := 16 + 24 * f.witnesses + f.body.len
+/-- `record_frame::encode`: tag, masking byte, epoch, witness count, witnesses, body. -/
+def Frame.entry (f : Frame) : Nat := 17 + 24 * f.witnesses + f.body.len
 
 /-- The stored record `charge::pack(RECORD, opening, sealed)`, read by `charge::stored`. -/
 def Frame.stored (f : Frame) : Nat := 12 + 4 + opening f.header + sealed f.entry f.wire
@@ -162,13 +162,13 @@ theorem charge_stored (f : Frame) : f.charge = f.stored := by
 
 theorem charge_whole (h : Header) (w : Nat) (b : Body) :
     (Frame.mk h w b .whole).charge =
-      242 + bit h.timed 8 + bit h.placed 8 + bit h.restore 33 + 24 * w + b.len := by
+      243 + bit h.timed 8 + bit h.placed 8 + bit h.restore 33 + 24 * w + b.len := by
   rw [charge_stored]
   simp only [Frame.stored, Frame.entry, sealed, opening, Header.len, locator, fixedHeader, chunkEntry, tag, salt]
   omega
 
-/-- Every framed record charges at least 242 bytes. -/
-theorem charge_floor (f : Frame) : 242 ≤ f.charge := by
+/-- Every framed record charges at least 243 bytes. -/
+theorem charge_floor (f : Frame) : 243 ≤ f.charge := by
   rw [charge_stored]
   obtain ⟨_, _, _, wire⟩ := f
   cases wire <;>
@@ -177,7 +177,7 @@ theorem charge_floor (f : Frame) : 242 ≤ f.charge := by
 
 /-- A timed record below zstd's threshold charges at least its raw frame or an LZ4 frame of an empty block. -/
 theorem record_floor (f : Frame) (lawful : f.Lawful) (timed : f.header.timed = true)
-    (small : f.body.record < appendHalf) : min (250 + f.body.record) 261 ≤ f.charge := by
+    (small : f.body.record < appendHalf) : min (251 + f.body.record) 261 ≤ f.charge := by
   obtain ⟨h, w, b, wire⟩ := f
   obtain ⟨_, lb, _⟩ := lawful
   have eight : bit h.timed 8 = 8 := by
@@ -261,8 +261,8 @@ def group (fs : List Frame) : Nat := total (fs.map Frame.charge)
 
 def Frame.positions (_ : Frame) : Nat := 1
 
-/-- A group of `n` positions charges at least `242 n` bytes. -/
-theorem group_floor : ∀ fs : List Frame, 242 * fs.length ≤ group fs
+/-- A group of `n` positions charges at least `243 n` bytes. -/
+theorem group_floor : ∀ fs : List Frame, 243 * fs.length ≤ group fs
   | [] => by simp [group, total]
   | f :: fs => by
       have ih := group_floor fs
@@ -421,17 +421,17 @@ theorem flight_bytes (fs : List Frame) (nonempty : fs ≠ []) : max 1 (total (fs
   show max 1 (group fs) = group fs
   omega
 
-/-- The least timed frame charges 250 and the least untimed one 242. -/
+/-- The least timed frame charges 251 and the least untimed one 243. -/
 theorem least :
-    (Frame.mk ⟨true, false, false⟩ 0 (.raw 0) .whole).charge = 250 ∧
-    (Frame.mk ⟨false, false, false⟩ 0 (.raw 0) .whole).charge = 242 := by
+    (Frame.mk ⟨true, false, false⟩ 0 (.raw 0) .whole).charge = 251 ∧
+    (Frame.mk ⟨false, false, false⟩ 0 (.raw 0) .whole).charge = 243 := by
   decide
 
-/-- Grouping alone refuses: a 250-byte record fits the client stock by itself, and the same record behind a
-242-byte record in one group is refused whole. -/
+/-- Grouping alone refuses: a 251-byte record fits the client stock by itself, and the same record behind a
+243-byte record in one group is refused whole. -/
 theorem grouping :
-    admit (some 65536) 48900 [250] .client = some 49150 ∧
-    admit (some 65536) 48900 [242, 250] .client = none := by
+    admit (some 65536) 48900 [251] .client = some 49151 ∧
+    admit (some 65536) 48900 [243, 251] .client = none := by
   decide
 
 /-! ## Unknown outcomes and trims -/

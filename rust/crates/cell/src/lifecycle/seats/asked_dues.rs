@@ -54,7 +54,10 @@ impl Seats {
     /// What this pool's records say about the request.
     async fn asker(&self, from: &Pool, asked: &AskedDues) -> Result<Asker> {
         if asked_dues_step::relative(asked.asker.0.as_u128(), asked.database.0.as_u128()) {
-            let held = self.observe(asked.asker).await?.is_some_and(|observed| observed.head.pool.name.as_str() == from.as_str());
+            let held = match self.observe(asked.asker).await? {
+                Some(observed) => rtdb_cell_records::pool_name::holder(&observed.head)?.as_str() == from.as_str(),
+                None => false,
+            };
             let family = match asked_dues_step::family_check(held) {
                 asked_dues_step::FamilyCheck::Reject => false,
                 asked_dues_step::FamilyCheck::Inspect => self.relative_family(asked).await?,
@@ -84,11 +87,8 @@ impl Seats {
     }
 
     async fn ended_here(&self, database: Db) -> Result<bool> {
-        Ok(self.observe(database).await?.is_some_and(|observed| {
-            asked_dues_step::local_end(
-                observed.head.pool.name.as_str() == self.pool.as_str(), matches!(observed.head.value, Head::End { .. }),
-            )
-        }))
+        let Some(observed) = self.observe(database).await? else { return Ok(false) };
+        Ok(asked_dues_step::local_end(self.log(database).holds_pool(&observed.head), matches!(observed.head.value, Head::Ended { .. })))
     }
 
     /// Whether the disposal of `database`, which ended here, took its birth record, the last one. Nothing of it is owed then.
@@ -118,7 +118,7 @@ impl Seats {
         Ok(if self.has_birth(member).await? {
             asked_dues_step::Review::Family(self.same_family(member, issuer).await?)
         } else {
-            asked_dues_step::Review::WithoutBirth(self.observe(member).await?.map(|observed| matches!(observed.head.value, Head::End { .. })))
+            asked_dues_step::Review::WithoutBirth(self.observe(member).await?.map(|observed| matches!(observed.head.value, Head::Ended { .. })))
         })
     }
 

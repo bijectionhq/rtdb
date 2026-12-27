@@ -1,4 +1,7 @@
-//! Terminal successor and split child verification on [`Seats`] before sealing `End{Terminal}` or `End{Split}`.
+//! Verification on [`Seats`] of the successor or the split children that an end names, before the parent is sealed.
+//!
+//! They come first, so an act that stops between the two leaves a parent that is still parked, and children that stand on roots
+//! of their own. The next call of the same order finds them, checks them again and seals the end.
 
 #[path = "terminal_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -56,7 +59,7 @@ async fn served_head(log: &DatabaseLog) -> Result<Option<Versioned<Head>>> {
         Err(error) => return Err(log_error(error)),
     };
     rtdb_log::checked_head(log, &head.value)?;
-    if !terminal_w34_step::may_serve(matches!(&head.value, Head::End { .. }), head.pool == log.db.pool) { return Ok(None); }
+    if !terminal_w34_step::may_serve(matches!(&head.value, Head::Ended { .. }), log.holds_pool(&head)) { return Ok(None); }
     let unbound = rtdb_cell_records::standing::Standing::read_live(log, &head).await?.is_unbound();
     Ok((!unbound).then_some(head))
 }
@@ -84,11 +87,11 @@ impl Seats {
         terminal_step::counter_answer(reader.applied_frontier().await.map(|folded| folded.owed_owner_counters))
     }
 
-    /// Checks the same Cold head the terminal seal expects, including heads parked by earlier writers.
+    /// Checks the same Sealed head the terminal seal expects, including heads parked by earlier writers.
     pub(in crate::lifecycle) async fn require_parked_home_history(&self, db: Db, version: u64) -> Result<()> {
         let log = self.log(db);
         let head = log.head().await.map_err(log_error)?;
-        if !terminal_step::parked_revision(matches!(&head.value, Head::Cold(_)), head.version.0, version) {
+        if !terminal_step::parked_revision(matches!(&head.value, Head::Sealed { .. }), head.version.0, version) {
             return Err(head_moved(db, "the terminal seal's parked head changed"));
         }
         let reader = self.databases.opener().recorded_reader_at_head(log, head).await?;
@@ -103,13 +106,16 @@ impl Seats {
     /// Birth alone is insufficient. A preparation may already have a
     /// signed birth and a lineage entry while it can still expire. Follow
     /// the published route (which can change pools), then check the live
-    /// binding and the branch under that same head.
+    /// binding, the branch under that same head, and that the child has a root in the store.
     async fn published_branch(
         &self, parent: Db, child: Db, pools: &dyn crate::PoolLogs,
     ) -> Result<Option<rtdb_history::lineage::ForkPoint>> {
         let Some(pool) = self.published_pool(child).await? else { return Ok(None) };
         let log = pools.of(&pool).await?.database(child.0);
         let Some(head) = served_head(&log).await? else { return Ok(None) };
+        let buffers = self.databases.opener().buffers();
+        // The end names no root. A child without one in the store would leave nobody who can read the history.
+        if rtdb_fold_persisted::durable_roots::durable_point(buffers.object_store().as_ref(), child.0).await?.is_none() { return Ok(None); }
         signed_branch(&log, &head.value, parent, child).await
     }
 
@@ -141,11 +147,11 @@ impl Seats {
             return Err(head_moved(db, "the terminal seal's expected head moved"));
         }
         let split = evidence.is_split();
-        if split && !matches!(&observed.head.value, Head::Cold(_)) {
+        if split && !matches!(&observed.head.value, Head::Sealed { .. }) {
             return Err(head_moved(db, "the split parent is not parked"));
         }
         let log = self.log(db);
-        let line = crate::head_access::observed_line(&log, &observed).await?.ok_or_else(no_head)?;
+        let line = self.line_at(&log, &observed).await?.ok_or_else(no_head)?;
         let head = line.version(observed.head.value.recorded())?;
         let moved = |time_micros| Anomaly::head_moved(&MovedHead {
             database: *db.0.as_bytes(), position: head.0, time_micros, version: expected_version, held: None,
@@ -154,7 +160,7 @@ impl Seats {
             Some(terminal_cut_at(&observed, line, evidence.cut_version).ok_or_else(|| moved(observed.cut.time_micros))?)
         };
         let scoped = log.scoped_heads().is_some();
-        let cold = self.checked_restore_root(db, &observed.head.value).await?;
+        let cold = self.checked_restore_root(db, &observed.head).await?;
         let (recorded_at, head_time) = (observed.head.value.recorded(), observed.cut.time_micros);
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.into_head()).await?;
         let folded = reader.applied_frontier().await?;
@@ -173,7 +179,7 @@ impl Seats {
             root.root_publish.frontier
         } else {
             folded.inherited_birth_version
-                .filter(|_| folded.birth_root_lsn.is_some_and(|root| root.0 == recorded_at.0))
+                .filter(|_| folded.forked && recorded_at.0 == 0)
                 .unwrap_or_else(|| folded.cut.basis.version())
         };
         let recorded = match recorded_cut {
@@ -236,7 +242,7 @@ impl Seats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, Lsn, RootBasis, Versioned};
+    use logkeeper_contract::{DurablePoint, EMPTY_CHAIN, HeadVersion, Lsn, SealedCut, Versioned};
 
     #[test]
     fn a_parked_revision_cannot_substitute_for_a_translated_version() {
@@ -284,12 +290,11 @@ mod tests {
     #[test]
     fn terminal_time_comes_from_the_observation_at_the_exact_recorded_version() {
         let head = Versioned {
-            pool: logkeeper_testkit::test_pool("pool"),
+            owner: logkeeper_testkit::test_group("pool"),
             version: HeadVersion(8), annex: Default::default(),
-            value: Head::Cold(ColdImage {
-                cut: Cut { through: Lsn(7), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
-                root: Default::default(), basis: RootBasis::Empty,
-            }),
+            value: Head::Sealed {
+                cut: SealedCut { through: Lsn(7), chain: EMPTY_CHAIN, opaque_root_digest: [1; 32] }, proof: DurablePoint::Empty,
+            },
         };
         let observed = HeadObservation::from_parts(head, rtdb_value::coord::WriterEpoch(6), HeadVersion(8), RecordedCut::parked(Some(113), [5; 32]));
 

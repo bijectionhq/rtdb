@@ -6,6 +6,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.MultiRoot
 
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootRef)
 open RTDB.Repr.Catalog.Pages
 
 variable {R : Type} (r : ProducedSuffix.L0 R) [DecidableEq R]

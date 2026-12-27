@@ -146,7 +146,7 @@ impl ReplicaLineageKeys {
 
     /// The domain whose replica this reads.
     pub fn domain(&self) -> &str {
-        self.replica.domain()
+        self.replica.scope()
     }
 
     /// `lineage`'s key, read from the replica and unwrapped now: nothing is cached past the call.

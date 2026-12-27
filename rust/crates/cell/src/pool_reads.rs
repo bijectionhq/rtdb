@@ -160,10 +160,10 @@ impl PoolReads {
         use logkeeper_contract::{Head, Refusal};
 
         match self.log.database(db.0).head().await {
-            Ok(head) if matches!(head.value, Head::End { .. }) => Ok(HeadSeen::Ended),
+            Ok(head) if matches!(head.value, Head::Ended { .. }) => Ok(HeadSeen::Ended),
             Ok(_) => Ok(HeadSeen::Live),
             Err(Refusal::NotFound) => Ok(HeadSeen::Absent),
-            Err(Refusal::RetiredUnborn { .. }) => Ok(HeadSeen::Ended),
+            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(HeadSeen::Ended),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -305,8 +305,8 @@ fn found(head: logkeeper_contract::Head, fresh: FreshCut) -> Found {
     use logkeeper_contract::Head;
 
     match (head, fresh) {
-        (Head::Hot { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => Found::Awake { answered: segment == confirmed },
-        (Head::Cold(image), FreshCut::Cold { through, .. }) => Found::Parked { recorded: image.cut.through.0, answered: through.0 },
+        (Head::Open { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => Found::Awake { answered: segment == confirmed },
+        (Head::Sealed { cut, .. }, FreshCut::Cold { through, .. }) => Found::Parked { recorded: cut.through.0, answered: through.0 },
         _ => Found::Differs,
     }
 }
@@ -362,7 +362,7 @@ impl HomeRoute {
         let open = async {
             let (pool, log) = self.address_of(db_id).await?;
             let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
-            let logkeeper_contract::Head::Hot { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
+            let logkeeper_contract::Head::Open { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
             let cell = Cell::new(log.scope.cell.as_str());
             Membership::resolve_home_writer(&self.records, &cell, &self.pool, &pool, writer, self.wall.as_ref(), budget).await
         };
@@ -458,7 +458,7 @@ mod tests {
 
         let log = cell.logs().observer(id);
         let observed = log.observe_head().await.unwrap();
-        let line = crate::head_access::observed_line(&log, &observed).await.unwrap().unwrap();
+        let line = crate::head_access::observed_line(&log, &observed, Some(cell.store().as_ref())).await.unwrap().unwrap();
         let cut = SuspensionCut {
             head_position: observed.head.value.recorded().0, cut_version: line.version(observed.head.value.recorded()).unwrap(), head_version: observed.head.version.0, time_micros: None, frame_digest: None,
         };

@@ -16,12 +16,15 @@ use futures::future::join_all;
 use bijection_effects::Monotonic;
 use logkeeper::KeeperInspection;
 use logkeeper_contract::{
-    CellId, Checkpoint, DbRef, EndCause, Head, EvidenceVerifier, IdentityVerifier, Member, MemberAbsence, PoolId, Predecessor, ReadResult, Refusal,
-    ParkedEvidence, ReleaseAnswer, RootBasis, Scope, SegmentHeader, SegmentId, SegmentRef, SignedDrop, Versioned,
+    Checkpoint, DurablePoint, EndCause, Head, EvidenceVerifier, IdentityVerifier, LogRef, Member, MemberAbsence, Predecessor, ReadResult, Refusal,
+    ParkedEvidence, ReleaseAnswer, SegmentHeader, SegmentId, SegmentRef, SignedDrop, Versioned,
 };
+use rtdb_domain::{names::CellName, placement::{DbRef, PoolId, Scope}};
 use rtdb_store::register::{Cell, Observed, RegisterKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::log_address::{self, log_ref};
 
 use super::{DatabaseLog, DepartingKeeper, DepartureCursor, PoolLog, keeper_destruction_family, keeper_release_step as step, release_step};
 
@@ -48,11 +51,15 @@ impl SegmentKeepers {
             step::issued_ms(self.issued_by_ms, other.issued_by_ms),
         )
     }
-}
 
-impl From<&SegmentRef> for SegmentKeepers {
-    fn from(segment: &SegmentRef) -> Self {
-        Self { db: segment.db().clone(), segment: segment.id, members: segment.members().to_vec(), issued_by_ms: segment.genesis.issued_ms() }
+    /// The keepers that the genesis of `segment` chose. Refuses the log of no database of RTDB.
+    pub fn of(segment: &SegmentRef) -> ReadResult<Self> {
+        Self::named(segment.log_ref(), segment.id, segment.members(), segment.genesis.issued_ms())
+    }
+
+    pub(super) fn named(log: &LogRef, segment: SegmentId, members: &[Member], issued_by_ms: u64) -> ReadResult<Self> {
+        let db = log_address::database(log).map_err(|_| Refusal::Corrupted)?;
+        Ok(Self { db, segment, members: members.to_vec(), issued_by_ms })
     }
 }
 
@@ -144,7 +151,7 @@ pub(crate) struct Inspected {
 /// One segment of a walk down from the head.
 enum Link {
     Opened(SegmentRef),
-    Named { db: DbRef, id: SegmentId, members: Vec<Member> },
+    Named { log_ref: LogRef, id: SegmentId, members: Vec<Member> },
 }
 
 /// Where a walk stands. It ends once it knows whether the pool still keeps a live segment.
@@ -153,30 +160,23 @@ enum Walk {
     Ends { kept: bool },
 }
 
-/// Whether a head without a checkpoint of its own never opened a segment here, where its image says so.
+/// Whether a head without a checkpoint never opened a segment here, where it says so.
 fn without_own_segment(head: &Head) -> Option<bool> {
     match head {
-        Head::Cold(image) => Some(matches!(&image.basis, RootBasis::Empty | RootBasis::Fork { .. })),
-        Head::End { cause: EndCause::Terminal { last: None, .. }, basis, end, .. } => {
-            let rests = match basis {
-                RootBasis::Empty => release_step::Rests::Nothing,
-                RootBasis::Fork { cap, .. } => release_step::Rests::Fork { cap: cap.0 },
-                _ => return None,
-            };
-            Some(ended_at_birth(rests, end.0))
-        }
-        Head::End { .. } | Head::Hot { .. } => None,
+        Head::Sealed { proof, .. } => Some(matches!(proof, DurablePoint::Empty)),
+        Head::Ended { cut, cause: EndCause::Closed { last: None, proof: DurablePoint::Empty, .. } } => Some(ended_at_birth(cut.through.0)),
+        Head::Ended { .. } | Head::Open { .. } => None,
     }
 }
 
-/// Use the same terminal cut as disposal. An inherited image does not make the parent's segments local.
-fn ended_at_birth(rests: release_step::Rests, end: u64) -> bool {
-    matches!(release_step::newest(release_step::Ended::Parked, rests, end, end), release_step::Newest::Never)
+/// Use the same terminal cut as disposal.
+fn ended_at_birth(end: u64) -> bool {
+    matches!(release_step::newest(release_step::Ended::Parked, release_step::Rests::Nothing, end, end), release_step::Newest::Never)
 }
 
 impl Link {
     fn named(header: &SegmentHeader) -> Self {
-        Self::Named { db: header.db.clone(), id: header.id(), members: header.members.clone() }
+        Self::Named { log_ref: header.log_ref.clone(), id: header.id(), members: header.members.clone() }
     }
 }
 
@@ -192,7 +192,7 @@ impl OwnKeepers {
         Self { scope, inspection }
     }
 
-    pub(super) fn serves(&self, cell: &CellId, pool: &PoolId) -> bool {
+    pub(super) fn serves(&self, cell: &CellName, pool: &PoolId) -> bool {
         self.scope.cell == *cell && self.scope.pool == *pool
     }
 
@@ -263,10 +263,10 @@ impl DatabaseLog {
     /// Ask every member once, preserving the exact signed answers for the archived genesis.
     /// Silence, a timeout and any non-final answer leave the member owing.
     pub(crate) async fn inspect_members(
-        &self, db: &DbRef, segment: SegmentId, members: &[Member], issued_by_ms: u64,
+        &self, log: &LogRef, segment: SegmentId, members: &[Member], issued_by_ms: u64,
     ) -> ReadResult<Inspected> {
         let Some(keepers) = release_step::inspection(
-            self.local_keepers(), db.same_database(&self.db), db.pool == self.db.pool,
+            self.local_keepers(), log_address::names(log, &self.db), log.owner == self.log_ref().owner,
         ) else {
             return Err(Refusal::NotInScope);
         };
@@ -300,7 +300,7 @@ impl DatabaseLog {
         self.require_public_head()?;
         let head = self.head().await?;
         self.check_head(&head.value)?;
-        if step::local_head(head.pool == self.db.pool, matches!(&head.value, Head::End { .. })) {
+        if step::local_head(self.holds_pool(&head), matches!(&head.value, Head::Ended { .. })) {
             return Ok(true);
         }
         let mut at = match self.first_link(&head).await? {
@@ -319,23 +319,23 @@ impl DatabaseLog {
     /// Where a walk below `head` starts.
     async fn first_link(&self, head: &Versioned<Head>) -> ReadResult<Walk> {
         Ok(match &head.value {
-            Head::Hot { genesis, .. } => Walk::At(Link::Opened(SegmentRef::new(genesis.clone()))),
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
+            Head::Open { genesis, .. } => Walk::At(Link::Opened(SegmentRef::new(genesis.clone()))),
+            Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } =>
                 Walk::At(Link::Opened(SegmentRef::new((**last).clone()))),
-            Head::End { cause: EndCause::Lost { .. }, .. } => match self.lost_segment(head).await? {
+            Head::Ended { cause: EndCause::Lost { .. }, .. } => match self.lost_segment(head).await? {
                 Some(lost) => Walk::At(Link::Opened(lost)),
                 None => Walk::Ends { kept: true },
             },
-            Head::Cold(_) | Head::End { .. } => match head.value.checkpoint() {
+            Head::Sealed { .. } | Head::Ended { .. } => match head.value.checkpoint() {
                 Some(checkpoint) => self.own_checkpoint(checkpoint),
                 None => Walk::Ends { kept: step::uncheckpointed(without_own_segment(&head.value)) },
             },
         })
     }
 
-    /// A checkpoint of this database names the segment below it. An inherited one ends the walk.
+    /// A checkpoint of this database names the segment below it.
     fn own_checkpoint(&self, checkpoint: &Checkpoint) -> Walk {
-        match step::checkpoint_route(checkpoint, checkpoint.db.same_database(&self.db)) {
+        match step::checkpoint_route(checkpoint, log_address::names(&checkpoint.log_ref, &self.db)) {
             Some(own) => Walk::At(Link::named(own.genesis())),
             None => Walk::Ends { kept: false },
         }
@@ -343,11 +343,11 @@ impl DatabaseLog {
 
     /// Whether the key of the segment at `at` settles the walk, or none where an older segment has to.
     async fn link_kept(&self, at: &Link) -> Option<bool> {
-        let (db, id) = match at {
-            Link::Opened(segment) => (segment.db(), segment.id),
-            Link::Named { db, id, .. } => (db, *id),
+        let (log, id) = match at {
+            Link::Opened(segment) => (segment.log_ref(), segment.id),
+            Link::Named { log_ref, id, .. } => (log_ref, *id),
         };
-        match release_step::seen(self.segment_key_state(db, id).await.is_tombstoned(), db.pool == self.db.pool) {
+        match release_step::seen(self.log_key_state(log, id).await.is_tombstoned(), log.owner == self.log_ref().owner) {
             release_step::Seen::AllGone => Some(false),
             release_step::Seen::Kept => Some(true),
             release_step::Seen::Older => None,
@@ -358,8 +358,8 @@ impl DatabaseLog {
     async fn older_link(&self, at: Link) -> ReadResult<Walk> {
         let segment = match at {
             Link::Opened(segment) => segment,
-            Link::Named { db, id, members } => {
-                let read = self.segments().genesis(&db, id, &members).await.map(|segment| (segment.id.0, segment));
+            Link::Named { log_ref, id, members } => {
+                let read = self.segments().genesis(&log_ref, id, &members).await.map(|segment| (segment.id.0, segment));
                 match step::opened(id.0, read) {
                     step::Opening::Follow(segment) => segment,
                     step::Opening::Hold => return Ok(Walk::Ends { kept: true }),
@@ -370,7 +370,7 @@ impl DatabaseLog {
         Ok(match &segment.genesis.predecessor {
             // A roll keeps its pool. Only a park, which leaves a checkpoint, comes before a move.
             Predecessor::Segment { id, members, .. } => {
-                Walk::At(Link::Named { db: segment.db().clone(), id: *id, members: members.clone() })
+                Walk::At(Link::Named { log_ref: segment.log_ref().clone(), id: *id, members: members.clone() })
             }
             Predecessor::Checkpoint(checkpoint) => self.own_checkpoint(checkpoint),
             _ => Walk::Ends { kept: false },
@@ -382,7 +382,7 @@ impl DatabaseLog {
     /// a record. Only an unregistered fixture has no installation directory.
     pub async fn installed_keepers(&self) -> ReadResult<Vec<SegmentKeepers>> {
         match &self.view.registers {
-            super::HeadAuthority::Scoped(heads) => heads.installed_keepers(&self.db).await,
+            super::HeadAuthority::Scoped(heads) => heads.installed_keepers(&self.log_ref()).await,
             #[cfg(any(test, feature = "test-fixtures"))]
             super::HeadAuthority::UnregisteredFixture => Ok(Vec::new()),
         }
@@ -398,8 +398,9 @@ impl DatabaseLog {
         if !entry.db.same_database(&self.db) { return Err(crate::log_error(Refusal::InvalidBasis)); }
         let Some(heads) = self.scoped_heads() else { return Err(crate::log_error(Refusal::InvalidBasis)); };
         let Some(expected) = heads.withdraw_preparation(entry).await.map_err(crate::log_error)? else { return Ok(()) };
-        let evidence = ParkedEvidence::Abandoned { db: &entry.db, segment: entry.segment, expected };
-        self.view.maintenance.drop_parked_orphan_key(&entry.db, entry.segment, evidence).await.map_err(crate::refusal::write_error)?;
+        let log = log_ref(&entry.db);
+        let evidence = ParkedEvidence::Abandoned { log_ref: &log, segment: entry.segment, expected };
+        self.view.maintenance.drop_parked_orphan_key(&log, entry.segment, evidence).await.map_err(crate::refusal::write_error)?;
         let retired = self.confirm_tombstoned_segment_drop(entry.segment).await?.ok_or_else(|| crate::log_error(Refusal::Busy))?;
         heads.close_preparation(entry, expected, &retired).await.map_err(crate::log_error)
     }
@@ -433,6 +434,7 @@ impl DatabaseLog {
         prefix: Option<&rtdb_log_release::RetiredParkedPrefix>,
     ) -> rtdb_value::error::Result<bool> {
         let entry = receipt.roster();
+        let log = log_ref(&entry.db);
         let evidence = if departure.needs_walk() {
             match prefix {
                 Some(receipt) => ParkedEvidence::RetiredPrefix(receipt.checkpoint()),
@@ -441,9 +443,9 @@ impl DatabaseLog {
         } else {
             let heads = self.scoped_heads().ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
             let Some(expected) = heads.exclude_attempt(receipt).await.map_err(crate::log_error)? else { return Ok(false) };
-            ParkedEvidence::Excluded { db: &entry.db, segment: entry.segment, expected }
+            ParkedEvidence::Excluded { log_ref: &log, segment: entry.segment, expected }
         };
-        match self.view.maintenance.drop_parked_orphan_key(&entry.db, entry.segment, evidence).await {
+        match self.view.maintenance.drop_parked_orphan_key(&log, entry.segment, evidence).await {
             Ok(()) => Ok(true),
             Err(logkeeper_contract::WriteError::Definite(Refusal::Needed { .. })) => Ok(false),
             Err(error) => Err(crate::refusal::write_error(error)),
@@ -456,7 +458,7 @@ impl DatabaseLog {
     ) -> ReadResult<(Vec<DepartingKeeper>, Option<DepartureCursor>)> {
         self.require_public_head()?;
         let heads = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        heads.departure_page(&self.db, after, limit).await
+        heads.departure_page(&self.log_ref(), after, limit).await
     }
 
     /// The final census checks the departing pool count under the same tag that
@@ -464,7 +466,7 @@ impl DatabaseLog {
     pub async fn fence_departure(&self) -> ReadResult<bool> {
         self.require_public_head()?;
         let heads = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        heads.installations_clear(&self.db).await
+        heads.installations_clear(&self.log_ref()).await
     }
 
     /// One bounded page from every pool after End. Start without a cursor
@@ -474,7 +476,7 @@ impl DatabaseLog {
     ) -> ReadResult<(Vec<SegmentKeepers>, Option<DepartureCursor>)> {
         self.require_public_head()?;
         match &self.view.registers {
-            super::HeadAuthority::Scoped(heads) => heads.terminal_roster_page(&self.db, after).await,
+            super::HeadAuthority::Scoped(heads) => heads.terminal_roster_page(&self.log_ref(), after).await,
             #[cfg(any(test, feature = "test-fixtures"))]
             super::HeadAuthority::UnregisteredFixture => Ok((Vec::new(), None)),
         }
@@ -483,7 +485,7 @@ impl DatabaseLog {
     /// One listed segment, or the complete fenced inventory after End. Reading never forgets an entry.
     pub async fn installed_for_handover(&self, only: Option<SegmentId>) -> ReadResult<Vec<SegmentKeepers>> {
         match &self.view.registers {
-            super::HeadAuthority::Scoped(heads) => heads.installed_for_handover(&self.db, only).await,
+            super::HeadAuthority::Scoped(heads) => heads.installed_for_handover(&self.log_ref(), only).await,
             #[cfg(any(test, feature = "test-fixtures"))]
             super::HeadAuthority::UnregisteredFixture => Ok(Vec::new()),
         }
@@ -493,7 +495,7 @@ impl DatabaseLog {
     /// the tagged write leaves both copies and the ledger can repeat the handover.
     pub async fn hand_over_installed(&self, receipts: &[crate::KeeperJournaled<SegmentKeepers>]) -> ReadResult<()> {
         match &self.view.registers {
-            super::HeadAuthority::Scoped(heads) => heads.hand_over_installed(&self.db, receipts).await,
+            super::HeadAuthority::Scoped(heads) => heads.hand_over_installed(&self.log_ref(), receipts).await,
             #[cfg(any(test, feature = "test-fixtures"))]
             super::HeadAuthority::UnregisteredFixture => Ok(()),
         }
@@ -520,7 +522,7 @@ impl DatabaseLog {
             release_step::Ask::Mismatch => return Err(Refusal::InvalidBasis),
             release_step::Ask::OtherPool => return Err(Refusal::NotInScope),
         }
-        let answer = self.view.maintenance.release(&kept.db, kept.segment, owed).await?;
+        let answer = self.view.maintenance.release(&log_ref(&kept.db), kept.segment, owed).await?;
         released_members(answer, owed, self.db.cell.as_str(), recorded, kept.segment, kept.issued_by_ms, self.verifier.now())
     }
 
@@ -529,7 +531,7 @@ impl DatabaseLog {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn release_fixture(&self, segment: &SegmentRef) -> ReadResult<()> {
         let members = segment.members();
-        let answer = self.view.maintenance.release(segment.db(), segment.id, members).await?;
+        let answer = self.view.maintenance.release(segment.log_ref(), segment.id, members).await?;
         match released_members(answer, members, self.db.cell.as_str(), &[], segment.id, segment.genesis.issued_ms(), self.verifier.now())? {
             None => Err(Refusal::InvalidBasis),
             Some(released) if released.is_empty() => Err(Refusal::Unreachable),
@@ -588,14 +590,9 @@ mod tests {
     }
 
     #[test]
-    fn only_a_terminal_cut_at_the_exact_birth_has_no_local_chain() {
-        use release_step::Rests;
-        assert!(ended_at_birth(Rests::Nothing, 0));
-        assert!(!ended_at_birth(Rests::Nothing, 1));
-        assert!(ended_at_birth(Rests::Fork { cap: 8 }, 8));
-        assert!(!ended_at_birth(Rests::Fork { cap: 8 }, 7));
-        assert!(!ended_at_birth(Rests::Fork { cap: 8 }, 9));
-        assert!(!ended_at_birth(Rests::Lost, 0));
+    fn only_an_end_at_the_birth_has_no_local_chain() {
+        assert!(ended_at_birth(0));
+        assert!(!ended_at_birth(1));
     }
 
     #[test]

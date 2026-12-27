@@ -35,8 +35,7 @@
     "proof::move_fence_step::same_time": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::move_fence_step::same_cut": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::move_fence_step::may_move": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::amendment": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-    "proof::move_fence_step::is_first": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
+    "proof::move_fence_step::may_amend": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::move_fence_step::same_choice": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::move_fence_step::same_order": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::held_answers_step::cut_end": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
@@ -336,36 +335,19 @@
         }
       ]
     },
-    "w24_c08_move_fence_amendment": {
-      "defect": "Amends a move that its destination has not adopted.",
+    "w24_c08_move_fence_may_amend": {
+      "defect": "An amended control is taken for a move that its destination did not adopt.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "if adopted { Amendment::Amends(digest) } else { Amendment::Refused }",
-          "replace": "Amendment::Amends(digest)"
+          "find": "    !amended || adopted\n}",
+          "replace": "    true\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "amendment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c08_move_fence_is_first": {
-      "defect": "Takes an amended control for the first one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "find": "id == amended && !is_amended && same_selection\n}",
-          "replace": "id == amended && same_selection\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
-          "function": "is_first",
+          "function": "may_amend",
           "category": "postcondition not satisfied"
         }
       ]

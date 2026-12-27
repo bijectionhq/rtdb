@@ -126,7 +126,7 @@ impl SeatLifecycle<'_> {
     ///
     /// - **A writer** answers only on a cut of its own segment that its applied state covers. Any other cut means the
     ///   head moved past it: it withdraws.
-    /// - **A reader** catches up to a `Hot` cut, and answers a `Cold` one only at the root it opened.
+    /// - **A reader** catches up to an open cut, and answers a parked one only at the root it opened.
     pub(super) async fn confirm_cut(&mut self, cut: FreshCut) -> Result<ReadThrough> {
         self.database.require_locally_clear()?;
         let read = if self.database.seat.phase.writer().is_some() {

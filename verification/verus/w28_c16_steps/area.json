@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for the pairing of set members, the next standing, fence-backed roots and refusals of the key home.",
+  "summary": "Pure decisions for the pairing of set members, the next standing and refusals of the key home.",
   "caller_sources": [
     "rust/crates/value/src/order/matching.rs",
     "rust/crates/cell-records/src/standing/mod.rs",
-    "rust/crates/history/src/fence_evidence.rs",
     "rust/crates/host/src/pool_kek.rs"
   ],
   "flags": [
@@ -22,8 +21,6 @@
     "proof::next_step::selection": "rust/crates/cell-records/src/standing/next_step.rs",
     "proof::next_step::verified_through": "rust/crates/cell-records/src/standing/next_step.rs",
     "proof::next_step::one_suspension": "rust/crates/cell-records/src/standing/next_step.rs",
-    "proof::fence_evidence_step::masked_through": "rust/crates/history/src/fence_evidence_step.rs",
-    "proof::fence_evidence_step::basis_names": "rust/crates/history/src/fence_evidence_step.rs",
     "proof::pool_kek_step::refusal": "rust/crates/host/src/pool_kek_step.rs",
     "proof::laws::every_member_has_a_place": "verification/verus/w28_c16_steps/laws.rs",
     "proof::laws::no_place_stands_twice": "verification/verus/w28_c16_steps/laws.rs",
@@ -164,40 +161,6 @@
         {
           "file": "rust/crates/cell-records/src/standing/next_step.rs",
           "function": "one_suspension",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c16_fence_evidence_masked_through": {
-      "defect": "A fence stands behind a root of a later mask.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/fence_evidence_step.rs",
-          "find": "    held == stated\n",
-          "replace": "    held <= stated\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/fence_evidence_step.rs",
-          "function": "masked_through",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c16_fence_evidence_basis_names": {
-      "defect": "A basis that cannot be read names the fence.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/fence_evidence_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/fence_evidence_step.rs",
-          "function": "basis_names",
           "category": "postcondition not satisfied"
         }
       ]

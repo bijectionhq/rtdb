@@ -54,6 +54,7 @@ pub(super) fn closes(fence: Fence, packet: Packet, place: Place) -> bool {
     fence.own_segment && fence.through == place.at && is_the_packet(packet, place)
 }
 
-/// Whether a root that is exact at `cut` may be parked at the compared `end`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut == end)))]
-pub(super) fn ends_there(cut: u64, end: u64) -> bool { cut == end }
+/// Whether a root that is exact at `cut` may be parked at the compared `end`. `same_chain` says that it was cut over the
+/// keeper chain that the comparison found there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut == end && same_chain)))]
+pub(super) fn ends_there(cut: u64, end: u64, same_chain: bool) -> bool { cut == end && same_chain }

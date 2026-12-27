@@ -109,7 +109,7 @@ pub(super) fn exact_frame_at(
                 return Err(unsupported_extension());
             }
             let signed = TimedVersion {
-                database: frame.genesis.db.db.0.to_be_bytes(),
+                database: frame.genesis.log_ref.log.0.to_be_bytes(),
                 version: AlignedFacts.home_version(opening)?.0,
                 time: match AlignedFacts.clock(opening)? {
                     FrameClock::Untimed => None,

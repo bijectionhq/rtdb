@@ -3,7 +3,8 @@
 use std::sync::atomic::Ordering;
 
 use bytes::Bytes;
-use logkeeper_contract::{Ending, LossEvidence, Lsn, Next, RootBasis};
+use logkeeper_contract::{LossEvidence, Lsn};
+use rtdb_log::{RootBasis, succession::Successor, terminal::LogEnding};
 use rtdb_log::served::ServedClaim;
 use rtdb_cell::PoolLogs as _;
 use rtdb_cell_membership::membership::PoolView;
@@ -24,7 +25,7 @@ async fn key_home(keepers: &logkeeper_testkit::MemoryKeepers) -> Arc<keyhome::Ke
     let recovery = Arc::new(keyhome::MemoryKeyBucket::new("recovery"));
     keepers.read_keys(rtdb_log::memory::key_copies(serving.clone(), recovery.clone()));
     Arc::new(keyhome::KeyHome::open(
-        logkeeper_testkit::TEST_DOMAIN, serving, recovery, keyhome::KeyRuntime::host(),
+        logkeeper_testkit::TEST_SCOPE, serving, recovery, keyhome::KeyRuntime::host(),
     ).await.unwrap())
 }
 
@@ -66,15 +67,13 @@ fn pool_of(node: &NodeId, pool: &Pool, now: i64) -> Arc<Membership> {
 #[tokio::test]
 async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms())
-        .in_cell(logkeeper_contract::CellId::new("cell").unwrap()).unwrap();
+        .in_cluster(logkeeper_contract::ClusterId::new("cell").unwrap()).unwrap();
     let (home, records) = (key_home(&keepers).await, ControlRecords::on(RegisterStore::in_memory()));
     let [gone, stays] = two_nodes(&keepers, &home, &records).await;
     let (pool, node) = (Pool::new("pool"), node_of(&gone));
 
     let written = gone.of(&pool).await.unwrap().database(DB);
-    let born = written.heads().birth(
-        &written.db, logkeeper_contract::Birth::empty(written.db.db, Bytes::from_static(b"empty")),
-    ).await.unwrap();
+    let born = written.create(Bytes::from_static(b"empty")).await.unwrap();
     let (hot, writer) = wake_as(&written, born.version).await;
     drop(writer);
     let lost = hot.value.segment().unwrap().genesis;
@@ -95,7 +94,7 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     // The entire first raw page is already retired. The live key beyond
     // it must still be found, then a second traversal must finish cleanly.
     for id in 0..rtdb_log::MAX_KEY_DISCOVERY_PAGE {
-        let dead = logkeeper_testkit::dead_key(logs.database(NodeLog::Served), logkeeper_contract::SegmentId(id as u128));
+        let dead = logkeeper_testkit::dead_key(&rtdb_log::log_address::log_ref(logs.database(NodeLog::Served)), logkeeper_contract::SegmentId(id as u128));
         home.retire_segment(&dead).await.unwrap();
     }
 
@@ -117,11 +116,11 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
         "predecessor": hot.version.0, "segment": LostSegment::of(&lost), "survivor": Survivor::of(&RootBasis::Empty).unwrap(),
         "start_version": 0,
     });
-    job.own_log.database(DB).seal_terminal_at(hot.version, Next::End(Ending::Lost {
+    job.own_log.database(DB).seal_terminal_at(hot.version, LogEnding::Lost {
         evidence: LossEvidence { keepers: silent.clone(), statement: Bytes::from_static(b"terminated") },
         durable: None,
-        successor: Some(rtdb_log::log_address::successor_ref(job.own_log.scope.pool.clone(), Uuid::from_u128(8))),
-    }), Bytes::from(serde_json::to_vec(&order).unwrap())).await.unwrap();
+        successor: Some(Successor { pool: job.own_log.scope.pool.clone(), db: Uuid::from_u128(8) }),
+    }, Lsn(0), Bytes::from(serde_json::to_vec(&order).unwrap())).await.unwrap();
     for keeper in silent { keepers.restart(keeper); }
 
     let (first, claims) = seen[node.as_str()].logs.as_ref().unwrap();

@@ -26,7 +26,7 @@ impl HeadSnapshot {
     pub fn revision(&self) -> HeadRevision { self.0.version.into() }
 
     /// Whether a writer's segment is open, so that the database can take commits.
-    pub fn is_hot(&self) -> bool { matches!(self.0.value, Head::Hot { .. }) }
+    pub fn is_hot(&self) -> bool { matches!(self.0.value, Head::Open { .. }) }
 }
 
 impl DatabaseLog {

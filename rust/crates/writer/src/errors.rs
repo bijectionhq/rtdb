@@ -153,7 +153,7 @@ pub const NOTHING_LOST: Code = Code::new("rtdb.adapter/nothing-lost", Kind::Inco
 /// The writer has no grant-root observation for its firing gate: every gated wakeup arm withholds (fails closed).
 pub const FIRING_AUTHORITY: Code = Code::new("rtdb.writer/firing-authority", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported(UnsupportedKind::Unsupported));
-/// The keepers have forgotten the segment that a `Hot` head names, so no quorum can fence it and no seal can land. The head is
+/// The keepers have forgotten the segment that an open head names, so no quorum can fence it and no seal can land. The head is
 /// left as it is.
 pub const SEGMENT_FORGOTTEN: Code = Code::new("rtdb/segment-forgotten", Kind::Fault(FaultKind::Internal));
 pub const SEAL_UNAVAILABLE: Code =
@@ -176,15 +176,15 @@ pub const WORKLOAD_GRANT: Code =
 pub const WRITER_EPOCH_STALE: Code =
     Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));
 /// `writer_epoch` of `database` in the pool and the cell of `db`.
-pub(crate) fn held_scope(db: &logkeeper_contract::DbRef, database: [u8; 16], writer_epoch: u64) -> rtdb_value::error::HeldScope {
+pub(crate) fn held_scope(db: &rtdb_domain::placement::DbRef, database: [u8; 16], writer_epoch: u64) -> rtdb_value::error::HeldScope {
     rtdb_value::error::HeldScope { database, writer_epoch, pool: db.pool.name.as_str().to_owned(), cell: db.cell.as_str().to_owned() }
 }
 
 /// An order named a writer epoch that does not serve `db`. The refusal carries the scope that does, or the suspended one,
 /// so a caller can see what moved. It is definite: the same order is refused again.
-pub fn writer_epoch_stale(db: &logkeeper_contract::DbRef, current_epoch: u64, message: String) -> rtdb_value::error::Anomaly {
+pub fn writer_epoch_stale(db: &rtdb_domain::placement::DbRef, current_epoch: u64, message: String) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(WRITER_EPOCH_STALE, message)
-        .with_held_scope(&held_scope(db, *rtdb_log::log_address::database(db).as_bytes(), current_epoch))
+        .with_held_scope(&held_scope(db, *db.db.as_bytes(), current_epoch))
 }
 pub const WRITER_EQUIVOCATED: Code = rtdb_log::errors::WRITER_EQUIVOCATED;
 pub const WRITER_QUARANTINED: Code = rtdb_log::errors::WRITER_QUARANTINED;

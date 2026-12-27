@@ -25,12 +25,6 @@ proof fn an_answer_within_its_page_is_folded_whole(most: usize, left: usize, ans
 {
 }
 
-/// A masked record is refused whatever its bytes are.
-proof fn a_masked_record_is_never_folded(committed: bool)
-    ensures !journal_step::intact(true, committed),
-{
-}
-
 /// Of two different effects, at most one says that nothing was applied.
 proof fn one_effect_alone_leaves_nothing_behind(one: i32, other: i32, not_applied: i32)
     requires one != other,

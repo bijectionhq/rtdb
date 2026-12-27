@@ -212,7 +212,7 @@ impl HostedCell {
         &self.logs
     }
 
-    /// Creates `db_id` born `Cold` on the empty root.
+    /// Creates `db_id` born `Sealed` on the empty root.
     pub async fn create(&self, db_id: Uuid) {
         self.logs.create(db_id).await.unwrap();
     }

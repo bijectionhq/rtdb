@@ -1,20 +1,19 @@
 //! What the database in memory is stored on: keepers of this process, buckets in memory, and the keys that seal both.
 
-use std::{sync::{Arc, OnceLock, Weak}, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use bijection_effects::{Entropy, Monotonic};
 use keyhome::{Key32, Kms, MemoryKeyBucket, MemoryKms};
 use logkeeper::{LogConfig, Objects};
-use logkeeper_contract::{
-    CellId, ClockBounds, DomainId, HeadReads, Heads, NodeId, PoolId, PoolName, Replication, RootFetch, Scope, SegmentReads,
-};
+use logkeeper_contract::{ClockBounds, HeadReads, Heads, NodeId, Replication, SegmentReads};
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_collection::{CollectionParts, DomainCollection, KeeperErasureTime};
+use rtdb_domain::{names::CellName, placement::{PoolId, Scope}};
 use rtdb_effects::Effects;
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight, ErasurePolicy};
-use rtdb_fold_persisted::durable_roots::{ParentLogs, ParentRoots, cold_root_time};
+use rtdb_fold_persisted::durable_roots::ParentRoots;
 use rtdb_keys::{KeyService, StorageDomain, keyrings::{LineageSecrets as KeyHomeSecrets, PublicationKeyHome, UnitKeyrings, key_runtime}, lineage::LineageSecrets, memory::LocalKeyService};
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_log::{
@@ -70,7 +69,7 @@ pub(super) struct Storage {
     pub(super) monotonic: Arc<dyn Monotonic>,
     claims: Arc<Revocations>,
     segments: Arc<dyn SegmentReads>,
-    /// The parents' roots are read through it.
+    /// The head registers and the clocks of the pool's log.
     _tier: Arc<LogTier>,
     /// The keepers stop when it is dropped.
     _keepers: KeeperSet,
@@ -121,7 +120,7 @@ fn unfit(what: impl std::fmt::Display) -> Anomaly {
 
 fn unopened(error: std::io::Error) -> Anomaly { Anomaly::from_code(rtdb_log::errors::KEEPER_OPEN, error.to_string()) }
 
-fn keepers(cell: CellId, keepers: Keepers, effects: &Effects) -> Result<(KeeperSet, KeeperPorts)> {
+fn keepers(cell: CellName, keepers: Keepers, effects: &Effects) -> Result<(KeeperSet, KeeperPorts)> {
     match keepers {
         Keepers::OnDisk => rtdb_log::memory::in_process_with_clock_bounds(
             cell, KEEPERS, ZONES, LIMITS.quiet_ms(), ClockBounds::DEFAULT, effects,
@@ -134,25 +133,20 @@ fn keepers(cell: CellId, keepers: Keepers, effects: &Effects) -> Result<(KeeperS
 }
 
 impl NodeLog {
-    async fn open(cell: CellId, ports: &KeeperPorts, keys: &Keys, effects: &Effects) -> Result<Self> {
-        let domain = DomainId::new(DOMAIN).ok_or_else(|| unfit("the storage domain has no valid name"))?;
-        let name = PoolName::new(POOL).ok_or_else(|| unfit("the pool has no valid name"))?;
+    async fn open(cell: CellName, ports: &KeeperPorts, keys: &Keys, effects: &Effects) -> Result<Self> {
+        let domain = DOMAIN.to_owned().try_into().map_err(|_| unfit("the storage domain has no valid name"))?;
+        let name = POOL.to_owned().try_into().map_err(|_| unfit("the pool has no valid name"))?;
         let (pool, node) = (PoolId::new(domain, name), NodeId(u128::from_be_bytes(random(effects.entropy().as_ref())?)));
         let boundary = ports.boundary(random(effects.entropy().as_ref())?, node, pool.clone());
         let verifier = boundary.verifier(ports.verifier());
-        // The tier takes the reader of parents' roots, and that reader reads heads through the tier.
-        let built: Arc<OnceLock<Weak<LogTier>>> = Arc::default();
-        let reads = Arc::clone(&built);
-        let logs: ParentLogs = Arc::new(move |_| Some(reads.get()?.upgrade()?.log().ok()? as Arc<dyn HeadReads>));
-        let parent_roots = Arc::new(ParentRoots::reading(logs, Arc::clone(&verifier)));
+        let parent_roots = Arc::new(ParentRoots::reading(Arc::clone(&verifier)));
         let heads: Arc<dyn Objects> = Arc::new(MemoryKeyBucket::new("logkeeper"));
         let segment_keys = Arc::new(keyhome::SegmentKeys::new(Arc::clone(keys.home.storage()), Arc::clone(&keys.kms)));
         let tier = LogTier::new(
             boundary, heads, cell.clone(), pool.clone(), LIMITS.quiet_ms(), Scale::default().log_config(LogConfig::new(LIMITS.quiet())),
-            verifier, segment_keys, Arc::clone(&parent_roots) as Arc<dyn RootFetch>, node_ports(effects),
-        ).map_err(unfit)?.with_frame_facts(&rtdb_history::frame_facts::AlignedFacts).with_root_time(cold_root_time);
+            verifier, segment_keys, node_ports(effects),
+        ).map_err(unfit)?.with_frame_facts(&rtdb_history::frame_facts::AlignedFacts).with_framed_records();
         let tier = Arc::new(tier);
-        let _ = built.set(Arc::downgrade(&tier));
 
         let log = tier.log().map_err(unopened)?;
         let served = tier.scoped_heads().served_database(&log, node).map_err(rtdb_log::log_error)?;
@@ -195,7 +189,7 @@ impl JobWorkers for NoWorkers {
 
 impl Storage {
     pub(super) async fn open(effects: &Effects, memory: &Arc<MemoryBudget>, media: Keepers, dues: &Arc<Dues>) -> Result<Self> {
-        let cell = CellId::new(CELL).ok_or_else(|| unfit("the cell has no valid name"))?;
+        let cell = CellName::try_from(CELL.to_owned()).map_err(|_| unfit("the cell has no valid name"))?;
         let keys = Keys::open(effects).await?;
         let (set, ports) = keepers(cell.clone(), media, effects)?;
         set.read_keys(rtdb_log::memory::key_copies(keys.primary.clone(), keys.secondary.clone()));

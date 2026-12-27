@@ -12,7 +12,8 @@ use rtdb_value::big_endian;
 use vstd::prelude::*;
 
 /// Format 1 framed root objects whose names left out the catalog and birth objects that ended with no digest.
-pub(super) const FORMAT: u8 = 2;
+/// Format 2 wrote the basis in Logkeeper's form, with a masking position on each checkpoint and a cap on a fork.
+pub(super) const FORMAT: u8 = 3;
 
 /// Why bytes are no root object.
 #[derive(Clone, Copy)]

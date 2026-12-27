@@ -49,7 +49,7 @@ pub async fn adopt_filtered_fork(cell: &HostedCell, parent: &WriterHandle, child
 
 async fn adopt(cell: &HostedCell, child: Uuid, birth: &ColdImage) {
     put_birth_root(cell.storage().store().as_ref(), child, birth, None).await.unwrap();
-    cell.logs().database_log(Arc::new(cell.logs().handle(1)), child).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+    cell.logs().database_log(Arc::new(cell.logs().handle(1)), child).create(birth.root.clone()).await.unwrap();
 }
 
 /// The recorded in-flight deadline of an erase at `erased_at`, under the default in-flight bound.

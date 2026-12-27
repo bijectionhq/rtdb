@@ -266,7 +266,7 @@ theorem Reservation.next {epoch ack : Nat} (r : Reservation epoch ack) :
   exact congrArg (· + 1) atTip.symm
 
 open _root_.Logkeeper.Ideal (Sys Evidence Checkpoint Committed history)
-open _root_.Logkeeper.Composition (RootRef)
+open RTDB.Log.RootStore (RootRef)
 
 variable {W B X V A : Type} {H : _root_.Logkeeper.Ideal.ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
@@ -389,7 +389,6 @@ def published (x : Publication line src store i p image ref) :
     mask := ref.lastMasking
     raised := Nat.le_refl _
     bounded := x.bounded
-    park := fun h => False.elim ((Nat.lt_irrefl _) h)
     emitted := x.emitted
     canonical := x.canonical
     encoded := x.encoded

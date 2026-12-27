@@ -33,7 +33,7 @@
 -- After successful successor installation, the same six positions persist in logical history even if the original page later becomes unreadable.
 -- Two signers can miss a minority acceptance above the cut, while a pre-fence quorum can already be effective before the next writer report.
 -- Prepared settlement checks the complete ordered partition before sampling sending authority.
--- Each range refines the positioned plain commitments and ceiling and matches the sending digest over ordered input bytes and masking bits.
+-- Each range refines the positioned plain commitments and ceiling and matches the sending digest over the ordered input bytes.
 -- Under one WAL codec a valid ordinary body fixes the seal bytes, genesis, advance sequence and time bits as well as both records.
 -- A plain detached body does not identify a keeper or file generation.
 -- A covered ticket names the input to checkpoint installation, while a retained ticket is read at its original ordinal.
@@ -89,9 +89,11 @@
 -- Simulation retains each wire record's stored byte charge at its original offset, independent of the fresh suffix.
 -- The writer observation uses the prepared charge at the same ordinal, before any acknowledgement.
 -- Matching aggregate sizes cannot establish per-member accounting or settlement.
--- A v4 journal entry names its codec in the four-byte tag before the epoch and count.
+-- A v5 journal entry names its codec in the four-byte tag. A masking byte, the writer epoch and the witness count follow it in that order.
+-- The masking byte is one on a record that hides something an earlier record shows, such as an erase, and zero on every other record. Any other value refuses the frame.
+-- K_S seals the whole frame and the plaintext commitment binds it, so only the writer sets that byte. Logkeeper stores the record without knowing that it masks.
 -- RTE carries opaque raw bytes. RTZ carries a four-byte expanded length and Zstd data.
--- The first record byte follows the 16-byte header and the 24 bytes of each folded witness in order.
+-- The first record byte follows the 17-byte header and the 24 bytes of each folded witness in order.
 -- Each witness carries its original position and signed lower and upper bounds.
 -- An entry cannot say that an upper bound is unknown, so a witness without one is refused and never written with its lower bound in that place.
 -- Only a strictly shorter representation including its length word replaces a raw record.
@@ -362,7 +364,8 @@
 -- The register at head/<domain>/<hh>/<db:032x> is unique in the cell bucket, and its record decides the current pool.
 -- The first birth or unborn retirement occupies the single slot across all pools of the domain.
 -- A foreign cell or domain is refused before head or keeper I/O.
--- A move, split successor or basis outside the database's immutable domain is InvalidBasis.
+-- A move outside the database's immutable domain is InvalidBasis.
+-- Logkeeper sees no split successor, fork parent or birth basis. RTDB names each of them in the same domain.
 -- A move into the authenticated destination pool replaces the observed head by one conditional swap.
 -- Logkeeper supports direct Hot moves. RTDB first fences and parks a Hot source in its own pool.
 -- Only a Cold move can pass the scoped register. It carries the parked image with no keeper I/O.
@@ -389,15 +392,15 @@
 -- Writer-batch evidence authenticates the segment, batch span and chain under the segment signing key.
 -- An Exact seal covers its named positive position; a seal signed at append can cover a position beyond its signed commit.
 -- Logkeeper authenticates the candidate before issuing an immutable lookup request bound to the same verifier.
--- ParentRoots selects the checkpoint database including its original pool, physical through, chain, reference digest and checkpoint masking frontier together.
--- A park can raise the frontier over unchanged encoded bytes.
+-- ParentRoots selects the checkpoint database including its original pool, physical through, chain and root digest together.
+-- A park can raise the masking mark in the annex over unchanged root bytes.
 -- A cache miss or a competing reference never supplies coverage, and a rootless terminal or split seal cannot seed a wake.
--- The caller awaits the exact store lookup and may read the checked Cold head after a completed miss.
+-- The caller awaits the exact store lookup.
 -- Concurrency is bounded per domain and cancellation drops the pending read and releases its permit.
 -- A timeout or transient failure permits one bounded retry.
--- Saturation and exhausted reads return RootUnavailable, distinct from RootAbsent after a completed miss.
+-- Saturation and an exhausted read fail as retryable. Only a completed miss says that the root is absent.
 -- Neither refusal admits a seal, trim or drop that requires the object.
--- Completing the request checks the independent stored witness and any enclosing loss evidence.
+-- Completing the request checks the stored object's digest, position, chain and basis, and any enclosing loss evidence.
 -- A writer seal and a quorum fence may witness the same reference.
 -- Successful fetch alone establishes neither consumer publication nor the availability of the catalog and its dependencies.
 -- A fence checkpoint from an authenticated decision must name the same database, writer epoch, cut and chain.
@@ -405,15 +408,32 @@
 -- Before its first ledger lineage stamp, a writer adds the namespace to the monotone stamp set of the current head by tagged compare-and-set.
 -- A competing or uncertain compare-and-set is settled from the winning head at the same writer epoch before the stamp append can proceed.
 -- The stamp set is absent from heads that never started a ledger stamp and is carried in the annex through a pool move.
--- An annex that selects no control digest is inline and layered outermost first: an optional v7 prefix, an optional v6 prefix, then a v5 or v4 body.
--- A nonempty annex without a version ceiling or stamp namespaces uses v4.
--- A version ceiling uses v5, with the big-endian ceiling before the unchanged v4 body.
+-- The set has at most 16 namespaces, because callers choose the names of lineages. One more is refused for good as lineage-stamps-full, and nothing else of the database is refused by it.
+-- So a full annex never stops a park, a suspension, a move, a quarantine or an End: beside the full set and every other section at its largest, 3200 bytes stay for the body of the control, and the largest Standing, Resume and Move fit in them.
+-- The largest succession stands only beside a Terminal control and fits with the same sections.
+-- A Standing, Resume or Move writes each byte field as one unpadded URL-safe Base64 text. A reader refuses any other form and any text that is not canonical.
+-- The annex is one versioned value of at most 4096 bytes. Its tag names format eleven, and a reader refuses any other tag.
+-- Its sections follow in one fixed order: the floor and its log position and time, the row deadline roots, a pending deadline append, the retained deadline slots, the version ceiling, the last masking position, the collection coordinates, the order of a drop, the lineage stamp namespaces, the control and the succession.
+-- Every section lies in the head object, so one conditional write changes them together and nothing spills into another object.
 -- No process raises a version ceiling, because a database of one shard has no home that grants leases. Only tests call `raise_version_ceiling`.
--- Stamp namespaces add a single v6 prefix with a nonzero big-endian count and strictly ascending 32-byte names before the complete v4 or v5 encoding.
--- A checked floor raise that records its physical archive boundary adds a single v7 prefix with that big-endian log position before the complete v6, v5 or v4 encoding.
--- An empty annex encodes as no bytes.
--- An annex that selects a control digest uses the bounded v10 encoding instead, and its pending deadline append and lineage namespaces live in the neutral record it names.
--- Every annex object (control, neutral, seal preparations, installed keepers) opens with a tag naming its format and version, and a reader refuses any other tag before it decodes the body.
+-- Stamp namespaces follow a big-endian count in strictly ascending order, 32 bytes each.
+-- A checked floor raise records its physical archive boundary as the log position of the floor.
+-- An empty annex encodes as no bytes, and any other encoding of it is refused.
+-- The control is a kind and its body: Standing, Move, Resume or Terminal. An annex without a control stands for the default Standing, which has no other encoding.
+-- Only the end of a drop states an order, and only a Terminal control goes with a succession.
+-- Four kinds of object stand beside a head, under registers/rtdb/keepers/<domain>/<database>/: the seal preparations, the installed keepers, the held votes and the segment evidence.
+-- Each opens with a tag naming its format and version, and a reader refuses any other tag before it decodes the body.
+-- Their key names the domain and the database and no pool, so a move keeps them.
+-- They lie in the cell's own registers, not in the bucket that holds the heads, so the disposal of the database deletes evidence through its register space.
+-- Segment evidence is never written in the annex, whatever its size, because a genesis carries certificate chains.
+-- It is a create-only object evidence/<digest>, named by its content: the evidence of an End, or the seal that a suspension keeps.
+-- It is stored before the head write that names it. A Terminal control is that digest, and a Standing, Resume or Move names each kept seal by its digest.
+-- The digest covers the kind's tag, so evidence of one kind is never read as the other. A repeat finds its own object.
+-- A reader checks the object against the digest. A missing or different object is refused and never read as no evidence.
+-- Only the disposal of the database deletes evidence, and not a head that stops naming it.
+-- It deletes every object except the one that the last head names. That head stays for good, so a repeated order and every other read of the End opens its evidence after disposal too.
+-- A disposal that cannot read which object the last head names deletes none.
+-- The same cut can be suspended again and give the same digest, and a late delete would then remove an object that a head names.
 -- A production pool takes its immutable scoped register and writer from the same bound tier. Missing storage refuses the operation.
 -- The v8 installation directory carries a monotone revision, roots of the segment and pool-count trees, a free list head and pending edits.
 -- Each v4 slot holds at most 32 entries. Each non-root tree node holds at least 16. One tagged change publishes both trees atomically.
@@ -449,14 +469,13 @@
 -- RTDB compares the exact admission before recording exclusion. Logkeeper reopens exclusion and checks protected references, live key identity and expected version independently.
 -- RTDB can attest a gap-free settled prefix through the exact local checkpoint when its envelope is gone.
 -- Logkeeper checks that checkpoint against the public head and independently requires its full regional tombstone.
--- The tag of a control record names its kind.
--- Both layouts encode the collection section in zero, eight or twenty-four bytes, all words big-endian.
+-- A byte before the control body names its kind.
+-- The collection section takes zero, eight or twenty-four bytes, all words big-endian.
 -- Without a pending claim only a nonzero collected position is written.
 -- With a pending claim the collected position is present even at zero, followed by the strictly higher claim and signed deadline.
--- Neither position can exceed the committed floor. The bounded reader consumes exactly the flagged section.
--- Head-annex prefixes v8 and v9 are reserved and refused.
--- An inline annex whose control section or namespace count exceeds its 16-bit length field refuses TooLarge and is never written.
--- Every annex change opens the current annex, neutral record included, and writes it back through the one annex update.
+-- Neither position can exceed the committed floor. The reader consumes exactly the flagged section.
+-- An annex over 4096 bytes refuses TooLarge and is never written. One whose sections disagree is refused before it is written.
+-- Every annex change opens the whole current annex and writes it back through the one annex update.
 -- That update refuses a moving head, encodes through the scoped register, and compare-and-sets at the observed head version.
 -- Logkeeper stages a direct update only on an open head at the caller's expected version, with at most MAX_HEAD_ANNEX bytes and a representable successor.
 -- The staged record keeps the same head, owner, feed key and seal nonce and advances the register version by exactly one.
@@ -465,7 +484,7 @@
 -- Invalid direct updates cannot become seals. Every seal presents its own envelope.
 -- A direct update can carry ordinary standing data only. It cannot select a move, a terminal decision or a resume.
 -- A seal's final bounded control must match its preparation. Each reserved kind excludes the other two.
--- Birth requires Cold at version one. Its bounded annex contains only inherited deadline roots and an optional Standing reference.
+-- Birth requires Cold at version one, at position zero on the empty chain. Its annex contains only inherited deadline roots and an optional Standing.
 -- A Hot successor inherits the old annex after resolving pending deadlines against the certified predecessor end.
 -- The register may refuse a proposal but always stores the exact head that Logkeeper uses for readback and returns.
 -- Saving signed open votes is optional. Before fencing RTDB waits at most 250 ms and retains at most 16 segment entries.
@@ -511,7 +530,7 @@
 -- A private read or seal cannot use a public head, including a public Resume. Private seals always update the existing wrapper.
 -- Before wake a refusal releases only the captured claim. After wake the same working segment must be fenced empty.
 -- An unchanged retry reports the restored public base. A landed frame remains pending until it is exposed.
--- A wake requires an untouched base or a private writer at the same starting position and masking base.
+-- A wake requires an untouched base or a private writer at the same starting position.
 -- It needs three remaining head versions, for the wake, the Park and the End, and a segment base below the reserved final position.
 -- A fresh claim reserves four physical revisions for claim, wake, Park and exposure. Recovery reuses a held claim.
 -- Every wake or replacement needs three physical revisions left. Park needs two, leaving one for exposure.
@@ -527,7 +546,7 @@
 -- The optional fields occur in descending width. Digest, pending position and time, and recorded time occupy four, two and one words.
 -- At position zero Park records the empty cut. At other positions Park refuses a pending time.
 -- Only a private Park with a frame digest admits a suffix. A private genesis stamp uses that suffix for its birth.
--- The exact segment, frame digest, singleton batch and inherited masking position are checked again at the head comparison.
+-- The exact segment, frame digest, singleton batch and the masking mark of the replaced annex are checked again at the head comparison.
 -- One conditional write installs both the birth and parked image. An ordinary public birth never edits a private wrapper.
 -- A private publication appends one physical position and uses the last seal at the parked successor version.
 -- With an unchanged last masking position, a dependency stamp retains the predecessor epoch.
@@ -594,6 +613,56 @@
 -- Continuing frames can occupy the base. For fixed stream coordinates a representable version selects a unique packet slot (RTDB.Log.FrameAddress.packet_version_iff, packet_slot_unique).
 -- The decoder projects those positions into byte ranges only within the encoded pack.
 
+-- Roots.
+-- RTDB owns its roots. Logkeeper names a root by an opaque digest and never reads one.
+-- RTDB reads a root back from its store before a checkpoint is confirmed and before a log is opened or woken on it.
+-- Only that read gives the proof of a root, for one database and one cut. The proof holds the digest, position, chain and basis of the stored bytes.
+-- An absent root is NotFound and a different one is Corrupted. Neither confirms a checkpoint nor opens a log.
+-- The basis of a root is Empty, a Checkpoint of its own log, a Fork of a parent, or Lost under the certificate of a declared loss.
+
+-- Births.
+-- Every log begins at position zero on the empty chain, whether it is created, forked, split or born of a loss.
+-- The position that a fork or a loss successor inherits is a position of the parent's log. It stands in the birth root and orders nothing in the child's log.
+-- A child that never sealed ends at position zero of its own log.
+-- A floor that a child inherits stands at position zero of its log, below every record of the child (Committed::floor_lsn).
+
+-- Masking.
+-- The mark of a cut is the position of the last record at or below it whose masking byte is one.
+-- The annex carries the mark of the log's end. A write takes the greater of the mark that it holds and the one supplied, so the mark never falls.
+-- A caller that does not know the mark supplies the end itself.
+
+-- Lifecycle across logs.
+-- Logkeeper ends one log and knows no other. RTDB states in the annex of the ended head what continues the database.
+-- A Split names two to sixteen distinct children, each with the digest of its filter. A declared loss names at most one successor.
+-- The cause of the end, its order and its succession together classify the end, by one judgment for every reader (rtdb_log::ended head_end).
+-- An ended head whose cause and annex disagree is Corrupted. It is never read as a drop.
+-- A fork ends nothing. Its parent stays live, and only the child's birth root and the lineage manifest name the edge.
+
+-- What a crash leaves in each transition.
+-- A fork pins the parent's root in the edge, stores the child's root, creates the child's head and links the edge, in that order.
+-- A crash before the head is created leaves no head: a retry creates it, or the edge expires and refuses the birth. A crash after it leaves a born child, and the retry links the edge.
+-- A split bears and publishes its children while the parent lives, stores the evidence, and then ends the parent with their names.
+-- A crash before that End leaves a live parent, children that are its ordinary forks and evidence that no head names. A lost reply is settled from the head.
+-- A declared loss bears a successor that serves nothing, stores the evidence, and then ends the lost log with its name.
+-- A crash before that End leaves an unbound successor, which a repeat takes again or its timer ends.
+-- An unborn retirement is one create-only tombstone of RTDB at the head key. It names the cell, domain, pool, database, feed key, reservation and decision.
+-- It is the one RTDB object at a head key, and so in Logkeeper's bucket, because it has to race the birth on the same slot.
+-- Before that write a birth can still win. After it none can, and a repeat reads its own receipt.
+-- A read of the tombstone is refused as retired unborn, never as absent or damaged.
+
+-- A parent's keys.
+-- The segment keys of an ended log drop only once each successor that its end names is settled: the children of a Split and the successor of a declared loss.
+-- A successor is settled by a published root of its own register, or by its admitted disposal. A pending root settles nothing.
+-- The end names whom to judge, whether or not the lineage manifest links it. A successor that cannot be read is unsettled.
+-- While one is unsettled the drop answers Busy and every key stays in place, also after a crash.
+-- An ordinary fork never holds the keys back. It begins on a stored root and reads its parent's patches, not its log.
+-- A dropped log has no successor, so its keys wait for none.
+
+-- Names.
+-- Logkeeper addresses a log by cluster, scope, owner group and log. RTDB addresses it by cell, domain, pool and database.
+-- One adapter maps between them (rtdb_log log_address). It is total towards Logkeeper and checked in the other direction.
+-- This spec calls an open head Hot, a sealed head Cold and an ended head End.
+
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history
 
@@ -624,9 +693,9 @@ value SegmentGenesis {
 -- Log format 25, segment wire 0xD6 and keeper store version 6 form the writer-binding cutover.
 -- Keeper store version 7 keeps each checkpointed tombstone's genesis scope and writer key; version 6 stores do not open.
 -- The head register is the authority RTDB's scoped judge implements; a plain object store serves only as its backend.
--- Birth and unborn retirement contend on the same head key using create-only writes.
+-- Birth and unborn retirement contend on the same head key using create-only writes. Exactly one wins, for good.
 -- The winning birth gate names the initial head. A scoped read returns that head from the gate and writes nothing.
--- The next write over the head, its seal, another birth or a recovery finishes the four annex slots and publishes it under the gate tag.
+-- The next write over the head, its seal, another birth or a recovery finishes the slots of the seal preparations and the installed keepers and publishes it under the gate tag.
 -- A denial or a busy answer while a birth is finished is reported as itself, never as an unknown outcome.
 -- Only a gate generation winner creates slot markers. A helper rereads the same birth after observing markers and activates them by tag.
 -- A duplicate create cannot reopen provisioning after publication.
@@ -671,7 +740,7 @@ value SegmentGenesis {
 -- Only a matching tag can advance or wrap a bound, independently of the head, seal preparations and Restore view.
 -- A lost reply can hide a reservation even when a later read sees the same bound.
 -- No reservation certifies an attempt, key destruction or permission to delete.
--- Fence recovery lists only head objects and opens annex records by address.
+-- Fence recovery lists and reads only head objects, because each annex lies in its head.
 
 value BatchSeal {
     segment: SegmentId
@@ -771,7 +840,7 @@ entity LogTier {
 -- A seated writer can ship a fenced predecessor's original ciphertext.
 -- RTDB ties the installed successor to the exact predecessor and requests Logkeeper's ciphertext export under its retained fence.
 -- Logkeeper authenticates the bound end and full ciphertext chain before releasing any bytes, then checks each chunk again before delivery.
--- Both passes check signed writer batches, including masking and positioned plaintext commitments across chunk boundaries.
+-- Both passes check signed writer batches, including positioned plaintext commitments across chunk boundaries.
 -- Each chunk must match both the chain and the commitments authenticated in the first pass.
 -- A v2 manifest can only acknowledge this authenticated export.
 -- RTDB chooses the 16-record object layout, checks the extents used by retirement and preserves the exact ciphertext.
@@ -1187,7 +1256,7 @@ rule HeadLeaseExcludesASuccessorFence {
 
 rule DeclaredLossRestsOnItsCertificate {
     -- A declared loss seals End without a quorum fence, so no quorum fence certificate bounds the lost writer's appends.
-    -- Its safety rests on rtdb.allium Provider contract LK-10 and on the Logkeeper LossCertificate the End records (RootBasis::Lost): every member the evidence does not name signed a Fenced position of the lost segment in the judged round, so it admits no append of the segment again, and the named members are accounted by X-4 alone (QuorumGoneAfterDeclaration).
+    -- Its safety rests on rtdb.allium Provider contract LK-10 and on the Logkeeper LossCertificate the End records (EndCause::Lost): every member the evidence does not name signed a Fenced position of the lost segment in the judged round, so it admits no append of the segment again, and the named members are accounted by X-4 alone (QuorumGoneAfterDeclaration).
     -- Each registered seal keeps a distinct binding to its keeper handle until its own guard is dropped, even when binding numbers wrap.
     -- The final check of an unrooted segment needs a handle for the same cell, domain, pool and database.
     -- A reply from any outstanding keeper at that check vetoes the loss before the register write.
@@ -1454,7 +1523,7 @@ rule RecordDeclaredLoss {
     -- Logkeeper refuses a lower point InvalidBasis (law::loss_covers, DurablePoint::covers); its predecessor walk refuses on an unreadable predecessor, an exhausted walk, or a found checkpoint that fails verification, and never falls back to the birth basis below it.
     -- The cell judges the same cover (cell/src/decide.rs loss_cover) before it writes a successor root or sends the seal.
     -- One End has no root: the segment before the hot one is lost too, no checkpoint covers its end, and each of its members either signs that it stores nothing or is silent and named by its own id in the confirmed statement (X-4; log/src/unread.rs DatabaseLog::account_replaced, cell/src/lifecycle/seats/loss.rs give_up_replaced). The certified end is then the end that the hot genesis records for that segment (Logkeeper SegmentGenesis::replaced_end).
-    -- The successor starts at the newest checkpoint below that end, and the acknowledged records between the two are lost. The End's control record names that start (log/src/lost_end.rs Survivor), the successor's first seat compares its birth basis with it, and collection counts as surviving only what is at or below it (DatabaseLog::surviving).
+    -- The successor starts at the newest checkpoint below that end, and the acknowledged records between the two are lost. The End's control record names that start, its position, its chain and the database that the position belongs to (log/src/lost_end.rs Survivor). That database is the lost one, or the one that the lost one was born of where it was lost before its first own root, and an empty start names none. The successor's first seat compares its birth basis with it, and collection counts as surviving only what is at or below it (DatabaseLog::surviving).
     -- That checkpoint covers everything below the segment that is given up. An older segment that no root covers can still be stored whole, and its members are not asked, so the cell refuses LOSS_UNCOVERED and declares nothing (cell/src/lifecycle/seats/loss.rs loss_durable, log/src/unread.rs account_replaced).
     -- The cell tries the writerless recovery before it accepts that statement, in the birth and again before the seal. A member that supplies the records in between makes the seal refuse.
     -- The seal waits out the lost writer's lease after that, so the register asks every member once more between its judgement of the End and the conditional write, and any answer refuses LOSS_REFUTED with nothing written (log/src/scoped_head/replaced_members.rs refuse_an_answering_member). An End without a root needs a sender that can ask: with none, the register refuses it.
@@ -1474,9 +1543,9 @@ rule RecordDeclaredLoss {
     -- A catalog lookup requires the inner publication to name both the requested digest and the physical position of the enclosing checkpoint.
     -- A newer publisher carrying an earlier catalog position cannot hide an exact candidate or replace a missing owned root.
     -- Wake, fork, loss and covered puncture lookups select the entire checkpoint reference across all publishers at the physical position.
-    -- Only a checkpoint backs an owned image, and a birth image must match its empty or fork basis and cut, including on a declared loss.
-    -- A committed checkpoint has the encoded mask, while a sealed park may raise it through the cut.
-    -- Fork selection fixes the parent checkpoint reference (root, chain, mask and physical cut) as well as the registered catalog.
+    -- Only a checkpoint backs an owned image. A birth image must match its empty or fork basis and stands at position zero of its own log, including on a declared loss.
+    -- A checkpoint states no masking mark. The root states its own, and the annex of a parked or ended head states that of the log's end, which can be greater.
+    -- Fork selection fixes the parent checkpoint reference (root digest, chain and physical cut) as well as the registered catalog.
     -- The cut, inherited floor and outstanding family erases come from that selection even if a later publisher certifies the same catalog.
     -- An absent selected object refuses the open, and an owned root without its checkpoint cannot lower the durable point.
     -- The durable point is the newest checkpoint over the roots the database owns by record: its root register's published roots and each root a live fork edge admitted, never one it only pins provisionally (fold-persisted durable_roots::durable_point, newest_owned_checkpoint). At one position a published root precedes a copy only an edge keeps.
@@ -1556,8 +1625,8 @@ rule RecoverWriterlessBoundary {
     -- The cell derives that point from sealed evidence alone (Logkeeper SPEC 4 WB1-WB4), for the birth of the loss's successor, before the seal waits out the lost writer's lease:
     -- a reader opens the head's recorded cut, replays the newest root and the sealed predecessor's records through exactly sealed_through, projects every row and version into files and a catalog of the database's own, and certifies the root with Logkeeper Checkpoint::boundary over the fence the hot genesis carries.
     -- It reads no record above sealed_through and appends to no segment.
-    -- The masking fold resumes at the checked opening image's cut and outer marker inside the sealed segment, otherwise at its genesis.
-    -- Later listings cannot change the opening cut. Neither segment's masking floor may regress, and each page must advance without a gap or overflow.
+    -- The masking fold starts from the opening image's mark and reads the masking byte of each record above that image's cut.
+    -- Later listings cannot change the opening cut. The mark may not regress, and each page must advance without a gap or overflow.
     -- The projection is masked under every erase the lineage chain's ledgers acknowledged, those above sealed_through included.
     -- A family erase that this database has not resolved is the exception: its own versions that carry the unit stay in the files, and the family mask hides them from every reader.
     -- The next resolution names them: the database's own writer makes it if the loss is refused, and the successor's writer if the loss is declared.
@@ -1584,7 +1653,7 @@ rule RecoverWriterlessBoundary {
     -- Each conditional promotion requires the exact staged identity at that epoch on the actual register predecessor.
     -- A later published position refuses both staging and promotion, even when a park or in-place roll retained the epoch.
     -- A checked wake checkpoint supplies independent evidence for a parked predecessor.
-    -- A retry and a publisher both resolve the register winner and check its stored checkpoint against the sealed predecessor, chain and masking floor.
+    -- A retry and a publisher both resolve the register winner. They check its stored checkpoint against the sealed predecessor and chain, and its root against the masking mark.
     -- The winner a read observes is the predecessor's or the published point of an applied conditional write at a named arrival; staging and withheld proposals never create one (RTDB.System.Multi.RegisterWinner.winner_source).
     -- The published output is bound through that observed winner and the durable object carrying its catalog, never through a conditional write's reply: a matching winner does not identify which writer's attempt applied, and a competing catalog, an object absent at the barrier or a missing named file selects or opens nothing.
     -- An empty predecessor at the same position has its own signed base chain. Its fence and the earlier published checkpoint are checked independently.
@@ -1647,25 +1716,22 @@ invariant DeclaredLossCoversSuffix {
 -- A seal commits a digest-bound SealEnvelope for one database, exact head revision, transition and annex choice.
 -- A lost CAS returns the observed HeadMoved or Ended verdict after readback and does not try a newer predecessor.
 -- An ordinary operation may reprepare over a checked annex-only move on the same logical seal.
--- A prepared lifecycle Park compares its exact predecessor and publishes its control digest in the Cold seal.
+-- A prepared lifecycle Park compares its exact predecessor and publishes its control in the annex of the Cold seal.
 -- Its recorded time and frame digest are staged as an immutable preparation in the database's tagged preparation object, under its predecessor version and the digest bound to the predecessor, root, position, chain, prepared annex and any Restore input.
 -- The Cold CAS opens only that cut and publishes it with the original optional time and the exact annex.
 -- An annex conflict invalidates the prepared Park.
 -- Resume explicitly sets the selected annex on a Cold-to-Hot seal.
 -- The register opens the preparation at the envelope digest and checks the successor plan before installing it.
 -- An envelope rebuilt with changed parts returns a definite EnvelopeMismatch.
--- A prepared Home move carries the selected Move control digest in the seal over its exact observed predecessor.
+-- A prepared Home move carries the digest of the selected Move control in the seal over its exact observed predecessor.
 -- The conditional register write compares that digest with the predecessor's Move control and keeps its annex, Cold image and feed identity in the authorized destination pool.
 -- When scope refuses an already adopted Move before comparing its version, the caller checks fresh predecessor evidence.
--- An observation opens any named standing or neutral record by digest and verifies its kind before using it.
--- The End of an ordered drop also shows its order in the annex, in the room of the open deadline slots, which such an End never has.
--- The digest-bearing annex preserves the floor, deadline roots and collection coordinates in at most 238 bytes.
--- Its prefix is 19 bytes, leaving 219 bytes for flags and the simultaneous maximum of all sections.
--- Pending deadline groups and ordered lineage namespaces are in the immutable neutral record.
+-- An observation reads Standing, Move and Resume from the annex itself, and opens the evidence that they name by its digest.
+-- The End of an ordered drop also shows its order in the annex.
 -- Cross-pool adoption passes the exact predecessor and selected Move digest to the tagged head write.
 -- A write without the explicit Move selection cannot change a Cold head's pool.
 
--- A successor or split End selects its prepared immutable envelope in the same exact-predecessor CAS as the terminal head.
+-- A successor or split End selects its stored evidence in the same exact-predecessor CAS as the terminal head.
 -- Heads::seal commits every terminal End through a SealEnvelope and applies Logkeeper's quorum judgment for Hot loss.
 -- An unpublished envelope supplies no End verdict.
 -- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.
@@ -1736,7 +1802,7 @@ invariant DeclaredLossCoversSuffix {
 -- The held sender removes positions only after checking each ordinal and preserves every record descriptor in order.
 -- Logkeeper reads each positioned record directly, checking its ordinal while constructing the same root as at send time.
 -- The sealed packet must refine that claim even when a tighter limit would also admit all signed times.
--- Each sending origin folds the ordered input bytes and masking bits before Logkeeper encryption.
+-- Each sending origin folds the ordered input bytes, the masking byte of each frame among them, before Logkeeper encryption.
 -- The prepared group must reproduce that fold as well as the positioned plaintext root.
 -- The signed predecessor and end fix the count, including repeated commitments.
 -- An empty candidate stops at the predecessor and cannot refine a nonempty send.

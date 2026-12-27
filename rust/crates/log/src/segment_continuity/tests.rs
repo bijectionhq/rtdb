@@ -1,7 +1,10 @@
 use logkeeper_contract::{
-    CellId, Checkpoint, DbId, DbRef, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, SegmentRef, SignedPosition, Signer, chain_base,
+    Checkpoint, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, SegmentRef, SignedPosition, Signer, chain_base,
 };
 use logkeeper_testkit::TestIdentities;
+use uuid::Uuid;
+
+use crate::{log_address::log_ref, memory::named};
 
 use super::*;
 
@@ -16,20 +19,19 @@ struct Roll {
 impl Roll {
     fn new() -> Self {
         let writer = Signer::from_seed(&[1; 32]);
-        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
+        let log_ref = log_ref(&named("cell", "pool").db(Uuid::from_u128(1)));
         let prior = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_database(db.db),
-            db,
+            feed_key: FeedKey::for_log(log_ref.log),
+            log_ref,
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: writer.public_key(),
             base: Lsn(1),
-            predecessor: Predecessor::Empty,
+            predecessor: Predecessor::Empty { opaque_root_digest: [9; 32] },
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
-            masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
@@ -91,7 +93,7 @@ fn genesis_authenticates_the_domain_and_refuses_prior_formats() {
     assert_eq!(genesis.format, LOG_FORMAT);
     assert_eq!(SegmentGenesis::decode(&genesis.bytes()), Some(genesis.clone()));
     let mut foreign = genesis.clone();
-    foreign.db.pool.domain = logkeeper_contract::DomainId::new("foreign").unwrap();
+    foreign.log_ref.owner.scope = logkeeper_contract::ScopeId::new("foreign").unwrap();
     assert_ne!(genesis.id(), foreign.id());
     for format in 22..LOG_FORMAT {
         let previous = SegmentGenesis { format, ..genesis.clone() };
@@ -109,11 +111,11 @@ fn fence(identities: &TestIdentities, prior: &SegmentGenesis, end: BatchEnd) -> 
 #[test]
 fn continuity_across_pools_requires_the_same_domain_and_each_writer_binding() {
     let mut roll = Roll::new();
-    roll.next.db.pool = logkeeper_testkit::test_pool("after-move");
+    roll.next.log_ref.owner = logkeeper_testkit::test_group("after-move");
     assert_eq!(roll.check(), Err(ContinuityRefusal::MalformedGenesis));
     roll.next = logkeeper_testkit::bind_writer(roll.next);
     assert!(roll.check().is_ok());
-    roll.next.db.pool.domain = logkeeper_contract::DomainId::new("other").unwrap();
+    roll.next.log_ref.owner.scope = logkeeper_contract::ScopeId::new("other").unwrap();
     roll.next = logkeeper_testkit::bind_writer(roll.next);
     assert_eq!(roll.check(), Err(ContinuityRefusal::OtherPredecessor));
 }
@@ -295,11 +297,11 @@ fn segment_continuity_checks_a_parked_predecessors_fenced_checkpoint() {
     let mut roll = Roll::new();
     let end = BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain };
     let segment = SegmentRef::new(roll.prior.clone());
-    let checkpoint = Checkpoint::sealed(&segment, end.last, end.chain, [5; 32], Lsn(0), fence(&roll.identities, &roll.prior, end), Some(roll.held));
+    let checkpoint = Checkpoint::sealed(&segment, end.last, end.chain, [5; 32], fence(&roll.identities, &roll.prior, end), Some(roll.held));
     roll.next.predecessor = Predecessor::Checkpoint(Box::new(checkpoint));
     assert_eq!(roll.check(), Ok(end));
 
-    let writer_checkpoint = Checkpoint::committed(&segment, end.last, end.chain, [5; 32], Lsn(0),
+    let writer_checkpoint = Checkpoint::committed(&segment, end.last, end.chain, [5; 32],
         BatchSeal::sign_batch(&roll.writer, end.segment, end.last, roll.held.previous_last,
             roll.held.previous, end.chain, roll.held.plain_root, end.last));
     roll.next.predecessor = Predecessor::Checkpoint(Box::new(writer_checkpoint));
@@ -311,7 +313,7 @@ fn a_bare_fence_is_neither_a_wake_nor_a_handover_checkpoint() {
     let mut roll = Roll::new();
     let end = BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain };
     let bare = Checkpoint::sealed(&SegmentRef::new(roll.prior.clone()), end.last, end.chain,
-        logkeeper_contract::NO_ROOT, Lsn(0), fence(&roll.identities, &roll.prior, end), Some(roll.held));
+        logkeeper_contract::NO_ROOT, fence(&roll.identities, &roll.prior, end), Some(roll.held));
     bare.verify_evidence(&roll.identities).unwrap();
 
     let Predecessor::Segment { checkpoint, .. } = &mut roll.next.predecessor else { unreachable!() };
@@ -329,10 +331,11 @@ fn cold_install_matches_every_planned_coordinate() {
     let roll = Roll::new();
     let genesis = roll.prior;
     let last = genesis.last_allowed;
-    let empty = Predecessor::Empty;
-    assert!(matches_cold_install(&genesis, Lsn(1), last, &empty, Lsn(0)));
-    assert!(!matches_cold_install(&genesis, Lsn(2), last, &empty, Lsn(0)));
-    assert!(!matches_cold_install(&genesis, Lsn(1), Lsn(0), &empty, Lsn(0)));
-    assert!(!matches_cold_install(&genesis, Lsn(1), last, &roll.next.predecessor, Lsn(0)));
-    assert!(!matches_cold_install(&genesis, Lsn(1), last, &empty, Lsn(1)));
+    let empty = genesis.predecessor.clone();
+    assert!(matches_cold_install(&genesis, Lsn(1), last, &empty));
+    assert!(!matches_cold_install(&genesis, Lsn(2), last, &empty));
+    assert!(!matches_cold_install(&genesis, Lsn(1), Lsn(0), &empty));
+    assert!(!matches_cold_install(&genesis, Lsn(1), last, &roll.next.predecessor));
+    let other = Predecessor::Empty { opaque_root_digest: [8; 32] };
+    assert!(!matches_cold_install(&genesis, Lsn(1), last, &other));
 }

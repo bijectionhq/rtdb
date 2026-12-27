@@ -21,7 +21,6 @@
     "proof::laws::a_decision_stays_with_its_head": "verification/verus/head_gives_way/laws.rs",
     "proof::end_step::needs_its_control": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::takes": "rust/crates/log/src/database_scope/end_step.rs",
-    "proof::end_step::form": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::fenced": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::left_by_a_loss": "rust/crates/log/src/database_scope/end_step.rs"
   },
@@ -192,23 +191,6 @@
         {
           "file": "rust/crates/log/src/database_scope/end_step.rs",
           "function": "takes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_standing_that_a_record_shadows": {
-      "defect": "A standing is written into the annex while the head names a record.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "find": "    } else if !named {\n        Form::Inline",
-          "replace": "    } else if true {\n        Form::Inline"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "function": "form",
           "category": "postcondition not satisfied"
         }
       ]

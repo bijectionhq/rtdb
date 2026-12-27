@@ -127,13 +127,10 @@ struct ControlDispatcher {
 }
 
 impl ControlDispatcher {
-    async fn head_reference(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<logkeeper_contract::DbRef> {
-        Ok(logkeeper_contract::DbRef {
-            cell: logkeeper_contract::CellId::new(cell.as_str())
-                .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "Invalid keeper cell"))?,
-            pool: self.registers.control_records().log_pool(pool).await?,
-            db: logkeeper_contract::DbId(db.0.as_u128()),
-        })
+    /// The head of `db`, which `pool` addresses.
+    async fn head(&self, pool: &Pool, db: Db) -> Result<logkeeper_contract::ReadResult<rtdb_log::scoped_head::HeadObservation>> {
+        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
+        Ok(self.heads.read(&self.registers.control_records().placed(&cell, pool, db).await?).await)
     }
 }
 
@@ -142,10 +139,9 @@ impl ActDispatcher for ControlDispatcher {
     async fn arm_birth(&self, pool: &Pool, db: Db, budget: &DispatchBudget) -> Result<()> {
         // Before a record stands under the id: the record of a refused birth would let its writer reach the id, and learn that
         // somebody used it.
-        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
-        match self.heads.read(&self.head_reference(&cell, pool, db).await?).await {
+        match self.head(pool, db).await? {
             Err(logkeeper_contract::Refusal::NotFound) => {}
-            Err(logkeeper_contract::Refusal::RetiredUnborn { .. }) => return Err(Anomaly::from_code(
+            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::PLANNED_ENDED, format!("{db} ended unborn; no database is born under it"))),
             Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{db} has a head"))),
             Err(error) => return Err(rtdb_log::log_error(error)),
@@ -160,9 +156,8 @@ impl ActDispatcher for ControlDispatcher {
     }
 
     async fn ended_unborn(&self, pool: &Pool, db: Db) -> Result<bool> {
-        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
-        match self.heads.read(&self.head_reference(&cell, pool, db).await?).await {
-            Err(logkeeper_contract::Refusal::RetiredUnborn { .. }) => Ok(true),
+        match self.head(pool, db).await? {
+            Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(true),
             Ok(_) | Err(logkeeper_contract::Refusal::NotFound) => Ok(false),
             Err(error) => Err(rtdb_log::log_error(error)),
         }
@@ -1659,7 +1654,7 @@ impl ControlHandler {
         let requester = crate::disposal::DisposalRequester { pool: &pool, node: &node };
         let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
         let registers = self.plane.registers();
-        let heads = crate::disposal::HeadRegisters::new(self.plane.control.cell.clone(), registers.directory().shared().objects().clone(), registers.control_records());
+        let heads = crate::disposal::HeadRegisters::new(self.plane.control.cell.clone(), Arc::clone(&self.plane.heads), registers.control_records());
         let membership = self.plane.membership();
         crate::disposal::RegisterDisposer(registers)
             .fire_register_disposal(&self.plane.control.cell, &requester, membership.as_ref(), &heads, now, &key)

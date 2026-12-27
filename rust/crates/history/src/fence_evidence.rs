@@ -1,15 +1,12 @@
 //! A checkpoint bound to a fence decision or the retirement of an unborn database.
 
-#[path = "fence_evidence_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod fence_evidence_step;
 #[path = "fence_evidence_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_evidence_w29_step;
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, EvidenceVerifier, Lsn, RootBasis, UnbornFenceReceipt};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, DurablePoint, EvidenceVerifier, LogId, Lsn};
 
-use crate::certificate::Invalid;
+use crate::{certificate::Invalid, unborn::UnbornFenceReceipt};
 use fence_evidence_w29_step as step;
 
 /// Selection contents and digests can identify erased rows. Only the fact
@@ -196,7 +193,7 @@ pub fn verify_unborn(
     if fence.bytes() != bytes
         || fence.child.cell.as_str() != cell
         || fence.child.pool.name.as_str() != pool
-        || fence.child.db != DbId(u128::from_be_bytes(child))
+        || fence.child.db.into_bytes() != child
         || fence.feed_key.as_bytes() != feed_key
         || fence.reservation != reservation
         || fence.decision != decision
@@ -225,8 +222,8 @@ impl FencedCheckpoint {
         if checkpoint.bytes() != bytes
             || claim.writer_epoch == 0
             || writer_epoch != claim.writer_epoch
-            || checkpoint.db.db != DbId(u128::from_be_bytes(claim.database))
-            || checkpoint.genesis().db != checkpoint.db
+            || checkpoint.log_ref.log != LogId(u128::from_be_bytes(claim.database))
+            || checkpoint.genesis().log_ref != checkpoint.log_ref
             || checkpoint.through != Lsn(claim.through)
             || checkpoint.chain != claim.chain
             || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })
@@ -236,8 +233,25 @@ impl FencedCheckpoint {
         Ok(Self(checkpoint))
     }
 
+    /// Whether a parked head that states `opaque_root_digest` and carries `proof` ([`durable_point_bytes`]) stands on this
+    /// very fence. Bytes that are no such proof bind nothing, and neither does a checkpoint without a root.
+    pub fn binds_head(&self, opaque_root_digest: &[u8], proof: &[u8]) -> bool {
+        self.0.has_root()
+            && opaque_root_digest == self.0.opaque_root_digest.as_slice()
+            && proof == durable_point_bytes(&DurablePoint::Checkpoint(Box::new(self.0.clone())))
+    }
+
     pub fn into_checkpoint(self) -> Checkpoint {
         self.0
+    }
+}
+
+/// The proof of a head as RTDB's wire carries it, in the form of Logkeeper's head record: a zero for the empty log, or a one
+/// and the canonical bytes of the checkpoint.
+pub fn durable_point_bytes(point: &DurablePoint) -> Vec<u8> {
+    match point {
+        DurablePoint::Empty => vec![0],
+        DurablePoint::Checkpoint(checkpoint) => [&[1][..], &checkpoint.bytes()].concat(),
     }
 }
 
@@ -251,7 +265,7 @@ impl VerifiedFence {
         cell: &str, identities: &dyn EvidenceVerifier, claim: FenceClaim, writer_epoch: u64, bytes: &[u8],
     ) -> Result<Self, Invalid> {
         let checkpoint = FencedCheckpoint::bind(claim, writer_epoch, bytes)?.into_checkpoint();
-        if checkpoint.db.cell.as_str() != cell {
+        if checkpoint.log_ref.cluster.as_str() != cell {
             return Err(Invalid::Identity);
         }
         checkpoint.verify_evidence(identities).map_err(|_| Invalid::Seal)?;
@@ -259,24 +273,91 @@ impl VerifiedFence {
     }
 
     pub fn cell(&self) -> &str {
-        self.0.db.cell.as_str()
+        self.0.log_ref.cluster.as_str()
     }
 
     pub(crate) fn anchor(&self) -> (u128, u64) {
         (self.0.genesis().id().0, self.0.through.0)
-    }
-
-    pub fn binds_root(&self, root: &[u8], basis: &[u8], last_masking: u64) -> bool {
-        fence_evidence_step::masked_through(self.0.last_masking.0, last_masking)
-            && self.0.names(root)
-            && fence_evidence_step::basis_names(RootBasis::decode(basis).map(|basis| basis.checkpoint() == Some(&self.0)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_contract::{CellId, DbRef, DomainId, FeedKey, PoolId, PoolName};
+    use logkeeper_contract::{
+        ClusterId, ED25519, FeedKey, FenceCertificate, GroupId, IdentitySignature, KeeperId, LOG_FORMAT, LogRef, Member, NO_ROOT, NodeId,
+        OwnerGroup, Predecessor, ScopeId, SegmentGenesis, Signer, StoreIncarnation, Zone,
+    };
+    use rtdb_domain::placement::{PoolId, Scope};
+
+    fn parked(through: u64) -> Checkpoint {
+        let log_ref = LogRef {
+            cluster: ClusterId::new("cell").unwrap(),
+            owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new("pool").unwrap()),
+            log: LogId(7),
+        };
+        let genesis = SegmentGenesis {
+            format: LOG_FORMAT,
+            admission: 0, quiet_ms: 0,
+            log_ref: log_ref.clone(),
+            feed_key: FeedKey::for_log(log_ref.log),
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            writer_binding: IdentitySignature::new(Vec::new(), ED25519, Vec::new()).unwrap(),
+            segment_key: Signer::from_seed(&[5; 32]).public_key(),
+            base: Lsn(1),
+            predecessor: Predecessor::Empty { opaque_root_digest: [2; 32] },
+            members: (1..=3).map(|n| Member {
+                keeper: KeeperId(n), zone: Zone::new(format!("z{n}")).unwrap(), store: StoreIncarnation::volatile(KeeperId(n)),
+            }).collect(),
+            nonce: 1,
+            last_allowed: Lsn(100),
+        };
+        Checkpoint {
+            log_ref, through: Lsn(through), chain: [3; 32], opaque_root_digest: [4; 32],
+            evidence: CheckpointEvidence::Sealed {
+                genesis: genesis.header(), fence_certificate: FenceCertificate { replies: Vec::new() }, tip: None,
+            },
+        }
+    }
+
+    fn proof_of(checkpoint: Checkpoint) -> Vec<u8> { durable_point_bytes(&DurablePoint::Checkpoint(Box::new(checkpoint))) }
+
+    #[test]
+    fn a_fence_binds_the_head_that_carries_its_own_checkpoint_and_root() {
+        let fence = FencedCheckpoint(parked(9));
+        assert!(fence.binds_head(&[4; 32], &proof_of(parked(9))));
+    }
+
+    #[test]
+    fn a_fence_binds_no_head_of_another_root() {
+        let fence = FencedCheckpoint(parked(9));
+        for digest in [&[5; 32][..], &[4; 31], &[]] { assert!(!fence.binds_head(digest, &proof_of(parked(9)))); }
+        // The proof names the other root too, so only the fence disagrees.
+        assert!(!fence.binds_head(&[5; 32], &proof_of(Checkpoint { opaque_root_digest: [5; 32], ..parked(9) })));
+        let bare = || Checkpoint { opaque_root_digest: NO_ROOT, ..parked(9) };
+        assert!(!FencedCheckpoint(bare()).binds_head(&NO_ROOT, &proof_of(bare())), "a bare seal names no root to stand on");
+    }
+
+    #[test]
+    fn a_fence_binds_no_head_with_another_checkpoint() {
+        let fence = FencedCheckpoint(parked(9));
+        for other in [parked(8), Checkpoint { chain: [6; 32], ..parked(9) }] {
+            assert!(!fence.binds_head(&[4; 32], &proof_of(other)));
+        }
+        assert!(!fence.binds_head(&[4; 32], &durable_point_bytes(&DurablePoint::Empty)));
+    }
+
+    #[test]
+    fn a_fence_binds_no_head_with_a_malformed_proof() {
+        let fence = FencedCheckpoint(parked(9));
+        let proof = proof_of(parked(9));
+        let trailing = [proof.as_slice(), &[0]].concat();
+        let retagged = [&[2][..], &proof[1..]].concat();
+        for malformed in [&[][..], &[1], &proof[1..], &proof[..proof.len() - 1], trailing.as_slice(), retagged.as_slice()] {
+            assert!(!fence.binds_head(&[4; 32], malformed));
+        }
+    }
 
     #[test]
     fn only_a_resolution_for_the_exact_target_can_exclude_publication() {
@@ -311,12 +392,12 @@ mod tests {
 
     #[test]
     fn unborn_retirement_requires_the_whole_original_reservation() {
+        let name = |text: &str| text.to_owned();
         let fence = UnbornFenceReceipt {
-            child: DbRef {
-                cell: CellId::new("cell").unwrap(),
-                pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("pool").unwrap()),
-                db: DbId(7),
-            },
+            child: Scope {
+                cell: name("cell").try_into().unwrap(),
+                pool: PoolId::new(name("domain").try_into().unwrap(), name("pool").try_into().unwrap()),
+            }.db(uuid::Uuid::from_u128(7)),
             feed_key: FeedKey::new(b"reserved".to_vec()).unwrap(),
             reservation: [1; 32],
             decision: [2; 32],

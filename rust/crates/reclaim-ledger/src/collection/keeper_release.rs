@@ -8,10 +8,9 @@
 use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_contract::{
-    CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, Refusal, SegmentId, StoreIncarnation, Zone,
-};
+use logkeeper_contract::{DurablePoint, Head, KeeperId, Member, Refusal, SegmentId, StoreIncarnation, Zone};
 use rtdb_blob::{BlobMeta, CreateOutcome, ListContinuation, ReplaceOutcome, Tag, key::ObjectKey};
+use rtdb_domain::{names::PoolName, placement::{DbRef, PoolId}};
 use rtdb_effects::plan::drive;
 use rtdb_log::{
     DatabaseLog, KeeperJournaled, database_scope::{DepartingKeeper, DepartureCursor, MemberReleased, RecordedStoreDestruction, SegmentKeepers},
@@ -166,7 +165,7 @@ impl LocalReconciliation {
             Err(Refusal::Busy | Refusal::NotFound) => return Ok(false),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        if head.pool != log.db.pool || matches!(head.value, logkeeper_contract::Head::End { .. }) { return Ok(false); }
+        if !log.holds_pool(&head) || matches!(head.value, Head::Ended { .. }) { return Ok(false); }
         Ok(self.0.advance_pass(ledger, Some(issued_through)).await? == DepartureProgress::More)
     }
 }
@@ -290,7 +289,7 @@ fn work_key(database: Uuid, key: &ObjectKey) -> Result<ObjectKey> {
 
 fn work_index(key: &ObjectKey) -> Option<(&str, Uuid, ObjectKey)> {
     let (owner, database, segment) = KeeperWork::read(key)?;
-    let pool = rtdb_log::log_address::data_pool(owner)?.as_str().to_owned();
+    let pool = PoolName::try_from(owner.to_owned()).ok()?.as_str().to_owned();
     if pool != owner { return None; }
     let index = CollectionKey::KeeperRelease { database, segment, pool }.encode().ok()?;
     Some((owner, database, index))
@@ -372,7 +371,7 @@ impl KeeperRelease {
 
     fn key(&self) -> CollectionKey {
         CollectionKey::KeeperRelease {
-            database: Uuid::from_u128(self.kept.db.db.0), segment: Uuid::from_u128(self.kept.segment.0),
+            database: self.kept.db.db, segment: Uuid::from_u128(self.kept.segment.0),
             pool: self.pool().to_owned(),
         }
     }
@@ -395,8 +394,9 @@ impl KeeperRelease {
         if stored.pool != pool || !owed_step::row_stands(stored.format, KEEPER_RELEASE_FORMAT, stored.members.len()) {
             return Err(malformed_release());
         }
-        let place = CellId::new(stored.cell).zip(DomainId::new(stored.domain)).zip(rtdb_log::log_address::data_pool(pool));
-        let Some(((cell, domain), name)) = place else { return Err(malformed_release()) };
+        let (Ok(cell), Ok(domain), Ok(name)) = (stored.cell.try_into(), stored.domain.try_into(), pool.try_into()) else {
+            return Err(malformed_release());
+        };
         let (mut chosen, mut members) = (Vec::new(), Vec::new());
         for member in stored.members {
             chosen.push(Member {
@@ -405,7 +405,7 @@ impl KeeperRelease {
             });
             members.push(member.bytes);
         }
-        let db = DbRef { cell, pool: PoolId { domain, name }, db: DbId(database.as_u128()) };
+        let db = DbRef { cell, pool: PoolId::new(domain, name), db: database };
         let kept = SegmentKeepers { db, segment: SegmentId(segment.as_u128()), members: chosen, issued_by_ms: stored.issued_by_ms };
         Ok(Self { kept, members })
     }
@@ -473,7 +473,7 @@ impl CollectionRecords<'_> {
     /// Only a durable create or a matching journal entry can take over an installation.
     /// A sealed register supplies no receipt, even if a delayed create restored the row.
     async fn journal_keeper_release(&self, kept: SegmentKeepers) -> Result<Option<KeeperJournaled<SegmentKeepers>>> {
-        let database = Uuid::from_u128(kept.db.db.0);
+        let database = kept.db.db;
         let owed = KeeperRelease::owed(kept)?;
         let key = owed.key().encode()?;
         let journal = journal_key(database, &key)?;
@@ -673,11 +673,9 @@ impl CollectionRecords<'_> {
     async fn parked_barrier(&self, log: &DatabaseLog) -> Result<Option<Box<logkeeper_contract::Checkpoint>>> {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
-        let logkeeper_contract::Head::Cold(image) = head.value else { return Ok(None) };
-        let logkeeper_contract::RootBasis::Checkpoint(checkpoint) = image.basis else { return Ok(None) };
-        if !checkpoint.db.same_database(&log.db) { return Ok(None); }
+        let Head::Sealed { proof: DurablePoint::Checkpoint(checkpoint), .. } = head.value else { return Ok(None) };
         let tip = checkpoint.genesis();
-        if !log.segment_key_state(&tip.db, tip.id()).await.is_tombstoned() { return Ok(None); }
+        if !log.segment_key_state(&log.db, tip.id()).await.is_tombstoned() { return Ok(None); }
         Ok(Some(checkpoint))
     }
 
@@ -958,15 +956,20 @@ mod tests {
         }
     }
 
+    fn placed(cell: &str, domain: &str, pool: &str, db: Uuid) -> DbRef {
+        DbRef {
+            cell: cell.to_owned().try_into().unwrap(),
+            pool: PoolId::new(domain.to_owned().try_into().unwrap(), pool.to_owned().try_into().unwrap()),
+            db,
+        }
+    }
+
     #[test]
     fn a_row_keeps_its_segment_and_each_members_state() {
         let database = Uuid::from_u128(7);
         let member = |id| Member { keeper: KeeperId(id), zone: Zone::new(format!("z{id}")).unwrap(), store: StoreIncarnation(id << 64) };
         let mut row = KeeperRelease::owed(SegmentKeepers {
-            db: DbRef {
-                cell: CellId::new("c1").unwrap(), db: DbId(7),
-                pool: PoolId { domain: DomainId::new("d1").unwrap(), name: rtdb_log::log_address::data_pool("p1").unwrap() },
-            },
+            db: placed("c1", "d1", "p1", database),
             segment: SegmentId(9), members: vec![member(1), member(2), member(3)], issued_by_ms: 5,
         }).unwrap();
         let inconsistent = SegmentKeepers { issued_by_ms: 4, ..row.kept.clone() };
@@ -995,10 +998,7 @@ mod tests {
         let ledger = CollectionRecords::new(&store);
         let database = Uuid::from_u128(7);
         let kept = SegmentKeepers {
-            db: DbRef {
-                cell: CellId::new("c").unwrap(), db: DbId(7),
-                pool: PoolId { domain: DomainId::new("d").unwrap(), name: rtdb_log::log_address::data_pool("p").unwrap() },
-            },
+            db: placed("c", "d", "p", database),
             segment: SegmentId(9), issued_by_ms: 5,
             members: (1..=3).map(|id| Member {
                 keeper: KeeperId(id), zone: Zone::new(format!("z{id}")).unwrap(), store: StoreIncarnation(id),

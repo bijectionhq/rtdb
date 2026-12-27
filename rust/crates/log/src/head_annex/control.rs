@@ -1,4 +1,4 @@
-//! A bounded control distinguishes standing data from three reserved
+//! A control is standing data or one of three reserved
 //! operations. No untyped annex write may introduce a reserved control.
 
 #![allow(unexpected_cfgs)]
@@ -80,43 +80,7 @@ pub(super) fn decode(value: u8) -> Option<ControlKind> {
     }
 }
 
-/// The bounded control occupies bits 8 to 10. Bit 9 is mandatory.
-/// A pending append (bit 10) belongs to a neutral digest (bit 8).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match pending {
-        None => 0x0200u16,
-        Some(false) => 0x0300,
-        Some(true) => 0x0700,
-    },
-))]
-pub(super) fn control_flags(pending: Option<bool>) -> u16 {
-    match pending {
-        None => 0x0200,
-        Some(false) => 0x0300,
-        Some(true) => 0x0700,
-    }
-}
-
-/// Retain the reserved high bits in the comparison to reject unknown flags.
-/// The outer option admits the word, the inner option specifies the digest.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match flags & 0xf700u16 {
-        0x0200 => Some(None),
-        0x0300 => Some(Some(false)),
-        0x0700 => Some(Some(true)),
-        _ => None,
-    },
-))]
-pub(super) fn read_control_flags(flags: u16) -> Option<Option<bool>> {
-    match flags & 0xf700 {
-        0x0200 => Some(None),
-        0x0300 => Some(Some(false)),
-        0x0700 => Some(Some(true)),
-        _ => None,
-    }
-}
-
-/// An end order replaces the slots digest in a terminal annex.
+/// Only the end of a drop shows an order, and an ended head has no open slots.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (ordered ==> kind == ControlKind::Terminal && !slots),
 ))]

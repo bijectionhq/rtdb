@@ -206,13 +206,13 @@
         }
       ]
     },
-    "a_checkpoint_that_forgets_an_erase_is_taken": {
-      "defect": "A checkpoint with another last erase certifies the root.",
+    "a_checkpoint_of_other_bytes_certifies": {
+      "defect": "A checkpoint that names other bytes certifies the root.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-          "find": "if !names_bytes || masking.0 != masking.1 {",
-          "replace": "if !names_bytes || masking.0 > masking.1 {"
+          "find": "    if !names_bytes { return Some(Uncertified::Foreign); }\n",
+          "replace": ""
         }
       ],
       "expect": [

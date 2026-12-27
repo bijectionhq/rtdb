@@ -33,32 +33,13 @@ pub(crate) fn selected_end(ended: bool, recorded: u64, selected: u64) -> bool {
     ended && recorded == selected
 }
 
-/// Only the fork basis identifies the start of the child's log.
-/// The lineage cut must also agree for the collection ledger to accept this ending.
+/// A fork child starts its own log at 0, so one that ended there wrote nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (end == cap && end == birth_cut),
+    ensures out == (forked && end == 0),
 ))]
 // lean-link: fork_disposal = RTDB.Cell.ForkList.atInheritance
-pub(crate) fn unwritten_fork(cap: u64, end: u64, birth_cut: u64) -> bool {
-    cap == end && birth_cut == end
-}
-
-/// Only a fork still at its inherited cut needs a root-register lookup.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if cap == end && birth == Some((true, end)) { Some(cap) } else { None },
-))]
-// lean-link: fork_disposal = RTDB.Cell.ForkList.probeRoot
-pub(crate) fn probe_root(cap: u64, end: u64, birth: Option<(bool, u64)>) -> Option<u64> {
-    let Some((true, cut)) = birth else { return None };
-    if unwritten_fork(cap, end, cut) { Some(cap) } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if registered { None } else { Some(cut) },
-))]
-// lean-link: fork_disposal = RTDB.Cell.ForkList.unregisteredCut
-pub(crate) fn unregistered_cut(cut: u64, registered: bool) -> Option<u64> {
-    if registered { None } else { Some(cut) }
+pub(crate) fn unwritten_fork(forked: bool, end: u64) -> bool {
+    forked && end == 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

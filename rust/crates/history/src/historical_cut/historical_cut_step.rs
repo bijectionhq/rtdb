@@ -96,15 +96,15 @@ pub(crate) fn is_birth_batch(begins: bool, end: u64, first: u64) -> bool {
     begins && end == first
 }
 
-/// Whether a birth record stands at the coordinates that its kind takes. An import is placed by its own root in a created
-/// segment, and every other birth stands at the origin.
+/// Whether a birth record stands at the coordinates that its kind takes. An import is placed by its own root in the
+/// first segment of its log. Every other birth is the first record of its log, on a line above what the child inherits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         imported ==> out == (created && placed_import),
-        !imported ==> out == at_origin,
+        !imported ==> out == on_own_line,
 ))]
-pub(crate) fn birth_is_placed(imported: bool, created: bool, placed_import: bool, at_origin: bool) -> bool {
-    if imported { created && placed_import } else { at_origin }
+pub(crate) fn birth_is_placed(imported: bool, created: bool, placed_import: bool, on_own_line: bool) -> bool {
+    if imported { created && placed_import } else { on_own_line }
 }
 
 /// Whether a birth leads from another database to the one of the cut.

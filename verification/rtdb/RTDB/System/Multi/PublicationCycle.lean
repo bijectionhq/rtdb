@@ -9,7 +9,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.PublicationCycle
 
 open _root_.Logkeeper.Ideal (Sys Agree history ChainInjective)
-open _root_.Logkeeper.Composition (RootRef)
+open RTDB.Log.RootStore (RootRef)
 open RTDB.Core.Resolve
 open RecoveredImage
 open HistoryReclamation (Post trimmed)

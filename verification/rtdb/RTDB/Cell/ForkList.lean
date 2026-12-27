@@ -73,25 +73,24 @@ theorem a_list_that_reads_the_register_first_is_not_enough :
 def selectedEnd (ended : Bool) (recorded selected : Nat) : Prop :=
   ended = true ∧ recorded = selected
 
-def atInheritance (cap last source : Nat) : Prop := source = last ∧ last = cap
+/-- A fork child that wrote nothing. Its log starts empty at position zero, whatever cut of the parent it was born from. -/
+def atInheritance (forked : Bool) (last : Nat) : Prop := forked = true ∧ last = 0
 
-def probeRoot (cap last : Nat) : Option (Bool × Nat) → Option Nat
-  | some (true, source) => if source = last ∧ last = cap then some cap else none
-  | _ => none
+/-- `disposal::unwritten_fork`: the end of a child skips its coverage only when the child wrote nothing and registered no root
+of its own. -/
+def skipsCoverage (forked registered : Bool) (last : Nat) : Prop := atInheritance forked last ∧ registered = false
 
-def unregisteredCut (cut : Nat) (registered : Bool) : Option Nat :=
-  if registered then none else some cut
-
-theorem only_an_unwritten_child_can_skip_coverage (ended registered : Bool) (recorded selected cap source : Nat)
+theorem only_an_unwritten_child_can_skip_coverage (ended forked registered : Bool) (recorded selected : Nat)
     (same : selectedEnd ended recorded selected) :
-    (probeRoot cap selected (some (true, source))).bind (fun cut => unregisteredCut cut registered) = some recorded ↔
-      atInheritance cap recorded source ∧ registered = false := by
+    skipsCoverage forked registered selected ↔ forked = true ∧ recorded = 0 ∧ registered = false := by
   rw [← same.2]
-  by_cases h : source = recorded ∧ recorded = cap
-  · cases registered <;> simp [probeRoot, unregisteredCut, atInheritance, h.1, h.2]
-  · simp [probeRoot, atInheritance, h]
+  exact and_assoc
 
-theorem no_root_probe_for_a_loss_successor (cap last source : Nat) :
-    probeRoot cap last (some (false, source)) = none := rfl
+theorem a_loss_successor_never_skips_coverage (registered : Bool) (last : Nat) :
+    ¬ skipsCoverage false registered last := fun skips => Bool.noConfusion skips.1.1
+
+/-- Control: the cut in the parent's log is no position of the child, so an end there does not tell an unwritten child. -/
+theorem an_end_at_the_cut_of_the_parent_is_not_unwritten (registered : Bool) (cut : Nat) (positive : 0 < cut) :
+    ¬ skipsCoverage true registered cut := fun skips => Nat.ne_of_gt positive skips.1.2
 
 end RTDB.Cell.ForkList

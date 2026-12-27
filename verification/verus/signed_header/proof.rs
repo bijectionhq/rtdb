@@ -35,9 +35,9 @@ mod carried {
     #[derive(Clone, Copy)]
     pub struct SegmentId(pub u128);
 
-    pub struct CellId(pub String);
+    pub struct ClusterId(pub String);
 
-    impl CellId { pub fn as_str(&self) -> &str { self.0.as_str() } }
+    impl ClusterId { pub fn as_str(&self) -> &str { self.0.as_str() } }
 
     #[derive(Clone, Copy)]
     pub struct ClockBounds { pub max_behind_us: u64, pub max_ahead_us: u64, pub max_rate_ppm: u32 }
@@ -57,7 +57,7 @@ mod carried {
     pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
     }
 }
-pub use carried::{CellId, ClockBounds, SegmentHeader, SegmentId};
+pub use carried::{ClusterId, ClockBounds, SegmentHeader, SegmentId};
 use carried::{
     extension_unsupported, malformed, misaligned, own_history, unaligned_cut, unfit_import, unheld_version, unmapped_version,
     unsupported_stream,

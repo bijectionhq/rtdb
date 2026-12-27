@@ -1619,7 +1619,7 @@ fn registered_image<'a>(
     let identity = history_floor::root_identity(root);
     // Both callers opened this exact root through RootObject::stored,
     // which checked its bytes against the carried checkpoint's digest.
-    let entry = register.published_image(identity, &image.basis.checkpoint()?.root)?;
+    let entry = register.published_image(identity, &image.basis.own_checkpoint()?.opaque_root_digest)?;
     if entry.object().is_some() && root.through.0 != identity.0 { return None; }
     Some(entry)
 }
@@ -1627,9 +1627,8 @@ fn registered_image<'a>(
 /// What the newest published root of a database reads as.
 pub(super) enum Covered {
     Image(Option<durable_roots::ColdRoot>),
-    /// Every stored object of that root that was found is damaged. A later root replaces it, or the wake of a parked
-    /// database, whose head holds the root ([`durable_roots::publication::put_cold_if_missing`]). No root is named where
-    /// it is the birth root, which the head of a parked database gives too ([`durable_roots::restore_birth_object`]).
+    /// Every stored object of that root that was found is damaged. A later root replaces it. The head names a root by its
+    /// digest alone, so it gives no copy. No root is named where it is the birth root.
     Damaged(Option<RegisteredRoot>, Anomaly),
 }
 
@@ -1679,7 +1678,10 @@ async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limi
     let mut cut = retained_cut(member, register.as_ref());
     // The register names no owner. The successor of a lost replacement was born on a catalog of that one, which its birth and
     // its reference name, so nothing of its own lies at position zero.
-    if cut.live.iter().any(|&(_, at, _)| at == 0) && lineage::incoming_birth_catalog(store, member).await?.is_some() {
+    // A child that was born on a projection of its own does keep that catalog there.
+    if cut.live.iter().any(|&(_, at, _)| at == 0)
+        && lineage::incoming_birth_catalog(store, member).await?.is_some_and(|(owner, _)| owner != member)
+    {
         cut.live.retain(|&(_, at, _)| at != 0);
     }
     admit_entries(0, cut.live.len(), limit)?;
@@ -1690,7 +1692,7 @@ async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limi
     let (mut unborn, mut ended) = (false, false);
     let birth = if !disposed && cut.published.is_empty() && !records.has_final_retirement(member).await? {
         match covered_image(store, member, &cut).await? {
-            Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
+            Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.catalog_at().0, fork.catalog_root().digest)),
             Some(durable_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
             Some(durable_roots::ColdRoot::Imported(imported)) => Some((imported.owner, 0, imported.root_publish.root)),
             Some(durable_roots::ColdRoot::Empty { .. }) => None,
@@ -1861,7 +1863,7 @@ impl Reclamation<'_> {
         &self, log: &DatabaseLog, observed: rtdb_log::scoped_head::HeadObservation, floor: RestorableFloor,
     ) -> Result<Collected> {
         let db = log.database();
-        if rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head(&observed.head.value).is_some()
+        if matches!(observed.head.value, Head::Sealed { .. })
             && let Some(witnessed) = self.witnessed_lower(db).await
         {
             let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
@@ -1885,26 +1887,29 @@ impl Reclamation<'_> {
     async fn collect_confirmed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Collected> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;
-        if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
-            let lost = self.settled_loss(log, head, lost).await?;
-            let records = CollectionRecords::new(self.storage.store().as_ref());
-            // A released loss owns its pending drops and sends them again below.
-            if pending_keys != 0 && records.released_loss(lost).await?.is_none() {
-                return Ok(Collected { deleted: 0, pending: pending_keys, revisit: None });
-            }
-            return match self.release_lost(lost).await {
-                Ok(mut collected) => {
-                    collected.pending += usize::from(!self.retire_lost_log(log, lost).await?);
-                    Ok(collected)
-                }
-                Err(LossReleaseRefusal::Await(
-                    rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage
-                    | rtdb_reclaim::AwaitReason::LineageHoldsRemain,
-                )) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),
-                Err(error) => Err(error.into_anomaly(log.database())),
-            };
+        let lost = match rtdb_log::lost_end::LostEnd::checked(log.database(), head) {
+            Ok(lost) => lost,
+            Err(error) if error.code == rtdb_log::errors::MULTI_NOT_LOST => return self.collect_standing(log, head, pending_keys).await,
+            // A damaged loss is never collected as a drop.
+            Err(damaged) => return Err(damaged),
+        };
+        let lost = self.settled_loss(log, head, lost).await?;
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        // A released loss owns its pending drops and sends them again below.
+        if pending_keys != 0 && records.released_loss(lost).await?.is_none() {
+            return Ok(Collected { deleted: 0, pending: pending_keys, revisit: None });
         }
-        self.collect_standing(log, head, pending_keys).await
+        match self.release_lost(lost).await {
+            Ok(mut collected) => {
+                collected.pending += usize::from(!self.retire_lost_log(log, lost).await?);
+                Ok(collected)
+            }
+            Err(LossReleaseRefusal::Await(
+                rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage
+                | rtdb_reclaim::AwaitReason::LineageHoldsRemain,
+            )) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),
+            Err(error) => Err(error.into_anomaly(log.database())),
+        }
     }
 
     /// The loss as far as its log survives, with the slot of its issuer settled.
@@ -1926,8 +1931,7 @@ impl Reclamation<'_> {
 
     /// The pass over a database that has no successor of a loss.
     async fn collect_standing(&self, log: &DatabaseLog, head: &Versioned<Head>, pending_keys: usize) -> Result<Collected> {
-        self.restore_parked_birth(log, head).await;
-        if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {
+        if !matches!(head.value, Head::Ended { .. }) {
             match self.ship_recovery_checkpoint(log).await {
                 Ok(true) => {}
                 // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
@@ -1946,15 +1950,6 @@ impl Reclamation<'_> {
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
         self.certify_collected(log, head, lost, pending_keys, &mut collected).await?;
         Ok(collected)
-    }
-
-    async fn restore_parked_birth(&self, log: &DatabaseLog, head: &Versioned<Head>) {
-        if let Some(held) = durable_roots::ColdImage::of_cold_head(&head.value) {
-            // The head of a parked database gives its birth root again, without a wake. A wake is asked for where this fails.
-            if let Err(error) = durable_roots::restore_birth_object(self.storage.store().as_ref(), log.database(), head.version.0, &held).await {
-                tracing::warn!(database = %log.database(), code = %error.code.name, "A damaged birth root got no copy from its parked head");
-            }
-        }
     }
 
     async fn certify_collected(
@@ -1978,7 +1973,7 @@ impl Reclamation<'_> {
             let again = self.time.witness_scope().await?.upper().after_at_the_latest(SILENT_LEDGER_REPEAT.as_micros() as u64);
             collected.revisit = Some(Timestamp(disposal_plan::earliest_timestamp(collected.revisit.map(|at| at.0), again.0)));
         }
-        if !matches!(head.value, Head::End { .. }) {
+        if !matches!(head.value, Head::Ended { .. }) {
             collected.deleted += rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
                 self.storage.store().ephemeral_custody(), log.database(), self.storage.object_names(log.database()).await?,
             ).collect_retired(self.storage.object_retirement()).await?;
@@ -2015,15 +2010,15 @@ impl Reclamation<'_> {
         let bytes = store.read_object(key, ObjectRead::Fresh).await?;
         let image = durable_roots::RootObject::stored(db, key, &bytes)?;
         let invalid = || rtdb_log::log_error(rtdb_log::physical::Refusal::InvalidBasis);
-        let checkpoint = image.basis.checkpoint().ok_or_else(invalid)?;
+        let checkpoint = image.basis.own_checkpoint().ok_or_else(invalid)?;
         if !checkpoint_step::stands_for(
-            checkpoint.db.same_database(&log.db), checkpoint.names(&image.root),
+            rtdb_log::log_address::names(&checkpoint.log_ref, &log.db), durable_roots::names_root(checkpoint, &image.root),
             durable_roots::root_key_position(db, key).map(|at| at.0), checkpoint.through.0,
         ) {
             return Err(invalid());
         }
         rtdb_log::same_policy(log.verifier.as_ref(), &checkpoint.genesis().members)?;
-        checkpoint.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())?;
+        checkpoint.verify(log.verifier.as_ref()).map_err(|_| invalid())?;
         let cache = crate::storage::page_cache(self.storage.options());
         let held = self.held_by_last_point(db, &cache).await?;
         self.ship_reached(db, (through, digest), checkpoint, &held, &cache).await?;
@@ -2321,7 +2316,7 @@ impl Reclamation<'_> {
         &self, db: Uuid, head: Option<&Versioned<Head>>, pack: rtdb_reclaim_ledger::seal_archive::OwedPack,
         lower: rtdb_value::lapse::WitnessedLower,
     ) -> Option<Timestamp> {
-        let appended = match head.map(|head| &head.value) { Some(Head::Hot { genesis, .. }) => Some(genesis.id().0), _ => None };
+        let appended = match head.map(|head| &head.value) { Some(Head::Open { genesis, .. }) => Some(genesis.id().0), _ => None };
         if pass_step::is_appended(appended, pack.segment) { return None; }
         if pack.overdue(SEGMENT_DROP_MARGIN, lower) {
             super::erasure::ErasureIncident::SegmentUndropped {
@@ -3725,7 +3720,13 @@ impl Reclamation<'_> {
             LostLog::Settled(_) => Ok(true),
             LostLog::Unnamed => Ok(false),
             LostLog::Held => {
-                records.retire_lost_segments(log, &released).await?;
+                let children = match records.settled_children(log.database(), &head).await {
+                    Ok(children) => children,
+                    // The successor still needs the log, or its records could not be read, so a later pass asks again.
+                    Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Busy => return Ok(false),
+                    Err(error) => return Err(error),
+                };
+                records.retire_lost_segments(log, &released, &children).await?;
                 Ok(lost_log_is_settled(records.lost_log(log, &head).await?))
             }
         }

@@ -1,6 +1,6 @@
 //! One database's log (IDEAL §13 log): the records a writer appends to its seat's segments, as bytes the writer encodes,
 //! and the keeper-witnessed time folded into each entry.
-//! It is also where a database's id becomes the address Logkeeper knows it by ([`address`]), and where Logkeeper's
+//! It is also where a database's id becomes the address Logkeeper knows it by ([`log_address`]), and where Logkeeper's
 //! refusals become RTDB's anomalies ([`refusal`]).
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -62,6 +62,11 @@ pub mod terminal;
 pub mod terminal_register;
 pub mod time;
 mod parked_root;
+pub mod proven_root;
+pub mod settled_children;
+pub mod root_basis;
+pub mod succession;
+pub mod unborn;
 pub mod probe;
 pub mod node_heads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -73,13 +78,17 @@ pub use database_scope::{
     LiveSegmentReachability, LostRestore, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
     MAX_TERMINAL_KEY_DELETES_PER_PASS, PoolLog, PreBarrierAuthorization, PreBarrierRetirement,
     PurgedBarrier, QuorumFenced, RestoreFence, SegmentKeyState, SegmentRetirementProbe, TerminalKeySweepPage,
-    fenced_end, fork_child,
+    fenced_end,
 };
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
 pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead, roll_bytes};
 pub use fresh::{FreshCut, FreshProbe, Join as RoundJoin, WeakFreshProbe, join as join_round};
 pub use refusal::{moving, basis_refused, read_elsewhere, same_policy, checked_head, log_anomaly, no_head, no_writer, write_anomaly, fence_refused, log_error, register_denial, storage_denied, unverified, write_error};
 pub use signed_time::{FoldedWitness, LatestWitness, WitnessedTime};
+pub use root_basis::RootBasis;
+pub use proven_root::{ProvenRoot, RootReadBack, RootedCheckpoint, StoredRoot};
+pub use settled_children::{ChildStanding, SettledChildren};
+pub use scoped_head::{EvidenceDigest, EvidenceKind, LastHead, delete_evidence};
 pub use parked_root::{ComparedEnd, KeptEnd, ParkedRoot, RecoveredEnd};
 pub use released_record::ReleasedRecord;
 pub use trim_basis::TrimBasis;

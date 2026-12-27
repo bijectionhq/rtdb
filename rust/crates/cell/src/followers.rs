@@ -194,7 +194,7 @@ impl StandingScope {
     /// serves nobody.
     pub(crate) async fn suspended_head(&self) -> Result<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
         let (observed, standing) = self.live_head().await?;
-        standing.require_unquarantined(Db(rtdb_log::log_address::database(&self.log.db)))?;
+        standing.require_unquarantined(Db(self.log.db.db))?;
         if !standing.is_suspended() {
             return Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The suspension was lifted during the read"));
         }
@@ -204,10 +204,10 @@ impl StandingScope {
     async fn live_head(&self) -> Result<(rtdb_log::scoped_head::HeadObservation, Standing)> {
         let observed = self.log.observe_head().await.map_err(unobserved)?;
         rtdb_log::checked_head(&self.log, &observed.head.value)?;
-        if observed.head.pool != self.log.db.pool {
+        if !self.log.holds_pool(&observed.head) {
             return Err(rtdb_log::log_error(logkeeper_contract::Refusal::NotInScope));
         }
-        require_live(&observed.head.value)?;
+        require_live(&observed.head)?;
         // read_live checks the move fence on this exact head before decoding the annex.
         let standing = Standing::read_live(&self.log, &observed.head).await?;
         Ok((observed, standing))
@@ -223,9 +223,9 @@ fn unobserved(refusal: logkeeper_contract::Refusal) -> Anomaly {
 }
 
 /// Refuses a head that ended, and tells a split from any other end.
-fn require_live(head: &logkeeper_contract::Head) -> Result<()> {
-    use logkeeper_contract::{EndCause, Head};
-    match step::stands(matches!(head, Head::End { .. }), matches!(head, Head::End { cause: EndCause::Split { .. }, .. })) {
+fn require_live(head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<()> {
+    let end = crate::head_evidence::feed_end(head)?;
+    match step::stands(end.is_some(), matches!(end, Some(rtdb_log::ended::HeadEnd::Split { .. }))) {
         Stands::Live => Ok(()),
         Stands::Split => Err(Anomaly::ended()),
         Stands::Gone => Err(Anomaly::gone("The database has ended")),
@@ -272,7 +272,7 @@ async fn checked_at(
     pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db: Db, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
 ) -> Result<CheckedReader> {
     let read = log.database(db.0);
-    if head.pool != read.db.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
+    if !read.holds_pool(&head) { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     rtdb_log::checked_head(&read, &head.value)?;
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
     let buffers = opener.buffers();
@@ -399,7 +399,7 @@ pub async fn open_push_replica(
     let db = Db(db_id.uuid());
     let read = log.database(db.0);
     let head = read.head().await.map_err(log_error)?;
-    if head.pool != read.db.pool {
+    if !read.holds_pool(&head) {
         return Err(log_error(logkeeper_contract::Refusal::NotInScope));
     }
     rtdb_log::checked_head(&read, &head.value)?;

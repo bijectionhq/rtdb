@@ -28,9 +28,9 @@ fn register_error(error: Anomaly) -> RegisterError {
 }
 
 impl rtdb_log::scoped_head::FeedKeyLookup for BirthFeedKeys {
-    fn feed_key<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
+    fn feed_key<'a>(&'a self, db: &'a rtdb_domain::placement::DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
         Box::pin(async move {
-            let id = rtdb_log::log_address::database(db);
+            let id = db.db;
             let birth = self.0.named(&rtdb_store::register::Cell::new(db.cell.as_str()), rtdb_store::register::Db(id))
                 .await.map(|row| row.map(|record| record.value.feed_key));
             match step::lookup(birth, id) {

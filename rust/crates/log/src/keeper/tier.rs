@@ -18,11 +18,13 @@ use std::{
 };
 
 use logkeeper::{
-    KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
+    CALL_TIMEOUT, KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
 };
-use logkeeper_contract::{CellId, EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, Refusal, Replication, RootFetch, Scope, SegmentKeys, Zone};
+use logkeeper_contract::{EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, Refusal, Replication, SegmentKeys, Zone};
+use rtdb_domain::{names::CellName, placement::{PoolId, Scope}};
 
-use crate::scoped_head::{RootTime, ScopedHeadRegisters, read_error};
+use crate::log_address;
+use crate::scoped_head::{LogRecords, ScopedHeadRegisters, read_error};
 
 /// How much of the cell's keeper hints a node reads and how many appends its writers keep in flight. A
 /// zone's hint buckets split as it grows, so no bucket count is configured.
@@ -71,19 +73,16 @@ impl Scale {
     }
 }
 
-/// The keeper transport's own deadline on one call (`logkeeper_net`'s `CALL_TIMEOUT`, which it does not export).
-const KEEPER_TRANSPORT_CALL: Duration = Duration::from_secs(30);
-
 /// The longest [`LogConfig::call_timeout`] a tier accepts: 5 s, Logkeeper's own bound, because an operator who changes
 /// the keeper admission waits that long for a call in flight. It also keeps a held read inside the transport's deadline:
 /// Logkeeper's client gives a held advance read up to
 /// [`MAX_ADVANCE_HOLD_MS`] of hold and then `call_timeout` (`KeeperIo::call_within`), and the keeper transport ends any
-/// call after [`KEEPER_TRANSPORT_CALL`]; past this bound a held read the keeper answers late would end as a transport
+/// call after [`CALL_TIMEOUT`]; past this bound a held read the keeper answers late would end as a transport
 /// timeout rather than as the keeper's answer.
 pub const MAX_CALL_TIMEOUT: Duration = Duration::from_secs(logkeeper_law::LONGEST_CALL_SECS as u64);
 
 const _: () = assert!(
-    tier_step::transport_covers(MAX_CALL_TIMEOUT.as_millis(), MAX_ADVANCE_HOLD_MS as u128, KEEPER_TRANSPORT_CALL.as_millis()),
+    tier_step::transport_covers(MAX_CALL_TIMEOUT.as_millis(), MAX_ADVANCE_HOLD_MS as u128, CALL_TIMEOUT.as_millis()),
     "a held read and its call end before the keeper transport ends them",
 );
 
@@ -175,19 +174,19 @@ impl KeeperBoundary {
     }
 
     /// How the keepers of this boundary replicate. A local identity is refused unless it certifies exactly this scope.
-    fn replication_in(&self, cell: &CellId, pool: &PoolId) -> Result<Replication, TierRefusal> {
-        let (local_cell, local_pool) = match self {
+    fn replication_in(&self, cell: &CellName, pool: &PoolId) -> Result<Replication, TierRefusal> {
+        let (cluster, group) = match self {
             Self::Standard { .. } => return Ok(Replication::Standard),
             Self::Reader(reader) => {
                 let Some(local) = &reader.local else { return Ok(Replication::Standard) };
-                (&local.cell, local.pool.as_ref())
+                (&local.cluster, local.group.as_ref())
             }
             Self::LocalSingleKeeper { identity, .. } => {
                 let caller = identity.caller();
-                (&caller.cell, caller.pool())
+                (&caller.cluster, caller.group())
             }
         };
-        if !tier_w33_step::is_own_scope(local_cell == cell, local_pool == Some(pool)) {
+        if !tier_w33_step::is_own_scope(*cluster == log_address::cluster(cell), group == Some(&log_address::group_id(pool))) {
             return Err(TierRefusal::LocalScope);
         }
         Ok(Replication::LocalSingleKeeper)
@@ -210,15 +209,13 @@ pub struct LogTier {
     keepers: KeeperBoundary,
     inspection: Option<logkeeper::KeeperInspection>,
     registers: Arc<ScopedHeadRegisters>,
-    root_time: Option<RootTime>,
-    cell: CellId,
+    records: LogRecords,
+    cell: CellName,
     pool: PoolId,
     config: LogConfig,
     verifier: Arc<dyn EvidenceVerifier>,
     /// Where every pool's log client keeps each segment's data key `K_S`, wrapped under the pool's KEK (IDEAL §0.1).
     segment_keys: Arc<dyn SegmentKeys>,
-    /// What every client fetches a checkpoint's root through when it verifies one.
-    roots: Arc<dyn RootFetch>,
     /// The effects every client of this tier is constructed with.
     ports: NodePorts,
     client: Mutex<Option<Arc<Log>>>,
@@ -236,20 +233,18 @@ pub fn node_ports(effects: &rtdb_effects::Effects) -> NodePorts {
 
 impl LogTier {
     /// Segments through `keepers`, heads in `registers`, written under `config`, fence certificates checked
-    /// under `verifier`, which in production holds the CAs of the cell's trust bundle, segment keys in `segment_keys`, and checkpoint roots fetched
-    /// through `roots`, every client constructed with `ports` ([`node_ports`]). `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero, and
+    /// under `verifier`, which in production holds the CAs of the cell's trust bundle, and segment keys in `segment_keys`, every client constructed with `ports` ([`node_ports`]). `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero, and
     /// `config.call_timeout` at most [`MAX_CALL_TIMEOUT`]; otherwise the tier is refused with its [`TierRefusal`].
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         keepers: KeeperBoundary,
         registers: Arc<dyn Objects>,
-        cell: CellId,
+        cell: CellName,
         pool: PoolId,
         quiet_ms: u64,
         config: LogConfig,
         verifier: Arc<dyn EvidenceVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
-        roots: Arc<dyn RootFetch>,
         ports: NodePorts,
     ) -> Result<Self, TierRefusal> {
         if config.quiet != Duration::from_millis(quiet_ms) || quiet_ms == 0 {
@@ -270,8 +265,8 @@ impl LogTier {
         registers.replication = replication;
         Ok(Self {
             inspection,
-            keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys, roots,
-            root_time: None, ports, client: Mutex::default(), clocks: Arc::default(),
+            keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys,
+            records: LogRecords::Untracked, ports, client: Mutex::default(), clocks: Arc::default(),
         })
     }
 
@@ -290,8 +285,9 @@ impl LogTier {
         directory.refresh(&log).await.map_err(read_error)
     }
 
-    pub fn with_root_time(mut self, root_time: RootTime) -> Self {
-        self.root_time = Some(root_time);
+    /// The records of the pool's logs are RTDB's frames, so its heads record their cuts.
+    pub fn with_framed_records(mut self) -> Self {
+        self.records = LogRecords::Frames;
         self
     }
 
@@ -332,9 +328,8 @@ impl LogTier {
                 Placement::Hints(_) => None,
             }));
             Log::new(
-                Arc::clone(port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
-                self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
-                self.ports.clone(),
+                Arc::clone(port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, log_address::cluster(&self.cell),
+                log_address::group_id(&self.pool), self.config.clone(), Arc::clone(&self.verifier), self.ports.clone(),
             )
         };
         let client = match &self.keepers {
@@ -342,18 +337,18 @@ impl LogTier {
                 None => standard(&reader.port, &reader.placement),
                 Some(local) => Log::new_in_process(
                     Arc::clone(&reader.port), self.registers.clone(), Arc::clone(&self.segment_keys),
-                    KeeperSet::new(Vec::new()), self.cell.clone(), self.pool.clone(), self.config.clone(),
-                    Arc::clone(&local.verifier), Arc::clone(&self.roots), self.ports.clone(),
+                    KeeperSet::new(Vec::new()), log_address::cluster(&self.cell), log_address::group_id(&self.pool),
+                    self.config.clone(), Arc::clone(&local.verifier), self.ports.clone(),
                 ),
             }.map(Log::without_maintenance),
             KeeperBoundary::Standard { port, placement } => standard(port, placement),
             KeeperBoundary::LocalSingleKeeper { identity, directory } => Log::new_local_single_keeper(
                 identity.clone(), directory.discovery().clone(), self.registers.clone(), Arc::clone(&self.segment_keys),
-                KeeperSet::new(Vec::new()), self.config.clone(), Arc::clone(&self.roots), self.ports.clone(),
+                KeeperSet::new(Vec::new()), self.config.clone(), self.ports.clone(),
             ),
         }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
-        self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time)
+        self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.records)
             .map_err(|_| io::Error::other("the head register is already bound"))?;
         *stored = Some(Arc::clone(&client));
         Ok(client)

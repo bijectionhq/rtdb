@@ -31,8 +31,7 @@
     "proof::recovery_step::parked_root_missing": "rust/crates/writer/src/recovery/recovery_step.rs",
     "proof::recovery_step::overtaken": "rust/crates/writer/src/recovery/recovery_step.rs",
     "proof::recovery_step::names_position": "rust/crates/writer/src/recovery/recovery_step.rs",
-    "proof::recovery_step::empty_named": "rust/crates/writer/src/recovery/recovery_step.rs",
-    "proof::recovery_step::root_named": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::birth_named": "rust/crates/writer/src/recovery/recovery_step.rs",
     "proof::recovery_step::checkpoint_named": "rust/crates/writer/src/recovery/recovery_step.rs",
     "proof::opener_step::placed_sizes": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::opener_step::raises_skew": "rust/crates/writer/src/opener/opener_step.rs",
@@ -282,36 +281,19 @@
         }
       ]
     },
-    "w14_c06_recovery_empty_named": {
-      "defect": "Takes a root with a basis for the empty birth.",
+    "w14_c06_recovery_birth_named": {
+      "defect": "An image that is not the root of the birth stands for it.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/recovery/recovery_step.rs",
-          "find": "{ Some(empty) } else",
-          "replace": "{ Some(!empty) } else"
+          "find": "Some(digest && birth)",
+          "replace": "Some(birth)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/recovery/recovery_step.rs",
-          "function": "empty_named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c06_recovery_root_named": {
-      "defect": "Accepts a birth root of another chain.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
-          "find": "    digest && chain && basis\n}",
-          "replace": "    digest && basis\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
-          "function": "root_named",
+          "function": "birth_named",
           "category": "postcondition not satisfied"
         }
       ]

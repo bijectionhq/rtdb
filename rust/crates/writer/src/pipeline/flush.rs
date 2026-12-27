@@ -8,7 +8,7 @@ use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
-use rtdb_log::{deadline::RowDeadlineRoots, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
+use rtdb_log::{ProvenRoot, deadline::RowDeadlineRoots, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
 use rtdb_row_deadlines::DeadlineStore;
 use rtdb_store::register::Db;
 use crate::retention::{RetentionSnapshot, floor_step::held_time};
@@ -90,6 +90,7 @@ mod segment_sweep;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turn_step;
 pub use cut_root::CutRoot;
+pub(in crate::pipeline) use cut_root::StoredCut;
 
 /// The window a root cut's `Collect` due item is rounded up to.
 
@@ -311,6 +312,8 @@ struct RootBasis {
     /// The masking mark had reached every erase at or below the cut. The mark only rises, so this stays true.
     told: ToldThrough,
     through: Lsn,
+    /// The newest masking record at or below the cut, or the cut itself where the fold has read a later one.
+    last_masking: Lsn,
     meta: Arc<DbHead>,
     catalog: Arc<BoundedCatalog>,
     previous: Option<(Lsn, ObjectRef)>,
@@ -537,8 +540,8 @@ impl ResidualSweep {
         // A changed scope ends this pass. An unreadable root in the same scope
         // is a failed observation and keeps its refusal.
         let checkpoint_verified = if same_register {
-            self.basis.checkpoint().verify(log.verifier.as_ref(), database.options.parent_roots.as_ref())
-                .await.map_err(|error| rtdb_log::log_error(error.into()))?;
+            self.basis.checkpoint().verify(log.verifier.as_ref())
+                .map_err(|error| rtdb_log::log_error(error.into()))?;
             true
         } else {
             false
@@ -552,7 +555,7 @@ impl ResidualSweep {
             head_segment: uuid::Uuid::from_u128(self.auth.head_segment().0),
             head_version: self.auth.head_version().0,
             writer_epoch: self.epoch.0,
-            checkpoint_root: self.basis.checkpoint().root,
+            checkpoint_root: self.basis.checkpoint().opaque_root_digest,
             checkpoint_through: self.basis.checkpoint().through.0,
             checkpoint_segment: uuid::Uuid::from_u128(self.basis.checkpoint().genesis().id().0),
             drop_limit: drop_limit.0,
@@ -662,7 +665,7 @@ impl SegmentScan {
 impl RetentionPlan {
     pub(super) async fn prepare(self) -> Result<PreparedCut> {
         let seat = self.log.seat().ok_or_else(no_writer)?;
-        let Head::Hot { segment, .. } = &self.observed.value else { return Err(no_writer()) };
+        let Head::Open { segment, .. } = &self.observed.value else { return Err(no_writer()) };
         let log = &seat.log;
         let head = self.snapshot.head();
         let basis = &self.pages.basis;
@@ -690,8 +693,7 @@ impl RetentionPlan {
         let publish = basis.publication(&self.pages.image, &self.pages.chain, reader, in_force.position)?;
 
         let trim = self.trimmed(index.as_ref(), log, &floor, &in_force).await?;
-        let last_masking = Lsn(flush_step::masked_through(last_masking(&self.log).await?.0, basis.through.0));
-        let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: basis.owed.clone() };
+        let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking: basis.last_masking, depth: basis.meta.fork_depth(), owed: basis.owed.clone() };
         let root = certify_root(seat, Some(self.tip), self.consumed, root).await?;
         #[cfg(test)]
         if let Some(gate) = self.gate {
@@ -1777,7 +1779,8 @@ impl FlushWriter<'_> {
         let told = self.database.erasure().told_through(through).await?;
         let basis = RootBasis {
             history: self.database.flush_read().root_checkpoint(state.stream.own_lsn(through)?)?,
-            covered, told, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
+            covered, told, through: state.stream.own_lsn(through)?,
+            last_masking: Lsn(flush_step::masked_through(state.last_masking().0, state.stream.own_lsn(through)?.0)), meta, catalog: Arc::clone(head.catalog()),
             previous: RootBasis::predecessor(state),
             existing: state.publication_at(state.stream.own_lsn(through)?).cloned(),
             erase: self.database.erasure_reader.require_reading()?.mark().clone(),
@@ -2184,9 +2187,9 @@ impl FlushWriter<'_> {
         })
     }
 
-    /// Before a park cuts the root its Cold head publishes: where erase jobs are still owed, publishes a root whose
+    /// Before a park cuts the root its sealed head publishes: where erase jobs are still owed, publishes a root whose
     /// append arms them. No commit waits for a park, so a job that is not armed for certain runs here, and one more root names
-    /// what it left. The park is refused while a job neither ran nor is armed, since the Cold head would publish the files it
+    /// what it left. The park is refused while a job neither ran nor is armed, since the sealed head would publish the files it
     /// owes and the mark would go with this writer.
     pub(super) async fn cover_before_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let cut = &self.database.flush_cut;
@@ -2333,19 +2336,19 @@ impl FlushWriter<'_> {
         // before the woken writer publishes its first root.
         let seat_db = self.database.db_log.seat().ok_or_else(no_writer)?.log.db.clone();
         let parked_fallback_checkpoint = match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
-            logkeeper_contract::Predecessor::Checkpoint(cp) if cp.db.same_database(&seat_db) => Some(cp.as_ref()),
+            logkeeper_contract::Predecessor::Checkpoint(cp) if rtdb_log::log_address::names(&cp.log_ref, &seat_db) => Some(cp.as_ref()),
             _ => None,
         };
         let records = CollectionRecords::new(self.database.store.as_ref());
         let root_register = records.read_root_register(self.database.options.database).await?;
         let carried = coverage;
-        let published_reference = match (carried.as_ref(), root_register.as_ref()) {
-            (Some(published), Some(register)) => published.published_reference(register),
+        let published_cut = match (carried.as_ref(), root_register.as_ref()) {
+            (Some(published), Some(register)) => published.published_cut(register),
             _ => None,
         };
         let sealed = parked_fallback_checkpoint
             .map(|seal| root_register.as_ref().is_some_and(|register| register.selects_seal(seal)));
-        let coverage = match rests_on(carried.as_ref().map(|_| published_reference.is_some()), sealed) {
+        let coverage = match rests_on(carried.as_ref().map(|_| published_cut.is_some()), sealed) {
             Rest::Root => carried.as_ref().map(PublishedCheckpoint::checkpoint),
             Rest::Seal => parked_fallback_checkpoint,
             Rest::Nothing => None,
@@ -2362,7 +2365,7 @@ impl FlushWriter<'_> {
             .collect();
         let drop_limit = Lsn(drop_end(coverage.through.0, self.database.drop_limit()?.0));
         // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
-        let through = drop_through(published_reference.is_some(), &boundaries, drop_limit.0).map(Lsn);
+        let through = drop_through(published_cut.is_some(), &boundaries, drop_limit.0).map(Lsn);
         let tail_ids: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
         let retirements = records.segment_retirements(self.database.options.database).await?;
         let has_extra_outstanding = retirements.iter().any(|(segment, record)| {
@@ -2404,7 +2407,7 @@ impl FlushWriter<'_> {
             let database = &*self.database;
             let port = SweepPort {
                 database, writer_epoch, records: &records, stand: &stand, basis, coverage, drop_limit, through,
-                published_reference: published_reference.as_ref(), register: root_register.as_ref(), parked: parked_fallback_checkpoint,
+                published_cut: published_cut.as_ref(), register: root_register.as_ref(), parked: parked_fallback_checkpoint,
                 log: &database.db_log.seat().ok_or_else(no_writer)?.log,
                 descriptions, unheld: &unheld,
                 walk: DownwardWalk::below(&stand), extents: BTreeMap::new(), described: None, clearing: None,
@@ -2707,7 +2710,7 @@ struct SweepPort<'a> {
     stand: &'a rtdb_log::seat::Stand,
     basis: &'a rtdb_log::TrimBasis,
     coverage: &'a logkeeper_contract::Checkpoint,
-    published_reference: Option<&'a logkeeper_contract::RootReference>,
+    published_cut: Option<&'a logkeeper_contract::SealedCut>,
     register: Option<&'a rtdb_reclaim_ledger::collection::RootRegister>,
     /// The checkpoint of the park that this writer woke from.
     parked: Option<&'a logkeeper_contract::Checkpoint>,
@@ -2786,7 +2789,7 @@ impl SweepPort<'_> {
                     Err(error) => return Err(DropCoveredError::Evidence(rtdb_log::log_error(error))),
                 };
                 let own = self.described.as_ref().is_some_and(|described| {
-                    describes(span, described.id.0, described.db().same_database(&log.db), described.genesis.base.0)
+                    describes(span, described.id.0, rtdb_log::log_address::names(&described.genesis.log_ref, &log.db), described.genesis.base.0)
                 });
                 Told::Described(if own { Description::Own } else { Description::Absent })
             }
@@ -2800,10 +2803,9 @@ impl SweepPort<'_> {
             Ask::Tail => {
                 let (coverage, basis, writer_epoch, ledger) = (self.coverage, self.basis, self.writer_epoch, records);
                 let unheld = self.unheld;
-                let roots: &dyn logkeeper_contract::RootFetch = database.options.parent_roots.as_ref();
                 let dropped = match self.through {
                     Some(through) => database.db_log.drop_covered(coverage, through, |segment, end| async move {
-                        ledger.drop_journalled_segment(log, &segment, end, basis, roots, unheld, || async {
+                        ledger.drop_journalled_segment(log, &segment, end, basis, unheld, || async {
                             let writes = database.write_view();
                             writes.keep_segment_evidence(writer_epoch, log, &segment, end).await?;
                             writes.puncture_segment_records(log, &segment, end, basis, unheld).await
@@ -2822,9 +2824,11 @@ impl SweepPort<'_> {
         use rtdb_reclaim_ledger::collection::SegmentExtent;
         let Some((id, base, end)) = immediate_local_predecessor(&self.walk.oldest, &self.log.db) else { return Ok(Below::Nothing) };
         let probed = match &self.walk.oldest.genesis.predecessor {
-            logkeeper_contract::Predecessor::Checkpoint(parked) => self.descriptions.probe_parked(
-                self.log, parked, self.database.options.parent_roots.as_ref(), self.unheld,
-            ).await,
+            logkeeper_contract::Predecessor::Checkpoint(parked) => {
+                let root = crate::recovery::proven_unless_replaced(self.database.options.parent_roots.as_ref(), parked)
+                    .await.map_err(rtdb_log::log_error)?;
+                self.descriptions.probe_parked(self.log, parked, root.as_ref(), self.unheld).await
+            }
             _ => self.descriptions.probe_predecessor(self.log, &self.walk.oldest, self.unheld).await,
         }.map_err(rtdb_log::log_error)?;
         let Some(probe) = probed else { return Ok(Below::Nothing) };
@@ -2872,7 +2876,7 @@ impl SweepPort<'_> {
             return Ok(false);
         };
         let authorized = log.authorize_pre_barrier_retirement(
-            observed, self.basis, &accounted, self.published_reference, self.drop_limit,
+            observed, self.basis, &accounted, self.published_cut, self.drop_limit,
             &self.walk.live, &self.walk.tombstoned, &self.walk.oldest, held_segments, self.unheld,
         ).await?;
         let Some(auth) = authorized else { return Ok(false) };
@@ -2921,7 +2925,7 @@ impl SweepPort<'_> {
             None => None,
         };
         let basis = seal.as_ref().unwrap_or(self.basis);
-        self.records.drop_journalled_segment(log, &described, end, basis, database.options.parent_roots.as_ref(), self.unheld, || async {
+        self.records.drop_journalled_segment(log, &described, end, basis, self.unheld, || async {
             let writes = database.write_view();
             if parked.is_none() { writes.keep_segment_evidence(writer_epoch, log, &described, end).await?; }
             writes.puncture_segment_records(log, &described, end, basis, self.unheld).await
@@ -2931,16 +2935,9 @@ impl SweepPort<'_> {
 
 pub(super) fn immediate_covered_predecessor(
     stand: &rtdb_log::seat::Stand,
-    db: &logkeeper_contract::DbRef,
+    db: &rtdb_domain::placement::DbRef,
 ) -> Option<(logkeeper_contract::SegmentId, u64, u64)> {
     immediate_local_predecessor(stand.tail.first().unwrap_or(&stand.segment), db)
-}
-
-async fn last_masking(log: &rtdb_log::segment_log::SegmentLog) -> Result<Lsn> {
-    match log.fresh_head().await.and_then(rtdb_log::segment_log::FreshHead::committed).map_err(rtdb_log::segment_log::segment_log_error)? {
-        rtdb_log::segment_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
-        rtdb_log::segment_log::FreshHead::Fenced | rtdb_log::segment_log::FreshHead::Uncommitted => Err(rtdb_log::no_writer()),
-    }
 }
 
 pub(super) fn registered(publish: &RootPublish) -> RegisteredRoot { (publish.through.0, publish.root) }
@@ -2958,16 +2955,16 @@ async fn certify_root(
     seat: &rtdb_log::segment_log::SeatedLog, tip: Option<CutTip>, consumed: rtdb_log::segment_log::ImageEnd,
     root: RootRef,
 ) -> Result<CertifiedRoot> {
-    let (through, last_masking) = (root.through, root.last_masking);
+    let through = root.through;
     let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
     let refused = |error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error));
     let checkpoint = match certificate(tip.and_then(boundary_end).map(|end| end.0), through.0) {
-        Certificate::Sealed => boundary_checkpoint(seat, through, digest, last_masking).await?,
+        Certificate::Sealed => boundary_checkpoint(seat, through, digest).await?,
         Certificate::Elsewhere => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
-        Certificate::Open => match (seat.writer.checkpoint(through, digest, last_masking).await, tip) {
+        Certificate::Open => match (seat.writer.checkpoint(through, digest).await, tip) {
             (Ok(checkpoint), _) => checkpoint,
             (Err(logkeeper_contract::Refusal::NotFound), Some(CutTip::Own(seal))) =>
-                overtaken_checkpoint(&cut_segment(seat, through)?, seat.log.verifier.as_ref(), seal, through, digest, last_masking)?,
+                overtaken_checkpoint(&cut_segment(seat, through)?, seat.log.verifier.as_ref(), seal, through, digest)?,
             (Err(error), _) => return Err(refused(error)),
         },
     };
@@ -2986,7 +2983,7 @@ async fn certify_root(
 /// uses). It never rests on the predecessor writer's seal, whose commit can lie below `end`. A claim that opened from a root
 /// at the boundary has no tail there, so the log is asked for the sealed segment, and the fence decides over the answer.
 async fn boundary_checkpoint(
-    seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn,
+    seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: logkeeper_contract::Digest32,
 ) -> Result<logkeeper_contract::Checkpoint> {
     let stand = seat.stand();
     let first = next(end)?;
@@ -3001,7 +2998,7 @@ async fn boundary_checkpoint(
         Some(sealed) => sealed.clone(),
         None => seat.log.segments().predecessor(continuing).await.map_err(rtdb_log::log_error)?.ok_or_else(missing)?,
     };
-    logkeeper_contract::Checkpoint::boundary(&continuing.genesis, &sealed, root, last_masking, seat.log.verifier.as_ref())
+    logkeeper_contract::Checkpoint::boundary(&continuing.genesis, &sealed, root, seat.log.verifier.as_ref())
         .map_err(|refused| Anomaly::from_code(crate::errors::FLUSH, format!("A boundary root's sealed evidence does not certify its boundary: {refused}")))
 }
 
@@ -3016,10 +3013,10 @@ fn cut_segment(seat: &rtdb_log::segment_log::SeatedLog, through: Lsn) -> Result<
 /// so this rests on `seal`, which the cut's record has held since the writer of that segment signed it.
 pub(super) fn overtaken_checkpoint(
     segment: &logkeeper_contract::SegmentRef, verifier: &dyn logkeeper_contract::EvidenceVerifier,
-    seal: logkeeper_contract::BatchSeal, through: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn,
+    seal: logkeeper_contract::BatchSeal, through: Lsn, root: logkeeper_contract::Digest32,
 ) -> Result<logkeeper_contract::Checkpoint> {
     let checkpoint = logkeeper_contract::Checkpoint::committed_from(
-        segment.genesis.header(), through, seal.chain, root, last_masking, seal,
+        segment.genesis.header(), through, seal.chain, root, seal,
     );
     checkpoint.verify_evidence(verifier)
         .map_err(|refused| Anomaly::from_code(crate::errors::FLUSH, format!("The seal of an overtaken cut does not certify its root: {refused}")))?;
@@ -3119,11 +3116,6 @@ impl FlushRead<'_> {
         if let Err(error) = self.collect().await {
             tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not collect the database");
         }
-    }
-
-    /// The newest masking position the log holds, which bounds the last masking position at or below any root.
-    pub(super) async fn last_masking(&self) -> Result<Lsn> {
-        last_masking(&self.database.db_log).await
     }
 
     pub(super) fn compaction_horizon(&self) -> Result<Timestamp> {
@@ -3301,8 +3293,8 @@ impl FlushRead<'_> {
     /// The root of `root_publish` with the checkpoint that certifies it.
     async fn certified_root(&self, root_publish: RootPublish, depth: u32) -> Result<CertifiedRoot> {
         let through = Lsn(root_publish.through.0);
-        let last_masking = Lsn(flush_step::masked_through(self.last_masking().await?.0, through.0));
         let state = self.database.require_prefix()?;
+        let last_masking = Lsn(flush_step::masked_through(state.last_masking().0, through.0));
         let cut = state.cut.as_ref().filter(|cut| cut.through() == root_publish.frontier.0);
         let (tip, consumed) = cut.map_or_else(|| (None, state.consumed()), |cut| (Some(cut.tip), cut.consumed));
         let owed = self.database.unresolved_birth_erases(root_publish.frontier)?;
@@ -3432,19 +3424,18 @@ impl FlushRead<'_> {
         Ok(staged)
     }
 
-    /// Registers a sealed head. The seal supplies the publication independently of any proposed upload, `admission` that
-    /// the register allowed this end before the seal, and `stored` that its object was written.
+    /// Registers the root `stored` that a head was sealed on. The head supplies its own checkpoint, and `admission` that the
+    /// register allowed this end before the seal. The register compares them with the stored object.
     pub(super) async fn register_parked_root(
-        &self, writer_epoch: AppendAuthority, head: &Versioned<Head>, admission: ParkAdmission, stored: ParkedObject,
+        &self, writer_epoch: AppendAuthority, head: &Versioned<Head>, admission: ParkAdmission, stored: StoredCut,
     ) -> Result<()> {
         let db = self.database.options.database;
-        let image = rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head(&head.value)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no Cold image"))?;
+        let StoredCut { image, object } = stored;
         let published = image.parked_publication(db)?;
-        let checkpoint = image.basis.checkpoint()
+        let checkpoint = head.value.checkpoint()
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no checkpoint"))?;
         CollectionRecords::new(self.database.store.as_ref())
-            .park_checkpoint(db, writer_epoch, published, checkpoint, admission, stored).await
+            .park_checkpoint(db, writer_epoch, published, checkpoint, admission, object).await
     }
 }
 
@@ -4111,7 +4102,7 @@ pub(super) mod publication_tests {
         let birth = parked.forks()
             .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-        cell.logs.observer(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+        cell.logs.observer(CHILD).create(birth.root.clone()).await.unwrap();
 
         let child = cell.reader(CHILD).await;
         let head = child.head();

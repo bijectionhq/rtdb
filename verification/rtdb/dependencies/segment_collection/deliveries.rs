@@ -26,7 +26,7 @@ pub(super) open spec fn proposed(
 pub(super) open spec fn matches_source(
     shape: head::HeadShape, current: (u64, u128), source: (u64, u128),
 ) -> bool {
-    !(shape is End) && current.0 == source.0 && current.1 == source.1
+    !(shape is Ended) && current.0 == source.0 && current.1 == source.1
 }
 
 struct Register {
@@ -113,12 +113,12 @@ spec fn register(run: Run, n: int) -> Register
     decreases n,
 {
     if n <= 0 {
-        Register { version: 1, nonce: run.initial_nonce, shape: head::HeadShape::Cold { through: run.through },
+        Register { version: 1, nonce: run.initial_nonce, shape: head::HeadShape::Sealed { through: run.through },
             floor: 0, collected: 0, held: None }
     } else {
         let cur = register(run, n - 1);
         let successor = (cur.version + 1) as u64;
-        if cur.shape is End || cur.version == u64::MAX {
+        if cur.shape is Ended || cur.version == u64::MAX {
             cur
         } else {
             match run.slots[n - 1] {
@@ -148,13 +148,13 @@ fn initial(
     Ghost(run): Ghost<Run>,
 ) -> (ok: bool)
     ensures
-        ok == (version == 1 && shape is Cold && length <= head::MAX_HEAD_ANNEX
+        ok == (version == 1 && shape is Sealed && length <= head::MAX_HEAD_ANNEX
             && installed.floor == 0 && installed.collected == 0 && installed.held is None),
         ok ==> version == register(run, 0).version && installed == section(register(run, 0)),
-        ok && shape == (head::HeadShape::Cold { through: run.through }) ==>
+        ok && shape == (head::HeadShape::Sealed { through: run.through }) ==>
             shape == register(run, 0).shape,
 {
-    annex_step::birth(version, matches!(shape, head::HeadShape::Cold { .. }), length)
+    annex_step::birth(version, matches!(shape, head::HeadShape::Sealed { .. }), length)
         && annex_step::sealed(None, installed)
 }
 
@@ -173,7 +173,7 @@ fn replacement(
         old == section(register(run, i)),
         run.slots[i] matches Delivery::Carry { version, history, .. } && version == next && history == new,
     ensures
-        ok == (!(shape is End) && old == new && match expected {
+        ok == (!(shape is Ended) && old == new && match expected {
             Some(base) => base == current && next == current + 1,
             None => same_owner && current < next,
         }),
@@ -181,7 +181,7 @@ fn replacement(
             && section(register(run, i + 1)) == old
             && register(run, i) != register(run, i + 1),
 {
-    let ended = matches!(shape, head::HeadShape::End { .. });
+    let ended = matches!(shape, head::HeadShape::Ended { .. });
     let changes = match expected {
         Some(base) => base == current && annex_step::successor(current, next, ended),
         None => annex_step::exposes(current, next, ended, same_owner),
@@ -190,7 +190,7 @@ fn replacement(
         return false;
     }
     proof {
-        assert(!(shape is End));
+        assert(!(shape is Ended));
         assert(current < next);
         assert(register(run, i + 1).version == next);
     }
@@ -208,7 +208,7 @@ proof fn version_order(run: Run, i: int)
         changed(run, i) ==> register(run, i).version < register(run, i + 1).version,
         changed(run, i) && run.slots[i] is Collect ==>
             register(run, i + 1).version == register(run, i).version + 1,
-        changed(run, i) ==> !(register(run, i).shape is End),
+        changed(run, i) ==> !(register(run, i).shape is Ended),
 {
 }
 
@@ -230,9 +230,9 @@ proof fn same_version(run: Run, earlier: int, later: int)
 
 /// The collection observer sees the head version, whether further
 /// comparisons are possible, and the protected section. It does not
-/// ask for a writer's nonce or the detailed Hot or Cold shape.
+/// ask for a writer's nonce or the detailed shape.
 spec fn answer(r: Register) -> (u64, bool, History) {
-    (r.version, r.shape is End, section(r))
+    (r.version, r.shape is Ended, section(r))
 }
 
 /// Agreement of the two prior reads, the clean verdict, the
@@ -284,7 +284,7 @@ enum Input {
 spec fn project(d: Delivery) -> Input {
     if inert(d) { Input::Idle } else {
         match d {
-            Delivery::Carry { version, shape, history, .. } => Input::Carry(version, shape is End, history),
+            Delivery::Carry { version, shape, history, .. } => Input::Carry(version, shape is Ended, history),
             Delivery::Collect(p) => Input::Compare(p.observed, p.required, p.lower, arm_at(p.upper, p.length, p.rate)),
             Delivery::Idle => Input::Idle,
         }
@@ -339,7 +339,7 @@ proof fn same_replay(left: Run, right: Run, n: int)
 proof fn stopped(run: Run, i: int, n: int)
     requires
         0 <= i <= n <= run.slots.len(),
-        register(run, i).shape is End || register(run, i).version == u64::MAX,
+        register(run, i).shape is Ended || register(run, i).version == u64::MAX,
     ensures register(run, i) == register(run, n),
     decreases n - i,
 {
@@ -450,7 +450,7 @@ proof fn invariant(run: Run, n: int)
 }
 
 spec fn releasable(cur: Register, p: Pass) -> bool {
-    &&& !(cur.shape is End)
+    &&& !(cur.shape is Ended)
     &&& cur.version < u64::MAX
     &&& clean(p)
     &&& cur.collected < p.required <= cur.floor
@@ -677,11 +677,11 @@ proof fn after_replacement() -> (history: Run)
     let next_end = Timestamp(1_200_602_326);
     let last = Pass { observed: 8, lower: next_end, upper: next_end, ..stronger };
     let slots = seq![
-        Delivery::Carry { version: 2, nonce: 3, shape: head::HeadShape::Hot,
+        Delivery::Carry { version: 2, nonce: 3, shape: head::HeadShape::Open,
             history: History { floor: 11, collected: 0, held: None } },
         Delivery::Collect(first),
         Delivery::Idle,
-        Delivery::Carry { version: 7, nonce: 4, shape: head::HeadShape::Hot,
+        Delivery::Carry { version: 7, nonce: 4, shape: head::HeadShape::Open,
             history: History { floor: 11, collected: 0, held: Some((7, WitnessedDeadline::exact(end))) } },
         Delivery::Collect(stale),
         Delivery::Collect(early),

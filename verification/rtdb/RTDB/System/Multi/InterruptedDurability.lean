@@ -1,5 +1,5 @@
-import Logkeeper.PublishedCustody
-import Logkeeper.RegisterObservation
+import RTDB.Log.RootStore
+import RTDB.Log.RootObservation
 import RTDB.System.Multi.PublishedSuccessor
 import RTDB.System.Multi.UploadedSuccessor
 
@@ -9,7 +9,8 @@ namespace RTDB.System.Multi.InterruptedDurability
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.RegisterObservation (observe exact_read)
+open RTDB.Log.RootStore (RootPolicy RootRef Transfer barrier missing_name receiver syncWrites synced_value uploaded_transfer)
+open RTDB.Log.RootObservation (exact_read observe)
 open PublishedSuccessor RootPublication SuccessorRun
 
 noncomputable section
@@ -167,7 +168,7 @@ private theorem syncAt [DecidableEq R] (h : Decoded x)
     unfold read
     unfold expected
     rw [old, (RegisterObservation.head x h).2.2.2.2]
-    exact _root_.Logkeeper.RegisterObservation.stale
+    exact RTDB.Log.RootObservation.stale
       (.inr (.inr (.inr (.inr (.inr (.inl (by decide : 3 ≠ 4)))))))
   have live (delivered : List (RootRef Nat (List R))) :
       boot selected durable delivered ↔ key ∈ delivered := by

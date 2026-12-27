@@ -1,7 +1,7 @@
 //! What the served ledger holds after any journal, and the bytes of that journal. The ledger updates its actual map and
 //! feed. The completion of the journal remains external.
 use super::replay::Replay;
-use logkeeper_contract::{DbId, Lsn, SegmentId};
+use logkeeper_contract::{LogId, Lsn, SegmentId};
 use crate::served::ledger::codec::{decoded, encoded, id_bytes, id_value};
 use crate::served::ledger::rows::{
     Index, RevocationIncident, Row, ServedClaim, ServedLedger, ServedRecord, State, advance, append, at, contents,
@@ -175,7 +175,7 @@ proof fn every_incident(events: Seq<ServedRecord>, key: Index)
 
 /// No premises on order, position, loss, replays or interleaving. The
 /// decoded journal and the queried database and segment are arbitrary.
-fn replay_observations(records: &[ServedRecord], db: DbId, segment: SegmentId, base: Lsn, position: Lsn) {
+fn replay_observations(records: &[ServedRecord], db: LogId, segment: SegmentId, base: Lsn, position: Lsn) {
     let ledger = ServedLedger::replay(records);
     let ghost key = (db.0, segment.0);
     let ghost f = facts(records@, key);

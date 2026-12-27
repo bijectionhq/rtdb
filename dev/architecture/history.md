@@ -43,7 +43,7 @@ Reopening a local database directory still requires its typed recovery records, 
 
 [VerifiedFence](../../rust/crates/history/src/fence_evidence.rs) binds a canonical sealed checkpoint to the expected database, cut, chain and cell and verifies its quorum under the supplied identities.
 RTDB supplies the writer epoch independently of the keeper signatures.
-Audit answers use the verified segment and position, and parked readers compare the root, basis and last masking position against the same checkpoint.
+Audit answers use the verified segment and position, and parked readers compare the digest of the root and the proof of its cut against the same checkpoint.
 Structural binding alone suffices only where another owner verifies the evidence.
 
 ## Commit proof limits

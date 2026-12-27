@@ -118,21 +118,6 @@ pub(super) fn listed<B, E>(read: Read<B, E>, gone_since: bool) -> Listed<B, E> {
     }
 }
 
-/// Whether a search that found no root may say that there is none. The head of a log names one root alone, so only a search
-/// of the store can say it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Absent <==> searched))]
-pub(super) fn nothing_found(searched: bool) -> Nothing {
-    if searched { Nothing::Absent } else { Nothing::Unread }
-}
-
-/// What it means that a search found no root.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-pub(super) enum Nothing {
-    Absent,
-    Unread,
-}
-
 /// Whether a read of a root that gave no answer is made once more. It is never made a third time, so the caller hears that the
 /// root is unread and holds one of the few read permits for a bounded time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (reads_made < 2 && can_pass)))]
@@ -180,19 +165,12 @@ pub(super) fn can_put(register: Option<(u64, bool)>, epoch: u64) -> bool {
     }
 }
 
-/// Whether a fork root is on the checkpoint that its basis names: the parent's own, and capped where that one ends.
+/// Whether a fork root is on the checkpoint that its basis names: the parent's own, at the position of the inherited root.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (checkpoint_of == parent && cap == through && cap == at),
+    out == (checkpoint_of == parent && through == at),
 ))]
-pub(super) fn forks_at(parent: u128, at: u64, checkpoint_of: u128, through: u64, cap: u64) -> bool {
-    checkpoint_of == parent && cap == through && cap == at
-}
-
-/// Whether the birth object of a database needs a copy from its head, which holds the birth root itself. `opens` says it of a
-/// stored object, and is `None` where none is stored: that one left, and a copy would bring it back.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (head_holds_birth && opens == Some(false))))]
-pub(super) fn needs_copy(head_holds_birth: bool, opens: Option<bool>) -> bool {
-    match opens { Some(opens) => head_holds_birth && !opens, None => false }
+pub(super) fn forks_at(parent: u128, at: u64, checkpoint_of: u128, through: u64) -> bool {
+    checkpoint_of == parent && through == at
 }
 
 /// The files that a birth root names.

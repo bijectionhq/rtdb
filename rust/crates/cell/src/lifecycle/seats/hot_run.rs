@@ -1,6 +1,6 @@
-//! The Hot seal of a takeover, without its I/O.
+//! The Open seal of a takeover, without its I/O.
 //!
-//! A send without an answer can have landed, or land later. So the head is read. A Hot that landed unheard gives this node no
+//! A send without an answer can have landed, or land later. So the head is read. An Open that landed unheard gives this node no
 //! writer, and nothing in the head says whose it is: like every other seal in between it is told as a head that moved, and the
 //! next wake fences it. Only a head that no seal moved takes another send, a bounded number of times. A handoff is pinned to
 //! the version that was handed over, so there an edit beside the seal ends it too. `verification/verus/hot_run` mounts this

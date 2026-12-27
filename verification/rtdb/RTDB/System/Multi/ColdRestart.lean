@@ -5,7 +5,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.ColdRestart
 
 open _root_.Logkeeper.Ideal (Sys)
-open _root_.Logkeeper.Composition (RootRef)
+open RTDB.Log.RootStore (RootRef)
 open RTDB.Core.Resolve
 open RecoveredImage
 

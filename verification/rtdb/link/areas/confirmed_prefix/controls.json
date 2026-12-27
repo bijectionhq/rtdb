@@ -21,10 +21,10 @@
     "theorem": "link_prefix_stands"
   },
   {
-    "name": "a_target_can_outrun_the_last_mask",
+    "name": "a_target_can_outrun_the_prefix",
     "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
-    "find": "target <= through && last_masking <= through",
-    "replace": "target <= through",
+    "find": "    target <= through\n",
+    "replace": "    target <= through + 1\n",
     "theorem": "link_prefix_covers"
   }
 ]

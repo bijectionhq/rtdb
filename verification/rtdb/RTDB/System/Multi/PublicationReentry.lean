@@ -1,3 +1,4 @@
+import RTDB.Log.RootRecurrence
 import RTDB.System.Compose.RegisterHistory
 import RTDB.System.Multi.ThirdTenure
 
@@ -7,7 +8,9 @@ namespace RTDB.System.Multi.PublicationReentry
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.RecurringPublication (attested attest checkpoint cycle)
+open RTDB.Log.RootStore (Object RootDisk RootPolicy Transfer)
+open RTDB.Log.RootRecurrence (checkpoint)
+open _root_.Logkeeper.RecurringPublication (attested attest cycle)
 open SuccessorRun (controlState liveGen readyAt)
 open HistoryA (votes)
 
@@ -237,8 +240,10 @@ variable [DecidableEq R] {V : Type} {disk : RootDisk Nat (List R) V}
 
 /-- SPEC §9.3 A3–A4, CONTRACT §§1,4. The transfer selects the re-attested
 report, not the pre-send commit. This is an ideal path. Reader release,
-all-member trim dispatch and authenticated recovery are separate cuts. -/
-theorem handoff (received : Transfer disk policy hash noRoot
+all-member trim dispatch and authenticated recovery are separate cuts.
+The log needs only the report. The transfer is RTDB's own condition: no
+retirement before the root of the cut is held. -/
+theorem handoff (_received : Transfer disk policy hash noRoot
     (candidate row boundary b suffix db root mask base) obj) :
     let u := survivor row boundary b suffix
     Steps HistoryA.hash [] (controlState row boundary b suffix 22) u ∧
@@ -252,10 +257,10 @@ theorem handoff (received : Transfer disk policy hash noRoot
   have frame := fixed row boundary b suffix 22
   obtain ⟨wf, key, oneEpoch, twoEpoch⟩ := prior row boundary b suffix 17
   obtain ⟨path, input, covers, same, held, _, _, next, line, _, _, retired⟩ :=
-    cycle (db := db) (root := root) (mask := mask) (base := base) (q := 2)
+    cycle (q := 2)
       HistoryA.inj (reachable17 row boundary b suffix)
       (readyAt row boundary b suffix 17 (by decide)) wf
-      rfl start.free start.sealed (suffix 18) suffix 3 (by decide) received
+      rfl start.free start.sealed (suffix 18) suffix 3 (by decide)
   refine ⟨retired, ?_, covers, same, ?_, path⟩
   · have counted : (controlState row boundary b suffix 22).wcommit 2 = 22 := by
       rw [SuccessorRun.nextState row boundary b suffix 21 (by decide)]

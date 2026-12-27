@@ -49,7 +49,7 @@ impl PoolWatch {
             committed: head_progress(recorded.0, committed.map(|last| last.0)),
         };
         // A live head the follower was never given says nothing it does not know. An ended one does.
-        let unheld = unheld_version(read.by_id, matches!(change.head, Head::End { .. }), change.head_version);
+        let unheld = unheld_version(read.by_id, matches!(change.head, Head::Ended { .. }), change.head_version);
         if !seen.read(held_point(state, read.from, unheld), point) {
             return Ok(());
         }
@@ -70,7 +70,7 @@ impl PoolWatch {
             .apply_feed_change(&read.reader, change, committed, cursors, changes)
             .await?;
         let Some(state) = predecessor(applied, state) else { return Ok(()) };
-        let Some(Head::Hot { genesis, .. }) = cursor_head(read.reader.verifier, &change.db, state)? else { return Ok(()) };
+        let Some(HeldHead::Stands(Head::Open { genesis, .. })) = cursor_head(read.reader.verifier, &change.db, state)? else { return Ok(()) };
         let Some(seal) = read.reader.verifier.segment_end(&genesis).await.map_err(|error| refusal(&error))? else {
             return Ok(());
         };
@@ -79,7 +79,7 @@ impl PoolWatch {
             feed_key: change.feed_key.clone(),
             head_version: held_version(state.head.as_ref().map(|head| head.version), 0),
             kind: FeedChangeKind::Hot { writer_epoch: genesis.predecessor_end().0 },
-            head: Head::hot(genesis.clone()),
+            head: Head::open(genesis.clone()),
             source_id: 0,
             source_seq: 0,
             seal: Some((Arc::new(genesis), seal)),

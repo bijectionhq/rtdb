@@ -348,7 +348,7 @@ fn judge<H, P, L, V, S, A, R, F>(order: Order, head: H, found: Found<P, F>) -> T
     if found.version != order.expected { return Next::Done(Err(Unfinished::Moved(found.version))); }
     if found.ended { return Next::Done(Err(Unfinished::Ended)); }
     match (found.lost, found.over, found.unkept) {
-        // No writer opens over a lost entry, so a seal here would leave a parked head Hot with no writer to park it again.
+        // No writer opens over a lost entry, so a seal here would leave a parked head Open with no writer to park it again.
         (Some(why), _, _) => Next::Done(Err(Unfinished::Failed(why))),
         (None, Err(why), _) => Next::Done(Err(Unfinished::Failed(why))),
         // The seal replaces the parked head, which can be the only place that holds its root.

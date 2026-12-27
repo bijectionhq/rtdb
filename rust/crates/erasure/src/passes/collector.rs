@@ -297,7 +297,8 @@ impl Collector {
         for (child, born) in lineage::recorded_forks(self.storage.store().as_ref(), database).await?.forks {
             if born.is_none() { return Ok(Some(child)); }
             match self.time.log_of(child).head().await {
-                Ok(_) | Err(Refusal::RetiredUnborn { .. }) => {}
+                Ok(_) => {}
+                Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => {}
                 Err(Refusal::NotFound) => return Ok(Some(child)),
                 Err(error) => return Err(rtdb_log::log_error(error)),
             }

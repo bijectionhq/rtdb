@@ -58,8 +58,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/node_heads/reach.rs",
-          "find": "        Act::RetireUnborn | Act::Close => ended,\n    };",
-          "replace": "        Act::RetireUnborn => ended,\n        Act::Close => true,\n    };"
+          "find": "        Act::Close => ended,\n    };",
+          "replace": "        Act::Close => true,\n    };"
         }
       ],
       "expect": [
@@ -92,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/node_heads/reach.rs",
-          "find": "        Act::Birth => !ended,\n        Act::Roll => true,\n        Act::RetireUnborn | Act::Close => ended,\n    };",
-          "replace": "        Act::Birth | Act::Roll => true,\n        Act::RetireUnborn | Act::Close => ended,\n    };"
+          "find": "        Act::Birth => !ended,\n        Act::Roll => true,\n        Act::Close => ended,\n    };",
+          "replace": "        Act::Birth | Act::Roll => true,\n        Act::Close => ended,\n    };"
         }
       ],
       "expect": [

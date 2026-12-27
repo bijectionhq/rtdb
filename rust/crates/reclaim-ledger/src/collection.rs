@@ -33,9 +33,10 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
-use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
+use logkeeper_contract::{Lsn, Refusal, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
-use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, database_scope::{HistoryGivenUp, RegionalSegmentDrop, SegmentKeepers, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
+use rtdb_domain::{names::PoolName, placement::DbRef};
+use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, settled_children::SettledChildren, database_scope::{HistoryGivenUp, RegionalSegmentDrop, SegmentKeepers, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
@@ -309,7 +310,7 @@ impl CollectionKey {
             CollectionKind::KeeperRelease => {
                 let (id, pool) = name.split_once('/').ok_or_else(|| bad_key(key, "invalid keeper release name"))?;
                 let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid keeper release segment"))?;
-                let pool = rtdb_log::log_address::data_pool(pool).ok_or_else(|| bad_key(key, "invalid keeper release pool"))?;
+                let pool = PoolName::try_from(pool.to_owned()).map_err(|_| bad_key(key, "invalid keeper release pool"))?;
                 Ok(Self::KeeperRelease { database, segment, pool: pool.as_str().to_owned() })
             }
             CollectionKind::StagedPayload => Ok(Self::StagedPayload { database, address: name.parse().map_err(|_| bad_key(key, "invalid staged payload address"))? }),
@@ -1040,14 +1041,12 @@ type KeeperReceipt = rtdb_log::KeeperJournaled<SegmentKeepers>;
 
 impl SegmentExtent {
     pub fn fenced(genesis: &logkeeper_contract::SegmentGenesis, end: logkeeper_contract::Lsn) -> Self {
-        use logkeeper_contract::{Predecessor, RootBasis};
+        use logkeeper_contract::Predecessor;
 
-        let begins_log = matches!(&genesis.predecessor, Predecessor::Empty | Predecessor::Root {
-            basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, ..
-        });
+        let begins_log = matches!(&genesis.predecessor, Predecessor::Empty { .. });
         let predecessor = match &genesis.predecessor {
             Predecessor::Segment { id, .. } => Some(id.0),
-            Predecessor::Checkpoint(cp) if cp.db.same_database(&genesis.db) => Some(cp.genesis().id().0),
+            Predecessor::Checkpoint(cp) if cp.log_ref.same_log(&genesis.log_ref) => Some(cp.genesis().id().0),
             _ => None,
         };
         Self { base: genesis.base.0, end: end.0, begins_log, predecessor }
@@ -1176,16 +1175,16 @@ impl DropScan {
 const SEGMENT_JOURNAL_READS: usize = 16;
 
 /// Returns the immediate same-database predecessor `(id, base, end)` named by `segment`'s genesis,
-/// or `None` if `segment` begins this database's local log (`Empty`, `Root`, or foreign checkpoint).
+/// or `None` if `segment` begins this database's log or its checkpoint is of another one.
 pub fn immediate_local_predecessor(
     segment: &SegmentRef,
-    db: &logkeeper_contract::DbRef,
+    db: &DbRef,
 ) -> Option<(SegmentId, u64, u64)> {
     match &segment.genesis.predecessor {
         logkeeper_contract::Predecessor::Segment { id, base, end, .. } => {
             Some((*id, base.0, end.0))
         }
-        logkeeper_contract::Predecessor::Checkpoint(cp) if cp.db.same_database(db) => {
+        logkeeper_contract::Predecessor::Checkpoint(cp) if rtdb_log::log_address::names(&cp.log_ref, db) => {
             let header = cp.genesis();
             Some((header.id(), header.base.0, cp.through.0))
         }
@@ -1198,12 +1197,12 @@ pub fn immediate_local_predecessor(
 pub fn predecessor_drop_admitted(
     retirements: &[(Uuid, SegmentRetirement)],
     segment: &SegmentRef,
-    db: &logkeeper_contract::DbRef,
+    db: &DbRef,
     extent: SegmentExtent,
 ) -> bool {
     match drop_step::admit_predecessor_extent(
         segment.consistent(),
-        segment.db().same_database(db),
+        rtdb_log::log_address::names(segment.log_ref(), db),
         extent == SegmentExtent::fenced(&segment.genesis, Lsn(extent.end)),
         extent.begins_log,
     ) {
@@ -1619,9 +1618,9 @@ impl<'a> CollectionRecords<'a> {
     /// found by a listing, which needs no description of it.
     pub async fn segments_owed_a_drop(&self, log: &DatabaseLog, head: &logkeeper_contract::Head) -> Result<BTreeSet<u128>> {
         let named = match head {
-            logkeeper_contract::Head::Hot { genesis, .. } => Some(genesis.id().0),
-            logkeeper_contract::Head::Cold(_) => head.checkpoint().map(|checkpoint| checkpoint.genesis().id().0),
-            logkeeper_contract::Head::End { .. } => return Ok(BTreeSet::new()),
+            logkeeper_contract::Head::Open { genesis, .. } => Some(genesis.id().0),
+            logkeeper_contract::Head::Sealed { .. } => head.checkpoint().map(|checkpoint| checkpoint.genesis().id().0),
+            logkeeper_contract::Head::Ended { .. } => return Ok(BTreeSet::new()),
         };
         let installed = log.installed_keepers().await.map_err(rtdb_log::log_error)?;
         let journal = self.segment_retirements(log.database()).await?;
@@ -1697,7 +1696,7 @@ impl<'a> CollectionRecords<'a> {
     /// authority is installed. It answers with the archive's account of the segment, which must cover all of it: the basis
     /// answers a recovery, and the archive answers whoever still asks for a frame.
     pub async fn drop_journalled_segment<Prepare>(
-        &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, basis: &TrimBasis, roots: &dyn RootFetch,
+        &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, basis: &TrimBasis,
         unheld: &dyn logkeeper_contract::UnheldSource, prepare: impl FnOnce() -> Prepare + Send,
     ) -> std::result::Result<DropDisposition, DropCoveredError>
     where
@@ -1716,14 +1715,14 @@ impl<'a> CollectionRecords<'a> {
         };
         let retirements = self.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
         let oldest = predecessor_drop_admitted(&retirements, segment, &log.db, extent);
-        match drop_gate::gate(prepared, basis.covers(&log.db, end), oldest) {
+        match drop_gate::gate(prepared, basis.covers(&rtdb_log::log_address::log_ref(&log.db), end), oldest) {
             Gate::StillNeeded => return Ok(DropDisposition::StillNeeded),
             Gate::Follow => return self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence),
             Gate::Retry => return self.send_segment_drop(log, segment, extent, basis, unheld, LiveDrop::Retry).await,
             Gate::Admit => {}
         }
         let admission = logkeeper_contract::admit_drop(
-            log.head_reads().as_ref(), log.segments().as_ref(), segment, basis.named(), unheld, log.verifier.as_ref(), roots,
+            log.head_reads().as_ref(), log.segments().as_ref(), segment, basis.named(), unheld, log.verifier.as_ref(),
         ).await;
         match admission {
             Ok(()) => {}
@@ -1791,10 +1790,12 @@ impl<'a> CollectionRecords<'a> {
             // A key that is gone says nothing of the keepers: one that missed the drop, or every keeper when the segment
             // belongs to another pool, still stores the bytes.
             Act::Owe => {
+                let kept = SegmentKeepers::of(segment)
+                    .map_err(|refusal| DropCoveredError::Log(rtdb_log::segment_log::log_error(refusal)))?;
                 let receipt = if send_drop_run::keep_genesis(extent) {
-                    self.require_keeper_journal(segment.into()).await
+                    self.require_keeper_journal(kept).await
                 } else {
-                    self.take_over_segment(log, segment.into()).await
+                    self.take_over_segment(log, kept).await
                 }.map_err(DropCoveredError::Evidence)?;
                 Told::Owed(receipt)
             }
@@ -1997,19 +1998,60 @@ impl<'a> CollectionRecords<'a> {
         self.advance_segment_drop(log, extent, acknowledgement).await
     }
 
-    /// Retires only the exact local extents reached from a checked dropped ending.
-    pub async fn retire_terminal_segments(&self, log: &DatabaseLog, ending: &Tombstone) -> Result<()> {
+    /// Whether every successor that the end of `parent`'s log in `head` names, a child of a split or the successor of a declared
+    /// loss, has a covered root of its own or is disposed. `Busy` while one is not, or cannot be read. A drop names none, so
+    /// it settles without a read, and an ordinary fork never counts: it reads the patches of `parent` and never its log.
+    pub async fn settled_children(
+        &self, parent: Uuid, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<SettledChildren> {
+        use rtdb_lineage::lineage::settled_children::{ChildStanding, children_to_judge, judge_children};
+        use rtdb_log::{ended::{HeadEnd, head_end}, settled_children};
+
+        let successors: Vec<Uuid> = match head_end(head).map_err(rtdb_log::log_error)? {
+            Some(HeadEnd::Split { children }) => children.into_iter().map(|child| child.successor.db).collect(),
+            Some(HeadEnd::Lost { successor }) => successor.into_iter().map(|successor| successor.db).collect(),
+            Some(HeadEnd::Dropped | HeadEnd::Decided(_)) => Vec::new(),
+            None => return Err(rtdb_log::log_error(Refusal::InvalidBasis)),
+        };
+        let children = children_to_judge(successors);
+        let mut shown = BTreeMap::new();
+        for child in &children {
+            match self.show_successor(*child).await {
+                Ok(seen) => { shown.insert(*child, seen); }
+                Err(error) => tracing::warn!(database = %parent, successor = %child, code = %error.code,
+                    "Could not read a successor of an ended database, so its segment keys stay"),
+            }
+        }
+        let edges: Vec<_> = judge_children(&children, &shown).into_iter().map(|(child, standing)| (child, match standing {
+            ChildStanding::OwnRoot { through } => settled_children::ChildStanding::OwnRoot { through: Lsn(through) },
+            ChildStanding::Disposed => settled_children::ChildStanding::Disposed,
+            ChildStanding::Unsettled => settled_children::ChildStanding::Unsettled,
+        })).collect();
+        SettledChildren::of(parent, head, &edges).map_err(rtdb_log::log_error)
+    }
+
+    /// What the records of the successor `child` show. Its disposal takes its root register away, so the disposal is read last.
+    async fn show_successor(&self, child: Uuid) -> Result<lineage::settled_children::ChildShown> {
+        let own_root = self.read_root_register(child).await?.and_then(|register| register.newest_cut());
+        let disposed = self.disposal_admitted(child).await? || lineage::lineage(self.store, child).await?.birth_refused();
+        Ok(lineage::settled_children::ChildShown { own_root, disposed })
+    }
+
+    /// Retires only the exact local extents reached from a checked dropped ending, once `children` need none of them.
+    pub async fn retire_terminal_segments(
+        &self, log: &DatabaseLog, ending: &Tombstone, children: &SettledChildren,
+    ) -> Result<()> {
         let Some(given_up) = ending::given_up(ending) else { return Ok(()) };
         if !collection_w35_step::names_log(ending.database.as_u128(), log.database().as_u128()) {
             return Err(malformed_retirement());
         }
-        self.retire_local_segments(log, &given_up).await
+        self.retire_local_segments(log, &given_up, children).await
     }
 
     /// Drops the keys of every segment a released declared loss left, the lost one among them. Only once its cut is recorded
     /// ([`Self::record_lost_cut`]).
-    pub async fn retire_lost_segments(&self, log: &DatabaseLog, released: &HistoryGivenUp) -> Result<()> {
-        self.retire_local_segments(log, released).await
+    pub async fn retire_lost_segments(&self, log: &DatabaseLog, released: &HistoryGivenUp, children: &SettledChildren) -> Result<()> {
+        self.retire_local_segments(log, released, children).await
     }
 
     /// Whether the drop journal accounts for the whole log that `head`, a declared loss, ended.
@@ -2038,10 +2080,10 @@ impl<'a> CollectionRecords<'a> {
     /// Retires the ended log and every key it can still have. Every extent it opens is journalled before its key is deleted.
     /// A log without a segment of its own is listed too, since a restore that no head names can leave a key. The log is
     /// settled once [`Self::log_keys_retired`] answers.
-    async fn retire_local_segments(&self, log: &DatabaseLog, given_up: &HistoryGivenUp) -> Result<()> {
+    async fn retire_local_segments(&self, log: &DatabaseLog, given_up: &HistoryGivenUp, children: &SettledChildren) -> Result<()> {
         let end = given_up.end().0;
         self.recover_segment_leases(log).await?;
-        let (local, ended) = match log.terminal_segments(given_up).await.map_err(rtdb_log::log_error)? {
+        let (local, ended) = match log.terminal_segments(given_up, children).await.map_err(rtdb_log::log_error)? {
             TerminalSegments::Unconfirmed => return Ok(()),
             TerminalSegments::Local { segments, ended } => (segments, ended),
         };
@@ -2363,7 +2405,7 @@ impl<'a> CollectionRecords<'a> {
         let RegisteredSegment { database, segment, barrier_base, drop_limit } = registration;
         if !collection_w35_step::names_log(database.as_u128(), log.database().as_u128()) { return Err(malformed_retirement()); }
         self.owe_listed(log, segment).await?;
-        Ok(rtdb_log_release::listed_retirement(log.db.clone(), segment, barrier_base, drop_limit))
+        Ok(rtdb_log_release::listed_retirement(rtdb_log::log_address::log_ref(&log.db), segment, barrier_base, drop_limit))
     }
 
     /// Probe by name even if a completed delete removed the key from both listings.
@@ -2930,8 +2972,8 @@ impl<'a> CollectionRecords<'a> {
     pub async fn withdraw_late_birth(&self, database: Uuid, retirement: &ObjectRetirement) -> Result<bool> {
         if !self.disposal_completed(database).await? { return Ok(false); }
         let birth = Passthrough::birth_root(database)?;
-        // A holder of the last head can have stopped before it stored a copy of a damaged birth root, and a writer after it
-        // sent a root. The sweep deleted every root that came before it, so each one listed here is late.
+        // A writer can have stopped after it sent a root. The sweep deleted every root that came before it, so each
+        // one listed here is late.
         let mut late: BTreeSet<ObjectKey> = self.store.list(Some(&Passthrough::roots(database)?)).await?
             .into_iter().map(|object| object.key).collect();
         let listed = !late.insert(birth.key().clone());
@@ -3370,15 +3412,12 @@ mod tests {
 
     #[tokio::test]
     async fn finish_segment_drops_bounds_retries_per_pass_and_preserves_pending_backlog() {
-        use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope, SegmentId};
+        use logkeeper_contract::{ClockBounds, SegmentId};
         use rtdb_log::{CellLimits, PoolLog};
 
         let db = Uuid::from_u128(906);
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
-        let scope = Scope {
-            cell: CellId::new("test").unwrap(),
-            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
-        };
+        let scope = placed_in("test");
         let log = PoolLog::over(
             std::sync::Arc::new(bijection_effects::Host::new()),
             Arc::clone(&clock),
@@ -3438,7 +3477,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_stalled_first_probe_and_full_window_of_stalled_follows_cannot_starve_recovery() {
-        use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope};
+        use logkeeper_contract::ClockBounds;
         use tokio::time::{Instant, timeout};
 
         let db = Uuid::from_u128(907);
@@ -3450,10 +3489,7 @@ mod tests {
             Arc::new(bijection_effects::Host::new()), clock.clone(), clock.clone(),
             Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
             rtdb_log::CellLimits::TEST_DEFAULT,
-            Scope {
-                cell: CellId::new("test").unwrap(),
-                pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
-            },
+            placed_in("test"),
         ).database(db);
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
@@ -3606,15 +3642,12 @@ mod tests {
             units: ProtectedUnits::new(BTreeSet::from([KeyId([4; 32])])).unwrap(),
         }).await.unwrap();
 
-        use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope};
+        use logkeeper_contract::ClockBounds;
         let mut clock = AuthenticTestClock::new(ClockBounds::DEFAULT);
         clock.refuse_round = Some(2);
         let clock = Arc::new(clock);
         clock.set_target_lower(10);
-        let scope = Scope {
-            cell: CellId::new("cell").unwrap(),
-            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
-        };
+        let scope = placed_in("cell");
         let log = rtdb_log::DatabaseLog::over(
             std::sync::Arc::new(bijection_effects::Host::new()),
             Arc::clone(&clock),
@@ -3847,7 +3880,6 @@ mod tests {
         let db = Uuid::from_u128(1);
         let late = async || {
             Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap();
-            Passthrough::birth_copy(db, 7).unwrap().write(&store, Bytes::from_static(b"late copy")).await.unwrap();
             Passthrough::misnamed_root(db, "00000000000000000007").unwrap().write(&store, Bytes::from_static(b"late root")).await.unwrap();
             lineage_secrets::write_birth(&store, db, db).await.unwrap();
         };
@@ -4918,6 +4950,54 @@ mod tests {
         assert_eq!(records.tombstones(db).await.unwrap_err().code.name, "rtdb/collection-key");
     }
 
+    /// F13-9: a drop names no successor, so a live fork without a root never holds its segments. A split's children do, each
+    /// until a covered root of its own.
+    #[tokio::test(start_paused = true)]
+    async fn only_the_successors_an_end_names_hold_its_segments() {
+        use rtdb_lineage::lineage::{Birth, BornOn};
+        use rtdb_log::{memory::KeeperCell, succession::{SplitChild, Successor}, terminal::LogEnding};
+
+        let keepers = KeeperCell::new(std::time::Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
+        let (log, heads) = keepers.scoped_handle(1);
+        let logs = rtdb_log::PoolLog::new(log, keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, keepers.scope())
+            .with_scoped_heads(heads);
+        let ended = async |database: Uuid, ending: LogEnding| {
+            let log = logs.database(database);
+            let born = log.create(Bytes::from_static(b"root")).await.unwrap();
+            let evidence = serde_json::json!({"predecessor": born.version.0}).to_string();
+            log.seal_terminal_at(born.version, ending, Lsn(0), Bytes::from(evidence)).await.unwrap();
+            log.head().await.unwrap()
+        };
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let [dropped, fork, split, left, right] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
+
+        lineage::record_child(&store, dropped, fork, Birth::Fork { at: 7, as_of: None }, None, BornOn::default()).await.unwrap();
+        let head = ended(dropped, LogEnding::Drop { through: Lsn(0) }).await;
+        assert!(records.settled_children(dropped, &head).await.is_ok(), "a live fork without a root holds no segment of its parent");
+
+        let children = [left, right].map(|db| SplitChild { successor: Successor { pool: logs.scope.pool.clone(), db }, filter: [4; 32] });
+        let head = ended(split, LogEnding::Split { expected_end: Lsn(0), children: children.to_vec() }).await;
+        let settled = async || records.settled_children(split, &head).await.map(drop).map_err(|error| error.category());
+        let busy = Err(rtdb_value::error::AnomalyCategory::Busy);
+
+        records.write_root_register(left, 1, [(6, [1; 32])], None).await.unwrap();
+        assert_eq!(settled().await, busy, "the other child has no root");
+        let unreadable = CollectionKey::RootRegister { database: right }.encode().unwrap();
+        store.create(&unreadable, Bytes::from_static(b"not a register")).await.unwrap();
+        assert_eq!(settled().await, busy, "nobody can tell what the other child needs");
+        records.withdraw_root_register(right).await.unwrap();
+        records.write_root_register(right, 1, [(8, [2; 32])], None).await.unwrap();
+        assert_eq!(settled().await, Ok(()));
+    }
+
+    fn placed_in(cell: &str) -> rtdb_domain::placement::Scope {
+        rtdb_domain::placement::Scope {
+            cell: cell.to_owned().try_into().unwrap(),
+            pool: rtdb_domain::placement::PoolId::new("dom".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+        }
+    }
+
     /// Authentic test clock that signs real Ed25519 3-zone `SignedWitness` quorums
     /// and feeds them through `DatabaseLog::over` -> `KeeperTime::witness_scope()`
     /// so tests exercise the real production verification pipeline with zero legacy
@@ -5004,7 +5084,7 @@ mod tests {
         fn verify_keeper_node(
             &self,
             _keeper: logkeeper_contract::KeeperId,
-            _cell: &logkeeper_contract::CellId,
+            _cluster: &logkeeper_contract::ClusterId,
             _at_ms: u64,
             _kind: logkeeper_contract::SignKind,
             _bytes: &[u8],
@@ -5029,7 +5109,7 @@ mod tests {
     impl logkeeper_contract::Clock for AuthenticTestClock {
         fn witness<'a>(
             &'a self,
-            scope: &'a logkeeper_contract::Scope,
+            group: &'a logkeeper_contract::GroupRef,
         ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
             let at_us = self.raw_at_us.load(std::sync::atomic::Ordering::Relaxed);
             let seq = self.next_nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -5045,7 +5125,7 @@ mod tests {
                     logkeeper_contract::SignedWitness::sign(
                         &TestKeeperSigner { id: *id, signer },
                         logkeeper_contract::StoreIncarnation::volatile(*id),
-                        &scope.cell,
+                        &group.cluster,
                         zone,
                         at_us,
                         self.clock_bounds,
@@ -5063,34 +5143,30 @@ mod tests {
     }
 
     impl logkeeper_contract::Heads for AuthenticTestClock {
-        fn birth<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::Birth)
+        fn birth<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::Birth)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Versioned<logkeeper_contract::Head>>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn retire_unborn(&self, _: logkeeper_contract::RetireUnborn)
-            -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::RetireUnbornOutcome>> {
             unimplemented!("clock-only witness test harness")
         }
         fn seal(&self, _: logkeeper_contract::SealEnvelope)
             -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::Sealed>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn set_annex<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::HeadVersion, _: Bytes)
+        fn set_annex<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::HeadVersion, _: Bytes)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Versioned<logkeeper_contract::Head>>> {
             unimplemented!("clock-only witness test harness")
         }
     }
 
     impl logkeeper_contract::HeadReads for AuthenticTestClock {
-        fn head<'a>(&'a self, _: &'a logkeeper_contract::DbRef)
+        fn head<'a>(&'a self, _: &'a logkeeper_contract::LogRef)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::Versioned<logkeeper_contract::Head>>>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn fresh<'a>(&'a self, _: &'a logkeeper_contract::DbRef)
+        fn fresh<'a>(&'a self, _: &'a logkeeper_contract::LogRef)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Fresh>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn feed<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::Lsn, _: usize)
+        fn feed<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::Lsn, _: usize)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Feed>> {
             unimplemented!("clock-only witness test harness")
         }
@@ -5113,7 +5189,7 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn genesis<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
+        fn genesis<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
             unimplemented!("clock-only witness test harness")
         }
@@ -5165,47 +5241,47 @@ mod tests {
             unimplemented!("clock-only witness test harness")
         }
         fn drop_parked_orphan_key<'a>(
-            &'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId,
+            &'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId,
             _: logkeeper_contract::ParkedEvidence<'a>,
         ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn release<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
+        fn release<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::ReleaseAnswer>> {
             unimplemented!("clock-only witness test harness")
         }
     }
 
     impl logkeeper_contract::SegmentKeys for AuthenticTestClock {
-        fn retirement_database<'a>(
-            &'a self, _: &'a logkeeper_contract::DomainId, _: Option<logkeeper_contract::DbId>,
-        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::DbId>, logkeeper_contract::SegmentKeyObservationError>> {
-            panic!("unexpected retirement_database in isolated test port")
+        fn retirement_log<'a>(
+            &'a self, _: &'a logkeeper_contract::ScopeId, _: Option<logkeeper_contract::LogId>,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_contract::SegmentKeyObservationError>> {
+            panic!("unexpected retirement_log in isolated test port")
         }
 
         fn list_page<'a>(
-            &'a self, _: logkeeper_contract::DbId, _: Option<logkeeper_contract::SegmentId>, _: usize, _: std::time::Duration,
+            &'a self, _: logkeeper_contract::LogId, _: Option<logkeeper_contract::SegmentId>, _: usize, _: std::time::Duration,
         ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
             panic!("unexpected list_page in isolated test port")
         }
 
         fn inspect_live<'a>(
-            &'a self, _: logkeeper_contract::DbId, _: logkeeper_contract::SegmentId,
+            &'a self, _: logkeeper_contract::LogId, _: logkeeper_contract::SegmentId,
         ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
             panic!("unexpected inspect_live in isolated test port")
         }
 
         fn retirement_candidates<'a>(
-            &'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: Option<logkeeper_contract::SegmentId>, _: usize,
+            &'a self, _: &'a logkeeper_contract::ScopeId, _: logkeeper_contract::LogId, _: Option<logkeeper_contract::SegmentId>, _: usize,
         ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_contract::SegmentKeyObservationError>> {
             panic!("unexpected retirement_candidates in isolated test port")
         }
 
-        fn create<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId, _: logkeeper_contract::HeadVersion, _: &'a logkeeper_contract::Key32)
+        fn create<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId, _: logkeeper_contract::HeadVersion, _: &'a logkeeper_contract::Key32)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn get<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId)
+        fn get<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKey, logkeeper_contract::SegmentKeyError>> {
             unimplemented!("clock-only witness test harness")
         }
@@ -5213,7 +5289,7 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
             unimplemented!("clock-only witness test harness")
         }
-        fn follow_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, id: logkeeper_contract::SegmentId)
+        fn follow_retirement<'a>(&'a self, _: &'a logkeeper_contract::ScopeId, _: logkeeper_contract::LogId, id: logkeeper_contract::SegmentId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<bool, logkeeper_contract::SegmentKeyObservationError>> {
             Box::pin(async move {
                 self.followed.lock().unwrap().push(id);
@@ -5229,7 +5305,7 @@ mod tests {
             })
         }
 
-        fn observe_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, id: logkeeper_contract::SegmentId)
+        fn observe_retirement<'a>(&'a self, _: &'a logkeeper_contract::ScopeId, _: logkeeper_contract::LogId, id: logkeeper_contract::SegmentId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKeyRetirement, logkeeper_contract::SegmentKeyObservationError>> {
             use logkeeper_contract::SegmentKeyRetirement::{Retired, Unsettled};
             assert!(self.stall_recovery);
@@ -5242,7 +5318,7 @@ mod tests {
                 }
             })
         }
-        fn list<'a>(&'a self, _: logkeeper_contract::DbId)
+        fn list<'a>(&'a self, _: logkeeper_contract::LogId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
             unimplemented!("clock-only witness test harness")
         }
@@ -5252,15 +5328,12 @@ mod tests {
     /// and collapse conservatively to `Unbounded` above MAX_RETIRED_KEY_LEASES.
     #[tokio::test]
     async fn retired_key_leases_merge_prune_and_bound_entries() {
-        use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope};
+        use logkeeper_contract::ClockBounds;
         use rtdb_value::timestamp::Timestamp;
 
         let db = Uuid::from_u128(9);
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
-        let scope = Scope {
-            cell: CellId::new("cell").unwrap(),
-            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
-        };
+        let scope = placed_in("cell");
         let db_log = rtdb_log::DatabaseLog::over(
             std::sync::Arc::new(bijection_effects::Host::new()),
             Arc::clone(&clock),
@@ -5574,16 +5647,13 @@ mod tests {
 
     #[tokio::test]
     async fn segment_collection_frontier_never_fabricates_begins_log_and_blocks_empty_unsettled_and_lease_boundary() {
-        use logkeeper_contract::{CellId, ClockBounds, DomainId, Lsn, PoolId, PoolName, Scope};
+        use logkeeper_contract::{ClockBounds, Lsn};
         use rtdb_log::WitnessedDeadline;
         use rtdb_value::timestamp::Timestamp;
 
         let db = Uuid::from_u128(911);
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
-        let scope = Scope {
-            cell: CellId::new("test").unwrap(),
-            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
-        };
+        let scope = placed_in("test");
         let db_log = rtdb_log::DatabaseLog::over(
             std::sync::Arc::new(bijection_effects::Host::new()),
             Arc::clone(&clock),

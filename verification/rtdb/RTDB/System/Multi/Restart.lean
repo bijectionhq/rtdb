@@ -324,6 +324,7 @@ end RTDB.System.Multi.Chosen
 namespace RTDB.System.Multi.Restart
 
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootFetch RootPolicy RootRef RootWitness)
 open RTDB.Core.Resolve
 open RecoveredImage
 open Schedule (Frame Table)
@@ -2048,6 +2049,7 @@ end RTDB.System.Multi.Chosen
 namespace RTDB.System.Multi.RecoveredImage
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 open RTDB.Core.Resolve
 open RTDB.Repr.Catalog
 open RTDB.Writer.Outcome (Unsettled OrderCut afterSend unanswered_prefix)

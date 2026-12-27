@@ -10,8 +10,6 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 pub(super) enum Act {
     Birth,
-    /// Records that a log was never born, so that none is born later.
-    RetireUnborn,
     /// The next segment of a log that goes on.
     Roll,
     /// Any other seal. The log has no writer after it.
@@ -33,7 +31,7 @@ pub(super) open spec fn in_life(ended: bool, act: Act) -> bool {
     match act {
         Act::Birth => !ended,
         Act::Roll => true,
-        Act::RetireUnborn | Act::Close => ended,
+        Act::Close => ended,
     }
 }
 
@@ -50,7 +48,7 @@ pub(super) fn reach(own: bool, ended: bool, act: Act) -> Reach {
     let fits = match act {
         Act::Birth => !ended,
         Act::Roll => true,
-        Act::RetireUnborn | Act::Close => ended,
+        Act::Close => ended,
     };
     if fits { Reach::Allowed } else { Reach::WrongLife }
 }

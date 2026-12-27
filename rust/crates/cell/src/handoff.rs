@@ -176,7 +176,7 @@ impl PreWarmedSeat {
     ) -> Result<(Arc<WriterHandle>, CutoverReport)> {
         let clock = Arc::clone(won.log.monotonic());
         let cutover_started = clock.now();
-        if won.log.database() != self.ready.db_id.uuid() || won.segment().genesis.db != won.log.db {
+        if won.log.database() != self.ready.db_id.uuid() || won.segment().genesis.log_ref != won.log.log_ref() {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::TAKEOVER,
@@ -187,10 +187,10 @@ impl PreWarmedSeat {
             ));
         }
         let installed = won.writer.installed_head();
-        let installed_mismatch = installed.pool != won.log.db.pool
+        let installed_mismatch = !won.log.holds_pool(installed)
             || won.version != installed.version
             || !won.segment().consistent()
-            || installed.value != Head::hot(won.segment().genesis.clone());
+            || installed.value != Head::open(won.segment().genesis.clone());
         if installed_mismatch
             || won.version.0 <= self.ready.head_version.0
             || won.version.0 <= self.predecessor_epoch
@@ -309,7 +309,7 @@ impl LocalPreWarmTarget {
         let observed = read_log.observe_head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
         let predecessor_epoch = observed.writer_epoch.0;
         let head = observed.into_head();
-        if head.pool != read_log.db.pool {
+        if !read_log.holds_pool(&head) {
             return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
         }
         rtdb_log::checked_head(&read_log, &head.value).map_err(PreWarmAbort::Failed)?;
@@ -321,7 +321,7 @@ impl LocalPreWarmTarget {
 
         let expected_version = head.version;
         let segment = match &head.value {
-            Head::Hot { segment, .. } => *segment,
+            Head::Open { segment, .. } => *segment,
             _ => return Err(PreWarmAbort::NotHot),
         };
         step::proceed(cancel.is_cancelled()).map_err(|()| PreWarmAbort::Cancelled)?;
@@ -345,7 +345,7 @@ impl LocalPreWarmTarget {
                 let unchanged = step::same_head(
                     current_head.head.version.0, current_head.writer_epoch.0, expected_version.0, predecessor_epoch,
                 );
-                match step::observation(current_head.head.pool == read_log.db.pool, unchanged) {
+                match step::observation(read_log.holds_pool(&current_head.head), unchanged) {
                     None => return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope))),
                     Some(false) => return Err(PreWarmAbort::HeadMoved {
                         expected: expected_version,
@@ -699,9 +699,9 @@ mod tests {
                     let sealed = log_b
                         .heads()
                         .seal(SealEnvelope::new(
-                            &log_b.db,
+                            &log_b.log_ref(),
                             fenced.version(),
-                            Next::Hot { checkpoint: None, last_allowed: None },
+                            Next::Open { checkpoint: None, last_allowed: None },
                         ))
                         .await
                         .map_err(rtdb_log::write_error)?;
@@ -823,9 +823,9 @@ mod tests {
         let sealed = log_b
             .heads()
             .seal(SealEnvelope::new(
-                &log_b.db,
+                &log_b.log_ref(),
                 fenced.version(),
-                Next::Hot { checkpoint: None, last_allowed: None },
+                Next::Open { checkpoint: None, last_allowed: None },
             ))
             .await
             .unwrap();
@@ -865,9 +865,9 @@ mod tests {
         let sealed = log_b
             .heads()
             .seal(SealEnvelope::new(
-                &log_b.db,
+                &log_b.log_ref(),
                 fenced.version(),
-                Next::Hot { checkpoint: None, last_allowed: None },
+                Next::Open { checkpoint: None, last_allowed: None },
             ))
             .await
             .unwrap();
@@ -912,9 +912,9 @@ mod tests {
         let sealed = log_other
             .heads()
             .seal(SealEnvelope::new(
-                &log_other.db,
+                &log_other.log_ref(),
                 fenced.version(),
-                Next::Hot { checkpoint: None, last_allowed: None },
+                Next::Open { checkpoint: None, last_allowed: None },
             ))
             .await
             .unwrap();
@@ -993,9 +993,9 @@ mod tests {
         let sealed = log_b
             .heads()
             .seal(SealEnvelope::new(
-                &log_b.db,
+                &log_b.log_ref(),
                 fenced.version(),
-                Next::Hot { checkpoint: None, last_allowed: None },
+                Next::Open { checkpoint: None, last_allowed: None },
             ))
             .await
             .unwrap();

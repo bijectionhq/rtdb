@@ -3,13 +3,13 @@
 //!
 //! [`PoolHeads`] owns every act on `head/<domain>/<hh>/<db>` that needs no seated writer: reading the
 //! committed [`Standing`], the versioned CAS of `Standing` in the head annex's control section, the
-//! `End` seal of a parked (`Cold`) head or a Drop's from `Hot`, reading the `Live` standing carried by a rehome, and the retirement of an unborn fork child. The writer-bound half (seat, park of a `Hot` head,
+//! `End` seal of a parked (`Sealed`) head or a Drop's from `Open`, reading the `Live` standing carried by a rehome, and the retirement of an unborn fork child. The writer-bound half (seat, park of an `Open` head,
 //! restore, declared loss, births and derivation over a seated writer) composes with it in the node's
 //! `HeadAuthority`.
 //!
 //! `Standing` is the annex's control section on a `Live` head. An `End` head is final: Logkeeper
-//! carries the annex forward through the seal and refuses every later annex write, so the head's
-//! own [`EndCause`] is the authority for [`Standing::Ended`] and `terminal_standing` derives the
+//! refuses every later annex write, so what [`head_end`] reads from the head
+//! is the authority for [`Standing::Ended`] and `terminal_standing` derives the
 //! [`TerminalDecision`] from it. A `seal_terminal` decision's evidence digest is the digest of the
 //! create-only [`TerminalSealEvidenceRecord`](rtdb_cell_records::records::TerminalSealEvidenceRecord) written
 //! before the `End` that references it.
@@ -23,17 +23,25 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn,
-    RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentRef, UnknownCause, Versioned, WriteError,
+    BatchSeal, Checkpoint, EndCause, FeedKey, Head, HeadRecord, HeadVersion, Lsn, Next, Refusal, SealSends, SealSettlement,
+    Sealed, SegmentGenesis, SegmentRef, UnknownCause, Versioned, WriteError,
 };
+use rtdb_cell_records::pool_name::holder;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_domain::placement::DbRef;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_erasure::{drop_fence_step, drop_writer_step};
+use rtdb_log::ended::{HeadEnd, head_end};
+use rtdb_log::head_annex::{Control, ControlKind, HeadAnnex};
+use rtdb_log::refusal::is_retired_unborn;
 use rtdb_log::scoped_head::HeadObservation;
+use rtdb_log::succession::{SplitChild, Successor};
+use rtdb_log::terminal::LogEnding;
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
-use rtdb_log::{DatabaseLog, PoolLog, log_error, no_head};
+use rtdb_log::unborn::{RetireUnborn, RetireUnbornOutcome};
+use rtdb_log::{DatabaseLog, EvidenceKind, PoolLog, log_address, log_error, no_head};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::counter::{follows, next_u64};
 use rtdb_value::coord::{DatabaseId, TerminalCut, Version};
@@ -84,52 +92,47 @@ impl Committed {
     }
 }
 
-fn terminal_decision_of_cause(cause: &EndCause, end_position: u64, sealed_evidence: Option<[u8; 32]>) -> Result<TerminalDecision> {
-    match cause {
-        EndCause::Lost { successor: Some((_, successor)) } => {
-            Ok(TerminalDecision::Lost { successor: uuid::Uuid::from_u128(successor.0), end_position })
-        }
-        EndCause::Lost { successor: None } => {
+fn terminal_decision_of_end(end: HeadEnd, end_position: u64, sealed_evidence: Option<[u8; 32]>) -> Result<TerminalDecision> {
+    match end {
+        HeadEnd::Lost { successor: Some(successor) } => Ok(TerminalDecision::Lost { successor: successor.db, end_position }),
+        HeadEnd::Lost { successor: None } => {
             Err(Anomaly::from_code(rtdb_cell_records::errors::STANDING_STEP, "A declared loss ended with no successor"))
         }
-        cause if crate::decide::dropped(cause) => Ok(TerminalDecision::Dropped { end_position }),
-        EndCause::Terminal { memo, .. } => {
-            let Some(TerminalMemo { successor, capture_digest }) = TerminalMemo::decode(memo) else {
-                return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout"));
-            };
+        HeadEnd::Dropped => Ok(TerminalDecision::Dropped { end_position }),
+        HeadEnd::Decided(TerminalMemo { successor, capture_digest }) => {
             let evidence_digest = sealed_evidence.ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
             })?;
             Ok(TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest })
         }
-        EndCause::Split { successors } => {
+        HeadEnd::Split { children } => {
             let evidence_digest = sealed_evidence.ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The split terminal decision's evidence is not readable yet; retry")
             })?;
-            let children = successors.iter().map(|(db, digest)| (uuid::Uuid::from_u128(db.db.0), *digest)).collect();
+            let children = children.into_iter().map(|child| (child.successor.db, child.filter)).collect();
             Ok(TerminalDecision::Split { children, end_position, evidence_digest })
         }
     }
 }
 
 /// The committed [`Standing`] of `head`. A `Live` head answers its annex's control section; an
-/// `End` head answers the decision its [`EndCause`] records. `sealed_evidence` is the digest of the
+/// `End` head answers the decision that [`head_end`] reads from it. `sealed_evidence` is the digest of the
 /// terminal-seal evidence record, read only for a `seal_terminal` `End`.
 fn terminal_standing(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) -> Result<Standing> {
-    let Head::End { end, cause, .. } = &head.value else { return Err(log_error(Refusal::InvalidBasis)); };
-    Ok(Standing::Ended(terminal_decision_of_cause(cause, end.0, sealed_evidence)?))
+    let end = head_end(head).map_err(log_error)?.ok_or_else(|| log_error(Refusal::InvalidBasis))?;
+    Ok(Standing::Ended(terminal_decision_of_end(end, head.value.recorded().0, sealed_evidence)?))
 }
 
 /// The `End` a parked database seals for `decision` at its recorded `through`.
-pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<Next> {
+pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<LogEnding> {
     if decision_end(decision) != through.0 {
         return Err(head_moved(db, format!("its head recorded {}, not the decided end", through.0)));
     }
-    Ok(Next::End(match decision {
-        TerminalDecision::Dropped { .. } => Ending::Terminal { expected_end: through, memo: Bytes::new() },
-        TerminalDecision::Sealed { successor, capture_digest, .. } => Ending::Terminal {
+    Ok(match decision {
+        TerminalDecision::Dropped { .. } => LogEnding::Drop { through },
+        TerminalDecision::Sealed { successor, capture_digest, .. } => LogEnding::Decision {
             expected_end: through,
-            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }.encode().into_bytes(),
+            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }.encode(),
         },
         TerminalDecision::Lost { .. } => {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE_REQUIRED, format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
@@ -137,7 +140,14 @@ pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<N
         TerminalDecision::Split { .. } => {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL_TERMINAL_SPLIT, format!("{db}: a split ending requires resolving each child's pool via PoolHeads")));
         }
-    }))
+    })
+}
+
+/// The last masking record of a log that ends at `end` over `head`. A parked head states it. Over an open one nobody read the
+/// records up to the end, so it may be the last of them.
+fn last_masking(head: &Versioned<Head>, end: Lsn) -> Result<Lsn> {
+    if !matches!(head.value, Head::Sealed { .. }) { return Ok(end); }
+    HeadAnnex::decode(&head.annex).map(|annex| annex.last_masking).ok_or_else(|| log_error(Refusal::Corrupted))
 }
 
 const fn decision_end(decision: &TerminalDecision) -> u64 {
@@ -169,7 +179,7 @@ pub(super) enum PreparedTerminal {
     /// position after `cut`.
     Drop { predecessor: u64, database: Db, cut: u64, over_restore: Option<Unfinishable>, evidence: super::acts::DropEvidence },
     HeldDrop { predecessor: u64, held: Vec<u8>, sent: Vec<u8>, evidence: DropEvidence },
-    /// A Drop sealed straight from `Hot` at the end a keeper fence recovered: one that no writer can park ([`Unparkable`]), or one
+    /// A Drop sealed straight from `Open` at the end a keeper fence recovered: one that no writer can park ([`Unparkable`]), or one
     /// of a quarantined database whose `incident` selects no corroborated held batch of the last segment. `held` is the
     /// last segment's final batch, or `None` if nothing was appended to it. It never says which history of an incident
     /// was honest. The incident can name an earlier segment than the last one.
@@ -219,6 +229,15 @@ pub(super) fn encode_terminal(prepared: &PreparedTerminal) -> Result<Bytes> {
         .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))
 }
 
+/// The envelope of a drop of the parked `db` that RTDB ordered itself, for tests.
+#[cfg(test)]
+pub(crate) fn unordered_drop_envelope(db: uuid::Uuid, parked: &Versioned<Head>, record: DropRecord) -> Bytes {
+    serde_json::to_vec(&PreparedTerminal::Drop {
+        predecessor: parked.version.0, database: Db(db), cut: parked.value.recorded().0, over_restore: None,
+        evidence: DropEvidence::Unbound { record },
+    }).unwrap().into()
+}
+
 /// Whether the Drop whose checked envelope is `bytes` ended the database under a restore.
 pub(crate) fn ended_over_restore(bytes: &[u8]) -> bool {
     matches!(serde_json::from_slice(bytes), Ok(PreparedTerminal::Drop { over_restore: Some(_), .. }))
@@ -243,23 +262,25 @@ fn decode_parked_drop_envelope(
 }
 
 pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, bytes: &[u8]) -> Result<(DropEvidence, Option<BatchSeal>)> {
-    let db = Db(uuid::Uuid::from_u128(address.db.0));
-    let Head::End { end, root, cause: EndCause::Terminal { last, memo, held: selected }, .. } = &head.value else {
+    let db = Db(address.db);
+    let Head::Ended { cut, cause: EndCause::Closed { last, held: selected, .. } } = &head.value else {
         return Err(terminal_unsettled());
     };
-    if !pool_heads_step::drop_envelope_header_valid(memo.is_empty(), head.pool == address.pool) {
+    let (end, rooted) = (cut.through, Checkpoint::names_root(&cut.opaque_root_digest));
+    let dropped = head_end(head).map_err(log_error)? == Some(HeadEnd::Dropped);
+    if !pool_heads_step::drop_envelope_header_valid(dropped, log_address::pool_id(&head.owner)? == address.pool) {
         return Err(terminal_unsettled());
     }
     let prepared = serde_json::from_slice(bytes).map_err(|_| terminal_unsettled())?;
-    match (prepared, root, last) {
-        (PreparedTerminal::Drop { predecessor, database, cut, evidence, .. }, Some(_), None) => {
-            decode_parked_drop_envelope(db, head, *end, selected.is_none(), predecessor, database, cut, evidence)
+    match (prepared, rooted, last) {
+        (PreparedTerminal::Drop { predecessor, database, cut, evidence, .. }, true, None) => {
+            decode_parked_drop_envelope(db, head, end, selected.is_none(), predecessor, database, cut, evidence)
         }
-        (PreparedTerminal::HeldDrop { predecessor, held, sent, evidence }, None, Some(last)) => {
+        (PreparedTerminal::HeldDrop { predecessor, held, sent, evidence }, false, Some(last)) => {
             decode_held_drop_envelope(address, db, head, last, predecessor, held, sent, evidence)
         }
-        (PreparedTerminal::HotDrop { predecessor, database, cut, held, incident, evidence }, None, Some(last)) => {
-            decode_hot_drop_envelope(address, db, head, *end, selected.is_none(), last, predecessor, database, cut, held, incident, evidence)
+        (PreparedTerminal::HotDrop { predecessor, database, cut, held, incident, evidence }, false, Some(last)) => {
+            decode_hot_drop_envelope(address, db, head, end, selected.is_none(), last, predecessor, database, cut, held, incident, evidence)
         }
         _ => Err(terminal_unsettled()),
     }
@@ -284,7 +305,7 @@ fn decode_held_drop_envelope(
         database: db, genesis: last.bytes(), held: Some(held), sent,
     };
     if *version != predecessor || !follows(head.version.0, predecessor)
-        || incident.digest() != *evidence_digest || !head.value.matches_held_terminal(address, &batch)
+        || incident.digest() != *evidence_digest || !head.value.matches_held_terminal(&log_address::log_ref(address), &batch)
     {
         return Err(terminal_unsettled());
     }
@@ -332,14 +353,14 @@ fn decode_hot_drop_tail(
     evidence: DropEvidence,
 ) -> Result<(DropEvidence, Option<BatchSeal>)> {
     let Some(held) = held else {
-        return if pool_heads_step::hot_drop_empty_tail_valid(selected_none, last.db == *address, end == last.predecessor_end()) {
+        return if pool_heads_step::hot_drop_empty_tail_valid(selected_none, last.log_ref == log_address::log_ref(address), end == last.predecessor_end()) {
             Ok((evidence, None))
         } else {
             Err(terminal_unsettled())
         };
     };
     let batch = BatchSeal::decode(&held).ok_or_else(terminal_unsettled)?;
-    if !head.value.matches_held_terminal(address, &batch) { return Err(terminal_unsettled()); }
+    if !head.value.matches_held_terminal(&log_address::log_ref(address), &batch) { return Err(terminal_unsettled()); }
     Ok((evidence, Some(batch)))
 }
 
@@ -367,22 +388,20 @@ fn terminal_cause_of(evidence: &rtdb_cell_records::records::TerminalSealEvidence
     }
 }
 
-fn needs_sealed_terminal_evidence(head: &Head) -> bool {
-    let is_terminal_memo = matches!(head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty());
-    let is_split = matches!(head, Head::End { cause: EndCause::Split { .. }, .. });
-    pool_heads_step::sealed_terminal_needs_evidence(is_terminal_memo, is_split)
+fn needs_sealed_terminal_evidence(head: &Versioned<Head>) -> Result<bool> {
+    let end = head_end(head).map_err(log_error)?;
+    let (decided, split) = (matches!(end, Some(HeadEnd::Decided(_))), matches!(end, Some(HeadEnd::Split { .. })));
+    Ok(pool_heads_step::sealed_terminal_needs_evidence(decided, split))
 }
 
 /// The evidence named by the committed End, including its keeper-witnessed hold.
 pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versioned<Head>)
     -> Result<Option<rtdb_cell_records::records::TerminalSealEvidenceRecord>>
 {
-    if !needs_sealed_terminal_evidence(&head.value) {
+    if !needs_sealed_terminal_evidence(head)? {
         return Ok(None);
     }
-    let registers = log.scoped_heads().ok_or_else(terminal_unsettled)?;
-    let envelope = registers.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-        .await.map_err(terminal_unread)?;
+    let envelope = log.terminal_evidence(head).await.map_err(terminal_unread)?;
     let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
     let PreparedTerminal::Successor { predecessor, evidence } = prepared else { return Err(terminal_unsettled()); };
     if !follows(head.version.0, predecessor) { return Err(terminal_unsettled()); }
@@ -392,7 +411,7 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
         capture_digest: evidence.capture_digest,
         retain_for: evidence.retain_for,
     };
-    if evidence.database != db || !recorded.matches_head(&head.value) {
+    if evidence.database != db || !recorded.matches_head(head) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED,
             "The versioned terminal evidence disagrees with the committed End"));
     }
@@ -403,12 +422,12 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
     Ok(Some(evidence))
 }
 
-/// Whether `head` is `Hot` with only its terminal reserve left, so that no roll, wake or takeover can install another
+/// Whether `head` is `Open` with only its terminal reserve left, so that no roll, wake or takeover can install another
 /// segment. If its segment then expires, or its writer is gone, no Park can run either.
 pub(super) fn only_ends(head: &Versioned<Head>) -> bool {
-    matches!(&head.value, Head::Hot { .. })
+    matches!(&head.value, Head::Open { .. })
         && matches!(
-            head.seal_over(head.version, &Next::Hot { checkpoint: None, last_allowed: None }),
+            head.seal_over(head.version, &Next::Open { checkpoint: None, last_allowed: None }),
             Err(Refusal::Exhausted)
         )
 }
@@ -438,7 +457,7 @@ fn unread_ledgers(refused: Option<&Anomaly>) -> Ledgers {
 }
 
 async fn unparkable(db: Db, committed: &Committed, ledgers: LedgerReads<'_>, evidence: &DropEvidence) -> Result<Option<Unparkable>> {
-    if !matches!(&committed.head.value, Head::Hot { .. }) || committed.standing.is_quarantined() { return Ok(None); }
+    if !matches!(&committed.head.value, Head::Open { .. }) || committed.standing.is_quarantined() { return Ok(None); }
     if only_ends(&committed.head) { return Ok(Some(Unparkable::LastVersions)); }
     if ledgers.lost_entry(db, &committed.head.value).await?.is_some() { return Ok(Some(Unparkable::LostEntry)); }
     let unread = ledgers.unread_entry(db, &committed.head.value).await?;
@@ -469,7 +488,7 @@ struct JudgedDrop<'a> {
     db: Db,
     committed: &'a Committed,
     unparkable: Option<Unparkable>,
-    /// The incident that the quarantine of a `Hot` head names.
+    /// The incident that the quarantine of an `Open` head names.
     incident: Option<&'a QuarantineEvidenceRecord>,
     evidence: &'a DropEvidence,
 }
@@ -549,17 +568,23 @@ fn terminal_unsettled() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The keeper head's selected terminal envelope is unavailable")
 }
 
-/// Why the control record that an End names could not be read. Damage does not pass, so nobody is told to ask again.
+/// Whether the evidence object that a head names is gone. Nothing else says so, and a read that failed never does.
+fn evidence_missing(refusal: &Refusal) -> bool {
+    matches!(refusal, Refusal::JudgeRefused { code, .. } if code == rtdb_log::errors::EVIDENCE_MISSING.name)
+}
+
+/// Why the evidence object that an End names could not be read. A damaged or a missing one stays so, so nobody is told to ask
+/// again.
 fn terminal_unread(refusal: Refusal) -> Anomaly {
-    match refusal {
-        Refusal::Corrupted => Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED,
-            "The record that the End of this database names is damaged or gone. The End itself stands"),
-        _ => terminal_unsettled(),
+    if evidence_missing(&refusal) || refusal == Refusal::Corrupted {
+        return Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED,
+            "The record that the End of this database names is damaged or gone. The End itself stands");
     }
+    terminal_unsettled()
 }
 
 /// A won CAS binds the prepared bytes directly. After reply loss the
-/// checked head must supply those same bytes through its Terminal control.
+/// checked head must name the digest of those same bytes in its Terminal control.
 fn require_held_selection(
     address: &DbRef, head: &Versioned<Head>, selected: &[u8], batch: BatchSeal,
 ) -> Result<()> {
@@ -568,17 +593,19 @@ fn require_held_selection(
     Ok(())
 }
 
-/// One End seal: the seal of `db` from `expected` to `next`, which selects `envelope`.
+/// One End seal: the seal of `db` from `expected` to `ending`, which selects `envelope`.
 struct EndSeal<'a> {
     log: &'a DatabaseLog,
     db: Db,
     expected: HeadVersion,
-    next: Next,
+    ending: LogEnding,
+    /// The last masking record of the log, for the annex of the End.
+    last_masking: Lsn,
     envelope: Bytes,
     held: Option<BatchSeal>,
 }
 
-/// The `End` seal of `db` from `expected` to `next`, selecting the prepared `envelope` in the same register CAS: the one
+/// The `End` seal of `db` from `expected` to `ending`, selecting the prepared `envelope` in the same register CAS: the one
 /// settlement of an End seal's outcome, for drops, terminal decisions, splits and declared losses alike.
 ///
 /// A seal Logkeeper could not settle is never answered as a refusal (API-v1 §5.3). The sends of the envelope are kept
@@ -586,12 +613,12 @@ struct EndSeal<'a> {
 /// After an unknown send, a refusal of a resend speaks for that resend only (the delayed original may be the head, 13
 /// N-M). A retried act (a drop, decision, split or loss whose earlier call ended unknown) sends the same `envelope`
 /// again in a new call, so a `HeadMoved` or `Ended` is read for that earlier send too (13 F13-2); every other refusal
-/// with no send in doubt is this call's answer. The head is settled by `Next::settle_unknown`:
+/// with no send in doubt is this call's answer. The head is settled by [`LogEnding::settle_unknown`]:
 /// - `Resend` and `Stale` (a read below `expected`, 13 N-N) decide nothing, and the same envelope is sent again;
 /// - an End at exactly `expected + 1`, `Landed` or `Moved`, is this act's only if its selected Terminal control is
-///   `envelope`, the RTDB meaning of the selection; otherwise another act won there. `Moved` is read too because the
+///   `envelope` by its digest, the RTDB meaning of the selection; otherwise another act won there. `Moved` is read too because the
 ///   act's earlier call may have sealed another ending under the same envelope: a declared loss recomputes the durable
-///   point its ending names (13 F13-11). The committed head, not `next`, then says what the act sealed;
+///   point its ending names (13 F13-11). The committed head, not `ending`, then says what the act sealed;
 /// - any other `Moved`, and `Reprepare`, prove that this act never landed over `expected` (an End admits no later
 ///   write), answered `HeadMoved` with the observed head.
 ///
@@ -600,23 +627,24 @@ struct EndSeal<'a> {
 /// a settlement leave the outcome unknown: [`end_unsettled`] or [`terminal_unsettled`], never a refusal.
 fn finish_seal_end(
     db: Db,
-    next: &Next,
+    ending: &LogEnding,
     end: std::result::Result<Versioned<Head>, end_run::Unfinished<Versioned<Head>, Refusal, WriteError, Anomaly>>,
 ) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
     match end {
         Ok(head) => Ok(Ok(head)),
         Err(end_run::Unfinished::Refused(refusal)) => Ok(Err(refusal)),
         Err(end_run::Unfinished::Passed(head)) => Ok(Err(Refusal::HeadMoved { current: Box::new(head) })),
-        Err(end_run::Unfinished::Unsettled(sent)) => Err(end_unsettled(db, next, &sent)),
+        Err(end_run::Unfinished::Unsettled(sent)) => Err(end_unsettled(db, ending, &sent)),
         Err(end_run::Unfinished::Unclear | end_run::Unfinished::Mixed) => Err(seal_unsettled(db)),
         Err(end_run::Unfinished::Failed(error)) => Err(error),
     }
 }
 
 pub(in crate::lifecycle) async fn seal_end(
-    log: &DatabaseLog, db: Db, expected: HeadVersion, next: Next, envelope: Bytes, held: Option<BatchSeal>,
+    log: &DatabaseLog, db: Db, expected: HeadVersion, ending: LogEnding, last_masking: Lsn, envelope: Bytes,
+    held: Option<BatchSeal>,
 ) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
-    let seal = &EndSeal { log, db, expected, next, envelope, held };
+    let seal = &EndSeal { log, db, expected, ending, last_masking, envelope, held };
     let port = |(act, mut sends): (end_run::Act<Versioned<Head>>, SealSends)| async move {
         let told = end_act(seal, act, &mut sends).await.unwrap_or_else(end_run::Told::Failed);
         Ok::<_, Infallible>((told, sends))
@@ -624,7 +652,7 @@ pub(in crate::lifecycle) async fn seal_end(
     let sealing = drive(lent(end_run::begin::<_, Refusal, WriteError, Anomaly>(SEAL_ATTEMPTS - 1), SealSends::default()), port);
     let Ok((end, _)) = own_write(sealing, |ended| matches!(ended,
         Ok((Err(end_run::Unfinished::Refused(_) | end_run::Unfinished::Passed(_)), _)))).await;
-    finish_seal_end(db, &seal.next, end)
+    finish_seal_end(db, &seal.ending, end)
 }
 
 /// Logkeeper's settlement of an unanswered seal, as the plans name it.
@@ -645,21 +673,23 @@ async fn end_act(
     seal: &EndSeal<'_>, act: end_run::Act<Versioned<Head>>, sends: &mut SealSends,
 ) -> Result<end_run::Told<Versioned<Head>, Refusal, WriteError, Anomaly>> {
     use end_run::{Act, Told};
-    let EndSeal { log, expected, next, envelope, held, .. } = seal; let expected = *expected;
+    let EndSeal { log, expected, ending, envelope, held, .. } = seal;
+    let expected = *expected;
     Ok(match act {
         Act::Send => return end_act_send(seal, sends).await,
         Act::Look => {
             let Ok(observed) = log.observe_head().await else { return Ok(Told::Silent) };
             rtdb_log::checked_head(log, &observed.head.value)?;
-            let ended_next = matches!(&observed.head.value, Head::End { .. })
+            let ended_next = matches!(&observed.head.value, Head::Ended { .. })
                 && follows(observed.head.version.0, expected.0);
-            let says = settlement(next.settle_unknown(expected, &observed.head, observed.last_seal));
+            let says = settlement(ending.settle_unknown(expected, &observed.head, observed.last_seal));
             Told::Seen { says, ended_next, head: observed.into_head() }
         }
         Act::Select(head) => {
-            let selected = log.scoped_heads().ok_or_else(terminal_unsettled)?.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal).await.map_err(terminal_unread)?;
-            let same = selected == *envelope;
-            if same && let Some(batch) = *held { require_held_selection(&log.db, &head, &selected, batch)?; }
+            let annex = HeadAnnex::decode(&head.annex).ok_or_else(terminal_unsettled)?;
+            let Some(Control::Terminal { digest }) = annex.selected_control(ControlKind::Terminal) else { return Err(terminal_unsettled()) };
+            let same = *digest == EvidenceKind::Terminal.digest(envelope);
+            if same && let Some(batch) = *held { require_held_selection(&log.db, &head, envelope, batch)?; }
             Told::Selected { same, head }
         }
     })
@@ -669,12 +699,12 @@ async fn end_act_send(
     seal: &EndSeal<'_>, sends: &mut SealSends,
 ) -> Result<end_run::Told<Versioned<Head>, Refusal, WriteError, Anomaly>> {
     use end_run::Told;
-    let EndSeal { log, db, expected, next, envelope, held } = seal;
-    let expected = *expected;
+    let EndSeal { log, db, expected, ending, last_masking, envelope, held } = seal;
+    let (expected, last_masking) = (*expected, *last_masking);
     let send = async {
         match *held {
-            Some(batch) => log.seal_held_terminal_at(expected, batch, envelope.clone()).await,
-            None => log.seal_terminal_at(expected, next.clone(), envelope.clone()).await,
+            Some(batch) => log.seal_held_terminal_at(expected, batch, last_masking, envelope.clone()).await,
+            None => log.seal_terminal_at(expected, ending.clone(), last_masking, envelope.clone()).await,
         }
     };
     let unsettled = match sends.send(send).await {
@@ -698,10 +728,10 @@ async fn end_act_send(
 }
 
 /// An End seal that no read settled, after its last send. A declared loss that ended because keepers gave no answer says so.
-fn end_unsettled(db: Db, next: &Next, sent: &WriteError) -> Anomaly {
+fn end_unsettled(db: Db, ending: &LogEnding, sent: &WriteError) -> Anomaly {
     let keepers = matches!(sent, WriteError::Unknown(unknown) if matches!(unknown.cause, UnknownCause::Keepers));
-    match next {
-        Next::End(Ending::Lost { .. }) if keepers => crate::decide::loss_unanswered(db),
+    match ending {
+        LogEnding::Lost { .. } if keepers => crate::decide::loss_unanswered(db),
         _ => seal_unsettled(db),
     }
 }
@@ -756,10 +786,11 @@ impl PoolHeads {
 
     async fn read_end_standing(&self, db: Db, observed: &HeadObservation) -> Result<Standing> {
         let log = self.log(db);
-        if matches!(&observed.head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
+        let end = head_end(&observed.head).map_err(log_error)?;
+        if end == Some(HeadEnd::Dropped) {
             self.open_drop(db, &observed.head).await?;
         }
-        if matches!(&observed.head.value, Head::End { cause: EndCause::Lost { .. }, .. }) {
+        if matches!(end, Some(HeadEnd::Lost { .. })) {
             // The head itself names the successor. Whoever needs the order is told that its record is damaged.
             if let Err(unread) = self.open_loss(db, &observed.head).await
                     && unread.code != rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED
@@ -784,10 +815,10 @@ impl PoolHeads {
         };
         rtdb_log::checked_head(&log, &observed.head.value)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
-        if observed.head.pool != log.db.pool {
+        if !log.holds_pool(&observed.head) {
             return Err(self.records.departure(&self.cell, &self.pool, db, &observed.head).await?.refusal());
         }
-        let standing = if matches!(&observed.head.value, Head::End { .. }) {
+        let standing = if matches!(&observed.head.value, Head::Ended { .. }) {
             self.read_end_standing(db, &observed).await?
         } else {
             Standing::read_live(&log, &observed.head).await?
@@ -800,28 +831,23 @@ impl PoolHeads {
 
     async fn open_drop(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::DropEvidence> {
         let log = self.log(db);
-        let scope = log.scoped_heads().ok_or_else(terminal_unsettled)?;
-        let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-            .await.map_err(terminal_unread)?;
+        let bytes = log.terminal_evidence(head).await.map_err(terminal_unread)?;
         decode_drop_envelope(&log.db, head, &bytes).map(|(evidence, _)| evidence)
     }
 
     async fn open_loss(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::LossOrder> {
-        let Head::End { cause: EndCause::Lost { successor: Some((pool, successor)) }, .. } = &head.value else {
+        let Some(HeadEnd::Lost { successor: Some(successor) }) = head_end(head).map_err(log_error)? else {
             return Err(terminal_unsettled());
         };
-        let log = self.log(db);
-        let scope = log.scoped_heads().ok_or_else(terminal_unsettled)?;
-        let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-            .await.map_err(terminal_unread)?;
+        let bytes = self.log(db).terminal_evidence(head).await.map_err(terminal_unread)?;
         let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, start_version: _, survivor: _, given_up: _ } =
             serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
         else {
             return Err(terminal_unsettled());
         };
         if database != db || !follows(head.version.0, predecessor)
-            || predecessor != cut.head_version || order.successor.0.as_u128() != successor.0
-            || !pool_heads_step::loss_envelope_tail_valid(pool == &head.pool, order.evidence.is_complete())
+            || predecessor != cut.head_version || order.successor.0 != successor.db
+            || !pool_heads_step::loss_envelope_tail_valid(successor.pool == log_address::pool_id(&head.owner)?, order.evidence.is_complete())
         {
             return Err(terminal_unsettled());
         }
@@ -833,12 +859,12 @@ impl PoolHeads {
         self.open_loss(db, &committed.head).await
     }
 
-    pub(super) async fn selected_drop(&self, db: Db, version: u64) -> Result<super::acts::DropEvidence> {
+    pub(crate) async fn selected_drop(&self, db: Db, version: u64) -> Result<super::acts::DropEvidence> {
         let committed = self.expect(db, version).await?;
         self.open_drop(db, &committed.head).await
     }
 
-    /// Whether a Drop of `db` at `version` must end its `Hot` head directly, because no writer can park it.
+    /// Whether a Drop of `db` at `version` must end its `Open` head directly, because no writer can park it.
     pub(super) async fn ends_from_hot(&self, db: Db, version: u64, evidence: &DropEvidence, ledgers: LedgerReads<'_>) -> Result<bool> {
         let Some(committed) = self.read(db).await?.filter(|committed| committed.version() == version) else { return Ok(false) };
         Ok(unparkable(db, &committed, ledgers, evidence).await?.is_some())
@@ -1052,7 +1078,8 @@ impl PoolHeads {
         let envelope = encode_terminal(&PreparedTerminal::Drop {
             predecessor: version, database: db, cut: through.0, over_restore: Some(why), evidence,
         })?;
-        match seal_end(&hidden.log, db, base.head.version, rtdb_log::terminal::drop_seal(through), envelope, None).await? {
+        let masking = last_masking(&base.head, through)?;
+        match seal_end(&hidden.log, db, base.head.version, LogEnding::Drop { through }, masking, envelope, None).await? {
             Ok(ended) => Ok(SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: base.writer_epoch }),
             Err(Refusal::HeadMoved { .. }) => Err(head_moved(db, "another seal won, or the restore that hid it moved or ended")),
             Err(refusal) => Err(log_error(refusal)),
@@ -1072,7 +1099,7 @@ impl PoolHeads {
     /// It fences the segment, so its caller has proved the writer gone.
     pub(super) async fn needs_empty_epoch(&self, db: Db, version: u64, evidence: &DropEvidence, ledgers: LedgerReads<'_>) -> Result<bool> {
         let committed = self.expect(db, version).await?;
-        let Head::Hot { genesis, .. } = &committed.head.value else { return Ok(false) };
+        let Head::Open { genesis, .. } = &committed.head.value else { return Ok(false) };
         let unparkable = unparkable(db, &committed, ledgers, evidence).await?;
         if !is_of_ledger(unparkable) { return Ok(false); }
         let (_, tail) = fenced_tail(&self.log(db), db, &SegmentRef::new(genesis.clone())).await?;
@@ -1090,7 +1117,7 @@ impl PoolHeads {
         }
     }
 
-    /// Seals `db`'s Drop over its parked head. A quarantined head, and one that no writer can park, ends straight from `Hot`:
+    /// Seals `db`'s Drop over its parked head. A quarantined head, and one that no writer can park, ends straight from `Open`:
     /// at the incident's held batch if a keeper quorum corroborates it on the current segment, else at the end the
     /// keepers' fence recovers. So a quarantined database can always be dropped once its keepers answer, also when a
     /// successor replaced the disputed segment, no quorum holds the held batch, or no operator can name the database.
@@ -1127,9 +1154,9 @@ impl PoolHeads {
         evidence: &DropEvidence,
     ) -> Result<(Option<QuarantineEvidenceRecord>, bool)> {
         match (route, head, selected) {
-            (EndRoute::Disputed, Head::Hot { genesis, .. }, DropScope::Quarantined { evidence_digest, .. }) => {
+            (EndRoute::Disputed, Head::Open { genesis, .. }, DropScope::Quarantined { evidence_digest, .. }) => {
                 let incident = self.records.read_quarantine_evidence(&self.cell, db, evidence_digest).await?;
-                if genesis.db != log.db {
+                if genesis.log_ref != log.log_ref() {
                     return Err(head_moved(db, "the disputed segment is in another pool"));
                 }
                 let named = matches!(evidence, DropEvidence::Named { .. });
@@ -1147,12 +1174,12 @@ impl PoolHeads {
         let JudgedDrop { log, db, committed, unparkable, incident, evidence } = judged;
         match (act, &committed.head.value, incident) {
             (place_run::Act::End(at), _, _) => self.place_end_act(judged, at).await,
-            (place_run::Act::Corroborate, Head::Hot { genesis, .. }, Some(QuarantineEvidenceRecord { held: Some(held), .. })) => {
+            (place_run::Act::Corroborate, Head::Open { genesis, .. }, Some(QuarantineEvidenceRecord { held: Some(held), .. })) => {
                 let batch = corroborated_batch(log, genesis, held).await;
                 Ok(place_run::Told::Corroborated(batch.map(|batch| (held.clone(), batch))))
             }
-            (place_run::Act::Dispute, Head::Hot { genesis, .. }, Some(incident)) => disputed_tails(log, db, genesis, incident).await,
-            (place_run::Act::Fence, Head::Hot { genesis, .. }, _) => {
+            (place_run::Act::Dispute, Head::Open { genesis, .. }, Some(incident)) => disputed_tails(log, db, genesis, incident).await,
+            (place_run::Act::Fence, Head::Open { genesis, .. }, _) => {
                 let (_, tail) = fenced_tail(log, db, &SegmentRef::new(genesis.clone())).await?;
                 let late = order_may_precede_commits(committed, unparkable, evidence, tail.as_ref());
                 Ok(place_run::Told::Fenced { tail, late })
@@ -1181,7 +1208,7 @@ impl PoolHeads {
                 };
                 self.end_dropped(judged, batch.last, prepared, Some(batch)).await
             }
-            (At::Fenced(tail) | At::Disputed(tail), Head::Hot { genesis, .. }, incident) => {
+            (At::Fenced(tail) | At::Disputed(tail), Head::Open { genesis, .. }, incident) => {
                 let through = tail.map_or(genesis.predecessor_end(), |batch| batch.last);
                 let prepared = PreparedTerminal::HotDrop {
                     predecessor: committed.version(), database: db, cut: through.0, held: tail.map(seal_bytes),
@@ -1201,8 +1228,8 @@ impl PoolHeads {
         let JudgedDrop { log, db, committed, .. } = judged;
         let guessed = bound.is_some() && matches!(&prepared, PreparedTerminal::HotDrop { incident: Some(_), .. });
         let envelope = encode_terminal(&prepared)?;
-        let next = rtdb_log::terminal::drop_seal(through);
-        match seal_end(log, db, committed.head.version, next, envelope, bound).await? {
+        let masking = last_masking(&committed.head, through)?;
+        match seal_end(log, db, committed.head.version, LogEnding::Drop { through }, masking, envelope, bound).await? {
             Ok(ended) => Ok(place_run::Told::Ended(
                 SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: committed.writer_epoch })),
             Err(Refusal::InvalidFence) if guessed => Ok(place_run::Told::NotLast),
@@ -1281,21 +1308,23 @@ impl PoolHeads {
         if committed.version() != expected_version {
             return Err(head_moved(db, format!("expected version {expected_version}, found {}", committed.version())));
         }
-        // A terminal decision names a position its writer parked at. Only a Drop may end a Hot head.
+        // A terminal decision names a position its writer parked at. Only a Drop may end an Open head.
         if end_route(crate::decide::stage(&committed.head.value), false, false) != EndRoute::Parked {
             return Err(not_parked(db));
         }
         Ok(Ok(committed))
     }
 
-    /// Seals `End` for `decision` over `db`'s parked (`Cold`) head at `expected_version`. A retry that
+    /// Seals `End` for `decision` over `db`'s parked (`Sealed`) head at `expected_version`. A retry that
     /// finds the `End` this decision records answers it.
     pub async fn end_parked(&self, db: Db, expected_version: u64, decision: &TerminalDecision) -> Result<SealOutcome> {
         let committed = match self.expect_parked_for_end(db, expected_version, decision).await? {
             Ok(committed) => committed,
             Err(sealed) => return Ok(sealed),
         };
-        let next = self.ending_for_decision(db, decision, committed.head.value.recorded()).await?;
+        let through = committed.head.value.recorded();
+        let ending = self.ending_for_decision(db, decision, through).await?;
+        let masking = last_masking(&committed.head, through)?;
         let envelope = match decision {
             TerminalDecision::Sealed { evidence_digest, .. } | TerminalDecision::Split { evidence_digest, .. } => {
                 let predecessor = committed.version();
@@ -1309,11 +1338,11 @@ impl PoolHeads {
                 return Err(log_error(Refusal::InvalidBasis));
             }
         };
-        let ended = self.seal(db, committed.head.version, next, envelope, None).await?;
+        let ended = self.seal(db, committed.head.version, ending, masking, envelope).await?;
         Ok(SealOutcome::Sealed { version: ended.version.0, lsn: ended.value.recorded().0, writer_epoch: committed.writer_epoch })
     }
 
-    async fn ending_for_decision(&self, db: Db, decision: &TerminalDecision, through: Lsn) -> Result<Next> {
+    async fn ending_for_decision(&self, db: Db, decision: &TerminalDecision, through: Lsn) -> Result<LogEnding> {
         let TerminalDecision::Split { children, end_position, .. } = decision else {
             return ending_for(db, decision, through);
         };
@@ -1321,7 +1350,7 @@ impl PoolHeads {
             return Err(head_moved(db, format!("its head recorded {}, not the decided end", through.0)));
         }
         let log = self.log(db);
-        let mut successors = Vec::with_capacity(children.len());
+        let mut named_children = Vec::with_capacity(children.len());
         for (child, filter_digest) in children {
             let child_db = Db(*child);
             let named = self.records.named(&self.cell, child_db).await?.map(|tagged| tagged.value);
@@ -1331,15 +1360,14 @@ impl PoolHeads {
                 .unwrap_or_else(|| self.pool.clone());
             let pool = self.records.log_pool(&pool_name).await?;
             if pool.domain != log.db.pool.domain { return Err(log_error(Refusal::InvalidBasis)); }
-            let successor = DbRef { cell: log.db.cell.clone(), pool, db: DbId(child.as_u128()) };
-            successors.push((successor, *filter_digest));
+            named_children.push(SplitChild { successor: Successor { pool, db: *child }, filter: *filter_digest });
         }
-        Ok(Next::End(Ending::Split { expected_end: through, successors }))
+        Ok(LogEnding::Split { expected_end: through, children: named_children })
     }
 
-    /// Seals `db` from `expected` to `next` through [`seal_end`], answering a lost predecessor `HeadMoved`.
-    async fn seal(&self, db: Db, expected: HeadVersion, next: Next, envelope: Bytes, held: Option<BatchSeal>) -> Result<Versioned<Head>> {
-        match seal_end(&self.log(db), db, expected, next, envelope, held).await? {
+    /// Seals `db` from `expected` to `ending` through [`seal_end`], answering a lost predecessor `HeadMoved`.
+    async fn seal(&self, db: Db, expected: HeadVersion, ending: LogEnding, last_masking: Lsn, envelope: Bytes) -> Result<Versioned<Head>> {
+        match seal_end(&self.log(db), db, expected, ending, last_masking, envelope, None).await? {
             Ok(head) => Ok(head),
             Err(Refusal::HeadMoved { .. }) => Err(head_moved(db, "another seal won, or the predecessor no longer admits the End")),
             Err(refusal) => Err(log_error(refusal)),
@@ -1383,7 +1411,7 @@ impl PoolHeads {
                 let successor_epoch = selected_epoch.ok_or_else(terminal_unsettled)?;
                 if !pool_heads_step::resume_complete_predecessor_valid(
                     observed.writer_epoch.0 == successor_epoch,
-                    matches!(&observed.head.value, Head::Hot { .. }),
+                    matches!(&observed.head.value, Head::Open { .. }),
                 ) {
                     return Err(head_moved(db, "the selected Resume successor is not installed"));
                 }
@@ -1392,7 +1420,7 @@ impl PoolHeads {
             ResumeWrite::Withdraw => {
                 if !pool_heads_step::resume_withdraw_predecessor_valid(
                     selected_epoch.is_some(),
-                    matches!(&observed.head.value, Head::Cold(_)),
+                    matches!(&observed.head.value, Head::Sealed { .. }),
                 ) {
                     return Err(head_moved(db, "no Resume without a writer is selected"));
                 }
@@ -1458,7 +1486,7 @@ impl PoolHeads {
         use rtdb_cell_records::standing::StandingEvent;
         let current = Standing::read_live(local, &observed.head).await?;
         let resuming = matches!(&current, Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { .. }, .. });
-        let event = if pool_heads_step::incident_quarantine_unseated_resume(resuming, matches!(&observed.head.value, Head::Cold(_))) {
+        let event = if pool_heads_step::incident_quarantine_unseated_resume(resuming, matches!(&observed.head.value, Head::Sealed { .. })) {
             let next_head_version = next_u64(observed.head.version.0, || log_error(Refusal::Exhausted))?;
             StandingEvent::QuarantineUnseatedResume { mark, next_head_version }
         } else {
@@ -1483,7 +1511,7 @@ impl PoolHeads {
         let local = self.log(db);
         let observed = local.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&local, &observed.head.value)?;
-        if matches!(&observed.head.value, Head::End { .. })
+        if matches!(&observed.head.value, Head::Ended { .. })
             || excludes_dispute(&observed.head.value, incident, local.verifier.as_ref())
         {
             tracing::error!(target: "rtdb::incident", %db, version = observed.head.version.0, incident = ?mark.evidence_digest,
@@ -1493,7 +1521,7 @@ impl PoolHeads {
             });
         }
         if let Some((mut fence, phase)) = MoveFence::open(&local, &observed).await? {
-            let at = Pool::new(observed.head.pool.name.as_str());
+            let at = holder(&observed.head)?;
             let owner = self.pools.of(&at).await?.database(db.0);
             let id = fence.id()?;
             fence.standing = fence.standing.step(StandingEvent::RecordQuarantine(mark))
@@ -1628,13 +1656,10 @@ impl PoolHeads {
 
     fn check_retire_unborn_occupied(
         log: &DatabaseLog,
-        retirement: &RetireUnborn,
-        db: &DbRef,
-        feed_key: &FeedKey,
+        reserved: &FeedKey,
+        born: &HeadRecord,
     ) -> Result<RetireOutcome> {
-        if !pool_heads_step::retire_unborn_occupied_matches(
-            db.same_database(&log.db), *feed_key == retirement.feed_key,
-        ) {
+        if !pool_heads_step::retire_unborn_occupied_matches(log_address::names(&born.log_ref, &log.db), born.feed_key == *reserved) {
             return Err(fork_conflict());
         }
         Ok(RetireOutcome::Occupied)
@@ -1649,26 +1674,25 @@ impl PoolHeads {
         if named.feed_key != expected_feed_key { return Err(fork_conflict()); }
         let feed_key = FeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
         let log = self.log(child);
-        let retirement = RetireUnborn { child: log.db.clone(), feed_key, reservation: order.reservation, decision: order.decision };
-        let retired = own_write(log.heads().retire_unborn(retirement.clone()), |answer| matches!(answer,
+        let retirement = RetireUnborn {
+            child: log.db.clone(), feed_key: feed_key.clone(), reservation: order.reservation, decision: order.decision,
+        };
+        let retired = own_write(log.retire_unborn(retirement), |answer| matches!(answer,
             Err(WriteError::Definite(_)) | Ok(RetireUnbornOutcome::Occupied(_)))).await;
         match retired.map_err(rtdb_log::write_error)? {
-            RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() => {
-                Ok(RetireOutcome::Unborn(receipt.bytes()))
-            }
-            RetireUnbornOutcome::RetiredUnborn(_) => Err(fork_conflict()),
-            RetireUnbornOutcome::Occupied(record) => Self::check_retire_unborn_occupied(&log, &retirement, &record.db, &record.feed_key),
+            RetireUnbornOutcome::RetiredUnborn(receipt) => Ok(RetireOutcome::Unborn(receipt.bytes())),
+            RetireUnbornOutcome::Occupied(record) => Self::check_retire_unborn_occupied(&log, &feed_key, &record),
         }
     }
 
     /// What `db`'s create-only head slot holds.
     pub async fn birth_slot(&self, db: Db) -> Result<BirthSlot> {
         match self.log(db).head().await {
-            Ok(head) => Ok(match &head.value {
-                Head::End { cause, .. } if crate::decide::dropped(cause) => BirthSlot::Dropped,
+            Ok(head) => Ok(match head_end(&head).map_err(log_error)? {
+                Some(HeadEnd::Dropped) => BirthSlot::Dropped,
                 _ => BirthSlot::Held,
             }),
-            Err(Refusal::RetiredUnborn { .. }) => Ok(BirthSlot::Fenced),
+            Err(refusal) if is_retired_unborn(&refusal) => Ok(BirthSlot::Fenced),
             Err(Refusal::NotFound) => Ok(BirthSlot::Free),
             Err(error) => Err(log_error(error)),
         }
@@ -1677,8 +1701,9 @@ impl PoolHeads {
     /// How `db` ended, as its create-only head slot says. `None` while it lives, and for an id that nothing was born under.
     pub async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
         match self.log(db).head().await {
-            Ok(head) => crate::head_evidence::database_end(&self.records, &self.cell, db, &head.value).await,
-            Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => Ok(None),
+            Ok(head) => crate::head_evidence::database_end(&self.records, &self.cell, db, &head).await,
+            Err(Refusal::NotFound) => Ok(None),
+            Err(refusal) if is_retired_unborn(&refusal) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -1693,8 +1718,8 @@ impl PoolHeads {
             .ok_or_else(fork_conflict)
     }
 
-    /// Durably fences an abandoned birth that never created a Logkeeper head, using Logkeeper's create-only
-    /// `retire_unborn` slot. If a head already occupies the slot (concurrent birth won), answers
+    /// Durably fences an abandoned birth that never created a Logkeeper head, by the create-only write of
+    /// [`DatabaseLog::retire_unborn`]. If a head already occupies the slot (concurrent birth won), answers
     /// [`super::acts::AbandonedUnborn::Occupied`]; if an earlier discard or cleanup already fenced the slot unborn,
     /// answers [`super::acts::AbandonedUnborn::Retired`]. Unknown or transient failures propagate so no reference is
     /// ever released without durable proof.
@@ -1705,17 +1730,20 @@ impl PoolHeads {
         let log = self.log(db);
         match log.head().await {
             Ok(_) => return Ok(super::acts::AbandonedUnborn::Occupied),
-            Err(Refusal::RetiredUnborn { .. }) => return Ok(super::acts::AbandonedUnborn::Retired),
             Err(Refusal::NotFound) => {}
+            Err(refusal) if is_retired_unborn(&refusal) => return Ok(super::acts::AbandonedUnborn::Retired),
             Err(error) => return Err(log_error(error)),
         }
         let feed_key = self.abandoned_birth_feed_key(db).await?;
         let retirement = abandoned_birth_retirement(&log, db, feed_key);
-        match log.heads().retire_unborn(retirement).await {
+        match log.retire_unborn(retirement).await {
             Ok(RetireUnbornOutcome::RetiredUnborn(_)) => Ok(super::acts::AbandonedUnborn::Retired),
             Ok(RetireUnbornOutcome::Occupied(_)) => Ok(super::acts::AbandonedUnborn::Occupied),
-            Err(WriteError::Definite(Refusal::RetireUnbornConflict)) => Ok(super::acts::AbandonedUnborn::Retired),
-            Err(error) => Err(rtdb_log::write_error(error)),
+            // Another decision may have fenced the slot since the look above.
+            Err(error) => match log.unborn_receipt().await {
+                Ok(Some(_)) => Ok(super::acts::AbandonedUnborn::Retired),
+                Ok(None) | Err(_) => Err(rtdb_log::write_error(error)),
+            },
         }
     }
 
@@ -1726,14 +1754,15 @@ impl PoolHeads {
     ) -> Result<super::acts::LossSuccessorStatus> {
         let log = self.log(lost);
         match log.head().await {
-            Ok(head) => match &head.value {
-                Head::End { cause: EndCause::Lost { successor: Some((_, id)) }, .. }
-                    if id.0 == successor.0.as_u128() => Ok(super::acts::LossSuccessorStatus::Accepted),
-                value if super::succession::loss_can_land(crate::decide::stage(value), head.version.0, seals_at) =>
+            Ok(head) => match head_end(&head).map_err(log_error)? {
+                Some(HeadEnd::Lost { successor: Some(named) }) if named.db == successor.0 =>
+                    Ok(super::acts::LossSuccessorStatus::Accepted),
+                _ if super::succession::loss_can_land(crate::decide::stage(&head.value), head.version.0, seals_at) =>
                     Ok(super::acts::LossSuccessorStatus::SealPending),
                 _ => Ok(super::acts::LossSuccessorStatus::Superseded),
             },
-            Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => Ok(super::acts::LossSuccessorStatus::Superseded),
+            Err(Refusal::NotFound) => Ok(super::acts::LossSuccessorStatus::Superseded),
+            Err(refusal) if is_retired_unborn(&refusal) => Ok(super::acts::LossSuccessorStatus::Superseded),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -1770,17 +1799,18 @@ fn abandoned_birth_retirement(log: &DatabaseLog, db: Db, feed_key: FeedKey) -> R
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{ColdImage, RootBasis};
+    use logkeeper_contract::{DurablePoint, SealedCut};
+    use rtdb_log::memory::named;
 
     use super::*;
-    use rtdb_cell_records::standing::{KeptSeal, ParkedCut, SuspensionCut, SuspensionId};
+    use rtdb_cell_records::standing::{ParkedCut, SuspensionCut, SuspensionId};
 
     #[test]
     fn a_loss_that_keepers_did_not_answer_names_the_hint_bucket() {
         let db = Db(uuid::Uuid::from_u128(1));
-        let lost = Next::End(Ending::Lost {
+        let lost = LogEnding::Lost {
             evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() }, durable: None, successor: None,
-        });
+        };
         let sent = WriteError::unknown(UnknownCause::Keepers);
         assert_eq!(end_unsettled(db, &lost, &sent).message, crate::decide::loss_unanswered(db).message);
         let register = WriteError::unknown(UnknownCause::Register);
@@ -1796,18 +1826,18 @@ mod tests {
             .unwrap()
     }
 
+    fn headed(value: Head, annex: HeadAnnex) -> Versioned<Head> {
+        Versioned { version: HeadVersion(7), value, owner: log_address::group_id(&named("cell", "p1").pool), annex: annex.encode().unwrap() }
+    }
+
     fn annexed(value: Head, standing: &Standing) -> Versioned<Head> {
         let mut annex = rtdb_log::head_annex::HeadAnnex::default();
-        annex.control = standing.encode().unwrap();
-        Versioned { version: HeadVersion(7), value, pool: logkeeper_testkit::test_pool("p1"), annex: annex.encode().unwrap() }
+        annex.control = Control::standing(standing.encode().unwrap());
+        headed(value, annex)
     }
 
     fn cold(through: u64) -> Head {
-        Head::Cold(ColdImage {
-            root: Bytes::from_static(b"root"),
-            cut: logkeeper_contract::Cut { through: Lsn(through), chain: [0; 32], last_masking: Lsn(0) },
-            basis: RootBasis::Empty,
-        })
+        Head::Sealed { cut: SealedCut { through: Lsn(through), ..SealedCut::empty([1; 32]) }, proof: DurablePoint::Empty }
     }
 
     #[test]
@@ -1837,7 +1867,7 @@ mod tests {
         let other_id = SuspensionId { retry_key: b"other".to_vec(), ..identity.clone() };
         let later_fence = SuspensionCut { head_version: fence.head_version + 1, ..*fence };
         for changed in [serving.suspend_at(other_id, *fence, None).unwrap(), serving.suspend_at(identity.clone(), later_fence, None).unwrap(),
-            serving.suspend_at(identity.clone(), *fence, Some(KeptSeal { seal: vec![1], frame: vec![1] })).unwrap()] {
+            serving.suspend_at(identity.clone(), *fence, Some(rtdb_log::EvidenceDigest::stored([1; 32]))).unwrap()] {
             assert_eq!(sealed.require_annex_preserves_suspension(&changed).unwrap_err().code, STANDING_STATE);
         }
     }
@@ -1864,25 +1894,25 @@ mod tests {
 
     fn two_pools() -> TwoPools {
         use logkeeper::LogConfig;
-        use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
+        use logkeeper_contract::NodeId;
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
         use rtdb_log::keeper::{LogTier, Placement};
 
         let cell = Cell::new("cell");
-        let cell_id = CellId::new(cell.as_str()).unwrap();
+        let cluster = log_address::cluster(&named("cell", "source").cell);
         let source = Pool::new("source");
         let destination = Pool::new("destination");
-        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(cluster.clone()).unwrap();
         let raw = Arc::new(logkeeper::MemoryRegisters::new());
         let keys = Arc::new(MemorySegmentKeys::new());
         keepers.read_keys(keys.copies());
         let open = |pool: &Pool, node: u8| {
-            let pool = logkeeper_testkit::test_pool(pool.as_str());
-            let scope = Scope { cell: cell_id.clone(), pool: pool.clone() };
+            let scope = named("cell", pool.as_str());
+            let port = keepers.port([node; 32], NodeId(node.into()), cluster.clone(), log_address::group_id(&scope.pool));
             let tier = LogTier::new(
-                rtdb_log::keeper::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell_id.clone(), pool.clone()), Placement::Static(keepers.members())),
-                raw.clone(), cell_id.clone(), pool, 1_000,
-                LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+                rtdb_log::keeper::KeeperBoundary::standard(port, Placement::Static(keepers.members())),
+                raw.clone(), scope.cell.clone(), scope.pool.clone(), 1_000,
+                LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(), keys.clone(),
                 rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
             ).unwrap();
             PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
@@ -1948,7 +1978,7 @@ mod tests {
             let selected = source_db.observe_head().await.unwrap();
             heads.record_quarantine(db, mark).await.unwrap();
             let quarantined = source_db.observe_head().await.unwrap();
-            assert_eq!(quarantined.head.pool, selected.head.pool);
+            assert_eq!(quarantined.head.owner, selected.head.owner);
             assert_eq!(quarantined.head.version.0, selected.head.version.0 + 1);
             assert_eq!(quarantined.cut, selected.cut);
             if already_adopted {
@@ -2005,7 +2035,7 @@ mod tests {
             }
             heads.refuse_move(db, &destination, &authority).await.unwrap();
             let back = heads.read(db).await.unwrap().unwrap();
-            assert_eq!((back.version(), &back.head.pool), (fenced.head.version.0 + 1, &fenced.head.pool));
+            assert_eq!((back.version(), &back.head.owner), (fenced.head.version.0 + 1, &fenced.head.owner));
             assert!(back.standing.retired_move(id) && !back.standing.is_quarantined());
             assert!(matches!(to.adopt_move_at(&fenced, id).await, Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
             heads.refuse_move(db, &destination, &authority).await.unwrap();
@@ -2125,8 +2155,7 @@ mod tests {
 
     /// One pool's three keepers and its registers, which several nodes open.
     struct World {
-        cell: logkeeper_contract::CellId,
-        pool: logkeeper_contract::PoolId,
+        scope: rtdb_domain::placement::Scope,
         keepers: logkeeper_testkit::MemoryKeepers,
         store: Arc<DelayedPut>,
         keys: Arc<logkeeper_testkit::MemorySegmentKeys>,
@@ -2139,14 +2168,13 @@ mod tests {
         /// `keepers` keepers in three zones. A new segment needs one in each zone, so with three of them no takeover
         /// succeeds while one is stopped.
         fn with_keepers(keepers: u128) -> Self {
-            let cell = logkeeper_contract::CellId::new("cell").unwrap();
-            let keepers = logkeeper_testkit::MemoryKeepers::new(keepers, 3, 1_000).in_cell(cell.clone()).unwrap();
+            let scope = named("cell", "pool");
+            let keepers = logkeeper_testkit::MemoryKeepers::new(keepers, 3, 1_000).in_cluster(log_address::cluster(&scope.cell)).unwrap();
             let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
             keepers.read_keys(keys.copies());
             Self {
                 keepers,
-                cell,
-                pool: logkeeper_testkit::test_pool("pool"),
+                scope,
                 store: Arc::new(DelayedPut {
                     inner: logkeeper::MemoryRegisters::new(), armed: Default::default(), held: Default::default(),
                     lose_after_apply: Default::default(),
@@ -2156,22 +2184,27 @@ mod tests {
             }
         }
 
+        fn port(&self, node: u8) -> Arc<logkeeper_testkit::MemoryPort> {
+            self.keepers.port(
+                [node; 32], logkeeper_contract::NodeId(node.into()), log_address::cluster(&self.scope.cell),
+                log_address::group_id(&self.scope.pool),
+            )
+        }
+
         /// The pool's log as `node` opens it.
         fn log(&self, node: u8) -> PoolLog {
-            use logkeeper_contract::{NoRoots, NodeId, Scope};
             use rtdb_log::keeper::{KeeperBoundary, LogTier, Placement};
 
-            let port = self.keepers.port([node; 32], NodeId(node.into()), self.cell.clone(), self.pool.clone());
+            let port = self.port(node);
             let mut ports = rtdb_log::keeper::node_ports(&rtdb_effects::system::effects());
             ports.entropy = self.draws.clone();
             let tier = LogTier::new(
                 KeeperBoundary::standard(port, Placement::Static(self.keepers.members())),
-                self.store.clone(), self.cell.clone(), self.pool.clone(), 1_000,
+                self.store.clone(), self.scope.cell.clone(), self.scope.pool.clone(), 1_000,
                 logkeeper::LogConfig::new(std::time::Duration::from_secs(1)), self.keepers.identities(),
-                self.keys.clone(), Arc::new(NoRoots), ports,
+                self.keys.clone(), ports,
             ).unwrap();
-            let scope = Scope { cell: self.cell.clone(), pool: self.pool.clone() };
-            PoolLog::new(tier.log().unwrap(), self.keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+            PoolLog::new(tier.log().unwrap(), self.keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, self.scope.clone())
                 .with_scoped_heads(tier.scoped_heads())
         }
 
@@ -2189,7 +2222,7 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(21));
         let log = world.log(1).database(db.0);
         let born = log.create(Bytes::new()).await.unwrap();
-        *world.store.armed.lock().unwrap() = Some(logkeeper::head_key(&log.db));
+        *world.store.armed.lock().unwrap() = Some(logkeeper::head_key(&log.log_ref()));
         (world.store, db, log, born.version, world.keys)
     }
 
@@ -2222,7 +2255,7 @@ mod tests {
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let commit = opening.commitment().unwrap();
         let stored = StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
-        logkeeper_contract::Record::plain(stored, commit)
+        logkeeper_contract::Record::new(stored, commit)
     }
 
     /// Commits one frame at each of positions 1 and 2, and answers the two batch seals.
@@ -2267,7 +2300,7 @@ mod tests {
         };
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         let fault = if lose_after_apply { &store.lose_after_apply } else { &store.armed };
-        *fault.lock().unwrap() = Some(logkeeper::head_key(&log.db));
+        *fault.lock().unwrap() = Some(logkeeper::head_key(&log.log_ref()));
         heads.drop_selected(db, version, evidence.clone(), unmarked()).await.unwrap();
         assert!(fault.lock().unwrap().is_none());
         assert!(store.held.lock().unwrap().is_none());
@@ -2276,9 +2309,7 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
         }
-        let bytes = log.scoped_heads().unwrap().read_control_record(
-            &log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal,
-        ).await.unwrap();
+        let bytes = log.terminal_evidence(&head).await.unwrap();
         let (_, batch) = decode_drop_envelope(&log.db, &head, &bytes).unwrap();
         let mut replaced: PreparedTerminal = serde_json::from_slice(&bytes).unwrap();
         let PreparedTerminal::HeldDrop { sent, .. } = &mut replaced else { panic!() };
@@ -2287,19 +2318,19 @@ mod tests {
         let batch = batch.unwrap();
         require_held_selection(&log.db, &head, &bytes, batch).unwrap();
         let mut substituted = head.clone();
-        let Head::End { cause: EndCause::Terminal { held, .. }, .. } = &mut substituted.value else { panic!() };
+        let Head::Ended { cause: EndCause::Closed { held, .. }, .. } = &mut substituted.value else { panic!() };
         assert_eq!(held.as_deref(), Some(&batch));
         *held = None;
         assert!(decode_drop_envelope(&log.db, &substituted, &bytes).is_err());
         let earlier = BatchSeal::decode(&seals[0]).unwrap();
         assert!(require_held_selection(&log.db, &head, &bytes, earlier).is_err());
-        let next = rtdb_log::terminal::drop_seal(batch.last);
-        let replay = seal_end(&log, db, HeadVersion(version), next.clone(), bytes.clone(), Some(batch)).await.unwrap();
+        let ending = LogEnding::Drop { through: batch.last };
+        let replay = seal_end(&log, db, HeadVersion(version), ending.clone(), batch.last, bytes.clone(), Some(batch)).await.unwrap();
         assert_eq!(replay.unwrap(), head);
         let other = encode_terminal(&replaced).unwrap();
-        let moved = seal_end(&log, db, HeadVersion(version), next, other, Some(batch)).await.unwrap();
+        let moved = seal_end(&log, db, HeadVersion(version), ending, batch.last, other, Some(batch)).await.unwrap();
         assert!(matches!(moved, Err(Refusal::HeadMoved { .. })));
-        let ended = LogEnded::checked(db.0, EndWitness::Drop(&head.value)).unwrap();
+        let ended = LogEnded::checked(db.0, EndWitness::Drop(&head)).unwrap();
         let DropEvidence::Named { record, .. } = &evidence else { panic!() };
         let pool = Pool::new("pool");
         use crate::disposal::published_held_tail;
@@ -2316,15 +2347,16 @@ mod tests {
         assert_eq!(ended.certified_from(), Some(Lsn(1)));
         let rtdb_log::database_scope::TerminalSegments::Local { segments, ended: ended_log } = log.terminal_segments(
             &rtdb_log::database_scope::HistoryGivenUp::fixture(db.0, ended.end()),
+            &rtdb_log::SettledChildren::of(db.0, &head, &[]).unwrap(),
         ).await.unwrap() else { panic!() };
         assert_eq!(segments[0].id(), segment.id);
-        keys.set_observe_override(log.db.db, segment.id, Some(Ok(SegmentKeyRetirement::Unsettled)));
+        keys.set_observe_override(log_address::log_id(log.db.db), segment.id, Some(Ok(SegmentKeyRetirement::Unsettled)));
         let journal = rtdb_unit_store::memory::units();
         let ledger = rtdb_reclaim_ledger::collection::CollectionRecords::new(&journal);
-        let receipt = ledger.journal_fixture(segments[0].keepers()).await.unwrap();
+        let receipt = ledger.journal_fixture(segments[0].keepers().unwrap()).await.unwrap();
         assert!(log.drop_terminal_segment(&ended_log, &segments[0], &receipt).await.is_err());
         assert_eq!(keys.deletes(), 1);
-        keys.set_observe_override(log.db.db, segment.id, None);
+        keys.set_observe_override(log_address::log_id(log.db.db), segment.id, None);
         log.drop_terminal_segment(&ended_log, &segments[0], &receipt).await.unwrap();
         assert_eq!(keys.deletes(), 1);
         assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
@@ -2342,7 +2374,7 @@ mod tests {
         )
     }
 
-    /// A lost entry leaves a Hot head that nobody can suspend. The End needs an order that was issued after the last commit:
+    /// A lost entry leaves an Open head that nobody can suspend. The End needs an order that was issued after the last commit:
     /// over a segment that was written or rolled, no order of its epoch is known to be one.
     #[tokio::test(start_paused = true)]
     async fn a_drop_ends_a_hot_head_directly_once_no_writer_can_open_over_a_lost_erase_entry() {
@@ -2535,7 +2567,7 @@ mod tests {
             let scoped = log.scoped_heads().unwrap();
             let (_, _, claim) = scoped.begin_restore(&log.db, base.head.version, [9; 32], base.writer_epoch).await.unwrap();
             let private = log.for_restore(&claim).unwrap();
-            let Sealed::Hot { writer, .. } = private.seal(base.head.version, Next::Hot { checkpoint: None, last_allowed: None })
+            let Sealed::Hot { writer, .. } = private.seal(base.head.version, Next::Open { checkpoint: None, last_allowed: None })
                 .await.unwrap() else { panic!() };
             let first = frame(writer.as_ref(), 1);
             writer.send(writer.segment().genesis.base, vec![first]).unwrap().await.unwrap();
@@ -2602,7 +2634,7 @@ mod tests {
             let ended = log.head().await.unwrap();
             assert_eq!((ended.version.0, ended.value.recorded()), (base.version() + 1, Lsn(0)), "the restore's record is above the end");
             assert_eq!(heads.selected_drop(db, ended.version.0).await.unwrap(), order(epoch));
-            let bytes = scoped.read_control_record(&log.db, &ended.annex, rtdb_log::head_annex::ControlKind::Terminal).await.unwrap();
+            let bytes = log.terminal_evidence(&ended).await.unwrap();
             assert!(ended_over_restore(&bytes));
         }
     }
@@ -2664,7 +2696,7 @@ mod tests {
             born: crate::lifecycle::acts::Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None },
         };
         let segment: rtdb_log::lost_end::LostSegment = serde_json::from_str("[1]").unwrap();
-        let survivor = rtdb_log::lost_end::Survivor::of(&logkeeper_contract::RootBasis::Empty).unwrap();
+        let survivor = rtdb_log::lost_end::Survivor::of(&rtdb_log::RootBasis::Empty).unwrap();
         let bytes = encode_terminal(&PreparedTerminal::Loss {
             predecessor: 4, database: Db(uuid::Uuid::from_u128(1)),
             cut: ParkedCut { head_position: 3, head_version: 4, time_micros: None, frame_digest: None },
@@ -2700,7 +2732,7 @@ mod tests {
             let scoped = log.scoped_heads().unwrap();
             let (_, _, claim) = scoped.begin_restore(&log.db, base.head.version, RETRY, base.writer_epoch).await.unwrap();
             let private = log.for_restore(&claim).unwrap();
-            let Sealed::Hot { head, writer } = private.seal(base.head.version, Next::Hot { checkpoint: None, last_allowed: None })
+            let Sealed::Hot { head, writer } = private.seal(base.head.version, Next::Open { checkpoint: None, last_allowed: None })
                 .await.unwrap() else { panic!() };
             let segment = writer.segment().clone();
             let at = segment.genesis.base;
@@ -2785,7 +2817,7 @@ mod tests {
             heads.drop_under_restore(db, base.version(), order(base.writer_epoch), ledgers, lost, None).await.unwrap();
             let ended = log.head().await.unwrap();
             assert_eq!((ended.version.0, ended.value.recorded()), (base.version() + 1, Lsn(0)), "{case:?}");
-            let bytes = scoped.read_control_record(&log.db, &ended.annex, rtdb_log::head_annex::ControlKind::Terminal).await.unwrap();
+            let bytes = log.terminal_evidence(&ended).await.unwrap();
             assert!(matches!(
                 serde_json::from_slice(&bytes), Ok(PreparedTerminal::Drop { over_restore: Some(kept), .. }) if kept == why
             ), "{case:?}: the End keeps why");
@@ -2832,7 +2864,7 @@ mod tests {
 
     /// Rewrites `log`'s stored head at `version`, as if that many head writes had preceded it.
     async fn advance_head(store: &DelayedPut, log: &DatabaseLog, version: HeadVersion) {
-        let key = logkeeper::head_key(&log.db);
+        let key = logkeeper::head_key(&log.log_ref());
         let (stored, tag) = logkeeper::Objects::get(store, &key).await.unwrap().unwrap();
         let mut record = rtdb_log::scoped_head::decode_head_record(&stored).unwrap();
         let mut advanced = stored.strip_suffix(record.bytes().as_slice()).unwrap().to_vec();
@@ -2871,16 +2903,14 @@ mod tests {
             let last = HeadVersion(u64::MAX - 2);
             advance_head(&store, &log, last).await;
             assert!(heads.ends_from_hot(db, last.0, &evidence, unmarked()).await.unwrap());
-            let roll = log.seal(last, Next::Hot { checkpoint: None, last_allowed: None }).await;
+            let roll = log.seal(last, Next::Open { checkpoint: None, last_allowed: None }).await;
             assert!(matches!(roll, Err(WriteError::Definite(Refusal::Exhausted))));
             heads.drop_selected(db, last.0, evidence.clone(), unmarked()).await.unwrap();
 
             let head = log.head().await.unwrap();
             assert_eq!(head.version, HeadVersion(u64::MAX - 1));
             assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
-            let bytes = log.scoped_heads().unwrap().read_control_record(
-                &log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal,
-            ).await.unwrap();
+            let bytes = log.terminal_evidence(&head).await.unwrap();
             let (_, batch) = decode_drop_envelope(&log.db, &head, &bytes).unwrap();
             assert_eq!(batch, seals.last().map(|seal| BatchSeal::decode(seal).unwrap()));
 
@@ -2890,7 +2920,7 @@ mod tests {
             assert!(decode_drop_envelope(&log.db, &head, &encode_terminal(&replaced).unwrap()).is_err());
 
             let Some(batch) = batch else { continue };
-            let ended = LogEnded::checked(db.0, EndWitness::Drop(&head.value)).unwrap();
+            let ended = LogEnded::checked(db.0, EndWitness::Drop(&head)).unwrap();
             records.record_drop(&pool, db, &record).await.unwrap();
             let ended = crate::disposal::published_held_tail(&records, &pool, Some(&record), ended, &log, &head, &batch)
                 .await.unwrap().unwrap();
@@ -2973,9 +3003,7 @@ mod tests {
         async fn selected(&self) -> (Versioned<Head>, Bytes, Option<BatchSeal>) {
             let head = self.log.head().await.unwrap();
             assert_eq!(head.version.0, self.version + 1);
-            let bytes = self.log.scoped_heads().unwrap().read_control_record(
-                &self.log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal,
-            ).await.unwrap();
+            let bytes = self.log.terminal_evidence(&head).await.unwrap();
             let (_, batch) = decode_drop_envelope(&self.log.db, &head, &bytes).unwrap();
             (head, bytes, batch)
         }
@@ -2994,7 +3022,7 @@ mod tests {
             let record = Disputed::drop_record(77);
             let evidence = disputed.evidence(record.clone());
             Disputed::silence().await;
-            let key = Some(logkeeper::head_key(&disputed.log.db));
+            let key = Some(logkeeper::head_key(&disputed.log.log_ref()));
             match reply {
                 "arrives" => {}
                 "is lost after the End applied" => *disputed.world.store.lose_after_apply.lock().unwrap() = key,
@@ -3006,7 +3034,7 @@ mod tests {
 
             let (head, bytes, batch) = disputed.selected().await;
             assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
-            assert!(matches!(&head.value, Head::End { root: None, .. }), "no root is built from the disputed history");
+            assert!(matches!(&head.value, Head::Ended { cut, .. } if !Checkpoint::names_root(&cut.opaque_root_digest)), "no root is built from the disputed history");
             let batch = batch.unwrap();
             assert!(batch.reseals(&BatchSeal::decode(&seals[1]).unwrap()));
 
@@ -3027,7 +3055,7 @@ mod tests {
             }
 
             disputed.records.record_drop(&Pool::new("pool"), db, &record).await.unwrap();
-            let ended = LogEnded::checked(db.0, EndWitness::Drop(&head.value)).unwrap();
+            let ended = LogEnded::checked(db.0, EndWitness::Drop(&head)).unwrap();
             let ended = crate::disposal::published_held_tail(
                 &disputed.records, &Pool::new("pool"), Some(&record), ended, &disputed.log, &head, &batch,
             ).await.unwrap().unwrap();
@@ -3308,7 +3336,7 @@ mod tests {
             heads.drop_selected(db, version + 1, DropEvidence::Named {
                 name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
             }, unmarked()).await.unwrap();
-            assert!(matches!(log.head().await.unwrap().value, Head::End { .. }));
+            assert!(matches!(log.head().await.unwrap().value, Head::Ended { .. }));
         }
     }
 
@@ -3336,7 +3364,7 @@ mod tests {
 
         Disputed::silence().await;
         disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
-        assert!(matches!(disputed.log.head().await.unwrap().value, Head::End { .. }));
+        assert!(matches!(disputed.log.head().await.unwrap().value, Head::Ended { .. }));
     }
 
     /// A mark lands after a roll was decided and before it seals. The register refuses the roll at the marked version, so
@@ -3354,7 +3382,7 @@ mod tests {
 
         Disputed::silence().await;
         disputed.heads(2).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
-        assert!(matches!(disputed.log.head().await.unwrap().value, Head::End { .. }));
+        assert!(matches!(disputed.log.head().await.unwrap().value, Head::Ended { .. }));
     }
 
     /// The writer's recorder marks the head although the first reply of the head register is lost, and every node reads the
@@ -3367,7 +3395,7 @@ mod tests {
             let (world, db, log, writer) = hot().await;
             let segment = writer.segment().clone();
             let seals = commit_two_frames(writer.as_ref()).await;
-            let key = Some(logkeeper::head_key(&log.db));
+            let key = Some(logkeeper::head_key(&log.log_ref()));
             match reply {
                 "arrives" => {}
                 "is lost after the mark applied" => *world.store.lose_after_apply.lock().unwrap() = key,
@@ -3484,7 +3512,7 @@ mod tests {
     /// keeper that holds the rival.
     #[tokio::test(start_paused = true)]
     async fn a_takeover_over_rival_batches_is_an_incident_and_marks_nothing() {
-        use logkeeper_contract::{NodeId, Record, chain_base, chain_step, plain_root};
+        use logkeeper_contract::{Record, chain_base, chain_step, plain_root};
         use logkeeper_proto::{SegReply, SegRequest};
         use crate::lifecycle::incident::{contradicts, raised::Raised, report_contradicted_fence};
 
@@ -3498,14 +3526,14 @@ mod tests {
         world.keepers.cut([1; 32], deceived.keeper, false);
 
         // The thief signs two other records with the writer's key, for the one keeper that has none.
-        let records: Vec<Record> = [7, 8].map(|byte| Record::plain(vec![byte; 64], [byte; 32])).into();
+        let records: Vec<Record> = [7, 8].map(|byte| Record::new(vec![byte; 64], [byte; 32])).into();
         let base = chain_base(segment.id);
         let chain = records.iter().fold(base, |chain, record| chain_step(&chain, record));
         let root = plain_root(Lsn(1), records.iter().map(|record| record.plain_commit)).unwrap();
         let seal = BatchSeal::sign_batch(&world.writer_key(&segment), segment.id, Lsn(2), Lsn(0), base, chain, root, Lsn(0));
         let forged = SegRequest::Append { max_wall_us: None, segment: segment.id, at: Lsn(1), records, seal };
-        let thief = world.keepers.port([1; 32], NodeId(1), world.cell.clone(), world.pool.clone());
-        let taken = thief.call_member(deceived, forged).await.unwrap();
+        let thief = world.port(1);
+        let taken = thief.call_member(deceived, forged, &logkeeper::ReplyProgress::default()).await.unwrap();
         assert!(matches!(taken, SegReply::Accepted { accepted: Lsn(2), .. }), "{taken:?}");
 
         world.keepers.stop(silent.keeper);
@@ -3591,8 +3619,7 @@ mod tests {
     #[tokio::test]
     async fn an_end_whose_delayed_original_beats_its_resend_landed() {
         let (store, db, log, expected, _) = delayed_end().await;
-        let next = rtdb_log::terminal::drop_seal(Lsn(0));
-        let head = seal_end(&log, db, expected, next, act(expected, "ours"), None).await.unwrap().unwrap();
+        let head = seal_end(&log, db, expected, LogEnding::Drop { through: Lsn(0) }, Lsn(0), act(expected, "ours"), None).await.unwrap().unwrap();
         assert!(store.held.lock().unwrap().is_none(), "the delayed original was applied");
         assert_eq!(head.version.0, expected.0 + 1);
         assert_eq!(log.observe_head().await.unwrap().head, head);
@@ -3605,41 +3632,76 @@ mod tests {
     async fn a_retried_act_finds_its_own_late_end() {
         let (_store, db, log, expected, _) = delayed_end().await;
         let envelope = act(expected, "ours");
-        let first = log.seal_terminal_at(expected, rtdb_log::terminal::drop_seal(Lsn(0)), envelope.clone()).await;
+        let first = log.seal_terminal_at(expected, LogEnding::Drop { through: Lsn(0) }, Lsn(0), envelope.clone()).await;
         assert!(matches!(first, Err(WriteError::Unknown(_))));
         let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode();
-        let recomputed = Next::End(rtdb_log::terminal::decision(Lsn(0), memo));
-        let head = seal_end(&log, db, expected, recomputed, envelope, None).await.unwrap().unwrap();
+        let recomputed = LogEnding::Decision { expected_end: Lsn(0), memo };
+        let head = seal_end(&log, db, expected, recomputed, Lsn(0), envelope, None).await.unwrap().unwrap();
         assert_eq!(head.version.0, expected.0 + 1);
-        assert!(matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()));
+        assert_eq!(head_end(&head).unwrap(), Some(HeadEnd::Dropped));
+    }
+
+    /// The children of a split stand and its order is recorded, but the process stops before the End of the parent is known to be
+    /// written. The parent is still parked then, and the repeated order ends it once and names each child.
+    #[tokio::test]
+    async fn a_split_that_stopped_between_its_children_and_its_parent_is_finished_by_its_repeated_order() {
+        use rtdb_cell_records::records::TerminalSealEvidenceRecord;
+
+        let (_store, db, log, parked, _) = delayed_end().await;
+        let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
+        let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
+        crate::disposal::bind_pools(&records, &[&pool]).await;
+        let heads = PoolHeads::new(cell.clone(), pool, log.pool(), Arc::new(Local(log.pool())), records.clone());
+        let children = [(22, [1; 32]), (23, [2; 32])].map(|(child, filter)| (uuid::Uuid::from_u128(child), filter));
+        let evidence = TerminalSealEvidenceRecord {
+            database: db, successor: uuid::Uuid::nil(), cut_version: rtdb_value::coord::Version(0), cut_time_micros: None,
+            capture_digest: [7; 32], sealed_batch: None, split_children: children.map(|(child, filter)| (Db(child), filter)).to_vec(),
+            split_source: None, retain_for: 0, retain_until_micros: None,
+        };
+        let decision = TerminalDecision::Split { children: children.to_vec(), end_position: 0, evidence_digest: evidence.digest() };
+        let refused = heads.end_parked(db, parked.0, &decision).await.unwrap_err();
+        assert_eq!(refused.code, terminal_unsettled().code, "an order that nobody recorded ends nothing");
+
+        records.terminal_evidence().create(&records.terminal_evidence_key(&cell, db, parked.0).unwrap(), &evidence).await.unwrap();
+        let ending = heads.ending_for_decision(db, &decision, Lsn(0)).await.unwrap();
+        let envelope = encode_terminal(&PreparedTerminal::Successor { predecessor: parked.0, evidence }).unwrap();
+        let stopped = log.seal_terminal_at(parked, ending, Lsn(0), envelope).await;
+        assert!(matches!(stopped, Err(WriteError::Unknown(_))));
+        let between = log.head().await.unwrap();
+        assert!(between.version == parked && matches!(between.value, Head::Sealed { .. }), "the parent stands until its End does");
+
+        let ended = heads.end_parked(db, parked.0, &decision).await.unwrap();
+        let head = log.head().await.unwrap();
+        assert_eq!(head.version.0, parked.0 + 1);
+        let Some(HeadEnd::Split { children: named }) = head_end(&head).unwrap() else { panic!("a split ended the parent") };
+        assert_eq!(named.iter().map(|child| (child.successor.db, child.filter)).collect::<Vec<_>>(), children);
+        assert_eq!(heads.end_parked(db, parked.0, &decision).await.unwrap(), ended, "a later repeat finds the same end");
+        assert_eq!(log.head().await.unwrap(), head);
     }
 
     /// Control: the late End of another act at the same version, with the same ending, is not this act's.
     #[tokio::test]
     async fn another_acts_identical_late_end_is_a_moved_head() {
         let (_store, db, log, expected, _) = delayed_end().await;
-        let next = rtdb_log::terminal::drop_seal(Lsn(0));
-        let other = log.seal_terminal_at(expected, next.clone(), act(expected, "theirs")).await;
+        let ending = LogEnding::Drop { through: Lsn(0) };
+        let other = log.seal_terminal_at(expected, ending.clone(), Lsn(0), act(expected, "theirs")).await;
         assert!(matches!(other, Err(WriteError::Unknown(_))));
-        let refused = seal_end(&log, db, expected, next, act(expected, "ours"), None).await.unwrap();
+        let refused = seal_end(&log, db, expected, ending, Lsn(0), act(expected, "ours"), None).await.unwrap();
         assert!(matches!(refused, Err(Refusal::HeadMoved { current }) if current.version.0 == expected.0 + 1));
     }
 
-    fn ended(cause: EndCause) -> Head {
-        Head::End {
-            end: Lsn(12),
-            root: None,
-            chain: [0; 32],
-            basis: RootBasis::Empty,
-            cause,
-            last_masking: Lsn(0),
+    /// A log that a closing seal with `memo` ended at 12, over a cut that names no root.
+    fn ended(memo: Bytes) -> Head {
+        Head::Ended {
+            cut: SealedCut { through: Lsn(12), ..SealedCut::empty(logkeeper_contract::NO_ROOT) },
+            cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo },
         }
     }
 
     #[test]
     fn a_quarantine_drop_order_cannot_authorize_a_rootless_hot_end() {
         let db = Db(uuid::Uuid::from_u128(42));
-        let mut head = annexed(ended(EndCause::Terminal { last: None, held: None, memo: Bytes::new() }), &Standing::default());
+        let mut head = annexed(ended(Bytes::new()), &Standing::default());
         let evidence = crate::lifecycle::acts::DropEvidence::Named {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
             record: rtdb_cell_records::records::DropRecord {
@@ -3649,10 +3711,10 @@ mod tests {
             scope: DropScope::Quarantined { version: 6, evidence_digest: [9; 32] },
         };
         let bytes = encode_terminal(&PreparedTerminal::Drop { predecessor: 6, database: db, cut: 12, over_restore: None, evidence }).unwrap();
-        let address = DbRef { cell: logkeeper_contract::CellId::new("cell").unwrap(), pool: head.pool.clone(), db: DbId(db.0.as_u128()) };
+        let address = named("cell", "p1").db(db.0);
         assert!(decode_drop_envelope(&address, &head, &bytes).is_err());
-        let Head::End { root, .. } = &mut head.value else { unreachable!() };
-        *root = Some(Bytes::from_static(b"root"));
+        let Head::Ended { cut, .. } = &mut head.value else { unreachable!() };
+        cut.opaque_root_digest = [1; 32];
         assert!(decode_drop_envelope(&address, &head, &bytes).is_ok());
     }
 
@@ -3662,18 +3724,19 @@ mod tests {
         for standing in [standing, Standing::default()] {
             let head = annexed(cold(9), &standing);
             let annex = rtdb_log::head_annex::HeadAnnex::decode(&head.annex).unwrap();
-            assert_eq!(Standing::decode(&annex.control).unwrap(), standing);
+            let control = annex.control_body(ControlKind::Standing).unwrap();
+            assert_eq!(Standing::decode(&control).unwrap(), standing);
         }
     }
 
     #[test]
     fn an_end_head_answers_the_decision_its_cause_records_whatever_its_annex_carries() {
         let live = suspended();
-        let dropped = annexed(ended(EndCause::Terminal { last: None, held: None, memo: Bytes::new() }), &live);
+        let dropped = annexed(ended(Bytes::new()), &live);
         assert_eq!(terminal_standing(&dropped, None).unwrap(), Standing::Ended(TerminalDecision::Dropped { end_position: 12 }));
 
         let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode().into_bytes();
-        let sealed = annexed(ended(EndCause::Terminal { last: None, held: None, memo }), &live);
+        let sealed = annexed(ended(memo), &live);
         assert_eq!(terminal_standing(&sealed, None).unwrap_err().code, rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED);
         assert_eq!(
             terminal_standing(&sealed, Some([4; 32])).unwrap(),
@@ -3691,17 +3754,17 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(5));
         assert_eq!(
             ending_for(db, &TerminalDecision::Dropped { end_position: 9 }, Lsn(9)).unwrap(),
-            Next::End(Ending::Terminal { expected_end: Lsn(9), memo: Bytes::new() })
+            LogEnding::Drop { through: Lsn(9) }
         );
-        let Next::End(Ending::Terminal { memo, .. }) = ending_for(
+        let LogEnding::Decision { expected_end: Lsn(9), memo } = ending_for(
             db,
             &TerminalDecision::Sealed { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32], end_position: 9, evidence_digest: [4; 32] },
             Lsn(9),
         )
         .unwrap() else {
-            panic!("a terminal seal ends Terminal");
+            panic!("a decision ends the log in favour of its successor");
         };
-        assert_eq!(TerminalMemo::decode(&memo), Some(TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }));
+        assert_eq!(TerminalMemo::decode(memo.bytes()), Some(TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }));
 
         assert_eq!(ending_for(db, &TerminalDecision::Dropped { end_position: 8 }, Lsn(9)).unwrap_err().code.name, HEAD_MOVED);
         assert_eq!(

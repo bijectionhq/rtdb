@@ -12,7 +12,7 @@ use support::cell::*;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use logkeeper_contract::EndCause;
+use logkeeper_contract::NO_ROOT;
 use rtdb_cell_due::due::DuePurpose;
 use rtdb_cell::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
@@ -50,7 +50,7 @@ async fn two_wakes_from_one_head_install_one_writer() {
     }));
     assert_eq!(y.wake(db).await.expect("y wakes"), Outcome::Redirect { writer: key(1) });
     let current = head(&x.log, db).await;
-    assert!(matches!(current.value, Head::Hot { writer, .. } if writer == key(1)));
+    assert!(matches!(current.value, Head::Open { writer, .. } if writer == key(1)));
     assert_eq!(current.version, HeadVersion(before.0 + 1), "exactly one seal won");
     assert!(x.seats.held(db).is_some());
     assert!(y.seats.held(db).is_none());
@@ -134,7 +134,7 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
     ));
 
     let adopted = head(&y.log, db).await;
-    assert_eq!(adopted.pool, pool_id(&b).expect("pool"));
+    assert_eq!(adopted.owner, group_of(&b));
     assert_eq!(adopted.value, parked.value);
     assert_eq!(head(&x.log, db).await, adopted);
     assert_eq!(adopted.version, HeadVersion(parked.version.0 + 2));
@@ -247,7 +247,7 @@ async fn a_refused_move_is_never_made_after_its_quarantine_is_cleared() {
     let next = AdmittedMove { authority, ..m };
     next.fence().await.unwrap();
     next.adopt().await.unwrap();
-    assert_eq!(head(&next.x.log, next.db).await.pool, pool_id(&next.b).unwrap());
+    assert_eq!(head(&next.x.log, next.db).await.owner, group_of(&next.b));
 }
 
 /// The other orders of the same race: the clearance or the adoption comes before the refusal. The move then stands, and the desk
@@ -395,7 +395,7 @@ impl StoppedMove {
         let route = records.read_named_route(cell, "n").await.unwrap().unwrap().value;
         assert_eq!((&route.pool, route.generation), (&self.b, RouteGeneration(2)));
         assert!(matches!(records.name(&self.a, "n").await.unwrap().map(|name| name.value), Some(NameRecord::Moved { pool, .. }) if pool == self.b));
-        assert_eq!(head(&self.y.log, self.db).await.pool, pool_id(&self.b).unwrap());
+        assert_eq!(head(&self.y.log, self.db).await.owner, group_of(&self.b));
         assert_eq!(self.y.wake(self.db).await.unwrap(), Outcome::Writing { db: self.db });
     }
 }
@@ -484,7 +484,7 @@ async fn a_parked_move_with_a_forged_certificate_is_refused_before_adoption() {
     assert!(forged.was_read());
     assert_eq!(refusal.code.name, "rtdb/fence-certificate");
     let prepared = prepared.lock().take().expect("the source prepared the move");
-    assert_eq!(prepared.pool, pool_id(&a).unwrap());
+    assert_eq!(prepared.owner, group_of(&a));
     assert_eq!(head(&x.log, db).await, prepared);
     assert!(registers.control_records().name(&b, "n").await.expect("name").is_none());
 }
@@ -525,7 +525,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
     let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     let outcome = x.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("drop");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
-    assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
+    assert!(matches!(head(&x.log, db).await.value, Head::Ended { cause: EndCause::Closed { .. }, .. }));
     assert!(registers.control_records().dropped(&p, db).await.unwrap().is_some());
 
     let records = registers.control_records();
@@ -534,7 +534,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
     assert!(report.set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Dispose { .. })));
 }
 
-/// At `u64::MAX - 2` no wake or takeover fits. A Hot head whose writer is gone can then neither park nor be seated,
+/// At `u64::MAX - 2` no wake or takeover fits. An Open head whose writer is gone can then neither park nor be seated,
 /// so the drop ends it directly, on its own node or on another. With one more version left the same drop is refused, and
 /// so is a drop on another node while the writer's own node still advertises itself.
 #[tokio::test]
@@ -559,7 +559,7 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
         logs.advance_head(&address, HeadVersion(u64::MAX - 3)).await;
         let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
         assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
-        assert!(matches!(head(&x.log, db).await.value, Head::Hot { .. }));
+        assert!(matches!(head(&x.log, db).await.value, Head::Open { .. }));
 
         logs.advance_head(&address, HeadVersion(u64::MAX - 2)).await;
         assert!(dropper.wake(db).await.is_err());
@@ -567,14 +567,14 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
             advertise(&registers, &p, &log_member(key(1)), key(1)).await;
             let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
             assert_eq!(routed.code, rtdb_database::errors::DATABASE_NOT_HELD, "the dispatcher sends the drop to its writer");
-            assert!(matches!(head(&x.log, db).await.value, Head::Hot { .. }));
+            assert!(matches!(head(&x.log, db).await.value, Head::Open { .. }));
             expire(&registers, &p, &log_member(key(1))).await;
         }
         let outcome = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect("the direct End");
         assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
         let ended = head(&x.log, db).await;
         assert_eq!(ended.version, HeadVersion(u64::MAX - 1));
-        assert!(matches!(ended.value, Head::End { root: None, cause: EndCause::Terminal { last: Some(_), .. }, .. }));
+        assert!(matches!(&ended.value, Head::Ended { cut, cause: EndCause::Closed { last: Some(_), .. } } if cut.opaque_root_digest == NO_ROOT));
         assert!(registers.control_records().dropped(&p, db).await.unwrap().is_some());
     }
 }
@@ -601,7 +601,7 @@ async fn a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_
     assert_eq!(heads.outstanding(), 0, "the seal met both refusals");
     let ended = head(&x.log, db).await;
     assert_eq!(ended.version, HeadVersion(u64::MAX));
-    assert!(matches!(ended.value, Head::End { root: Some(_), .. }));
+    assert!(matches!(&ended.value, Head::Ended { cut, .. } if cut.opaque_root_digest != NO_ROOT));
 }
 
 /// A suspension that landed is answered from the head it sealed, so a register that then stops answering reads does not make
@@ -630,6 +630,47 @@ async fn a_suspension_that_landed_is_answered_without_another_read_of_the_head()
     assert_eq!(landed, SealOutcome::Sealed {
         version: before.head.version.0 + 1, lsn: before.head.value.recorded().0, writer_epoch: before.writer_epoch.0,
     });
+}
+
+/// The seal that a suspension kept is an object that the head only names. Its Resume answers with it, so a seal that is gone or
+/// has other bytes refuses the Resume before the head changes, and a cut without a seal is never what the caller reads.
+#[tokio::test]
+async fn a_missing_or_altered_seal_object_refuses_the_resume() {
+    use rtdb_cell_records::standing::{ResumeOrder, ResumeTarget, SuspensionId, SuspensionParty};
+    use rtdb_value::coord::TerminalCut;
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let logs = ScopedLogs::new();
+    let kept = logs.faulty_evidence();
+    let x = logs.node_with_registers(&registers, &storage, vec![pool("p")], "x", key(1), kept.clone());
+    let db = created(&registers, &x, "n").await;
+    let before = x.seats.observe(db).await.unwrap().unwrap();
+    let identity = SuspensionId {
+        database_id: db.0, writer_epoch: before.writer_epoch.0, retry_key: vec![7; 16], began_by: SuspensionParty::caller("owner"),
+    };
+    let suspended = x.acts.suspend(db, identity.clone()).await.unwrap();
+    assert!(matches!(&suspended, LifecycleOutcome::Suspended { sealed: Some(_), .. }), "{suspended:?}");
+    let view = x.acts.heads().head_view(db).await.unwrap().unwrap();
+    let target = ResumeTarget { writer_epoch: identity.writer_epoch, retry_key: identity.retry_key.clone(), by: SuspensionParty::caller("owner") };
+    let cut = TerminalCut { position: view.position.0, time_micros: view.time_micros };
+    let order = ResumeOrder {
+        key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [1; 32], retry_key: vec![1; 16],
+    };
+    let parked = head(&x.log, db).await;
+
+    for (fault, code) in [
+        (EvidenceFault::Missing, rtdb_log::errors::EVIDENCE_MISSING), (EvidenceFault::Altered, rtdb_log::errors::REFUSED_FAULT),
+    ] {
+        kept.set(fault);
+        let refused = x.acts.resume(db, &target, cut, order.clone()).await.unwrap_err();
+        assert_eq!(refused.code, code);
+        let unread = x.acts.read(LifecycleRead::Suspension { db }).await.unwrap_err();
+        assert_eq!(unread.code, code, "the status of the suspension does not hide the damage");
+        assert_eq!(head(&x.log, db).await, parked, "no Resume was selected");
+    }
+    kept.set(EvidenceFault::None);
+    assert_eq!(x.acts.suspend(db, identity).await.unwrap(), suspended);
 }
 
 /// The erase ledger loses an entry after a Resume was selected and before its writer is seated. No node opens a writer then.
@@ -688,7 +729,7 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
         let outcome = y.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("a Drop ends it");
         let LifecycleOutcome::Dropped { database, record, .. } = outcome else { panic!("dropped: {outcome:?}") };
         assert_eq!((database, record.counters.lost), (db, None), "nobody could count what it owed");
-        assert!(matches!(head(&y.log, db).await.value, Head::End { .. }));
+        assert!(matches!(head(&y.log, db).await.value, Head::Ended { .. }));
         assert!(y.seats.held(db).is_none(), "no writer opened on the way");
     }
 }
@@ -774,7 +815,7 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
     x.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect("the writer's node parks, then ends");
     let ended = head(&x.log, db).await;
     assert_eq!(ended.version, HeadVersion(u64::MAX));
-    assert!(matches!(ended.value, Head::End { root: Some(_), .. }));
+    assert!(matches!(&ended.value, Head::Ended { cut, .. } if cut.opaque_root_digest != NO_ROOT));
 }
 
 /// §2.10-H.19 U7 (HC7): an End is refused, retryable `hold-draining`, while the family slot holds an instance its database
@@ -934,7 +975,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     }
     assert_eq!(gone, (true, true), "the segment is dropped and the older root is collected");
     assert_eq!(fire().await, (true, true), "a repeated fire finds the record");
-    assert!(matches!(head(&x.log, db).await.value, Head::Cold(..)), "no fire woke the member");
+    assert!(matches!(head(&x.log, db).await.value, Head::Sealed { .. }), "no fire woke the member");
 }
 
 /// A quarantined database has no writer that could drain its instance, so its Drop does not wait for it. The instance
@@ -957,7 +998,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     let hold = ForkFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
     let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
 
-    let Head::Hot { genesis, .. } = head(&x.log, db).await.value else { panic!("a writing database is hot") };
+    let Head::Open { genesis, .. } = head(&x.log, db).await.value else { panic!("a writing database is hot") };
     let incident = QuarantineEvidenceRecord { database: db, genesis: genesis.bytes(), held: None, sent: vec![3] };
     let evidence_digest = incident.digest();
     let records = x.acts.records();
@@ -987,7 +1028,7 @@ async fn a_quarantined_parent_is_not_forked() {
     let parent = created(&registers, &x, "n").await;
     assert_eq!(x.wake(parent).await.expect("wake"), Outcome::Writing { db: parent });
 
-    let Head::Hot { genesis, .. } = head(&x.log, parent).await.value else { panic!("a writing database is hot") };
+    let Head::Open { genesis, .. } = head(&x.log, parent).await.value else { panic!("a writing database is hot") };
     let incident = QuarantineEvidenceRecord { database: parent, genesis: genesis.bytes(), held: None, sent: vec![3] };
     let evidence_digest = incident.digest();
     let records = x.acts.records();

@@ -3,7 +3,7 @@
 //! ([`super::ledger`], Lean `RTDB.Log.Served.servedRun`).
 //!
 //! One database per reader, written by that reader alone. [`ServedLog::open`]
-//! takes the database over the way any writer does: it seals a new `Hot`
+//! takes the database over the way any writer does: it seals a new
 //! segment over whatever head it finds (fencing the segment of the process
 //! that wrote before it, which recovers every append a quorum acknowledged),
 //! then folds the lineage strictly below the new segment's base into a
@@ -27,8 +27,8 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    AppendExpectation, Birth, DbRef, EvidenceVerifier, Feed, Head, HeadReads, Heads, Lsn, MAX_APPEND_RECORDS, Next,
-    Record, Refusal, SealEnvelope, VerifiedAppendError, WriteError, Writer,
+    AppendExpectation, Birth, EvidenceVerifier, Feed, Head, HeadReads, Heads, LogRef, Lsn, MAX_APPEND_RECORDS, Next,
+    Record, Refusal, SealEnvelope, VerifiedAppendError, WriteError, Writer, root_digest,
 };
 use sha2::{Digest, Sha256};
 
@@ -49,7 +49,7 @@ mod rule;
 use replay::Replay;
 use rule::{Held, Room, asks_nothing, ended, is_own, is_raced, reported, room, seat_after, takes_seat, takes_writer};
 
-/// The root reference of a served log's birth: it is born empty and never parked, so the bytes name only its kind.
+/// The root reference of a served log's birth: it is born empty and never parked, so the digest names only its kind.
 const SERVED_ROOT: &[u8] = b"served";
 
 /// Most records one replay read asks for.
@@ -91,55 +91,54 @@ struct Seat {
     next: Lsn,
 }
 
-/// Bind the capability to this journal and to the exact Hot head that
+/// Bind the capability to this journal and to the exact `Open` head that
 /// installed it. A later register read could observe a different generation.
-fn installed_for(writer: &dyn Writer, db: &DbRef) -> bool {
+fn installed_for(writer: &dyn Writer, log: &LogRef) -> bool {
     let segment = writer.segment();
     let head = writer.installed_head();
-    let hot = Head::hot(segment.genesis.clone());
+    let hot = Head::open(segment.genesis.clone());
     let held =
-        Held { db: segment.db(), pool: &head.pool, value: &head.value, hot: &hot, consistent: segment.consistent() };
-    is_own(held, db, &db.pool, PartialEq::eq)
+        Held { log: segment.log_ref(), owner: &head.owner, value: &head.value, hot: &hot, consistent: segment.consistent() };
+    is_own(held, log, &log.owner, PartialEq::eq)
 }
 
 /// A passive journal. Revocations owns the turn across admission, append and fold.
 /// Taking the seat before writing makes cancellation require a fresh fenced replay.
 pub struct ServedLog {
-    db: DbRef,
+    log: LogRef,
     verifier: Arc<dyn EvidenceVerifier>,
     seat: Option<Seat>,
 }
 
 impl ServedLog {
-    /// Takes `db` over as the reader's served log, creating it when absent,
+    /// Takes `log` over as the reader's served log, creating it when absent,
     /// and returns the ledger through the fenced prefix. The caller supplies
     /// the keeper trust policy independently of the writer and its replies.
     pub async fn open(
-        heads: &dyn Heads, reads: &dyn HeadReads, db: DbRef, verifier: Arc<dyn EvidenceVerifier>,
+        heads: &dyn Heads, reads: &dyn HeadReads, log: LogRef, verifier: Arc<dyn EvidenceVerifier>,
     ) -> Result<(Self, ServedLedger), ServedLogError> {
-        let head = match reads.head(&db).await.map_err(ServedLogError::Read)? {
+        let head = match reads.head(&log).await.map_err(ServedLogError::Read)? {
             Some(head) => head,
-            None => match heads.birth(&db, Birth::empty(db.db, Bytes::from_static(SERVED_ROOT))).await {
+            None => match heads.birth(&log, Birth::empty(log.log, root_digest(SERVED_ROOT))).await {
                 Ok(head) => head,
                 Err(error) if is_raced(error.definite()) => {
-                    reads.head(&db).await.map_err(ServedLogError::Read)?.ok_or(ServedLogError::Read(Refusal::Busy))?
+                    reads.head(&log).await.map_err(ServedLogError::Read)?.ok_or(ServedLogError::Read(Refusal::Busy))?
                 }
                 Err(error) => return Err(ServedLogError::Write(error)),
             },
         };
         let sealed = heads
-            .seal(SealEnvelope::new(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .seal(SealEnvelope::new(&log, head.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
             .map_err(ServedLogError::Write)?;
         let (installed, writer) = sealed.into_parts();
         let writer = writer.ok_or(ServedLogError::NoWriter)?;
-        if !takes_writer(installed_for(writer.as_ref(), &db), writer.installed_head(), &installed, PartialEq::eq) {
+        if !takes_writer(installed_for(writer.as_ref(), &log), writer.installed_head(), &installed, PartialEq::eq) {
             return Err(ServedLogError::Read(Refusal::Corrupted));
         }
         let base = writer.segment().genesis.base;
-        let ledger = replay(reads, &db, base).await?;
-        let log = Self { db, verifier, seat: Some(Seat { writer, next: base }) };
-        Ok((log, ledger))
+        let ledger = replay(reads, &log, base).await?;
+        Ok((Self { log, verifier, seat: Some(Seat { writer, next: base }) }, ledger))
     }
 
     fn next_cursor(next: Lsn, count: usize) -> Result<u64, ServedLogError> {
@@ -158,7 +157,7 @@ impl ServedLog {
             rule::Seat::Reseal => {
                 if let Ok(writer) = seat.writer.reseal(None).await
                     && takes_seat(
-                        installed_for(writer.as_ref(), &self.db), writer.segment().genesis.base.0, seat.next.0,
+                        installed_for(writer.as_ref(), &self.log), writer.segment().genesis.base.0, seat.next.0,
                     )
                 {
                     self.seat = Some(Seat { next: seat.next, writer });
@@ -196,9 +195,9 @@ impl ServedLog {
 
 /// A served record as a log record: its encoding, committed by its digest.
 fn record(served: &ServedRecord) -> Record {
-    let bytes = served.encode();
+    let bytes = Bytes::from(served.encode());
     let digest = commitment(&bytes);
-    Record::plain(bytes, digest)
+    Record::new(bytes, digest)
 }
 
 fn commitment(bytes: &[u8]) -> [u8; 32] {
@@ -207,10 +206,10 @@ fn commitment(bytes: &[u8]) -> [u8; 32] {
 
 /// Keep the journal on disk. A failed or cancelled walk drops its private
 /// fold, including any incidents raised before the missing record.
-async fn replay(reads: &dyn HeadReads, db: &DbRef, base: Lsn) -> Result<ServedLedger, ServedLogError> {
+async fn replay(reads: &dyn HeadReads, log: &LogRef, base: Lsn) -> Result<ServedLedger, ServedLogError> {
     let mut prefix = Replay::start(base).ok_or(ServedLogError::Read(Refusal::Corrupted))?;
     while let Some(from) = prefix.needed() {
-        match reads.feed(db, from, journal_step::rows_taken(REPLAY_PAGE, prefix.remaining())).await.map_err(ServedLogError::Read)? {
+        match reads.feed(log, from, journal_step::rows_taken(REPLAY_PAGE, prefix.remaining())).await.map_err(ServedLogError::Read)? {
             Feed::History { through } => return Err(ServedLogError::Parked { through }),
             Feed::Records { records, .. } => prefix = fold_page(prefix, records)?,
         }
@@ -222,7 +221,7 @@ fn fold_page(prefix: Replay, page: Vec<(Lsn, Record)>) -> Result<Replay, ServedL
     let taken = journal_step::rows_taken(page.len(), prefix.remaining());
     let mut rows = Vec::with_capacity(taken);
     for (at, stored) in page.iter().take(taken) {
-        if !journal_step::is_intact(stored.masking, commitment(&stored.bytes) == stored.plain_commit) {
+        if commitment(&stored.bytes) != stored.plain_commit {
             return Err(ServedLogError::Read(Refusal::Corrupted));
         }
         rows.push((*at, stored.bytes.as_ref()));
@@ -232,10 +231,12 @@ fn fold_page(prefix: Replay, page: Vec<(Lsn, Record)>) -> Result<Replay, ServedL
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{CellId, DbId, EvidenceVerifier, NoRoots, NodeId, SegmentId, UnknownCause};
+    use logkeeper_contract::{EvidenceVerifier, LogId, NodeId, SegmentId, UnknownCause};
     use logkeeper_testkit::MemoryLog;
 
-    use super::{Arc, Bytes, DbRef, HeadReads, Heads, Lsn, Record, Refusal, Replay, ServedLedger, ServedLog, ServedLogError, ServedRecord, WriteError, commitment, fold_page, record};
+    use crate::{log_address, memory::named};
+
+    use super::{Arc, Bytes, HeadReads, Heads, LogRef, Lsn, Record, Refusal, Replay, ServedLedger, ServedLog, ServedLogError, ServedRecord, WriteError, commitment, fold_page, record};
 
     const QUIET: std::time::Duration = std::time::Duration::from_millis(50);
 
@@ -245,20 +246,18 @@ mod tests {
         tokio::time::sleep(QUIET * 2).await;
     }
 
-    fn handle(world: &Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>) -> (Arc<dyn Heads>, Arc<dyn HeadReads>, DbRef) {
-        let cell = CellId::new("c").unwrap();
-        let pool = logkeeper_testkit::test_pool("p");
-        let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
-        let db = DbRef { cell, pool, db: DbId(77) };
-        (Arc::clone(&log) as Arc<dyn Heads>, log as Arc<dyn HeadReads>, db)
+    fn handle(world: &Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>) -> (Arc<dyn Heads>, Arc<dyn HeadReads>, LogRef) {
+        let address = log_address::log_ref(&named("c", "p").db(uuid::Uuid::from_u128(77)));
+        let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), address.cluster.clone(), address.owner.clone()));
+        (Arc::clone(&log) as Arc<dyn Heads>, log as Arc<dyn HeadReads>, address)
     }
 
     #[tokio::test]
     async fn a_reopened_served_log_replays_every_record_its_predecessor_appended() {
         let world = MemoryLog::world(QUIET);
         let verifier: Arc<dyn EvidenceVerifier> = world.lock().unwrap().identities();
-        let claim = ServedRecord::Claim { db: DbId(1), segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
-        let revoked = ServedRecord::Revoked { db: DbId(1), segment: SegmentId(5), frontier: Lsn(5) };
+        let claim = ServedRecord::Claim { db: LogId(1), segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
+        let revoked = ServedRecord::Revoked { db: LogId(1), segment: SegmentId(5), frontier: Lsn(5) };
         {
             let (heads, reads, db) = handle(&world);
             let (mut log, ledger) = ServedLog::open(heads.as_ref(), reads.as_ref(), db, verifier.clone()).await.unwrap();
@@ -271,7 +270,7 @@ mod tests {
         let (heads, reads, db) = handle(&world);
         let (mut log, ledger) = ServedLog::open(heads.as_ref(), reads.as_ref(), db, verifier.clone()).await.unwrap();
         assert_eq!(ledger.incidents().len(), 1);
-        let next = ServedRecord::Claim { db: DbId(1), segment: SegmentId(6), base: Lsn(6), position: Lsn(8) };
+        let next = ServedRecord::Claim { db: LogId(1), segment: SegmentId(6), base: Lsn(6), position: Lsn(8) };
         log.append(&[next]).await.unwrap();
         drop(log);
         silence().await;
@@ -279,15 +278,15 @@ mod tests {
         let (_, again) = ServedLog::open(heads.as_ref(), reads.as_ref(), db, verifier).await.unwrap();
         let full = ServedLedger::replay(&[claim, revoked, revoked, next]);
         assert_eq!(again.incidents(), full.incidents());
-        assert_eq!(again.above_loss(DbId(1), SegmentId(5), Lsn(8)), Some(Lsn(5)));
-        assert_eq!(again.above_loss(DbId(1), SegmentId(6), Lsn(8)), None);
-        assert_eq!(again.open(DbId(1)).map(|t| t.segment()).collect::<Vec<_>>(), [SegmentId(6)]);
+        assert_eq!(again.above_loss(LogId(1), SegmentId(5), Lsn(8)), Some(Lsn(5)));
+        assert_eq!(again.above_loss(LogId(1), SegmentId(6), Lsn(8)), None);
+        assert_eq!(again.open(LogId(1)).map(|t| t.segment()).collect::<Vec<_>>(), [SegmentId(6)]);
     }
 
     #[tokio::test]
     async fn an_untrusted_ack_consumes_the_writer_even_when_the_batch_landed() {
         let world = MemoryLog::world(QUIET);
-        let claim = ServedRecord::Claim { db: DbId(1), segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
+        let claim = ServedRecord::Claim { db: LogId(1), segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
         let (heads, reads, db) = handle(&world);
         let untrusted = Arc::new(logkeeper_testkit::TestIdentities::new());
         let (mut log, _) = ServedLog::open(heads.as_ref(), reads.as_ref(), db, untrusted).await.unwrap();
@@ -299,15 +298,15 @@ mod tests {
         let (heads, reads, db) = handle(&world);
         let verifier = world.lock().unwrap().identities();
         let (_, ledger) = ServedLog::open(heads.as_ref(), reads.as_ref(), db, verifier).await.unwrap();
-        assert_eq!(ledger.open(DbId(1)).next().unwrap().claim().unwrap().position, Lsn(8));
+        assert_eq!(ledger.open(LogId(1)).next().unwrap().claim().unwrap().position, Lsn(8));
     }
 
     #[test]
     fn page_cuts_preserve_independent_incident_order() {
         let claim = |db| ServedRecord::Claim { db, segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
         let loss = |db| ServedRecord::Revoked { db, segment: SegmentId(5), frontier: Lsn(5) };
-        for (first, second) in [(DbId(1), DbId(2)), (DbId(2), DbId(1))] {
-            let rows = [claim(DbId(1)), claim(DbId(2)), loss(first), loss(second), loss(first)];
+        for (first, second) in [(LogId(1), LogId(2)), (LogId(2), LogId(1))] {
+            let rows = [claim(LogId(1)), claim(LogId(2)), loss(first), loss(second), loss(first)];
             let full = ServedLedger::replay(&rows);
             for cut in 1..rows.len() {
                 let mut prefix = Replay::start(Lsn(6)).unwrap();
@@ -327,8 +326,8 @@ mod tests {
 
     #[test]
     fn replay_cannot_skip_a_loss_or_absorb_a_later_generation() {
-        let claim = ServedRecord::Claim { db: DbId(1), segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
-        let loss = ServedRecord::Revoked { db: DbId(1), segment: SegmentId(5), frontier: Lsn(5) };
+        let claim = ServedRecord::Claim { db: LogId(1), segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
+        let loss = ServedRecord::Revoked { db: LogId(1), segment: SegmentId(5), frontier: Lsn(5) };
         for wrong in [1, 3] {
             let private = Replay::start(Lsn(3)).unwrap();
             let page = vec![(Lsn(1), record(&claim)), (Lsn(wrong), record(&loss))];
@@ -341,14 +340,11 @@ mod tests {
         let mut wrong = record(&claim);
         wrong.plain_commit = commitment(&loss.encode());
         assert!(matches!(fold_page(start(), vec![(Lsn(1), wrong)]), Err(ServedLogError::Read(Refusal::Corrupted))));
-        let mut masked = record(&claim);
-        masked.masking = true;
-        assert!(matches!(fold_page(start(), vec![(Lsn(1), masked)]), Err(ServedLogError::Read(Refusal::Corrupted))));
-        let malformed = vec![(Lsn(1), Record::plain(Bytes::new(), commitment(&[])))];
+        let malformed = vec![(Lsn(1), Record::new(Bytes::new(), commitment(&[])))];
         assert!(matches!(fold_page(start(), malformed), Err(ServedLogError::Undecodable { at: Lsn(1) })));
-        let page = vec![(Lsn(1), record(&claim)), (Lsn(2), Record::plain(Bytes::new(), [0; 32]))];
+        let page = vec![(Lsn(1), record(&claim)), (Lsn(2), Record::new(Bytes::new(), [0; 32]))];
         let ledger = fold_page(start(), page).unwrap().finish().unwrap();
-        assert_eq!(ledger.open_databases(), [DbId(1)]);
+        assert_eq!(ledger.open_databases(), [LogId(1)]);
         assert!(ledger.incidents().is_empty());
     }
 }

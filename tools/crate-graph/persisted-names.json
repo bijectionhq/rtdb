@@ -1974,6 +1974,7 @@
    "rtdb/erased-unit",
    "rtdb/erasure-behind",
    "rtdb/evidence-full",
+   "rtdb/evidence-missing",
    "rtdb/extension-storage-type",
    "rtdb/feature-required",
    "rtdb/feed-restored",
@@ -2329,6 +2330,7 @@
    "erase-ledger/",
    "erase-progress/",
    "erase-receipt/",
+   "evidence/",
    "family/",
    "final-retirement/",
    "head-annex/",
@@ -3025,12 +3027,11 @@
    "rtdb.cell.v1.LostCut.pins_lost=4",
    "rtdb.cell.v1.LostCut.sealed_at_end=3",
    "rtdb.cell.v1.LostCut.successor_database_id=1",
-   "rtdb.cell.v1.ParkedHead.basis=4",
    "rtdb.cell.v1.ParkedHead.chain=2",
    "rtdb.cell.v1.ParkedHead.exact=6",
    "rtdb.cell.v1.ParkedHead.fence_backed=7",
-   "rtdb.cell.v1.ParkedHead.last_masking=5",
-   "rtdb.cell.v1.ParkedHead.root=3",
+   "rtdb.cell.v1.ParkedHead.opaque_root_digest=8",
+   "rtdb.cell.v1.ParkedHead.proof=9",
    "rtdb.cell.v1.ParkedHead.through=1",
    "rtdb.cell.v1.PinsLost.complete=2",
    "rtdb.cell.v1.PinsLost.pin_ids=1",
@@ -3078,14 +3079,14 @@
    "rtdb.cell.v1.PoolWatchEnded.Moved.pool=1",
    "rtdb.cell.v1.PoolWatchEnded.Split.Successor.child=2",
    "rtdb.cell.v1.PoolWatchEnded.Split.Successor.pool=1",
+   "rtdb.cell.v1.PoolWatchEnded.Split.last_segment=2",
    "rtdb.cell.v1.PoolWatchEnded.Split.successors=1",
    "rtdb.cell.v1.PoolWatchEnded.Terminal.last_segment=1",
-   "rtdb.cell.v1.PoolWatchEnded.basis=3",
    "rtdb.cell.v1.PoolWatchEnded.chain=1",
-   "rtdb.cell.v1.PoolWatchEnded.last_masking=4",
    "rtdb.cell.v1.PoolWatchEnded.lost=6",
    "rtdb.cell.v1.PoolWatchEnded.moved=5",
-   "rtdb.cell.v1.PoolWatchEnded.root=2",
+   "rtdb.cell.v1.PoolWatchEnded.opaque_root_digest=12",
+   "rtdb.cell.v1.PoolWatchEnded.proof=13",
    "rtdb.cell.v1.PoolWatchEnded.split=8",
    "rtdb.cell.v1.PoolWatchEnded.terminal=7",
    "rtdb.cell.v1.PoolWatchHead.awake=5",
@@ -11222,6 +11223,7 @@
    "LifecycleReadAnswer::Restore",
    "LifecycleReadAnswer::RestorePoints",
    "LifecycleReadAnswer::RestoreTime",
+   "LifecycleReadAnswer::Suspension",
    "LifecycleReadAnswer::Terminal",
    "LimitKind::batch-size",
    "LimitKind::configuration",
@@ -12467,13 +12469,13 @@
   ],
   "wire.literal": [
    "/rtdb.peer.v1.PeerPort/Mark",
-   "logkeeper LOG_FORMAT=34",
+   "logkeeper LOG_FORMAT=35",
    "logkeeper scan position=LKSCAN 1",
    "logkeeper-retired-key",
    "logkeeper/drop/v1",
    "logkeeper/fence/v1",
    "logkeeper/hint-bucket/v2",
-   "logkeeper/segment/v30",
+   "logkeeper/segment/v31",
    "logkeeper/tenure/v1",
    "logkeeper/writer-binding/v1",
    "rtdb-shard/1"
@@ -20058,6 +20060,13 @@
     "serde.variant HoldDecision::released"
    ],
    "reason": "The owner of a database states what a drop covers, and names its reason by an opaque digest. The admission contract no longer describes a decision about legal holds. Stored drop records change; deployments reset."
+  },
+  {
+   "names": [
+    "wire.literal logkeeper LOG_FORMAT=34",
+    "wire.literal logkeeper/segment/v30"
+   ],
+   "reason": "Logkeeper is pinned at e23eef9c now, which writes log format 35 and segment/v31. A store of the earlier version does not open."
   }
  ]
 }

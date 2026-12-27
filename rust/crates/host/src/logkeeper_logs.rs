@@ -1,8 +1,4 @@
-use std::{
-    num::NonZeroUsize,
-    sync::{Arc, OnceLock, Weak},
-    time::Duration,
-};
+use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use rtdb_cell::PoolLogs;
 use rtdb_cell::lifecycle::LifecycleLogs;
@@ -11,19 +7,18 @@ use rtdb_pool_feed::{
     AdvanceWait, FeedStanding, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
     RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
 };
-use rtdb_fold_persisted::durable_roots::cold_root_time;
-use rtdb_fold_persisted::durable_roots::{ParentLogs, ParentRoots};
+use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{PoolId, Scope}};
+use rtdb_fold_persisted::durable_roots::ParentRoots;
 use logkeeper::LogConfig;
 use logkeeper_contract::{
-    AdvanceReplayPage, AdvanceReplayPoint, AdvanceStream, AdvanceVector, CellId, DbRef, DomainId, FeedKey, FeedKeyRange,
-    HeadReads, EvidenceVerifier, KeeperId, OwnerAdvance, OwnerCursor, OwnerPage, PoolFeed, PoolId, Refusal, RootFetch, Scope,
-    SegmentKeys,
+    AdvanceReplayPage, AdvanceReplayPoint, AdvanceStream, AdvanceVector, EvidenceVerifier, FeedKey, FeedKeyRange, GroupFeed,
+    KeeperId, OwnerAdvance, OwnerCursor, OwnerPage, Refusal, SegmentKeys,
 };
 use rtdb_store::register::Pool;
 use rtdb_identity::{MemberCertificate, NodeIdentity};
 use rtdb_effects::Effects;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
-use rtdb_log::{CellLimits, PoolLog, head_annex::ControlKind};
+use rtdb_log::{CellLimits, PoolLog, head_annex::{ControlKind, HeadAnnex}, log_address};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::database_scope::{CellWriteFence, retirement_error};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
@@ -161,7 +156,7 @@ impl KeeperWrites {
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
 /// mTLS with the node's certificate, written under the cell's limits.
 ///
-/// Keepers are chosen from the hints they advertise themselves at `hint/<cell>/<zone>/b<prefix>/` in the registers
+/// Keepers are chosen from the hints they advertise themselves at `hint/<cluster>/<zone>/b<prefix>/` in the registers
 /// store ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a node reads the leaves of its own few hash
 /// points in each of the cell's zones, a segment's members are the better loaded of two rendezvous candidates per zone
 /// among their eligible hints, and the transport dials the address each hint names, learned by the cell's one
@@ -169,10 +164,10 @@ impl KeeperWrites {
 pub(crate) struct LogkeeperLogs {
     tier: Arc<LogTier>,
     writes: KeeperWrites,
-    cell_id: CellId,
+    cell_id: CellName,
     limits: CellLimits,
-    /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
-    /// (`rtdb_writer::OpenerParts::parent_roots`), and a database's current head for a root not yet written as an object.
+    /// The reader of the domain's root objects, once its opened databases give it their store
+    /// (`rtdb_writer::OpenerParts::parent_roots`). A head names only the digest of a root.
     parent_roots: Arc<ParentRoots>,
     #[cfg(test)]
     head_objects: Arc<dyn logkeeper::Objects>,
@@ -415,29 +410,26 @@ impl LogkeeperLogs {
         let (writes, keepers) = KeeperWrites::bound(identity, keepers);
         // Only a member performs regional discovery and repair.
         if matches!(&writes, KeeperWrites::Pool(_))
-            && segment_keys.retirement_inventory(&own.domain).map_err(retirement_error)?.is_none()
+            && segment_keys.retirement_inventory(&log_address::scope_id(&own.domain)).map_err(retirement_error)?.is_none()
         {
             return Err(rtdb_log::log_error(Refusal::InvalidSegmentKey));
         }
         let recovery = segment_shipper(recovery_history, &keepers)?;
         let verifier = keepers.verifier(verifier);
-        // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
-        // tier: it reaches the tier through a cell set once the tier is built.
-        let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
-        let parent_roots = late_roots(Arc::clone(&built), &verifier);
+        let parent_roots = Arc::new(ParentRoots::reading(Arc::clone(&verifier)));
         let config = scale.log_config(LogConfig::new(limits.quiet()));
         let pipeline_depth = NonZeroUsize::new(config.pipeline_depth)
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, "The pipeline depth is zero"))?;
+        let heads: Arc<dyn logkeeper::Objects> = Arc::new(crate::head_objects::HeadObjects::new(heads, feed_keys.store().space().clone()));
         let tier = LogTier::new(
             keepers, heads.clone(), cell.clone(), own.clone(), limits.quiet_ms(), config, Arc::clone(&verifier), segment_keys,
-            Arc::clone(&parent_roots) as Arc<dyn RootFetch>, rtdb_log::keeper::node_ports(effects),
+            rtdb_log::keeper::node_ports(effects),
         )
         .map_err(|refusal| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, refusal.to_string()))?
         .with_frame_facts(frame_facts)
         .with_feed_key_lookup(Arc::new(BirthFeedKeys::new(feed_keys.clone())))
-        .with_root_time(cold_root_time);
+        .with_framed_records();
         let tier = Arc::new(tier);
-        let _ = built.set(Arc::downgrade(&tier));
         let (claims, keeper_probe) = claim_keeper(&writes, readers, || {
             served_claims(&tier, identity, &feed_keys, limits)
         })?;
@@ -471,17 +463,17 @@ impl LogkeeperLogs {
 }
 
 /// The cell and the pool that the certificate of a node names, in the storage domain of its pool.
-fn placement(identity: &NodeIdentity, storage_domain: &rtdb_keys::StorageDomain) -> Result<(CellId, PoolId)> {
+fn placement(identity: &NodeIdentity, storage_domain: &rtdb_keys::StorageDomain) -> Result<(CellName, PoolId)> {
     let scope = identity.scope();
     if !scope.is_data() {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL, "Only a data-pool certificate names a Logkeeper client"));
     }
-    let cell = CellId::new(scope.cell)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
-    let domain = DomainId::new(storage_domain.as_str())
-        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL_DOMAIN, "The pool storage domain is not a valid Logkeeper domain"))?;
-    let name = logkeeper_contract::PoolName::new(scope.pool.as_str())
-        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL, "The node certificate names no valid pool"))?;
+    let cell = CellName::try_from(scope.cell.to_owned())
+        .map_err(|_| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
+    let domain = DomainName::try_from(storage_domain.as_str().to_owned())
+        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::POOL_DOMAIN, "The pool's storage domain has no valid name"))?;
+    let name = PoolName::try_from(scope.pool.as_str().to_owned())
+        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::POOL, "The node certificate names no valid pool"))?;
     Ok((cell, PoolId::new(domain, name)))
 }
 
@@ -497,15 +489,6 @@ fn segment_shipper(history: Option<RecoveryHistory>, keepers: &KeeperBoundary) -
         (RecoveryPlan::Ship | RecoveryPlan::Refused, _, _) =>
             Err(Anomaly::from_code(crate::errors::LOG_TIER_INPUT, "Recovery history requires standard keeper replication")),
     }
-}
-
-/// The parents' roots, read through the tier that `built` holds once it is built.
-fn late_roots(built: Arc<OnceLock<Weak<LogTier>>>, verifier: &Arc<dyn EvidenceVerifier>) -> Arc<ParentRoots> {
-    let logs: ParentLogs = Arc::new(move |_| {
-        let log = built.get()?.upgrade()?.log().ok()?;
-        Some(log as Arc<dyn HeadReads>)
-    });
-    Arc::new(ParentRoots::reading(logs, Arc::clone(verifier)))
 }
 
 /// Who keeps the served claims of a process, and the probe of a node that keeps its own.
@@ -665,7 +648,7 @@ fn decode_cursor_token(
         detail: "Invalid feed key interval in cursor".into(),
     })?;
     let cursor = OwnerCursor {
-        stream: AdvanceStream { scope: scope.clone(), range, birth: range_id.birth_view },
+        stream: AdvanceStream { group_ref: log_address::group_ref(scope), range, birth: range_id.birth_view },
         owner: KeeperId(token.owner),
         generation: token.generation,
         seq: token.seq,
@@ -817,20 +800,24 @@ impl LogkeeperLogs {
     async fn keeper_advance(&self, entry: OwnerAdvance, source_id: u64) -> std::result::Result<KeeperAdvance, ReadRangeError> {
         let scoped_heads = self.tier.scoped_heads();
         let evidence = entry.advance.evidence;
-        let db = evidence.genesis.db.clone();
+        let db = log_address::database(&evidence.genesis.log_ref).map_err(|_| ReadRangeError::KeeperRefused(Refusal::Corrupted))?;
         // Every subscriber reading this advance shares one head-register read of it.
         let advance = (db.clone(), evidence.segment, evidence.seal.last);
         let observed = self.advances.head(advance, || {
             let (heads, db) = (Arc::clone(&scoped_heads), db.clone());
             async move { heads.read(&db, None).await.map(Arc::new) }.boxed()
-        }).await.map_err(ReadRangeError::KeeperRefused)?;
+        }).await.map_err(|refusal| match refusal {
+            // Disposal removed the head, so nobody can say any more how the log ended.
+            Refusal::NotFound => ReadRangeError::CursorExpired { keeper_floor: Vec::new() },
+            refusal => ReadRangeError::KeeperRefused(refusal),
+        })?;
         let birth = observed.birth(&db).map_err(rtdb_log::log_error)
             .and_then(|birth| birth.map(|birth| birth.encode().map(bytes::Bytes::from)).transpose());
-        let standing = match rtdb_cell::head_evidence::feed_end(&observed.head.value) {
+        let standing = match rtdb_cell::head_evidence::feed_end(&observed.head) {
             Ok(Some(end)) => Ok(FeedStanding::Ended(end)),
             Ok(None) => {
-                let bytes = scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
-                    .await.map_err(ReadRangeError::KeeperRefused)?;
+                let bytes = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)
+                    .and_then(|annex| annex.control_body(ControlKind::Standing)).map_err(ReadRangeError::KeeperRefused)?;
                 rtdb_cell::head_access::decode_feed_standing(&bytes)
             }
             Err(error) => Err(error),

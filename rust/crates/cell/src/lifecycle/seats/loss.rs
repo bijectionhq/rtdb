@@ -19,6 +19,8 @@ struct LossCase {
     genesis: logkeeper_contract::SegmentGenesis,
     /// The end of the durable point that survives.
     through: Lsn,
+    /// The last masking record that the log is known to hold at its end.
+    last_masking: Lsn,
     continued: Continued,
     survivor: rtdb_log::lost_end::Survivor,
     /// The version of `survivor`. The successor goes on from its birth root, so its versions are counted from there.
@@ -50,19 +52,19 @@ async fn refuse_stored_end(store: &rtdb_unit_store::unit_store::UnitStore, db: D
 
 fn hot_genesis(head: &Head) -> Option<&logkeeper_contract::SegmentGenesis> {
     match head {
-        Head::Hot { genesis, .. } => Some(genesis),
-        Head::Cold(..) | Head::End { .. } => None,
+        Head::Open { genesis, .. } => Some(genesis),
+        Head::Sealed { .. } | Head::Ended { .. } => None,
     }
 }
 
 /// Why the search below the `hot` segment found no point that a loss can continue.
 fn point_refused(
-    db: Db, hot: Option<&logkeeper_contract::SegmentGenesis>, unfinished: point_run::Unfinished<DurablePoint, Checkpoint, Anomaly>,
+    db: Db, hot: Option<&logkeeper_contract::SegmentGenesis>, unfinished: point_run::Unfinished<RootImage, Checkpoint, Anomaly>,
 ) -> Anomaly {
     match unfinished {
         point_run::Unfinished::Short { durable, older } => {
             let base = loss_step::frontier(older.map(|end| end.genesis().base.0), hot.map(|genesis| genesis.base.0));
-            decide::loss_uncovered(&db.to_string(), db, durable.through(), Lsn(base))
+            decide::loss_uncovered(&db.to_string(), db, durable.through, Lsn(base))
         }
         point_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
         point_run::Unfinished::Failed(error) => error,
@@ -90,7 +92,7 @@ impl Seats {
         let current = self.observe(db).await?.ok_or_else(no_head)?;
         let name = db.to_string();
         let replication = self.log(db).verifier.now().replication();
-        match decide::loss(&name, db, current.head.value.clone(), successor, evidence, replication) {
+        match decide::loss(&name, db, &current.head, successor, evidence, replication) {
             Loss::Declare { .. } => {}
             Loss::Declared => return Err(head_moved(db, "reopen the selected loss envelope")),
             Loss::SealedOnward => return Err(decide::not_lost(&name, db)),
@@ -102,8 +104,8 @@ impl Seats {
         Ok(current)
     }
 
-    /// Declares `db`'s `Hot` head at `version` lost to `successor` (already born from `db`'s newest durable
-    /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. Logkeeper
+    /// Declares `db`'s `Open` head at `version` lost to `successor` (already born from `db`'s newest durable
+    /// root): `Ended{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. Logkeeper
     /// waits out the lost writer's head lease before the End. A head sealed onward by a quorum lost nothing and refuses
     /// [`rtdb_cell_records::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
     pub(in crate::lifecycle) async fn declare_lost(&self, db: Db, version: u64, order: Box<crate::lifecycle::acts::LossOrder>) -> Result<SealOutcome> {
@@ -127,29 +129,39 @@ impl Seats {
         let (durable, given_up) = self.loss_durable(db, &current).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let gives_up = given_up.is_some();
+        let end = given_up.as_ref().map(|end| end.through);
+        let given_up = given_up
+            .map(|end| rtdb_log::proven_root::RootedCheckpoint::rootless(end).ok_or_else(|| log_error(Refusal::InvalidBasis)))
+            .transpose()?;
         // The successor was born from its own read of the durable point. An End over another point would leave a
-        // successor whose first seat always refuses, so nothing is declared.
+        // successor whose first seat always refuses, so nothing is declared. Its head and its root are read back here: the
+        // End names a successor that stands, whatever stopped an earlier call between its birth and this one.
         let born = self.observe(successor).await?.ok_or_else(no_head)?;
-        let continued = match &born.head.value {
-            Head::Cold(image) => {
-                let named = log_address::successor_ref(self.own.scope.pool.clone(), successor.0);
-                Continued::of(db, named, &durable, given_up, &image.basis).zip(rtdb_log::lost_end::Survivor::of(&image.basis))
-                    .map(|(continued, survivor)| (continued, survivor, &image.root))
-            }
-            _ => None,
+        let roots = self.databases.opener().parent_roots();
+        let birth = match &born.head.value {
+            Head::Sealed { .. } => roots.image_of_head(&self.log(successor).db, &born.head).await?,
+            Head::Open { .. } | Head::Ended { .. } => None,
         };
-        let Some((continued, survivor, birth_root)) = continued else {
+        let proven = decide::ProvenPoint::read(roots.as_ref(), &durable.basis).await?;
+        let named = rtdb_log::succession::Successor { pool: self.own.scope.pool.clone(), db: successor.0 };
+        let continued = birth.and_then(|birth| {
+            let continued = Continued::of(db, named, proven, given_up, &birth.basis)?;
+            Some((continued, rtdb_log::lost_end::Survivor::of(&birth.basis)?, birth))
+        });
+        let Some((continued, survivor, birth)) = continued else {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!(
                 "{db}'s durable point is not the one its loss successor {successor} was born from; nothing was declared, \
                  declare the loss again under a new retry key",
             )));
         };
-        let start_version = ColdRoot::decode(birth_root)?.version_line()?.version(durable.through())?;
-        let Head::Hot { genesis, .. } = &current.head.value else {
+        let start_version = birth.decode()?.version_line()?.version(birth.through)?;
+        // Nobody can tell whether the records that are given up below the lost segment masked any.
+        let last_masking = end.unwrap_or(durable.last_masking);
+        let Head::Open { genesis, .. } = &current.head.value else {
             return Err(head_moved(db, "a declared loss needs the hot segment it gives up"));
         };
         let genesis = genesis.clone();
-        Ok((LossCase { current, genesis, through: durable.through(), continued, survivor, start_version, given_up: None }, gives_up))
+        Ok((LossCase { current, genesis, through: durable.through, last_masking, continued, survivor, start_version, given_up: None }, gives_up))
     }
 
     /// Carries out one act of the seal of `order`. An error says nothing of whether a write landed.
@@ -176,9 +188,9 @@ impl Seats {
                 Told::Accounted(case)
             }
             Act::Seal { over, case } => {
-                let LossCase { current, genesis, continued, survivor, start_version, given_up, .. } = *case;
+                let LossCase { current, genesis, last_masking, continued, survivor, start_version, given_up, .. } = *case;
                 let segment = rtdb_log::lost_end::LostSegment::of(&genesis);
-                let next = decide::lost(&order.evidence, continued);
+                let ending = decide::lost(&order.evidence, continued);
                 let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
                     predecessor: over,
                     database: db,
@@ -194,7 +206,7 @@ impl Seats {
                     survivor,
                     given_up: given_up.clone(),
                 })?;
-                let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope, None).await?;
+                let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, ending, last_masking, envelope, None).await?;
                 match sealed {
                     Ok(head) => Told::Landed(Box::new(SealedLoss { head, current, genesis, given_up })),
                     Err(refusal) => Told::Refused(loss_refused(db, refusal)),
@@ -243,12 +255,12 @@ impl Seats {
     /// failure of the recovery is the answer: nothing changed, and the operator repeats the call.
     async fn loss_durable(
         &self, db: Db, observed: &HeadObservation,
-    ) -> Result<Option<(DurablePoint, Option<Checkpoint>)>> {
+    ) -> Result<Option<(RootImage, Option<Checkpoint>)>> {
         let hot = hot_genesis(&observed.head.value);
         let below = match hot.map(|genesis| (genesis, &genesis.predecessor)) {
             Some((genesis, Predecessor::Segment { .. })) => Below::Sealed(genesis.replaced_end()),
             Some((_, Predecessor::Checkpoint(_))) => Below::Parked,
-            Some((_, Predecessor::Empty | Predecessor::Root { .. })) | None => Below::Nothing,
+            Some((_, Predecessor::Empty { .. })) | None => Below::Nothing,
         };
         let port = |act| async move {
             Ok::<_, Infallible>(self.point_act(db, observed, hot, act).await.unwrap_or_else(point_run::Told::Failed))
@@ -265,14 +277,17 @@ impl Seats {
     /// Carries out one act of the search for the point below the `hot` segment.
     async fn point_act(
         &self, db: Db, observed: &HeadObservation, hot: Option<&logkeeper_contract::SegmentGenesis>, act: point_run::Act,
-    ) -> Result<point_run::Told<DurablePoint, Anomaly>> {
+    ) -> Result<point_run::Told<RootImage, Anomaly>> {
         Ok(match act {
             point_run::Act::Read => {
                 let older = hot.and_then(|genesis| genesis.replaced_end()).map(|end| end.genesis().base);
-                point_run::Told::Point(self.durable(db).await?.map(|(durable, _)| Point {
-                    reaches: decide::loss_covers(&durable, hot.map(|genesis| genesis.base)),
-                    reaches_older: decide::loss_covers(&durable, older),
-                    durable,
+                point_run::Told::Point(self.durable(db).await?.map(|durable| {
+                    let point = decide::point_of(&durable.basis);
+                    Point {
+                        reaches: decide::loss_covers(&point, hot.map(|genesis| genesis.base)),
+                        reaches_older: decide::loss_covers(&point, older),
+                        durable,
+                    }
                 }))
             }
             point_run::Act::Recover => match self.recover_boundary(db, observed).await {
@@ -309,7 +324,7 @@ impl Seats {
         if current.head.version != observed.head.version {
             return Err(head_moved(db, "the head moved while the loss was judged"));
         }
-        if let rtdb_log::SegmentKeyState::Inaccessible(refusal) = log.segment_key_state(&header.db, header.id()).await {
+        if let rtdb_log::SegmentKeyState::Inaccessible(refusal) = log.segment_key_state(&log_address::database(&header.log_ref)?, header.id()).await {
             return Err(log_error(refusal));
         }
         let buffers = self.databases.opener().buffers();
@@ -378,26 +393,25 @@ impl Seats {
     pub(super) async fn loss_successor_root(
         &self, lost: Db, successor: Db, evidence: &decide::LossEvidence, custody_edep: Option<u64>,
         terms: rtdb_history::lineage::BirthTerms,
-    ) -> Result<(Bytes, RootBasis)> {
+    ) -> Result<RootImage> {
         let observed = self.observe(lost).await?.ok_or_else(no_head)?;
-        if matches!(&observed.head.value, Head::End { .. }) {
+        if matches!(&observed.head.value, Head::Ended { .. }) {
             return Err(Anomaly::gone(format!("{lost} has ended")));
         }
         let (durable, given_up) = self.loss_durable(lost, &observed).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
-        if let (Some(_), Head::Hot { genesis, .. }) = (&given_up, &observed.head.value) {
-            self.give_up_replaced(lost, &observed, genesis, durable.through(), evidence).await?;
+        if let (Some(_), Head::Open { genesis, .. }) = (&given_up, &observed.head.value) {
+            self.give_up_replaced(lost, &observed, genesis, durable.through, evidence).await?;
         }
         let lost_log = self.own.database(lost.0);
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;
-        let (cold, basis) = match &durable {
-            DurablePoint::Checkpoint(checkpoint) => {
+        let cold = match durable.basis.own_checkpoint() {
+            Some(checkpoint) => {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), custody_edep, terms).await?
             }
-            DurablePoint::Fork { .. } | DurablePoint::Empty => {
+            None => {
                 let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, custody_edep).await
-                    ?
+                rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, custody_edep).await?
             }
         };
         // A birth root carries the lost database's own terms, which its birth record gives as well.
@@ -405,19 +419,7 @@ impl Seats {
         if !loss_step::terms_stand(root.terms().map(|told| told == terms)) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::STATEMENT_UNRECORDED, format!("{lost}: its birth root and its birth record state differently")));
         }
-        self.remember_parent(&root, &basis)?;
-        Ok((cold.root, basis))
-    }
-
-    /// Keeps the checkpoint image that a successor born as a fork carries of its parent.
-    fn remember_parent(&self, root: &ColdRoot, basis: &RootBasis) -> Result<()> {
-        if let RootBasis::Fork { parent, .. } = basis
-            && let ColdRoot::Fork(fork) = root
-            && let Some(image) = fork.checkpoint_image(parent)?
-        {
-            self.databases.opener().parent_roots().remember_object(parent.db.clone(), &image);
-        }
-        Ok(())
+        Ok(cold)
     }
 }
 
@@ -465,12 +467,12 @@ pub(super) mod tests {
         }.into()).await.unwrap();
     }
 
-    /// Puts an empty segment over the Hot head of `db` that no writer opens.
+    /// Puts an empty segment over the Open head of `db` that no writer opens.
     async fn replace_unopened(seats: &Seats, log: &DatabaseLog, db: Db) -> HeadObservation {
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 let hot = log.observe_head().await.unwrap();
-                let Head::Hot { writer, .. } = &hot.head.value else { panic!("the head is Hot") };
+                let Head::Open { writer, .. } = &hot.head.value else { panic!("the head is Hot") };
                 let permit = Permit::Absent { version: hot.head.version.0, writer: *writer };
                 let standing = Standing::read_live(log, &hot.head).await.unwrap();
                 if seats.seal_unopened(db, hot.head.version.0, permit, &standing).await.is_ok() {
@@ -481,7 +483,7 @@ pub(super) mod tests {
         }).await.expect("the seal lands once the writer is silent")
     }
 
-    /// The first segment holds a commit, the second is empty, and the third is the Hot one. Every keeper lost its store, and only
+    /// The first segment holds a commit, the second is empty, and the third is the Open one. Every keeper lost its store, and only
     /// the members of the second would be asked.
     #[tokio::test]
     async fn a_loss_is_refused_while_no_root_covers_the_segment_below_the_replaced_one() {
@@ -502,11 +504,11 @@ pub(super) mod tests {
         });
         replace_unopened(&seats, &log, db).await;
         let hot = replace_unopened(&seats, &log, db).await;
-        let Head::Hot { genesis, .. } = &hot.head.value else { panic!("the head is Hot") };
+        let Head::Open { genesis, .. } = &hot.head.value else { panic!("the head is Hot") };
         let replaced = genesis.replaced_end().expect("the hot segment replaced another");
         assert!(replaced.genesis().base > Lsn(1), "the oldest segment holds the commit");
-        let (durable, _) = seats.durable(db).await.unwrap().expect("the birth root");
-        assert!(!durable.covers(replaced.genesis().base), "no root holds the commit");
+        let durable = seats.durable(db).await.unwrap().expect("the birth root");
+        assert!(!decide::point_of(&durable.basis).covers(replaced.genesis().base), "no root holds the commit");
         cell.logs().replace_keepers(1);
 
         let refused = seats.loss_durable(db, &hot).await.err().expect("nobody asked about the oldest segment");

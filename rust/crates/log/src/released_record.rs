@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{DbRef, Lsn};
+use logkeeper_contract::{LogRef, Lsn};
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_log_release::TrimCut;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -21,8 +21,8 @@ use vstd::prelude::*;
 /// ```
 ///
 /// ```compile_fail,E0624
-/// fn released(cut: &rtdb_log::TrimCut, db: &logkeeper_contract::DbRef) -> Option<rtdb_log::ReleasedRecord> {
-///     rtdb_log::ReleasedRecord::of(cut, true, db, logkeeper_contract::Lsn(1))
+/// fn released(cut: &rtdb_log::TrimCut, log: &logkeeper_contract::LogRef) -> Option<rtdb_log::ReleasedRecord> {
+///     rtdb_log::ReleasedRecord::of(cut, true, log, logkeeper_contract::Lsn(1))
 /// }
 /// ```
 ///
@@ -50,14 +50,14 @@ impl ReleasedRecord {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReleasedRecord {
-    /// Lets the record of `db` at `at` go, if the segment is consistent and `cut` covers it.
+    /// Lets the record of `log` at `at` go, if the segment is consistent and `cut` covers it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.is_some() == of_spec(consistent, cut.named().db.database() == db.database(), at.0, cut.end()),
-        out.is_some() == (consistent && cut.named().db.database() == db.database() && at.0 <= cut.end()),
+        out.is_some() == of_spec(consistent, cut.named().log_ref.identity() == log.identity(), at.0, cut.end()),
+        out.is_some() == (consistent && cut.named().log_ref.identity() == log.identity() && at.0 <= cut.end()),
         out matches Some(released) ==> released.position() == at,
     ))]
-    pub(crate) fn of(cut: &TrimCut, consistent: bool, db: &DbRef, at: Lsn) -> Option<Self> {
-        if consistent && cut.covers(db, at) { Some(Self { at }) } else { None }
+    pub(crate) fn of(cut: &TrimCut, consistent: bool, log: &LogRef, at: Lsn) -> Option<Self> {
+        if consistent && cut.covers(log, at) { Some(Self { at }) } else { None }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.position()))]

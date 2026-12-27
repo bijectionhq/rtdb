@@ -8,10 +8,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef,
-    FenceCertificate, FetchedRoot, Fresh, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier,
-    KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode, AcceptedPage, PoolId, Query, ReadResult,
-    Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
+    AcceptedPage, BatchSeal, BoxFuture, Checkpoint, Clock, EvidenceVerifier, FenceCertificate, Fresh, GroupRef, Head,
+    HeadReads, HeadVersion, Heads, KeyDigest, LogRef, Lsn, Maintenance, Member, Next, NodeId as LogNode, Query, ReadResult,
+    Refusal, SealEnvelope, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
     Witnessed, WriteError, WriteResult, Writer as LogWriter,
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
@@ -56,7 +55,8 @@ use rtdb_erasure::ByReachability;
 use rtdb_catalog::Limits;
 use rtdb_value::census::CensusRegister;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
-use rtdb_log::{DatabaseLog, PoolLog};
+use rtdb_domain::placement::Scope;
+use rtdb_log::{DatabaseLog, PoolLog, log_address};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_keys::StorageDomain;
 use rtdb_value::coord::DatabaseId;
@@ -66,10 +66,8 @@ use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, Writ
 const CREATE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.testkit/create", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 const TEST: rtdb_value::error::Code = rtdb_value::error::Code::new("test", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
-fn pool_id(pool: &Pool) -> Result<PoolId> {
-    rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
-    logkeeper_contract::PoolName::new(pool.as_str()).map(|name| PoolId::new(logkeeper_testkit::test_domain(), name))
-        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL, format!("{pool} is not a pool name")))
+fn scope(pool: &Pool) -> Scope {
+    rtdb_log::memory::named("c", pool.as_str())
 }
 
 pub fn key(n: u8) -> KeyDigest {
@@ -77,65 +75,11 @@ pub fn key(n: u8) -> KeyDigest {
 }
 
 // -------------------------------------------------------------------------------------------------
-// Storage fixture & root fetch
+// Storage fixture
 
-/// The root objects tests install directly via `Hooked`, falling back to `DatabaseOpener::parent_roots`
-/// once a `Node` has opened the fixture's storage domain.
-#[derive(Default)]
-struct FakeRoots {
-    installed: Mutex<HashMap<logkeeper_contract::RootReference, FetchedRoot>>,
-    parent: OnceLock<Arc<dyn RootFetch>>,
-}
-
-impl FakeRoots {
-    fn put(&self, root: FetchedRoot) {
-        if let Some(reference) = root.reference() {
-            self.installed.lock().insert(reference, root);
-        }
-    }
-
-    fn head(&self, db: DbRef, head: &Head) {
-        match head {
-            Head::Cold(logkeeper_contract::ColdImage {
-                cut: logkeeper_contract::Cut { through, chain, .. },
-                root,
-                basis,
-            })
-            | Head::End { root: Some(root), end: through, chain, basis, .. } => {
-                self.put(FetchedRoot {
-                    bytes: root.clone(),
-                    db,
-                    through: *through,
-                    chain: *chain,
-                    basis: basis.clone(),
-                });
-            }
-            _ => {}
-        }
-    }
-}
-
-impl RootFetch for FakeRoots {
-    fn fetch_root<'a>(
-        &'a self, reference: &'a logkeeper_contract::RootReference,
-    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::RootLookup> {
-        use logkeeper_contract::RootLookup;
-        Box::pin(async move {
-            if let Some(root) = self.installed.lock().get(reference).cloned() {
-                return RootLookup::Found(root);
-            }
-            match self.parent.get() {
-                Some(parent) => parent.fetch_root(reference).await,
-                None => RootLookup::Absent,
-            }
-        })
-    }
-}
-
-/// Shared root fetch, and a lazily opened storage domain at a memory provider leaf, for cell tests.
+/// A lazily opened storage domain at a memory provider leaf, for cell tests.
 #[derive(Default)]
 pub struct FakeStorage {
-    roots: Arc<FakeRoots>,
     domain: OnceLock<Arc<TestDatabases>>,
 }
 
@@ -216,7 +160,6 @@ impl FakeStorage {
                 Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
             ));
-            let _ = self.roots.parent.set(opener.parent_roots());
             Arc::new(TestDatabases { opener, collection, jobs })
         }))
     }
@@ -314,13 +257,13 @@ impl SharedLog {
     }
 
     pub fn handle(&self, me: KeyDigest, pool: &Pool) -> MemoryLog {
+        let scope = scope(pool);
         MemoryLog::handle(
             &self.0,
             me,
             LogNode(u128::from(me[0])),
-            test_cell(),
-            pool_id(pool).expect("pool"),
-            Arc::new(logkeeper_contract::NoRoots),
+            log_address::cluster(&scope.cell),
+            log_address::group_id(&scope.pool),
         )
     }
 
@@ -339,10 +282,6 @@ impl SharedLog {
     pub fn sharing(&self) -> Self {
         Self(MemoryLog::world_sharing(QUIET, self.world().identities()))
     }
-}
-
-fn test_cell() -> CellId {
-    CellId::new("c").expect("a cell name")
 }
 
 /// A node's log before [`node`] binds it to a pool: its world, its key, and its hooks.
@@ -374,24 +313,15 @@ impl TestLog {
         self.hooks.faults.lock().entry(call).or_default().push_back(error);
     }
 
-    pub fn pool_log(&self, pool: &Pool, storage: &FakeStorage) -> PoolLog {
-        self.bind(pool, &storage.roots).0
+    pub fn pool_log(&self, pool: &Pool) -> PoolLog {
+        self.bind(pool).0
     }
 
-    fn bind(&self, pool: &Pool, roots: &Arc<FakeRoots>) -> (PoolLog, Arc<MemoryLog>) {
-        let scope = Scope { cell: test_cell(), pool: pool_id(pool).expect("pool") };
-        let handle = Arc::new(MemoryLog::handle(
-            &self.world.0,
-            self.me,
-            LogNode(u128::from(self.me[0])),
-            scope.cell.clone(),
-            scope.pool.clone(),
-            Arc::clone(roots) as Arc<dyn RootFetch>,
-        ));
+    fn bind(&self, pool: &Pool) -> (PoolLog, Arc<MemoryLog>) {
+        let handle = Arc::new(self.world.handle(self.me, pool));
         let hooked = Hooked {
             inner: Arc::clone(&handle),
             hooks: Arc::clone(&self.hooks),
-            roots: Arc::clone(roots),
         };
         let keys = self.world.world().segment_keys();
         let identities = self.world.world().identities();
@@ -399,7 +329,7 @@ impl TestLog {
             Box::new(identities.issue(member.keeper, member.zone.clone()))
         });
         (
-            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope(pool))
                 .with_own_keepers(Arc::new(keepers)),
             handle,
         )
@@ -409,13 +339,6 @@ impl TestLog {
 struct Hooked {
     inner: Arc<MemoryLog>,
     hooks: Arc<Hooks>,
-    roots: Arc<FakeRoots>,
-}
-
-impl Hooked {
-    fn installed(&self, db: &DbRef, installed: &Versioned<Head>) {
-        self.roots.head(db.clone(), &installed.value);
-    }
 }
 
 impl logkeeper_contract::LogNode for Hooked {
@@ -425,25 +348,16 @@ impl logkeeper_contract::LogNode for Hooked {
 }
 
 impl Heads for Hooked {
-    fn birth<'a>(&'a self, db: &'a DbRef, birth: logkeeper_contract::Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+    fn birth<'a>(&'a self, log_ref: &'a LogRef, birth: logkeeper_contract::Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
         Box::pin(async move {
             if let Some(error) = self.hooks.fault(LogCall::Birth) {
                 return Err(error);
             }
-            let born = self.inner.birth(db, birth).await?;
-            self.installed(db, &born);
-            Ok(born)
+            self.inner.birth(log_ref, birth).await
         })
     }
 
-    fn retire_unborn(
-        &self,
-        order: logkeeper_contract::RetireUnborn,
-    ) -> BoxFuture<'_, WriteResult<logkeeper_contract::RetireUnbornOutcome>> {
-        self.inner.retire_unborn(order)
-    }
-
-    fn seal(&self, envelope: logkeeper_contract::SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
+    fn seal(&self, envelope: SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
         let hook = self.hooks.before_seal.lock().take();
         Box::pin(async move {
             if let Some(hook) = hook {
@@ -452,9 +366,7 @@ impl Heads for Hooked {
             if let Some(error) = self.hooks.fault(LogCall::Seal) {
                 return Err(error);
             }
-            let db = envelope.db().clone();
             let sealed = self.inner.seal(envelope).await?;
-            self.installed(&db, sealed.head());
             let hook = self.hooks.after_seal.lock().take();
             if let Some(hook) = hook {
                 hook().await;
@@ -463,19 +375,19 @@ impl Heads for Hooked {
         })
     }
 
-    fn set_annex<'a>(&'a self, db: &'a DbRef, expected: HeadVersion, annex: Bytes) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
-        self.inner.set_annex(db, expected, annex)
+    fn set_annex<'a>(&'a self, log_ref: &'a LogRef, expected: HeadVersion, annex: Bytes) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+        self.inner.set_annex(log_ref, expected, annex)
     }
 }
 
 impl HeadReads for Hooked {
-    fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> {
+    fn head<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> {
         let forge = self.hooks.forge.lock().clone();
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Head) {
                 return Err(refusal);
             }
-            let mut read = HeadReads::head(&*self.inner, db).await?;
+            let mut read = HeadReads::head(&*self.inner, log_ref).await?;
             if let (Some(forge), Some(read)) = (forge, read.as_mut()) {
                 read.value = forge(read.value.clone());
             }
@@ -487,12 +399,12 @@ impl HeadReads for Hooked {
         })
     }
 
-    fn fresh<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Fresh>> {
-        HeadReads::fresh(&*self.inner, db)
+    fn fresh<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, ReadResult<Fresh>> {
+        HeadReads::fresh(&*self.inner, log_ref)
     }
 
-    fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<logkeeper_contract::Feed>> {
-        Box::pin(logkeeper_contract::feed_via(self, self, db, from, max))
+    fn feed<'a>(&'a self, log_ref: &'a LogRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<logkeeper_contract::Feed>> {
+        Box::pin(logkeeper_contract::feed_via(self, self, log_ref, from, max))
     }
 }
 
@@ -527,8 +439,8 @@ impl SegmentReads for Hooked {
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
         SegmentReads::predecessor(&*self.inner, segment)
     }
-    fn genesis<'a>(&'a self, db: &'a logkeeper_contract::DbRef, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
-        SegmentReads::genesis(&*self.inner, db, segment, members)
+    fn genesis<'a>(&'a self, log_ref: &'a LogRef, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
+        SegmentReads::genesis(&*self.inner, log_ref, segment, members)
     }
     fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
         SegmentReads::latest_seal(&*self.inner, segment)
@@ -575,62 +487,29 @@ impl Maintenance for Hooked {
         Maintenance::drop_segment_past(&*self.inner, segment, coverage, unheld)
     }
     fn drop_parked_orphan_key<'a>(
-        &'a self, db: &'a logkeeper_contract::DbRef, id: logkeeper_contract::SegmentId,
+        &'a self, log_ref: &'a LogRef, id: logkeeper_contract::SegmentId,
         evidence: logkeeper_contract::ParkedEvidence<'a>,
     ) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::drop_parked_orphan_key(&*self.inner, db, id, evidence)
+        Maintenance::drop_parked_orphan_key(&*self.inner, log_ref, id, evidence)
     }
     fn release<'a>(
-        &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+        &'a self, log_ref: &'a LogRef, segment: logkeeper_contract::SegmentId,
         members: &'a [logkeeper_contract::Member],
     ) -> BoxFuture<'a, ReadResult<logkeeper_contract::ReleaseAnswer>> {
-        Maintenance::release(&*self.inner, db, segment, members)
+        Maintenance::release(&*self.inner, log_ref, segment, members)
     }
 }
 
 impl Clock for Hooked {
-    fn witness<'a>(&'a self, scope: &'a Scope) -> BoxFuture<'a, ReadResult<Witnessed>> {
+    fn witness<'a>(&'a self, group: &'a GroupRef) -> BoxFuture<'a, ReadResult<Witnessed>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
                 return Err(refusal);
             }
-            Clock::witness(&*self.inner, scope).await
+            Clock::witness(&*self.inner, group).await
         })
     }
 
-}
-
-#[cfg(test)]
-fn sealed_certificate(head: &mut Head) -> Option<&mut FenceCertificate> {
-    let (Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Checkpoint(checkpoint), .. })
-        | Head::End { basis: RootBasis::Checkpoint(checkpoint), .. }) = head
-    else {
-        return None;
-    };
-    match &mut checkpoint.evidence {
-        CheckpointEvidence::Sealed { fence_certificate, .. } => Some(fence_certificate),
-        CheckpointEvidence::Committed { .. } => None,
-    }
-}
-
-#[cfg(test)]
-fn forged_signature(mut head: Head) -> Head {
-    if let Some(certificate) = sealed_certificate(&mut head) {
-        let reply = &mut certificate.replies[0];
-        let signature = &reply.signature;
-        let mut bytes = signature.signature().to_vec();
-        bytes[0] ^= 1;
-        reply.signature = logkeeper_contract::IdentitySignature::new(signature.chain().to_vec(), signature.scheme, bytes).unwrap();
-    }
-    head
-}
-
-#[cfg(test)]
-fn forged_minority(mut head: Head) -> Head {
-    if let Some(certificate) = sealed_certificate(&mut head) {
-        certificate.replies.truncate(1);
-    }
-    head
 }
 
 struct Pools {
@@ -669,7 +548,7 @@ impl Node {
     /// The capability to write `db`'s segment, as this node's key.
     pub fn writer_of(&self, db: Db) -> Box<dyn LogWriter> {
         self.handle
-            .writer_of(&self.log.database(db.0).db)
+            .writer_of(&self.log.database(db.0).log_ref())
             .expect("this node writes the head's segment")
     }
 
@@ -679,6 +558,7 @@ impl Node {
         let created = Created {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
+            custody: rtdb_history::disposal::Custody::Standalone,
             lineage_policy: LineagePolicy::Mutable,
             census: CensusRegister::ungrouped(),
             access: rtdb_database::attached::TenantAccess::for_local(
@@ -710,7 +590,7 @@ pub fn node(
     let logs: Vec<(Pool, (PoolLog, Arc<MemoryLog>))> = logs
         .into_iter()
         .map(|(pool, log)| {
-            let bound = log.bind(&pool, &storage.roots);
+            let bound = log.bind(&pool);
             (pool, bound)
         })
         .collect();
@@ -832,7 +712,7 @@ pub async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
         .value
         .checkpoint()
         .cloned()
-        .expect("a park from Hot carries a checkpoint")
+        .expect("a park of an awake log carries a checkpoint")
 }
 
 pub fn evidence() -> LossEvidence {
@@ -845,9 +725,9 @@ pub fn evidence() -> LossEvidence {
     }
 }
 
-/// `log`'s seal of `db` to `Hot` from `expected`: the installed head and the capability to write its segment.
+/// `log`'s wake of `db` from `expected`: the installed head and the capability to write its segment.
 pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-    match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+    match log.heads().seal(SealEnvelope::new(&log.log_ref(), expected, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
         Sealed::Hot { head, writer } => (head, writer),
         Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
     }

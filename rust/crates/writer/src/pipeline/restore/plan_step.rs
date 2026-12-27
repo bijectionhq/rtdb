@@ -77,7 +77,7 @@ pub(super) fn head_shows_stamp(recorded_lsn: u64, stamp_at: u64) -> bool {
     recorded_lsn >= stamp_at
 }
 
-/// Whether an observed Cold head stands at an unwoken birth root matching `root_lsn`.
+/// Whether an observed sealed head stands at an unwoken birth root matching `root_lsn`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (is_cold_birth && head_recorded == root_lsn && state_head == root_lsn),
 ))]

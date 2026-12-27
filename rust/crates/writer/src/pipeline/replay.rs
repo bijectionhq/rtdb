@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::{Head, Lsn};
+use logkeeper_contract::{Head, Lsn, Versioned};
 use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
@@ -79,7 +79,7 @@ impl WriterCore {
         let Some(purpose) = purpose.start(self.seat.phase.serving().is_some(), self.seat.phase.recovering()) else {
             return Err(rtdb_log::no_writer());
         };
-        // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
+        // Opened from a sealed head with no seat: its root is its whole state, and there is no tail to ask the log for.
         if self.db_log.seat().is_none() && self.seat.phase.ready().is_some() {
             let current = match purpose {
                 Refresh::Current => Some(self.opened_root_receipts().await?),
@@ -230,18 +230,14 @@ impl WriterCore {
 
     /// The register as it stands now, for a prefix opened with no seat. Every opener of such a prefix installs the register it
     /// was opened at (`open_reader`, `open_terminal_reader`), so only a database that nothing opened has none.
-    async fn settled_head(&self) -> Result<Head> {
+    async fn settled_head(&self) -> Result<Versioned<Head>> {
         let register = self.seat.register.as_ref().ok_or_else(rtdb_log::no_writer)?;
-        Ok(register.head().await.map_err(rtdb_log::log_anomaly)?.value)
+        register.head().await.map_err(rtdb_log::log_anomaly)
     }
 
-    fn receipts_of_settled(&self, head: &Head) -> Result<ReceiptsNow> {
+    fn receipts_of_settled(&self, head: &Versioned<Head>) -> Result<ReceiptsNow> {
         let state = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
-        let through = match head {
-            Head::Cold(image) => image.cut.through,
-            Head::End { end, .. } => *end,
-            Head::Hot { .. } => return Err(rtdb_log::no_writer()),
-        };
+        let through = head.value.cut().ok_or_else(rtdb_log::no_writer)?.through;
         ReceiptsNow::of_settled(through, self.prefix_at(state.head)).ok_or_else(rtdb_log::no_writer)
     }
 
@@ -255,10 +251,8 @@ impl WriterCore {
             return self.refresh_current().await;
         }
         let head = self.settled_head().await?;
-        let split = match &head {
-            Head::Cold(_) | Head::Hot { .. } => None,
-            Head::End { cause, .. } => Some(matches!(cause, logkeeper_contract::EndCause::Split { .. })),
-        };
+        let split = rtdb_log::ended::head_end(&head).map_err(rtdb_log::log_anomaly)?
+            .map(|end| matches!(end, rtdb_log::ended::HeadEnd::Split { .. }));
         match evidence_step::delivery(split) {
             Delivery::Leaves => {}
             Delivery::Split => return Err(Anomaly::ended()),

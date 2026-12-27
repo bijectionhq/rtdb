@@ -1,8 +1,9 @@
+import RTDB.Log.MaskingPage
+import RTDB.Log.RootStore
 import RTDB.Read.CutView
 import RTDB.System.Execution.RecordedHistory
 import RTDB.Erase.Ledger
 import Logkeeper.Fold
-import Logkeeper.SealPlan
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Record
 import RTDB.Repr.Catalog
@@ -13,6 +14,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.RecoveredImage
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootFetch RootPolicy RootRef RootWitness)
 open RTDB.Core.Resolve
 open RTDB.Repr.Catalog
 
@@ -1459,7 +1461,7 @@ def certify (store : Store A D) (db : Nat) (cp : _root_.Logkeeper.Ideal.Checkpoi
   ⟨db, cp.through, cp.chain, store.hash (header store s cp.through frontier mask), sealedMask⟩
 
 /-- Registration protects the catalog, and the checkpoint selects one precise
-    publication over it. Only a sealed park may raise the encoded marker. -/
+    publication over it. The head's masking frontier can pass the encoded marker. -/
 structure Protected (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A)
     (store : Store A D) (i n : Nat) (s : Image A) (ref : RootRef Nat D) where
   cp : _root_.Logkeeper.Ideal.Checkpoint D B
@@ -1470,7 +1472,6 @@ structure Protected (line : Log.Logkeeper.Timeline H d0 key states) (src : Sourc
   mask : Nat
   raised : mask ≤ ref.lastMasking
   bounded : ref.lastMasking ≤ n
-  park : mask < ref.lastMasking → ∃ seg, cp.evidence = .sealed seg
   emitted : ref = certify store src.db cp s frontier mask ref.lastMasking
   canonical : store.validHeader (header store s cp.through frontier mask)
   encoded : store.validPages (writePages s)
@@ -1508,7 +1509,6 @@ structure Opened (store : Store A D) (ref : RootRef Nat D) where
   found : store.lookup ref = some ⟨fetched, stored, loss⟩
   matched : ref.Matches store.hash store.noRoot fetched
   raised : fetched.bytes.mask ≤ ref.lastMasking
-  sealedRaise : fetched.bytes.mask < ref.lastMasking → ∃ seg, stored.evidence = .sealed seg
   pages : Pages A
   available : store.pages fetched.bytes.catalog = some pages
   checked : store.digest pages = fetched.bytes.catalog
@@ -4033,7 +4033,6 @@ private def protectedA (registration : Register (Token V))
   mask := 0
   raised := Nat.le_refl _
   bounded := Nat.zero_le _
-  park := fun h => False.elim (Nat.lt_irrefl 0 h)
   emitted := rfl
   canonical := Or.inl rfl
   encoded := Or.inl rfl
@@ -4053,7 +4052,6 @@ private def openedA (registration : Register (Token V)) (xs : Chunk V A) : Opene
   found := rfl
   matched := ⟨(by intro h; cases h), _, rfl, rfl, rfl, rfl, rfl, rfl⟩
   raised := Nat.le_refl _
-  sealedRaise := fun h => False.elim (Nat.lt_irrefl 0 h)
   pages := writePages (initialA xs)
   available := rfl
   checked := rfl
@@ -4866,9 +4864,9 @@ theorem boundary_summary {H C : Type} {bound : Nat} (db hot : Nat)
     (room : bound < 18446744073709551615)
     (cut : H → Nat × Nat) (image : H → Material) (save : H → C)
     (opened : ∀ h, ∃ floor start rows, start ≤ bound + 1 ∧
-      Logkeeper.SealPlan.maskingPage bound rows floor start = some (cut h)) :
+      Log.MaskingPage.maskingPage bound rows floor start = some (cut h)) :
     Logkeeper.Catalog.Factors.Preserves save (fun h =>
-      (Logkeeper.SealPlan.Boundary.view bound hot (cut h),
+      (Log.MaskingPage.Boundary.view bound hot (cut h),
        fun samples : List (Nat × Ledger) =>
          samples.foldl (fun ds sample => (maskedDebts db sample.1 sample.2 ds).2) (image h).owed)) ↔
     Logkeeper.Catalog.Factors.Preserves save
@@ -4876,18 +4874,18 @@ theorem boundary_summary {H C : Type} {bound : Nat} (db hot : Nat)
   have within : ∀ h, (cut h).2 ≤ bound + 1 := by
     intro h
     obtain ⟨floor, start, rows, initial, page⟩ := opened h
-    obtain ⟨_, legal, result⟩ := (Logkeeper.SealPlan.Boundary.page_iff _ _ _ _ _).mp page
-    have range := ((Logkeeper.SealPlan.Boundary.preflight _ _ _).mp legal).1
+    obtain ⟨_, legal, result⟩ := (Log.MaskingPage.Boundary.page_iff _ _ _ _ _).mp page
+    have range := ((Log.MaskingPage.Boundary.preflight _ _ _).mp legal).1
     rcases range with empty | bounds
     · subst rows
       rw [← result]
       exact initial
-    · have pair : Logkeeper.SealPlan.maskingPage bound rows floor start =
+    · have pair : Log.MaskingPage.maskingPage bound rows floor start =
           some ((cut h).1, (cut h).2) := page
-      have count := (Logkeeper.SealPlan.maskingPage_result pair).2.2.2.2
+      have count := (Log.MaskingPage.maskingPage_result pair).2.2.2.2
       rw [count]
       exact bounds.1
-  exact Logkeeper.SealPlan.Boundary.summary_iff hot room cut within (fun h => (image h).owed)
+  exact Log.MaskingPage.Boundary.summary_iff hot room cut within (fun h => (image h).owed)
     save (fun (sample : Nat × Ledger) d => sample.2.entries.any (pays db sample.1 sample.2 d))
 
 /-- Identical sealed positions, resolution entries and masked units.

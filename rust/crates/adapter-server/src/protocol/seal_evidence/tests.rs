@@ -1,5 +1,5 @@
 use logkeeper_contract::{
-    BatchSeal, CellId, DbId, DbRef, Digest32, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, chain_base,
+    BatchSeal, ClusterId, Digest32, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, chain_base,
 };
 
 #[cfg(test)]
@@ -19,20 +19,22 @@ fn members() -> Vec<Member> {
     (1..=3).map(|n| Member { keeper: KeeperId(n), zone: logkeeper_contract::Zone::new(format!("euw1-az{n}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(n)) }).collect()
 }
 
+/// The first segment of a log, born on a root of which only the digest is known.
+pub fn empty() -> Predecessor { Predecessor::Empty { opaque_root_digest: [0x2a; 32] } }
+
 pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {
     logkeeper_testkit::bind_writer(SegmentGenesis {
         writer_binding: logkeeper_testkit::unbound_writer(),
         format: LOG_FORMAT,
         admission: 0, quiet_ms: 0,
-        db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) },
-        feed_key: logkeeper_contract::FeedKey::for_database(DbId(7)),
+        log_ref: LogRef { cluster: ClusterId::new("cell").unwrap(), owner: logkeeper_testkit::test_group("pool"), log: LogId(7) },
+        feed_key: logkeeper_contract::FeedKey::for_log(LogId(7)),
         writer: [1; 32],
         writer_node: NodeId(1),
         segment_key: signer.public_key(),
         base: Lsn(base),
         predecessor,
         members: members(),
-        masking_base: Lsn(0),
         nonce: 1,
             last_allowed: Lsn(base - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS),
     })
@@ -119,7 +121,7 @@ fn without_genesis(mut evidence: proto::SealEvidence) -> proto::SealEvidence {
 fn backend_seals_are_signed_and_do_not_widen_their_segment() {
     let writer = Signer::generate().unwrap();
     let other = Signer::generate().unwrap();
-    let segment = genesis(&writer, 1, Predecessor::Empty);
+    let segment = genesis(&writer, 1, empty());
     let seed = chain_base(segment.id());
     let limit = segment.last_allowed.0;
     for kind in [proto::SealKind::Exact, proto::SealKind::Covering] {
@@ -138,7 +140,7 @@ fn backend_seals_are_signed_and_do_not_widen_their_segment() {
 #[test]
 fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let first_writer = Signer::generate().unwrap();
-    let first = genesis(&first_writer, 1, Predecessor::Empty);
+    let first = genesis(&first_writer, 1, empty());
     let base = chain_base(first.id());
     let two = leaves(base, &[1, 2]);
     let three = leaves(two, &[3]);
@@ -185,7 +187,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
 #[test]
 fn an_equivocating_seal_is_detectable() {
     let writer = Signer::generate().unwrap();
-    let segment = genesis(&writer, 1, Predecessor::Empty);
+    let segment = genesis(&writer, 1, empty());
     let base = chain_base(segment.id());
     let two = leaves(base, &[1, 2]);
     let floor = VerifiedSeal::verify(&segment, &seal(&writer, &segment, 0, 2, base, two, 2)).unwrap();
@@ -216,7 +218,7 @@ fn an_equivocating_seal_is_detectable() {
 #[test]
 fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
     let writer = Signer::generate().unwrap();
-    let segment = genesis(&writer, 1, Predecessor::Empty);
+    let segment = genesis(&writer, 1, empty());
     let base = chain_base(segment.id());
     let one = leaves(base, &[1]);
     let two = leaves(one, &[2]);
@@ -236,7 +238,7 @@ fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
 fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is_refused() {
     let writer = Signer::generate().unwrap();
     let prior_writer = Signer::generate().unwrap();
-    let prior = genesis(&prior_writer, 1, Predecessor::Empty);
+    let prior = genesis(&prior_writer, 1, empty());
     let prior_base = chain_base(prior.id());
     let prior_chain = leaves(prior_base, &[1, 2, 3]);
     let prior_seal = seal(&prior_writer, &prior, 0, 3, prior_base, prior_chain, 3);
@@ -273,7 +275,7 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
 #[test]
 fn the_genesis_before_feed_keys_is_refused() {
     let signer = Signer::from_seed(&[7; 32]);
-    let current = genesis(&signer, 1, Predecessor::Empty);
+    let current = genesis(&signer, 1, empty());
     let mut old = current.bytes();
     old[..2].copy_from_slice(&(LOG_FORMAT - 1).to_be_bytes());
     assert_eq!(SegmentGenesis::decode(&old), None);
@@ -287,13 +289,13 @@ pub fn created_birth_evidence(
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate().unwrap();
-    let mut genesis = genesis(&signer, 1, Predecessor::Empty);
-    genesis.db = DbRef {
-        cell: CellId::new(cell).unwrap(),
-        pool: logkeeper_testkit::test_pool(pool),
-        db: DbId(u128::from_be_bytes(database)),
+    let mut genesis = genesis(&signer, 1, empty());
+    genesis.log_ref = LogRef {
+        cluster: ClusterId::new(cell).unwrap(),
+        owner: logkeeper_testkit::test_group(pool),
+        log: LogId(u128::from_be_bytes(database)),
     };
-    genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+    genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
     let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
@@ -317,9 +319,9 @@ pub fn birth_evidence(
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate().unwrap();
-    let mut genesis = genesis(&signer, 1, Predecessor::Empty);
-    genesis.db.db = DbId(u128::from_be_bytes(child));
-    genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+    let mut genesis = genesis(&signer, 1, empty());
+    genesis.log_ref.log = LogId(u128::from_be_bytes(child));
+    genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
     let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
@@ -347,7 +349,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     let opened = birth.created().unwrap();
     assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
     assert_eq!(birth.lineage_policy(), rtdb_history::lineage::LineagePolicy::Mutable);
-    assert_eq!((genesis.db.pool.name.as_str(), genesis.db.cell.as_str()), ("p", "c"));
+    assert_eq!((genesis.log_ref.owner.group.as_str(), genesis.log_ref.cluster.as_str()), ("p", "c"));
     let written = segment_replication(&genesis);
     let under = |replication| verify_created_birth_with_replication(&created, replication).map(drop);
     assert_eq!((under(written), under(written.other())), (Ok(()), Err(SealRefused::OtherReplication)));
@@ -381,8 +383,8 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     use rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, retry_identity::RetryIdentity, timestamp::Timestamp};
 
     let signer = Signer::generate().unwrap();
-    let segment = genesis(&signer, 1, Predecessor::Empty);
-    let database = DatabaseId(segment.db.db.0.to_be_bytes());
+    let segment = genesis(&signer, 1, empty());
+    let database = DatabaseId(segment.log_ref.log.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
     let mut sent = proto::SubmitRequest {
         retry_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&retry)), ..Default::default()
@@ -497,7 +499,7 @@ fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
     use rtdb_history::{certificate::Invalid, commit_proof::CommitProof};
 
     let (signer, next_signer) = (Signer::generate().unwrap(), Signer::generate().unwrap());
-    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let segment = genesis(&signer, 1, empty());
     let trust = TestIdentities::new();
     let start = chain_base(segment.id());
     let (first, second, third) = (leaves(start, &[1, 2]), leaves(start, &[1, 2, 3]), leaves(start, &[1, 2, 3, 4]));
@@ -518,7 +520,7 @@ fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
 
     let header = segment.header();
     let checkpoint = logkeeper_contract::Checkpoint {
-        db: segment.db.clone(), through: Lsn(2), chain: first, root: logkeeper_contract::NO_ROOT, last_masking: Lsn(0),
+        log_ref: segment.log_ref.clone(), through: Lsn(2), chain: first, opaque_root_digest: logkeeper_contract::NO_ROOT,
         evidence: logkeeper_contract::CheckpointEvidence::Committed { genesis: header.clone(), batch_seal: batch(2) },
     };
     let next = genesis(&next_signer, 3, Predecessor::Checkpoint(Box::new(checkpoint.clone())));
@@ -547,8 +549,8 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     use rtdb_value::{coord::DatabaseId, retry_identity::RetryIdentity};
 
     let signer = Signer::generate().unwrap();
-    let segment = genesis(&signer, 1, Predecessor::Empty);
-    let database = DatabaseId(segment.db.db.0.to_be_bytes());
+    let segment = genesis(&signer, 1, empty());
+    let database = DatabaseId(segment.log_ref.log.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
     let mut sent = proto::SubmitRequest {
         retry_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&retry)), ..Default::default()
@@ -600,8 +602,8 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
 
     let signer = Signer::generate().unwrap();
-    let segment = genesis(&signer, 1, Predecessor::Empty);
-    let database = segment.db.db.0.to_be_bytes();
+    let segment = genesis(&signer, 1, empty());
+    let database = segment.log_ref.log.0.to_be_bytes();
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database, &trust);
     let cut = |time_micros| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(2), time_micros };
@@ -729,8 +731,8 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     };
 
     let signer = Signer::generate().unwrap();
-    let segment = genesis(&signer, 1, Predecessor::Empty);
-    let database = segment.db.db.0.to_be_bytes();
+    let segment = genesis(&signer, 1, empty());
+    let database = segment.log_ref.log.0.to_be_bytes();
     let base = chain_base(segment.id());
     let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(position), time_micros: Some(1) };
     // The batch ends at 9 and the writer signed 7 as committed.
@@ -751,7 +753,7 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     assert!(verifier.signed_cut(&short, &cut(7), None).is_err(), "the caller holds no genesis");
     assert!(verifier.signed_cut(&short, &cut(7), Some(&shown.segment)).is_ok());
     let other_signer = Signer::generate().unwrap();
-    let other = genesis(&other_signer, 1, Predecessor::Empty);
+    let other = genesis(&other_signer, 1, empty());
     let forged = seal(&other_signer, &other, 0, 9, chain_base(other.id()), chain_base(other.id()), 9);
     let forged = signed_cut(&WriterSeal { genesis: segment.clone(), seal: Some(forged) });
     assert!(verifier.signed_cut(&forged, &cut(7), None).is_err(), "another segment's writer");
@@ -773,8 +775,8 @@ fn a_signed_cut_of_an_imported_database_reaches_the_versions_its_frame_states() 
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
 
     let signer = Signer::generate().unwrap();
-    let segment = genesis(&signer, 1, Predecessor::Empty);
-    let database = segment.db.db.0.to_be_bytes();
+    let segment = genesis(&signer, 1, empty());
+    let database = segment.log_ref.log.0.to_be_bytes();
     let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(position), time_micros: Some(1) };
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database, &trust);
@@ -808,7 +810,7 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
             &self, _: logkeeper_contract::KeeperId, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
         ) -> Option<logkeeper_contract::Zone> { None }
         fn verify_keeper_node(
-            &self, _: logkeeper_contract::KeeperId, _: &CellId, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
+            &self, _: logkeeper_contract::KeeperId, _: &ClusterId, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
         ) -> bool { false }
         fn verify_caller(
             &self, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
@@ -926,7 +928,7 @@ fn seal_restore_entry(
     let witness = WriterSeal { genesis: seg.clone(), seal: Some(batch) };
     let frames = SealedFrames::open(witness.clone(), vec![frame_opening], logkeeper_contract::Replication::Standard).unwrap();
     let [frame] = <[FrameProof; 1]>::try_from(frames.into_parts().1).unwrap();
-    let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
+    let database_id = Bytes::copy_from_slice(&seg.log_ref.log.0.to_be_bytes());
     sealed_restore(&database_id, &SealedRestore { sealed: witness, frame, opening }).unwrap()
 }
 
@@ -934,7 +936,7 @@ fn seal_restore_entry(
 fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -> proto::RestorableFloor {
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
-    let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
+    let database_id = Bytes::copy_from_slice(&seg.log_ref.log.0.to_be_bytes());
     let opening = FrameOpening {
         header: FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader {
             segment: seg.id(), idle_rounds: Vec::new(), time: rtdb_history::frame_header::ContinuingTime::Untimed,
@@ -960,8 +962,8 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
     use rtdb_history::frame_header::RestoredControlFields;
 
     let writer = Signer::generate().unwrap();
-    let seg = genesis(&writer, 1, Predecessor::Empty);
-    let db_id = seg.db.db.0.to_be_bytes();
+    let seg = genesis(&writer, 1, empty());
+    let db_id = seg.log_ref.log.0.to_be_bytes();
 
     let fields_a = RestoredControlFields {
         marker_position: Lsn(5),
@@ -1038,8 +1040,8 @@ fn reverse_pages_remember_nonadjacent_caps_and_commit_order() {
     use rtdb_value::coord::Version;
 
     let writer = Signer::generate().unwrap();
-    let seg = genesis(&writer, 1, Predecessor::Empty);
-    let id = seg.db.db.0.to_be_bytes();
+    let seg = genesis(&writer, 1, empty());
+    let id = seg.log_ref.log.0.to_be_bytes();
     let fields = |marker, cap, previous: Option<u64>, time| RestoredControlFields {
         marker_position: Lsn(marker),
         marker_version: Version(marker),
@@ -1105,8 +1107,8 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
     use rtdb_history::frame_header::RestoredControlFields;
 
     let writer = Signer::generate().unwrap();
-    let seg = genesis(&writer, 1, Predecessor::Empty);
-    let db_id = seg.db.db.0.to_be_bytes();
+    let seg = genesis(&writer, 1, empty());
+    let db_id = seg.log_ref.log.0.to_be_bytes();
 
     let first_fields = RestoredControlFields {
         marker_position: Lsn(4),
@@ -1191,7 +1193,7 @@ fn keeper_votes_and_the_links_to_them_share_one_proof_limit() {
     use rtdb_history::{certificate::Invalid, commit_proof::{CommitProof, MAX_LINKS, link_budget}};
 
     let signer = Signer::generate().unwrap();
-    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let segment = genesis(&signer, 1, empty());
     let trust = TestIdentities::new();
     let mut previous = chain_base(segment.id());
     let batches: Vec<_> = (1..=u64::try_from(MAX_LINKS + 2).unwrap()).map(|at| {
@@ -1235,7 +1237,7 @@ fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
     use rtdb_history::{certificate::Invalid, commit_proof::CommitProof};
 
     let signer = Signer::generate().unwrap();
-    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let segment = genesis(&signer, 1, empty());
     let trust = TestIdentities::new();
     let start = chain_base(segment.id());
     let (first, second) = (leaves(start, &[1, 2]), leaves(start, &[1, 2, 3]));
@@ -1283,7 +1285,7 @@ mod birth_cut {
     const VERSION: u64 = 40;
     const TIME: i64 = 77;
 
-    fn child() -> DatabaseId { DatabaseId(DbId(7).0.to_be_bytes()) }
+    fn child() -> DatabaseId { DatabaseId(LogId(7).0.to_be_bytes()) }
 
     fn terms() -> BirthTerms { BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])) }
 
@@ -1299,9 +1301,10 @@ mod birth_cut {
 
     fn import() -> ForkedBirth { ForkedBirth::imported(child(), DatabaseId(SOURCE), point(SOURCE), ROOT, terms()).unwrap() }
 
-    /// The segment a fork at log position [`VERSION`] begins on: its genesis names the child's own birth root.
+    /// The segment that a child begins on. Its genesis names the child's own birth root, and its first version follows the
+    /// last one that the child inherits.
     fn forked_segment(signer: &Signer) -> SegmentGenesis {
-        genesis(signer, VERSION + 1, Predecessor::Root { digest: ROOT, through: Lsn(VERSION), chain: [2; 32], basis: RootBasis::Empty })
+        genesis(signer, 1, Predecessor::Empty { opaque_root_digest: ROOT })
     }
 
     /// `birth` as the frame `after` positions into its segment, alone in its batch.
@@ -1345,9 +1348,9 @@ mod birth_cut {
     #[test]
     fn the_birth_record_opens_exactly_its_cut_and_returns_the_origin_and_the_root() {
         let signer = Signer::generate().unwrap();
-        let (forked, first) = (forked_segment(&signer), genesis(&signer, 1, Predecessor::Empty));
+        let (forked, first) = (forked_segment(&signer), genesis(&signer, 1, empty()));
         let trust = TestIdentities::new();
-        for (segment, birth, offset) in [(&forked, successor(SOURCE), 0), (&forked, branch(), 0), (&first, import(), VERSION as i64)] {
+        for (segment, birth, offset) in [(&forked, successor(SOURCE), VERSION as i64), (&forked, branch(), VERSION as i64), (&first, import(), VERSION as i64)] {
             let evidence = evidence(&signer, segment, birth, offset, 0);
             let opened = verify_birth_cut(&evidence, &cut(VERSION), child().0).unwrap();
             assert_eq!((opened.birth, opened.root), (birth, Some(ROOT)));
@@ -1369,10 +1372,8 @@ mod birth_cut {
         let trust = TestIdentities::new();
         let verifier = ReplyVerifier::new("cell", child().0, &trust);
         let root = VERSION + 100;
-        let segment = genesis(&signer, root + 1, Predecessor::Root {
-            digest: ROOT, through: Lsn(root), chain: [2; 32], basis: RootBasis::Empty,
-        });
-        let sparse = evidence(&signer, &segment, branch(), 0, 0);
+        let segment = forked_segment(&signer);
+        let sparse = evidence(&signer, &segment, branch(), root as i64, 0);
         assert_eq!(verifier.registry_comparison_base(None, VERSION).unwrap(), VERSION);
         assert_eq!(verifier.registry_comparison_base(Some(&sparse), VERSION).unwrap(), root);
         for cursor in [0, VERSION] {
@@ -1384,7 +1385,7 @@ mod birth_cut {
                 filter: Some(rtdb_history::lineage::FilterDigest([4; 32])),
             };
             let filtered = ForkedBirth::new(child(), ForkOrigin::Branch { from }, terms()).unwrap();
-            let proof = evidence(&signer, &segment, filtered, 0, 0);
+            let proof = evidence(&signer, &segment, filtered, root as i64, 0);
             assert_eq!(verifier.registry_comparison_base(Some(&proof), cursor).unwrap(), root);
         }
         for at in [0, VERSION - 1, VERSION + 1, root] {
@@ -1392,9 +1393,9 @@ mod birth_cut {
         }
         assert!(ReplyVerifier::new("other", child().0, &trust).registry_comparison_base(Some(&sparse), VERSION).is_err());
         assert!(ReplyVerifier::new("cell", SOURCE, &trust).registry_comparison_base(Some(&sparse), VERSION).is_err());
-        let dense = evidence(&signer, &forked_segment(&signer), branch(), 0, 0);
+        let dense = evidence(&signer, &forked_segment(&signer), branch(), VERSION as i64, 0);
         assert!(verifier.registry_comparison_base(Some(&dense), VERSION).is_err());
-        let imported = evidence(&signer, &genesis(&signer, 1, Predecessor::Empty), import(), VERSION as i64, 0);
+        let imported = evidence(&signer, &genesis(&signer, 1, empty()), import(), VERSION as i64, 0);
         assert!(verifier.registry_comparison_base(Some(&imported), VERSION).is_err());
         let mut damaged = sparse;
         damaged.frame = None;
@@ -1405,7 +1406,7 @@ mod birth_cut {
     fn an_inherited_cut_lies_at_or_below_the_birth() {
         use rtdb_adapter_api::evidence::certificate::verify_inherited_cut;
         let signer = Signer::generate().unwrap();
-        let first = genesis(&signer, 1, Predecessor::Empty);
+        let first = genesis(&signer, 1, empty());
         let evidence = evidence(&signer, &first, import(), VERSION as i64, 0);
         for at in [1, VERSION - 1, VERSION] {
             assert!(verify_inherited_cut(&evidence, &cut(at), child().0).is_ok());
@@ -1423,7 +1424,7 @@ mod birth_cut {
         use rtdb_adapter_api::evidence::purge::{self, AcceptedAssurance};
         use rtdb_trust::capability::PoolSigner;
         let (signer, trust, pool) = (Signer::generate().unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
-        let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), 0, 0);
+        let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), VERSION as i64, 0);
         let opened = |issuer: [u8; 16], position: u64, lineage: Vec<proto::ReadCutEvidence>| {
             let erasure = rtdb_typed::submit::erasure_id(position, 0);
             let mut receipt = proto::PurgeReceipt {
@@ -1450,7 +1451,7 @@ mod birth_cut {
     #[test]
     fn a_birth_never_passes_for_a_record_of_its_cut() {
         let signer = Signer::generate().unwrap();
-        let evidence = evidence(&signer, &forked_segment(&signer), successor(SOURCE), 0, 0);
+        let evidence = evidence(&signer, &forked_segment(&signer), successor(SOURCE), VERSION as i64, 0);
         let selection = Selection { tables: Vec::new(), windows: Vec::new() };
         let ordinary = |evidence: proto::ReadCutEvidence| verify_read_page(
             &page(evidence, cut(VERSION)), child().0, &selection, &ReadKind::Exact, &mut ClientState::default(),
@@ -1470,7 +1471,7 @@ mod birth_cut {
     #[test]
     fn a_birth_record_is_the_frame_of_its_own_version_and_of_no_other() {
         let signer = Signer::generate().unwrap();
-        let (forked, first) = (forked_segment(&signer), genesis(&signer, 1, Predecessor::Empty));
+        let (forked, first) = (forked_segment(&signer), genesis(&signer, 1, empty()));
         let whole = Selection { tables: Vec::new(), windows: Vec::new() };
         let record = |mut evidence: proto::ReadCutEvidence| {
             use proto::read_cut_evidence::{Anchor, Record};
@@ -1481,7 +1482,7 @@ mod birth_cut {
         let read = |evidence: &proto::ReadCutEvidence, at| verify_read_page(
             &page(evidence.clone(), cut(at)), child().0, &whole, &ReadKind::Exact, &mut ClientState::default(),
         );
-        for (segment, birth, offset) in [(&forked, successor(SOURCE), 0), (&forked, branch(), 0), (&first, import(), VERSION as i64)] {
+        for (segment, birth, offset) in [(&forked, successor(SOURCE), VERSION as i64), (&forked, branch(), VERSION as i64), (&first, import(), VERSION as i64)] {
             let own = record(evidence(&signer, segment, birth, offset, 0));
             assert!(crate::protocol::fields::read_provenance(&cut(VERSION + 1), Some(&own), true).is_ok(), "what the server lets out");
             assert_eq!(read(&own, VERSION + 1).unwrap(), Some(Verdict::SingleLog { at: segment.base.0 }), "opens at the client");
@@ -1497,7 +1498,7 @@ mod birth_cut {
             );
             assert!(change(VERSION + 1).is_ok() && change(VERSION + 2).is_err());
         }
-        let late = record(evidence(&signer, &forked, successor(SOURCE), 0, 1));
+        let late = record(evidence(&signer, &forked, successor(SOURCE), VERSION as i64, 1));
         assert!(read(&late, VERSION + 2).is_err(), "a birth stands only at the start of its segment");
     }
 
@@ -1505,33 +1506,24 @@ mod birth_cut {
     fn a_birth_of_another_source_database_origin_or_place_is_told_apart() {
         let signer = Signer::generate().unwrap();
         let segment = forked_segment(&signer);
-        let opened = |birth| verify_birth_cut(&evidence(&signer, &segment, birth, 0, 0), &cut(VERSION), child().0).unwrap();
+        let opened = |birth| verify_birth_cut(&evidence(&signer, &segment, birth, VERSION as i64, 0), &cut(VERSION), child().0).unwrap();
         assert_eq!(opened(successor(SOURCE)).succeeds_loss().unwrap(), DatabaseId(SOURCE));
         assert_eq!(opened(successor([6; 16])).succeeds_loss().unwrap(), DatabaseId([6; 16]), "the caller compares the source it lost");
         assert!(opened(branch()).succeeds_loss().is_err(), "a branch does not stand in for a loss successor");
 
-        let honest = evidence(&signer, &segment, successor(SOURCE), 0, 0);
+        let honest = evidence(&signer, &segment, successor(SOURCE), VERSION as i64, 0);
         let other = proto::Cut { database_id: Bytes::from_static(&SOURCE), ..cut(VERSION) };
         assert!(verify_birth_cut(&honest, &other, SOURCE).is_err(), "the source's own cut is not this record's");
         assert!(verify_birth_cut(&honest, &cut(VERSION), SOURCE).is_err());
         assert!(verify_birth_cut(&honest, &other, child().0).is_err());
 
-        let late = evidence(&signer, &segment, successor(SOURCE), 0, 1);
+        let late = evidence(&signer, &segment, successor(SOURCE), VERSION as i64, 1);
         assert!(verify_birth_cut(&late, &cut(VERSION), child().0).is_err(), "a birth is the first frame of its segment");
         let forger = Signer::generate().unwrap();
-        assert!(verify_birth_cut(&evidence(&forger, &segment, successor(SOURCE), 0, 0), &cut(VERSION), child().0).is_err());
-        let first = genesis(&signer, 1, Predecessor::Empty);
+        assert!(verify_birth_cut(&evidence(&forger, &segment, successor(SOURCE), VERSION as i64, 0), &cut(VERSION), child().0).is_err());
+        let first = genesis(&signer, 1, empty());
         assert!(verify_birth_cut(&evidence(&signer, &first, import(), 0, 0), &cut(VERSION), child().0).is_err(),
             "an import numbers its versions from its cut");
-    }
-
-    /// Only the record leaf commits to the root when the genesis names none. The answer says so and claims no root.
-    #[test]
-    fn a_birth_on_a_segment_that_names_no_root_claims_none() {
-        let signer = Signer::generate().unwrap();
-        let segment = genesis(&signer, 1, Predecessor::Empty);
-        let opened = verify_birth_cut(&evidence(&signer, &segment, successor(SOURCE), 0, 0), &cut(VERSION), child().0).unwrap();
-        assert_eq!(opened.root, None);
     }
 
     /// A lane that starts below the birth takes two inherited pages, then one of this database's own frames.
@@ -1539,7 +1531,7 @@ mod birth_cut {
     fn a_lane_that_starts_below_the_birth_passes_it() {
         let signer = Signer::generate().unwrap();
         let segment = forked_segment(&signer);
-        let birth = evidence(&signer, &segment, successor(SOURCE), 0, 0);
+        let birth = evidence(&signer, &segment, successor(SOURCE), VERSION as i64, 0);
         let trust = TestIdentities::new();
         let verifier = ReplyVerifier::new("cell", child().0, &trust);
         let interests = crate::protocol::interests::InterestIndex::<()>::default();
@@ -1567,7 +1559,7 @@ mod birth_cut {
         let late = proto::RowChangePage { through: Some(proto::Cut { time_micros: Some(TIME + 1), ..cut(VERSION) }), ..inherited(VERSION - 5, VERSION) };
         assert!(verifier.inherited_page(&late, VERSION - 5).is_err(), "at the birth cut the time is signed");
 
-        let (sealed, frame) = sealed_frame(&signer, &segment, VERSION + 1, VERSION + 2, VERSION + 2, 0);
+        let (sealed, frame) = sealed_frame(&signer, &segment, 1, 2, 2, VERSION as i64);
         let own = proto::RowChangePage {
             after: VERSION, through: Some(cut(VERSION + 2)), sealed: Some(sealed), frame: Some(frame),
             edep_evidence: no_custody(VERSION + 2), ..Default::default()
@@ -1581,7 +1573,7 @@ mod birth_cut {
     #[test]
     fn a_page_states_the_time_that_its_frame_signs() {
         let signer = Signer::generate().unwrap();
-        let segment = genesis(&signer, 1, Predecessor::Empty);
+        let segment = genesis(&signer, 1, empty());
         let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, VERSION as i64);
         let header = rtdb_history::frame_header::FrameHeader::decode(&frame.header).unwrap();
         let signed = header.system_time().unwrap().unwrap().0;
@@ -1610,7 +1602,7 @@ mod birth_cut {
     #[test]
     fn an_import_proves_its_own_later_positions_by_version() {
         let signer = Signer::generate().unwrap();
-        let segment = genesis(&signer, 1, Predecessor::Empty);
+        let segment = genesis(&signer, 1, empty());
         let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, VERSION as i64);
         let digest = rtdb_history::frame_header::FrameHeader::decode(&frame.header).unwrap().digest();
         let evidence = proto::ReadCutEvidence {
@@ -1765,7 +1757,7 @@ mod audited_page {
         let signer = Signer::generate().unwrap();
         let trust = TestIdentities::new();
         let scope = AuditScope { cell: "cell", database: DATABASE, identities: &trust };
-        let honest = page(&signer, &genesis(&signer, 1, Predecessor::Empty));
+        let honest = page(&signer, &genesis(&signer, 1, empty()));
         let verified = verify_audited_read_page(&honest, scope).unwrap();
         assert_eq!((verified.cut_version, verified.writer, verified.quorum_holds_cut), (2, [1; 32], false));
 
@@ -1793,11 +1785,11 @@ mod audited_page {
         let attacker = Signer::generate().unwrap();
         let trust = TestIdentities::new();
         let own = SegmentGenesis {
-            writer_binding: logkeeper_testkit::unbound_writer(), ..genesis(&attacker, 1, Predecessor::Empty)
+            writer_binding: logkeeper_testkit::unbound_writer(), ..genesis(&attacker, 1, empty())
         };
         let scope = AuditScope { cell: "cell", database: DATABASE, identities: &trust };
         assert!(verify_audited_read_page(&page(&attacker, &own), scope).is_err());
-        assert!(verify_audited_read_page(&page(&attacker, &genesis(&attacker, 1, Predecessor::Empty)), scope).is_ok(),
+        assert!(verify_audited_read_page(&page(&attacker, &genesis(&attacker, 1, empty())), scope).is_ok(),
             "the same page under a certified writer");
     }
 }
@@ -1816,8 +1808,8 @@ mod single_log_recovery {
     /// The first frame of the log of database 7 in `cell`, sealed by a writer that knows the commit of `commit`.
     fn envelope(cell: &str, kind: DecisionKind, ordinal: u32, commit: u64) -> RecoveryCertificateEnvelope {
         let signer = Signer::generate().unwrap();
-        let mut segment = genesis(&signer, 1, Predecessor::Empty);
-        segment.db.cell = CellId::new(cell).unwrap();
+        let mut segment = genesis(&signer, 1, empty());
+        segment.log_ref.cluster = ClusterId::new(cell).unwrap();
         let segment = logkeeper_testkit::bind_writer(segment);
         let header = LocalHeader::new(
             segment.id(), Lsn(1), rtdb_value::coord::Version(1), ordinal, LocalPlace::Decision(kind), [8; 32],

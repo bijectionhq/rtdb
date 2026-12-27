@@ -1,5 +1,5 @@
 {
-  "summary": "Whether an installed segment is the one that a wake of a Cold head planned (same_plan): the same base, limit, masking and predecessor. One segment speaks for one plan (an_install_speaks_for_one_plan).",
+  "summary": "Whether an installed segment is the one that a wake of a sealed head planned (same_plan): the same base, limit and predecessor. One segment speaks for one plan (an_install_speaks_for_one_plan).",
   "flags": [
     "--edition",
     "2024",
@@ -38,23 +38,6 @@
         {
           "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
           "find": "\n        && installed.last_allowed == planned.last_allowed",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
-          "function": "same_plan",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "another_masking_passes": {
-      "defect": "The masking position of the installed segment is not compared.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_continuity/cold_install.rs",
-          "find": "\n        && installed.masking == planned.masking",
           "replace": ""
         }
       ],

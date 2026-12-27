@@ -227,7 +227,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units.
 - `rtdb-unit-store -> rtdb-observe` to tell an operator once of an object that its readers find damaged.
 - `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
-- `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, plus `logkeeper-law` to settle a root register write by its stored bytes.
+- `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
 - `rtdb-log -> rtdb-log-release` and `rtdb-reclaim-ledger -> rtdb-log-release` for the statements that release log records. No other crate may have an edge to it, in tests either.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers and `rtdb-store` for keeper destruction evidence.
 - `rtdb-azure` and `rtdb-gcs` use `rtdb-blob` and `rtdb-outbound` for storage and transport.

@@ -4,8 +4,8 @@
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{
-    BoxFuture, DbId, DbRef, DeadKey, DomainId, HeadVersion, Key32, ListedSegmentKey, ListedSegmentKeyPage,
-    ObjectOperation, SegmentId, SegmentKey, SegmentKeyError, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys,
+    BoxFuture, DeadKey, HeadVersion, Key32, ListedSegmentKey, ListedSegmentKeyPage, LogId, LogRef,
+    ObjectOperation, ScopeId, SegmentId, SegmentKey, SegmentKeyError, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -14,20 +14,20 @@ use read_keys_step::{Act, Withheld};
 
 // Only these two operations cross the boundary to the provider.
 trait KeyReads: Send + Sync {
-    fn lease<'a>(&'a self, db: &'a DbRef, id: SegmentId) -> BoxFuture<'a, Result<SegmentKey, SegmentKeyError>>;
-    fn retirement<'a>(&'a self, domain: &'a DomainId, db: DbId, id: SegmentId)
+    fn lease<'a>(&'a self, log: &'a LogRef, id: SegmentId) -> BoxFuture<'a, Result<SegmentKey, SegmentKeyError>>;
+    fn retirement<'a>(&'a self, scope: &'a ScopeId, log: LogId, id: SegmentId)
         -> BoxFuture<'a, Result<SegmentKeyRetirement, SegmentKeyObservationError>>;
 }
 
 impl KeyReads for Arc<dyn SegmentKeys> {
-    fn lease<'a>(&'a self, db: &'a DbRef, id: SegmentId) -> BoxFuture<'a, Result<SegmentKey, SegmentKeyError>> {
-        self.get(db, id)
+    fn lease<'a>(&'a self, log: &'a LogRef, id: SegmentId) -> BoxFuture<'a, Result<SegmentKey, SegmentKeyError>> {
+        self.get(log, id)
     }
 
-    fn retirement<'a>(&'a self, domain: &'a DomainId, db: DbId, id: SegmentId)
+    fn retirement<'a>(&'a self, scope: &'a ScopeId, log: LogId, id: SegmentId)
         -> BoxFuture<'a, Result<SegmentKeyRetirement, SegmentKeyObservationError>>
     {
-        self.observe_retirement(domain, db, id)
+        self.observe_retirement(scope, log, id)
     }
 }
 
@@ -58,17 +58,17 @@ fn no_repair<'a, T: Send + 'a>(asked: Withheld) -> BoxFuture<'a, Result<T, Segme
 }
 
 impl SegmentKeys for ReadKeys {
-    fn get<'a>(&'a self, db: &'a DbRef, id: SegmentId) -> BoxFuture<'a, Result<SegmentKey, SegmentKeyError>> {
-        self.0.lease(db, id)
+    fn get<'a>(&'a self, log: &'a LogRef, id: SegmentId) -> BoxFuture<'a, Result<SegmentKey, SegmentKeyError>> {
+        self.0.lease(log, id)
     }
 
-    fn observe_retirement<'a>(&'a self, domain: &'a DomainId, db: DbId, id: SegmentId)
+    fn observe_retirement<'a>(&'a self, scope: &'a ScopeId, log: LogId, id: SegmentId)
         -> BoxFuture<'a, Result<SegmentKeyRetirement, SegmentKeyObservationError>>
     {
-        self.0.retirement(domain, db, id)
+        self.0.retirement(scope, log, id)
     }
 
-    fn create<'a>(&'a self, _: &'a DbRef, _: SegmentId, _: HeadVersion, _: &'a Key32)
+    fn create<'a>(&'a self, _: &'a LogRef, _: SegmentId, _: HeadVersion, _: &'a Key32)
         -> BoxFuture<'a, Result<(), SegmentKeyError>>
     {
         denied(Withheld::Create)
@@ -78,35 +78,35 @@ impl SegmentKeys for ReadKeys {
         denied(Withheld::Delete)
     }
 
-    fn retirement_database<'a>(&'a self, _: &'a DomainId, _: Option<DbId>)
-        -> BoxFuture<'a, Result<Option<DbId>, SegmentKeyObservationError>>
+    fn retirement_log<'a>(&'a self, _: &'a ScopeId, _: Option<LogId>)
+        -> BoxFuture<'a, Result<Option<LogId>, SegmentKeyObservationError>>
     {
         no_repair(Withheld::OwingDatabase)
     }
 
-    fn retirement_candidates<'a>(&'a self, _: &'a DomainId, _: DbId, _: Option<SegmentId>, _: usize)
+    fn retirement_candidates<'a>(&'a self, _: &'a ScopeId, _: LogId, _: Option<SegmentId>, _: usize)
         -> BoxFuture<'a, Result<(Vec<SegmentId>, Option<SegmentId>), SegmentKeyObservationError>>
     {
         no_repair(Withheld::OwingSegments)
     }
 
-    fn follow_retirement<'a>(&'a self, _: &'a DomainId, _: DbId, _: SegmentId)
+    fn follow_retirement<'a>(&'a self, _: &'a ScopeId, _: LogId, _: SegmentId)
         -> BoxFuture<'a, Result<bool, SegmentKeyObservationError>>
     {
         no_repair(Withheld::Follow)
     }
 
-    fn list<'a>(&'a self, _: DbId) -> BoxFuture<'a, Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
+    fn list<'a>(&'a self, _: LogId) -> BoxFuture<'a, Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
         denied(Withheld::Inventory)
     }
 
-    fn list_page<'a>(&'a self, _: DbId, _: Option<SegmentId>, _: usize, _: Duration)
+    fn list_page<'a>(&'a self, _: LogId, _: Option<SegmentId>, _: usize, _: Duration)
         -> BoxFuture<'a, Result<ListedSegmentKeyPage, SegmentKeyError>>
     {
         denied(Withheld::Inventory)
     }
 
-    fn inspect_live<'a>(&'a self, _: DbId, _: SegmentId)
+    fn inspect_live<'a>(&'a self, _: LogId, _: SegmentId)
         -> BoxFuture<'a, Result<Option<ListedSegmentKey>, SegmentKeyError>>
     {
         denied(Withheld::Inspect)

@@ -3,7 +3,7 @@
 
 use logkeeper_contract::{
     Lsn, Member, SegmentId,
-    Checkpoint, CheckpointEvidence, DurablePoint, EndCause, Head, Predecessor, RootBasis, SegmentGenesis, SegmentHeader,
+    Checkpoint, CheckpointEvidence, DurablePoint, EndCause, Head, LossCertificate, Predecessor, SegmentGenesis, SegmentHeader,
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -32,7 +32,7 @@ pub enum TailEnd {
     /// of `segment` (over `members`) and judge its predecessor with
     /// [`TailEnd::of_predecessor`].
     Before { segment: SegmentId, members: Vec<Member> },
-    /// The lineage starts (an empty or forked birth) without meeting the
+    /// The lineage starts at the log's birth without meeting the
     /// segment: the head is older than the claim, or of another lineage. The
     /// claim stays open.
     Unrelated,
@@ -86,26 +86,31 @@ impl TailEnd {
         }
     }
 
-    pub open spec fn tells_basis<N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>>(
-        self, segment: SegmentId, basis: RootBasis, name: N, roster: R,
+    pub open spec fn tells_durable<N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>>(
+        self, segment: SegmentId, durable: DurablePoint, name: N, roster: R,
     ) -> bool {
-        match basis {
-            RootBasis::Empty | RootBasis::Fork { .. } => self is Unrelated,
-            RootBasis::Checkpoint(cp) => self.tells_checkpoint(segment, *cp, name, roster),
-            RootBasis::Lost { durable, certificate } => if certificate.segment == segment {
-                self matches TailEnd::Lost { frontier } && frontier.0 == durable.end()
-            } else {
-                match durable {
-                    DurablePoint::Checkpoint(cp) if cp.evidence is Sealed => {
-                        exists|id: SegmentId| #[trigger] call_ensures(name, (&cp.header(),), id) && if id == segment {
-                            self == (TailEnd::Through { end: cp.through })
-                        } else {
-                            self.sends_to(certificate.segment, certificate.members, roster)
-                        }
+        match durable {
+            DurablePoint::Empty => self is Unrelated,
+            DurablePoint::Checkpoint(cp) => self.tells_checkpoint(segment, *cp, name, roster),
+        }
+    }
+
+    pub open spec fn tells_loss<N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>>(
+        self, segment: SegmentId, durable: DurablePoint, certificate: LossCertificate, name: N, roster: R,
+    ) -> bool {
+        if certificate.segment == segment {
+            self matches TailEnd::Lost { frontier } && frontier.0 == durable.end()
+        } else {
+            match durable {
+                DurablePoint::Checkpoint(cp) if cp.evidence is Sealed => {
+                    exists|id: SegmentId| #[trigger] call_ensures(name, (&cp.header(),), id) && if id == segment {
+                        self == (TailEnd::Through { end: cp.through })
+                    } else {
+                        self.sends_to(certificate.segment, certificate.members, roster)
                     }
-                    _ => self.sends_to(certificate.segment, certificate.members, roster),
                 }
-            },
+                _ => self.sends_to(certificate.segment, certificate.members, roster),
+            }
         }
     }
 
@@ -113,9 +118,8 @@ impl TailEnd {
         self, segment: SegmentId, predecessor: Predecessor, name: N, roster: R,
     ) -> bool {
         match predecessor {
-            Predecessor::Empty => self is Unrelated,
+            Predecessor::Empty { .. } => self is Unrelated,
             Predecessor::Checkpoint(cp) => self.tells_checkpoint(segment, *cp, name, roster),
-            Predecessor::Root { basis, .. } => self.tells_basis(segment, basis, name, roster),
             Predecessor::Segment { id, end, members, .. } => if id == segment {
                 self == (TailEnd::Through { end })
             } else {
@@ -128,19 +132,22 @@ impl TailEnd {
         G: Fn(&SegmentGenesis) -> SegmentId, N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>,
     >(self, segment: SegmentId, head: Head, last_name: G, name: N, roster: R) -> bool {
         match head {
-            Head::Hot { segment: current, genesis, .. } => if current == segment {
+            Head::Open { segment: current, genesis, .. } => if current == segment {
                 self is Open
             } else {
                 self.tells_predecessor(segment, genesis.predecessor, name, roster)
             },
-            Head::Cold(image) => self.tells_basis(segment, image.basis, name, roster),
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
+            Head::Sealed { proof, .. } => self.tells_durable(segment, proof, name, roster),
+            Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } =>
                 exists|id: SegmentId| #[trigger] call_ensures(last_name, (&*last,), id) && if id == segment {
                     self is Survives
                 } else {
                     self.tells_predecessor(segment, last.predecessor, name, roster)
                 },
-            Head::End { basis, .. } => self.tells_basis(segment, basis, name, roster),
+            Head::Ended { cause: EndCause::Closed { proof, last: None, .. }, .. } =>
+                self.tells_durable(segment, proof, name, roster),
+            Head::Ended { cause: EndCause::Lost { durable, certificate }, .. } =>
+                self.tells_loss(segment, durable, certificate, name, roster),
         }
     }
 }
@@ -160,26 +167,26 @@ impl TailEnd {
         G: Fn(&SegmentGenesis) -> SegmentId, N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>,
     >(segment: SegmentId, head: &Head, last_name: G, name: N, roster: R) -> Self {
         match head {
-            Head::Hot { segment: current, genesis, .. } => {
+            Head::Open { segment: current, genesis, .. } => {
                 if tail_end_step::names_served(current.0, segment.0) {
                     TailEnd::Open
                 } else {
                     Self::in_predecessor(segment, &genesis.predecessor, name, roster)
                 }
             }
-            Head::Cold(image) => Self::in_basis(segment, &image.basis, name, roster),
-            Head::End { cause, basis, .. } => {
-                if let EndCause::Terminal { last: Some(last), .. } = cause {
+            Head::Sealed { proof, .. } => Self::in_durable(segment, proof, name, roster),
+            Head::Ended { cause, .. } => match cause {
+                EndCause::Closed { last: Some(last), .. } => {
                     let id = last_name(&**last);
                     if tail_end_step::names_served(id.0, segment.0) {
                         TailEnd::Survives
                     } else {
                         Self::in_predecessor(segment, &last.predecessor, name, roster)
                     }
-                } else {
-                    Self::in_basis(segment, basis, name, roster)
                 }
-            }
+                EndCause::Closed { proof, last: None, .. } => Self::in_durable(segment, proof, name, roster),
+                EndCause::Lost { durable, certificate } => Self::in_loss(segment, durable, certificate, name, roster),
+            },
         }
     }
 
@@ -202,40 +209,55 @@ impl TailEnd {
                 }
             }
             Predecessor::Checkpoint(cp) => Self::in_checkpoint(segment, &**cp, name, roster),
-            Predecessor::Root { basis, .. } => Self::in_basis(segment, basis, name, roster),
-            Predecessor::Empty => TailEnd::Unrelated,
+            Predecessor::Empty { .. } => TailEnd::Unrelated,
         }
     }
 
-    /// Interpret a retained root basis for the named segment.
+    /// The end of `segment` as the evidence of a cut records it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            forall|h: &SegmentHeader| #[trigger] call_requires(name, (h,)),
+            forall|m: &Vec<Member>| #[trigger] call_requires(roster, (m,)),
+        ensures out.tells_durable(segment, *durable, name, roster),
+    ))]
+    pub(crate) fn in_durable<N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>>(
+        segment: SegmentId, durable: &DurablePoint, name: N, roster: R,
+    ) -> Self {
+        match durable {
+            DurablePoint::Empty => TailEnd::Unrelated,
+            DurablePoint::Checkpoint(cp) => Self::in_checkpoint(segment, &**cp, name, roster),
+        }
+    }
+
+    /// The end of `segment` as a declared loss records it.
+    ///
+    /// - A certificate naming `segment`: the loss's frontier, over which [`logkeeper_contract::LostClaim::covered`] is
+    ///   computed too.
+    /// - Another one, over a `Sealed` checkpoint of `segment`: its recorded end. The lost segment had replaced it, and its
+    ///   keepers may all be gone.
+    /// - Another one: further back, at the lost segment.
     #[cfg_attr(not(verus_keep_ghost), allow(clippy::collapsible_if, reason = "The body takes one condition at a time, as its contract does."))]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
             forall|h: &SegmentHeader| #[trigger] call_requires(name, (h,)),
             forall|m: &Vec<Member>| #[trigger] call_requires(roster, (m,)),
-        ensures out.tells_basis(segment, *basis, name, roster),
+        ensures out.tells_loss(segment, *durable, *certificate, name, roster),
     ))]
-    pub(crate) fn in_basis<N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>>(
-        segment: SegmentId, basis: &RootBasis, name: N, roster: R,
+    pub(crate) fn in_loss<N: Fn(&SegmentHeader) -> SegmentId, R: Fn(&Vec<Member>) -> Vec<Member>>(
+        segment: SegmentId, durable: &DurablePoint, certificate: &LossCertificate, name: N, roster: R,
     ) -> Self {
-        match basis {
-            RootBasis::Empty | RootBasis::Fork { .. } => TailEnd::Unrelated,
-            RootBasis::Checkpoint(cp) => Self::in_checkpoint(segment, &**cp, name, roster),
-            RootBasis::Lost { durable, certificate } => {
-                if tail_end_step::names_served(certificate.segment.0, segment.0) {
-                    return TailEnd::Lost { frontier: durable.through() };
+        if tail_end_step::names_served(certificate.segment.0, segment.0) {
+            return TailEnd::Lost { frontier: durable.through() };
+        }
+        if let DurablePoint::Checkpoint(cp) = durable {
+            if matches!(cp.evidence, CheckpointEvidence::Sealed { .. }) {
+                let id = name(cp.genesis());
+                if tail_end_step::names_served(id.0, segment.0) {
+                    return TailEnd::Through { end: cp.through };
                 }
-                if let DurablePoint::Checkpoint(cp) = durable {
-                    if matches!(cp.evidence, CheckpointEvidence::Sealed { .. }) {
-                        let id = name(cp.genesis());
-                        if tail_end_step::names_served(id.0, segment.0) {
-                            return TailEnd::Through { end: cp.through };
-                        }
-                    }
-                }
-                TailEnd::Before { segment: certificate.segment, members: roster(&certificate.members) }
             }
         }
+        TailEnd::Before { segment: certificate.segment, members: roster(&certificate.members) }
     }
 
     /// The end of `segment` as a checkpoint records it. A checkpoint of

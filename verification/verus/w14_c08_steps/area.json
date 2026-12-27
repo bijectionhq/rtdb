@@ -1,8 +1,8 @@
 {
-  "summary": "Pure decisions for geodesic cases, head annex records, the decoded page cache, transaction outcomes, merged page layouts and spatial claims.",
+  "summary": "Pure decisions for geodesic cases, records beside a head, the decoded page cache, transaction outcomes, merged page layouts and spatial claims.",
   "caller_sources": [
     "rust/crates/geometry/src/geodesy.rs",
-    "rust/crates/log/src/scoped_head/annex_records.rs",
+    "rust/crates/log/src/scoped_head/seal_preparations.rs",
     "rust/crates/read-tiers/src/decoded_cache.rs",
     "rust/crates/tx/src/transact/outcome.rs",
     "rust/crates/maintenance/src/merge/layout.rs",
@@ -31,12 +31,10 @@
     "proof::geodesy_step::after_term": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
     "proof::geodesy_step::start_route": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
     "proof::geodesy_step::slope": "rust/crates/geometry/src/geodesy/geodesy_step.rs",
-    "proof::annex_records_step::published_version": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-    "proof::annex_records_step::same_bytes": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-    "proof::annex_records_step::tagged_record": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-    "proof::annex_records_step::neutral": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-    "proof::annex_records_step::pending_agrees": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-    "proof::annex_records_step::drafts_changed": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+    "proof::seal_preparations_step::published_version": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
+    "proof::seal_preparations_step::same_bytes": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
+    "proof::seal_preparations_step::tagged_record": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
+    "proof::seal_preparations_step::drafts_changed": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
     "proof::decoded_cache_step::shard_slot": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
     "proof::decoded_cache_step::sweep_slot": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
     "proof::decoded_cache_step::admits": "rust/crates/read-tiers/src/decoded_cache/decoded_cache_step.rs",
@@ -342,103 +340,69 @@
         }
       ]
     },
-    "w14_c08_annex_records_published_version": {
+    "w14_c08_seal_preparations_published_version": {
       "defect": "Names the seal itself as its predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
           "find": "Some(last_seal - 1) }\n}",
           "replace": "Some(last_seal) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
           "function": "published_version",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w14_c08_annex_records_same_bytes": {
+    "w14_c08_seal_preparations_same_bytes": {
       "defect": "Accepts a record of another length.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
           "find": "    if stored.len() != wanted.len() {\n        return false;",
           "replace": "    if stored.len() != wanted.len() {\n        return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
           "function": "same_bytes",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w14_c08_annex_records_tagged_record": {
+    "w14_c08_seal_preparations_tagged_record": {
       "defect": "Writes a control body without its tag.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
           "find": "    bytes.extend_from_slice(tag);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
           "function": "tagged_record",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w14_c08_annex_records_neutral": {
-      "defect": "Forgets the lineage stamps of an annex without a pending append.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-          "find": "    } else if pending || stamped {\n",
-          "replace": "    } else if pending {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-          "function": "neutral",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c08_annex_records_pending_agrees": {
-      "defect": "Opens a neutral record that contradicts its digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-          "find": "    named == held\n",
-          "replace": "    named || !held\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
-          "function": "pending_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c08_annex_records_drafts_changed": {
+    "w14_c08_seal_preparations_drafts_changed": {
       "defect": "Drops a new draft when no old one was let go.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
           "find": "    first || retired\n",
           "replace": "    first && retired\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs",
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
           "function": "drafts_changed",
           "category": "postcondition not satisfied"
         }

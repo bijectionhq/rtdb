@@ -75,10 +75,10 @@ impl CoveredRoot {
 }
 
 pub(crate) open spec fn bound(database: u128, root: RegisteredRoot, cp: Checkpoint) -> bool {
-    &&& cp.db.db.0 == database
+    &&& cp.log_ref.log.0 == database
     &&& cp.through.0 == root.0
-    &&& cp.last_masking.0 <= root.0 < u64::MAX
-    &&& cp.root != NO_ROOT
+    &&& root.0 < u64::MAX
+    &&& cp.opaque_root_digest != NO_ROOT
 }
 
 pub(crate) open spec fn ordered(s: Seq<CoveredRoot>) -> bool {
@@ -128,15 +128,15 @@ impl CoveredRoot {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == bound(database, root, *checkpoint),
         out matches Some(record) ==> record.well_formed()
-            && record == (CoveredRoot { root, evidence: Coverage::Seal { object: checkpoint.root } }),
+            && record == (CoveredRoot { root, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest } }),
     ))]
     pub(crate) fn from_checkpoint(database: u128, root: RegisteredRoot, checkpoint: &Checkpoint) -> Option<Self> {
-        if checkpoint.db.db.0 != database || checkpoint.through.0 != root.0
+        if checkpoint.log_ref.log.0 != database || checkpoint.through.0 != root.0
             || !checkpoint.valid_cut() || !checkpoint.has_root()
         {
             return None;
         }
-        Some(Self { root, evidence: Coverage::Seal { object: checkpoint.root } })
+        Some(Self { root, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest } })
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.control_seen(through)))]

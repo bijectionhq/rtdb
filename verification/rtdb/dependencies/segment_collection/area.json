@@ -19,8 +19,7 @@
     "contract/src/head_record.rs",
     "law/src/big_endian.rs",
     "contract/src/positions.rs",
-    "contract/src/database.rs",
-    "contract/src/root_reference.rs",
+    "contract/src/log_ref.rs",
     "contract/src/batch_wire.rs",
     "law/src/clock_bounds.rs",
     "contract/src/identity_fields.rs",
@@ -85,7 +84,6 @@
     "proof::lease::rate_max_elapsed_us": "verification/rtdb/dependencies/segment_collection/lease.rs",
     "proof::witnessed_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::collection::append": "rust/crates/log/src/head_annex/collection.rs",
-    "proof::collection::inline": "rust/crates/log/src/head_annex/collection.rs",
     "proof::collection::read": "rust/crates/log/src/head_annex/collection.rs",
     "proof::collection::peel": "rust/crates/log/src/head_annex/collection.rs",
     "proof::collection::recover": "rust/crates/log/src/head_annex/collection.rs",
@@ -132,10 +130,6 @@
     "proof::control_basis": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control::ControlKind::wire": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::decode": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::control_flags": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::read_control_flags": "rust/crates/log/src/head_annex/control.rs",
-    "proof::bounded_control_word": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::bounded_control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::complete": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
@@ -308,12 +302,9 @@
     "proof::selection::recheck": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::Selection::registered": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::Selection::meet": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-    "proof::database::DbRef::same_location": "verification/rtdb/dependencies/segment_collection/database.rs",
-    "proof::database::DbRef::eq": "verification/rtdb/dependencies/segment_collection/database.rs",
-    "proof::database::DbRef::clone": "verification/rtdb/dependencies/segment_collection/database.rs",
-    "proof::root_reference::RootReference::matches": "verification/rtdb/dependencies/segment_collection/root_reference.rs",
-    "proof::root_reference::RootReference::eq": "verification/rtdb/dependencies/segment_collection/root_reference.rs",
-    "proof::root_reference::RootReference::clone": "verification/rtdb/dependencies/segment_collection/root_reference.rs",
+    "proof::log_ref::LogRef::same_location": "verification/rtdb/dependencies/segment_collection/log_ref.rs",
+    "proof::log_ref::LogRef::eq": "verification/rtdb/dependencies/segment_collection/log_ref.rs",
+    "proof::log_ref::LogRef::clone": "verification/rtdb/dependencies/segment_collection/log_ref.rs",
     "proof::publication::remains_ordered": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication::shifted": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication::least": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
@@ -327,7 +318,6 @@
     "proof::publication::refers_to": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication_restart": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::acceptance::digest_eq": "verification/rtdb/dependencies/segment_collection/acceptance.rs",
-    "proof::root_reference::RootReference::matches_parts": "verification/rtdb/dependencies/segment_collection/root_reference.rs",
     "proof::register::CoveredRoot::valid": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::register::CoveredRoot::coverage_visible_at": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::extend": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -382,7 +372,6 @@
     "proof::checkpoint_record::Checkpoint::names_root": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
     "proof::checkpoint_record::Checkpoint::has_root": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
     "proof::checkpoint_record::Checkpoint::valid_cut": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
-    "proof::checkpoint_record::Checkpoint::reference": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
     "proof::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::RootHistory::imported_birth": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::stage_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -659,13 +648,13 @@
         }
       ]
     },
-    "park_ignores_masking_and_chain": {
-      "defect": "An equal image digest stands for a different chain, placement or masking frontier.",
+    "park_ignores_the_cut_and_chain": {
+      "defect": "An equal image digest stands for a different chain, placement or cut.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
-          "find": "!self.checkpoint.matches(&checkpoint.reference())",
-          "replace": "!logkeeper_contract::digest_eq(&self.checkpoint.root, &checkpoint.root)"
+          "find": "self.log_ref != checkpoint.log_ref\n            || self.through.0 != checkpoint.through.0 || !digest_eq(&self.chain, &checkpoint.chain)\n            || !digest_eq(&self.root, &checkpoint.opaque_root_digest)",
+          "replace": "!digest_eq(&self.root, &checkpoint.opaque_root_digest)"
         }
       ],
       "expect": [
@@ -681,8 +670,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
-          "find": "Self { database, epoch, checkpoint: checkpoint.reference() }",
-          "replace": "Self { database, epoch: 0, checkpoint: checkpoint.reference() }"
+          "find": "database, epoch, log_ref: checkpoint.log_ref.clone(),",
+          "replace": "database, epoch: 0, log_ref: checkpoint.log_ref.clone(),"
         }
       ],
       "expect": [
@@ -1021,8 +1010,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "Some(at) => HeadShape::Cold { through: *at }, None => HeadShape::Hot }\n}",
-          "replace": "Some(_) => HeadShape::Hot, None => HeadShape::Hot }\n}"
+          "find": "Some(at) => HeadShape::Sealed { through: *at }, None => HeadShape::Open }\n}",
+          "replace": "Some(_) => HeadShape::Open, None => HeadShape::Open }\n}"
         }
       ],
       "expect": [
@@ -2144,23 +2133,6 @@
         }
       ]
     },
-    "omit_inline_claim": {
-      "defect": "Reject a complete inline claim as an unknown section length.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex/collection.rs",
-          "find": "24 => COLLECTED | CANDIDATE,",
-          "replace": "24 => return None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex/collection.rs",
-          "function": "inline",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "late_probe": {
       "defect": "Wait for the later of two deadlines at the same held position.",
       "mutate": [
@@ -2606,7 +2578,7 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "Input::Carry(version, shape is End, history)",
+          "find": "Input::Carry(version, shape is Ended, history)",
           "replace": "Input::Carry(version, false, history)"
         }
       ],
@@ -2790,74 +2762,6 @@
           "file": "rust/crates/log/src/head_annex/control.rs",
           "function": "valid_order",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "orphan_pending_append": {
-      "defect": "Permit a pending append without a neutral digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex/control.rs",
-          "find": "    match flags & 0xf700 {",
-          "replace": "    match flags & 0xf700 {\n        0x0600 => Some(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex/control.rs",
-          "function": "read_control_flags",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "neutral_digest_loses_pending_on_write": {
-      "defect": "Write an active append as an idle neutral digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/head_annex/control.rs",
-          "find": "        Some(true) => 0x0700,\n    }\n}",
-          "replace": "        Some(true) => 0x0300,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/head_annex/control.rs",
-          "function": "control_flags",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "bounded_read_ignores_reserved_bits": {
-      "defect": "Strip the reserved bits before checking a stored word.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let read = control::read_control_flags(flags);",
-          "replace": "let read = control::read_control_flags(flags & 0x0fff);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "bounded_control_word",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "bounded_writer_loses_other_sections": {
-      "defect": "Replace unrelated flags with the control header.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "    let flags = other | bits;",
-          "replace": "    let flags = bits;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "bounded_control_roundtrip",
-          "category": "assertion failed"
         }
       ]
     },
@@ -5040,12 +4944,12 @@
       ]
     },
     "selection_contradiction": {
-      "defect": "Accept an exact checkpoint for a different sealed image.",
+      "defect": "Accept an exact cut for a different sealed image.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if digest_eq(&d, &r.root) { Some(Self::Checkpoint(r)) } else { None }",
-          "replace": "Some(Self::Checkpoint(r))"
+          "find": "if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Cut(r)) } else { None }",
+          "replace": "Some(Self::Cut(r))"
         }
       ],
       "expect": [
@@ -5057,12 +4961,12 @@
       ]
     },
     "selection_coarsen": {
-      "defect": "Discard placement, chain and masking position after a digest match.",
+      "defect": "Discard the position and the chain after a digest match.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if digest_eq(&d, &r.root) { Some(Self::Checkpoint(r)) } else { None }",
-          "replace": "if digest_eq(&d, &r.root) { Some(Self::Object(d)) } else { None }"
+          "find": "if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Cut(r)) } else { None }",
+          "replace": "if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Object(d)) } else { None }"
         }
       ],
       "expect": [
@@ -5074,12 +4978,12 @@
       ]
     },
     "selection_reference": {
-      "defect": "Compare only the object digests of two checkpoint references.",
+      "defect": "Compare only the object digests of two cuts.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if a == b { Some(Self::Checkpoint(a)) } else { None }",
-          "replace": "if digest_eq(&a.root, &b.root) { Some(Self::Checkpoint(a)) } else { None }"
+          "find": "if same { Some(Self::Cut(a)) } else { None }",
+          "replace": "if digest_eq(&a.opaque_root_digest, &b.opaque_root_digest) { Some(Self::Cut(a)) } else { None }"
         }
       ],
       "expect": [
@@ -5095,8 +4999,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-          "find": "if digest_eq(&d, &r.root) { Some(Self::Checkpoint(r)) } else { None }",
-          "replace": "if digest_eq(&d, &r.chain) { Some(Self::Checkpoint(r)) } else { None }"
+          "find": "if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Cut(r)) } else { None }",
+          "replace": "if digest_eq(&d, &r.chain) { Some(Self::Cut(r)) } else { None }"
         }
       ],
       "expect": [
@@ -6164,7 +6068,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "checkpoint.db.db.0 != database || checkpoint.through.0 != root.0",
+          "find": "checkpoint.log_ref.log.0 != database || checkpoint.through.0 != root.0",
           "replace": "checkpoint.through.0 != root.0"
         }
       ],
@@ -6181,8 +6085,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "checkpoint.db.db.0 != database || checkpoint.through.0 != root.0",
-          "replace": "checkpoint.db.db.0 != database"
+          "find": "checkpoint.log_ref.log.0 != database || checkpoint.through.0 != root.0",
+          "replace": "checkpoint.log_ref.log.0 != database"
         }
       ],
       "expect": [
@@ -6194,7 +6098,7 @@
       ]
     },
     "install_unbounded": {
-      "defect": "Accept a checkpoint whose masking position lies beyond the cut.",
+      "defect": "Accept a checkpoint that leaves no position after its cut.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -6232,7 +6136,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "Some(Self { root, evidence: Coverage::Seal { object: checkpoint.root } })",
+          "find": "Some(Self { root, evidence: Coverage::Seal { object: checkpoint.opaque_root_digest } })",
           "replace": "Some(Self { root, evidence: Coverage::Seal { object: root.1 } })"
         }
       ],
@@ -6459,7 +6363,7 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "find": "let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;\n    let installed = register.boundary(epoch, record, true).unwrap();",
-          "replace": "let record = CoveredRoot::from_checkpoint(checkpoint.db.db.0, root, checkpoint)?;\n    let installed = register.boundary(epoch, record, true).unwrap();"
+          "replace": "let record = CoveredRoot::from_checkpoint(checkpoint.log_ref.log.0, root, checkpoint)?;\n    let installed = register.boundary(epoch, record, true).unwrap();"
         }
       ],
       "expect": [
@@ -8361,8 +8265,8 @@
       "mutate": [
         {
           "file": "rust/crates/log-release/src/trim_cut.rs",
-          "find": "self.checkpoint.db.same_database(db) && through.0 <= self.checkpoint.through.0",
-          "replace": "self.checkpoint.db.same_database(db)"
+          "find": "self.checkpoint.log_ref.same_log(log_ref) && through.0 <= self.checkpoint.through.0",
+          "replace": "self.checkpoint.log_ref.same_log(log_ref)"
         }
       ],
       "expect": [
@@ -8378,7 +8282,7 @@
       "mutate": [
         {
           "file": "rust/crates/log-release/src/trim_cut.rs",
-          "find": "self.checkpoint.db.same_database(db) && through.0 <= self.checkpoint.through.0",
+          "find": "self.checkpoint.log_ref.same_log(log_ref) && through.0 <= self.checkpoint.through.0",
           "replace": "through.0 <= self.checkpoint.through.0"
         }
       ],
@@ -8395,7 +8299,7 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/released_record.rs",
-          "find": "if consistent && cut.covers(db, at) { Some(Self { at }) } else { None }",
+          "find": "if consistent && cut.covers(log, at) { Some(Self { at }) } else { None }",
           "replace": "if consistent { Some(Self { at }) } else { None }"
         }
       ],
@@ -8409,7 +8313,7 @@
     },
     "releases_inconsistent_segment": {
       "defect": "A covered position in a segment that disagrees with its genesis is released.",
-      "mutate": [{"file":"rust/crates/log/src/released_record.rs","find":"if consistent && cut.covers(db, at)","replace":"if cut.covers(db, at)"}],
+      "mutate": [{"file":"rust/crates/log/src/released_record.rs","find":"if consistent && cut.covers(log, at)","replace":"if cut.covers(log, at)"}],
       "expect": [{"file":"rust/crates/log/src/released_record.rs","function":"of","category":"postcondition not satisfied"}]
     },
     "releases_another_position": {
@@ -8656,13 +8560,11 @@
     "rust/crates/log/src/lib.rs",
     "rust/crates/log/src/time.rs",
     "rust/crates/log/src/scoped_head.rs",
-    "rust/crates/log/src/scoped_head/annex_records.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/writer/src/pipeline/erasure/hold.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/log/src/restorable_floor.rs",
     "rust/crates/log/src/head_annex.rs",
-    "rust/crates/log/src/head_annex/bounded.rs",
     "rust/crates/value/src/lapse.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/erasure/src/passes/collection/history_floor.rs",

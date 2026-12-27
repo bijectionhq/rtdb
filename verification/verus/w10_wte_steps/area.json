@@ -43,15 +43,12 @@
     "proof::row_deadline_step::keyed_custody_admitted": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::edits_require_deadline_store": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::seat_step::look_needs_catch_up": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-    "proof::seat_step::open_writer_needs_cold_put": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::parked_drop_is_current": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-    "proof::seat_step::fork_basis_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::fork_inherited_root_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::needs_reseal_flags": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::birth_filter_consistent": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::empty_birth_needs_put": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-    "proof::seat_step::fallback_cold_put_needed": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::ports_step::local_head_status_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::ports_step::local_head_stand_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::ports_step::local_head_covers_floors": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
@@ -550,23 +547,6 @@
         }
       ]
     },
-    "w10_seat_step_open_writer_needs_cold_put_ignores_basis": {
-      "defect": "open_writer_needs_cold_put ignores whether the basis is a checkpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "find": "pub fn open_writer_needs_cold_put(is_root: bool, is_checkpoint_basis: bool) -> bool {\n    is_root && is_checkpoint_basis\n}",
-          "replace": "pub fn open_writer_needs_cold_put(is_root: bool, is_checkpoint_basis: bool) -> bool {\n    is_root\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "function": "open_writer_needs_cold_put",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_seat_step_preload_own_ledgers_eligible_ignores_loss": {
       "defect": "preload_own_ledgers_eligible preloads own ledgers even after a declared loss.",
       "mutate": [
@@ -597,23 +577,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
           "function": "parked_drop_is_current",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_seat_step_fork_basis_matches_ignores_cap": {
-      "defect": "fork_basis_matches ignores the fork cap LSN.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "find": "pub fn fork_basis_matches(parent_matches: bool, cap: u64, parent_through: u64) -> bool {\n    parent_matches && cap == parent_through\n}",
-          "replace": "pub fn fork_basis_matches(parent_matches: bool, cap: u64, parent_through: u64) -> bool {\n    parent_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "function": "fork_basis_matches",
           "category": "postcondition not satisfied"
         }
       ]
@@ -682,23 +645,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
           "function": "empty_birth_needs_put",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_seat_step_fallback_cold_put_needed_ignores_clean_cold": {
-      "defect": "fallback_cold_put_needed repeats the cold put even after a clean cold open.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "find": "pub fn fallback_cold_put_needed(clean_cold: bool, needs_cold_put: bool) -> bool {\n    !clean_cold && needs_cold_put\n}",
-          "replace": "pub fn fallback_cold_put_needed(clean_cold: bool, needs_cold_put: bool) -> bool {\n    needs_cold_put\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "function": "fallback_cold_put_needed",
           "category": "postcondition not satisfied"
         }
       ]

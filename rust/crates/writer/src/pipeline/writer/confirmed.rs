@@ -25,12 +25,11 @@ impl CommittedPrefix {
 
     /// Whether this prefix answers `cut` under the seat of `snapshot`. A parked database has no published prefix to ask.
     fn answers(&self, cut: FreshCut, snapshot: &PublishedSnapshot) -> Answers {
-        let FreshCut::Hot { segment, target, last_masking } = cut else { return Answers::Never };
+        let FreshCut::Hot { segment, target } = cut else { return Answers::Never };
         let current = snapshot.seat.stand();
         Asked {
             through: self.through.0,
             target: target.0,
-            last_masking: last_masking.0,
             owns_segment: current.owns_segment(segment),
             doubted: prefix_step::doubted(
                 self.stand.fence_seen(), self.stand.unknown_seen(), current.fence_seen(), current.unknown_seen(),
@@ -95,13 +94,13 @@ mod tests {
         let receipt = handle.transact(put(1, 1, "committed")).await.unwrap();
         handle.confirm_read().await.unwrap();
         let cut = handle.fresh_cut().await.unwrap();
-        let FreshCut::Hot { segment, target, last_masking } = cut else { panic!("serving writer") };
+        let FreshCut::Hot { segment, target } = cut else { panic!("serving writer") };
         let (head, mark) = handle.confirmed_prefix(cut).await.unwrap().unwrap();
         assert_eq!(head.cut().basis, receipt.basis);
         assert_eq!(&mark, handle.snapshot.borrow().as_ref().unwrap().erasures.require_reading().unwrap().mark());
-        let ahead = FreshCut::Hot { segment, target: Lsn(target.0 + 1), last_masking };
+        let ahead = FreshCut::Hot { segment, target: Lsn(target.0 + 1) };
         assert!(handle.confirmed_prefix(ahead).await.unwrap().is_none());
-        let cold = FreshCut::Cold { through: target, last_masking };
+        let cold = FreshCut::Cold { through: target };
         assert!(handle.confirmed_prefix(cold).await.unwrap().is_none());
         let later = handle.transact(put(2, 2, "later")).await.unwrap();
         let (covered, _) = handle.confirmed_prefix(cut).await.unwrap().unwrap();

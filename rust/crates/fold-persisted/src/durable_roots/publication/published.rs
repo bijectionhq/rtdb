@@ -1,7 +1,7 @@
 //! The checkpoint of a published root. Its fields are private to this module, so only the two reads of the root register
 //! below make one.
 
-use rtdb_log::physical::{Checkpoint, Lsn, SegmentId};
+use rtdb_log::physical::{Checkpoint, Lsn, SealedCut, SegmentId};
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot, RootRegister, TrimEvidence};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -9,7 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::super::root_identity::{owned_by, publication_checks};
-use super::super::{RootNamed, carried_checkpoint, malformed, object_keys_at, select_listed};
+use super::super::{RootNamed, carried_checkpoint, checkpoint_cut, malformed, object_keys_at, select_listed};
 
 /// The checkpoint of a root its database published. Both constructors read the root register, so a root object that is
 /// only certified (its `RootPublish` overtaken by an erase, or lost with its writer) never becomes one: such an object is
@@ -63,8 +63,8 @@ impl PublishedCheckpoint {
         };
         // Only a seal displaced the publication predicate during selection.
         if let Some(publication) = recheck && !publication.names(&image)? { return Ok(None); }
-        let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };
-        if !owned_by(db.as_u128(), Some(checkpoint.db.db.0)) {
+        let Some(checkpoint) = carried_checkpoint(&image, through)?.cloned() else { return Ok(None) };
+        if !owned_by(db.as_u128(), Some(checkpoint.log_ref.log.0)) {
             return Err(malformed("a published root's checkpoint names another database"));
         }
         Ok(Some(Self { checkpoint, catalog: root.1 }))
@@ -83,9 +83,9 @@ impl PublishedCheckpoint {
     /// Recheck this database's current registration before retirement.
     /// The register names the catalog, while the checkpoint hashes the
     /// entire encoded root containing it. Both came from the selected object.
-    pub fn published_reference(&self, register: &RootRegister) -> Option<rtdb_log::physical::RootReference> {
+    pub fn published_cut(&self, register: &RootRegister) -> Option<SealedCut> {
         let root = (self.checkpoint.through.0, self.catalog);
-        register.published_image(root, &self.checkpoint.root)?;
-        Some(self.checkpoint.reference())
+        register.published_image(root, &self.checkpoint.opaque_root_digest)?;
+        Some(checkpoint_cut(&self.checkpoint))
     }
 }

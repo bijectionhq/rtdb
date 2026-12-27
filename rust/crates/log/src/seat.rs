@@ -12,7 +12,7 @@ use std::{
 use bijection_effects::Monotonic;
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
-    DurablePoint, EndCause, Head, HeadLease, HeadVersion, EvidenceVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
+    DurablePoint, EndCause, Head, HeadLease, HeadVersion, EvidenceVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, Sealed,
     SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer,
 };
@@ -21,7 +21,7 @@ use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedFor, SealedGroup, Unfenced, holds_head, resends, unfenced}, signed_time::witness_step};
+use crate::{DatabaseLog, RootBasis, RootedCheckpoint, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ended::{HeadEnd, head_end}, ends::SettledEnd, held_votes::KeptVotes, log_address, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedFor, SealedGroup, Unfenced, holds_head, resends, unfenced}, signed_time::witness_step};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -88,6 +88,14 @@ fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
     Anomaly::from_code(crate::errors::LOSS_UNDECLARED, format!("{db}'s declared loss has not been sealed on its predecessor"))
 }
 
+/// What a database that was born to continue a lost one says of its birth.
+#[derive(Clone, Copy, Debug)]
+pub struct Continued<'a> {
+    pub lost: DatabaseId,
+    /// The basis of the child's own birth root, read back from the root that its head names.
+    pub basis: &'a RootBasis,
+}
+
 /// The one `Box<dyn Writer>` a seal returned for a database's segment, held for the seat's appender and flusher: a
 /// Monitor, whose roll and withdrawal wait until every call in flight on the capability has returned.
 ///
@@ -149,7 +157,7 @@ impl MayStop<Refusal> for RetainedClaim {}
 pub struct Stand {
     /// The segment the capability appends to.
     pub segment: SegmentRef,
-    /// The exact versioned `Hot` head whose CAS installed `segment`, carried directly from Logkeeper's `Writer`.
+    /// The exact versioned `Open` head whose CAS installed `segment`, carried directly from Logkeeper's `Writer`.
     pub installed_head: Option<Versioned<Head>>,
     /// The fenced segments that hold the records between the root the writer opened from and `segment`, oldest first.
     pub tail: Vec<SegmentRef>,
@@ -410,7 +418,7 @@ impl Stand {
             let Some(next) = (match &candidate.genesis.predecessor {
                 logkeeper_contract::Predecessor::Segment { id, end, chain, .. } => Some((*id, *end, *chain)),
                 logkeeper_contract::Predecessor::Checkpoint(cp) => Some((cp.genesis().id(), cp.through, cp.chain)),
-                logkeeper_contract::Predecessor::Empty | logkeeper_contract::Predecessor::Root { .. } => None,
+                logkeeper_contract::Predecessor::Empty { .. } => None,
             }) else {
                 return false;
             };
@@ -470,7 +478,7 @@ impl Seat {
     }
 
     pub(crate) fn bind_origin(&self, log: &DatabaseLog, epoch: u64) -> WriteResult<&DatabaseLog> {
-        if self.stand().segment.db() != &log.db {
+        if *self.stand().segment.log_ref() != log.log_ref() {
             return Err(Refusal::Fenced.into());
         }
         let (origin, sending_epoch) = self.settlement_origin.get_or_init(|| (log.clone(), epoch));
@@ -513,27 +521,27 @@ impl Seat {
         self.clock_offset_us.store(offset.unwrap_or(OUT_OF_LIMIT), Ordering::Relaxed);
     }
 
-    /// Acquires a `Hot` seal for `log` over the head `decided`, whose control section must still stand.
+    /// Acquires an `Open` seal for `log` over the head `decided`, whose control section must still stand.
     ///
-    /// Before seating a loss-born database, the predecessor's checked `End` must name this child
-    /// and its exact durable base. Both sides come from the checked heads of their logs.
+    /// Before seating a loss-born database, the predecessor's checked end must name this child and its exact durable base.
+    /// The head of the predecessor and the child's own birth root say so.
     ///
-    /// Later terms have no `loss_predecessor` to recheck.
+    /// Later terms continue nothing, so they recheck nothing.
     pub async fn seal_hot(
         log: &DatabaseLog,
         decided: &Versioned<Head>,
-        loss_predecessor: Option<DatabaseId>,
+        continues: Option<Continued<'_>>,
     ) -> rtdb_value::error::Result<WriteResult<Sealed>> {
-        let linked = if let Some(lost) = loss_predecessor {
+        let linked = if let Some(continued) = continues {
             let child = log.head().await.map_err(crate::log_error)?;
             if child.version != decided.version {
                 return Ok(Err(Refusal::HeadMoved { current: Box::new(child) }.into()));
             }
             log.check_head(&child.value).map_err(crate::log_error)?;
-            let Head::Cold(image) = &child.value else {
+            if !matches!(&child.value, Head::Sealed { .. }) {
                 return Err(loss_undeclared(log.database()));
-            };
-            verify_loss_link(log, lost, &image.basis).await?
+            }
+            verify_loss_link(log, continued).await?
         } else {
             Linked::no_loss()
         };
@@ -571,7 +579,7 @@ impl Seat {
     ) -> Self {
         let installed_head = writer.as_ref().map(|writer| writer.installed_head().clone());
         let withdrawn = Arc::new(AtomicBool::new(writer.is_none()));
-        let database = DatabaseId::from_uuid(crate::log_address::database(segment.db()));
+        let database = segment_database(&segment);
         let owed = match &writer {
             Some(_) => OwedRows::opened(database, segment.genesis.predecessor_end().0),
             None => OwedRows::foreign(database),
@@ -609,8 +617,8 @@ impl Seat {
         runtime_now: impl Fn() -> std::time::Instant + Send + Sync + 'static,
     ) -> ReadResult<Self> {
         let installed = writer.installed_head();
-        if writer.segment().db() != &log.db || installed.pool != log.db.pool
-            || installed.value != Head::hot(writer.segment().genesis.clone())
+        if *writer.segment().log_ref() != log.log_ref() || !log.holds_pool(installed)
+            || installed.value != Head::open(writer.segment().genesis.clone())
             || observed.head.version < installed.version
         {
             return Err(Refusal::Fenced);
@@ -687,7 +695,7 @@ impl Seat {
 
     /// The database this seat's appends are counted for: the logical one a shard names, else its segment's.
     fn demand_database(&self, stand: &Stand) -> u128 {
-        self.attributed_to.map_or(stand.segment.genesis.db.db.0, |logical| logical.as_u128())
+        self.attributed_to.map_or(stand.segment.genesis.log_ref.log.0, |logical| logical.as_u128())
     }
 
     pub(crate) fn append_tick(&self) -> bijection_effects::Tick {
@@ -748,7 +756,7 @@ impl Seat {
         let Some(judge) = self.lease_clock.as_ref() else { return false };
         let Some(lease) = lock(&stand.head_lease).clone() else { return false };
         let holder_rate_ppm = (judge.holder_rate_ppm)();
-        let lease_holds = judge.clock.holds(&lease, stand.segment.db(), judge.quiet, holder_rate_ppm);
+        let lease_holds = judge.clock.holds(&lease, stand.segment.log_ref(), judge.quiet, holder_rate_ppm);
         let standing = stand.standing(self.is_withdrawn());
         // The last read, after the clock and the flags.
         turn::leads(lease_holds, standing, writer.needs_reseal())
@@ -771,7 +779,7 @@ impl Seat {
     /// another database. [`Self::leased`] learned that epoch from the head that names this seat's own segment.
     fn held_tenure(&self, log: &DatabaseLog, epoch: u64) -> Option<crate::scoped_head::HeldTenure> {
         let opened = self.settlement_origin.get().map(|(origin, opened)| (*opened, origin.db == log.db));
-        turn::tenure_holds(self.stand().segment.db() == &log.db, opened, epoch)
+        turn::tenure_holds(*self.stand().segment.log_ref() == log.log_ref(), opened, epoch)
             .then(|| crate::scoped_head::HeldTenure::at(epoch, log.scoped_heads().is_some()))
     }
 
@@ -1052,10 +1060,9 @@ impl Seat {
         if stand.segment.id != sent_segment.id {
             return Err(WriteError::Definite(Refusal::Fenced));
         }
-        let cell = sent_segment.db().cell.clone();
         let authority = self.cell_write_fence.clone();
         if let Some(authority) = &authority {
-            observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite))?;
+            observed(&stand, admitted_by_cell(authority.as_ref(), &sent_segment).await)?;
         }
         match stand.standing(self.is_withdrawn()) {
             Standing::Open => {}
@@ -1125,7 +1132,7 @@ impl Seat {
                             guard.sending.judge(Reply::Stored(guard.claim.last().0));
                             guard.release_hold();
                             let cell_holds = match authority {
-                                Some(authority) => observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite)).is_ok(),
+                                Some(authority) => observed(&stand, admitted_by_cell(authority.as_ref(), &stand.segment).await).is_ok(),
                                 None => true,
                             };
                             if turn::told(Answer::Done, true, cell_holds) == Told::Stored {
@@ -1174,9 +1181,9 @@ impl Seat {
         })
     }
 
-    pub async fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
+    pub async fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
         let held = self.held.read().await;
-        let checkpoint = held.as_ref().ok_or(Refusal::Fenced)?.checkpoint(through, root, last_masking);
+        let checkpoint = held.as_ref().ok_or(Refusal::Fenced)?.checkpoint(through, root);
         self.observed(checkpoint.map_err(WriteError::Definite)).map_err(definite)
     }
 
@@ -1288,12 +1295,12 @@ impl Seat {
     /// up to `MAX_RESEAL_ATTEMPTS` envelopes. A roll displaced by a different seal marks the segment fenced and tears
     /// down the writer. `Fenced` and `Unknown` answers to a call that drained after the
     /// check refuse the ordinary roll. The caller settles `Unknown` with [`Self::recover_append`].
-    pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> Result<Lsn, RecoveryError> {
+    pub async fn roll(&self, from: SegmentId, checkpoint: Option<RootedCheckpoint>) -> Result<Lsn, RecoveryError> {
         self.roll_onward(from, checkpoint).await.map(|end| Lsn(end.end()))
     }
 
     /// [`Self::roll`] with the end the next segment's genesis names as evidence, for a caller that settles on it.
-    pub async fn roll_onward(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> Result<SettledEnd, RecoveryError> {
+    pub async fn roll_onward(&self, from: SegmentId, checkpoint: Option<RootedCheckpoint>) -> Result<SettledEnd, RecoveryError> {
         self.roll_from(from, checkpoint).await.map(|end| self.settled_end(from, end))
     }
 
@@ -1301,10 +1308,10 @@ impl Seat {
     /// positions at or past the writer's newest batch, so every append whose outcome was unknown lies at or below it. After a
     /// roll it is the end the next segment's genesis names, which the fence of `segment` recovered.
     fn settled_end(&self, segment: SegmentId, end: Lsn) -> SettledEnd {
-        SettledEnd::settled(DatabaseId::from_uuid(crate::log_address::database(self.stand().segment.db())), segment.0, end.0)
+        SettledEnd::settled(segment_database(&self.stand().segment), segment.0, end.0)
     }
 
-    async fn roll_from(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> Result<Lsn, RecoveryError> {
+    async fn roll_from(&self, from: SegmentId, checkpoint: Option<RootedCheckpoint>) -> Result<Lsn, RecoveryError> {
         if rtdb_effects::buggify!("log.seat.yield_before_roll", 150_000) {
             rtdb_effects::yield_now().await;
         }
@@ -1321,7 +1328,7 @@ impl Seat {
             Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append).into()),
         }
         if let Some(authority) = &self.cell_write_fence {
-            observed(&stand, authority.check(&stand.segment.db().cell).await.map_err(WriteError::Definite))?;
+            observed(&stand, admitted_by_cell(authority.as_ref(), &stand.segment).await)?;
         }
         let claims = stand.retained_claims();
         let origin = self.settlement_origin.get();
@@ -1333,7 +1340,7 @@ impl Seat {
         let mut guard = RollGuard(Some((&stand, &claims)));
         let resealed = match origin {
             Some((log, _)) => log.reseal(writer, checkpoint).await,
-            None => writer.reseal(checkpoint).await,
+            None => writer.reseal(checkpoint.map(RootedCheckpoint::into_checkpoint)).await,
         };
         let result = match resealed {
             Ok(fresh) => match origin {
@@ -1447,7 +1454,7 @@ impl Seat {
                 turn::follows_tip(*genesis == tip.genesis, id.0, from.0, tip.id.0, predecessor)
             })
         });
-        let (Some(_), Head::Hot { segment, genesis, .. }) = (named, &observed.head.value) else {
+        let (Some(_), Head::Open { segment, genesis, .. }) = (named, &observed.head.value) else {
             stand.mark_fenced();
             return Err(Refusal::HeadMoved { current: Box::new(observed.head.clone()) }.into());
         };
@@ -1594,7 +1601,7 @@ impl Seat {
     async fn require_live_authority(&self, log: &DatabaseLog, stand: &Stand, segment: &SegmentRef, epoch: u64) -> WriteResult<()> {
         log.check_cell_writer().await?;
         if let Some(authority) = &self.cell_write_fence {
-            observed(stand, authority.check(&stand.segment.db().cell).await.map_err(WriteError::Definite))?;
+            observed(stand, admitted_by_cell(authority.as_ref(), &stand.segment).await)?;
         }
         let observed = log.observe_head().await?;
         let named = self.held_tenure(log, epoch).and_then(|held| observed.names_segment(segment, held));
@@ -1667,7 +1674,7 @@ impl Seat {
             logkeeper_contract::Predecessor::Segment { id, .. } if *id == stand.segment.id);
         let same_writer = intervening.iter().chain(once(segment)).all(|step| {
             seat_w32_step::same_opener(
-                step.genesis.db == stand.segment.genesis.db,
+                step.genesis.log_ref == stand.segment.genesis.log_ref,
                 step.genesis.writer == stand.segment.genesis.writer,
                 step.genesis.writer_node == stand.segment.genesis.writer_node,
             )
@@ -1901,9 +1908,21 @@ impl Drop for InFlightGuard {
     }
 }
 
-/// The evidence that `log`'s database, which was born to continue `lost`, may take its first seat. It is asked once, before the
-/// head becomes `Hot` (Pass B §3.1, TB-11(ii), §5 invariant 5). [`link`] decides over the checked head of `lost`.
-async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &RootBasis) -> rtdb_value::error::Result<Linked> {
+/// The database whose log holds `segment`.
+fn segment_database(segment: &SegmentRef) -> DatabaseId {
+    DatabaseId::from_uuid(log_address::database_id(segment.log_ref().log))
+}
+
+/// Whether the cell of `segment` still admits its writer.
+async fn admitted_by_cell(fence: &dyn crate::database_scope::CellWriteFence, segment: &SegmentRef) -> WriteResult<()> {
+    let cell = log_address::cell(&segment.log_ref().cluster).map_err(|_| Refusal::NotInScope)?;
+    fence.check(&cell).await.map_err(WriteError::Definite)
+}
+
+/// The evidence that `log`'s database, which was born to continue a lost one, may take its first seat. It is asked once, before
+/// the head opens (Pass B §3.1, TB-11(ii), §5 invariant 5). [`link`] decides over the checked head of the lost database.
+async fn verify_loss_link(log: &DatabaseLog, continued: Continued<'_>) -> rtdb_value::error::Result<Linked> {
+    let Continued { lost, basis } = continued;
     let predecessor = log.sibling(lost.uuid());
     let head = match predecessor.head().await {
         Ok(versioned) => versioned,
@@ -1911,9 +1930,8 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
         Err(error) => return Err(crate::log_error(error)),
     };
     predecessor.check_head(&head.value).map_err(crate::log_error)?;
-    let (declared, birth) = declared_loss(&predecessor, &head, log, child_basis).await?;
-    let linked = link(log.db.db.0, lost.uuid().as_u128(), declared, birth).ok_or_else(|| loss_undeclared(log.database()))?;
-    crate::head_annex::HeadAnnex::decode(&head.annex).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+    let (declared, birth) = declared_loss(&predecessor, &head, log, basis).await?;
+    let linked = link(log.database().as_u128(), lost.uuid().as_u128(), declared, birth).ok_or_else(|| loss_undeclared(log.database()))?;
     predecessor.require_end_envelope(&head).await.map_err(crate::log_error)?;
     Ok(linked)
 }
@@ -1922,40 +1940,48 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
 async fn declared_loss(
     predecessor: &DatabaseLog, head: &Versioned<Head>, child: &DatabaseLog, child_basis: &RootBasis,
 ) -> rtdb_value::error::Result<(Declared, Birth)> {
-    let Head::End { basis: RootBasis::Lost { durable, .. }, cause: EndCause::Lost { successor }, .. } = &head.value else {
+    let Head::Ended { cause: EndCause::Lost { durable, .. }, .. } = &head.value else {
         return Ok((Declared::Nothing, Birth::Other));
     };
-    let (cut, birth) = loss_sides(durable, child_basis);
-    let above_images = head.value.unrooted_segment().is_some();
-    // The control record names the birth basis that the loss was judged with.
-    let recorded = if above_images {
+    let Some(HeadEnd::Lost { successor }) = head_end(head).map_err(crate::log_error)? else {
+        return Err(crate::log_error(Refusal::Corrupted));
+    };
+    let (cut, birth) = loss_sides(durable, &RootBasis::Empty, child_basis);
+    // Only a checkpoint with a root says by itself where the surviving history ends. For every other end the control record
+    // names the place that the loss was judged with, the birth of the lost database included.
+    let from_record = durable.checkpoint().is_none() || head.value.unrooted_segment().is_some();
+    let recorded = if from_record {
         let survivor = predecessor.loss_survivor(head).await.map_err(crate::log_error)?;
         Some((survivor.map(crate::lost_end::Survivor::point), crate::lost_end::Survivor::of(child_basis).map(crate::lost_end::Survivor::point)))
     } else {
         None
     };
-    let cut = cut_told(above_images, cut, recorded).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
-    let successor = successor.as_ref().map(|(pool, named)| Named { database: named.0, same_domain: pool.domain == child.db.pool.domain });
-    Ok((Declared::Loss { database: predecessor.db.db.0, successor, cut }, birth))
+    let cut = cut_told(from_record, cut, recorded).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+    let successor = successor.map(|named| Named {
+        database: named.db.as_u128(), same_domain: named.pool.domain == child.db.pool.domain,
+    });
+    Ok((Declared::Loss { database: predecessor.database().as_u128(), successor, cut }, birth))
 }
 
-/// Whether a loss successor of `lost` born on `child_basis` continues exactly `durable`, the point the loss declares. The
-/// successor's first seat requires it of the sealed End, and a declared loss requires it before it seals one.
-pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis: &RootBasis) -> bool {
-    let (cut, birth) = loss_sides(durable, child_basis);
+/// Whether a loss successor of `lost` born on `child_basis` continues exactly `durable`, the point the loss declares. A declared
+/// loss requires it before it seals its end. `lost_birth` is the basis of the lost database's own birth root: with no
+/// checkpoint of its log durable, that birth is what survives.
+pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, lost_birth: &RootBasis, child_basis: &RootBasis) -> bool {
+    let (cut, birth) = loss_sides(durable, lost_birth, child_basis);
     continues(lost.uuid().as_u128(), &cut, &birth)
 }
 
 /// The point that a loss declares and the birth of its successor, each as [`continues`] compares them.
-fn loss_sides(durable: &DurablePoint, child_basis: &RootBasis) -> (Cut, Birth) {
-    let (cut, ended_on) = match durable {
-        DurablePoint::Empty => (Cut::Empty, None),
-        DurablePoint::Checkpoint(checkpoint) => (Cut::Checkpoint { database: checkpoint.db.db.0, through: checkpoint.through.0 }, Some(checkpoint)),
-        DurablePoint::Fork { parent, cap } => (Cut::Fork { cap: cap.0 }, Some(parent)),
+fn loss_sides(durable: &DurablePoint, lost_birth: &RootBasis, child_basis: &RootBasis) -> (Cut, Birth) {
+    let (cut, ended_on) = match (durable, lost_birth.parent()) {
+        (DurablePoint::Checkpoint(checkpoint), _) =>
+            (Cut::Checkpoint { database: checkpoint.log_ref.log.0, through: checkpoint.through.0 }, Some(&**checkpoint)),
+        (DurablePoint::Empty, Some(parent)) => (Cut::Fork { cap: parent.through.0 }, Some(parent)),
+        (DurablePoint::Empty, None) => (Cut::Empty, None),
     };
     let birth = match child_basis {
         RootBasis::Empty => Birth::Empty,
-        RootBasis::Fork { parent, cap } => Birth::Fork { same_parent: ended_on == Some(parent), cap: cap.0 },
+        RootBasis::Fork { parent } => Birth::Fork { same_parent: ended_on == Some(&**parent), cap: parent.through.0 },
         RootBasis::Checkpoint(_) | RootBasis::Lost { .. } => Birth::Other,
     };
     (cut, birth)
@@ -2142,8 +2168,8 @@ pub mod test_support {
             Ok(rewrite_pending(action, self.inner.segment().id, pending, Arc::clone(&self.captured)))
         }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
-        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-            self.inner.checkpoint(through, root, last_masking)
+        fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
+            self.inner.checkpoint(through, root)
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
@@ -2173,12 +2199,14 @@ mod tests {
     use std::sync::Arc;
 
     use logkeeper_contract::{
-        AppendVerificationError, BoxFuture, CellId, DbId, Head, Heads, Maintenance, Next, NoRoots, NodeId,
-        Pending, ResealFailed, Sealed,
+        AppendVerificationError, BoxFuture, Head, Heads, LogRef, Maintenance, Next, NodeId,
+        Pending, ResealFailed, Sealed, root_digest,
     };
     use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
+    use rtdb_domain::names::CellName;
 
     use super::*;
+    use crate::{log_address::{cluster, group_id, log_ref}, memory::named};
 
     const TAKEOVER_QUIET: Duration = Duration::from_secs(1);
     /// The keepers' quiet window the head-lease tests judge with.
@@ -2189,7 +2217,7 @@ mod tests {
     #[tokio::test]
     async fn installed_cut_decides_the_packet_but_only_uncertain_claims_can_be_excluded() {
         let (world, handle, capability) = hot_writer().await;
-        let log = database_log(&world, handle, capability.segment().db());
+        let log = database_log(&world, handle, capability.segment().log_ref());
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
         let stand = seat.stand();
         let first = stand.segment.genesis.base;
@@ -2219,11 +2247,11 @@ mod tests {
 
     async fn hot_writer() -> (Arc<std::sync::Mutex<MemoryLogWorld>>, MemoryLog, Box<dyn Writer>) {
         let world = MemoryLog::world(Duration::from_millis(100));
-        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
-        let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
-        let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
-        let born = log.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
-        match log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, logkeeper_contract::Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+        let scope = named("cell", "pool");
+        let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool));
+        let db = log_ref(&scope.db(uuid::Uuid::from_u128(7)));
+        let born = log.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        match log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, logkeeper_contract::Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { writer, .. } => (world, log, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -2233,7 +2261,7 @@ mod tests {
         use std::sync::atomic::AtomicI64;
 
         use futures::{FutureExt, poll};
-        use logkeeper_contract::{Member, AcceptedPage, PlainBatch, Query, QuorumFenceOutcome, Scope, Stamps};
+        use logkeeper_contract::{Member, AcceptedPage, PlainBatch, Query, QuorumFenceOutcome, Stamps};
         use tokio::sync::Semaphore;
 
         use super::*;
@@ -2261,8 +2289,8 @@ mod tests {
             fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
                 self.inner.predecessor(segment)
             }
-            fn genesis<'a>(&'a self, db: &'a logkeeper_contract::DbRef, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
-                self.inner.genesis(db, segment, members)
+            fn genesis<'a>(&'a self, log: &'a LogRef, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
+                self.inner.genesis(log, segment, members)
             }
             fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
                 self.inner.latest_seal(segment)
@@ -2306,12 +2334,12 @@ mod tests {
 
         async fn fixture(fail: i64) -> (SeatedLog, Arc<ControlledStamps>) {
             let (world, handle, capability) = hot_writer().await;
-            let db = capability.segment().db();
-            let scope = Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+            let db = capability.segment().log_ref();
+            let scope = named("cell", "pool");
             let mut log = {
                 let state = world.lock().unwrap();
                 crate::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
-                    .database(uuid::Uuid::from_u128(db.db.0))
+                    .database(uuid::Uuid::from_u128(db.log.0))
             };
             let stamps = Arc::new(ControlledStamps {
                 inner: log.segments().clone(), world, base: 1_800_000_000_000_000,
@@ -2330,7 +2358,7 @@ mod tests {
             let at = seat.segment().genesis.base;
             let wall = 1;
             clock.world.lock().unwrap().set_time(wall);
-            let log = SegmentLog::aligned(uuid::Uuid::from_u128(seat.log.db.db.0), logkeeper_contract::Replication::Standard).seated(seat);
+            let log = SegmentLog::aligned(seat.log.database(), logkeeper_contract::Replication::Standard).seated(seat);
             let records = Arc::new(SealedRows::raw(vec![(at, record().pop().unwrap())]));
             let send = |ceiling| log.send_shared_with_ceiling(Arc::clone(&records), AppendKind::Submits, Some(ceiling));
             let Claim::Sent(refused) = send(wall - 1).await.unwrap() else { panic!("idle seat") };
@@ -2350,7 +2378,7 @@ mod tests {
             struct Until(AtomicI64);
 
             impl crate::database_scope::CellWriteFence for Until {
-                fn check(&self, _: &logkeeper_contract::CellId) -> BoxFuture<'_, ReadResult<()>> {
+                fn check(&self, _: &CellName) -> BoxFuture<'_, ReadResult<()>> {
                     Box::pin(async { Ok(()) })
                 }
 
@@ -2362,11 +2390,11 @@ mod tests {
             let late = 21;
             clock.world.lock().unwrap().set_time(late);
             let until = Arc::new(Until(AtomicI64::new(late - 1)));
-            let db = seat.log.db.db.0;
-            seat.log = seat.log.pool().with_cell_write_fence(until.clone()).database(uuid::Uuid::from_u128(db));
+            let db = seat.log.database();
+            seat.log = seat.log.pool().with_cell_write_fence(until.clone()).database(db);
             assert_eq!(seat.log.bounded_append(Some(late + 5)), Some(late - 1));
             assert_eq!(seat.log.bounded_append(Some(late - 5)), Some(late - 5));
-            let log = SegmentLog::aligned(uuid::Uuid::from_u128(db), logkeeper_contract::Replication::Standard).seated(seat);
+            let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).seated(seat);
             let records = Arc::new(SealedRows::raw(vec![(at, record().pop().unwrap())]));
 
             let Claim::Sent(refused) = log.send_shared(Arc::clone(&records), AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
@@ -2528,15 +2556,15 @@ mod tests {
         }
 
         fn excluded_genesis<'a>(
-            &'a self, db: &'a logkeeper_contract::DbRef, id: logkeeper_contract::SegmentId, expected: logkeeper_contract::HeadVersion,
+            &'a self, log: &'a LogRef, id: logkeeper_contract::SegmentId, expected: logkeeper_contract::HeadVersion,
         ) -> logkeeper_contract::BoxFuture<'a, Result<bool, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::excluded_genesis(self.judge.as_ref(), db, id, expected)
+            logkeeper::HeadRegister::excluded_genesis(self.judge.as_ref(), log, id, expected)
         }
 
         fn abandoned_genesis<'a>(
-            &'a self, db: &'a logkeeper_contract::DbRef, id: logkeeper_contract::SegmentId, expected: logkeeper_contract::HeadVersion,
+            &'a self, log: &'a LogRef, id: logkeeper_contract::SegmentId, expected: logkeeper_contract::HeadVersion,
         ) -> logkeeper_contract::BoxFuture<'a, Result<bool, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::abandoned_genesis(self.judge.as_ref(), db, id, expected)
+            logkeeper::HeadRegister::abandoned_genesis(self.judge.as_ref(), log, id, expected)
         }
 
         fn get<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
@@ -2561,22 +2589,22 @@ mod tests {
         }
 
         fn get_directory<'a>(
-            &'a self, domain: &'a logkeeper_contract::DomainId,
+            &'a self, scope: &'a logkeeper_contract::ScopeId,
         ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::get_directory(self.judge.as_ref(), domain)
+            logkeeper::HeadRegister::get_directory(self.judge.as_ref(), scope)
         }
 
         fn put_directory<'a>(
-            &'a self, domain: &'a logkeeper_contract::DomainId, bytes: bytes::Bytes, condition: logkeeper::Condition,
+            &'a self, scope: &'a logkeeper_contract::ScopeId, bytes: bytes::Bytes, condition: logkeeper::Condition,
         ) -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>> {
             self.puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            logkeeper::HeadRegister::put_directory(self.judge.as_ref(), domain, bytes, condition)
+            logkeeper::HeadRegister::put_directory(self.judge.as_ref(), scope, bytes, condition)
         }
 
         fn get_with_register_input<'a>(
-            &'a self, key: &'a str, db: &'a logkeeper_contract::DbRef, input: &'a bytes::Bytes,
+            &'a self, key: &'a str, log: &'a LogRef, input: &'a bytes::Bytes,
         ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::get_with_register_input(self.judge.as_ref(), key, db, input)
+            logkeeper::HeadRegister::get_with_register_input(self.judge.as_ref(), key, log, input)
         }
 
         fn get_for_seal<'a>(
@@ -2602,10 +2630,9 @@ mod tests {
 
     fn scoped_test_logs(effects: &rtdb_effects::Effects) -> impl Fn(u8) -> (DatabaseLog, Arc<CountedJudge>) {
         use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
-        use logkeeper_contract::Scope;
         use logkeeper_testkit::MemorySegmentKeys;
 
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = named("cell", "pool");
         let (keepers, ports) = crate::memory::in_process_simulated(
             scope.cell.clone(), 3, 3, TAKEOVER_QUIET.as_millis() as u64, logkeeper_contract::ClockBounds::DEFAULT, effects,
         ).unwrap();
@@ -2620,11 +2647,11 @@ mod tests {
             let attempts = Arc::new(CountedJudge { judge: judge.clone(), puts: Default::default() });
             let log = Arc::new(Log::new(
                 port,
-                attempts.clone(), keys.clone(), KeeperSet::new(keepers.members()), scope.cell.clone(),
-                scope.pool.clone(), LogConfig::new(TAKEOVER_QUIET), keepers.verifier(), Arc::new(NoRoots),
+                attempts.clone(), keys.clone(), KeeperSet::new(keepers.members()), cluster(&scope.cell),
+                group_id(&scope.pool), LogConfig::new(TAKEOVER_QUIET), keepers.verifier(),
                 crate::keeper::node_ports(effects),
             ).unwrap());
-            judge.bind_log(&log, scope.clone(), Some(|_| Ok(None))).unwrap();
+            judge.bind_log(&log, scope.clone(), crate::scoped_head::LogRecords::Frames).unwrap();
             let db = crate::PoolLog::new(log, keepers.verifier(), crate::CellLimits::TEST_DEFAULT, scope.clone())
                 .with_scoped_heads(judge).database(uuid::Uuid::from_u128(51));
             (db, attempts)
@@ -2642,7 +2669,7 @@ mod tests {
         let (source, _) = open(1);
         let created = source.create(Bytes::new()).await.unwrap();
         let Sealed::Hot { head, writer } = source.seal(
-            created.version, Next::Hot { checkpoint: None, last_allowed: None },
+            created.version, Next::Open { checkpoint: None, last_allowed: None },
         ).await.unwrap() else { panic!("expected the original writer") };
         let mut bytes = vec![10, 0x81];
         bytes.extend(writer.segment().id.0.to_be_bytes());
@@ -2654,7 +2681,7 @@ mod tests {
         let opening = FrameOpening { header, record_leaf: [9; 32] };
         let commitment = opening.commitment().unwrap();
         let stored = crate::segment_log::commitment::StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
-        writer.send(Lsn(1), vec![Record::plain(stored, commitment)]).unwrap().await.unwrap();
+        writer.send(Lsn(1), vec![Record::new(stored, commitment)]).unwrap().await.unwrap();
         let clock = effects.monotonic().clone();
         let seat = Seat::new(writer, Vec::new(), move || clock.now().into_std());
         drop(seat.held.write().await.take().unwrap());
@@ -2680,7 +2707,7 @@ mod tests {
     fn takeover_of_an_uninstalled_placed_frame_refuses_after_one_put() {
         run_scoped_test(async |effects| {
             let (db, head, attempts, _) = placed_head_for_uninstalled_reader(effects, 2).await;
-            let error = db.seal(head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap_err();
+            let error = db.seal(head.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap_err();
             assert_frame_extension_refused(error);
             assert_eq!(attempts.puts(), 1);
             assert_eq!(db.head().await.unwrap(), head);
@@ -2704,14 +2731,14 @@ mod tests {
         });
     }
 
-    fn record() -> Vec<Record> { vec![Record::plain(bytes::Bytes::from_static(b"x"), [0; 32])] }
+    fn record() -> Vec<Record> { vec![Record::new(bytes::Bytes::from_static(b"x"), [0; 32])] }
 
     #[tokio::test]
     async fn a_cell_writer_fence_refuses_revived_sends_and_withholds_in_flight_acknowledgements() {
         struct Witness(AtomicBool);
 
         impl crate::database_scope::CellWriteFence for Witness {
-            fn check(&self, _: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>> {
+            fn check(&self, _: &CellName) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>> {
                 Box::pin(async { if self.0.load(Ordering::Acquire) { Err(Refusal::Fenced) } else { Ok(()) } })
             }
         }
@@ -2747,8 +2774,8 @@ mod tests {
             })))
         }
         fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
-        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-            self.0.checkpoint(through, root, last_masking)
+        fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
+            self.0.checkpoint(through, root)
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
@@ -2796,7 +2823,7 @@ mod tests {
             assert_eq!(estimate.grouping.unwrap().submits_per_batch_milli, 2_000);
             second.await.unwrap();
 
-            let large = vec![Record::plain(
+            let large = vec![Record::new(
                 vec![0u8; crate::append_capacity::MIN_INFLIGHT_BYTES as usize],
                 [9; 32],
             )];
@@ -2819,9 +2846,9 @@ mod tests {
         let clock = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
             let (world, handle, capability) = hot_writer().await;
-            let db = capability.segment().db();
-            let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
-            let database = uuid::Uuid::from_u128(db.db.0);
+            let db = capability.segment().log_ref();
+            let scope = named("cell", "pool");
+            let database = uuid::Uuid::from_u128(db.log.0);
             let log = {
                 let world = world.lock().unwrap();
                 crate::PoolLog::over(clock.clone(), Arc::new(handle), world.segment_keys(), world.identities(), crate::CellLimits::TEST_DEFAULT, scope)
@@ -2870,9 +2897,9 @@ mod tests {
         let clock = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
             let (world, handle, capability) = hot_writer().await;
-            let db = capability.segment().db();
-            let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
-            let database = uuid::Uuid::from_u128(db.db.0);
+            let db = capability.segment().log_ref();
+            let scope = named("cell", "pool");
+            let database = uuid::Uuid::from_u128(db.log.0);
             let log = {
                 let world = world.lock().unwrap();
                 crate::PoolLog::over(clock.clone(), Arc::new(handle), world.segment_keys(), world.identities(), crate::CellLimits::TEST_DEFAULT, scope)
@@ -2894,7 +2921,7 @@ mod tests {
             let base = writer.segment().genesis.base;
             let bound = writer.segment().id;
             let split_bytes = stored.len() * logkeeper_contract::MAX_APPEND_RECORDS;
-            writer.append(base, vec![Record::plain(vec![0u8; split_bytes], [1; 32])], AppendKind::Other, Arc::clone(&log.verifier))
+            writer.append(base, vec![Record::new(vec![0u8; split_bytes], [1; 32])], AppendKind::Other, Arc::clone(&log.verifier))
                 .await.unwrap();
             assert_eq!(capacity.pipeline_depth().get(), 2);
             assert!(capacity.in_flight_byte_budget() > split_bytes as u64);
@@ -2902,7 +2929,7 @@ mod tests {
                 log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
             });
             let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
-            let records = (1..=count).map(|i| (Lsn(base.0 + i), Record::plain(stored.clone(), commitment))).collect();
+            let records = (1..=count).map(|i| (Lsn(base.0 + i), Record::new(stored.clone(), commitment))).collect();
             let records = SealedRows::raw_for(bound, records);
             let started = clock.now();
             let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
@@ -2924,7 +2951,7 @@ mod tests {
         det.block_on(async move {
             let (world, _, capability) = hot_writer().await;
             let verifier = identities(&world);
-            let physical = capability.segment().genesis.db.db.0;
+            let physical = capability.segment().log_ref().log.0;
             let logical = uuid::Uuid::from_u128(physical ^ 0xA5A5);
             let capacity = Arc::new(AppendCapacity::new(std::num::NonZeroUsize::new(4).unwrap(), Arc::clone(&monotonic)));
             let now = {
@@ -3011,7 +3038,7 @@ mod tests {
         let clock = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
             let (world, handle, capability) = hot_writer().await;
-            let mut log = database_log(&world, handle, capability.segment().db());
+            let mut log = database_log(&world, handle, capability.segment().log_ref());
             log.monotonic = Arc::clone(&clock);
             let ticks = Arc::clone(&clock);
             let observed = log.observe_head().await.unwrap();
@@ -3169,8 +3196,8 @@ mod tests {
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
         fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> { self.0.append_with_ceiling(at, records, max_wall_us, start) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
-        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-            self.0.checkpoint(through, root, last_masking)
+        fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
+            self.0.checkpoint(through, root)
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
@@ -3197,8 +3224,8 @@ mod tests {
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.inner.settle_live() }
         fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> { self.inner.append_with_ceiling(at, records, max_wall_us, start) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
-        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-            self.inner.checkpoint(through, root, last_masking)
+        fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
+            self.inner.checkpoint(through, root)
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
@@ -3206,9 +3233,9 @@ mod tests {
         fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             Box::pin(async move {
-                let db = self.inner.segment().db().clone();
+                let db = self.inner.segment().log_ref().clone();
                 let head = logkeeper_contract::HeadReads::head(&self.fencer, &db).await.unwrap().expect("a head");
-                match self.fencer.seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("the fencer's seal wins") {
+                match self.fencer.seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("the fencer's seal wins") {
                     Sealed::Hot { .. } => {}
                     Sealed::Settled(head) => panic!("a failover installs a segment, not {head:?}"),
                 }
@@ -3267,8 +3294,8 @@ mod tests {
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
         fn append_with_ceiling(&self, _: Lsn, _: Vec<Record>, _: Option<i64>, _: LeaseStart) -> WriteResult<Pending> { Err(Refusal::Busy.into()) }
         fn ready(&self) -> BoxFuture<'_, ()> { Box::pin(std::future::pending()) }
-        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-            self.0.checkpoint(through, root, last_masking)
+        fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
+            self.0.checkpoint(through, root)
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
@@ -3325,12 +3352,12 @@ mod tests {
     async fn faulted_writer() -> (Arc<dyn EvidenceVerifier>, Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Box<dyn Writer>) {
         let world = MemoryLog::world(Duration::from_millis(100));
         let verifier = world.lock().unwrap().identities();
-        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
-        let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
+        let scope = named("cell", "pool");
+        let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool));
         let faults = Arc::new(logkeeper_testkit::FaultLog::new(log));
-        let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
-        let born = faults.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
-        match faults.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+        let db = log_ref(&scope.db(uuid::Uuid::from_u128(7)));
+        let born = faults.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        match faults.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { writer, .. } => (verifier, faults, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -3388,7 +3415,7 @@ mod tests {
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let segment = writer.segment();
         world.lock().unwrap().forge_resign(segment.id);
-        let records = vec![Record::plain(bytes::Bytes::from_static(b"a"), [0; 32]), Record::plain(bytes::Bytes::from_static(b"b"), [0; 32])];
+        let records = vec![Record::new(bytes::Bytes::from_static(b"a"), [0; 32]), Record::new(bytes::Bytes::from_static(b"b"), [0; 32])];
         let refused = writer.append(segment.genesis.base, records, AppendKind::Other, verifier).await;
         assert!(matches!(&refused, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Equivocated { held: Some(_), .. })))), "{refused:?}");
         assert!(writer.needs_reseal(), "the capability is compromised");
@@ -3409,7 +3436,7 @@ mod tests {
         assert_eq!(stand.segment.genesis.base, Lsn(first.0 + 1));
         assert_eq!(stand.tail.iter().map(|segment| segment.id).collect::<Vec<_>>(), vec![old.id]);
         assert_eq!(stand.floor(), old.genesis.base, "reads still reach the old segment");
-        let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
+        let Some(Head::Open { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.log_ref()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, stand.segment.id, "the roll's CAS installed the fresh segment");
 
         assert_eq!(writer.roll(old.id, None).await, Ok(first), "a second roll off the same segment rolls nothing");
@@ -3587,7 +3614,7 @@ mod tests {
         let stand = writer.stand();
         assert_eq!(stand.segment.id, old.id, "the seat still writes the old segment");
         assert!(stand.tail.is_empty());
-        let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
+        let Some(Head::Open { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.log_ref()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, old.id, "the head is unchanged");
         assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other, verifier).await.map(|appended| appended.end()), Ok(old.genesis.base),
             "the capability came back and appends on");
@@ -3706,8 +3733,7 @@ mod tests {
         let (world, log, writer) = hot_writer().await;
         let verifier = identities(&world);
         let old = writer.segment().clone();
-        let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"),
-            Arc::new(NoRoots));
+        let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), cluster(&named("cell", "pool").cell), group_id(&named("cell", "pool").pool));
         world.lock().unwrap().silence([1; 32]);
         let writer = Seat::new(Box::new(FencerSealsFirst { inner: writer, fencer }), Vec::new(), std::time::Instant::now);
         let first = writer.append(old.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.expect("an append before the check").end();
@@ -3721,7 +3747,7 @@ mod tests {
 
         assert_eq!(writer.unfenced(&log).await, Ok(false), "a lost CAS marks the seat fenced, so it never rolls in place again");
         assert_eq!(writer.stand().segment.id, old.id, "nothing was installed for the seat");
-        let Some(Head::Hot { segment, genesis, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value)
+        let Some(Head::Open { segment, genesis, .. }) = logkeeper_contract::HeadReads::head(&log, old.log_ref()).await.unwrap().map(|head| head.value)
         else { panic!("the fencer's head is awake") };
         assert_ne!(segment, old.id, "the fencer's head stands");
         assert_eq!(genesis.predecessor_end(), after_check, "the fencer's fence recovered every append, so none is lost");
@@ -3743,136 +3769,60 @@ mod tests {
         assert_eq!(writer.roll(old.id, None).await, Err(Refusal::Fenced.into()), "no roll in place");
         assert_eq!(writer.stand().segment.id, old.id);
         assert!(writer.holds().await, "the capability stays for the teardown to withdraw");
-        let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
+        let Some(Head::Open { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.log_ref()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, old.id, "the head is unchanged");
     }
 
     #[tokio::test]
-    async fn seal_hot_verifies_declared_loss_against_predecessor_end_before_becoming_hot() {
+    async fn a_claim_above_the_durable_point_of_a_declared_loss_is_fenced_and_not_lost() {
         use bytes::Bytes;
-        use logkeeper_contract::{Ending, FetchedRoot, LossEvidence, RootBasis, RootFetch, Scope, root_digest};
+        use logkeeper_contract::{Ending, LossEvidence};
         use uuid::Uuid;
 
-        #[derive(Default)]
-        struct CheckpointRoot(Mutex<Option<FetchedRoot>>);
-
-        impl RootFetch for CheckpointRoot {
-            fn fetch_root<'a>(
-                &'a self, reference: &'a logkeeper_contract::RootReference,
-            ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::RootLookup> {
-                use logkeeper_contract::RootLookup;
-                Box::pin(async move {
-                    lock(&self.0).as_ref()
-                        .filter(|root| root.reference().as_ref() == Some(reference))
-                        .cloned()
-                        .map_or(RootLookup::Absent, RootLookup::Found)
-                })
-            }
-        }
-
+        let (lost, other) = (DatabaseId::from(Uuid::from_u128(40)), DatabaseId::from(Uuid::from_u128(10)));
         let world = MemoryLog::world(Duration::from_millis(100));
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
-        let roots = Arc::new(CheckpointRoot::default());
-        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), roots.clone()));
-        let identities: Arc<dyn logkeeper_contract::EvidenceVerifier> = world.lock().unwrap().identities();
-
-        let lost_id = Uuid::from_u128(10);
-        let child_id = Uuid::from_u128(20);
-        let other_id = Uuid::from_u128(30);
-        let lost_log = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, lost_id);
-        let child_log = lost_log.sibling(child_id);
-
-        // 1. Empty loss successor: refused while predecessor is not ended as lost naming child.
-        let lost_born = lost_log.create(Bytes::from_static(b"empty")).await.unwrap();
-        let Sealed::Hot { head: lost_hot, writer: lost_writer } = lost_log.seal(lost_born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
-            panic!("expected hot predecessor");
-        };
-        let child_born = child_log.create(Bytes::from_static(b"loss-empty")).await.unwrap();
-        let predecessor = DatabaseId::from(lost_id);
-        assert_eq!(
-            Seat::seal_hot(&child_log, &child_born, Some(predecessor)).await.unwrap_err().code,
-            crate::errors::LOSS_UNDECLARED,
-        );
-        assert!(matches!(child_log.head().await.unwrap().value, Head::Cold(..)), "refused acquisition leaves head Cold");
-
-        // Declare loss on predecessor naming child with DurablePoint::Empty.
-        let keepers: Vec<_> = lost_writer.segment().genesis.members[..2].iter().map(|m| m.keeper).collect();
-        world.lock().unwrap().lose_quorum(lost_writer.segment().id);
-        let evidence = LossEvidence { keepers, statement: Bytes::from_static(b"lost") };
-        lost_log.seal(lost_hot.version, Next::End(Ending::Lost {
-            evidence, durable: None, successor: Some((scope.pool.clone(), child_log.db.db)),
-        })).await.unwrap();
-
-        let other_log = lost_log.sibling(other_id);
-        let other = other_log.create(Bytes::from_static(b"another child")).await.unwrap();
-        assert_eq!(Seat::seal_hot(&other_log, &other, Some(predecessor)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
-
-        // Matching Empty birth succeeds and installs a Hot seat.
-        let Sealed::Hot { head: child_hot, .. } = Seat::seal_hot(&child_log, &child_born, Some(predecessor)).await.unwrap().unwrap() else {
-            panic!("expected confirmed loss successor to acquire Hot seat");
-        };
-        assert!(matches!(child_hot.value, Head::Hot { .. }));
-
-        // A later term does not recheck the predecessor.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let Sealed::Hot { head: next_hot, .. } = Seat::seal_hot(&child_log, &child_hot, None).await.unwrap().unwrap() else {
-            panic!("expected later term to skip loss check");
-        };
-        assert!(next_hot.version > child_hot.version);
-
-        // 2. Checkpoint loss successor: checks checkpoint database and through position.
-        let cp_lost_id = Uuid::from_u128(40);
-        let cp_child_id = Uuid::from_u128(50);
-        let cp_lost_log = lost_log.sibling(cp_lost_id);
-        let cp_child_log = lost_log.sibling(cp_child_id);
-        let cp_born = cp_lost_log.create(Bytes::from_static(b"cp-init")).await.unwrap();
-        let Sealed::Hot { head: cp_hot, writer: cp_writer } = cp_lost_log.seal(cp_born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
+        let scope = named("cell", "pool");
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
+        let log = DatabaseLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), identities(&world),
+            crate::CellLimits::TEST_DEFAULT, &scope, lost.uuid());
+        let born = log.create(Bytes::from_static(b"root")).await.unwrap();
+        let Sealed::Hot { head: hot, writer } = log.seal(born.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap() else {
             panic!("expected hot");
         };
-        cp_writer.send(Lsn(1), record()).unwrap().await.unwrap();
-        let root_bytes = Bytes::from_static(b"cp-root");
-        let cp = cp_writer.checkpoint(Lsn(1), root_digest(&root_bytes), Lsn(0)).unwrap();
-        *lock(&roots.0) = Some(FetchedRoot {
-            bytes: root_bytes, db: cp.db.clone(), through: cp.through, chain: cp.chain,
-            basis: RootBasis::Checkpoint(Box::new(cp.clone())),
-        });
-        let basis = RootBasis::Fork { parent: Box::new(cp.clone()), cap: cp.through };
-        let cp_child_born = cp_child_log.adopt_fork(Bytes::from_static(b"cp-child"), basis.clone()).await.unwrap();
-        let cp_keepers: Vec<_> = cp_writer.segment().genesis.members[..2].iter().map(|m| m.keeper).collect();
-        world.lock().unwrap().lose_quorum(cp_writer.segment().id);
-        cp_lost_log.seal(cp_hot.version, Next::End(Ending::Lost {
-            evidence: LossEvidence { keepers: cp_keepers, statement: Bytes::from_static(b"lost-cp") },
-            durable: Some(cp.clone()),
-            successor: Some((scope.pool.clone(), cp_child_log.db.db)),
+        writer.send(Lsn(1), record()).unwrap().await.unwrap();
+        let cp = writer.checkpoint(Lsn(1), root_digest(b"cp-root")).unwrap();
+        let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|m| m.keeper).collect();
+        world.lock().unwrap().lose_quorum(writer.segment().id);
+        log.seal(hot.version, Next::End(Ending::Lost {
+            evidence: LossEvidence { keepers, statement: Bytes::from_static(b"lost-cp") }, durable: Some(cp.clone()),
         })).await.unwrap();
 
-        let cp_seat = Seat::new(cp_writer, Vec::new(), std::time::Instant::now);
-        let stand = cp_seat.stand();
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let stand = seat.stand();
         let covered = AppendExpectation::for_records(stand.segment.id, Lsn(1), &record(), None).unwrap();
         let beyond = AppendExpectation::for_records(stand.segment.id, Lsn(2), &record(), None).unwrap();
-        assert_eq!(settlement_agrees(&cp_lost_log, &stand, &[RetainedClaim::Uncertain(covered)],
+        assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(covered)],
             RecoveryEvidence::Live(Lsn(0))).await, Ok(false));
-        assert_eq!(settlement_agrees(&cp_lost_log, &stand, &[RetainedClaim::Uncertain(covered)],
+        assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(covered)],
             RecoveryEvidence::Live(Lsn(1))).await, Err(Refusal::Fenced.into()));
-        assert_eq!(settlement_agrees(&cp_lost_log, &stand, &[RetainedClaim::Uncertain(beyond)],
+        assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(beyond)],
             RecoveryEvidence::Live(Lsn(0))).await, Err(Refusal::Fenced.into()));
         assert!(stand.fence_seen());
 
-        let cp_predecessor = DatabaseId::from(cp_lost_id);
+        let fork = |parent: &Checkpoint| RootBasis::Fork { parent: Box::new(parent.clone()) };
+        let same_lsn_other_root = Checkpoint { opaque_root_digest: root_digest(b"other catalog"), ..cp.clone() };
         let durable = DurablePoint::Checkpoint(Box::new(cp.clone()));
-        let same_lsn_other_root = Checkpoint { root: root_digest(b"other catalog"), ..cp.clone() };
-        assert!(!matches_loss_basis(cp_predecessor, &durable, &RootBasis::Empty));
-        assert!(!matches_loss_basis(predecessor, &durable, &basis));
-        assert!(!matches_loss_basis(cp_predecessor, &durable, &RootBasis::Fork {
-            parent: Box::new(same_lsn_other_root), cap: cp.through,
-        }));
-        assert!(!matches_loss_basis(cp_predecessor, &durable, &RootBasis::Fork {
-            parent: Box::new(cp), cap: Lsn(0),
-        }));
-        assert!(matches!(
-            Seat::seal_hot(&cp_child_log, &cp_child_born, Some(cp_predecessor)).await.unwrap().unwrap(),
-            Sealed::Hot { .. },
-        ));
+        assert!(matches_loss_basis(lost, &durable, &RootBasis::Empty, &fork(&cp)));
+        assert!(!matches_loss_basis(lost, &durable, &RootBasis::Empty, &RootBasis::Empty));
+        assert!(!matches_loss_basis(other, &durable, &RootBasis::Empty, &fork(&cp)));
+        assert!(!matches_loss_basis(lost, &durable, &RootBasis::Empty, &fork(&same_lsn_other_root)));
+
+        // Nothing of its own log is durable, so what it was born on survives.
+        assert!(matches_loss_basis(other, &DurablePoint::Empty, &RootBasis::Empty, &RootBasis::Empty));
+        assert!(matches_loss_basis(other, &DurablePoint::Empty, &fork(&cp), &fork(&cp)));
+        assert!(!matches_loss_basis(other, &DurablePoint::Empty, &fork(&cp), &RootBasis::Empty));
+        assert!(!matches_loss_basis(other, &DurablePoint::Empty, &RootBasis::Empty, &fork(&cp)));
+        assert!(!matches_loss_basis(other, &DurablePoint::Empty, &fork(&cp), &fork(&same_lsn_other_root)));
     }
 
     #[tokio::test]
@@ -3900,14 +3850,12 @@ mod tests {
     ///   and `observe_head_at` reject `S3` even when `scoped_heads` is `None`.
     #[tokio::test]
     async fn seat_tenure_checks_keep_same_tenure_rolls_and_reject_same_node_reincarnation() {
-        use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
-        use logkeeper_testkit::MemoryLog;
         use uuid::Uuid;
 
         let world = MemoryLog::world(Duration::from_millis(50));
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
-        let handle_a = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
-        let handle_b = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
+        let scope = named("cell", "pool");
+        let handle_a = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
+        let handle_b = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), cluster(&scope.cell), group_id(&scope.pool)));
         let identities: Arc<dyn logkeeper_contract::EvidenceVerifier> = world.lock().unwrap().identities();
         let db_uuid = Uuid::from_u128(0x10_0001);
         let log_a = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle_a), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
@@ -3915,7 +3863,7 @@ mod tests {
 
         let born = log_a.create(bytes::Bytes::from_static(b"root")).await.unwrap();
         let Sealed::Hot { head: hot1, writer: w1 } = log_a
-            .seal(born.version, Next::Hot { checkpoint: None, last_allowed: None })
+            .seal(born.version, Next::Open { checkpoint: None, last_allowed: None })
             .await
             .unwrap()
         else {
@@ -3941,7 +3889,7 @@ mod tests {
         // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
         tokio::time::sleep(Duration::from_millis(100)).await;
         let Sealed::Hot { head: hot_b, .. } = log_b
-            .seal(obs2.head.version, Next::Hot { checkpoint: None, last_allowed: None })
+            .seal(obs2.head.version, Next::Open { checkpoint: None, last_allowed: None })
             .await
             .unwrap()
         else {
@@ -3949,7 +3897,7 @@ mod tests {
         };
         tokio::time::sleep(Duration::from_millis(100)).await;
         let Sealed::Hot { head: hot_a3, .. } = log_a
-            .seal(hot_b.version, Next::Hot { checkpoint: None, last_allowed: None })
+            .seal(hot_b.version, Next::Open { checkpoint: None, last_allowed: None })
             .await
             .unwrap()
         else {
@@ -3967,13 +3915,12 @@ mod tests {
     /// whose segment does not chain via `Predecessor::Segment(from)`, it refuses `HeadMoved` and fences the stand.
     #[tokio::test]
     async fn recover_append_rejects_changed_branch_segment_that_does_not_chain_from_previous() {
-        use logkeeper_contract::{CellId, DbId, HeadRecord, Heads, NodeId, NoRoots, Scope};
-        use logkeeper_testkit::MemoryLog;
+        use logkeeper_contract::{HeadRecord, SealedCut};
         use uuid::Uuid;
 
         let world = MemoryLog::world(Duration::from_millis(50));
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
-        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
+        let scope = named("cell", "pool");
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
         let identities: Arc<dyn logkeeper_contract::EvidenceVerifier> = world.lock().unwrap().identities();
         let db_uuid = Uuid::from_u128(0x10_0002);
         let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new())));
@@ -3981,7 +3928,7 @@ mod tests {
 
         let born = log.create(bytes::Bytes::from_static(b"root")).await.unwrap();
         let Sealed::Hot { head: hot1, writer: w1 } = log
-            .seal(born.version, Next::Hot { checkpoint: None, last_allowed: None })
+            .seal(born.version, Next::Open { checkpoint: None, last_allowed: None })
             .await
             .unwrap()
         else {
@@ -3989,49 +3936,49 @@ mod tests {
         };
         let s1 = w1.segment().clone();
         // Mint a separate segment on an unrelated branch (its predecessor is Empty, NOT Segment(s1.id)).
-        let other_db = logkeeper_contract::DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(0x9999) };
-        let other_born = handle.birth(&other_db, logkeeper_contract::Birth::empty(other_db.db, bytes::Bytes::from_static(b"other"))).await.unwrap();
+        let other_db = log_ref(&scope.db(Uuid::from_u128(0x9999)));
+        let other_born = handle.birth(&other_db, logkeeper_contract::Birth::empty(other_db.log, root_digest(b"other"))).await.unwrap();
         let Sealed::Hot { writer: w_other, .. } = handle
-            .seal(logkeeper_contract::SealEnvelope::new(&other_db, other_born.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .seal(logkeeper_contract::SealEnvelope::new(&other_db, other_born.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
             .unwrap()
         else {
             panic!("expected other Hot");
         };
         let mut changed_branch = w_other.segment().genesis.clone();
-        changed_branch.db = log.db.clone();
+        changed_branch.log_ref = log.log_ref();
         changed_branch.feed_key = s1.genesis.feed_key.clone();
         let changed_id = changed_branch.id();
         assert_ne!(changed_id, s1.id);
 
         // Seed scoped_heads directly with `changed_branch` stamped at the same writer_epoch = 2.
-        let key = logkeeper::locator::head_key(&log.db);
+        let key = logkeeper::locator::head_key(&log.log_ref());
         let forged_record = HeadRecord {
-            db: log.db.clone(),
+            log_ref: log.log_ref(),
             feed_key: s1.genesis.feed_key.clone(),
             version: HeadVersion(3),
             nonce: 99,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),
-            head: Head::Hot { segment: changed_id, writer: s1.genesis.writer, genesis: changed_branch.clone() },
+            head: Head::Open { segment: changed_id, writer: s1.genesis.writer, genesis: changed_branch.clone() },
         };
         let cold = HeadRecord {
-            db: log.db.clone(),
+            log_ref: log.log_ref(),
             feed_key: s1.genesis.feed_key.clone(),
             version: HeadVersion(1),
             nonce: 1,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),
-            head: Head::Cold(logkeeper_contract::ColdImage::empty(bytes::Bytes::from_static(b"root"))),
+            head: Head::Sealed { cut: SealedCut::empty(root_digest(b"root")), proof: DurablePoint::Empty },
         };
         let tag1 = logkeeper::HeadRegister::put_if(registers.as_ref(), &key, cold.bytes().into(), logkeeper::Condition::Absent).await.unwrap();
         let rec1 = HeadRecord {
-            db: log.db.clone(),
+            log_ref: log.log_ref(),
             feed_key: s1.genesis.feed_key.clone(),
             version: HeadVersion(2),
             nonce: 2,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),
-            head: Head::Hot { segment: s1.id, writer: s1.genesis.writer, genesis: s1.genesis.clone() },
+            head: Head::Open { segment: s1.id, writer: s1.genesis.writer, genesis: s1.genesis.clone() },
         };
-        let env1 = logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None });
+        let env1 = logkeeper_contract::SealEnvelope::new(&log.log_ref(), HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None });
         logkeeper::HeadRegister::reserve_genesis(registers.as_ref(), &s1.genesis, &tag1, &env1).await.unwrap();
         let tag2 = logkeeper::HeadRegister::put_for_seal(registers.as_ref(), &key, rec1.bytes().into(), logkeeper::Condition::Matches(tag1), &env1).await.unwrap();
         // Force a non-chaining segment under the same epoch directly into the backing store isn't accepted by put_for_seal;
@@ -4039,7 +3986,7 @@ mod tests {
         let seat = Seat::reading(s1.clone(), Vec::new(), std::time::Instant::now);
         seat.stand().unknown_seen.store(true, Ordering::Release);
         // Replace register head with a non-rolling successor (advancing epoch) OR mismatched predecessor:
-        let env_takeover = logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(2), Next::Hot { checkpoint: None, last_allowed: None });
+        let env_takeover = logkeeper_contract::SealEnvelope::new(&log.log_ref(), HeadVersion(2), Next::Open { checkpoint: None, last_allowed: None });
         logkeeper::HeadRegister::reserve_genesis(registers.as_ref(), &changed_branch, &tag2, &env_takeover).await.unwrap();
         logkeeper::HeadRegister::put_for_seal(registers.as_ref(), &key, forged_record.bytes().into(), logkeeper::Condition::Matches(tag2), &env_takeover).await.unwrap();
         let log = log.pool().with_scoped_heads(registers).database(db_uuid);
@@ -4165,7 +4112,7 @@ mod tests {
     async fn only_cancellation_after_order_retains_the_claim() {
         struct BeforeOrder(AtomicBool);
         impl crate::database_scope::CellWriteFence for BeforeOrder {
-            fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> {
+            fn check(&self, _: &CellName) -> BoxFuture<'_, ReadResult<()>> {
                 if self.0.load(Ordering::Acquire) {
                     Box::pin(std::future::pending())
                 } else {
@@ -4249,7 +4196,7 @@ mod tests {
     #[tokio::test]
     async fn same_database_and_epoch_cannot_replace_the_opening_verifier() {
         let (world, handle, capability) = hot_writer().await;
-        let log = database_log(&world, handle, capability.segment().db());
+        let log = database_log(&world, handle, capability.segment().log_ref());
         let mut opening = log.clone();
         opening.set_fixture_verifier(Arc::new(logkeeper_testkit::TestIdentities::new()));
         let writer = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
@@ -4274,7 +4221,7 @@ mod tests {
             entered: tokio::sync::Notify,
         }
         impl crate::database_scope::CellWriteFence for PauseAfterReply {
-            fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> {
+            fn check(&self, _: &CellName) -> BoxFuture<'_, ReadResult<()>> {
                 Box::pin(async move {
                     if self.checks.fetch_add(1, Ordering::Relaxed) == 1 {
                         self.entered.notify_one();
@@ -4286,7 +4233,7 @@ mod tests {
         }
 
         let (world, handle, capability) = hot_writer().await;
-        let log = database_log(&world, handle, capability.segment().db());
+        let log = database_log(&world, handle, capability.segment().log_ref());
         let fence = Arc::new(PauseAfterReply::default());
         let writer = Seat::new(capability, Vec::new(), std::time::Instant::now)
             .with_cell_write_fence(Some(fence.clone()));
@@ -4329,14 +4276,14 @@ mod tests {
 
     async fn buffered_reply_after_recovery(deliver: bool) {
         let (world, handle, capability) = hot_writer().await;
-        let db = capability.segment().db().clone();
-        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+        let db = capability.segment().log_ref().clone();
+        let scope = named("cell", "pool");
         let log = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(
                 rtdb_effects::system::monotonic(),
                 Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
-            ).database(uuid::Uuid::from_u128(db.db.0))
+            ).database(uuid::Uuid::from_u128(db.log.0))
         };
         let seat = crate::segment_log::SeatedLog {
             log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now)),
@@ -4392,14 +4339,14 @@ mod tests {
 
     async fn faulted_reads() -> (crate::segment_log::SeatedLog, Arc<logkeeper_testkit::FaultLog<MemoryLog>>) {
         let (world, handle, capability) = hot_writer().await;
-        let db = capability.segment().db().clone();
+        let db = capability.segment().log_ref().clone();
         let faults = Arc::new(logkeeper_testkit::FaultLog::new(handle));
         let log = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(
                 rtdb_effects::system::monotonic(), faults.clone(), state.segment_keys(), state.identities(),
-                crate::CellLimits::TEST_DEFAULT, logkeeper_contract::Scope { cell: db.cell, pool: db.pool },
-            ).database(uuid::Uuid::from_u128(db.db.0))
+                crate::CellLimits::TEST_DEFAULT, named("cell", "pool"),
+            ).database(uuid::Uuid::from_u128(db.log.0))
         };
         let seat = crate::segment_log::SeatedLog {
             log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now)),
@@ -4460,15 +4407,15 @@ mod tests {
     async fn recover_append_settles_the_retained_claim_by_its_packet_not_its_position() {
         let (world, handle, capability) = hot_writer().await;
         let verifier = identities(&world);
-        let db = capability.segment().db().clone();
-        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+        let db = capability.segment().log_ref().clone();
+        let scope = named("cell", "pool");
         let log = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(
                 rtdb_effects::system::monotonic(),
                 Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
             )
-            .database(uuid::Uuid::from_u128(db.db.0))
+            .database(uuid::Uuid::from_u128(db.log.0))
         };
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
 
@@ -4491,7 +4438,7 @@ mod tests {
 
         let next = Lsn(claim.last().0 + 1);
         seat.append(next, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-        let other = vec![Record::plain(bytes::Bytes::from_static(b"y"), [9; 32])];
+        let other = vec![Record::new(bytes::Bytes::from_static(b"y"), [9; 32])];
         let forged = AppendExpectation::for_records(s1.id, next, &other, None).unwrap();
         seat.stand().mark_unknown_claim(claim);
         seat.stand().mark_unknown_claim(forged);
@@ -4532,8 +4479,8 @@ mod tests {
             self.inner.append_with_ceiling(at, records, max_wall_us, start)
         }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
-        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-            self.inner.checkpoint(through, root, last_masking)
+        fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
+            self.inner.checkpoint(through, root)
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
@@ -4544,18 +4491,18 @@ mod tests {
         }
     }
 
-    fn database_log(world: &Arc<std::sync::Mutex<MemoryLogWorld>>, handle: MemoryLog, db: &logkeeper_contract::DbRef) -> DatabaseLog {
-        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+    fn database_log(world: &Arc<std::sync::Mutex<MemoryLogWorld>>, handle: MemoryLog, db: &LogRef) -> DatabaseLog {
+        let scope = named("cell", "pool");
         let state = world.lock().unwrap();
         crate::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
-            .database(uuid::Uuid::from_u128(db.db.0))
+            .database(uuid::Uuid::from_u128(db.log.0))
     }
 
     #[tokio::test(start_paused = true)]
     async fn an_undecided_settlement_fences_only_once_keeper_time_passes_its_wait() {
         let (world, handle, capability) = hot_writer().await;
         let verifier = identities(&world);
-        let log = database_log(&world, handle, &capability.segment().db().clone());
+        let log = database_log(&world, handle, &capability.segment().log_ref().clone());
         let seat = Seat::new(Box::new(ScriptedSettlement { inner: capability, replay: None }), Vec::new(), std::time::Instant::now);
         let s1 = seat.segment();
         let first = seat.append(s1.genesis.base, record(), AppendKind::Other, verifier).await.unwrap().end();
@@ -4584,7 +4531,7 @@ mod tests {
     async fn a_displaced_seat_never_resumes_on_a_live_settlement() {
         let (world, handle, capability) = hot_writer().await;
         let verifier = identities(&world);
-        let db = capability.segment().db().clone();
+        let db = capability.segment().log_ref().clone();
         let log = database_log(&world, handle, &db);
         let old = capability.segment().clone();
         let seat = Seat::new(
@@ -4595,10 +4542,10 @@ mod tests {
             panic!("a quorum holds the append before the seat is displaced");
         };
         assert_eq!((held.segment(), held.last()), (old.id, old.genesis.base));
-        let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), db.cell.clone(), db.pool.clone(), Arc::new(NoRoots));
+        let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), db.cluster.clone(), db.owner.clone());
         world.lock().unwrap().silence([1; 32]);
         let head = logkeeper_contract::HeadReads::head(&fencer, &db).await.unwrap().expect("a head");
-        let Sealed::Hot { .. } = fencer.seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap()
+        let Sealed::Hot { .. } = fencer.seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
         else { panic!("the fencer takes the head") };
         seat.stand().mark_unknown();
 
@@ -4612,13 +4559,13 @@ mod tests {
         struct Fenced;
 
         impl crate::database_scope::CellWriteFence for Fenced {
-            fn check(&self, _: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>> {
+            fn check(&self, _: &CellName) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>> {
                 Box::pin(async { Err(Refusal::Fenced) })
             }
         }
 
         let (world, handle, capability) = hot_writer().await;
-        let log = database_log(&world, handle, &capability.segment().db().clone());
+        let log = database_log(&world, handle, &capability.segment().log_ref().clone());
         let old = capability.segment().clone();
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now).with_cell_write_fence(Some(Arc::new(Fenced)));
         seat.stand().mark_unknown();
@@ -4631,7 +4578,7 @@ mod tests {
     #[tokio::test]
     async fn ordinary_roll_rejects_an_interior_chain_substitution_below_the_same_tip() {
         let (world, handle, capability) = hot_writer().await;
-        let log = database_log(&world, handle, capability.segment().db());
+        let log = database_log(&world, handle, capability.segment().log_ref());
         let seat = crate::segment_log::SeatedLog {
             log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now)),
             epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
@@ -4683,7 +4630,7 @@ mod tests {
             let (log, _) = open(1);
             let created = log.create(bytes::Bytes::new()).await.unwrap();
             let Sealed::Hot { head, writer } = log.seal(
-                created.version, Next::Hot { checkpoint: None, last_allowed: None },
+                created.version, Next::Open { checkpoint: None, last_allowed: None },
             ).await.unwrap() else { panic!("expected the original writer") };
             let clock = effects.monotonic().clone();
             let seat = Seat::new(writer, Vec::new(), move || clock.now().into_std()).with_segment_registration();
@@ -4701,7 +4648,7 @@ mod tests {
             let opening = FrameOpening { header, record_leaf: [7; 32] };
             let commitment = opening.commitment().unwrap();
             let stored = StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
-            let mut pending = seat.send(origin.genesis.base, vec![Record::plain(stored, commitment)],
+            let mut pending = seat.send(origin.genesis.base, vec![Record::new(stored, commitment)],
                 AppendKind::Other, Arc::clone(&log.verifier)).await.unwrap();
             let reply = std::future::poll_fn(|cx| pending.poll_unobserved(cx)).await.unwrap();
             let claim = reply.packet().expectation();
@@ -4739,7 +4686,7 @@ mod tests {
     #[tokio::test]
     async fn cancelled_roll_restores_custody_even_after_a_concurrent_observation() {
         let (world, handle, capability) = hot_writer().await;
-        let log = database_log(&world, handle, capability.segment().db());
+        let log = database_log(&world, handle, capability.segment().log_ref());
         let seat = crate::segment_log::SeatedLog {
             log, writer: Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now).with_segment_registration()),
             epoch: rtdb_value::coord::WriterEpoch(7), witnessed: Arc::default(),
@@ -4818,7 +4765,7 @@ mod tests {
             release: tokio::sync::Notify,
         }
         impl crate::database_scope::CellWriteFence for Pause {
-            fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> {
+            fn check(&self, _: &CellName) -> BoxFuture<'_, ReadResult<()>> {
                 Box::pin(async move {
                     if self.armed.swap(false, Ordering::AcqRel) {
                         self.entered.notify_one();
@@ -4830,7 +4777,7 @@ mod tests {
         }
 
         let (world, handle, capability) = hot_writer().await;
-        let log = database_log(&world, handle, capability.segment().db());
+        let log = database_log(&world, handle, capability.segment().log_ref());
         let fence = Arc::new(Pause::default());
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now)
             .with_cell_write_fence(Some(fence.clone()));
@@ -4904,15 +4851,15 @@ mod tests {
     async fn rolled_end_derives_authentic_predecessor_end_and_refuses_evicted_or_unrelated_segments() {
         let (world, handle, capability) = hot_writer().await;
         let verifier = identities(&world);
-        let db = capability.segment().db().clone();
-        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+        let db = capability.segment().log_ref().clone();
+        let scope = named("cell", "pool");
         let log = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(
                 rtdb_effects::system::monotonic(),
                 Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
             )
-            .database(uuid::Uuid::from_u128(db.db.0))
+            .database(uuid::Uuid::from_u128(db.log.0))
         };
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
         let s1 = seat.segment();
@@ -4970,9 +4917,9 @@ mod tests {
 
         let (world, handle, capability) = hot_writer().await;
         let verifier = identities(&world);
-        let db = capability.segment().db().clone();
-        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
-        let database = uuid::Uuid::from_u128(db.db.0);
+        let db = capability.segment().log_ref().clone();
+        let scope = named("cell", "pool");
+        let database = uuid::Uuid::from_u128(db.log.0);
         let log = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(

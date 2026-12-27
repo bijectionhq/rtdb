@@ -51,7 +51,7 @@ pub(crate) fn created(
         .map_err(birth_refused)?;
     let (database, writer_epoch) = birth.created().ok_or_else(|| internal("adapter create has invalid birth evidence"))?;
     let same_subject = database.0.as_slice() == database_id && birth.lineage_policy() == lineage_policy;
-    let same_place = genesis.db.cell.as_str() == scope.cell.as_str() && genesis.db.pool.name.as_str() == scope.pool.as_str();
+    let same_place = genesis.log_ref.cluster.as_str() == scope.cell.as_str() && genesis.log_ref.owner.group.as_str() == scope.pool.as_str();
     let same_key = genesis.feed_key.as_bytes() == expected_feed_key;
     if !receipt_step::names_birth(same_subject, writer_epoch.0, scope_ref.writer_epoch, same_place, same_key) {
         return Err(internal("adapter create birth evidence names another decision"));
@@ -124,7 +124,7 @@ pub(crate) fn attached(attached: &proto::Created, child_id: &[u8]) -> Result<(),
     };
     let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(evidence)
         .map_err(|_| internal("adapter attach has invalid birth evidence"))?;
-    let (same_child, same_cell) = (birth.child().0.as_slice() == child_id, genesis.db.cell.as_str() == scope.cell.as_str());
+    let (same_child, same_cell) = (birth.child().0.as_slice() == child_id, genesis.log_ref.cluster.as_str() == scope.cell.as_str());
     if !receipt_step::names_child(same_child, birth.branch().is_some(), same_cell) {
         return Err(internal("adapter attach birth evidence names another decision"));
     }
@@ -305,7 +305,7 @@ fn cold_restore_marker(
     if !receipt_step::marker_batch(
         source_through.0, marker_lsn.0, writer.genesis.base.0, batch.previous_last.0, batch.last.0,
         evidence.source_root.len(),
-        successor.pool == writer.genesis.db.pool.name.as_str() && successor.cell == writer.genesis.db.cell.as_str(),
+        successor.pool == writer.genesis.log_ref.owner.group.as_str() && successor.cell == writer.genesis.log_ref.cluster.as_str(),
         record.frame_digest.as_ref() == opened.opening().header.digest().as_slice(),
     ) || !receipt_step::marker_versions(
         (signed.cap_position.0, signed.marker_version.0, signed.cap_time_micros),
@@ -323,22 +323,22 @@ mod restore_tests {
     use crate::protocol::decode::cell::{DecodedRestore, LifecycleDecodeError};
 
     fn restore_genesis(signer: &logkeeper_contract::Signer, database: [u8; 16]) -> logkeeper_contract::SegmentGenesis {
-        use crate::protocol::seal_evidence::tests::{genesis, seal};
-        use logkeeper_contract::{CellId, Checkpoint, CheckpointEvidence, DbId, FeedKey, Predecessor, chain_base};
+        use crate::protocol::seal_evidence::tests::{empty, genesis, seal};
+        use logkeeper_contract::{Checkpoint, CheckpointEvidence, ClusterId, FeedKey, LogId, Predecessor, chain_base};
 
-        let mut source = genesis(signer, 1, Predecessor::Empty);
-        source.db.db = DbId(u128::from_be_bytes(database));
-        source.feed_key = FeedKey::for_database(source.db.db);
-        source.db.pool = logkeeper_testkit::test_pool("p");
-        source.db.cell = CellId::new("c").unwrap();
+        let mut source = genesis(signer, 1, empty());
+        source.log_ref.log = LogId(u128::from_be_bytes(database));
+        source.feed_key = FeedKey::for_log(source.log_ref.log);
+        source.log_ref.owner = logkeeper_testkit::test_group("p");
+        source.log_ref.cluster = ClusterId::new("c").unwrap();
         let source = logkeeper_testkit::bind_writer(source);
         let seal = seal(signer, &source, 0, 8, chain_base(source.id()), [8; 32], 8);
         let predecessor = Predecessor::Checkpoint(Box::new(Checkpoint {
-            db: source.db.clone(), through: seal.last, chain: seal.chain, root: [2; 32], last_masking: Lsn(0),
+            log_ref: source.log_ref.clone(), through: seal.last, chain: seal.chain, opaque_root_digest: [2; 32],
             evidence: CheckpointEvidence::Committed { genesis: source.header(), batch_seal: seal },
         }));
         let mut marker = genesis(signer, 9, predecessor);
-        marker.db = source.db;
+        marker.log_ref = source.log_ref;
         marker.feed_key = source.feed_key;
         logkeeper_testkit::bind_writer(marker)
     }
@@ -623,12 +623,12 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_terminal_receipt_proves_the_version_of_its_final_cut_with_nothing_else() {
-        use crate::protocol::seal_evidence::tests::{genesis, sealed_frame};
-        use logkeeper_contract::{Predecessor, Signer};
+        use crate::protocol::seal_evidence::tests::{empty, genesis, sealed_frame};
+        use logkeeper_contract::Signer;
 
         let writer = Signer::generate().unwrap();
-        let segment = genesis(&writer, 1, Predecessor::Empty);
-        let parent = segment.db.db.0.to_be_bytes();
+        let segment = genesis(&writer, 1, empty());
+        let parent = segment.log_ref.log.0.to_be_bytes();
         let split = proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
             children: [4, 2].map(|child| proto::SplitChild { database_id: vec![child; 16].into(), filter_digest: vec![9; 32].into() }).to_vec(),
             source: None,
@@ -669,11 +669,11 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_fork_carries_an_exact_seal_of_the_batch_holding_its_cut_that_verifies_alone() {
-        use crate::protocol::seal_evidence::{self, tests::{genesis, seal}};
-        use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
+        use crate::protocol::seal_evidence::{self, tests::{empty, genesis, seal}};
+        use logkeeper_contract::{Signer, chain_base, chain_link};
 
         let writer = Signer::generate().unwrap();
-        let segment = genesis(&writer, 1, Predecessor::Empty);
+        let segment = genesis(&writer, 1, empty());
         let two = chain_link(&chain_base(segment.id()), &[2; 32]);
         let batch = seal(&writer, &segment, 2, 5, two, chain_link(&two, &[5; 32]), 5);
         let exact = seal_evidence::seal_evidence(&segment, Some(&batch), proto::SealKind::Exact);
@@ -686,7 +686,7 @@ mod seal_terminal_tests {
         let fork = |position, parent_seal| proto::ForkRequest {
             purpose: proto::ForkPurpose::Branch.into(),
             child_database_id: vec![3; 16].into(),
-            parent_cut: Some(proto::Cut { database_id: segment.db.db.0.to_be_bytes().to_vec().into(), position: Some(position), time_micros: Some(10) }),
+            parent_cut: Some(proto::Cut { database_id: segment.log_ref.log.0.to_be_bytes().to_vec().into(), position: Some(position), time_micros: Some(10) }),
             parent_seal: Some(parent_seal),
             retry_key: vec![9; 32].into(),
             bound_to: Some(proto::fork_request::BoundTo::ParentsAudience(proto::Empty {})),
@@ -720,11 +720,11 @@ mod seal_terminal_tests {
 
 #[cfg(test)]
 mod suspension_tests {
-    use logkeeper_contract::{Predecessor, Signer};
+    use logkeeper_contract::Signer;
     use rtdb_history::frame_facts::AlignedFacts;
 
     use super::*;
-    use crate::protocol::seal_evidence::tests::{genesis, sealed_frame};
+    use crate::protocol::seal_evidence::tests::{empty, genesis, sealed_frame};
 
     const DATABASE: [u8; 16] = [1; 16];
 
@@ -749,9 +749,9 @@ mod suspension_tests {
     const DISTANCE: u64 = 100;
 
     fn segment(writer: &Signer) -> logkeeper_contract::SegmentGenesis {
-        let mut segment = genesis(writer, 1, Predecessor::Empty);
-        segment.db.db = logkeeper_contract::DbId(u128::from_be_bytes(DATABASE));
-        segment.feed_key = logkeeper_contract::FeedKey::for_database(segment.db.db);
+        let mut segment = genesis(writer, 1, empty());
+        segment.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
+        segment.feed_key = logkeeper_contract::FeedKey::for_log(segment.log_ref.log);
         logkeeper_testkit::bind_writer(segment)
     }
 
@@ -911,7 +911,7 @@ mod suspension_tests {
     fn fork_request_validation_enforces_typed_disjoint_entries_and_the_entry_cap() {
         use super::seal_terminal_tests::decoded_fork;
         let writer = Signer::generate().unwrap();
-        let parent_seal = sealed_frame(&writer, &genesis(&writer, 1, Predecessor::Empty), 0, 4, 4, 0).0;
+        let parent_seal = sealed_frame(&writer, &genesis(&writer, 1, empty()), 0, 4, 4, 0).0;
         use proto::{fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range::End};
         let base = |entries| proto::ForkRequest {
             purpose: proto::ForkPurpose::Branch.into(),

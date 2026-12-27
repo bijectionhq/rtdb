@@ -23,8 +23,6 @@ verus! {
 
 pub open spec fn one_sender(writer: bool, witness: bool, database: bool) -> bool { writer && witness && database }
 
-pub open spec fn earlier(one: u64, other: u64) -> u64 { if one <= other { one } else { other } }
-
 }
 
 /// `stored` is the room of an append, and `decoded` that of a record before compression.
@@ -47,12 +45,6 @@ pub(super) fn carriage(length: usize, stored: usize, decoded: usize) -> Carriage
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> beacon && !folds_none))]
 pub(super) fn folds_twice(beacon: bool, folds_none: bool) -> bool {
     beacon && !folds_none
-}
-
-/// The last masking record that a head may name: none above the end that it names.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == earlier(last, target)))]
-pub(super) fn masking_end(last: u64, target: u64) -> u64 {
-    if last <= target { last } else { target }
 }
 
 /// Groups follow one another only where one seat sent them: its writer, its witness and its database.

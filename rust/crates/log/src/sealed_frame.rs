@@ -4,17 +4,18 @@
 mod sealed_frame_step;
 
 pub use logkeeper_contract::Lsn;
-use logkeeper_contract::{PlainBatch, PlainCommitmentPath, Replication};
+use logkeeper_contract::{LogRef, PlainBatch, PlainCommitmentPath, Replication};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_history::commit_proof::CommitProof;
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_domain::placement::DbRef;
 use rtdb_value::byte_reader::Reader;
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
-use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{seal_pack::malformed, search_window::{Round, Window}, writer_seal::WriterSeal}};
+use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{log_address, seal_pack::malformed, search_window::{Round, Window}, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -199,7 +200,7 @@ impl SealedFrame {
 
     /// Binds the opening to the database and physical position nominated by its reader.
     fn checked_opening(&self, database: DatabaseId, at: Lsn) -> Result<VerifiedOpening> {
-        if !sealed_frame_step::opening_matches(self.position()?.0, at.0, self.witness.genesis.db.db.0.to_be_bytes() == database.0) {
+        if !sealed_frame_step::opening_matches(self.position()?.0, at.0, self.witness.genesis.log_ref.log.0.to_be_bytes() == database.0) {
             return Err(malformed());
         }
         self.frame.verify(&self.witness, at)
@@ -300,7 +301,7 @@ impl SealedBirth {
 
     pub fn opened_birth(&self, facts: &dyn FrameFacts) -> Result<Birth> {
         let birth = facts.birth(&self.verified()?)?.ok_or_else(malformed)?;
-        if birth.database().0 != self.witness.genesis.db.db.0.to_be_bytes() { return Err(malformed()); }
+        if birth.database().0 != self.witness.genesis.log_ref.log.0.to_be_bytes() { return Err(malformed()); }
         Ok(birth)
     }
 
@@ -393,13 +394,18 @@ impl SealedRestore {
         self.opening.fields.link().mark()
     }
 
-    pub fn verify(&self, db: &logkeeper_contract::DbRef, facts: &dyn FrameFacts) -> Result<()> {
+    /// Whether this restore belongs to `db` and its writer signed it.
+    pub fn verify(&self, db: &DbRef, facts: &dyn FrameFacts) -> Result<()> {
+        if !log_address::names(&self.sealed.genesis.log_ref, db) { return Err(malformed()); }
+        self.verify_signed(facts)
+    }
+
+    fn verify_signed(&self, facts: &dyn FrameFacts) -> Result<()> {
         let genesis = &self.sealed.genesis;
         let seal = self.sealed.seal.as_ref().ok_or_else(malformed)?;
         let marker = self.opening.fields.marker_position;
         self.frame.replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
-        if !genesis.db.same_database(db)
-            || !genesis.well_formed_with_replication(self.frame.replication)
+        if !genesis.well_formed_with_replication(self.frame.replication)
             || !seal.holds(marker)
         {
             return Err(malformed());
@@ -411,11 +417,16 @@ impl SealedRestore {
     }
 
     pub fn encode(&self, facts: &dyn FrameFacts) -> Result<Vec<u8>> {
-        self.encode_for(&self.sealed.genesis.db, facts)
+        self.verify_signed(facts)?;
+        self.encoded()
     }
 
-    pub(crate) fn encode_for(&self, db: &logkeeper_contract::DbRef, facts: &dyn FrameFacts) -> Result<Vec<u8>> {
-        self.verify(db, facts)?;
+    pub(crate) fn encode_for(&self, log: &LogRef, facts: &dyn FrameFacts) -> Result<Vec<u8>> {
+        if !self.sealed.genesis.log_ref.same_log(log) { return Err(malformed()); }
+        self.encode(facts)
+    }
+
+    fn encoded(&self) -> Result<Vec<u8>> {
         let witness = self.sealed.bytes().ok_or_else(malformed)?;
         let frame_opening = self.frame.opening.encode()?;
         let opening = self.opening.encode()?;
@@ -459,7 +470,7 @@ impl SealedRestore {
         };
         let opening = RestoredRecordOpening::decode(opening_bytes)?;
         let restore = Self { sealed, frame, opening };
-        restore.verify(&restore.sealed.genesis.db, facts)?;
+        restore.verify_signed(facts)?;
         Ok(restore)
     }
 }
@@ -467,8 +478,8 @@ impl SealedRestore {
 #[cfg(test)]
 pub(crate) mod tests {
     use logkeeper_contract::{
-        BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
-        Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
+        BatchSeal, ClusterId, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId,
+        Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root, root_digest,
     };
 
     use rtdb_history::frame_header::{
@@ -492,19 +503,18 @@ pub(crate) mod tests {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            db: DbRef {
-                cell: CellId::new("cell").unwrap(),
-                pool: logkeeper_testkit::test_pool("pool"),
-                db: DbId(7),
+            log_ref: LogRef {
+                cluster: ClusterId::new("cell").unwrap(),
+                owner: logkeeper_testkit::test_group("pool"),
+                log: LogId(7),
             },
             feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
             base,
-            predecessor: Predecessor::Empty,
+            predecessor: Predecessor::Empty { opaque_root_digest: root_digest(b"root") },
             members,
-            masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(base.0 - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS),
         })
@@ -624,7 +634,7 @@ pub(crate) mod tests {
         }
         assert!(batch.clone().take(Lsn(0)).is_err(), "below the batch");
         assert!(batch.clone().take(Lsn(4)).is_err(), "above the batch");
-        let database = super::DatabaseId(batch.witness.genesis.db.db.0.to_be_bytes());
+        let database = super::DatabaseId(batch.witness.genesis.log_ref.log.0.to_be_bytes());
         let version = super::Version(22);
         let located = super::find_home_frame(database, version, Lsn(1), Lsn(3), &rtdb_history::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
@@ -686,7 +696,7 @@ pub(crate) mod tests {
             assert_eq!(SealedFrames::open(witness.clone(), openings.clone(), policy).is_ok(), accepted);
             assert_eq!(SealedFrame::from_pack(witness, openings, Lsn(first), policy).is_ok(), accepted);
         };
-        let child = genesis.db.db.0;
+        let child = genesis.log_ref.log.0;
         check(1, vec![born(child)], true);
         check(1, vec![born(child + 1)], false);
         check(2, vec![born(child)], false);
@@ -703,7 +713,7 @@ pub(crate) mod tests {
             &signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [8; 32], root, commit,
         );
         let checkpoint = Checkpoint {
-            db: genesis.db.clone(), through: Lsn(3), chain: [8; 32], root: [6; 32], last_masking: Lsn(0),
+            log_ref: genesis.log_ref.clone(), through: Lsn(3), chain: [8; 32], opaque_root_digest: [6; 32],
             evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal: sign([7; 32], Lsn(3)) },
         };
         let mut kept = WriterSeal { genesis: genesis.clone(), seal: Some(sign([7; 32], Lsn(0))) };
@@ -825,7 +835,7 @@ pub(crate) mod tests {
         let commitment = opening.commitment().unwrap();
         let root = plain_root(at, [commitment].into_iter()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, at);
-        let database = super::DatabaseId(genesis.db.db.0.to_be_bytes());
+        let database = super::DatabaseId(genesis.log_ref.log.0.to_be_bytes());
         let frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening], logkeeper_contract::Replication::Standard).unwrap().take(at).unwrap();
         let search = |frame: SealedFrame| super::find_home_frame(
             database, super::Version(1), at, at, &rtdb_history::frame_facts::AlignedFacts,

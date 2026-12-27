@@ -10,8 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use logkeeper_contract::{CellId, NodeId as KeeperNodeId};
+use logkeeper_contract::NodeId as KeeperNodeId;
 use rtdb_blob::{RegisterSpace, StorageRoot, memory::MemoryBlobStore};
+use rtdb_domain::{names::CellName, placement::PoolId};
 use rtdb_effects::Effects;
 use rtdb_identity::{CONTROL_POOL, ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, Policy, Renewal};
 use rtdb_identity::local::LocalAuthority;
@@ -221,7 +222,7 @@ impl MemoryMedia {
     }
 
     fn open_with_keepers(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds, keepers: Keepers) -> Result<Self> {
-        let cell = CellId::new(MEMORY_CELL).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_MEDIA, "The memory cell is not a cell name"))?;
+        let cell = CellName::try_from(MEMORY_CELL.to_owned())?;
         let (set, ports) = match keepers {
             Keepers::OnDisk => {
                 rtdb_log::memory::in_process_with_clock_bounds(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
@@ -489,7 +490,7 @@ impl MemoryMedia {
         rtdb_identity::issuer_records::StorageBinding::in_memory(self.key_home.domain().as_str())
     }
 
-    async fn registered_log_pool(&self, name: &str) -> Result<logkeeper_contract::PoolId> {
+    async fn registered_log_pool(&self, name: &str) -> Result<PoolId> {
         let pool = rtdb_cell_records::pool_name::data_pool(name)?;
         let records = rtdb_cell_records::records::ControlRecords::new(self.registers.clone());
         records.bind_pool_domain(&pool, &self.binding()).await?;
@@ -661,7 +662,7 @@ mod tests;
 #[cfg(feature = "sim")]
 pub struct SimulatedKeyReader {
     keys: Arc<keyhome::SegmentKeys>,
-    db: logkeeper_contract::DbRef,
+    log: logkeeper_contract::LogRef,
     segment: logkeeper_contract::SegmentId,
 }
 
@@ -669,17 +670,17 @@ pub struct SimulatedKeyReader {
 impl SimulatedKeyReader {
     /// Start a separate lease while the named fixture key is still live.
     pub async fn reopen(&self, media: &MemoryMedia) -> Result<Self> {
-        media.lease_orphan(&self.db, self.segment).await
+        media.lease_orphan(&self.log, self.segment).await
     }
 
     /// Observe this exact name through a new KeyHome cache, including after puncture.
     pub async fn fresh_remaining(&self, media: &MemoryMedia) -> Result<Option<Duration>> {
-        let fresh = Self { keys: media.log_keys.segment_keys().await?, db: self.db.clone(), segment: self.segment };
+        let fresh = Self { keys: media.log_keys.segment_keys().await?, log: self.log.clone(), segment: self.segment };
         fresh.remaining().await
     }
 
     pub async fn remaining(&self) -> Result<Option<Duration>> {
-        match self.keys.leased_segment_key(self.db.pool.name.as_str(), self.db.db, self.segment).await {
+        match self.keys.leased_segment_key(self.log.owner.group.as_str(), self.log.log, self.segment).await {
             Ok((_, remaining)) => Ok(Some(remaining)),
             Err(keyhome::Error::Punctured) => Ok(None),
             Err(error) => Err(Anomaly::from_code(crate::errors::KEY_HOME, format!("Lease read: {error:?}"))),
@@ -690,9 +691,9 @@ impl SimulatedKeyReader {
 #[cfg(feature = "sim")]
 impl MemoryMedia {
     pub(crate) async fn lease_orphan(
-        &self, db: &logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+        &self, log: &logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId,
     ) -> Result<SimulatedKeyReader> {
-        let reader = SimulatedKeyReader { keys: self.log_keys.segment_keys().await?, db: db.clone(), segment };
+        let reader = SimulatedKeyReader { keys: self.log_keys.segment_keys().await?, log: log.clone(), segment };
         if !reader.remaining().await?.is_some_and(|left| !left.is_zero() && left <= logkeeper_contract::L_KEY) {
             return Err(Anomaly::from_code(crate::errors::KEY_HOME, "No live lease before primary retirement"));
         }
@@ -703,7 +704,7 @@ impl MemoryMedia {
     /// created keys enter the fixture, never an installed extent.
     #[allow(clippy::expect_used, reason = "Only simulations and tests link it.")]
     pub(crate) async fn create_orphans(
-        &self, db: &logkeeper_contract::DbRef, version: logkeeper_contract::HeadVersion,
+        &self, log: &logkeeper_contract::LogRef, version: logkeeper_contract::HeadVersion,
     ) -> Result<Vec<logkeeper_contract::SegmentId>> {
         use logkeeper_contract::SegmentKeys as _;
         let mut name = [0; 16];
@@ -715,7 +716,7 @@ impl MemoryMedia {
             let segment = logkeeper_contract::SegmentId(u128::from_be_bytes(name));
             let mut key = [0; 32];
             self.effects.entropy().fill_bytes(&mut key).map_err(rtdb_effects::entropy_failed)?;
-            keys.create(db, segment, version, &keyhome::Key32::new(key)).await
+            keys.create(log, segment, version, &keyhome::Key32::new(key)).await
                 .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
             ids.push(segment);
         }
@@ -723,31 +724,31 @@ impl MemoryMedia {
     }
 
     #[allow(clippy::expect_used, reason = "The simulation uses one fixed storage domain.")]
-    fn fault_target(db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> String {
-        let domain = logkeeper_contract::DomainId::new(MEMORY_DOMAIN).expect("fixed memory domain");
-        logkeeper_proto::segment_key_object(&domain, db, segment)
+    fn fault_target(log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId) -> String {
+        let scope = logkeeper_contract::ScopeId::new(MEMORY_DOMAIN).expect("fixed memory domain");
+        logkeeper_proto::segment_key_object(&scope, log, segment)
     }
 
     /// Keep the walked predecessor available across paged live sweeps.
     /// Only conditional writes fail. Reads and all protection checks still run.
     pub fn hold_primary(&self, segment: &logkeeper_contract::SegmentRef) {
-        let path = Self::fault_target(segment.db().db, segment.id);
+        let path = Self::fault_target(segment.log_ref().log, segment.id);
         self.primary.faults.lock().insert(path, Default::default());
     }
 
     pub fn release_primary(&self, segment: &logkeeper_contract::SegmentRef) -> bool {
-        let path = Self::fault_target(segment.db().db, segment.id);
+        let path = Self::fault_target(segment.log_ref().log, segment.id);
         self.primary.faults.lock().remove(&path).is_some()
     }
 
-    pub(crate) fn block_secondary(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) {
-        let path = Self::fault_target(db, segment);
+    pub(crate) fn block_secondary(&self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId) {
+        let path = Self::fault_target(log, segment);
         self.recovery.faults.lock().insert(path, Default::default());
     }
 
     /// Restore availability only. A later follow still has to write the tombstone.
-    pub fn resume_secondary(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> bool {
-        let path = Self::fault_target(db, segment);
+    pub fn resume_secondary(&self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId) -> bool {
+        let path = Self::fault_target(log, segment);
         self.recovery.faults.lock().get_mut(&path)
             .is_some_and(|writes| !std::mem::replace(&mut writes.available, true))
     }
@@ -755,9 +756,9 @@ impl MemoryMedia {
     /// Restore the path but lose the first successful conditional response.
     /// The observer receives no tag and the follower must read back the bytes.
     pub fn resume_secondary_losing_reply(
-        &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+        &self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId,
     ) -> Option<tokio::sync::oneshot::Receiver<()>> {
-        let path = Self::fault_target(db, segment);
+        let path = Self::fault_target(log, segment);
         let mut faults = self.recovery.faults.lock();
         let writes = faults.get_mut(&path)?;
         if writes.available { return None; }
@@ -768,8 +769,8 @@ impl MemoryMedia {
     }
 
     /// First polls, returned Busy errors and successful conditional writes since the fault was armed.
-    pub fn secondary_writes(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> Option<(u64, u64, u64)> {
-        let path = Self::fault_target(db, segment);
+    pub fn secondary_writes(&self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId) -> Option<(u64, u64, u64)> {
+        let path = Self::fault_target(log, segment);
         self.recovery.faults.lock().get(&path).map(|writes| (writes.polled, writes.busy, writes.stored))
     }
 }

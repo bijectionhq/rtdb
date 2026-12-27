@@ -102,24 +102,12 @@ fn tagged_standing_round_trip(tag: &[u8], body: &[u8])
     }
 }
 
-fn inline_collection_and_retained_slots_round_trip(section: usize, retained: bool)
-    requires section == 0 || section == 8 || section == 24,
-{
-    let digest = if retained { 32usize } else { 0usize };
-    let total = section + digest;
-    let prefix = head_annex_step::collection_prefix(total);
-    assert(prefix == Some(section));
-    if let Some(width) = prefix {
-        assert(width <= total && total - width == digest);
-    }
-}
-
-proof fn neutral_append_tags_round_trip(present: bool)
+proof fn append_tags_round_trip(present: bool)
     ensures head_annex_step::parsed(head_annex_step::tag(present)) == Some(present),
 {
 }
 
-proof fn accepted_neutral_tags_are_canonical(byte: u8, present: bool)
+proof fn accepted_append_tags_are_canonical(byte: u8, present: bool)
     requires head_annex_step::parsed(byte) == Some(present),
     ensures head_annex_step::tag(present) == byte,
 {

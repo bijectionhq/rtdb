@@ -7,6 +7,7 @@ namespace RTDB.System.Multi.FreshJournal
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 open ThirdTenure (Keeper Synchronized)
 open RepeatedFaults (reported24)
 open RootPublication (Reservation Checks Publication)

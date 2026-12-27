@@ -39,6 +39,7 @@ theorem checkpoint_decision (requested : Nat) (verify : Option Nat) (target floo
 
 open RTDB.Reclaim RTDB.Reclaim.Replacement
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 open RecoveredImage
 
 noncomputable section

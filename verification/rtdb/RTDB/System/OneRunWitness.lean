@@ -38,8 +38,7 @@ serves segments 1 and 2, and writer 1 opens segment 3.
 ## What this does not show
 
 That the code makes such an execution, or that each longer one meets the premises. No control write, no evidence write,
-no park, no fork and no declared loss is in it, so `Made.control`, `Made.rested` and the second case of `Birth` are not
-used here.
+no park, no fork and no declared loss is in it, so `Made.control` and `Made.rested` are not used here.
 
 Lean was not run on this file.
 -/
@@ -339,8 +338,8 @@ private theorem state_dropped (n S : Nat) : (state (n + 1)).dropped S =
 private theorem state_frontier (n : Nat) : (state (n + 1)).frontier =
     match ops[n]? with | some o => (o.after (state n)).frontier | none => (state n).frontier := by
   rw [state_succ]; cases ops[n]? <;> rfl
-private theorem state_pool (n : Nat) : (state (n + 1)).pool =
-    match ops[n]? with | some o => (o.after (state n)).pool | none => (state n).pool := by
+private theorem state_group (n : Nat) : (state (n + 1)).group =
+    match ops[n]? with | some o => (o.after (state n)).group | none => (state n).group := by
   rw [state_succ]; cases ops[n]? <;> rfl
 private theorem state_now (n : Nat) : (state (n + 1)).now =
     match ops[n]? with | some o => (o.after (state n)).now | none => (state n).now := by
@@ -384,8 +383,8 @@ private theorem Op.after_dropped (s : Config) (o : Op) (S : Nat) : (o.after s).d
     match o with | .release T => upd s.dropped T true S | _ => s.dropped S := by cases o <;> rfl
 private theorem Op.after_frontier (s : Config) (o : Op) : (o.after s).frontier =
     match o with | .close _ _ E _ => E | _ => s.frontier := by cases o <;> rfl
-private theorem Op.after_pool (s : Config) (o : Op) : (o.after s).pool =
-    match o with | .close _ _ _ _ => 0 | _ => s.pool := by cases o <;> rfl
+private theorem Op.after_group (s : Config) (o : Op) : (o.after s).group =
+    match o with | .close _ _ _ _ => 0 | _ => s.group := by cases o <;> rfl
 
 attribute [local irreducible] state
 
@@ -398,12 +397,12 @@ local macro "state_ev" : tactic =>
       ↓state_created, ↓state_gone, ↓state_head, ↓state_ver,
       ↓state_installed, ↓state_hotAt, ↓state_wlen, ↓state_wcommit,
       ↓state_acc, ↓state_aacc, ↓state_fenced, ↓state_sealed,
-      ↓state_erased, ↓state_dropped, ↓state_frontier, ↓state_pool,
+      ↓state_erased, ↓state_dropped, ↓state_frontier, ↓state_group,
       Op.after_gen, Op.after_keys, Op.after_keyExpected, Op.after_drawn,
       Op.after_created, Op.after_gone, Op.after_head, Op.after_ver,
       Op.after_installed, Op.after_hotAt, Op.after_wlen, Op.after_wcommit,
       Op.after_acc, Op.after_aacc, Op.after_fenced, Op.after_sealed,
-      Op.after_erased, Op.after_dropped, Op.after_frontier, Op.after_pool,
+      Op.after_erased, Op.after_dropped, Op.after_frontier, Op.after_group,
       state_zero, born, Sys.init, ops,
       List.getElem?_cons_succ, List.getElem?_cons_zero,
       upd,
@@ -942,7 +941,7 @@ def birthPoint : Checkpoint Digest Nat := ⟨0, 0, records, .sealed 1⟩
 
 /-- One fold makes the image: it takes the record 7 and ends on the digest that the certificate names. -/
 theorem grown {j : Nat} (late : 24 ≤ j) : Grown H 0 run calls step 0 [] j ck [7] := by
-  refine .fold (p := birthPoint) (parent := []) (base := 0) (seen := [7]) (.born birthPoint rfl (.inl rfl))
+  refine .fold (p := birthPoint) (parent := []) (base := 0) (seen := [7]) (.born birthPoint rfl rfl)
     (Agree.refl _ _) ?_ ⟨rfl, rfl, ?_⟩ ?_ (certificate late)
   · intro i r there
     match i, there with
@@ -1120,7 +1119,7 @@ def setting (G : Nat → Ledger Nat Nat Nat) : Setting Nat Nat Nat Digest Nat wh
   genesis := g2
   policy := .standard
   T := 3
-  pool := 0
+  group := 0
   round := ⟨seen, 3, none, 3⟩
   query := 1
   asked := inRun run G 35
@@ -1285,7 +1284,7 @@ theorem roots : ∀ r p, root r p → 0 + image.cut r = p.through ∧
   have same : p = cond r ck birthPoint := rooted
   subst same
   cases r with
-  | false => exact ⟨rfl, 0, Nat.zero_le _, .born birthPoint rfl (.inl rfl)⟩
+  | false => exact ⟨rfl, 0, Nat.zero_le _, .born birthPoint rfl rfl⟩
   | true => exact ⟨rfl, 24, by decide, grown (Nat.le_refl 24)⟩
 
 def one : Disk Nat Bool := { birth Nat false with acked := (birth Nat false).acked ++ [7] }

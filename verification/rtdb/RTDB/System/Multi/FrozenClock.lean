@@ -10,6 +10,7 @@ namespace RTDB.System.Multi.FrozenClock
 
 open CheckpointMaterial
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootWitness)
 open RecoveredImage (Header)
 open RootOpening
 open FrozenPredecessor (afterB six)
@@ -279,14 +280,14 @@ theorem quiet_decision {V A C : Type}
     entriesAtCut, read, sent, (submitted p).2.2⟩
 
 variable {D : Type} [DecidableEq D]
-  {disk : Published.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
+  {disk : Log.RootStore.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
   {digest : Header D → D} {noRoot : D} {candidate : RootWitness Nat D}
   {reader : Header D → Option (Tree × List Clock)}
 
 /-- The media premise belongs to the authenticated opener.
 Range validity and equality with the live batch clock are derived here. -/
 theorem replay
-    (opened : Published.Opens disk policy digest noRoot candidate reader (image r, [first, second])) :
+    (opened : Log.RootStore.Opens disk policy digest noRoot candidate reader (image r, [first, second])) :
     (r.readTable r.thirteen).map (fun e =>
       (Repr.Catalog.publish (before r.material.oldDigest) 53 e.2).1.live) =
         (selected disk candidate.ref reader).map (fun pair => required pair.1) ∧

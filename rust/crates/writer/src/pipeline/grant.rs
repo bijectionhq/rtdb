@@ -10,7 +10,7 @@
 //!   returned to the acting side as [`EquivocationReport`] so the cell releases the seat and records what
 //!   the recorder could not.
 
-use logkeeper_contract::DbRef;
+use rtdb_domain::placement::DbRef;
 use rtdb_store::{register::Db};
 use rtdb_value::coord::SuspensionFence;
 use rtdb_value::error::{Anomaly, HeldScope, Result};
@@ -68,7 +68,7 @@ impl WriterAdmission {
             ScopeVerdict::Stale => Anomaly::from_code(crate::errors::WRITER_EPOCH_STALE,
                 format!("Writer epoch {writer_epoch} is outside the current serving scope")),
         };
-        Err(in_scope(error, Db(rtdb_log::log_address::database(db)), current_epoch, db.pool.name.as_str(), db.cell.as_str()))
+        Err(in_scope(error, Db(db.db), current_epoch, db.pool.name.as_str(), db.cell.as_str()))
     }
 
     /// Refuses writer actions and commits that require an unsuspended database.

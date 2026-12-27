@@ -3403,7 +3403,6 @@ mod tests {
         use std::time::Duration;
         use logkeeper_contract::{Next, SealEnvelope, Sealed};
         use crate::pipeline::test_support::gated::{Gate, GatedWriter};
-        use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
 
         struct StepClock {
@@ -3447,9 +3446,9 @@ mod tests {
             crate::pipeline::test_support::cell_logs::CellLogs::scope(),
         ).with_append_capacity(Arc::clone(&capacity)).database(DATABASE);
         let current = log.head().await.unwrap();
-        let root = ColdImage::of_cold_head(&current.value).unwrap();
+        let root = cell.logs.image_of(DATABASE, &current).await;
         let Sealed::Hot { head, writer } = log.heads().seal(
-            SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot seal") };
         let gate = Gate::new();
         let mut sent_rx = gate.sent.subscribe();
@@ -3581,7 +3580,6 @@ mod tests {
         use std::time::Duration;
         use logkeeper_contract::{Next, SealEnvelope, Sealed};
         use crate::pipeline::test_support::gated::{Gate, GatedWriter};
-        use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
 
         struct StepClock {
@@ -3621,9 +3619,9 @@ mod tests {
             crate::pipeline::test_support::cell_logs::CellLogs::scope(),
         ).with_append_capacity(Arc::clone(&capacity)).database(DATABASE);
         let current = log.head().await.unwrap();
-        let root = ColdImage::of_cold_head(&current.value).unwrap();
+        let root = cell.logs.image_of(DATABASE, &current).await;
         let Sealed::Hot { head, writer } = log.heads().seal(
-            SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot seal") };
         let gate = Gate::new();
         let mut sent_rx = gate.sent.subscribe();

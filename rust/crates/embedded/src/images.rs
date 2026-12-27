@@ -2,17 +2,15 @@
 //!
 //! The log's directory seals an image and its root, each under a key of its own that only the directory has. The root is a
 //! small file with the tip that the image covers and the digest of the sealed image. The checkpoint of the log signs the digest
-//! of the root file, and the head of the log carries the digest of the one that the log was created over. An image is erased
-//! when the directory drops its keys, and what is left of it opens nothing.
+//! of the root file, and the first segment of the log names the digest of the one that the log was created over. The log knows
+//! no more of a root than that, so it is read back here before a checkpoint may erase what it covers. An image is erased when
+//! the directory drops its keys, and what is left of it opens nothing.
 use std::{io, sync::Arc};
 
 use bijection_effects::Entropy;
 use bytes::Bytes;
-use logkeeper_contract::{
-    BoxFuture, Checkpoint, Digest32, FetchedRoot, RootBasis, RootFetch, RootLookup, RootReference, root_digest,
-};
+use logkeeper_contract::{Checkpoint, Digest32, root_digest};
 use logkeeper_local::{PayloadError, PayloadId, SealedPayload};
-use parking_lot::Mutex;
 use rtdb_history::decision_log::Tip;
 use rtdb_value::{coord::Version, ordered_hex::hex_bytes};
 use sha2::{Digest as _, Sha256};
@@ -26,7 +24,7 @@ mod images_step;
 
 const ROOT: &str = ".root";
 const IMAGE: &str = ".image";
-/// The root that a log is created over. No checkpoint names it, and the annex of the head has its digest.
+/// The root that a log is created over. No checkpoint names it, and the first segment of the log has its digest.
 const BIRTH: &str = "birth";
 
 fn invalid(message: &'static str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message) }
@@ -69,16 +67,23 @@ impl Basis {
     fn digest(&self) -> &Digest32 {
         match self {
             Self::Birth(digest) => digest,
-            Self::Checkpoint(checkpoint) => &checkpoint.root,
+            Self::Checkpoint(checkpoint) => &checkpoint.opaque_root_digest,
         }
     }
 
     fn name(&self) -> String {
         match self {
             Self::Birth(_) => BIRTH.to_owned(),
-            Self::Checkpoint(checkpoint) => hex_bytes(&checkpoint.root),
+            Self::Checkpoint(checkpoint) => hex_bytes(&checkpoint.opaque_root_digest),
         }
     }
+}
+
+/// A checkpoint whose root and image were read back from the directory. Only this one may end a segment or erase what it covers.
+pub(crate) struct Proven(Checkpoint);
+
+impl Proven {
+    pub(crate) fn checkpoint(&self) -> &Checkpoint { &self.0 }
 }
 
 fn filed(file: &str) -> io::Result<Filed> {
@@ -158,6 +163,19 @@ impl Images {
         Ok((Root { incarnation: manifest.incarnation, name, bytes, payloads }, manifest.tip, image))
     }
 
+    /// Reads back what `checkpoint` names, which has to cover the log up to `tip`.
+    pub(crate) fn prove(&self, checkpoint: Checkpoint, tip: Tip) -> io::Result<Proven> {
+        self.read_back(&checkpoint.opaque_root_digest, tip)?;
+        Ok(Proven(checkpoint))
+    }
+
+    fn read_back(&self, digest: &Digest32, tip: Tip) -> io::Result<()> {
+        let name = hex_bytes(digest);
+        let (_, manifest) = self.open_root(&name, digest)?;
+        if manifest.tip != tip { return Err(invalid("the root covers another tip")); }
+        self.sealed_image(&name, &manifest).map(drop)
+    }
+
     fn open_root(&self, name: &str, signed: &Digest32) -> io::Result<(Bytes, Manifest)> {
         let bytes = Bytes::from(self.files.get(&format!("{name}{ROOT}"))?);
         if root_digest(&bytes) != *signed { return Err(invalid("the log vouches for another root")); }
@@ -166,9 +184,14 @@ impl Images {
         Ok((bytes, manifest))
     }
 
-    fn open_image(&self, name: &str, manifest: &Manifest) -> io::Result<(PayloadId, Zeroizing<Vec<u8>>)> {
+    fn sealed_image(&self, name: &str, manifest: &Manifest) -> io::Result<Bytes> {
         let sealed = Bytes::from(self.files.get(&format!("{name}{IMAGE}"))?);
         if <[u8; 32]>::from(Sha256::digest(&sealed)) != manifest.digest { return Err(invalid("the root names another image")); }
+        Ok(sealed)
+    }
+
+    fn open_image(&self, name: &str, manifest: &Manifest) -> io::Result<(PayloadId, Zeroizing<Vec<u8>>)> {
+        let sealed = self.sealed_image(name, manifest)?;
         let id = payload_id(&sealed)?;
         Ok((id, self.unseal(Filed::Image, name == BIRTH, sealed)?))
     }
@@ -242,36 +265,6 @@ impl Manifest {
     }
 }
 
-fn fetched(root: &Root, checkpoint: &Checkpoint) -> FetchedRoot {
-    FetchedRoot {
-        bytes: root.bytes.clone(), db: checkpoint.db.clone(), through: checkpoint.through, chain: checkpoint.chain,
-        basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
-    }
-}
-
-/// The roots whose bytes this opening has. The log asks for them when it checks that a checkpoint covers what it erases.
-#[derive(Default)]
-pub(crate) struct Roots(Mutex<Vec<FetchedRoot>>);
-
-impl Roots {
-    /// Makes `checkpoint`'s root available to `RootFetch` while keeping any earlier root until `hold` commits.
-    pub(crate) fn stage(&self, root: &Root, checkpoint: &Checkpoint) {
-        self.0.lock().push(fetched(root, checkpoint));
-    }
-
-    /// The root of `checkpoint`, in place of every earlier one.
-    pub(crate) fn hold(&self, root: &Root, checkpoint: &Checkpoint) {
-        *self.0.lock() = vec![fetched(root, checkpoint)];
-    }
-}
-
-impl RootFetch for Roots {
-    fn fetch_root<'a>(&'a self, reference: &'a RootReference) -> BoxFuture<'a, RootLookup> {
-        let found = self.0.lock().iter().find(|root| root.reference().as_ref() == Some(reference)).cloned();
-        Box::pin(std::future::ready(found.map_or(RootLookup::Absent, RootLookup::Found)))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use logkeeper::NodePorts;
@@ -309,7 +302,7 @@ mod tests {
         fn new() -> Self {
             let directory = tempfile::tempdir().unwrap();
             let medium = Medium::Directory(directory.path().join("log"));
-            let client = Client::open(&medium, Key32::new([1; 32]), crate::own_installation(&ID).unwrap(), Arc::default(),
+            let client = Client::open(&medium, Key32::new([1; 32]), crate::own_installation(&ID).unwrap(),
                 NodePorts::host(), Opening::Create).unwrap();
             Self { client, shelf: Arc::default(), _directory: directory }
         }
@@ -357,6 +350,22 @@ mod tests {
         assert!(ours.read(&born(&birth)).is_err());
         assert!(ours.read(&born(&next)).is_err());
         assert!(!shelf.holds(b"the image") && !shelf.holds(b"the next image"));
+    }
+
+    #[test]
+    fn a_root_is_read_back_whole_and_at_its_own_tip() {
+        let desk = Desk::new();
+        let (images, shelf) = (desk.images(ID), &desk.shelf);
+        let (tip, other) = (Tip::birth(Version(0)), Tip { sequence: 1, ..Tip::birth(Version(0)) });
+        let birth = images.write_birth(tip, b"birth").unwrap();
+        let root = images.write(&birth, tip, b"image").unwrap();
+        let digest = root_digest(&root.bytes);
+        images.read_back(&digest, tip).unwrap();
+        assert_eq!(images.read_back(&digest, other).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        shelf.put(&format!("{}{IMAGE}", root.name), b"torn").unwrap();
+        assert_eq!(images.read_back(&digest, tip).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        shelf.remove(&format!("{}{ROOT}", root.name)).unwrap();
+        assert_eq!(images.read_back(&digest, tip).unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
     #[test]

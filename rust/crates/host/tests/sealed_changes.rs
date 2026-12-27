@@ -320,7 +320,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let through = receipt.basis.position();
     let oid = writer.confirmed_head().await.unwrap().snapshot().table_entry(&table().table_ref()).unwrap().oid;
     let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Sealed { .. }));
     drop(writer);
 
     let logs = Arc::new(CellLogs(cell.logs().clone()));
@@ -389,7 +389,7 @@ impl ParkedOwner {
     /// Parks as a cell does: seals the head cold, then drops the segment that the parked root covers.
     async fn park(&self, writer: rtdb_writer::WriterHandle) {
         let log = self.log();
-        let Head::Hot { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is hot") };
+        let Head::Open { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is hot") };
         let segment = logkeeper_contract::SegmentRef::new(genesis);
         let parked = writer.park_cold().await.unwrap();
         let cold = writer.seal_parked(parked).await.unwrap();
@@ -623,7 +623,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Sealed { .. }));
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);
@@ -858,7 +858,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     let parked = child.park_cold().await.unwrap();
-    assert!(matches!(child.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
+    assert!(matches!(child.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Sealed { .. }));
     drop(child);
 
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(child_db.0).await)).await.unwrap());
@@ -907,7 +907,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert!(delivery.grant(&cancellation).await.is_err());
     drop(live);
     let parked = child.park_cold().await.unwrap();
-    assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
+    assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Sealed { .. }));
     drop(child);
 
     cell.logs().set_time(500_000_000);
@@ -1339,7 +1339,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     cell.logs().reach_interval(150, 150);
     let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
     let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Sealed { .. }));
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);
@@ -1588,7 +1588,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let tail = write(6, vec![data(b"old-tail", old), data(b"new-tail", new)]).await;
     let reverted = write(7, vec![grant(old)]).await;
     let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Sealed { .. }));
     cell.logs().set_time(500_000_000);
     let terminal = seal_with_hold(&logs, &registers, "orders", db, successor, None, Some(Timestamp(1_000_000_000))).await;
     assert!(reverted <= terminal);
@@ -1747,7 +1747,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let (hot, _) = child_attachment.family_subject_page(MemberRead::Writer, &child_history, &grant, &routes,
         subject, MemberSubjectWork::Intake, 1, &cancel).await.unwrap();
     let parked = child.park_cold().await.unwrap();
-    assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
+    assert!(matches!(child.seal_parked(parked).await.unwrap().value, Head::Sealed { .. }));
 
     let child = DatabaseId::from(child_id);
     let family_root = DatabaseId::from(parent_id);
@@ -1803,5 +1803,5 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         }),
     ]), None, DecisionScope::unrestricted()).await.unwrap();
     assert!(read_parked().await.is_empty());
-    assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Cold(_)));
+    assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Sealed { .. }));
 }

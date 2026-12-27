@@ -97,7 +97,7 @@ impl PoolDues for PeerPoolDues {
         match log.head().await {
             Ok(head) => {
                 rtdb_log::checked_head(&log, &head.value)?;
-                Ok(Some(Pool::new(head.pool.name.as_str())))
+                rtdb_cell_records::pool_name::holder(&head).map(Some)
             }
             Err(Refusal::NotFound) => Ok(None),
             Err(error) => Err(rtdb_log::log_error(error)),

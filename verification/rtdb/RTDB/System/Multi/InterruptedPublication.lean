@@ -8,7 +8,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.InterruptedPublication
 
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.InterruptedRecovery (transfer_iff)
+open RTDB.Log.RootStore (Object RootPolicy RootRef RootWitness Transfer delivered_iff lookup receiveMany syncWrites synced_value)
 open _root_.Logkeeper.Ideal
 open RootPublication RetirementA
 
@@ -73,7 +73,7 @@ theorem registered_transfer {p : Plan} {catalog : C} {prior : NativePublication.
       boot book ↔ (book.value.roots p.id.through).winner.bind resolve = some candidate.ref ∧
         candidate.ref ∈ keys := by
     unfold boot
-    rw [transfer_iff _ _ _ held checked, atCut]
+    rw [delivered_iff _ _ _ held checked, atCut]
   rw [rule prior, rule (p.pending catalog prior), rule (p.registered catalog prior),
     (staged (catalog := catalog) fresh).2, projection fresh, free]
   by_cases ready : p.unrooted = none

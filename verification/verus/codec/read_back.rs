@@ -73,7 +73,7 @@ fn a_record_is_read_back<
 >(
     fp: [u8; 32], receipt: &[u8], tail: &[u8],
     owners: Vec<Framed>, after: Vec<Framed>, family: String, schema: SchemaId, pack: P, unpack: U, text: T,
-    epoch: u64, witnesses: &[Witness], compress: C, inflate: I, Ghost(expand): Ghost<entry::Inflate>,
+    masking: bool, epoch: u64, witnesses: &[Witness], compress: C, inflate: I, Ghost(expand): Ghost<entry::Inflate>,
 )
     requires
         submessage::utf8(text),
@@ -89,7 +89,7 @@ fn a_record_is_read_back<
         forall|bytes: &[u8], n: usize, v: Option<Vec<u8>>|
             #[trigger] inflate.ensures((bytes, n), v) ==> v == expand(bytes@, n),
         witnesses@.len() <= u32::MAX,
-        16 + 24 * witnesses@.len() + MAX_DECODED_RECORD_BYTES <= isize::MAX,
+        17 + 24 * witnesses@.len() + MAX_DECODED_RECORD_BYTES <= isize::MAX,
         entry::can_store::<Witness>(witnesses@.len() as int),
         forall|i: int| 0 <= i < witnesses@.len() ==> (#[trigger] witnesses@[i]).1 <= witnesses@[i].2,
         owners@.len() + after@.len() < usize::MAX,
@@ -161,7 +161,7 @@ fn a_record_is_read_back<
     if raw.len() > MAX_DECODED_RECORD_BYTES { return; }
     let compressed = compress(raw.as_slice());
     let candidate = match &compressed { Some(bytes) => Some(bytes.as_slice()), None => None };
-    let recovered = entry_round_trip(epoch, witnesses, raw.as_slice(), candidate, inflate, Ghost(expand));
+    let recovered = entry_round_trip(masking, epoch, witnesses, raw.as_slice(), candidate, inflate, Ghost(expand));
 
     let opened = sections_open(sections.as_slice(), recovered.as_slice(), text);
     let section = &opened[at];

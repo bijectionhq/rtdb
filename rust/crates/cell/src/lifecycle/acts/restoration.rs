@@ -157,7 +157,7 @@ fn astray() -> Anomaly {
 
 impl LifecycleActs {
     /// Restore: when `keep_as` is named, first forks the current state to it; then restores `db`
-    /// to the target, bracketed by both reports (restore leaves `Cold` with no writer seated),
+    /// to the target, bracketed by both reports (restore leaves `Sealed` with no writer seated),
     /// and carries the recorded [`RestoreReceipt`] (with cut proof and marker seal) in the outcome.
     /// A restore or a Resume left pending by an earlier call is ended first. When the restore was this order's, its receipt
     /// answers.

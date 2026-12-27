@@ -50,13 +50,16 @@ use ledger::{MAX_LINEAGE_WALK, ServedLedger, ServedRecord, TailEnd};
 
 use bijection_effects::Monotonic;
 use logkeeper_contract::{
-    BoxFuture, ClockBounds, DbId, DbRef, Head, HeadReads, Heads, EvidenceVerifier, Lsn, Member, SegmentId, SegmentReads,
+    BoxFuture, ClockBounds, EvidenceVerifier, Head, HeadReads, Heads, LogId, LogRef, Lsn, Member, NodeId, SegmentId, SegmentReads,
 };
 use parking_lot::Mutex;
+use rtdb_domain::{names::CellName, placement::{DbRef, PoolId}};
 use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard, Notify};
 use uuid::Uuid;
+
+use crate::log_address;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod breaks;
@@ -178,7 +181,7 @@ impl crate::PoolLog {
         ))?;
         let log = self.database(db);
         let head = log.head().await.map_err(crate::log_error)?;
-        if head.pool != log.db.pool {
+        if !log.holds_pool(&head) {
             return Err(crate::log_error(logkeeper_contract::Refusal::NotInScope));
         }
         crate::checked_head(&log, &head.value)?;
@@ -190,11 +193,11 @@ impl crate::PoolLog {
     }
 }
 
-/// Where the served log is: the roles that open it and the database it is.
+/// Where the served log is: the roles that open it and the log it is.
 struct Opener {
     heads: Arc<dyn Heads>,
     reads: Arc<dyn HeadReads>,
-    db: DbRef,
+    log: LogRef,
     verifier: Arc<dyn EvidenceVerifier>,
     monotonic: Arc<dyn Monotonic>,
     silence: Silence,
@@ -203,9 +206,9 @@ struct Opener {
 /// A walk still owed: the served segment's end lies at or before `at` on its database's lineage.
 #[derive(Clone)]
 struct Walk {
-    /// The database whose lineage is walked: the key home decides a tombstoned segment of it
+    /// The log whose lineage is walked: the key home decides a tombstoned segment of it
     /// ([`SegmentReads::genesis`]).
-    db: DbRef,
+    log: LogRef,
     at: SegmentId,
     members: Vec<Member>,
     steps: usize,
@@ -217,7 +220,7 @@ trait ReadGenesis {
 
 impl ReadGenesis for &(dyn SegmentReads + '_) {
     async fn read(&mut self, walk: &Walk) -> logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef> {
-        self.genesis(&walk.db, walk.at, &walk.members).await
+        self.genesis(&walk.log, walk.at, &walk.members).await
     }
 }
 
@@ -225,7 +228,7 @@ impl ReadGenesis for &(dyn SegmentReads + '_) {
 #[derive(Default)]
 struct Owed {
     records: Vec<ServedRecord>,
-    walks: BTreeMap<(DbId, SegmentId), Walk>,
+    walks: BTreeMap<(LogId, SegmentId), Walk>,
 }
 
 /// A dropped pass may already have consumed the only notification. A
@@ -296,7 +299,7 @@ impl Revocations {
         monotonic: Arc<dyn Monotonic>, bounds: ClockBounds,
     ) -> Self {
         Self {
-            opener: Opener { heads, reads, db, verifier, monotonic, silence: Silence::assumed(bounds) },
+            opener: Opener { heads, reads, log: log_address::log_ref(&db), verifier, monotonic, silence: Silence::assumed(bounds) },
             log: AsyncMutex::new(None),
             ledger: Mutex::new(ServedLedger::default()),
             owed: Mutex::default(),
@@ -327,11 +330,11 @@ impl Revocations {
     pub fn works(&self) -> bool { self.breaks.lock().works() }
 
     /// The database that this served log is.
-    pub fn database(&self) -> Uuid { Uuid::from_u128(self.opener.db.db.0) }
+    pub fn database(&self) -> Uuid { log_address::database_id(self.opener.log.log) }
 
     /// The segment that the served log's head names, `None` where it names none.
     pub async fn segment(&self) -> Result<Option<SegmentId>> {
-        let head = self.opener.reads.head(&self.opener.db).await.map_err(crate::log_error)?;
+        let head = self.opener.reads.head(&self.opener.log).await.map_err(crate::log_error)?;
         Ok(head.and_then(|head| head.value.segment()).map(|segment| segment.id))
     }
 
@@ -348,11 +351,11 @@ impl Revocations {
     /// databases with an open claim, for the caller to read their heads.
     pub async fn open(&self) -> Result<Vec<Uuid>> {
         let _turn = self.leave_to_settler(self.log().await)?;
-        Ok(self.ledger.lock().open_databases().into_iter().map(|db| Uuid::from_u128(db.0)).collect())
+        Ok(self.ledger.lock().open_databases().into_iter().map(log_address::database_id).collect())
     }
 
     /// Whether every open claim of `db` is on the segment that `head` still names. Nothing decides such a claim yet.
-    pub(crate) fn only_unended(&self, db: DbId, head: &Head) -> bool {
+    pub(crate) fn only_unended(&self, db: LogId, head: &Head) -> bool {
         self.ledger.lock().open(db).all(|tail| matches!(TailEnd::of(tail.segment(), head), TailEnd::Open))
     }
 
@@ -368,7 +371,7 @@ impl Revocations {
         *self.log.lock().await = None;
         let mut turn = self.log().await?;
         let open = !self.ledger.lock().open_databases().is_empty();
-        let head = self.opener.reads.head(&self.opener.db).await.map_err(crate::log_error)?.ok_or_else(crate::no_head)?;
+        let head = self.opener.reads.head(&self.opener.log).await.map_err(crate::log_error)?.ok_or_else(crate::no_head)?;
         *turn = None;
         Ok((head, open))
     }
@@ -384,7 +387,7 @@ impl Revocations {
             let mut spent = Duration::ZERO;
             let (log, replayed) = loop {
                 match ServedLog::open(
-                    self.opener.heads.as_ref(), self.opener.reads.as_ref(), self.opener.db.clone(),
+                    self.opener.heads.as_ref(), self.opener.reads.as_ref(), self.opener.log.clone(),
                     Arc::clone(&self.opener.verifier),
                 )
                 .await
@@ -449,7 +452,7 @@ impl Revocations {
     /// (`claim_above_loss_once`); on a tail that loss already revoked it appends and raises nothing
     /// (`ServedLedger::above_loss`, `loss_bounds_claim`).
     pub async fn serve(&self, db: Uuid, segment: SegmentId, base: Lsn, claim: ServedClaim) -> Result<()> {
-        let db = DbId(db.as_u128());
+        let db = log_address::log_id(db);
         let mut log = self.leave_to_settler(self.log().await)?;
         let (owed, above_loss) = {
             let ledger = self.ledger.lock();
@@ -471,13 +474,14 @@ impl Revocations {
     /// ([`Self::settle_owed`]) appends both; the incident is raised when its record is in the log. The walk reads geneses
     /// of `database`, whose key home decides a tombstoned one ([`SegmentReads::genesis`]).
     pub(crate) fn settle(&self, database: &DbRef, head: &Head) {
-        let db = database.db;
+        let log = log_address::log_ref(database);
+        let db = log.log;
         let mut owed = self.owed.lock();
         let ledger = self.ledger.lock();
         for tail in ledger.open(db) {
             match TailEnd::of(tail.segment(), head) {
                 TailEnd::Before { segment, members } => {
-                    owed.walks.entry((db, tail.segment())).or_insert(Walk { db: database.clone(), at: segment, members, steps: 0 });
+                    owed.walks.entry((db, tail.segment())).or_insert(Walk { log: log.clone(), at: segment, members, steps: 0 });
                 }
                 end => owed.records.extend(ServedLedger::settlement(db, tail, &end)),
             }
@@ -519,7 +523,7 @@ impl Revocations {
 
     /// Walks one lineage back for the end of the segment that `served` names, as far as one pass goes. This walk and every
     /// unvisited one stay in the queue while a genesis is awaited, and the observer's lock is never held over I/O.
-    async fn walk_back(&self, genesis: &mut impl ReadGenesis, served: (DbId, SegmentId), mut walk: Walk) -> Result<()> {
+    async fn walk_back(&self, genesis: &mut impl ReadGenesis, served: (LogId, SegmentId), mut walk: Walk) -> Result<()> {
         let (_, segment_served) = served;
         let start = walk.at;
         loop {
@@ -534,13 +538,13 @@ impl Revocations {
             };
             match TailEnd::of_predecessor(segment_served, &segment.genesis.predecessor) {
                 TailEnd::Before { segment: older, members } => {
-                    let db = segment.db().clone();
+                    let log = segment.log_ref().clone();
                     if let Some(steps) = settle_step::walks_on(walk.steps, MAX_LINEAGE_WALK) {
-                        walk = Walk { db, at: older, members, steps };
+                        walk = Walk { log, at: older, members, steps };
                         continue;
                     }
                     // One pass reads at most MAX_LINEAGE_WALK segments; the walk resumes here at the next pass.
-                    if self.requeue(served, start, Walk { db, at: older, members, steps: 0 }) { self.wake.notify_one(); }
+                    if self.requeue(served, start, Walk { log, at: older, members, steps: 0 }) { self.wake.notify_one(); }
                 }
                 end => self.decide(served, start, &end),
             }
@@ -549,7 +553,7 @@ impl Revocations {
     }
 
     /// Puts the place that a walk from `start` reached in the queue, unless a settlement replaced the walk since.
-    fn requeue(&self, served: (DbId, SegmentId), start: SegmentId, reached: Walk) -> bool {
+    fn requeue(&self, served: (LogId, SegmentId), start: SegmentId, reached: Walk) -> bool {
         let mut owed = self.owed.lock();
         let Some(queued) = owed.walks.get_mut(&served) else { return false; };
         let same = served_step::same_segment(queued.at.0, start.0);
@@ -559,7 +563,7 @@ impl Revocations {
 
     /// Takes a finished walk from `start` out of the queue and owes the record that its `end` decides, unless a settlement
     /// replaced the walk since.
-    fn decide(&self, served: (DbId, SegmentId), start: SegmentId, end: &TailEnd) {
+    fn decide(&self, served: (LogId, SegmentId), start: SegmentId, end: &TailEnd) {
         let (db, segment) = served;
         let ledger = self.ledger.lock();
         let decided = ledger.open(db).find(|tail| served_step::same_segment(tail.segment().0, segment.0))
@@ -594,7 +598,7 @@ impl Revocations {
 
     /// The databases with a claim whose segment's end is not yet settled: the settler reads their heads.
     pub fn open_databases(&self) -> Vec<Uuid> {
-        self.ledger.lock().open_databases().into_iter().map(|db| Uuid::from_u128(db.0)).collect()
+        self.ledger.lock().open_databases().into_iter().map(log_address::database_id).collect()
     }
 
     /// The tails whose segment's end is not yet settled: claims kept, none decided.
@@ -621,7 +625,7 @@ fn untold<'a>(told: &'a ServedLedger, replayed: &'a ServedLedger) -> impl Iterat
 fn raise(incident: &RevocationIncident) {
     tracing::error!(
         target: "rtdb::incident",
-        db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
+        db = %log_address::database_id(incident.db), segment = %incident.segment, position = incident.claim.position.0,
         frontier = incident.frontier.0,
         "A position this process served from an unended tail is above its declared loss's frontier: the store that answered it was revoked",
     );
@@ -640,13 +644,13 @@ fn served_log_error(error: ServedLogError) -> Anomaly {
 /// The served log of the node named `node` in `pool` of `cell`: one database per node, the same across its restarts, so
 /// a restarted process replays what it served before it died. Its id is the first 16 bytes of
 /// `SHA-256("rtdb/served-log\0" ‖ cell ‖ "\0" ‖ node)`.
-pub fn node_served_log(cell: logkeeper_contract::CellId, pool: logkeeper_contract::PoolId, node: logkeeper_contract::NodeId) -> DbRef {
+pub fn node_served_log(cell: CellName, pool: PoolId, node: NodeId) -> DbRef {
     node_log(b"rtdb/served-log\0", cell, pool, node)
 }
 
 /// A database that `node` keeps for itself, named by `domain`.
 pub(crate) fn node_log(
-    domain: &[u8], cell: logkeeper_contract::CellId, pool: logkeeper_contract::PoolId, node: logkeeper_contract::NodeId,
+    domain: &[u8], cell: CellName, pool: PoolId, node: NodeId,
 ) -> DbRef {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -655,7 +659,7 @@ pub(crate) fn node_log(
     hasher.update(b"\0");
     hasher.update(Uuid::from_u128(node.0).to_string().as_bytes());
     let digest = hasher.finalize();
-    DbRef { cell, pool, db: DbId(u128::from_le_bytes(served_step::database_bytes(&digest))) }
+    DbRef { cell, pool, db: Uuid::from_u128(u128::from_le_bytes(served_step::database_bytes(&digest))) }
 }
 
 
@@ -664,10 +668,11 @@ mod tests {
     use std::sync::Arc;
 
     use bytes::Bytes;
-    use logkeeper_contract::{CellId, DurablePoint, EndCause, NoRoots, NodeId, RootBasis};
+    use logkeeper_contract::{DurablePoint, EndCause, SealedCut};
     use logkeeper_testkit::MemoryLog;
 
     use super::*;
+    use crate::{log_address::{cluster, group_id}, memory::named};
 
     const DB: Uuid = Uuid::from_u128(1);
     const OTHER: Uuid = Uuid::from_u128(2);
@@ -736,26 +741,25 @@ mod tests {
 
     /// The served database `id` as its log names it.
     fn database(id: Uuid) -> DbRef {
-        DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(id.as_u128()) }
+        named("c", "p").db(id)
     }
 
     #[test]
     fn reopening_uses_the_same_served_database_only_for_the_same_node() {
-        let cell = CellId::new("c").unwrap();
-        let pool = logkeeper_testkit::test_pool("p");
+        let scope = named("c", "p");
         let world = world();
         let address = |node: u8| {
             let handle = MemoryLog::handle(
-                &world, [node; 32], NodeId(node.into()), cell.clone(), pool.clone(), Arc::new(NoRoots),
+                &world, [node; 32], NodeId(node.into()), cluster(&scope.cell), group_id(&scope.pool),
             );
             let keys = world.lock().unwrap().segment_keys();
             let verifier = world.lock().unwrap().identities();
             let log = crate::PoolLog::over(
                 rtdb_effects::system::monotonic(), Arc::new(logkeeper_testkit::FaultLog::new(handle)),
                 keys, verifier, crate::CellLimits::TEST_DEFAULT,
-                logkeeper_contract::Scope { cell: cell.clone(), pool: pool.clone() },
+                scope.clone(),
             );
-            log.claims().own().unwrap().opener.db.clone()
+            log.claims().own().unwrap().opener.log.clone()
         };
         let first = address(1);
         assert_eq!(first, address(1));
@@ -769,10 +773,9 @@ mod tests {
 
     /// A process of the node: its revocations over its served log in `world`, and the log as segment reads.
     fn process(world: &Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>) -> (Revocations, Arc<MemoryLog>) {
-        let cell = CellId::new("c").unwrap();
-        let pool = logkeeper_testkit::test_pool("p");
-        let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
-        let served = node_served_log(cell, pool, logkeeper_contract::LogNode::log_node(&log));
+        let scope = named("c", "p");
+        let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
+        let served = node_served_log(scope.cell, scope.pool, logkeeper_contract::LogNode::log_node(&log));
         let verifier = world.lock().unwrap().identities();
         (Revocations::over(
             log.clone(), log.clone(), served, verifier, rtdb_effects::system::monotonic(), ClockBounds::DEFAULT,
@@ -788,14 +791,7 @@ mod tests {
             evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
             fences: logkeeper_contract::FenceCertificate::default(),
         };
-        Head::End {
-            end: Lsn(0),
-            root: Some(Bytes::new()),
-            chain: [0; 32],
-            basis: RootBasis::Lost { durable: DurablePoint::Empty, certificate },
-            cause: EndCause::Lost { successor: None },
-            last_masking: Lsn(0),
-        }
+        Head::Ended { cut: SealedCut::empty([0; 32]), cause: EndCause::Lost { durable: DurablePoint::Empty, certificate } }
     }
 
     fn claim(position: u64) -> ServedClaim { ServedClaim { position: Lsn(position) } }
@@ -853,9 +849,9 @@ mod tests {
         ended.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
         drop(ended);
 
-        let (cell, pool) = (CellId::new("c").unwrap(), logkeeper_testkit::test_pool("p"));
-        let log = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), cell.clone(), pool.clone(), Arc::new(NoRoots)));
-        let heads = Arc::new(crate::node_heads::NodeHeads::ended(log.clone(), cell, pool, NodeId(1)));
+        let scope = named("c", "p");
+        let log = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), cluster(&scope.cell), group_id(&scope.pool)));
+        let heads = Arc::new(crate::node_heads::NodeHeads::ended(log.clone(), scope.cell, scope.pool, NodeId(1)));
         let served = heads.served().clone();
         let verifier = world.lock().unwrap().identities();
         let settler = Revocations::over(
@@ -870,11 +866,12 @@ mod tests {
         assert_eq!(settler.raised().len(), 1, "the incident is told before the log ends");
         let (head, open) = settler.replayed_head().await.unwrap();
         assert!(!open);
-        let Head::Hot { genesis, .. } = &head.value else { panic!("the replay leaves a segment of this node") };
+        let Head::Open { genesis, .. } = &head.value else { panic!("the replay leaves a segment of this node") };
         assert_eq!(genesis.writer_node, NodeId(2));
-        let end = logkeeper_contract::Ending::Terminal { expected_end: Lsn(genesis.base.0 - 1), memo: Bytes::new() };
+        let end = logkeeper_contract::Ending::Closed { expected_end: Lsn(genesis.base.0 - 1), memo: Bytes::new() };
+        let served = log_address::log_ref(&served);
         heads.seal(logkeeper_contract::SealEnvelope::new(&served, head.version, logkeeper_contract::Next::End(end))).await.unwrap();
-        assert!(matches!(log.head(&served).await.unwrap().unwrap().value, Head::End { .. }));
+        assert!(matches!(log.head(&served).await.unwrap().unwrap().value, Head::Ended { .. }));
     }
 
     #[tokio::test]
@@ -882,9 +879,9 @@ mod tests {
         let world = world();
         let (revocations, _) = process(&world);
         for id in [DB, OTHER] {
-            let db = database(id);
+            let log = log_address::log_ref(&database(id));
             revocations.owed.lock().walks.insert(
-                (db.db, SegmentId(5)), Walk { db, at: SegmentId(8), members: Vec::new(), steps: 0 },
+                (log.log, SegmentId(5)), Walk { log, at: SegmentId(8), members: Vec::new(), steps: 0 },
             );
         }
         let mut reads = 0;
@@ -906,7 +903,7 @@ mod tests {
         assert!(futures::poll!(Box::pin(revocations.owed())).is_ready());
         let owed = revocations.owed.lock();
         for id in [DB, OTHER] {
-            assert_eq!(owed.walks[&(DbId(id.as_u128()), SegmentId(5))].at, SegmentId(8));
+            assert_eq!(owed.walks[&(log_address::log_id(id), SegmentId(5))].at, SegmentId(8));
         }
     }
 
@@ -924,7 +921,7 @@ mod tests {
             _ = &mut pending => panic!("a claim passed an in-flight settlement"),
             _ = std::future::ready(()) => {}
         }
-        let lost = ServedRecord::Revoked { db: DbId(DB.as_u128()), segment, frontier: Lsn(1) };
+        let lost = ServedRecord::Revoked { db: log_address::log_id(DB), segment, frontier: Lsn(1) };
         revocations.append(&mut turn, &[lost]).await.unwrap();
         drop(turn);
         pending.await.unwrap_err();
@@ -938,7 +935,7 @@ mod tests {
         let segment = SegmentId(5);
         revocations.serve(DB, segment, Lsn(1), claim(4)).await.unwrap();
         // Interrupt after the durable append, before the in-memory fold.
-        let lost = ServedRecord::Revoked { db: DbId(DB.as_u128()), segment, frontier: Lsn(1) };
+        let lost = ServedRecord::Revoked { db: log_address::log_id(DB), segment, frontier: Lsn(1) };
         {
             let mut turn = revocations.log().await.unwrap();
             let mut log = turn.take().unwrap();
@@ -959,7 +956,7 @@ mod tests {
     async fn replayed_loss_before_a_delayed_keep_still_refuses_the_first_crossing() {
         let world = world();
         let (reader, _) = process(&world);
-        let db = DbId(DB.as_u128());
+        let db = log_address::log_id(DB);
         let segment = SegmentId(5);
         reader.serve(DB, segment, Lsn(1), claim(2)).await.unwrap();
         {
@@ -1024,7 +1021,7 @@ mod tests {
         restarted.settle_owed(segments.as_ref()).await.unwrap();
         let raised = restarted.raised();
         assert_eq!(raised.len(), 2, "the claim served before the death raises its one incident after the restart");
-        assert_eq!(raised[1].db, DbId(DB.as_u128()));
+        assert_eq!(raised[1].db, log_address::log_id(DB));
         let (again, _) = process(&world);
         assert!(again.open().await.unwrap().is_empty());
         assert_eq!(again.raised(), raised, "a second restart replays the same feed");
@@ -1035,14 +1032,10 @@ mod tests {
         let world = world();
         let (revocations, segments) = process(&world);
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap();
-        let parked = Head::Cold(logkeeper_contract::ColdImage {
-            cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) },
-            root: Bytes::new(),
-            basis: RootBasis::Empty,
-        });
+        let parked = Head::Sealed { cut: SealedCut::empty([0; 32]), proof: DurablePoint::Empty };
         revocations.settle(&database(DB), &parked);
         revocations.settle_owed(segments.as_ref()).await.unwrap();
-        assert_eq!(revocations.open_count(), 1, "a park whose basis names no segment does not say where segment 5 ended");
+        assert_eq!(revocations.open_count(), 1, "a cut whose proof names no segment does not say where segment 5 ended");
         revocations.settle(&database(DB), &lost_on_five());
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         assert_eq!(revocations.raised().len(), 1);
@@ -1051,11 +1044,10 @@ mod tests {
     #[tokio::test]
     async fn a_served_log_segment_expiry_reseals_and_keeps_the_claim() {
         let world = world();
-        let cell = CellId::new("c").unwrap();
-        let pool = logkeeper_testkit::test_pool("p");
-        let base = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
+        let scope = named("c", "p");
+        let base = MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool));
         let faults = Arc::new(logkeeper_testkit::FaultLog::new(base));
-        let served = node_served_log(cell, pool, logkeeper_contract::LogNode::log_node(&faults));
+        let served = node_served_log(scope.cell, scope.pool, logkeeper_contract::LogNode::log_node(&faults));
         let revocations = Revocations::over(
             Arc::clone(&faults) as Arc<dyn Heads>,
             Arc::clone(&faults) as Arc<dyn HeadReads>,
@@ -1078,7 +1070,7 @@ mod tests {
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
         assert!(revocations.log.lock().await.is_none());
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
-        assert_eq!(revocations.ledger.lock().open(DbId(DB.as_u128())).next().unwrap().claim(), Some(claim(2)));
+        assert_eq!(revocations.ledger.lock().open(log_address::log_id(DB)).next().unwrap().claim(), Some(claim(2)));
         let (restarted, _) = process(&world);
         let open = restarted.open().await.unwrap();
         assert_eq!(open, vec![DB]);
@@ -1088,11 +1080,10 @@ mod tests {
     fn faulty(world: &Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>)
         -> (Revocations, Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Arc<MemoryLog>)
     {
-        let cell = CellId::new("c").unwrap();
-        let pool = logkeeper_testkit::test_pool("p");
-        let handle = || MemoryLog::handle(world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
+        let scope = named("c", "p");
+        let handle = || MemoryLog::handle(world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool));
         let faults = Arc::new(logkeeper_testkit::FaultLog::new(handle()));
-        let served = node_served_log(cell.clone(), pool.clone(), logkeeper_contract::LogNode::log_node(&faults));
+        let served = node_served_log(scope.cell.clone(), scope.pool.clone(), logkeeper_contract::LogNode::log_node(&faults));
         let revocations = Revocations::over(
             Arc::clone(&faults) as Arc<dyn Heads>, Arc::clone(&faults) as Arc<dyn HeadReads>, served,
             world.lock().unwrap().identities(), rtdb_effects::system::monotonic(), ClockBounds::DEFAULT,
@@ -1130,7 +1121,7 @@ mod tests {
 
     #[test]
     fn a_replay_tells_the_incidents_that_this_process_has_not_told() {
-        let db = DbId(DB.as_u128());
+        let db = log_address::log_id(DB);
         let claimed = ServedRecord::Claim { db, segment: SegmentId(5), base: Lsn(1), position: Lsn(3) };
         let lost = ServedRecord::Revoked { db, segment: SegmentId(5), frontier: Lsn(1) };
         // The append of the loss landed and its answer was lost, so this process applied only the claim.

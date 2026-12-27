@@ -4,9 +4,9 @@ set_option autoImplicit false
 
 namespace RTDB.System.Multi.FreshRegister
 
-open _root_.Logkeeper.Composition (RootRef)
+open RTDB.Log.RootStore (RootRef)
+open RTDB.Log.RootObservation (Scope exact_read observe)
 open _root_.Logkeeper.Ideal (BatchSeal history)
-open _root_.Logkeeper.RegisterObservation (Scope observe exact_read)
 open RecoveredImage
 open NativePublication (Tagged cas write)
 open RootPublication (Plan)
@@ -52,7 +52,7 @@ theorem binding {s : Store A D} (db digest : Nat) (im : Image A) (old : D) (b : 
 private def readThrough {s : Store A D} {r : RootRef Nat D} (db : Nat) (book : Tagged D)
     (read : Opened s r) : Opened (view s db book) r :=
   ⟨read.fetched, read.stored, read.loss, read.found,
-    read.matched, read.raised, read.sealedRaise, read.pages, read.available,
+    read.matched, read.raised, read.pages, read.available,
     read.checked, read.canonical, read.decoded⟩
 
 def opened {s : Store A D} {r : RootRef Nat D} (db digest : Nat) (im : Image A) (old : D)
@@ -163,7 +163,7 @@ theorem retry (d rival : D) (different : rival ≠ d) :
   simp
 
 private theorem report_pool (s : ThirdTenure.Keeper R) (S n : Nat) (r : R) (v : Nat → Bool) :
-    (_root_.Logkeeper.ControlPackets.report s S n r v).pool = s.pool := rfl
+    (_root_.Logkeeper.ControlPackets.report s S n r v).group = s.group := rfl
 private theorem report_ver (s : ThirdTenure.Keeper R) (S n : Nat) (r : R) (v : Nat → Bool) :
     (_root_.Logkeeper.ControlPackets.report s S n r v).ver = s.ver := rfl
 
@@ -187,14 +187,14 @@ theorem observed [DecidableEq R] {t : ThirdTenure.Keeper R}
     let cover := codec.putSection 29 pub (.cover id 28)
     let o := FreshFlush.owner codec data batch left right digest
     let u := FreshFlush.tip29 t own a b pub cover
-    let expected : Scope Nat := ⟨db, u.pool, 3, u.ver, book.value.epoch, book.tag, book.value.latest⟩
+    let expected : Scope Nat := ⟨db, u.group, 3, u.ver, book.value.epoch, book.tag, book.value.latest⟩
     u.head = .hot 3 ∧ codec.read o (history u 25) = some (.cut (64, batch)) ∧
     (plan digest).readback 64 d (prior previous) checks (history u)
       (FreshFlush.tableOf codec o) (FreshFlush.sectionOf codec o) 26 28 29 =
       some ((media store db digest im previous).register db 24) ∧
     (observe expected actual ((media store db digest im previous).register db 24).winner
       (fun _ => resolve) ref = some ref ↔
-      actual = ⟨db, t.pool, 3, t.ver, 3, 3, 24⟩ ∧ resolve d = some ref) := by
+      actual = ⟨db, t.group, 3, t.ver, 3, 3, 24⟩ ∧ resolve d = some ref) := by
   intro d digest book id own a b pub cover o u expected
   obtain ⟨_, _, _, _, _, hot, h25, h26, h27, h28, h29⟩ :=
     FreshFlush.packets ready own a b pub cover
@@ -213,11 +213,11 @@ theorem observed [DecidableEq R] {t : ThirdTenure.Keeper R}
       (FreshFlush.tableOf codec o) (FreshFlush.sectionOf codec o) files
       ((congrArg (FreshFlush.sectionOf codec o) h28).trans published)
       ((congrArg (FreshFlush.sectionOf codec o) h29).trans covered)
-  have uPool : u.pool = t.pool := by
+  have uPool : u.group = t.group := by
     simp only [u, FreshFlush.tip29, RegisteredPublication.afterTables, report_pool]
   have uVer : u.ver = t.ver := by
     simp only [u, FreshFlush.tip29, RegisteredPublication.afterTables, report_ver]
-  have shape : expected = ⟨db, t.pool, 3, t.ver, 3, 3, 24⟩ := by
+  have shape : expected = ⟨db, t.group, 3, t.ver, 3, 3, 24⟩ := by
     dsimp only [expected]
     rw [uPool, uVer]
     simp only [book, Plan.finish, accepted, ite_true, Plan.registered,

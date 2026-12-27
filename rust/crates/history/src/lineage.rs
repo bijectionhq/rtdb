@@ -570,6 +570,7 @@ mod tests {
         wrong = aligned;
         wrong.stream = crate::frame_header::FrameStream::Control;
         assert!(signed.open_import(1, wrong).is_none());
+        assert!(!signed.opens_line(1, aligned), "an import is placed by its own root");
         for version in [i64::MAX as u64, (i64::MAX as u64) + 1, u64::MAX] {
             let mut last = point;
             last.cut.basis = Cut::new(lost.0, version);
@@ -582,6 +583,23 @@ mod tests {
         point.filter = None;
         point.cut.basis = Cut::new(lost.0, 0);
         assert!(ForkedBirth::imported(child, lost, point, [3; 32], terms()).is_err());
+    }
+
+    #[test]
+    fn an_ordinary_child_opens_its_own_log_above_the_versions_it_inherits() {
+        use crate::frame_header::{FrameCoordinates, FrameStream};
+        let (child, parent) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
+        let from = ForkPoint { cut: TimedCut { basis: Cut::new(parent.0, 4), system_time: Timestamp(10) }, filter: None };
+        let branch = ForkedBirth::new(child, ForkOrigin::Branch { from }, terms()).unwrap();
+        for (offset, opens) in [(4, true), (9, true), (3, false), (0, false), (-1, false)] {
+            assert_eq!(branch.opens_line(1, FrameCoordinates::aligned(offset)), opens, "{offset}");
+        }
+        assert!(!branch.opens_line(5, FrameCoordinates::aligned(4)), "the child's log begins at one");
+        assert!(!branch.opens_line(1, FrameCoordinates { ordinal: 1, ..FrameCoordinates::aligned(4) }));
+        assert!(!branch.opens_line(1, FrameCoordinates { stream: FrameStream::Control, ..FrameCoordinates::aligned(4) }));
+        let empty = ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost: parent, start: LossStart::Empty }, terms()).unwrap();
+        assert!(empty.opens_line(1, FrameCoordinates::default()));
+        assert!(!empty.opens_line(1, FrameCoordinates::aligned(1)));
     }
 
     #[test]

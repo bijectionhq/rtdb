@@ -10,6 +10,7 @@ namespace RTDB.System.Multi.RetirementAuthority
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (RootDisk RootPolicy Transfer)
 open RTDB.Reclaim RTDB.Reclaim.Replacement
 open LawfulReclamation (Eligible eligible_iff releasedGraph)
 open PhysicalRetirement (afterRelease survivor wipe)

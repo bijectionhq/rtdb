@@ -116,7 +116,7 @@ pub trait ImageHolders: Send + Sync {
     /// barrier cut, seals and publishes its certificate under its own writer tenure, and answers the published cut.
     /// No other node ships it: a seat that moved refuses, and the next barrier certifies the new writer's cut.
     async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut>;
-    /// Seat the exact Cold head of a routed database and certify its normal park on the new writer.
+    /// Seat the exact Sealed head of a routed database and certify its normal park on the new writer.
     async fn refresh_park(&self, db: Db, expected_version: u64) -> Result<()>;
 }
 

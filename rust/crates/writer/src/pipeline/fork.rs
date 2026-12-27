@@ -4,10 +4,10 @@
 //! repeats it, so the child never needs anything of the parent's log.
 //! The birth attempt's edge on the parent's lineage manifest holds that root until the birth settles. The birth
 //! reference holds it from the birth until the child has a registered root of its own or has been disposed.
-//! A child's head is adopted on Logkeeper's `RootBasis::Fork { parent, cap }` (IDEAL §0.2), where `parent` is the
-//! checkpoint of the parent root object the child inherits and `cap` its `through` ([`ChildBasis`]).
-//! The child's log starts a fresh chain there, seeded by `fork_chain(parent, cap)`, and reads nothing of the parent's
-//! segments; the child's log positions are its fold's positions from the cap on.
+//! A child is born on [`RootBasis::Fork`], where `parent` is the checkpoint of the parent root object that the child inherits
+//! ([`ChildBasis`]).
+//! The child's log is its own: it starts at position 0 on the empty chain, and reads nothing of the parent's segments.
+//! Its versions continue those of the parent from the inherited frontier on.
 //! The child inherits the newest root of its parent's that reaches its cut, read as of the cut: a parked parent's root
 //! is that root itself, while an awake parent's is a flush root at or above it.
 
@@ -22,14 +22,15 @@ use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::{fork_scope::ForkScopeFilter, lineage::BirthTerms};
 use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
-use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
+use logkeeper_contract::{Checkpoint, root_digest};
+use rtdb_log::RootBasis;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore};
 use crate::retention::{RetentionSnapshot, floor_step::{Frozen, holds_stand}};
 use rtdb_fold_persisted::history::{inherited_bound, settlement::Settlement};
-use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
+use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, StoredRoots, checkpoint_cut};
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
@@ -52,7 +53,7 @@ use fork_step::{self as step, CutRequest};
 use projection::{Projection, Selection};
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
-/// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
+/// that point's publication, which the child's `RootBasis::Fork` names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChildBasis {
     child: Uuid,
@@ -104,13 +105,13 @@ impl ChildBasis {
         self.exact.map(|cut| (cut.version, cut.time))
     }
 
-    /// The basis the child's head is adopted on.
+    /// The basis that the child is born on.
     pub fn basis(&self) -> RootBasis {
-        RootBasis::Fork { parent: Box::new(self.parent.clone()), cap: self.parent.through }
+        RootBasis::Fork { parent: Box::new(self.parent.clone()) }
     }
 
     async fn registered(&self, store: &UnitStore, child: Uuid) -> Result<RegisteredRetainedRoot> {
-        let parent = Uuid::from_u128(self.parent.db.db.0);
+        let parent = rtdb_log::log_address::database_id(self.parent.log_ref.log);
         if child != self.child { return Err(basis_retired()); }
         RegisteredRetainedRoot::require_fork_pin(store, parent, child, self.owner, Lsn(self.point.at), self.point.root)
             .await?.at_checkpoint(&self.parent)
@@ -133,7 +134,7 @@ impl ChildBasis {
     }
 
     fn fork(&self, cut: ForkCut, window: Duration, terms: BirthTerms) -> ForkRoot {
-        let parent = Uuid::from_u128(self.parent.db.db.0);
+        let parent = rtdb_log::log_address::database_id(self.parent.log_ref.log);
         let point = &self.point;
         ForkRoot {
             parent, at: point.at, frontier: point.frontier, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, terms,
@@ -318,7 +319,7 @@ impl Forks<'_> {
             let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
             let rebuilt = projection.rebuild(&head, Selection::Filter(filter, &mut birth_census, labels), birth_version, cut).await?;
             let meta = filtered_meta(meta, birth_census.finish(fork.birth_time)?, series, fork.witnessed_floor);
-            let (root, _) = rebuilt.write(self.database.catalogs(), &meta, rtdb_value::coord::Lsn(fork.at), child).await?;
+            let (root, _) = rebuilt.write(self.database.catalogs(), &meta, rtdb_value::coord::Lsn(0), child).await?;
             // An overtaken attempt leaves birth claims for collection even after staging closes.
             if self.database.erasure_work().masking_current(read.mark()).await? { break root; }
         };
@@ -328,10 +329,7 @@ impl Forks<'_> {
             filter_digest, sealed_filter, parent_root: parent_root.root,
         });
         fork.depth = 0;
-        if let Some(image) = fork.checkpoint_image(parent)? {
-            self.database.options.parent_roots.remember_object(parent.db.clone(), &image);
-        }
-        ColdImage::of(&ColdRoot::Fork(fork), RootBasis::Fork { parent: Box::new(parent.clone()), cap: parent.through })
+        ColdImage::of(&ColdRoot::Fork(fork), RootBasis::Fork { parent: Box::new(parent.clone()) })
     }
 
     /// Builds an O(1) zero-copy shared birth image for any head, historical `ForkCut::Exact`, or bitemporal fork:
@@ -570,28 +568,25 @@ impl Forks<'_> {
         Ok((checkpoint(image)?, owed))
     }
 
-    /// The `Cold` head a fork child `child` of this parked database is born with, cut `from`, on a scratch database with no
+    /// The birth image that a fork child `child` of this parked database is born with, cut `from`, on a scratch database with no
     /// writer, inheriting this database's newest root. The edge goes into this database's lineage manifest first,
     /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
     /// below its head, so nothing is flushed.
     /// Its creator writes the result as the child's root object with [`rtdb_fold_persisted::durable_roots::put_birth_root`] before
-    /// [`rtdb_log::DatabaseLog::adopt_fork`] creates the child's head.
+    /// [`rtdb_log::DatabaseLog::create`] creates the child's head.
     /// The child's `window` is checked before the edge opens.
     pub async fn fork_cold(
         &mut self, child: Uuid, from: ForkFrom, window: Duration, terms: BirthTerms,
-    ) -> Result<(ColdImage, RootBasis)> {
+    ) -> Result<ColdImage> {
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
-        Ok((self.shared_birth(child, &basis, window, None, terms).await?, basis.basis()))
+        self.shared_birth(child, &basis, window, None, terms).await
     }
 
     /// The root object that the checkpoint of the lost database names.
-    async fn lost_image(&self, durable: &Checkpoint) -> Result<ColdImage> {
-        let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through, rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&durable.reference())).await?;
-        if root_digest(&image.root) != durable.root || image.chain() != durable.chain || image.last_masking != durable.last_masking {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
-        }
-        Ok(image)
+    async fn lost_image(&self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint) -> Result<ColdImage> {
+        StoredRoots(self.database.store.as_ref()).image(&lost.db, &checkpoint_cut(durable)).await?
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object that the lost database's checkpoint names is not stored"))
     }
 
     /// Inherits the lost database's newest authenticated checkpoint at its durable cut. It opens an edge to `child`, which
@@ -601,12 +596,12 @@ impl Forks<'_> {
     pub async fn fork_lost(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
         terms: BirthTerms,
-    ) -> Result<(ColdImage, RootBasis)> {
+    ) -> Result<ColdImage> {
         Box::pin(async move {
-            if !step::is_lost_parent(durable.db.db.0, lost.database().as_u128(), self.database.options.database.as_u128()) {
+            if !step::is_lost_parent(durable.log_ref.log.0, lost.database().as_u128(), self.database.options.database.as_u128()) {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
-            let image = self.lost_image(durable).await?;
+            let image = self.lost_image(lost, durable).await?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let (mut image, mut durable) = (image, durable.clone());
             let mut registered = RegisteredRetainedRoot::require_published(
@@ -629,7 +624,7 @@ impl Forks<'_> {
             rtdb_fold_persisted::durable_roots::put_birth_root(
                 self.database.store.as_ref(), child, &cold, Some(witnessed),
             ).await?;
-            Ok((cold, basis.basis()))
+            Ok(cold)
         }).await
     }
 
@@ -660,7 +655,7 @@ impl Forks<'_> {
     async fn fork_over(
         &mut self, registered: RegisteredRetainedRoot, image: &ColdImage, child: Uuid, from: ForkFrom,
     ) -> Result<(PinnedRoot, PinnedFork)> {
-        let registered = registered.at_checkpoint(image.basis.checkpoint().ok_or_else(unrooted)?)?;
+        let registered = registered.at_checkpoint(image.basis.own_checkpoint().ok_or_else(unrooted)?)?;
         let root = registered.bind(image)?;
         let depth = step::child_depth(root.depth)
             .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
@@ -744,7 +739,7 @@ impl From<CutRequest> for BasisRequest {
 
 fn checkpoint(image: ColdImage) -> Result<Checkpoint> {
     match image.basis {
-        RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
+        RootBasis::Checkpoint(checkpoint) if checkpoint.opaque_root_digest == root_digest(&image.root) => Ok(*checkpoint),
         RootBasis::Checkpoint(_) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "A root object's checkpoint names other root bytes")),
         _ => Err(Anomaly::from_code(crate::errors::FORK_UNCHECKED,
             "A fork requires a checkpoint for the inherited root; wake the database and fork again")),
@@ -928,7 +923,7 @@ mod bitemporal_o1_tests {
         assert!(decoded.shared.is_none(), "bitemporal fork must be zero-copy O(1) without CappedFork projection");
 
         put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
-        cell.logs.observer(CHILD).adopt_fork(forked.root, basis.basis()).await.unwrap();
+        cell.logs.observer(CHILD).create(forked.root).await.unwrap();
 
         let mut child = cell.writer(CHILD, 1).await;
         assert_eq!(
@@ -983,7 +978,7 @@ mod bitemporal_o1_tests {
         let basis = parent.forks().fork_root(CHILD, ForkFrom::Position(first.basis.position())).await.unwrap();
         let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
-        cell.logs.observer(CHILD).adopt_fork(forked.root, basis.basis()).await.unwrap();
+        cell.logs.observer(CHILD).create(forked.root).await.unwrap();
         let unwritten = cell.reader(CHILD).await;
         assert_eq!(unwritten.recorded_census(None).await.unwrap().ungrouped().values(), inherited);
 
@@ -1037,7 +1032,7 @@ mod bitemporal_o1_tests {
         assert!(matches!(decoded.cut, ForkCut::Exact { position, .. } if position == first.basis.position()));
 
         put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
-        cell.logs.observer(CHILD).adopt_fork(forked.root, basis.basis()).await.unwrap();
+        cell.logs.observer(CHILD).create(forked.root).await.unwrap();
         let child = cell.reader(CHILD).await;
         assert_eq!(child.head().meta.census_fold().time(), first.system_time);
         assert_eq!(read_all_events(&child).await, vec![(1, Interval::from_micros(0, 1000).unwrap())]);

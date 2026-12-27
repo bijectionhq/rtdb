@@ -4,7 +4,17 @@ use super::*;
 use bytes::Bytes;
 use logkeeper::Objects;
 use parking_lot::Mutex;
-use logkeeper_contract::{SegmentKeyRetirement, SegmentKeys};
+use logkeeper_contract::{LogId, SegmentKeyRetirement, SegmentKeys};
+use rtdb_domain::placement::{DbRef, Scope};
+
+/// The data pool `pool` of `cell`, in the one storage domain of the tests.
+pub fn named(cell: &str, pool: &str) -> Scope {
+    let name = str::to_owned;
+    Scope {
+        cell: name(cell).try_into().expect("a valid cell name"),
+        pool: PoolId::new(name("domain").try_into().expect("a valid domain name"), name(pool).try_into().expect("a valid pool name")),
+    }
+}
 
 /// Registers whose writes of the armed key all fail before they land, as if the process ended there.
 #[derive(Default)]
@@ -93,8 +103,8 @@ struct KeeperClock {
 
 /// The cell's one key home as its keepers ask it. It answers for both buckets, because it calls a key retired only once
 /// both hold the marker.
-fn home_copies(keys: &Arc<dyn SegmentKeys>, scope: &Scope) -> KeyCopies {
-    let copy = Arc::new(HomeCopy { keys: Arc::clone(keys), domain: scope.pool.domain.clone() });
+fn home_copies(keys: &Arc<dyn SegmentKeys>, scope: ScopeId) -> KeyCopies {
+    let copy = Arc::new(HomeCopy { keys: Arc::clone(keys), scope });
     KeyCopies::new(copy.clone(), copy)
 }
 
@@ -118,23 +128,23 @@ impl KeyCopy for FileCopy {
 
 struct HomeCopy {
     keys: Arc<dyn SegmentKeys>,
-    domain: DomainId,
+    scope: ScopeId,
 }
 
 impl HomeCopy {
-    fn named(&self, object: &str) -> Option<(logkeeper_contract::DbId, logkeeper_contract::SegmentId)> {
-        let path = object.strip_prefix(&logkeeper_proto::key_home_prefix(self.domain.as_str()))?;
-        let (db, segment) = path.strip_prefix("db/")?.split_once("/seg/")?;
+    fn named(&self, object: &str) -> Option<(LogId, SegmentId)> {
+        let path = object.strip_prefix(&logkeeper_proto::key_home_prefix(self.scope.as_str()))?;
+        let (log, segment) = path.strip_prefix("log/")?.split_once("/seg/")?;
         let number = |hex: &str| u128::from_str_radix(hex, 16).ok();
-        Some((logkeeper_contract::DbId(number(db)?), logkeeper_contract::SegmentId(number(segment)?)))
+        Some((LogId(number(log)?), SegmentId(number(segment)?)))
     }
 }
 
 impl KeyCopy for HomeCopy {
     fn note<'a>(&'a self, object: &'a str) -> BoxFuture<'a, std::result::Result<KeyNote, Unread>> {
         Box::pin(async move {
-            let (db, segment) = self.named(object).ok_or(Unread::Denied)?;
-            match self.keys.observe_retirement(&self.domain, db, segment).await {
+            let (log, segment) = self.named(object).ok_or(Unread::Denied)?;
+            match self.keys.observe_retirement(&self.scope, log, segment).await {
                 Ok(SegmentKeyRetirement::Retired) => {
                     Ok(KeyNote::new(logkeeper_law::KEY_TOMBSTONE_LEN, Some(object.to_owned())))
                 }
@@ -226,7 +236,7 @@ impl KeeperCell {
     ) -> Result<Self> {
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
         let ports = logkeeper::NodePorts { monotonic, entropy, wall: rtdb_effects::manual::SharedWall::over(wall.clone()) };
-        let scope = Self::only_scope();
+        let scope = named("cell", "pool");
         let sim = SimulatedKeepers::open(
             scope.cell.clone(), keeper_count, zones, quiet_ms(quiet), logkeeper_contract::ClockBounds::DEFAULT,
             ports.monotonic.clone(), ports.wall.clone(), super::keeper_time::KeeperTime::Set, ports.entropy.clone(), seeded_signer,
@@ -240,7 +250,7 @@ impl KeeperCell {
     pub fn on_disk(quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
         let ports = logkeeper::NodePorts { wall: rtdb_effects::manual::SharedWall::over(wall.clone()), ..logkeeper::NodePorts::host() };
-        let scope = Self::only_scope();
+        let scope = named("cell", "pool");
         let (keepers, boundary) = open_keepers(
             scope.cell.clone(), CELL_KEEPERS, CELL_KEEPERS, quiet_ms(quiet), logkeeper_contract::ClockBounds::DEFAULT,
             ports.wall.clone(), ports.monotonic.clone(), ports.entropy.clone(), seeded_signer,
@@ -248,20 +258,11 @@ impl KeeperCell {
         Ok(Self::over(keepers, boundary, scope, quiet, segment_keys, ports, wall))
     }
 
-    fn only_scope() -> Scope {
-        Scope {
-            cell: CellId::new("cell").expect("a valid cell name"),
-            pool: logkeeper_contract::PoolId::new(
-                logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap(),
-            ),
-        }
-    }
-
     fn over(
         keepers: KeeperSet, ports: KeeperPorts, scope: Scope, quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>,
         node_ports: logkeeper::NodePorts, wall: Arc<std::sync::atomic::AtomicI64>,
     ) -> Self {
-        keepers.read_keys(home_copies(&segment_keys, &scope));
+        keepers.read_keys(home_copies(&segment_keys, log_address::scope_id(&scope.pool.domain)));
         let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
         Self {
             shared: Arc::new(CellShared {
@@ -302,8 +303,8 @@ impl KeeperCell {
     }
 
     /// The stored bytes of the head register of `db`, as a copy of the registers holds them.
-    pub async fn head_bytes(&self, db: &logkeeper_contract::DbRef) -> Option<bytes::Bytes> {
-        let key = logkeeper::locator::head_key(db);
+    pub async fn head_bytes(&self, db: &DbRef) -> Option<bytes::Bytes> {
+        let key = logkeeper::locator::head_key(&log_address::log_ref(db));
         logkeeper::Objects::get(self.shared.registers.as_ref(), &key).await.expect("registers in memory answer").map(|(bytes, _)| bytes)
     }
 
@@ -311,17 +312,16 @@ impl KeeperCell {
         Arc::clone(&self.shared.segment_keys)
     }
 
-    /// A fresh log client of node `node`, fetching the roots its checkpoints name through `roots`, as a process that
-    /// starts does. It never reuses a witnessed interval, so a clock the test sets is read at once.
-    pub fn handle(&self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>) -> logkeeper::Log {
-        self.handle_on(node, roots, self.shared.registers.clone())
+    /// A fresh log client of node `node`, as a process that starts has. It never reuses a witnessed interval, so a clock the test sets is read at once.
+    pub fn handle(&self, node: u8) -> logkeeper::Log {
+        self.handle_on(node, self.shared.registers.clone())
     }
 
     /// Who keeps what `node` serves. Every log of the node shares it: a second keeper would fence the node's served log under
     /// the first, whose next answer then has no claim.
-    pub fn claims(&self, node: NodeId, roots: Arc<dyn logkeeper_contract::RootFetch>) -> crate::served::ClaimKeeper {
+    pub fn claims(&self, node: NodeId) -> crate::served::ClaimKeeper {
         self.shared.claims.lock().entry(node).or_insert_with(|| {
-            let log = Arc::new(self.handle(u8::try_from(node.0).expect("a cell's nodes are numbered in a byte"), roots));
+            let log = Arc::new(self.handle(u8::try_from(node.0).expect("a cell's nodes are numbered in a byte")));
             let served = crate::served::node_served_log(self.shared.scope.cell.clone(), self.shared.scope.pool.clone(), node);
             crate::served::ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(
                 log.clone(), log.clone(), served, self.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
@@ -329,12 +329,10 @@ impl KeeperCell {
         }).clone()
     }
 
-    pub fn scoped_handle(
-        &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, root_time: crate::scoped_head::RootTime,
-    ) -> (Arc<logkeeper::Log>, Arc<crate::scoped_head::ScopedHeadRegisters>) {
+    pub fn scoped_handle(&self, node: u8) -> (Arc<logkeeper::Log>, Arc<crate::scoped_head::ScopedHeadRegisters>) {
         let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(self.shared.registers.clone()));
-        let log = Arc::new(self.handle_on(node, roots, registers.clone()));
-        registers.bind_log(&log, self.scope(), Some(root_time)).unwrap();
+        let log = Arc::new(self.handle_on(node, registers.clone()));
+        registers.bind_log(&log, self.scope(), crate::scoped_head::LogRecords::Frames).unwrap();
         (log, registers)
     }
 
@@ -343,9 +341,7 @@ impl KeeperCell {
         self.shared.ports.boundary(Self::key(node), NodeId(u128::from(node)), self.shared.scope.pool.clone()).port()
     }
 
-    fn handle_on(
-        &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, registers: Arc<dyn logkeeper::HeadRegister>,
-    ) -> logkeeper::Log {
+    fn handle_on(&self, node: u8, registers: Arc<dyn logkeeper::HeadRegister>) -> logkeeper::Log {
         let key = Self::key(node);
         let crate::keeper::KeeperBoundary::Standard { port, .. } =
             self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone()) else {
@@ -362,11 +358,10 @@ impl KeeperCell {
             registers,
             Arc::clone(&self.shared.segment_keys),
             logkeeper::KeeperSet::new(self.shared.keepers.members()),
-            self.shared.scope.cell.clone(),
-            self.shared.scope.pool.clone(),
+            log_address::cluster(&self.shared.scope.cell),
+            log_address::group_id(&self.shared.scope.pool),
             config,
             self.verifier(),
-            roots,
             self.shared.node_ports.clone(),
         )
         .expect("the keeper cell's log configuration is valid")
@@ -547,12 +542,16 @@ impl KeeperPort for Silenceable {
 mod keeper_cell_tests {
     use std::time::Duration;
 
-    use logkeeper_contract::{Birth, Clock, DbId, DbRef, Head, Heads, Next, NoRoots};
+    use logkeeper_contract::{Birth, Clock, Head, Heads, LogRef, Next};
 
     use super::*;
 
     fn cell() -> KeeperCell {
         KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap()
+    }
+
+    fn log_named(cell: &KeeperCell, database: u128) -> LogRef {
+        log_address::log_ref(&cell.scope().db(uuid::Uuid::from_u128(database)))
     }
 
     #[test]
@@ -576,17 +575,16 @@ mod keeper_cell_tests {
             Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
             effects.monotonic().clone(), effects.entropy().clone(),
         ).unwrap();
-        let log = cell.handle(1, Arc::new(NoRoots));
-        let Scope { cell: name, pool } = cell.scope();
-        let db = DbRef { cell: name, pool, db: DbId(1) };
-        let born = log.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
-        let sealed = log.seal(SealEnvelope::new(&db, born.version, Next::Hot {
+        let log = cell.handle(1);
+        let db = log_named(&cell, 1);
+        let born = log.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
+        let sealed = log.seal(SealEnvelope::new(&db, born.version, Next::Open {
             checkpoint: None, last_allowed: None,
         })).await.unwrap();
         let writer = sealed.into_parts().1.unwrap();
         let segment = writer.segment().id;
         let keepers = &cell.shared.keepers;
-        let record = |n: u8| Record::plain(vec![n; usize::from(n)], [n; 32]);
+        let record = |n: u8| Record::new(vec![n; usize::from(n)], [n; 32]);
         assert!(keepers.arm_append_cut(segment, Lsn(3), SimWalCut::AfterSync));
         writer.send(Lsn(1), vec![record(1)]).unwrap().await.unwrap();
         assert!(!keepers.has_append_cut());
@@ -625,14 +623,13 @@ mod keeper_cell_tests {
     #[tokio::test]
     async fn a_seat_uses_the_keeper_cells_clock_for_segment_genesis() {
         let cell = cell();
-        let log = cell.handle(1, Arc::new(NoRoots));
-        let Scope { cell: name, pool } = cell.scope();
+        let log = cell.handle(1);
         for (database, micros, issued_ms) in [(1, 0, 1), (2, 5_000, 5)] {
             cell.set_time(micros);
-            let db = DbRef { cell: name.clone(), pool: pool.clone(), db: DbId(database) };
-            let born = log.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
-            let head = log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
-            let Head::Hot { genesis, .. } = head.value else { panic!("expected a hot head") };
+            let db = log_named(&cell, database);
+            let born = log.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
+            let head = log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
+            let Head::Open { genesis, .. } = head.value else { panic!("expected an open head") };
             assert_eq!(genesis.issued_ms(), issued_ms);
             assert_eq!(genesis.header().issued_ms(), issued_ms);
         }
@@ -641,12 +638,12 @@ mod keeper_cell_tests {
     #[tokio::test]
     async fn a_set_interval_is_what_the_keepers_witness_next() {
         let cell = cell();
-        let log = cell.handle(1, Arc::new(NoRoots));
+        let log = cell.handle(1);
         cell.set_interval(5_000, 9_000);
-        let witnessed = log.witness(&cell.scope()).await.unwrap();
+        let witnessed = log.witness(&log_address::group_ref(&cell.scope())).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (5_000, 9_000));
         cell.set_time(20 * 60 * 1_000_000);
-        let witnessed = log.witness(&cell.scope()).await.unwrap();
+        let witnessed = log.witness(&log_address::group_ref(&cell.scope())).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (20 * 60 * 1_000_000, 20 * 60 * 1_000_000), "a jump past the witness step restarts the keepers");
     }
 
@@ -655,17 +652,17 @@ mod keeper_cell_tests {
     #[tokio::test(start_paused = true)]
     async fn keepers_sign_whatever_time_a_test_takes_and_wherever_it_sets_the_clock() {
         let cell = cell();
-        let log = cell.handle(1, Arc::new(NoRoots));
+        let log = cell.handle(1);
         let mut set = 10;
         for step in [1_000, 1_500_000, 61_000_000, 1] {
             for wait in [0, 3, 3, 3_600] {
                 tokio::time::sleep(Duration::from_secs(wait)).await;
-                let witnessed = log.witness(&cell.scope()).await.unwrap();
+                let witnessed = log.witness(&log_address::group_ref(&cell.scope())).await.unwrap();
                 assert!(witnessed.time.lo <= set && witnessed.answers.len() >= 2);
             }
             set += step;
             cell.set_time(set);
-            let witnessed = log.witness(&cell.scope()).await.unwrap();
+            let witnessed = log.witness(&log_address::group_ref(&cell.scope())).await.unwrap();
             assert_eq!((witnessed.time.lo, witnessed.time.hi), (set, set));
         }
     }
@@ -674,17 +671,16 @@ mod keeper_cell_tests {
     #[tokio::test(start_paused = true)]
     async fn a_silenced_writer_loses_its_segment_while_the_wall_stands_still() {
         let cell = cell();
-        let Scope { cell: name, pool } = cell.scope();
-        let db = DbRef { cell: name, pool, db: DbId(1) };
-        let hot = |version| logkeeper_contract::SealEnvelope::new(&db, version, Next::Hot { checkpoint: None, last_allowed: None });
-        let first = cell.handle(1, Arc::new(NoRoots));
-        let born = first.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
+        let db = log_named(&cell, 1);
+        let hot = |version| logkeeper_contract::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None });
+        let first = cell.handle(1);
+        let born = first.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
         let (mut head, mut writer) = first.seal(hot(born.version)).await.unwrap().into_parts();
         let mut handles = vec![first];
         for node in 2..8 {
             let segment = writer.as_ref().unwrap().segment().id;
             cell.silence(segment, KeeperCell::key(node - 1)).await;
-            let next = cell.handle(node, Arc::new(NoRoots));
+            let next = cell.handle(node);
             (head, writer) = next.seal(hot(head.version)).await.unwrap().into_parts();
             handles.push(next);
         }
@@ -694,13 +690,13 @@ mod keeper_cell_tests {
     #[tokio::test]
     async fn a_replaced_keeper_witnesses_its_own_earlier_clock() {
         let cell = cell();
-        let log = cell.handle(1, Arc::new(NoRoots));
+        let log = cell.handle(1);
         cell.set_time(50_000);
         cell.replace_keeper(KeeperId(1), 20_000);
-        let witnessed = log.witness(&cell.scope()).await.unwrap();
+        let witnessed = log.witness(&log_address::group_ref(&cell.scope())).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (20_000, 50_000));
         cell.set_time(60_000);
-        let witnessed = log.witness(&cell.scope()).await.unwrap();
+        let witnessed = log.witness(&log_address::group_ref(&cell.scope())).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (60_000, 60_000));
     }
 

@@ -233,7 +233,7 @@ theorem replaced_writer_is_refused {K : Type} [DecidableEq K] (hash : ChainInjec
 epoch recorded by the head that installed `S`, `key` names the writers of the model and `owner` the public keys. -/
 structure Shown {K : Type} (s : Sys Nat W R X) (key : W → Nat) (owner : K → Nat) (epoch : Nat → Nat) (pool : Nat)
     (inPool : Bool) (recorded : Nat) (hot : Option (Multi.SeatOwnership.HotHead K)) : Prop where
-  pool : inPool = true → s.pool = pool
+  pool : inPool = true → s.group = pool
   head : ∀ h, hot = some h → s.head = .hot h.segment ∧ recorded = epoch h.segment ∧
     ∃ g, s.gen h.segment = some g ∧ owner h.writer = key g.writer
 

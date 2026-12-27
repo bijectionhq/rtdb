@@ -21,7 +21,7 @@ pub(super) enum Link {
 #[derive(Clone, Copy)]
 pub(super) enum Gate {
     Opens,
-    /// The head is not `Hot`.
+    /// The head is not `Open`.
     NoSegment,
     /// The writer would append to another segment.
     OtherSegment,
@@ -62,7 +62,7 @@ pub(super) fn continues_end(link: Link, end: u64) -> bool {
     }
 }
 
-/// Whether a writer opens, where `same` says of a `Hot` head whether the writer appends to the segment that it names.
+/// Whether a writer opens, where `same` says of a `Open` head whether the writer appends to the segment that it names.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Opens <==> same == Some(true),

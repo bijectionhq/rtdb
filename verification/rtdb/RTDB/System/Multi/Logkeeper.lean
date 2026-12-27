@@ -666,8 +666,9 @@ def pageFrames (basis : StreamBasis) (openFrame : Nat → B → Option (FrameCoo
     (after : Nat) (records : List B) : Option (List (Core.Framed V)) :=
   (records.zipIdx (after + 1)).mapM (openSlot basis openFrame)
 
-/-- The output of record_frame::split, after authenticated entry and
-    witness decoding. Zstd is a partial external codec. -/
+/-- The body `record_frame::split` leaves, after authenticated entry and
+    witness decoding. The masking bit and the epoch before it reach the
+    caller unchanged and decide nothing here. Zstd is a partial external codec. -/
 inductive RecordPayload where
   | plain (body : List UInt8)
   | compressed (length : Nat) (body : List UInt8)

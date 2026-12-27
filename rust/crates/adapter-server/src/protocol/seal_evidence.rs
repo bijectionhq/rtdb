@@ -7,7 +7,8 @@ use bytes::Bytes;
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
-use rtdb_log::physical::{BatchSeal, Checkpoint, DbId, EvidenceVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
+use rtdb_log::physical::{BatchSeal, Checkpoint, DurablePoint, EvidenceVerifier, Lsn, SegmentGenesis, SegmentId};
+use rtdb_history::fence_evidence::{FenceClaim, FencedCheckpoint, durable_point_bytes};
 use rtdb_history::writer_evidence::{SealVerificationError, VerifiedSeal};
 use rtdb_log::{fence_backed::FenceBacked, writer_seal::WriterSeal};
 
@@ -58,13 +59,14 @@ pub fn fence_backed(evidence: FenceBacked) -> proto::FenceBacked {
     proto::FenceBacked { writer_epoch: evidence.writer_epoch, checkpoint: Bytes::from(evidence.checkpoint) }
 }
 
-fn fence_checkpoint(
-    evidence: &proto::FenceBacked, database: &[u8], writer_epoch: u64, through: u64, chain: &[u8],
-) -> Result<Checkpoint, SealRefused> {
-    let database = DbId(u128::from_be_bytes(database.try_into().map_err(|_| SealRefused::Malformed)?));
-    let chain = chain.try_into().map_err(|_| SealRefused::Malformed)?;
-    let evidence = FenceBacked { writer_epoch: evidence.writer_epoch, checkpoint: evidence.checkpoint.to_vec() };
-    evidence.checkpoint_for(database, writer_epoch, Lsn(through), chain).ok_or(SealRefused::Malformed)
+/// The proof that a head carries on the wire. `None` for any bytes that [`durable_point_bytes`] does not write.
+pub(crate) fn read_proof(bytes: &[u8]) -> Option<DurablePoint> {
+    let point = match bytes.split_first()? {
+        (0, []) => DurablePoint::Empty,
+        (1, checkpoint) => DurablePoint::Checkpoint(Box::new(Checkpoint::decode(checkpoint)?)),
+        _ => return None,
+    };
+    (durable_point_bytes(&point) == bytes).then_some(point)
 }
 
 /// Verify the signed batch holding the cut of a parked heads answer.
@@ -91,11 +93,21 @@ pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, S
         seal.last.0,
         parked.through,
         seal.chain.as_slice() == parked.chain.as_ref(),
-        genesis.db.db.0.to_be_bytes().as_slice() == head.database_id.as_ref(),
-    ) {
+        genesis.log_ref.log.0.to_be_bytes().as_slice() == head.database_id.as_ref(),
+    ) || !proof_is_of(parked, &genesis)? {
         return Err(SealRefused::Discontinuous);
     }
     Ok(verified)
+}
+
+/// Whether the proof of a parked head is a checkpoint of `genesis`'s log at the cut and the root that the head states.
+fn proof_is_of(parked: &proto::ParkedHead, genesis: &SegmentGenesis) -> Result<bool, SealRefused> {
+    let proof = read_proof(&parked.proof).ok_or(SealRefused::Malformed)?;
+    Ok(proof.checkpoint().is_some_and(|checkpoint| {
+        checkpoint.has_root() && checkpoint.log_ref == genesis.log_ref && checkpoint.through.0 == parked.through
+            && checkpoint.chain.as_slice() == parked.chain.as_ref()
+            && checkpoint.opaque_root_digest.as_slice() == parked.opaque_root_digest.as_ref()
+    }))
 }
 
 /// Verify the fenced end of a parked heads answer offline with trusted keeper identities.
@@ -120,12 +132,15 @@ pub fn parked_fence(head: &proto::HeadEvidence) -> Result<Checkpoint, SealRefuse
     let scope = head.scope.as_ref().and_then(|scope| scope.r#ref.as_ref())
         .filter(|scope| scope.database_id == head.database_id && scope.writer_epoch > 0 && scope.writer_epoch <= head.version)
         .ok_or(SealRefused::Malformed)?;
-    let checkpoint = fence_checkpoint(evidence, &head.database_id, scope.writer_epoch, parked.through, &parked.chain)?;
-    let basis = RootBasis::decode(&parked.basis).ok_or(SealRefused::Malformed)?;
-    if basis.checkpoint() != Some(&checkpoint) || !checkpoint.names(&parked.root) {
-        return Err(SealRefused::Malformed);
-    }
-    Ok(checkpoint)
+    let claim = FenceClaim {
+        database: head.database_id.as_ref().try_into().map_err(|_| SealRefused::Malformed)?,
+        writer_epoch: scope.writer_epoch,
+        through: parked.through,
+        chain: parked.chain.as_ref().try_into().map_err(|_| SealRefused::Malformed)?,
+    };
+    let fence = FencedCheckpoint::bind(claim, evidence.writer_epoch, &evidence.checkpoint).map_err(|_| SealRefused::Malformed)?;
+    if !fence.binds_head(&parked.opaque_root_digest, &parked.proof) { return Err(SealRefused::Malformed); }
+    Ok(fence.into_checkpoint())
 }
 
 /// Why a client refuses seal evidence.
@@ -282,7 +297,7 @@ pub fn exact_version_frame(
     let (genesis, batch) = decode(sealed, None)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     let replication = segment_replication(&genesis);
-    if !genesis.well_formed_with_replication(replication) || genesis.db.db.0.to_be_bytes().as_slice() != database {
+    if !genesis.well_formed_with_replication(replication) || genesis.log_ref.log.0.to_be_bytes().as_slice() != database {
         return Err(SealRefused::Discontinuous);
     }
     let at = seal_evidence_step::exact_version_frame_lsn(batch.previous_last.0, frame.batch_index)
@@ -314,7 +329,7 @@ pub fn verify_created_birth_with_replication(
     let batch = batch.ok_or(SealRefused::Malformed)?;
     replication.refuse_other(&genesis.members).map_err(|_| SealRefused::OtherReplication)?;
     if !seal_evidence_step::created_birth_genesis_valid(
-        matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Empty),
+        matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Empty { .. }),
         genesis.well_formed_with_replication(replication),
         batch.last.0,
         genesis.base.0,
@@ -327,7 +342,7 @@ pub fn verify_created_birth_with_replication(
     let birth = header.opening().header.birth().ok_or(SealRefused::Malformed)?;
     let (database, writer_epoch) = birth.created().ok_or(SealRefused::Malformed)?;
     if !seal_evidence_step::created_birth_identity_valid(
-        database.0 == genesis.db.db.0.to_be_bytes(),
+        database.0 == genesis.log_ref.log.0.to_be_bytes(),
         database == DatabaseId::default(),
         writer_epoch.0,
     ) {
@@ -363,7 +378,7 @@ pub fn verify_fork_birth_with_genesis(
     {
         return Err(SealRefused::Discontinuous);
     }
-    if birth.child().0 != genesis.db.db.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
+    if birth.child().0 != genesis.log_ref.log.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
     Ok((birth, genesis))
 }
 
@@ -487,7 +502,7 @@ pub fn verify_restored_opening(
     let batch = batch.ok_or(SealRefused::Malformed)?;
     let replication = segment_replication(&genesis);
     if !seal_evidence_step::restored_opening_continuity_valid(
-        genesis.db.db.0.to_be_bytes().as_slice() == database_id,
+        genesis.log_ref.log.0.to_be_bytes().as_slice() == database_id,
         genesis.well_formed_with_replication(replication),
         batch.holds(parsed.fields.marker_position),
     ) {

@@ -154,9 +154,7 @@ impl HeadAuthority for FakeHeads {
             let place = match s {
                 Standing::Ended(_) => Place::Ended { moved: None },
                 Standing::Live { .. } if hot => Place::Here,
-                Standing::Live { .. } => {
-                    Place::Parked { version: logkeeper_contract::HeadVersion(*v), root: bytes::Bytes::new() }
-                }
+                Standing::Live { .. } => Place::Parked { version: logkeeper_contract::HeadVersion(*v) },
             };
             (*v, place)
         }))
@@ -166,7 +164,8 @@ impl HeadAuthority for FakeHeads {
         self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, rtdb_cell::lifecycle::acts::Unsealed> {
@@ -1976,13 +1975,14 @@ async fn a_reviewed_live_archive_keeps_its_exact_due_without_a_writer() {
 }
 
 fn test_pool_log() -> rtdb_log::PoolLog {
-    use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
+    use logkeeper_contract::NodeId;
     use logkeeper_testkit::MemoryLog;
+    use rtdb_log::log_address;
 
     let world = MemoryLog::world(Duration::from_millis(100));
-    let scope = Scope { cell: CellId::new("c1").unwrap(), pool: logkeeper_testkit::test_pool("p1") };
+    let scope = rtdb_log::memory::named("c1", "p1");
     let verifier = world.lock().unwrap().identities();
-    let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
+    let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool));
     rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(handle), world.lock().unwrap().segment_keys(), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)
 }
 

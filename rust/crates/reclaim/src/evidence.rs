@@ -137,8 +137,12 @@ pub enum EndingKind {
     Dropped { retain_until: Option<Timestamp> },
     Lost { successor: Uuid },
     Unborn,
-    UnsealedFork { inherited_cut: u64 },
+    /// A child that ended before the first record of its own log.
+    UnsealedFork,
 }
+
+/// Where the log of every database is born, whatever the database inherits. An empty log ends there.
+pub(crate) const BIRTH_POSITION: u64 = 0;
 
 /// A verified ending of one database read from its checked log head or retirement receipt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -168,10 +172,11 @@ impl CheckedEnding {
         Self { database, end_position: 0, kind: EndingKind::Unborn }
     }
 
-    pub fn unsealed_fork(database: Uuid, end_position: u64, inherited_cut: u64) -> Option<Self> {
-        if end_position != inherited_cut {
+    /// `None` where the log of the child has a record, which only a drop accounts for.
+    pub fn unsealed_fork(database: Uuid, end_position: u64) -> Option<Self> {
+        if end_position != BIRTH_POSITION {
             return None;
         }
-        Some(Self { database, end_position, kind: EndingKind::UnsealedFork { inherited_cut } })
+        Some(Self { database, end_position, kind: EndingKind::UnsealedFork })
     }
 }

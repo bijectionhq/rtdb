@@ -155,31 +155,16 @@ pub(crate) fn genesis_scope_valid(authenticated: bool, same_cell: bool, same_poo
     authenticated && same_cell && same_pool
 }
 
-/// Whether a split end preserves every field of the preceding cold image.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (same_end && same_root && same_chain && same_basis && same_masking),
-))]
-pub(crate) fn cold_split_matches(
-    same_end: bool,
-    same_root: bool,
-    same_chain: bool,
-    same_basis: bool,
-    same_masking: bool,
-) -> bool {
-    same_end && same_root && same_chain && same_basis && same_masking
+/// Whether the end that a closing seal gave a sealed head keeps the cut and the proof of that head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_cut && same_proof)))]
+pub(crate) fn sealed_end_matches(same_cut: bool, same_proof: bool) -> bool {
+    same_cut && same_proof
 }
 
-/// Whether a hot genesis root predecessor matches the preceding cold image's digest, cut, chain and basis.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (same_digest && same_cut && same_chain && same_basis),
-))]
-pub(crate) fn cold_root_predecessor_matches(
-    same_digest: bool,
-    same_cut: bool,
-    same_chain: bool,
-    same_basis: bool,
-) -> bool {
-    same_digest && same_cut && same_chain && same_basis
+/// Whether the first segment of a log opens on the birth that the sealed head before it states.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (at_birth && same_digest)))]
+pub(crate) fn birth_predecessor_matches(at_birth: bool, same_digest: bool) -> bool {
+    at_birth && same_digest
 }
 
 /// Whether a seal notification for a non-matching segment is a duplicate rather than a future wait.

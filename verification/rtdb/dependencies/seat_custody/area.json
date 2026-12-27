@@ -14,7 +14,7 @@
   "caller_sources": [
     "rust/crates/log/src/seat.rs",
     "rust/crates/log/src/held_votes.rs",
-    "rust/crates/log/src/scoped_head/annex_records.rs"
+    "rust/crates/log/src/scoped_head/seal_preparations.rs"
   ],
   "required_functions": {
     "proof::claims::Retained::expectation": "rust/crates/log/src/seat/claims.rs",

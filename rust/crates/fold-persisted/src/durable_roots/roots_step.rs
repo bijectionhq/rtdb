@@ -343,15 +343,6 @@ pub fn admitted_key_action(matches_through: bool, already_listed: bool) -> Admit
     }
 }
 
-/// Whether a listed key is a secondary birth-root copy distinct from the primary birth path.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> is_birth_name && !same_as_primary,
-))]
-pub fn birth_copy_candidate(is_birth_name: bool, same_as_primary: bool) -> bool {
-    is_birth_name && !same_as_primary
-}
-
 /// Whether a losing birth admission error must release a borrowed catalog reference.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{born_step, filter_step, head_evidence_step, stated_step, window_step};
+use crate::{born_step, filter_step, stated_step, window_step};
 use vstd::prelude::*;
 
 verus! {
@@ -77,14 +77,6 @@ proof fn an_empty_mask_holds_nothing(relation: u8)
     ensures !window_step::present(0, relation),
 {
     assert((0u8 >> relation) & 1u8 != 1u8) by (bit_vector) requires relation < 8u8;
-}
-
-/// The feed says that the data goes on elsewhere only for a seal whose memo can be read.
-proof fn only_a_readable_seal_continues(cause: head_evidence_step::Cause)
-    ensures
-        head_evidence_step::told_of(cause) is Continued <==> cause == (head_evidence_step::Cause::Terminal { readable: true }),
-        !(head_evidence_step::told_of(cause) is Dropped),
-{
 }
 
 }

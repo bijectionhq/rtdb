@@ -1938,7 +1938,7 @@ pub(super) mod tests {
     struct Shipped { covered: std::sync::Mutex<Option<u64>>, limit: u64 }
 
     impl rtdb_log::database_scope::CellWriteFence for Shipped {
-        fn check(&self, _: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::ReadResult<()>> {
+        fn check(&self, _: &rtdb_domain::names::CellName) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::ReadResult<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -2287,7 +2287,6 @@ pub(super) mod tests {
         use std::{collections::VecDeque, sync::Mutex};
 
         use logkeeper_contract::{Next, SealEnvelope, Sealed};
-        use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
 
         #[derive(Clone, Copy, PartialEq)]
@@ -2301,9 +2300,9 @@ pub(super) mod tests {
                 rtdb_log::CellLimits::TEST_DEFAULT, crate::pipeline::test_support::cell_logs::CellLogs::scope(),
             ).database(DATABASE);
             let current = log.head().await.unwrap();
-            let root = ColdImage::of_cold_head(&current.value).unwrap();
+            let root = cell.logs.image_of(DATABASE, &current).await;
             let Sealed::Hot { head, writer } = log.heads().seal(
-                SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+                SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
             ).await.unwrap() else { panic!("expected hot seal") };
             let script = Arc::new(Mutex::new(VecDeque::new()));
             let (wrapped, _) = InterceptAck::new(writer, Arc::clone(&script));

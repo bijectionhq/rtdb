@@ -31,7 +31,7 @@ further behind restarts, which is a boot. A boot reads the retained prefix from 
   not a release.
 
 `continuing` and `rebooted` are the separating history: one seat holding positions 6–20 at the least record charge
-(242 bytes, `RecordCharge.charge_floor`), segment 6–18 then 19–20, keepers trimmed through 13. The continuing seat
+(243 bytes, `RecordCharge.charge_floor`), segment 6–18 then 19–20, keepers trimmed through 13. The continuing seat
 keeps all fifteen charges, a reboot keeps seven, and the drop of segment 6–18 leaves two on either.
 
 Units are retained-charge bytes of one database. A drop deducts at `Dropped`, before the segment's bytes are known to
@@ -203,19 +203,19 @@ theorem unknownSettled (p : Prefix) (cs : List Nat) (k : Nat) :
 /-! ## The separating history -/
 
 /-- Positions 6–20 at the least record charge: segment 6–18, then 19–20. -/
-def seat : Prefix := ⟨6, List.replicate 15 242⟩
+def seat : Prefix := ⟨6, List.replicate 15 243⟩
 
 /-- A continuing seat after the keepers trimmed through 13 inside segment 6–18: the trim and the floor raise are
 answered, and the stand floor is still 6. -/
 def continuing : Prefix := (seat.observe .keeperTrim).observe .floorRaised
 
 /-- A boot after the same trim reads 14–20 from the keepers. -/
-def rebooted : Prefix := seat.observe (.boot 14 (List.replicate 7 242))
+def rebooted : Prefix := seat.observe (.boot 14 (List.replicate 7 243))
 
 theorem separated :
-    continuing.held = 15 * 242 ∧ rebooted.held = 7 * 242 ∧
-      (continuing.observe (.dropped 19)).held = 2 * 242 ∧ (rebooted.observe (.dropped 19)).held = 2 * 242 ∧
-      dropFreed continuing 19 = 13 * 242 ∧ dropFreed rebooted 19 = 5 * 242 := by
+    continuing.held = 15 * 243 ∧ rebooted.held = 7 * 243 ∧
+      (continuing.observe (.dropped 19)).held = 2 * 243 ∧ (rebooted.observe (.dropped 19)).held = 2 * 243 ∧
+      dropFreed continuing 19 = 13 * 243 ∧ dropFreed rebooted 19 = 5 * 243 := by
   decide
 
 end RTDB.Writer.RetainedRelease

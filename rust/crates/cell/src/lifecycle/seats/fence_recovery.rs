@@ -89,7 +89,7 @@ impl Seats {
             if !annex.lineage_stamps.contains(&namespace.0) { return Err(registers_unavailable()); }
         }
         let opener = self.databases.opener();
-        let opened = if matches!(observed.head.value, Head::End { .. }) {
+        let opened = if matches!(observed.head.value, Head::Ended { .. }) {
             opener.sealed_reader_at_head(log, observed.into_head()).await?
         } else {
             opener.reader_at_head(log, observed.into_head(), opener.units()).await?

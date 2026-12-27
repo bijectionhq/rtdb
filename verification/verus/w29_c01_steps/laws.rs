@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{decide_w29_step, epochs_w29_step, routes_step, segment_log_w29_step, sql_time_w29_step};
+use crate::{decide_w29_step, epochs_w29_step, routes_step, sql_time_w29_step};
 use vstd::prelude::*;
 
 verus! {
@@ -66,15 +66,6 @@ proof fn clocks_are_not_ahead_of_each_other(one: Option<i64>, other: Option<i64>
 proof fn zero_boundaries_chain(first: int, second: int, third: int)
     requires epochs_w29_step::same_zero(first, second), epochs_w29_step::same_zero(second, third),
     ensures epochs_w29_step::same_zero(first, third),
-{
-}
-
-/// The masking end of a head is never above the end that the head names, and lowering it again changes nothing.
-proof fn a_masking_end_is_settled(last: u64, target: u64)
-    ensures
-        segment_log_w29_step::earlier(last, target) <= target,
-        segment_log_w29_step::earlier(segment_log_w29_step::earlier(last, target), target)
-            == segment_log_w29_step::earlier(last, target),
 {
 }
 

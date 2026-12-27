@@ -544,7 +544,7 @@ async fn a_loss_successor_that_was_born_empty_enters_its_erases_and_opens_again(
     cell.create(DATABASE).await;
     drop(cell.writer(DATABASE, 1).await);
     let witnessed = cell.logs.keeper_time(DATABASE).witness().await.unwrap();
-    let (born, _) = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(
+    let born = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(
         cell.store.as_ref(), DATABASE, CHILD, witnessed, None,
     ).await.unwrap();
     cell.logs.bear(CHILD, &born).await.unwrap();

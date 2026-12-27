@@ -7,8 +7,8 @@ use serde::{Deserialize, de::IgnoredAny};
 
 /// The tag of an encoded Standing. An empty control is the default Standing. Version 3 states the version of each cut beside
 /// its log position and keeps the frame of a sealed cut. Version 4 says whether the birth of the database was published.
-/// An earlier one is refused.
-pub const STANDING_TAG: &[u8] = b"rtdb/standing/v4\0";
+/// Version 5 writes each byte field as one Base64 text. An earlier one is refused.
+pub const STANDING_TAG: &[u8] = b"rtdb/standing/v5\0";
 
 #[derive(Deserialize)]
 enum Mark {
@@ -75,7 +75,7 @@ mod tests {
         let missing = [STANDING_TAG, br#"{"Live":{"service":{"Serving":{}}}}"#].concat();
         assert_eq!(quarantined(&missing), None);
         assert_eq!(suspension_fence(&missing), Some(None));
-        let other = br#"rtdb/standing/v3{"Ended":{}}"#;
+        let other = br#"rtdb/standing/v4{"Ended":{}}"#;
         assert_eq!(quarantined(other), None);
         assert_eq!(suspension_fence(other), None);
     }

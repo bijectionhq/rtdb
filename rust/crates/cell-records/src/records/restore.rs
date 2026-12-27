@@ -130,7 +130,7 @@ pub fn later_commit(database: Db, last_commit: Version) -> Anomaly {
 mod tests {
     use super::*;
     use crate::records::SuspensionOrder;
-    use crate::standing::{KeptSeal, ParkedCut, StandingEvent, SuspensionId};
+    use crate::standing::{ParkedCut, StandingEvent, SuspensionId};
     use rtdb_value::error::{ConflictKind, Kind};
 
     const ID: Uuid = Uuid::from_u128(1);
@@ -160,7 +160,7 @@ mod tests {
         let cut = ParkedCut { head_position: version - 30, head_version: 9, time_micros: Some(700), frame_digest: Some([7; 32]) }
             .suspended_at(Version(version));
         Standing::default().suspend_at(
-            SuspensionId { database_id: ID, writer_epoch: epoch, retry_key: key.to_vec(), began_by }, cut, Some(KeptSeal { seal: vec![1], frame: vec![1] }),
+            SuspensionId { database_id: ID, writer_epoch: epoch, retry_key: key.to_vec(), began_by }, cut, Some(rtdb_log::EvidenceDigest::stored([1; 32])),
         ).unwrap()
     }
 

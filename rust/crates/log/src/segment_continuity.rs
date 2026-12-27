@@ -11,14 +11,14 @@ mod cold_install;
 use carried::{Carried, carried_end, held_agrees};
 pub use carried::ContinuityRefusal;
 
-/// A Cold wake has no prior segment to roll from.
-/// The installed genesis must reproduce all four fields of the plan for the selected Cold head.
+/// A wake has no prior segment to roll from.
+/// The installed genesis must reproduce every field of the plan for the selected sealed head.
 pub(crate) fn matches_cold_install(
-    genesis: &SegmentGenesis, base: Lsn, last_allowed: Lsn, predecessor: &Predecessor, masking: Lsn,
+    genesis: &SegmentGenesis, base: Lsn, last_allowed: Lsn, predecessor: &Predecessor,
 ) -> bool {
     cold_install::same_plan(
-        cold_install::Bounds { base: genesis.base.0, last_allowed: genesis.last_allowed.0, masking: genesis.masking_base.0 },
-        cold_install::Bounds { base: base.0, last_allowed: last_allowed.0, masking: masking.0 },
+        cold_install::Bounds { base: genesis.base.0, last_allowed: genesis.last_allowed.0 },
+        cold_install::Bounds { base: base.0, last_allowed: last_allowed.0 },
         &genesis.predecessor == predecessor,
     )
 }
@@ -50,7 +50,7 @@ impl SegmentContinuation for SegmentGenesis {
 
         // A live move changes the placement. Each writer binding is still
         // checked against its own pool below.
-        if !carried::same_stream(self.db.same_database(&prior.db), self.feed_key == prior.feed_key) {
+        if !carried::same_stream(self.log_ref.same_log(&prior.log_ref), self.feed_key == prior.feed_key) {
             return Err(OtherPredecessor);
         }
         let prior_header = prior.header();
@@ -66,7 +66,7 @@ impl SegmentContinuation for SegmentGenesis {
                 },
                 seal.as_ref(),
             ),
-            Predecessor::Checkpoint(checkpoint) if checkpoint.genesis() == &prior_header && checkpoint.db.same_database(&prior.db) => {
+            Predecessor::Checkpoint(checkpoint) if checkpoint.genesis() == &prior_header && checkpoint.log_ref.same_log(&prior.log_ref) => {
                 (Carried::Checkpoint { through: checkpoint.through.0, chain: checkpoint.chain }, None)
             }
             _ => (Carried::Other, None),

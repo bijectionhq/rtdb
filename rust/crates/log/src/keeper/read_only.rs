@@ -78,8 +78,8 @@ pub struct Reader {
 }
 
 pub(super) struct Local {
-    pub(super) cell: logkeeper_contract::CellId,
-    pub(super) pool: Option<logkeeper_contract::PoolId>,
+    pub(super) cluster: logkeeper_contract::ClusterId,
+    pub(super) group: Option<logkeeper_contract::GroupId>,
     pub(super) verifier: Arc<dyn logkeeper_contract::EvidenceVerifier>,
 }
 
@@ -90,8 +90,8 @@ pub fn read_only(keepers: KeeperBoundary) -> KeeperBoundary {
         KeeperBoundary::LocalSingleKeeper { identity, directory } => {
             let caller = identity.caller();
             let local = Local {
-                cell: caller.cell.clone(),
-                pool: caller.pool().cloned(),
+                cluster: caller.cluster.clone(),
+                group: caller.group().cloned(),
                 verifier: Arc::new(logkeeper_contract::LocalSingleKeeperVerifier::new(Arc::new(identity.identity_verifier()))),
             };
             let transport = logkeeper_net::connect_loopback(identity, directory.discovery().clone());

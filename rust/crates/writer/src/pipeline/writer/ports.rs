@@ -1,7 +1,7 @@
 use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentRef, TenureEvidence, TenureSigner, Versioned};
+use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, SegmentRef, TenureEvidence, TenureSigner, Versioned};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::{census::Aggregate, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
 use crate::recovery::{Withdrawn, Won};
@@ -129,7 +129,7 @@ pub(super) enum WriterControl {
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkScopeFilter, cut: Cut, staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
-    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<(ColdImage, RootBasis)> },
+    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
     RecordedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
@@ -1562,7 +1562,7 @@ impl WriterHandle {
     pub async fn fork_lost(
         &self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
         terms: rtdb_history::lineage::BirthTerms,
-    ) -> Result<(ColdImage, RootBasis)> {
+    ) -> Result<ColdImage> {
         let (log, durable) = (log.clone(), durable.clone());
         self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, custody_edep, terms, reply }).await
     }

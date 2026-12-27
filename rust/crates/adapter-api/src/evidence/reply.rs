@@ -355,9 +355,9 @@ impl<'a> ReplyVerifier<'a> {
 
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
-        let named = &frame.genesis.db;
+        let named = &frame.genesis.log_ref;
         admit_segment(
-            self.cell.as_bytes(), &self.database, named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(),
+            self.cell.as_bytes(), &self.database, named.cluster.as_str().as_bytes(), &named.log.0.to_be_bytes(),
             Invalid::Identity.anomaly(), || frame.verify_writer(self.writers).map_err(Invalid::anomaly),
         )
     }

@@ -596,7 +596,7 @@ fn keys_among<'a>(
     Ok(held)
 }
 
-/// The catalog root that `image` of `database` opens, the position that it reaches, and the ancestor whose catalog a birth root
+/// The catalog root that `image` of `database` opens, the position that it reaches in the log of `database`, and the ancestor whose catalog a birth root
 /// names. An empty database opens none.
 fn opened_by(database: Uuid, image: ColdRoot) -> Option<(rtdb_value::object::ObjectRef, Lsn, Option<Uuid>)> {
     use plan_w34_step::{BornOn, continues_owner};
@@ -604,7 +604,8 @@ fn opened_by(database: Uuid, image: ColdRoot) -> Option<(rtdb_value::object::Obj
         ColdRoot::Root(root) => Some((root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None)),
         ColdRoot::Fork(fork) => {
             let parent = continues_owner(BornOn::Fork, fork.catalog_owner() == fork.parent).then_some(fork.parent);
-            Some((fork.catalog_root(), Lsn(fork.at), parent))
+            // The parent's position says nothing here: the first root of the child's own can lie below it.
+            Some((fork.catalog_root(), Lsn(0), parent))
         }
         // Erasure reaches every object the image was projected into through the imported catalog; an in-Cell
         // successor reads that of the replacement it continues, which joins its ancestors.

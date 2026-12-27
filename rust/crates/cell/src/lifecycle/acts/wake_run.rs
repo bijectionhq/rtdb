@@ -350,7 +350,7 @@ impl<H, F> WakeRun<H, F> {
             } else {
                 Next::Done(Ok(End::Writing))
             },
-            // A handoff pins a Hot head, which carries no restore.
+            // A handoff pins an Open head, which carries no restore.
             (Stage::Keeping, Told::Vacant) => if handed {
                 read(handed, left, waits)
             } else {

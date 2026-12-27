@@ -9,10 +9,9 @@
 use std::{io, sync::Arc, time::Duration};
 
 use bijection_effects::Entropy;
-use bytes::Bytes;
 use logkeeper::NodePorts;
 use logkeeper_contract::{
-    AppendExpectation, AppendSettlement, Birth, Checkpoint, DbId, DbRef, Head, HeadReads as _, HeadVersion, Heads as _, Key32, Lsn,
+    AppendExpectation, AppendSettlement, Birth, Checkpoint, Head, HeadReads as _, HeadVersion, Heads as _, Key32, LogId, LogRef, Lsn,
     MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Pending, Predecessor, Record, Refusal as LogRefusal,
     SealEnvelope, SegmentReads as _, SegmentRef, WriteError, Writer, root_digest,
 };
@@ -26,7 +25,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     client::{Client, Opening},
-    images::{Basis, Images, Root, Roots},
+    images::{Basis, Images, Proven, Root},
     record::{self, Frame, OVERHEAD},
     site::{Session, Site},
 };
@@ -86,10 +85,9 @@ pub(crate) struct EmbeddedLog {
     tenure: Option<Tenure>,
     unsettled: Option<Box<Claim>>,
     client: Client,
-    db: DbRef,
+    log_ref: LogRef,
     entropy: Arc<dyn Entropy>,
     images: Images,
-    roots: Arc<Roots>,
     root: Root,
     root_tip: Tip,
     /// The plain text of the whole database.
@@ -140,19 +138,15 @@ pub(crate) struct Replayed {
 pub(crate) fn create(
     site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, tip: Tip, image: &[u8],
 ) -> io::Result<Opened> {
-    let roots = Arc::new(Roots::default());
-    let client = connect(&site, id, key, installation, effects.clone(), roots.clone(), Opening::Create)?;
+    let client = connect(&site, id, key, installation, effects.clone(), Opening::Create)?;
     let images = Images::new(site.files.clone(), client.clone(), id, effects.entropy.clone());
-    let bytes = images.write_birth(tip, image)?.bytes;
-    // The first segment starts at Empty and names no root. The head keeps this annex through every seal.
-    let digest = root_digest(&bytes);
-    let annex = Bytes::copy_from_slice(&digest);
+    let digest = root_digest(&images.write_birth(tip, image)?.bytes);
     let born = client.run(move |log| async move {
-        let db = db_ref(&log, id);
-        log.birth(&db, Birth { annex, ..Birth::empty(db.db, bytes) }).await
+        let log_ref = log_ref(&log, id);
+        log.birth(&log_ref, Birth::empty(log_ref.log, digest)).await
     })?.map_err(io::Error::other)?;
     let found = Found { version: born.version, segments: Vec::new(), root: Basis::Birth(digest) };
-    let prepared = Prepared::new(client.clone(), images, roots, id, effects.entropy, site, found)?;
+    let prepared = Prepared::new(client.clone(), images, id, effects.entropy, site, found)?;
     if prepared.log.root_tip != tip { return Err(invalid("the new log is not empty")); }
     let (log, site) = prepared.replay(&mut |_| Err(invalid("the new log is not empty")))?.finish()?;
     site.created()?;
@@ -162,65 +156,57 @@ pub(crate) fn create(
 pub(crate) fn open(
     site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
 ) -> io::Result<Prepared> {
-    let roots = Arc::new(Roots::default());
-    let client = connect(&site, id, key, installation, effects.clone(), roots.clone(), Opening::Existing)?;
+    let client = connect(&site, id, key, installation, effects.clone(), Opening::Existing)?;
     let images = Images::new(site.files.clone(), client.clone(), id, effects.entropy.clone());
-    let db = db_ref(&client.log, id);
-    let found = client.run(move |log| async move { survey(&log, &db).await })??;
-    Prepared::new(client, images, roots, id, effects.entropy, site, found)
+    let log_ref = log_ref(&client.log, id);
+    let found = client.run(move |log| async move { survey(&log, &log_ref).await })??;
+    Prepared::new(client, images, id, effects.entropy, site, found)
 }
 
 fn connect(
-    site: &Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, roots: Arc<Roots>,
-    opening: Opening,
+    site: &Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, opening: Opening,
 ) -> io::Result<Client> {
-    Client::open(&site.medium, Key32::new(*key), installation, roots, effects, opening)
+    Client::open(&site.medium, Key32::new(*key), installation, effects, opening)
 }
 
-fn db_ref(log: &LocalLog, id: [u8; 16]) -> DbRef { log.db_ref(DbId(u128::from_be_bytes(id))) }
+fn log_ref(log: &LocalLog, id: [u8; 16]) -> LogRef { log.log_ref_of(LogId(u128::from_be_bytes(id))) }
 
 fn gap() -> io::Error { invalid("the log has a gap below its oldest segment") }
 
-/// The root that `segment` starts from: `None` where it goes on from the segment before it, and `Some(None)` for the image that
-/// the log was created over.
-fn root_below(segment: &SegmentRef) -> io::Result<Option<Option<Checkpoint>>> {
+/// The root that `segment` starts from, or `None` where it goes on from the segment before it.
+fn root_below(segment: &SegmentRef) -> io::Result<Option<Basis>> {
     match &segment.genesis.predecessor {
-        Predecessor::Empty => Ok(Some(None)),
+        Predecessor::Empty { opaque_root_digest } => Ok(Some(Basis::Birth(*opaque_root_digest))),
         Predecessor::Segment { checkpoint: Some(checkpoint), end, .. } if step::covers_end(checkpoint.through.0, end.0) => {
-            Ok(Some(Some(Checkpoint::clone(checkpoint))))
+            Ok(Some(Basis::Checkpoint(checkpoint.clone())))
         }
         Predecessor::Segment { checkpoint: None, .. } => Ok(None),
         _ => Err(invalid("the log rests on a root of another kind")),
     }
 }
 
-async fn survey(log: &LocalLog, db: &DbRef) -> io::Result<Found> {
-    let head = log.head(db).await.map_err(io::Error::other)?
+async fn survey(log: &LocalLog, log_ref: &LogRef) -> io::Result<Found> {
+    let head = log.head(log_ref).await.map_err(io::Error::other)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the log has no such database"))?;
     let version = head.version;
-    let birth = <[u8; 32]>::try_from(&*head.annex)
-        .map_err(|_| invalid("the head carries no digest of the birth root"))?;
     let mut segments = Vec::new();
     // Creation publishes only after installing the first writer. Only
     // that creator may seal from the version returned by birth.
-    let mut segment = head.value.segment().ok_or_else(|| invalid("a published log must be hot"))?;
+    let mut segment = head.value.segment().ok_or_else(|| invalid("a published log must be open"))?;
     loop {
         let root = root_below(&segment)?;
         let below = if root.is_none() { log.predecessor(&segment).await.map_err(io::Error::other)? } else { None };
         segments.push(segment);
-        if let Some(checkpoint) = root {
-            let root = checkpoint.map_or(Basis::Birth(birth), |checkpoint| Basis::Checkpoint(Box::new(checkpoint)));
-            return Ok(Found { version, segments, root });
-        }
+        if let Some(root) = root { return Ok(Found { version, segments, root }); }
         segment = below.ok_or_else(gap)?;
     }
 }
 
 /// Fences the last writer and starts a segment.
-async fn take_over(log: &LocalLog, db: &DbRef, version: HeadVersion, effects: &dyn bijection_effects::Monotonic)
+async fn take_over(log: &LocalLog, log_ref: &LogRef, version: HeadVersion, effects: &dyn bijection_effects::Monotonic)
     -> io::Result<Box<dyn Writer>>
 {
-    let envelope = SealEnvelope::new(db, version, Next::Hot { checkpoint: None, last_allowed: None });
+    let envelope = SealEnvelope::new(log_ref, version, Next::Open { checkpoint: None, last_allowed: None });
     for attempt in 0..ATTEMPTS {
         match log.seal(envelope.clone()).await {
             Ok(sealed) => return sealed.into_parts().1.ok_or_else(|| invalid("the seal gave no writer")),
@@ -329,13 +315,13 @@ fn hand_on(frame: &Frame, tip: &mut Tip, each: &mut Replay<'_>) -> io::Result<()
 
 impl Prepared {
     fn new(
-        client: Client, images: Images, roots: Arc<Roots>, id: [u8; 16], entropy: Arc<dyn Entropy>, site: Site,
+        client: Client, images: Images, id: [u8; 16], entropy: Arc<dyn Entropy>, site: Site,
         found: Found,
     ) -> io::Result<Self> {
-        let db = db_ref(&client.log, id);
+        let log_ref = log_ref(&client.log, id);
         let (root, root_tip, image) = images.read(&found.root)?;
         let log = EmbeddedLog {
-            tenure: None, unsettled: None, client, db, entropy, images, roots, root, root_tip, image,
+            tenure: None, unsettled: None, client, log_ref, entropy, images, root, root_tip, image,
             spans: Vec::new(), tip: root_tip, waiting: Vec::new(), waiting_bytes: 0, appended: 0, session: site.session.clone(),
         };
         Ok(Self { log, found, site })
@@ -351,7 +337,7 @@ impl ReplayLog for Prepared {
 
     fn replay(self, each: &mut Replay<'_>) -> io::Result<Replayed> {
         let Self { mut log, found, site } = self;
-        let (wanted, monotonic, version) = (log.db.clone(), log.client.monotonic(), found.version);
+        let (wanted, monotonic, version) = (log.log_ref.clone(), log.client.monotonic(), found.version);
         let writer = log.client.run(move |log| async move {
             take_over(&log, &wanted, version, monotonic.as_ref()).await
         })??;
@@ -365,7 +351,6 @@ impl ReplayLog for Prepared {
 impl Replayed {
     fn finish(self) -> io::Result<(EmbeddedLog, Site)> {
         let Self { writer, mut log, basis, site } = self;
-        if let Some(checkpoint) = basis.checkpoint() { log.roots.hold(&log.root, checkpoint); }
         let base = writer.segment().genesis.base;
         log.tenure = Some(log.begin(writer, base)?);
         log.resume_retirement(basis, &site)?;
@@ -392,7 +377,7 @@ impl EmbeddedLog {
         // Also where no file is left: an image can have a key without having been stored.
         retirement.drop_keys()?;
         if !retirement.pending() { return Ok(()); }
-        if let Basis::Checkpoint(checkpoint) = root { self.retire(*checkpoint)?; }
+        if let Basis::Checkpoint(checkpoint) = root { self.retire(self.images.prove(*checkpoint, self.root_tip)?)?; }
         retirement.finish()
     }
 
@@ -419,21 +404,22 @@ impl EmbeddedLog {
     }
 
     /// Ends the writer's segment and starts the next one.
-    fn roll(&mut self, tenure: Tenure, checkpoint: Option<Checkpoint>) -> io::Result<Tenure> {
+    fn roll(&mut self, tenure: Tenure, checkpoint: Option<&Proven>) -> io::Result<Tenure> {
         let Tenure { writer, next, .. } = tenure;
         let segment = writer.segment().clone();
+        let checkpoint = checkpoint.map(|proven| proven.checkpoint().clone());
         let writer = self.client.run(move |_| async move { writer.reseal(checkpoint).await.map_err(|failed| failed.error) })?
             .map_err(io::Error::other)?;
         self.spans.push(Span { segment, next });
         self.begin(writer, next)
     }
 
-    /// Erases every segment that `checkpoint` covers: their keys, then their records. Returns once the keeper signed that they
+    /// Erases every segment that `proven` covers: their keys, then their records. Returns once the keeper signed that they
     /// are gone and the directory has another key.
-    fn retire(&self, checkpoint: Checkpoint) -> io::Result<()> {
-        let roots = self.roots.clone();
+    fn retire(&self, proven: Proven) -> io::Result<()> {
+        let checkpoint = proven.checkpoint().clone();
         self.client.run(move |log| async move {
-            let covered = NamedCheckpoint::confirm(checkpoint, &log, &log, log.verifier().as_ref(), roots.as_ref()).await
+            let covered = NamedCheckpoint::confirm(checkpoint, &log, &log, log.verifier().as_ref()).await
                 .map_err(io::Error::other)?;
             let receipt = log.retire_segments_before(&covered).await.map_err(io::Error::other)?;
             if !receipt.completed_through(&covered) {
@@ -528,10 +514,10 @@ impl EmbeddedLog {
     /// The caller already excludes takeover, either for a reply or for a checkpoint.
     fn require_current(&self) -> io::Result<()> {
         let tenure = self.tenure.as_ref().ok_or_else(Self::stopped)?;
-        let db = self.db.clone();
-        let head = self.client.run(move |log| async move { log.head(&db).await })?.map_err(io::Error::other)?;
+        let log_ref = self.log_ref.clone();
+        let head = self.client.run(move |log| async move { log.head(&log_ref).await })?.map_err(io::Error::other)?;
         match head.map(|head| head.value) {
-            Some(Head::Hot { segment, .. }) if segment == tenure.writer.segment().id => Ok(()),
+            Some(Head::Open { segment, .. }) if segment == tenure.writer.segment().id => Ok(()),
             _ => Err(io::Error::other(Refusal::Superseded)),
         }
     }
@@ -584,7 +570,7 @@ impl DecisionLog for EmbeddedLog {
     fn unsettled(&self) -> Option<&Claim> { self.unsettled.as_deref() }
 
     fn settle(&self, claim: &Claim) -> io::Result<Settled> {
-        if claim.origin().db() != &self.db { return Err(io::ErrorKind::InvalidInput.into()); }
+        if claim.origin().log_ref() != &self.log_ref { return Err(io::ErrorKind::InvalidInput.into()); }
         let (origin, expectation) = (claim.origin().clone(), claim.expectation().clone());
         let settled = self.client.run(move |log| async move {
             expectation.settle(&log, &log, &origin, log.verifier().as_ref()).await
@@ -619,13 +605,10 @@ impl DecisionLog for EmbeddedLog {
         let through = before(tenure.next)?;
         let root = self.images.write(&self.root, self.tip, image)?;
         let retirement = self.images.retirement(&root, &turn)?;
-        // The records do not mask one another, so no masking position is claimed.
-        let checkpoint = tenure.writer.checkpoint(through, root_digest(&root.bytes), Lsn(0)).map_err(io::Error::other)?;
-        // Expose the new root to `RootFetch` before `reseal` asks the log to confirm it.
-        self.roots.stage(&root, &checkpoint);
-        let tenure = self.roll(tenure, Some(checkpoint.clone()))?;
-        // The head names the new root from here on.
-        self.roots.hold(&root, &checkpoint);
+        let checkpoint = tenure.writer.checkpoint(through, root_digest(&root.bytes)).map_err(io::Error::other)?;
+        let proven = self.images.prove(checkpoint, self.tip)?;
+        // The new segment names the new root from here on.
+        let tenure = self.roll(tenure, Some(&proven))?;
         self.root = root;
         self.root_tip = self.tip;
         self.image = Zeroizing::new(image.to_vec());
@@ -633,7 +616,7 @@ impl DecisionLog for EmbeddedLog {
         self.appended = 0;
         // The retirement ends with another directory key, so it comes after the last change of the image keys.
         retirement.drop_keys()?;
-        self.retire(checkpoint)?;
+        self.retire(proven)?;
         retirement.finish()?;
         self.tenure = Some(tenure);
         Ok(())
@@ -745,7 +728,7 @@ mod tests {
     }
 
     #[test]
-    fn another_store_cannot_supply_the_birth_of_a_hot_log() -> io::Result<()> {
+    fn another_store_cannot_supply_the_birth_of_an_open_log() -> io::Result<()> {
         let parent = tempfile::tempdir()?;
         let first = parent.path().join("first");
         let other = parent.path().join("other");
@@ -773,7 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn the_head_keeps_the_birth_digest_until_the_first_checkpoint_and_after_it() -> io::Result<()> {
+    fn a_log_opens_from_its_birth_root_until_the_first_checkpoint_names_another() -> io::Result<()> {
         let parent = tempfile::tempdir()?;
         let path = parent.path().join("db");
         drop(new_log(&path)?);

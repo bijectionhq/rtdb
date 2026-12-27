@@ -157,7 +157,7 @@ pub struct OpenerParts {
     /// Holds each database's token keys.
     pub keys: Arc<dyn KeyService>,
     pub settings: DatabaseSettings,
-    /// The domain's roots, which a node shares with the `RootFetch` it verifies history proofs with.
+    /// The domain's roots, which a node shares with every reader that proves a root by its object.
     pub parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
@@ -257,8 +257,7 @@ impl DatabaseOpener {
     /// The sizes of the newest roots that the databases of this opener wrote.
     pub fn root_sizes(&self) -> &Arc<crate::root_sizes::RootSizes> { &self.root_sizes }
 
-    /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's units, and those its databases
-    /// remembered.
+    /// The domain's roots, read back from the domain's units.
     pub fn parent_roots(&self) -> Arc<rtdb_fold_persisted::durable_roots::ParentRoots> {
         Arc::clone(&self.parent_roots)
     }
@@ -412,7 +411,7 @@ impl DatabaseOpener {
         WriterCore::open(options, db_log, protection)
     }
 
-    /// A database of `db_id` that writes once [`WriterHandle::open_writer`] installs it on a `Hot` head this node's CAS
+    /// A database of `db_id` that writes once [`WriterHandle::open_writer`] installs it on an open head this node's CAS
     /// won: the head's version is its fencing token, and the writer capability in `Won` is the only way it appends.
     pub async fn writer_database(&self, db_id: Uuid) -> Result<WriterHandle> {
         self.writer_state(db_id).await.map(WriterHandle::new)
@@ -451,7 +450,7 @@ impl DatabaseOpener {
     pub fn due_reporter(&self) -> Option<&Arc<dyn crate::due::DueReporter>> { self.ports.due_reporter.as_ref() }
 
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
-    /// fork edges from `Cold` images, and has no segment to read from.
+    /// fork edges from parked images, and has no segment to read from.
     pub async fn reader_database(&self, db_id: Uuid) -> Result<WriterHandle> {
         self.reader_state(db_id).await.map(WriterHandle::new)
     }
@@ -476,11 +475,11 @@ impl DatabaseOpener {
 
         let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
         let standing = match &head.value {
-            Head::End { end, cause: EndCause::Terminal { held: None, .. } | EndCause::Split { .. }, .. } => Standing::Whole(end.0),
-            Head::End { .. } => Standing::Cut,
-            Head::Cold(_) | Head::Hot { .. } => Standing::Open,
+            Head::Ended { cut, cause: EndCause::Closed { held: None, .. } } => Standing::Whole(cut.through.0),
+            Head::Ended { .. } => Standing::Cut,
+            Head::Sealed { .. } | Head::Open { .. } => Standing::Open,
         };
-        let position = match opener_step::ended_receipts(standing, head.pool == log.db.pool) {
+        let position = match opener_step::ended_receipts(standing, log.holds_pool(&head)) {
             Ended::Through(end) => end,
             Ended::NotYet => return Ok(None),
             Ended::Refused => return Err(rtdb_log::no_writer()),
@@ -558,7 +557,7 @@ impl DatabaseOpener {
         Ok(())
     }
 
-    /// Opens a read-only database at a checked terminal `Head::End` with a retained root, refreshing all lineage
+    /// Opens a read-only database at a checked `Head::Ended` with a retained root, refreshing all lineage
     /// erase and custody revocation masks before returning. Refuses databases already admitted for disposal (F13-9).
     pub async fn sealed_reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,

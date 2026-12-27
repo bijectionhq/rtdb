@@ -6,13 +6,13 @@ use std::{future::Future, io, sync::{Arc, mpsc}};
 
 use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
 use logkeeper::NodePorts;
-use logkeeper_contract::{CellId, Clock as _, DomainId, Key32, PoolId, PoolName, Scope};
+use logkeeper_contract::{Clock as _, ClusterId, GroupId, GroupRef, Key32, OwnerGroup, ScopeId};
 use logkeeper_local::{InstallationId, LocalConfig, LocalLog};
 use rtdb_history::frame_header::LOCAL_CELL;
 use rtdb_value::timestamp::Timestamp;
 use tokio::runtime::{Builder, Runtime};
 
-use crate::{images::Roots, site::Medium};
+use crate::site::Medium;
 
 mod client_w33_step;
 use client_w33_step::counted_on;
@@ -126,15 +126,14 @@ pub(crate) enum Opening { Create, Existing }
 
 impl Client {
     pub(crate) fn open(
-        medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, effects: NodePorts, opening: Opening,
+        medium: &Medium, key: Key32, installation: InstallationId, effects: NodePorts, opening: Opening,
     ) -> io::Result<Self> {
         let worker = Arc::new(match medium {
             #[cfg(feature = "sim")]
             Medium::Memory(_, Some(idle)) => Worker::alone(idle.clone())?,
             _ => Worker::start()?,
         });
-        let mut config = LocalConfig::new(key, installation, scope()?);
-        config.roots = roots;
+        let mut config = LocalConfig::new(key, installation, group()?);
         config.ports = effects;
         let (log, monotonic) = match medium {
             Medium::Directory(path) => {
@@ -182,7 +181,7 @@ impl Client {
 
     pub(crate) fn clock(&self) -> io::Result<ClockReading> {
         let (signed, withheld) = self.run(|log| async move {
-            let signed = log.witness(log.scope()).await;
+            let signed = log.witness(log.group_ref()).await;
             (signed, log.withheld_clock())
         })?;
         let time = signed.map_err(io::Error::other)?.time;
@@ -207,12 +206,12 @@ impl Client {
     }
 }
 
-/// Every embedded database is in the one cell that no hosted database may name.
-fn scope() -> io::Result<Scope> {
+/// The log of every embedded database is in the one cluster that no hosted database may name.
+fn group() -> io::Result<GroupRef> {
     let named = || {
-        Some(Scope {
-            cell: CellId::new(LOCAL_CELL)?,
-            pool: PoolId::new(DomainId::new("local")?, PoolName::new("main")?),
+        Some(GroupRef {
+            cluster: ClusterId::new(LOCAL_CELL)?,
+            owner: GroupId::new(ScopeId::new("local")?, OwnerGroup::new("main")?),
         })
     };
     named().ok_or_else(|| io::ErrorKind::InvalidInput.into())

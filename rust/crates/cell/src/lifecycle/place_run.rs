@@ -1,6 +1,6 @@
 //! Where a Drop ends a database, without its I/O.
 //!
-//! A parked head ends at the position that it records. A Hot head ends only if its log is fenced first: at the last batch that
+//! A parked head ends at the position that it records. An Open head ends only if its log is fenced first: at the last batch that
 //! the fence shows, or at a batch that Logkeeper itself counts a quorum of fenced keepers for. A quarantined head ends at the
 //! held batch of its incident if a quorum corroborates that one. Every End of one Drop names another place, so the next one is
 //! sent only after the head refused the one before. `verification/verus/place_run` mounts this file.

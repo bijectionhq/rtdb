@@ -43,7 +43,6 @@
     "proof::pool_kek_step::can_send": "rust/crates/cell/src/control/pool_kek_step.rs",
     "proof::pool_kek_step::next_candidate": "rust/crates/cell/src/control/pool_kek_step.rs",
     "proof::pool_kek_step::settlement": "rust/crates/cell/src/control/pool_kek_step.rs",
-    "proof::fork_child_step::root_lsn": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
     "proof::fork_child_step::root_version": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
     "proof::fork_child_step::immediate_parent": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
     "proof::fork_child_step::rebased": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
@@ -76,7 +75,7 @@
     "proof::laws::charging_never_restores_a_spent_budget": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::a_send_has_a_live_candidate": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::a_read_cannot_settle_a_rotation": "verification/verus/w23_c15_steps/laws.rs",
-    "proof::laws::birth_coordinates_recover_the_edge": "verification/verus/w23_c15_steps/laws.rs",
+    "proof::laws::a_birth_recovers_the_version_of_its_edge": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::a_distinct_time_prevents_cap_reuse": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::invalid_high_digit_rejects_the_octet": "verification/verus/w23_c15_steps/laws.rs",
     "proof::laws::a_span_exhausts_the_interval_exactly_when_it_fits_in_the_page": "verification/verus/w23_c15_steps/laws.rs"
@@ -537,23 +536,6 @@
         {
           "file": "rust/crates/cell/src/control/pool_kek_step.rs",
           "function": "settlement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c15_fork_child_root_lsn": {
-      "defect": "Substitutes a version for the physical predecessor.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
-          "find": "    match edge { Some((through, _)) => Some(through), None => None }\n",
-          "replace": "    match edge { Some((_, version)) => Some(version), None => None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
-          "function": "root_lsn",
           "category": "postcondition not satisfied"
         }
       ]

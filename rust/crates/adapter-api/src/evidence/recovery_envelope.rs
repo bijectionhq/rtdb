@@ -155,9 +155,9 @@ fn verify_single_log(
 ) -> Result<VerifiedRecovery> {
     let sealed = certificate::required(&proof.frame)?;
     let frame = certificate::sealed_frame(certificate::required(&sealed.sealed)?, certificate::required(&sealed.frame)?)?;
-    let named = &frame.genesis.db;
+    let named = &frame.genesis.log_ref;
     admit_segment(
-        LOCAL_CELL.as_bytes(), database.as_bytes(), named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(),
+        LOCAL_CELL.as_bytes(), database.as_bytes(), named.cluster.as_str().as_bytes(), &named.log.0.to_be_bytes(),
         Invalid::Identity.anomaly(), || frame.verify_writer(writers).map_err(Invalid::anomaly),
     )?;
     let opened = frame.open().map_err(Invalid::anomaly)?;

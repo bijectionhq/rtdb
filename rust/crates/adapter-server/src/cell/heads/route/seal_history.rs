@@ -36,7 +36,7 @@ impl BoundHeads {
                 .await.map_err(|error| refusal(&error))??;
             (admitted, pool, feed_key::at_birth(&key, id))
         };
-        let history = self.heads.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
         let log = self.heads.access.seal_history_read(&pool, admitted).await.map_err(|error| refusal(&error))?;
 
         let TerminalCut { position: through, time_micros } = request.through;
@@ -44,7 +44,7 @@ impl BoundHeads {
         if let HistoryStart::After(after) = &start {
             if !history_opens(
                 after.seal.as_ref().map(|seal| seal.last.0), through,
-                after.genesis.db.same_database(log.address()), after.genesis.feed_key.as_bytes() == key.as_slice(),
+                rtdb_log::log_address::names(&after.genesis.log_ref, log.address()), after.genesis.feed_key.as_bytes() == key.as_slice(),
             ) {
                 return Err(invalid());
             }
@@ -77,7 +77,7 @@ impl BoundHeads {
         };
         let from_marker = request.from_marker.map(std::num::NonZeroU64::get);
         let database_id = Bytes::copy_from_slice(&request.database.0);
-        let history = self.heads.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
         let page = self.heads.access
             .restore_chain(&pool, admitted, self.writer_epoch, history, from_marker, PAGE_RESTORES)
             .await;

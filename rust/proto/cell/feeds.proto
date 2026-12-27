@@ -399,11 +399,20 @@ message PoolWatchHead {
   reserved "placed_from", "placement_mark";
 }
 
+// How a log ended. PoolWatchHead.cut holds the position of the end.
+
 message PoolWatchEnded {
+  reserved 2 to 4;
+  reserved "root", "basis", "last_masking";
+
+  // 32 bytes: the chain digest at the end.
   bytes chain = 1;
-  optional bytes root = 2;
-  bytes basis = 3;
-  optional uint64 last_masking = 4;
+  // 32 bytes: the digest of the reference to the root object at the end, as in ParkedHead.
+  // All zero when the end names no root.
+  bytes opaque_root_digest = 12;
+  // The proof in the head register, in the form of ParkedHead.proof: one zero byte, or a byte of value one and then the
+  // canonical bytes of the Logkeeper Checkpoint.
+  bytes proof = 13;
   oneof cause {
     Moved moved = 5;
     Loss lost = 6;
@@ -418,14 +427,17 @@ message PoolWatchEnded {
     string pool = 1;
     bytes database_id = 2;
     // Present on a live move, which retains the source segment as its predecessor.
+    // Absent on the move of a parked database. This field alone tells the two apart.
     rtdb.data.v1.SealEvidence last_segment = 3;
   }
   message Loss { Destination successor = 1; }
   // A drop or a terminal seal. PoolWatchLifecycle.kind says which.
   message Terminal { rtdb.data.v1.SealEvidence last_segment = 1; }
-  // The split head retains its final cut and basis, and names each child at its birth pool.
+  // The split head retains its final cut and its proof, and names each child at its birth pool.
   message Split {
     repeated Successor successors = 1;
+    // Present when the log was awake at its end, as in Terminal.
+    rtdb.data.v1.SealEvidence last_segment = 2;
     message Successor {
       string pool = 1;
       SplitChild child = 2;

@@ -5,10 +5,10 @@
 mod commitment_step;
 
 use bytes::Bytes;
-use commitment_step::{BirthRead, Representation};
+use commitment_step::Representation;
 use crate::sealed_frame::{FrameProof, SealedFrame};
-use crate::writer_seal::WriterSeal;
-use logkeeper_contract::{AcceptedPage, BatchSeal, Lsn, PlainBatch, Record, Replication, SegmentRef};
+use crate::{log_address, writer_seal::WriterSeal};
+use logkeeper_contract::{AcceptedPage, BatchSeal, Lsn, PlainBatch, Predecessor, Record, Replication, SegmentRef};
 use rtdb_history::{
     fork_scope::ForkScopeFilter,
     frame_header::{
@@ -223,6 +223,16 @@ impl crate::DatabaseLog {
         }
     }
 
+    /// The first segment of this log, with the end of it that its successor fixed. `None` when that segment was released.
+    async fn first_segment(&self, head: &logkeeper_contract::Head) -> Result<Option<(SegmentRef, Option<Lsn>)>> {
+        let mut segment = head.segment().map(|seg| (seg, None));
+        while let Some((current, end)) = segment {
+            if matches!(current.genesis.predecessor, Predecessor::Empty { .. }) { return Ok(Some((current, end))); }
+            segment = self.step_predecessor_for_birth(&current).await?.map(|(older, end)| (older, Some(end)));
+        }
+        Ok(None)
+    }
+
     async fn retained_birth(
         &self, current: &SegmentRef, end: Option<Lsn>,
     ) -> Result<Option<crate::sealed_frame::SealedBirth>> {
@@ -233,44 +243,25 @@ impl crate::DatabaseLog {
         }
     }
 
-    /// The signed birth of this log, `None` while it is not committed or after it was released. The first batch of a log that
-    /// began empty is its birth, so one that does not verify as a birth is refused and never read as a log without one.
+    /// The signed birth of this log, `None` while it is not committed or after it was released. The first batch of a log
+    /// is its birth, so one that does not verify as a birth is refused and never read as a log without one.
     pub async fn birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
-        use logkeeper_contract::{Predecessor, RootBasis};
-        use crate::sealed_frame::SealedBirth;
-
         if let Some(registers) = self.scoped_heads() {
             return registers.birth(&self.db).await.map_err(crate::log_anomaly);
         }
-        let mut segment = head.segment().map(|seg| (seg, None::<Lsn>));
-        while let Some((current, segment_end)) = segment {
-            let predecessor = &current.genesis.predecessor;
-            let fork = matches!(predecessor, Predecessor::Root { basis: RootBasis::Fork { .. }, .. });
-            match commitment_step::birth_read(fork, matches!(predecessor, Predecessor::Empty)) {
-                BirthRead::Fork => return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some),
-                BirthRead::Retained => return self.retained_birth(&current, segment_end).await,
-                BirthRead::Earlier => {}
-            }
-            segment = self.step_predecessor_for_birth(&current).await?.map(|(older, end)| (older, Some(end)));
-        }
-        Ok(None)
+        let Some((first, end)) = self.first_segment(head).await? else { return Ok(None) };
+        self.retained_birth(&first, end).await
     }
 
+    /// The signed birth of a log that began as a fork. The first segment is the same for every log and only its first frame
+    /// says how the log began, so a frame that can't be read is an error and never a log that is no fork.
     pub async fn fork_birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
-        use logkeeper_contract::{Predecessor, RootBasis};
-        use crate::sealed_frame::SealedBirth;
-
         if let Some(registers) = self.scoped_heads() {
             return registers.fork_birth(&self.db).await.map_err(crate::log_anomaly);
         }
-        let mut segment = head.segment();
-        while let Some(current) = segment {
-            if matches!(&current.genesis.predecessor, Predecessor::Root { basis: RootBasis::Fork { .. }, .. }) {
-                return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some);
-            }
-            segment = self.step_predecessor_for_birth(&current).await?.map(|(older, _)| older);
-        }
-        Ok(None)
+        let Some((first, _)) = self.first_segment(head).await? else { return Ok(None) };
+        let birth = crate::sealed_frame::SealedBirth::from_batch(self.frame_batch(&first, first.genesis.base).await?)?;
+        Ok(birth.is_forked().then_some(birth))
     }
 
     pub async fn fork_birth_ciphertext(&self) -> Result<Option<(crate::sealed_frame::SealedBirth, Bytes)>> {
@@ -412,7 +403,7 @@ impl crate::DatabaseLog {
         &self, segment: &SegmentRef, at: Lsn, tombstoned: logkeeper_contract::Refusal,
     ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
         use crate::segment_continuity::SegmentContinuation;
-        use logkeeper_contract::{CheckpointEvidence, Head, Predecessor, Refusal, RootBasis};
+        use logkeeper_contract::{CheckpointEvidence, Head, Refusal};
 
         self.verifier.now().replication().refuse_other(segment.members())?;
         if at < segment.genesis.base || !segment.genesis.well_formed_with_replication(self.verifier.now().replication()) {
@@ -421,18 +412,18 @@ impl crate::DatabaseLog {
         let head = self.head().await?;
         self.check_head(&head.value)?;
         let end = match head.value {
-            Head::Cold(image) => {
-                let RootBasis::Checkpoint(cp) = image.basis else { return Err(tombstoned.clone()); };
+            Head::Sealed { cut, proof } => {
+                let Some(cp) = proof.checkpoint() else { return Err(tombstoned.clone()); };
                 if !frame_step::sealed_cut(
                     matches!(&cp.evidence, CheckpointEvidence::Sealed { .. }),
-                    cp.genesis() == &segment.genesis.header(), cp.through.0, image.cut.through.0,
+                    cp.genesis() == &segment.genesis.header(), cp.through.0, cut.through.0,
                 ) {
                     return Err(tombstoned.clone());
                 }
                 cp.through
             }
-            Head::Hot { segment: id, writer, genesis } => {
-                if !frame_step::hot_source(id.0, genesis.id().0, writer == genesis.writer, genesis.db.same_database(&self.db)) {
+            Head::Open { segment: id, writer, genesis } => {
+                if !frame_step::hot_source(id.0, genesis.id().0, writer == genesis.writer, log_address::names(&genesis.log_ref, &self.db)) {
                     return Err(Refusal::Corrupted);
                 }
                 let mut current = SegmentRef::new(genesis);
@@ -471,11 +462,11 @@ impl crate::DatabaseLog {
                                 .map_err(|_| tombstoned.clone())?;
                             break fenced.last;
                         }
-                        Predecessor::Empty | Predecessor::Root { .. } => return Err(tombstoned.clone()),
+                        Predecessor::Empty { .. } => return Err(tombstoned.clone()),
                     }
                 }
             }
-            Head::End { .. } => return Err(tombstoned.clone()),
+            Head::Ended { .. } => return Err(tombstoned.clone()),
         };
         if !frame_step::closed_over(at.0, end.0, segment.genesis.last_allowed.0) { return Err(tombstoned.clone()); }
         self.classify_segment_read_refusal(segment, at, Some(end), tombstoned).await
@@ -485,7 +476,7 @@ impl crate::DatabaseLog {
     async fn open_frame_point(&self, segment: &SegmentRef, at: Lsn, end: Option<Lsn>)
         -> std::result::Result<SealedFrame, FrameBatchError>
     {
-        if !segment.consistent() || !segment.genesis.db.same_database(&self.db)
+        if !segment.consistent() || !log_address::names(&segment.genesis.log_ref, &self.db)
             || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref())
         {
             return Err(invalid().into());
@@ -522,7 +513,7 @@ impl crate::DatabaseLog {
     {
         use crate::sealed_frame::SealedFrames;
 
-        if !segment.consistent() || !segment.genesis.db.same_database(&self.db)
+        if !segment.consistent() || !log_address::names(&segment.genesis.log_ref, &self.db)
             || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref())
         {
             return Err(invalid().into());
@@ -560,7 +551,7 @@ mod tests {
         lineage::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
     };
     use rtdb_value::{
-        coord::{Cut, DatabaseId, TimedCut, Version},
+        coord::{Cut, DatabaseId, TimedCut},
         timestamp::Timestamp,
     };
 

@@ -9,6 +9,7 @@ namespace RTDB.System.Multi.RestartContract
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootFetch RootRef RootWitness)
 open RTDB.Core.Resolve
 open ThirdTenure (Keeper)
 open RecoveredImage

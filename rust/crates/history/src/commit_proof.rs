@@ -130,7 +130,7 @@ fn continuation(
     // `next` continues the segment that the caller judged, and one log has one replication policy.
     verify_writer(next, trust)
         .map_err(|refused| step::writer_refusal(refused == Invalid::OtherReplication, Invalid::Writer, refused))?;
-    if !next.db.same_database(&segment.db) { return Err(Invalid::Seal); }
+    if !next.log_ref.same_log(&segment.log_ref) { return Err(Invalid::Seal); }
     Ok(Some(Continuation {
         after: predecessor_end(next).ok_or(Invalid::Seal)?,
         base: next.base,
@@ -144,6 +144,6 @@ pub fn predecessor_end(next: &SegmentGenesis) -> Option<BatchEnd> {
         Predecessor::Segment { id, end, chain, .. } => Some(BatchEnd { segment: *id, last: *end, chain: *chain }),
         Predecessor::Checkpoint(checkpoint) =>
             Some(BatchEnd { segment: checkpoint.genesis().id(), last: checkpoint.through, chain: checkpoint.chain }),
-        Predecessor::Empty | Predecessor::Root { .. } => None,
+        Predecessor::Empty { .. } => None,
     }
 }

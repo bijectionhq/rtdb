@@ -228,6 +228,10 @@ The cell home account owns one domain's registers, data objects, key buckets and
 Logkeeper has media of its own beside RTDB's (`deployment.cloud.log`): a registers bucket for its heads, hints and pool directories, and a key home of two buckets under a multi-Region KMS key for segment keys and the pool KEKs that wrap them.
 A keeper writes only in Logkeeper's registers bucket. In RTDB's it reads the domain bindings of the pools and nothing else.
 Workers and the control process hold no right on the log's key home.
+Logkeeper's registers bucket is encrypted under S3's own key, so a keeper needs no right on any KMS key, and it refuses every put without a precondition.
+What RTDB keeps beside a head, under `registers/rtdb/keepers/`, lies in RTDB's registers bucket under RTDB's KMS key, in every deployment.
+The [host](../../rust/crates/host/src/head_objects.rs) routes each object of the log tier by its key: `registers/` goes to the cell's registers, and `head/` and every other key to Logkeeper's.
+The tombstone of an unborn database is the one RTDB object at a head key, so it lies in Logkeeper's bucket. It has to race the birth on the same slot.
 `RegisterSpace` supplies the qualified provider prefix and `RegisterFamily` derives its scope from its grant class.
 `RegisterNamespace` supplies the literal parts around that scope to the local key builder and the managed deployment policy compiler.
 Managed AWS IAM uses the bucket-root register mount.
@@ -251,6 +255,8 @@ RTDB does not choose it and keeps no table of it: the cell module takes it as `r
 Every key object the domain holds (publication keyrings, lineage keys and their KEKs, Logkeeper segment keys, token-key and due-signing generations) has a copy in the primary key bucket, in the serving region, and one in the replica key bucket, in the recovery region.
 Segment keys and their KEKs lie in the log's key home, under the log's own multi-Region KMS key, and every other key in RTDB's, under the domain key.
 The module creates the replicas of these two keys in the recovery region and replicates no other key.
+Each key home has its own pair of buckets and its own multi-Region KMS key, whose replica the module creates in the recovery region. A deployment that names one KMS key for both is refused.
+Only nodes and followers open the log's key home. A worker holds no right on it, and neither does a keeper.
 KeyHome live envelopes use RKH4 with a revision, a random write identity and the payload.
 KeyHome does not read the payload.
 The inclusive generation floor of the swaps of an erase is a field of the keyring payload, whose format is RTDB's own.

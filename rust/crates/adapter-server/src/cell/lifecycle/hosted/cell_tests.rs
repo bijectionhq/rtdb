@@ -8,7 +8,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_cell::lifecycle::desk::{
     ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk,
-    LifecycleRead, LifecycleReadAnswer, TerminalReplay,
+    LifecycleRead, LifecycleReadAnswer, SealedView, TerminalReplay,
 };
 use rtdb_cell_records::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
 use rtdb_cell_records::standing::Standing;
@@ -84,12 +84,14 @@ impl ActDispatcher for RecordingDispatcher {
                 child, parent, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new(),
             }),
             LifecycleAct::DiscardFork { child, order, target } => {
-                use logkeeper_contract::{CellId, DbId, DbRef, DomainId, FeedKey, PoolId, PoolName, UnbornFenceReceipt};
+                use logkeeper_contract::FeedKey;
+                use rtdb_domain::placement::{DbRef, PoolId};
+                use rtdb_history::unborn::UnbornFenceReceipt;
                 let fence = UnbornFenceReceipt {
                     child: DbRef {
-                        cell: CellId::new("cell-1").unwrap(),
-                        pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new(pool.as_str()).unwrap()),
-                        db: DbId(child.0.as_u128()),
+                        cell: "cell-1".to_owned().try_into().unwrap(),
+                        pool: PoolId::new("domain".to_owned().try_into().unwrap(), pool.as_str().to_owned().try_into().unwrap()),
+                        db: child.0,
                     },
                     feed_key: FeedKey::new(rtdb_log::feed_key::at_birth(&target.feed_key, child.0)).unwrap(),
                     reservation: order.reservation, decision: order.decision,
@@ -109,13 +111,8 @@ impl ActDispatcher for RecordingDispatcher {
                 policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
                 effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
             }),
-            LifecycleRead::Head { .. } | LifecycleRead::Suspension { .. } => Ok(LifecycleReadAnswer::Head(Some(HeadView {
-                version: 3,
-                position: rtdb_value::coord::Lsn(5),
-                time_micros: None,
-                writer_epoch: 2,
-                standing: Standing::default(),
-            }))),
+            LifecycleRead::Head { .. } => Ok(LifecycleReadAnswer::Head(Some(live_head()))),
+            LifecycleRead::Suspension { .. } => Ok(LifecycleReadAnswer::Suspension(Some(SealedView::of(live_head(), None)?))),
             LifecycleRead::Forks { after, .. } => Ok(LifecycleReadAnswer::Forks(self.forks.lock().get(&after).cloned())),
             // The discard test asks about a spent id without a parent seal.
             LifecycleRead::ForkBirth { log_cut, .. } => match self.fork.lock().clone().expect("the test sets the answer") {
@@ -128,6 +125,10 @@ impl ActDispatcher for RecordingDispatcher {
         }
     }
     async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+}
+
+fn live_head() -> HeadView {
+    HeadView { version: 3, position: rtdb_value::coord::Lsn(5), time_micros: None, writer_epoch: 2, standing: Standing::default() }
 }
 
 fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords) { api_harness_for(false) }
@@ -659,7 +660,9 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
         },
         quarantine: None, retired_move: None, unbound: false,
     };
-    let head = |standing: &Standing| HeadView { version: 3, position: rtdb_value::coord::Lsn(0), time_micros: None, writer_epoch: 2, standing: standing.clone() };
+    let head = |standing: &Standing| SealedView::of(
+        HeadView { version: 3, position: rtdb_value::coord::Lsn(0), time_micros: None, writer_epoch: 2, standing: standing.clone() }, None,
+    ).unwrap();
     let living = |child| ForkEntry { child: id(child), birth: None, state: ForkState::Living };
     let page = |forks, next| ForksView { head: head(&suspended), growth: ForkGrowth::Paused, forks, next };
     let lost = ForkEntry { state: ForkState::Lost { successor: id(9) }, ..living(4) };
@@ -1425,7 +1428,7 @@ async fn a_delete_of_a_fork_tree_drops_the_root_and_then_its_forks_or_nobody() {
     records.create_named(&cell, root, &NamedRecord::new("root", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     records.bind_name(&cell, &pool, "root", root, RouteClaim::Claim).await.unwrap();
     let lists = |state| ForksView {
-        head: HeadView { version: 3, position: rtdb_value::coord::Lsn(5), time_micros: None, writer_epoch: 2, standing: Standing::default() },
+        head: SealedView::of(live_head(), None).unwrap(),
         growth: ForkGrowth::Paused, forks: vec![ForkEntry { child: fork, birth: None, state }], next: None,
     };
     let statement = DropStatement { dropped: root, listed: root, restore: None, coverage: DropCoverage::TargetOnly };

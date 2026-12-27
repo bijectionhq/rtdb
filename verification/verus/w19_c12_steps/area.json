@@ -76,7 +76,6 @@
     "proof::layout_step::has_item": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
     "proof::layout_step::after_item": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
     "proof::layout_step::snapshot_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::fetch_step::checkpoint_matches": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::fits": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::sum": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::add_weight": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
@@ -84,8 +83,7 @@
     "proof::fetch_step::minimum_needed": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::bounded_delay": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::within_bound": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
-    "proof::fetch_step::retry_pause": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
-    "proof::fetch_step::stored_answer": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"
+    "proof::fetch_step::retry_pause": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"
   },
   "controls": {
     "wire_name_reversed": {
@@ -754,23 +752,6 @@
         }
       ]
     },
-    "w19_c12_fetch_checkpoint_matches": {
-      "defect": "Accepts a different masking frontier.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
-          "find": "    owner && masking\n",
-          "replace": "    owner\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
-          "function": "checkpoint_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w19_c12_fetch_fits": {
       "defect": "Rejects an exact maximum weight.",
       "mutate": [
@@ -903,23 +884,6 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
           "function": "retry_pause",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_fetch_stored_answer": {
-      "defect": "Turns an established absence into a failed lookup.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
-          "find": "        Ok(Ok(None)) => Answer::Absent,\n        Ok(Err(_)) | Err(_) => Answer::Unavailable,\n    }\n}",
-          "replace": "        Ok(Ok(None)) => Answer::Unavailable,\n        Ok(Err(_)) | Err(_) => Answer::Unavailable,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
-          "function": "stored_answer",
           "category": "postcondition not satisfied"
         }
       ]

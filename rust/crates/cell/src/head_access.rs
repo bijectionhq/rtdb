@@ -2,8 +2,11 @@ use std::{sync::Arc, time::Duration};
 
 use bijection_effects::Monotonic;
 
-use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
-use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, head_annex::{ControlKind, HeadAnnex}, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
+use logkeeper_contract::{Head, Lsn, NO_ROOT, Refusal, Versioned};
+use rtdb_domain::placement::DbRef;
+use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, ended::HeadEnd, head_annex::{ControlKind, HeadAnnex}, refusal::is_retired_unborn, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
@@ -244,35 +247,40 @@ pub enum CommittedEnd {
     Ended { address: DbRef, observed: Box<HeadObservation> },
 }
 
-/// The line of the database whose head is `observed` ([`HeadAccess::version_line`]).
-pub(crate) async fn observed_line(log: &DatabaseLog, observed: &HeadObservation) -> Result<Option<FrameCoordinates>> {
-    use rtdb_fold_persisted::durable_roots::ColdRoot;
-
+/// The line of the database whose head is `observed` ([`HeadAccess::version_line`]). `roots` holds the root objects of its pool.
+pub(crate) async fn observed_line(
+    log: &DatabaseLog, observed: &HeadObservation, roots: Option<&UnitStore>,
+) -> Result<Option<FrameCoordinates>> {
     let birth = observed.birth(&log.db).map_err(keeper_refusal)?;
     let head_kind = match &observed.head.value {
-        Head::Hot { .. } => head_access_step::HeadLineKind::Hot,
-        Head::Cold(_) => head_access_step::HeadLineKind::Cold,
-        Head::End { root: Some(_), .. } => head_access_step::HeadLineKind::EndWithRoot,
-        Head::End { root: None, .. } => head_access_step::HeadLineKind::EndWithoutRoot,
+        Head::Open { .. } => head_access_step::HeadLineKind::Hot,
+        Head::Sealed { .. } => head_access_step::HeadLineKind::Cold,
+        Head::Ended { cut, .. } if cut.opaque_root_digest == NO_ROOT => head_access_step::HeadLineKind::EndWithoutRoot,
+        Head::Ended { .. } => head_access_step::HeadLineKind::EndWithRoot,
     };
     match (head_access_step::observed_line_source(birth.is_some(), head_kind), birth, &observed.head.value) {
         (head_access_step::ObservedLineSource::SignedBirth, Some(birth), _) => birth.version_line(log.facts()).map(Some),
-        (head_access_step::ObservedLineSource::FirstFrame, _, Head::Hot { genesis, .. }) => log.first_frame_line(genesis).await,
-        (head_access_step::ObservedLineSource::DecodeRoot, _, Head::Cold(image)) => decode_cold_root_line(&image.root),
-        (head_access_step::ObservedLineSource::DecodeRoot, _, Head::End { root: Some(root), .. }) => decode_cold_root_line(root),
+        (head_access_step::ObservedLineSource::FirstFrame, _, Head::Open { genesis, .. }) => log.first_frame_line(genesis).await,
+        (head_access_step::ObservedLineSource::DecodeRoot, ..) => {
+            let roots = roots.ok_or_else(|| Anomaly::from_code(
+                rtdb_erasure::errors::SEAL_UNAVAILABLE, "The root that the database was born on is not readable here",
+            ))?;
+            let image = StoredRoots(roots).image_of_head(&log.db, &observed.head).await?
+                .ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;
+            birth_root_line(&image.decode()?).map(Some)
+        }
         _ => Ok(None),
     }
 }
 
-fn decode_cold_root_line(root: &[u8]) -> Result<Option<FrameCoordinates>> {
-    use rtdb_fold_persisted::durable_roots::ColdRoot;
-    Ok(Some(match ColdRoot::decode(root)? {
-        ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())?,
-        ColdRoot::Fork(fork) => fork.line()?,
-        ColdRoot::Empty { .. } => FrameCoordinates::default(),
+fn birth_root_line(root: &ColdRoot) -> Result<FrameCoordinates> {
+    match root {
+        ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version()),
+        ColdRoot::Fork(fork) => fork.line(),
+        ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
         // A flushed root follows a commit, whose writer put the birth into the head first.
-        ColdRoot::Root(_) => return Err(keeper_refusal(Refusal::Unreachable)),
-    }))
+        ColdRoot::Root(_) => Err(keeper_refusal(Refusal::Unreachable)),
+    }
 }
 
 impl HeadAccess {
@@ -315,7 +323,7 @@ impl HeadAccess {
             Err(Refusal::NotFound) => return Ok(false),
             Err(error) => return Err(keeper_refusal(error)),
         };
-        let read = LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head.value).await;
+        let read = LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await;
         let is_not_ended = read.as_ref().is_err_and(|error| error.is(&Kind::Incorrect(IncorrectKind::NotEnded)));
         match (head_access_step::enrollment_head_verdict(read.is_ok(), is_not_ended), read) {
             (head_access_step::EnrollmentHeadVerdict::Disposed, _) => Ok(true),
@@ -344,10 +352,10 @@ impl HeadAccess {
     }
 
     fn classify_judged_head(head: &std::result::Result<Versioned<Head>, Refusal>) -> head_access_step::JudgedHeadOutcome {
-        let is_end = head.as_ref().is_ok_and(|head| matches!(head.value, Head::End { .. }));
-        let is_retired_unborn = matches!(head, Err(Refusal::RetiredUnborn { .. }));
+        let is_end = head.as_ref().is_ok_and(|head| matches!(head.value, Head::Ended { .. }));
+        let retired_unborn = head.as_ref().is_err_and(is_retired_unborn);
         let is_not_found = matches!(head, Err(Refusal::NotFound));
-        head_access_step::judged_head_outcome(head.is_ok(), is_end, is_retired_unborn, is_not_found)
+        head_access_step::judged_head_outcome(head.is_ok(), is_end, retired_unborn, is_not_found)
     }
 
     async fn judged_head_refusal<T>(
@@ -360,7 +368,7 @@ impl HeadAccess {
         let head = self.logs.of(pool).await?.database(db.0).head().await;
         match (Self::classify_judged_head(&head), head) {
             (head_access_step::JudgedHeadOutcome::ReadEnded, Ok(head)) => {
-                Ok(Err(BindingRefusal::Gone(head_evidence::ended(records, &self.cell, db, &head.value).await?)))
+                Ok(Err(BindingRefusal::Gone(head_evidence::ended(records, &self.cell, db, &head).await?)))
             }
             (head_access_step::JudgedHeadOutcome::Unknown, _) => Ok(Err(BindingRefusal::Gone(NameGone::Unknown))),
             (head_access_step::JudgedHeadOutcome::KeepTold, _) => Ok(told),
@@ -465,7 +473,7 @@ impl HeadAccess {
             Err(error) => return head_access_w34_step::tell_failure(covers(through.pool(), &birth_key)?, error),
         };
         if matches!(through, ReadThrough::Domain(_)) && !covers(&settled.pool, &birth_key)? { return Ok(None); }
-        let end = head_evidence::database_end(records, &self.cell, db, &settled.head.value).await?;
+        let end = head_evidence::database_end(records, &self.cell, db, &settled.head).await?;
         Ok(end.map(|end| NameGone::of_end(db, &end)))
     }
 
@@ -544,8 +552,10 @@ impl HeadAccess {
         let Err(quarantined) = self.registers.control_records().require_clear_quarantine(&self.cell, db).await else { return Ok(()) };
         let Ok(logs) = self.logs.of(pool).await else { return Err(quarantined) };
         let head = logs.database(db.0).head().await;
-        let is_lost = matches!(&head, Ok(Versioned { value: Head::End { cause: EndCause::Lost { .. }, .. }, .. }));
-        let is_drop = matches!(&head, Ok(Versioned { value: Head::End { cause: EndCause::Terminal { memo, .. }, .. }, .. }) if memo.is_empty());
+        // An End that cannot be read excuses nothing.
+        let end = head.ok().and_then(|head| head_evidence::feed_end(&head).ok().flatten());
+        let is_lost = matches!(end, Some(HeadEnd::Lost { .. }));
+        let is_drop = matches!(end, Some(HeadEnd::Dropped));
         if head_access_step::quarantine_end_excuses(is_lost, is_drop) {
             Ok(())
         } else {
@@ -585,14 +595,14 @@ impl HeadAccess {
             Err(error) => return Err(SealedChangesError::Read(keeper_refusal(error))),
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
-        if head.pool != log.db.pool {
+        if !log.holds_pool(&head) {
                 return Err(SealedChangesError::Gone(
                     match self.registers.control_records().departure(&self.cell, pool, db, &head).await? {
                         rtdb_cell_records::records::Departure::Moved(route) => {
                             NameGone::Moved { pool: route.pool, route_generation: route.generation }
                         }
                         rtdb_cell_records::records::Departure::Gone => {
-                            head_evidence::ended(&self.registers.control_records(), &self.cell, db, &head.value).await?
+                            head_evidence::ended(&self.registers.control_records(), &self.cell, db, &head).await?
                         }
                     },
                 ));
@@ -602,18 +612,16 @@ impl HeadAccess {
 
     /// Refuses a head that is no terminal End with its closing root.
     async fn require_sealed_end(&self, db: Db, head: &Versioned<Head>) -> std::result::Result<(), SealedChangesError> {
-        match &head.value {
-            Head::Hot { .. } | Head::Cold(..) => return Err(SealedChangesError::NotSealed),
-            Head::End { cause: EndCause::Lost { .. }, .. } => {
-                let gone = head_evidence::ended(&self.registers.control_records(), &self.cell, db, &head.value).await?;
+        match head_evidence::feed_end(head)? {
+            None => return Err(SealedChangesError::NotSealed),
+            Some(HeadEnd::Lost { .. }) => {
+                let gone = head_evidence::ended(&self.registers.control_records(), &self.cell, db, head).await?;
                 return Err(SealedChangesError::Gone(gone));
             }
-            Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty() => {
-                return Err(SealedChangesError::Gone(NameGone::Dropped));
-            }
-            Head::End { root: None, .. } => return Err(SealedChangesError::Disposed),
-            Head::End { root: Some(_), .. } => {}
+            Some(HeadEnd::Dropped) => return Err(SealedChangesError::Gone(NameGone::Dropped)),
+            Some(HeadEnd::Decided(_) | HeadEnd::Split { .. }) => {}
         }
+        if head.value.cut().is_none_or(|cut| cut.opaque_root_digest == NO_ROOT) { return Err(SealedChangesError::Disposed); }
         Ok(())
     }
 
@@ -690,7 +698,7 @@ impl HeadAccess {
         }
         let Some(beacon) = &archive.idle_beacon else { return Ok(false); };
         let observed = self.logs.of(&Pool::new(pool)).await?.database(database).head().await.map_err(keeper_refusal)?;
-        if !matches!(observed.value, Head::Hot { .. }) {
+        if !matches!(observed.value, Head::Open { .. }) {
             return Ok(false);
         }
         let mark = beacon.request(DatabaseId::from(database), through).await?;
@@ -716,7 +724,7 @@ impl HeadAccess {
         let log = self.logs.of(&Pool::new(home_pool)).await?.database(database);
         let observed = log.head().await.map_err(keeper_refusal)?;
         log.check_head(&observed.value).map_err(keeper_refusal)?;
-        let terminal = matches!(observed.value, Head::End { .. });
+        let terminal = matches!(observed.value, Head::Ended { .. });
         let db_id = DatabaseId::from(database);
         let (view, mut floor) = if terminal {
             let hold = self.confirm_sealed_hold(reader, home_pool, admitted).await?;
@@ -766,10 +774,10 @@ impl HeadAccess {
             return Ok(NameGone::Unknown);
         }
         match self.logs.of(&pool).await?.database(database).head().await {
-            Ok(head) if matches!(head.value, Head::End { .. }) =>
-                return head_evidence::ended(&records, &self.cell, db, &head.value).await,
+            Ok(head) if matches!(head.value, Head::Ended { .. }) =>
+                return head_evidence::ended(&records, &self.cell, db, &head).await,
             Ok(_) | Err(Refusal::NotFound) => {}
-            Err(Refusal::RetiredUnborn { .. }) => return Ok(NameGone::Unknown),
+            Err(error) if is_retired_unborn(&error) => return Ok(NameGone::Unknown),
             Err(error) => return Err(keeper_refusal(error)),
         }
         Ok(head_evidence::told_by_name(db, state.as_ref()))
@@ -779,7 +787,7 @@ impl HeadAccess {
         head_evidence::read(self.logs.as_ref(), self.registers.directory(), &self.cell, &Pool::new(pool), Db(database.uuid()), writer_epoch, history).await
     }
 
-    /// The committed end by the one reader rule. A cached or registered Hot head names only its segment's start.
+    /// The committed end by the one reader rule. A cached or registered Open head names only its segment's start.
     pub async fn committed_end(&self, pool: &str, database: Uuid) -> Result<CommittedEnd> {
         let logs = self.logs.of(&Pool::new(pool)).await?;
         let log = logs.database(database);
@@ -789,7 +797,7 @@ impl HeadAccess {
             // An End is final, so an observation after the refused round still names it.
             Err(error) => {
                 let observed = head_evidence::observe(&logs, Db(database)).await?;
-                if matches!(observed.head.value, Head::End { .. }) {
+                if matches!(observed.head.value, Head::Ended { .. }) {
                     Ok(CommittedEnd::Ended { address, observed: Box::new(observed) })
                 } else {
                     Err(error)
@@ -808,7 +816,7 @@ impl HeadAccess {
         let pool = self.logs.of(&reader.pool).await?;
         let opening = reader.opener.record_keys().open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;
-        match filter_step::filter_head(matches!(current.head.value, Head::End { .. }), current.head.pool == pool.scope.pool) {
+        match filter_step::filter_head(matches!(current.head.value, Head::Ended { .. }), pool.database(database).holds_pool(&current.head)) {
             filter_step::FilterHead::Opens => {}
             filter_step::FilterHead::Ended => return Err(Anomaly::ended()),
             filter_step::FilterHead::Elsewhere => return Err(keeper_refusal(Refusal::NotInScope)),
@@ -854,23 +862,23 @@ impl HeadAccess {
         let (head, epoch) = (&observed.head, observed.writer_epoch);
         log.check_head(&head.value).map_err(keeper_refusal)?;
         log.require_not_moving(head).await.map_err(keeper_refusal)?;
-        if head.pool != log.db.pool {
+        if !log.holds_pool(head) {
             return Ok(
                 match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database), head).await? {
                     rtdb_cell_records::records::Departure::Moved(route) => {
                         Served::Moved { pool: route.pool, route_generation: route.generation }
                     }
                     rtdb_cell_records::records::Departure::Gone => Served::Gone(
-                        head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), &head.value).await?,
+                        head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), head).await?,
                     ),
                 }
             );
         }
         Ok(match &head.value {
-            Head::End { .. } => Served::Gone(
-                head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), &head.value).await?,
+            Head::Ended { .. } => Served::Gone(
+                head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), head).await?,
             ),
-            Head::Hot { .. } | Head::Cold(..) => {
+            Head::Open { .. } | Head::Sealed { .. } => {
                 let standing = Standing::read_live(&log, head).await?;
                 standing.require_reader_scope(&log.db, epoch, epoch.0)?;
                 Served::Current(read(&log, &observed, &standing)?)
@@ -937,27 +945,21 @@ impl HeadAccess {
         observed: &HeadObservation,
     ) -> Result<Option<(Vec<u8>, Option<(Arc<logkeeper_contract::SegmentGenesis>, logkeeper_contract::BatchSeal)>)>> {
         match &observed.head.value {
-            Head::Hot { genesis, .. } => {
+            Head::Open { genesis, .. } => {
                 let seal = log.latest_seal_from(observed).await.map_err(keeper_refusal)?;
                 Ok(Some((genesis.feed_key.as_bytes().to_vec(), seal.map(|seal| (Arc::new(genesis.clone()), seal)))))
             }
-            Head::Cold(_) | Head::End { .. } => Ok(self.birth_feed_key(database).await?.map(|key| (key, None))),
+            Head::Sealed { .. } | Head::Ended { .. } => Ok(self.birth_feed_key(database).await?.map(|key| (key, None))),
         }
     }
 
-    async fn feed_head_standing(
-        log: &DatabaseLog,
-        head: &Versioned<Head>,
-        annex: &HeadAnnex,
-    ) -> Result<FeedStanding> {
-        match (&head.value, log.scoped_heads()) {
-            (Head::End { .. }, _) => head_evidence::feed_end(&head.value)?
+    fn feed_head_standing(head: &Versioned<Head>, annex: &HeadAnnex) -> Result<FeedStanding> {
+        match &head.value {
+            Head::Ended { .. } => head_evidence::feed_end(head)?
                 .map(FeedStanding::Ended)
                 .ok_or_else(|| keeper_refusal(Refusal::Corrupted)),
-            (_, Some(registers)) => decode_feed_standing(
-                &registers.read_control_record(&log.db, &head.annex, ControlKind::Standing).await.map_err(keeper_refusal)?,
-            ),
-            (_, None) => decode_feed_standing(&annex.control),
+            Head::Open { .. } | Head::Sealed { .. } =>
+                decode_feed_standing(&annex.control_body(ControlKind::Standing).map_err(keeper_refusal)?),
         }
     }
 
@@ -970,7 +972,7 @@ impl HeadAccess {
             Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(keeper_refusal(error)),
         };
-        if observed.head.pool != log.db.pool {
+        if !log.holds_pool(&observed.head) {
             return Ok(None);
         }
         let head = &observed.head;
@@ -978,7 +980,7 @@ impl HeadAccess {
             return Ok(None);
         };
         let annex = HeadAnnex::decode(&head.annex).ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;
-        let standing = Self::feed_head_standing(&log, head, &annex).await?;
+        let standing = Self::feed_head_standing(head, &annex)?;
         // An unreadable birth refuses the read. Left out, a fork would be told as a database that was never forked.
         let birth = observed.birth(&log.db).map_err(keeper_refusal)?
             .map(|birth| birth.encode()).transpose()?.map(bytes::Bytes::from);
@@ -999,10 +1001,11 @@ impl HeadAccess {
     /// changes. A database restored from another region counts on from the version it was restored at, in a new log.
     ///
     /// `None` while the first writer has started and committed nothing: the log then has no frame that states it.
-    pub async fn version_line(&self, pool: &str, database: Uuid) -> Result<Option<FrameCoordinates>> {
+    /// `history` holds the root that a parked database without a signed birth was born on. Without it such a database is refused.
+    pub async fn version_line(&self, pool: &str, database: Uuid, history: Option<&SealHistory>) -> Result<Option<FrameCoordinates>> {
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let observed = log.observe_head().await.map_err(keeper_refusal)?;
-        observed_line(&log, &observed).await
+        observed_line(&log, &observed, history.map(SealHistory::store)).await
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
@@ -1036,13 +1039,13 @@ impl HeadAccess {
         let head = log.head().await.map_err(keeper_refusal)?;
         log.check_head(&head.value).map_err(keeper_refusal)?;
         log.require_not_moving(&head).await.map_err(keeper_refusal)?;
-        if matches!(&head.value, Head::End { .. }) {
-            return Ok(Err(head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), &head.value).await?));
+        if matches!(&head.value, Head::Ended { .. }) {
+            return Ok(Err(head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), &head).await?));
         }
         let current = self.registers.control_records().read_route(&self.cell, Db(database)).await?;
         let pool_eq = current.as_ref().is_some_and(|current| current.value.pool == route.pool);
         let gen_eq = current.as_ref().is_some_and(|current| current.value.generation == route.generation);
-        if !head_access_step::route_confirmation_matches(head.pool == log.db.pool, current.is_some(), pool_eq, gen_eq) {
+        if !head_access_step::route_confirmation_matches(log.holds_pool(&head), current.is_some(), pool_eq, gen_eq) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The database route changed during confirmation"));
         }
         Ok(Ok(()))
@@ -1102,7 +1105,7 @@ impl HeadAccess {
         let db = Db(database);
         if let Some(epoch) = writer_epoch {
             let observed = head_evidence::observe(&pool_log, db).await?;
-            if observed.head.pool != pool_log.scope.pool {
+            if !pool_log.database(database).holds_pool(&observed.head) {
                 let end = observed.head.value.recorded();
                     return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db, &observed.head).await? {
                         rtdb_cell_records::records::Departure::Moved(route) => {
@@ -1112,7 +1115,7 @@ impl HeadAccess {
                     });
             }
             match &observed.head.value {
-                Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
+                Head::Ended { cut, .. } => return Err(HistoryError::Retired(cut.through.0)),
                 _ => head_evidence::require_scope(&pool_log, db, &observed, epoch).await?,
             }
         }

@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{Checkpoint, DbRef, Lsn};
+use logkeeper_contract::{Checkpoint, LogRef, Lsn};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -45,12 +45,12 @@ impl TrimCut {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.named()))]
     pub fn checkpoint(&self) -> &Checkpoint { &self.checkpoint }
 
-    /// Whether `db`'s records through `through` may go.
+    /// Whether the records of `log_ref` through `through` may go.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.named().db.database() == db.database() && through.0 <= self.end()),
+        out == (self.named().log_ref.identity() == log_ref.identity() && through.0 <= self.end()),
     ))]
-    pub fn covers(&self, db: &DbRef, through: Lsn) -> bool {
-        self.checkpoint.db.same_database(db) && through.0 <= self.checkpoint.through.0
+    pub fn covers(&self, log_ref: &LogRef, through: Lsn) -> bool {
+        self.checkpoint.log_ref.same_log(log_ref) && through.0 <= self.checkpoint.through.0
     }
 
     /// The last position at or below `most` whose record may go.

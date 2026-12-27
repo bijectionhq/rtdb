@@ -60,7 +60,7 @@ fn stands_on<'a>(segment: &SegmentRef, tail: &'a [SegmentRef]) -> Below<&'a Segm
             tail.iter().find(|before| super::image_end::follow_empty(base.0, end.0, id.0, before.id.0)), (*id, *chain),
         ),
         Predecessor::Checkpoint(checkpoint) => Below::End((checkpoint.genesis().id(), checkpoint.chain)),
-        Predecessor::Empty | Predecessor::Root { .. } => Below::Nothing,
+        Predecessor::Empty { .. } => Below::Nothing,
     }
 }
 

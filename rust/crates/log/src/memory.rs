@@ -11,8 +11,8 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BoxFuture, Caller, CellId, ClockBounds, DomainId, DropState, ED25519, IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier,
-    KeeperId, KeyDigest, Member, NodeId, PoolId, Role, Scope, SegmentId, SignKind, SignedDrop, Signer, StoreIncarnation,
+    BoxFuture, Caller, ClockBounds, ClusterId, DropState, ED25519, IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier,
+    GroupId, KeeperId, KeyDigest, Member, NodeId, OwnerGroup, Role, ScopeId, SegmentId, SignKind, SignedDrop, Signer, StoreIncarnation,
     Zone, verify_signature,
 };
 use logkeeper_keeper::{
@@ -22,11 +22,12 @@ use logkeeper_keeper::{
 use logkeeper_proto::{Bucket, RegisterError, SegRefusal, SegReply, SegRequest};
 use parking_lot::RwLock;
 use bijection_effects::{Entropy, Monotonic, Skew, Skewed, WallClock};
+use rtdb_domain::{names::CellName, placement::PoolId};
 use rtdb_effects::Effects;
 use rtdb_scratch::LocalDirectory;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::keeper::{KeeperBoundary, Placement};
+use crate::{keeper::{KeeperBoundary, Placement}, log_address};
 
 /// Whether a restarted keeper reopens its persisted media or boots empty under the same identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,13 +137,13 @@ fn unknown_keeper(keeper: KeeperId) -> Anomaly {
 struct WriterIdentity {
     key: KeyDigest,
     node: u128,
-    cell: String,
-    domain: String,
-    pool: String,
+    cluster: String,
+    scope: String,
+    group: String,
 }
 
 fn scoped_message(identity: &[u8], bytes: &[u8]) -> Vec<u8> {
-    let mut message = b"rtdb/memory-writer-identity/v1\0".to_vec();
+    let mut message = b"rtdb/memory-writer-identity/v2\0".to_vec();
     message.extend_from_slice(&(identity.len() as u64).to_be_bytes());
     message.extend_from_slice(identity);
     message.extend_from_slice(bytes);
@@ -162,8 +163,8 @@ impl IdentityVerifier for KeeperPublicKeys {
         Some(Caller {
             key: identity.key,
             node: NodeId(identity.node),
-            cell: CellId::new(identity.cell)?,
-            role: Role::Writer(PoolId::new(DomainId::new(identity.domain)?, crate::log_address::data_pool(identity.pool)?)),
+            cluster: ClusterId::new(identity.cluster)?,
+            role: Role::Writer(GroupId::new(ScopeId::new(identity.scope)?, OwnerGroup::new(identity.group)?)),
         })
     }
 
@@ -175,7 +176,7 @@ impl IdentityVerifier for KeeperPublicKeys {
             && verify_signature(expected, kind, bytes, value)).then(|| zone.clone())
     }
 
-    fn verify_keeper_node(&self, _: logkeeper_contract::KeeperId, _: &CellId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
+    fn verify_keeper_node(&self, _: logkeeper_contract::KeeperId, _: &ClusterId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
         false
     }
 
@@ -194,9 +195,9 @@ impl EvidenceVerifier for KeeperPublicKeys {
     }
 
     fn kept_keeper_node(
-        &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+        &self, keeper: KeeperId, cluster: &ClusterId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
     ) -> bool {
-        self.verify_keeper_node(keeper, cell, at_ms, kind, bytes, signature)
+        self.verify_keeper_node(keeper, cluster, at_ms, kind, bytes, signature)
     }
 
     fn kept_caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
@@ -206,7 +207,7 @@ impl EvidenceVerifier for KeeperPublicKeys {
 
 struct SharedKeepers {
     root: PathBuf,
-    cell: CellId,
+    cluster: ClusterId,
     quiet_ms: u64,
     clock_bounds: logkeeper_contract::ClockBounds,
     /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
@@ -245,7 +246,7 @@ impl SharedKeepers {
         })?;
         let identity = KeeperIdentity::signed(
             member.zone.clone(),
-            Some(self.cell.clone()),
+            Some(self.cluster.clone()),
             self.signers.get(&member.keeper).ok_or_else(|| unknown_keeper(member.keeper))?.clone(),
             self.verifier.clone(),
         );
@@ -480,8 +481,8 @@ impl KeeperPorts {
                     caller: Caller {
                         key,
                         node,
-                        cell: shared.cell.clone(),
-                        role: Role::Writer(pool),
+                        cluster: shared.cluster.clone(),
+                        role: Role::Writer(log_address::group_id(&pool)),
                     },
                 });
                 // A snapshot, as a placement learns stores from hints it last read: a keeper started over `Fresh` media
@@ -509,14 +510,14 @@ impl KeeperPort for InProcessKeeperPort {
     }
 
     fn sign(&self, kind: SignKind, bytes: &[u8]) -> io::Result<IdentitySignature> {
-        let pool = self.caller.pool()
-            .ok_or_else(|| io::Error::other("an in-process keeper port has no data pool"))?;
+        let group = self.caller.group()
+            .ok_or_else(|| io::Error::other("an in-process keeper port has no owner group"))?;
         let identity = serde_json::to_vec(&WriterIdentity {
             key: self.caller.key,
             node: self.caller.node.0,
-            cell: self.caller.cell.as_str().to_owned(),
-            domain: pool.domain.as_str().to_owned(),
-            pool: pool.name.as_str().to_owned(),
+            cluster: self.caller.cluster.as_str().to_owned(),
+            scope: group.scope.as_str().to_owned(),
+            group: group.group.as_str().to_owned(),
         }).map_err(io::Error::other)?;
         let signature = self.shared.writer_authority.sign(kind, &scoped_message(&identity, bytes));
         IdentitySignature::new(vec![identity], ED25519, signature.to_vec())
@@ -649,7 +650,7 @@ impl KeeperCall {
 /// Opens an in-process Logkeeper keeper set with `keeper_count` keepers spread round-robin across
 /// `zone_count` zones, starting every keeper at [`Skew::NONE`] on `wall` (Pass O §3.2, X9-v).
 pub fn in_process(
-    cell: CellId,
+    cell: CellName,
     keeper_count: usize,
     zone_count: usize,
     quiet_ms: u64,
@@ -667,7 +668,7 @@ pub fn in_process(
 
 /// [`in_process`] with explicit X-7 [`logkeeper_contract::ClockBounds`] on every in-process keeper.
 pub fn in_process_with_clock_bounds(
-    cell: CellId,
+    cell: CellName,
     keeper_count: usize,
     zone_count: usize,
     quiet_ms: u64,
@@ -689,7 +690,7 @@ pub fn in_process_with_clock_bounds(
 /// [`logkeeper_keeper::SimDisk`] per keeper, driven
 /// solely by `effects`'s monotonic clock, wall clock, and seeded entropy.
 pub fn in_process_simulated(
-    cell: CellId,
+    cell: CellName,
     keeper_count: usize,
     zone_count: usize,
     quiet_ms: u64,
@@ -715,7 +716,7 @@ pub fn in_process_simulated(
 }
 
 fn open_keepers(
-    cell: CellId,
+    cell: CellName,
     keeper_count: usize,
     zone_count: usize,
     quiet_ms: u64,
@@ -758,7 +759,7 @@ fn open_keepers(
     let mut shared = SharedKeepers {
         _root_guard: root_guard,
         root,
-        cell,
+        cluster: log_address::cluster(&cell),
         quiet_ms,
         clock_bounds,
         members: RwLock::new(members),
@@ -790,7 +791,7 @@ fn open_keepers(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, clippy::indexing_slicing, reason = "Only simulations and tests link it.")]
 mod fixture;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use fixture::{CutBeforeWrite, KeeperCell, WalSample, WalSyncTotals, file_key_copies};
+pub use fixture::{CutBeforeWrite, KeeperCell, WalSample, WalSyncTotals, file_key_copies, named};
 
 #[cfg(test)]
 mod held_read_tests {
@@ -798,12 +799,13 @@ mod held_read_tests {
 
     use logkeeper_contract::{AdvanceStream, FeedKey, FeedKeyRange, MAX_ADVANCE_HOLD_MS};
     use logkeeper_proto::{OwnerHold, OwnerRequest, SegRefusal};
+    use rtdb_domain::placement::Scope;
 
     use super::*;
 
     #[tokio::test]
     async fn a_keeper_waiting_on_durability_does_not_block_another_keeper_or_the_runtime() {
-        let cell = CellId::new("cell").unwrap();
+        let cell = named("cell", "pool").cell;
         let (keepers, _) = in_process(cell, 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let members = keepers.members();
         let shared = keepers.disk_shared().unwrap();
@@ -828,7 +830,7 @@ mod held_read_tests {
 
     #[tokio::test]
     async fn an_admitted_call_cannot_cross_a_keeper_restart() {
-        let cell = CellId::new("cell").unwrap();
+        let cell = named("cell", "pool").cell;
         let (keepers, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
         let shared = keepers.disk_shared().unwrap();
@@ -845,7 +847,7 @@ mod held_read_tests {
 
     #[test]
     fn a_keeper_over_fresh_media_is_a_new_store_and_over_retained_media_the_same_store() {
-        let cell = CellId::new("cell").unwrap();
+        let cell = named("cell", "pool").cell;
         let (keepers, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let first = keepers.members().remove(0);
         assert_ne!(first.store, StoreIncarnation::volatile(first.keeper));
@@ -864,7 +866,7 @@ mod held_read_tests {
     /// what that store had not synced.
     #[test]
     fn a_simulated_keeper_over_fresh_media_is_a_new_store_and_a_crash_keeps_it() {
-        let cell = CellId::new("cell").unwrap();
+        let cell = named("cell", "pool").cell;
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
         let (keepers, _) = in_process_simulated(cell, 1, 1, 1_000, logkeeper_contract::ClockBounds::DEFAULT, &det.effects())
@@ -887,9 +889,9 @@ mod held_read_tests {
 
     #[test]
     fn in_process_keepers_supply_availability_zone_ids_to_segment_placement() {
-        let cell = CellId::new("cell").unwrap();
+        let cell = named("cell", "pool").cell;
         let (_, ports) = in_process(cell, 6, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
-        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool"));
+        let boundary = ports.boundary([1; 32], NodeId(1), named("cell", "pool").pool);
         let KeeperBoundary::Standard { placement: Placement::Static(members), .. } = boundary else {
             panic!("expected a static in-process roster");
         };
@@ -899,7 +901,7 @@ mod held_read_tests {
 
     #[test]
     fn keeper_evidence_is_scoped_to_the_cell_that_provisioned_its_key() {
-        let cell = CellId::new("cell").unwrap();
+        let cell = named("cell", "pool").cell;
         let (keepers, _) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let (separate, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let member = keepers.members().remove(0);
@@ -910,21 +912,21 @@ mod held_read_tests {
 
     #[tokio::test]
     async fn a_member_call_refuses_a_legacy_zone_name() {
-        let cell = CellId::new("cell").unwrap();
+        let cell = named("cell", "pool").cell;
         let (keepers, ports) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
-        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool")) else {
+        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), named("cell", "pool").pool) else {
             panic!("expected an in-process keeper port");
         };
         let member = keepers.members().remove(0);
-        let request = SegRequest::Witness { cell, nonce: [1; 32] };
+        let request = SegRequest::Witness { cluster: log_address::cluster(&cell), nonce: [1; 32] };
         assert!(port.call_member(&member, request.clone(), &logkeeper::ReplyProgress::default()).await.is_ok());
         let legacy = Member { zone: Zone::new("eu-west-1a").unwrap(), ..member };
         assert!(matches!(port.call_member(&legacy, request, &logkeeper::ReplyProgress::default()).await, Err(PortError::Unreachable)));
     }
 
-    fn held_position(cell: &CellId, pool: &PoolId) -> SegRequest {
+    fn held_position(scope: &Scope) -> SegRequest {
         let stream = AdvanceStream {
-            scope: Scope { cell: cell.clone(), pool: pool.clone() },
+            group_ref: log_address::group_ref(scope),
             range: FeedKeyRange { start: FeedKey::new(vec![0]).unwrap(), end: None },
             birth: 1,
         };
@@ -935,15 +937,14 @@ mod held_read_tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_held_read_the_keeper_cannot_hold_is_answered_at_once_not_at_its_bound() {
-        let cell = CellId::new("cell").unwrap();
-        let pool = logkeeper_testkit::test_pool("pool");
-        let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let scope = named("cell", "pool");
+        let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
-        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
         };
         let started = tokio::time::Instant::now();
-        let reply = port.call(keeper, held_position(&cell, &pool)).await.unwrap();
+        let reply = port.call(keeper, held_position(&scope)).await.unwrap();
         assert!(matches!(reply, SegReply::Refused(SegRefusal::Busy | SegRefusal::NotFound | SegRefusal::NotInScope)), "{reply:?}");
         assert!(started.elapsed() < Duration::from_millis(u64::from(MAX_ADVANCE_HOLD_MS)), "an unowned stream is not held");
     }
@@ -954,18 +955,16 @@ mod held_read_tests {
 
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
         det.block_on(async {
-        let cell = CellId::new("cell").unwrap();
-        let pool = logkeeper_testkit::test_pool("pool");
+        let scope = named("cell", "pool");
         let (keepers, ports) = in_process_simulated(
-            cell.clone(), 3, 3, 1_000, logkeeper_contract::ClockBounds::DEFAULT, &det.effects(),
+            scope.cell.clone(), 3, 3, 1_000, logkeeper_contract::ClockBounds::DEFAULT, &det.effects(),
         ).unwrap();
         let member = keepers.members().remove(0);
-        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
         };
-        let foreign = CellId::new("foreign").unwrap();
-        for (scope, refusal) in [(&cell, SegRefusal::Busy), (&foreign, SegRefusal::NotInScope)] {
-            let reply = port.call_member(&member, held_position(scope, &pool), &logkeeper::ReplyProgress::default()).await.unwrap();
+        for (scope, refusal) in [(&scope, SegRefusal::Busy), (&named("foreign", "pool"), SegRefusal::NotInScope)] {
+            let reply = port.call_member(&member, held_position(scope), &logkeeper::ReplyProgress::default()).await.unwrap();
             assert_eq!(reply, SegReply::Refused(refusal));
         }
         assert!(keepers.stop(member.keeper));
@@ -976,14 +975,13 @@ mod held_read_tests {
 
     #[tokio::test]
     async fn a_held_read_on_a_stopped_keeper_is_unreachable() {
-        let cell = CellId::new("cell").unwrap();
-        let pool = logkeeper_testkit::test_pool("pool");
-        let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let scope = named("cell", "pool");
+        let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
-        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
         };
         assert!(keepers.stop(keeper));
-        assert_eq!(port.call(keeper, held_position(&cell, &pool)).await, Err(PortError::Unreachable));
+        assert_eq!(port.call(keeper, held_position(&scope)).await, Err(PortError::Unreachable));
     }
 }

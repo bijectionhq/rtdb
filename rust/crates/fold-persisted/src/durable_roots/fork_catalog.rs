@@ -38,7 +38,8 @@ pub(super) struct SharedFacts {
     pub(super) of_parent: bool,
 }
 
-/// What a fork root says of its catalog. The child's log follows `at` and its versions follow `frontier`.
+/// What a fork root says of its catalog. `at` is the position of the inherited root in the log of the parent, and no version
+/// of the parent lies below its position. The child's versions follow `frontier`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

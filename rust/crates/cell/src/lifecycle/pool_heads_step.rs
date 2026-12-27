@@ -98,7 +98,7 @@ pub fn standing_reread_confirms_commit(
     standing_matches && reread_version > expected_version
 }
 
-/// Whether completing a `Resume` sees the selected successor epoch seated on a `Hot` head.
+/// Whether completing a `Resume` sees the selected successor epoch seated on a `Open` head.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
         ok == (epoch_matches && is_hot),
@@ -107,7 +107,7 @@ pub fn resume_complete_predecessor_valid(epoch_matches: bool, is_hot: bool) -> b
     epoch_matches && is_hot
 }
 
-/// Whether withdrawing a `Resume` sees a selected resume standing on a parked `Cold` head.
+/// Whether withdrawing a `Resume` sees a selected resume standing on a parked `Sealed` head.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
         ok == (has_selected && is_cold),
@@ -116,7 +116,7 @@ pub fn resume_withdraw_predecessor_valid(has_selected: bool, is_cold: bool) -> b
     has_selected && is_cold
 }
 
-/// Whether quarantining a live head must use `QuarantineUnseatedResume` (resuming on a parked `Cold` head).
+/// Whether quarantining a live head must use `QuarantineUnseatedResume` (resuming on a parked `Sealed` head).
 #[cfg_attr(verus_keep_ghost, verus_spec(unseated =>
     ensures
         unseated == (is_resuming && is_cold),

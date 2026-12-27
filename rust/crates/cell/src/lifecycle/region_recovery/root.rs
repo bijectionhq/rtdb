@@ -5,7 +5,7 @@
 //! catalog the replacement owns ([`rtdb_writer::DatabaseOpener::import_image`]).
 //! Its birth root is the `Imported` kind on `RootBasis::Empty` at position zero, naming the image binding in place of a
 //! source keeper checkpoint, which this Cell never holds.
-//! The root object goes first, then the parked `Cold` head is created on it; its first writer appends the genesis
+//! The root object goes first, then the parked `Sealed` head is created on it; its first writer appends the genesis
 //! `SucceedsLoss { lost: source, start: At(point) }` at position one, on the stream aligned at the certified cut.
 //! The committed birth digest is the digest of the birth root's bytes, which the head names.
 
@@ -16,7 +16,7 @@ mod root_step;
 use std::{convert::Infallible, future::Future, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{Head, Refusal, RootBasis, Versioned, WriteError};
+use logkeeper_contract::{Head, Refusal, Versioned, WriteError};
 use rtdb_domain::names::CellName;
 use rtdb_effects::plan::drive;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
@@ -28,7 +28,7 @@ use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::records::Pool;
 use rtdb_row_deadlines::InheritedDeadlines;
 use uuid::Uuid;
-use rtdb_log::{PoolLog, log_error, write_error};
+use rtdb_log::{PoolLog, RootBasis, log_error, write_error};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
 use super::history::ReplacementRoot;
@@ -176,7 +176,7 @@ impl ImportedRoots {
             Ok(head) => (root_step::HeadEvidence::Created, head),
             Err(WriteError::Definite(Refusal::Exists)) => {
                 let head = log.observe_head().await.map_err(log_error)?.into_head();
-                let same = ColdImage::of_cold_head(&head.value).as_ref() == Some(&cold);
+                let same = matches!(&head.value, Head::Sealed { cut, proof: logkeeper_contract::DurablePoint::Empty } if *cut == cold.cut());
                 (root_step::HeadEvidence::Reopened(same), head)
             }
             Err(error) => return Err(write_error(error)),
@@ -387,7 +387,7 @@ pub(in crate::lifecycle) mod tests {
         assert!(roots.reopen(REPLACEMENT, &image.binding([8; 32]), &image).await.is_err());
         assert_eq!(roots.bear(&birth(REPLACEMENT)).await.unwrap(), first, "an exact retry names the published birth root");
         let head = cell.logs().observer(REPLACEMENT).head().await.unwrap();
-        assert!(matches!(head.value, Head::Cold(_)), "the replacement is born parked on its imported root");
+        assert!(matches!(head.value, Head::Sealed { .. }), "the replacement is born parked on its imported root");
 
         // A database whose head already stands on another root is never adopted as this import's birth.
         cell.create(OTHER).await;

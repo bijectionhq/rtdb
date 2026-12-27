@@ -1149,7 +1149,7 @@ mod tests {
 
     #[test]
     fn live_keeper_time_dispatch_propagates_policy_floor_through_control_plane() {
-        use logkeeper_contract::{CellId, NodeId as KeeperNodeId, NoRoots, Scope};
+        use logkeeper_contract::NodeId as KeeperNodeId;
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -1158,26 +1158,24 @@ mod tests {
         )
         .unwrap();
         det.block_on(async {
-            let cell_id = CellId::new("cell-reclaim").unwrap();
-            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
-            let lk_pool = logkeeper_testkit::test_pool("pool-live");
+            let scope = rtdb_log::memory::named("cell-reclaim", "pool-live");
+            let group = rtdb_log::log_address::group_ref(&scope);
+            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(group.cluster.clone()).unwrap();
             let tier = rtdb_log::keeper::LogTier::new(
                 rtdb_log::keeper::KeeperBoundary::standard(
-                    keepers.port([1; 32], KeeperNodeId(1), cell_id.clone(), lk_pool.clone()),
+                    keepers.port([1; 32], KeeperNodeId(1), group.cluster, group.owner),
                     rtdb_log::keeper::Placement::Static(keepers.members()),
                 ),
                 Arc::new(logkeeper::MemoryRegisters::new()),
-                cell_id.clone(),
-                lk_pool.clone(),
+                scope.cell.clone(),
+                scope.pool.clone(),
                 1_000,
                 logkeeper::LogConfig::new(Duration::from_millis(1_000)),
                 keepers.identities(),
                 Arc::new(MemorySegmentKeys::new()),
-                Arc::new(NoRoots),
                 rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
-            let scope = Scope { cell: cell_id, pool: lk_pool };
             let db_log = rtdb_log::PoolLog::new(
                 tier.log().unwrap(),
                 keepers.identities(),
@@ -1371,7 +1369,7 @@ mod tests {
     /// The sealed birth of `child` as a branch of `parent`, with the digest of a filter or without one.
     fn branch_birth(parent: Db, child: Db, filter: Option<[u8; 32]>) -> Vec<u8> {
         use logkeeper_contract::{
-            BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, Predecessor, Replication, SegmentGenesis,
+            BatchSeal, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, Predecessor, Replication, SegmentGenesis,
             Signer, StoreIncarnation, Zone, chain_base, plain_root,
         };
         use rtdb_history::{
@@ -1382,17 +1380,16 @@ mod tests {
         use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 
         let signer = Signer::from_seed(&[7; 32]);
-        let db = DbId(child.0.as_u128());
+        let log_ref = rtdb_log::log_address::log_ref(&rtdb_log::memory::named("c", "p").db(child.0));
         let members = (1..=3).map(|id| Member {
             keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: StoreIncarnation::volatile(KeeperId(id)),
         }).collect();
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT, admission: 0, quiet_ms: 0,
-            db: DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db },
-            feed_key: FeedKey::for_database(db),
+            feed_key: FeedKey::for_log(log_ref.log), log_ref,
             writer: [1; 32], writer_node: logkeeper_contract::NodeId(1), segment_key: signer.public_key(),
-            base: Lsn(1), predecessor: Predecessor::Empty, members, masking_base: Lsn(0), nonce: 1,
+            base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: [3; 32] }, members, nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
         let from = ForkPoint {

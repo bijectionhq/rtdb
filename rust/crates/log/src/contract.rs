@@ -78,7 +78,7 @@ mod tests {
     use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
     use logkeeper::{LogConfig, MemoryRegisters};
-    use logkeeper_contract::{CellId, Clock, NodeId, Refusal, Scope};
+    use logkeeper_contract::{Clock, NodeId, Refusal};
     use logkeeper_testkit::MemorySegmentKeys;
     use bijection_effects::Skew;
     use rtdb_effects::{deterministic::CallFault, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::TraceOutcome};
@@ -90,7 +90,8 @@ mod tests {
             LogTier,
             faulty::{ArcKeeperPort, Faulty, FaultyRegisters},
         },
-        memory::{KeeperMedia, in_process},
+        log_address::{cluster, group_ref},
+        memory::{KeeperMedia, in_process, named},
     };
     const KEEPER_PARTITION: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/keeper-partition", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
@@ -123,15 +124,10 @@ mod tests {
         let consultation = det.consultation();
 
         det.block_on(async move {
-            let cell = CellId::new("cell").unwrap();
-            let pool = logkeeper_testkit::test_pool("pool");
-            let scope = Scope {
-                cell: cell.clone(),
-                pool: pool.clone(),
-            };
+            let scope = named("cell", "pool");
             let (keepers, ports) =
-                in_process(cell.clone(), 6, 3, 1_000, &effects).unwrap();
-            let crate::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+                in_process(scope.cell.clone(), 6, 3, 1_000, &effects).unwrap();
+            let crate::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
                 panic!("expected an in-process keeper port");
             };
             let faulty_port = Arc::new(Faulty::new(
@@ -142,20 +138,19 @@ mod tests {
             let tier = LogTier::new(
                 crate::keeper::KeeperBoundary::standard(faulty_port, placement),
                 Arc::new(MemoryRegisters::new()),
-                cell.clone(),
-                pool.clone(),
+                scope.cell.clone(),
+                scope.pool.clone(),
                 1_000,
                 LogConfig::new(Duration::from_millis(1_000)),
                 keepers.verifier(),
                 Arc::new(MemorySegmentKeys::new()),
-                Arc::new(logkeeper_contract::NoRoots),
                 crate::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
             let log = tier.log().unwrap();
             // Even with one keeper witness refused, quorum succeeds.
-            let signed = log.witness(&scope).await.unwrap();
-            let interval = signed.check(&cell, keepers.verifier().now()).unwrap();
+            let signed = log.witness(&group_ref(&scope)).await.unwrap();
+            let interval = signed.check(&cluster(&scope.cell), keepers.verifier().now()).unwrap();
             assert!(interval.lo <= interval.hi);
 
             // Stop two zones -> witness loses quorum.
@@ -164,7 +159,7 @@ mod tests {
             for m in members.iter().filter(|m| &m.zone != first_zone) {
                 assert!(keepers.stop(m.keeper));
             }
-            assert_eq!(log.witness(&scope).await, Err(Refusal::Unreachable));
+            assert_eq!(log.witness(&group_ref(&scope)).await, Err(Refusal::Unreachable));
 
             // Restart with Retained media and explicit constant Skew.
             let skew = Skew {
@@ -174,8 +169,8 @@ mod tests {
             for m in members.iter().filter(|m| &m.zone != first_zone) {
                 keepers.start(m.keeper, KeeperMedia::Retained, skew).unwrap();
             }
-            let signed_after = log.witness(&scope).await.unwrap();
-            assert!(signed_after.check(&cell, keepers.verifier().now()).is_ok());
+            let signed_after = log.witness(&group_ref(&scope)).await.unwrap();
+            assert!(signed_after.check(&cluster(&scope.cell), keepers.verifier().now()).is_ok());
         });
 
         assert!(det.trace().iter().any(|e| {

@@ -1434,7 +1434,7 @@ rule RecordInPlaceRestore {
     -- The selected cut lies outside every open undo interval on that line.
     -- Only then may birth rebind definition and index bases to a child distinct from the parent and its ancestors.
     -- A cut ordered below that root caps inherited files through the root's version frontier.
-    -- A composed child's head keeps the pinned log position and starts at the source root's line time.
+    -- A composed child's head keeps the source root's line time and starts at position zero of its own log.
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
     -- A database shares an ancestor's line through the least cut of every birth between them.
     -- Recovery checks the live child's admission, the catalog owner, the family birth record and the selected version of each manifest up to the named source.
@@ -1448,8 +1448,8 @@ rule RecordInPlaceRestore {
     -- For a fork, the signed inherited restore floor version equals the version selected in folded ancestry, and replay checks that equality.
     -- Before a fork writes its first frame, cold restore uses the folded inherited version as the head and the lower bound.
     -- An unprojected child establishes that floor through its registered birth reference to the parent catalog.
-    -- The predecessor root's physical successor locates the child's birth opening when it has to be read from the log.
-    -- A fork genesis signs the inherited version from the opened image and immediately follows its pinned LSN in the child log.
+    -- The child's birth opening is at the first position of its own log.
+    -- A fork genesis signs the inherited version from the opened image and takes position one of the child's log.
     -- The shared fork's first version lies above its inherited cut and every applicable birth cap.
     -- An exact or filtered birth root encodes its selected version independently of the checkpoint LSN.
     -- Before copying rows, a filtered birth checks the supplied database, version and system time against the cut resolved from the registered parent.
@@ -1878,7 +1878,8 @@ invariant UndoneIntervalExcluded {
 
 invariant AlignedBirth {
     -- A created or empty-loss genesis is sealed at aligned offset 0.
-    -- A fork's birth, filtered or not, seals at the offset between the version and the log position of the root it is born on, which a loss successor's recorded start fixes too.
+    -- A fork's birth, filtered or not, seals at the offset of its root's version, because its own log begins at position zero.
+    -- A loss successor's recorded start fixes the same offset.
     for fold in HistoryFold:
         fold.origin.database == fold.database
         and fold.origin.position.value >= 0

@@ -5,6 +5,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.NativeCustody
 
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootRef RootWitness)
 open RTDB.Repr.Catalog.Pages
 open CheckpointMaterial RootOpening
 open RecoveredImage (Header)
@@ -13,9 +14,9 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 8000000
 
 variable {D P : Type} [DecidableEq D]
-  {disk : Published.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
+  {disk : Log.RootStore.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
   {digest : Header D → D} {noRoot : D} {candidate : RootWitness Nat D}
-  {obj : Published.Object Nat D (Header D)}
+  {obj : Log.RootStore.Object Nat D (Header D)}
   {tag : Nat → D} {hash : Bytes → Nat} {enc : Encoding}
   {decode : Bytes → Option P} {db through mask floor : Nat} {winner : Option D}
   {pages : CheckpointPages Nat} {files : Nat → Option Bytes}
@@ -24,12 +25,12 @@ variable {D P : Type} [DecidableEq D]
 Only the tag of the returned top page needs a round trip. The full winner
 comparison precedes projection, and a pending successor blocks direct use. -/
 theorem registered_open {t : Tree} {p : P} {f : Repr.Catalog.File}
-    (transfer : Published.Transfer disk policy digest noRoot candidate obj)
-    (received : Published.Opens disk policy digest noRoot candidate
+    (transfer : Log.RootStore.Transfer disk policy digest noRoot candidate obj)
+    (received : Log.RootStore.Opens disk policy digest noRoot candidate
       (openAt tag hash enc decode db through mask floor winner pages files) (t, [p]))
     (project : D → Nat) (roundtrip : project (tag (hash pages.top)) = hash pages.top)
     (access : Repr.Catalog.Cold.Storage) (one : required t = [f]) :
-    Published.Opens disk policy digest noRoot candidate
+    Log.RootStore.Opens disk policy digest noRoot candidate
       (directRead access db (fromRegister project hash enc decode db through mask floor
         winner (some pages) files)) (t, [p]) ↔
       Repr.Catalog.Cold.follow access db 0 f = .opened f := by
@@ -59,14 +60,14 @@ theorem registered_open {t : Tree} {p : P} {f : Repr.Catalog.File}
 
 /-- With the receiver held fixed, even a collision in the projected name
 cannot admit a different full winner. No second choice of object is possible. -/
-theorem catalog_conflict (transfer : Published.Transfer disk policy digest noRoot candidate obj)
+theorem catalog_conflict (transfer : Log.RootStore.Transfer disk policy digest noRoot candidate obj)
     (project : D → Nat) (rival : D) (collision : project rival = project obj.bytes.catalog)
     (distinct : rival ≠ obj.bytes.catalog)
     (access : Repr.Catalog.Cold.Storage) (hash : Bytes → Nat) (enc : Encoding)
     (decode : Bytes → Option P) (db through mask floor : Nat)
     (pages : CheckpointPages Nat) (files : Nat → Option Bytes) :
     (some rival).map project = some (project obj.bytes.catalog) ∧
-    ∀ result, ¬ Published.Opens disk policy digest noRoot candidate
+    ∀ result, ¬ Log.RootStore.Opens disk policy digest noRoot candidate
       (directRead access db (fromRegister project hash enc decode db through mask floor
         (some rival) (some pages) files)) result := by
   refine ⟨congrArg some collision, ?_⟩
@@ -93,7 +94,7 @@ theorem successor {R : Type} [DecidableEq R] (x : PublishedSuccessor.Input R)
     let reader := directRead access x.db (fromRegister x.project x.hash x.enc decode x.db 11
       x.base.mask floor (UploadedSuccessor.winner x) (some (checkpointPages x.hash x.enc t))
       (UploadedSuccessor.files x bytes delivered))
-    Published.Opens d policy x.digest noRoot x.candidate reader (t, [p]) ↔
+    Log.RootStore.Opens d policy x.digest noRoot x.candidate reader (t, [p]) ↔
       Repr.Catalog.Cold.follow access x.db 0 x.file = .opened x.file := by
   intro t d reader
   obtain ⟨transfer, opened, _⟩ := UploadedSuccessor.open_received x mark₆ pending resolve keys
@@ -107,9 +108,9 @@ theorem sampled_ready {R : Type} [DecidableEq R] (x : PublishedSuccessor.Input R
     (mark₆ : Nat) (pending : List (UploadedSuccessor.Upload R))
     (keys : List (RootRef Nat (List R)))
     (policy : RootPolicy Nat (List R)) (noRoot : List R) (h : PublishedSuccessor.Decoded x)
-    (freshHead : _root_.Logkeeper.RegisterObservation.Scope Nat → Option Nat)
+    (freshHead : RTDB.Log.RootObservation.Scope Nat → Option Nat)
     (atPut : freshHead (RegisterObservation.putScope x) = some x.mark)
-    (sample : _root_.Logkeeper.RegisterObservation.Scope Nat)
+    (sample : RTDB.Log.RootObservation.Scope Nat)
     (same : sample = RegisterObservation.scope x)
     (pin : Option (List R)) (pinned : pin = none ∨ pin = some x.candidate.ref.root)
     (admits : policy.admits x.db x.candidate.evidence 11 x.seal.chain)
@@ -129,8 +130,8 @@ theorem sampled_ready {R : Type} [DecidableEq R] (x : PublishedSuccessor.Input R
     (freshHead (RegisterObservation.putScope x)).map (fun n => min n 11) =
       some x.candidate.ref.lastMasking ∧
     ready (selected d x.candidate.ref reader) = some p ∧
-    Published.Transfer d policy x.digest noRoot x.candidate x.object ∧
-    Published.Opens d policy x.digest noRoot x.candidate reader (t, [p]) := by
+    Log.RootStore.Transfer d policy x.digest noRoot x.candidate x.object ∧
+    Log.RootStore.Opens d policy x.digest noRoot x.candidate reader (t, [p]) := by
   intro t d reader
   obtain ⟨_, _, clipped, marker, resolved⟩ :=
     RegisterObservation.sampled x h freshHead atPut sample same pin pinned

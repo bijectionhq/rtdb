@@ -2,14 +2,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use logkeeper::{MemoryRegisters, Objects, PortError};
 use logkeeper_contract::{
-    BatchSeal, BoxFuture, CellId, DbId, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
-    Member, NoRoots, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_base, chain_fold, plain_root,
+    BatchSeal, BoxFuture, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
+    Member, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_base, chain_fold, plain_root,
 };
 use logkeeper_proto::{Bucket, Condition, RegisterError, SegReply, SegRequest, SegState, Tag, Versioning};
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
 use uuid::Uuid;
 
-use crate::{CellLimits, PoolLog, memory::KeeperCell};
+use crate::{CellLimits, PoolLog, log_address::log_ref, memory::{KeeperCell, named}};
 
 use super::*;
 
@@ -141,7 +141,7 @@ impl KeeperPort for SealedKeeperRecords {
             }
             Ok(SegReply::Records {
                 state: SegState {
-                    fencing: PositionState::Fenced, accepted, commit: accepted, last_masking: Lsn(0),
+                    fencing: PositionState::Fenced, accepted, commit: accepted,
                     base: Lsn(1), tip: None, signed: None, stamp: None,
                 },
                 chain: chain_fold(chain_base(segment), &self.records[..offset]),
@@ -161,18 +161,18 @@ struct ClosedFixture {
 impl ClosedFixture {
     fn new() -> Self {
         let writer = Signer::from_seed(&[1; 32]);
-        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
+        let log_ref = log_ref(&named("cell", "pool").db(Uuid::from_u128(1)));
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_database(db.db), db,
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref,
             writer: [1; 32], writer_node: NodeId(1), segment_key: writer.public_key(), base: Lsn(1),
-            predecessor: Predecessor::Empty,
+            predecessor: Predecessor::Empty { opaque_root_digest: [9; 32] },
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
-            masking_base: Lsn(0), nonce: 1,
+            nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
         let segment = SegmentRef::new(genesis.clone());
-        let records = (1..=CHUNK_RECORDS + 1).map(|at| logkeeper_testkit::sealed_fixture(false, &at.to_be_bytes())).collect::<Vec<_>>();
+        let records = (1..=CHUNK_RECORDS + 1).map(|at| logkeeper_testkit::sealed_fixture(&at.to_be_bytes())).collect::<Vec<_>>();
         let end = Lsn(records.len() as u64);
         let previous = chain_base(segment.id);
         let chain = chain_fold(previous, &records);
@@ -213,9 +213,9 @@ impl ClosedFixture {
 async fn segment_shipping_checks_the_fence_and_preserves_exact_ciphertext() {
     let fixture = ClosedFixture::new();
     let archive = Arc::new(Archive(MemoryRegisters::new()));
-    let keys = SegmentKeys::new(fixture.segment.db(), fixture.segment.id);
+    let keys = SegmentKeys::new(fixture.segment.log_ref().log, fixture.segment.id);
     let mut corrupted = fixture.records.clone();
-    corrupted[0] = logkeeper_testkit::sealed_fixture(false, b"wrong");
+    corrupted[0] = logkeeper_testkit::sealed_fixture(b"wrong");
     let shipper = fixture.shipper(archive.clone(), corrupted);
     assert!(shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.is_err());
     assert!(archive.get(keys.manifest().unwrap().as_str()).await.unwrap().is_none());
@@ -230,7 +230,7 @@ async fn segment_shipping_checks_the_fence_and_preserves_exact_ciphertext() {
     assert!(archive.get(keys.manifest().unwrap().as_str()).await.unwrap().is_some());
 
     let fixture_end = fixture.successor.genesis.predecessor_end();
-    assert!(shipper.retire(fixture.segment.db(), fixture.segment.id, Lsn(1), fixture_end).await.unwrap());
+    assert!(shipper.retire(fixture.segment.log_ref(), fixture.segment.id, Lsn(1), fixture_end).await.unwrap());
     assert!(archive.get(keys.manifest().unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(archive.get(keys.chunk(Lsn(1)).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(archive.get(keys.chunk(Lsn(CHUNK_RECORDS + 1)).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
@@ -242,14 +242,14 @@ async fn one_member_with_a_wrong_record_does_not_block_shipping() {
     let fixture = ClosedFixture::new();
     let mut wrong_commit = fixture.records[0].clone();
     wrong_commit.plain_commit[0] ^= 1;
-    for wrong in [wrong_commit, logkeeper_testkit::sealed_fixture(false, b"wrong")] {
+    for wrong in [wrong_commit, logkeeper_testkit::sealed_fixture(b"wrong")] {
         for faulty in 1..=3 {
             let archive = Arc::new(Archive(MemoryRegisters::new()));
             let shipper = fixture.shipper_with(
                 archive.clone(), fixture.records.clone(), Fault::ReplaceFirst(KeeperId(faulty), wrong.clone()),
             );
             shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
-            let keys = SegmentKeys::new(fixture.segment.db(), fixture.segment.id);
+            let keys = SegmentKeys::new(fixture.segment.log_ref().log, fixture.segment.id);
             let (chunk, _) = archive.get(keys.chunk(Lsn(1)).unwrap().as_str()).await.unwrap().unwrap();
             assert_eq!(&chunk[4..36], &fixture.records[0].plain_commit);
         }
@@ -259,7 +259,7 @@ async fn one_member_with_a_wrong_record_does_not_block_shipping() {
 #[tokio::test]
 async fn one_batch_across_two_chunks_needs_signed_commitments_on_both_passes() {
     let fixture = ClosedFixture::new();
-    let keys = SegmentKeys::new(fixture.segment.db(), fixture.segment.id);
+    let keys = SegmentKeys::new(fixture.segment.log_ref().log, fixture.segment.id);
     let tail = keys.chunk(Lsn(CHUNK_RECORDS + 1)).unwrap();
     let manifest = keys.manifest().unwrap();
     for fault in [
@@ -286,7 +286,7 @@ async fn a_ciphertext_only_manifest_cannot_acknowledge_authenticated_shipping() 
     let archive = Arc::new(Archive(MemoryRegisters::new()));
     let shipper = fixture.shipper(archive.clone(), fixture.records.clone());
     shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
-    let manifest = SegmentKeys::new(fixture.segment.db(), fixture.segment.id).manifest().unwrap();
+    let manifest = SegmentKeys::new(fixture.segment.log_ref().log, fixture.segment.id).manifest().unwrap();
     let (bytes, _) = archive.get(manifest.as_str()).await.unwrap().unwrap();
     let mut old = Vec::from(b"rtdb/recovery-segment/v1\0".as_slice());
     old.extend_from_slice(bytes.strip_prefix(b"rtdb/recovery-segment/v2\0").unwrap());
@@ -301,9 +301,9 @@ async fn retirement_reopens_at_the_first_unfinished_window_of_the_exact_extent()
     let fixture = ClosedFixture::new();
     let archive = Arc::new(Archive(MemoryRegisters::new()));
     let reopen = || fixture.shipper(archive.clone(), fixture.records.clone());
-    let db = fixture.segment.db();
+    let db = fixture.segment.log_ref();
     let segment = fixture.segment.id;
-    let keys = SegmentKeys::new(db, segment);
+    let keys = SegmentKeys::new(db.log, segment);
     let base = Lsn(u64::MAX - 2 * RETIRE_RECORDS);
     let end = Lsn(u64::MAX);
 
@@ -329,28 +329,28 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     let shipper = fixture.shipper(archive.clone(), fixture.records.clone());
     shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
     let segment = fixture.segment.id;
-    let pool = PoolLog::new(Arc::new(keeper.handle(1, Arc::new(NoRoots))), keeper.verifier(), CellLimits::TEST_DEFAULT, keeper.scope())
+    let pool = PoolLog::new(Arc::new(keeper.handle(1)), keeper.verifier(), CellLimits::TEST_DEFAULT, keeper.scope())
         .with_recovery_history(shipper);
-    let log = pool.database(Uuid::from_u128(fixture.segment.db().db.0));
+    let log = pool.database(Uuid::from_u128(fixture.segment.log_ref().log.0));
     let other = pool.database(Uuid::from_u128(2));
     let base = fixture.segment.genesis.base;
     let end = fixture.successor.genesis.predecessor_end();
-    let keys = SegmentKeys::new(&log.db, segment);
+    let keys = SegmentKeys::new(log.log_ref().log, segment);
     let manifest = keys.manifest().unwrap();
-    let unrelated = SegmentKeys::new(&other.db, segment).manifest().unwrap();
+    let unrelated = SegmentKeys::new(other.log_ref().log, segment).manifest().unwrap();
 
     assert!(other.reconcile_segment_drop(segment).await.unwrap().is_none());
     assert!(log.reconcile_segment_drop(segment).await.unwrap().is_none());
-    home.mark_unsettled_retirement(&log.db, segment);
+    home.mark_unsettled_retirement(&log.log_ref(), segment);
     assert!(log.confirm_tombstoned_segment_drop(segment).await.unwrap().is_none());
     let denied = logkeeper_contract::SegmentKeyObservationError::Denied {
         operation: logkeeper_contract::ObjectOperation::Get,
         object: "secondary".into(),
     };
-    home.set_observe_override(log.db.db, segment, Some(Err(denied.clone())));
+    home.set_observe_override(log.log_ref().log, segment, Some(Err(denied.clone())));
     let error = log.reconcile_segment_drop(segment).await.err().unwrap();
     assert_eq!(error, crate::log_error(denied.into()));
-    home.set_observe_override(log.db.db, segment, None);
+    home.set_observe_override(log.log_ref().log, segment, None);
     let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap().unwrap();
     let refusal = other.retire_segment_recovery(acknowledgement, base, end).await.unwrap_err();
     assert_eq!(refusal.code, crate::log_error(Refusal::InvalidBasis).code);
@@ -391,7 +391,7 @@ impl KeeperPort for RefusingKeeperPort {
 }
 
 #[tokio::test]
-async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_without_masking() {
+async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_without_hiding_them() {
     use logkeeper_proto::SegRefusal;
 
     let fixture = ClosedFixture::new();
@@ -405,7 +405,7 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
         let shipper = SegmentShipper::new(Arc::new(RefusingKeeperPort { replies }), RecoveryHistory::new(archive.clone()));
         let error = shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
         assert_eq!(error.code, crate::log_error(expected).code);
-        let manifest = SegmentKeys::new(fixture.segment.db(), fixture.segment.id).manifest().unwrap();
+        let manifest = SegmentKeys::new(fixture.segment.log_ref().log, fixture.segment.id).manifest().unwrap();
         assert!(archive.get(manifest.as_str()).await.unwrap().is_none());
     }
 

@@ -21,12 +21,12 @@ fn reader_refusal(error: RegisterError) -> Refusal {
 
 impl ScopedHeadRegisters {
     #[cfg(test)]
-    pub(in super::super) async fn provision_installed_keepers(&self, db: &DbRef) -> Result<(), RegisterError> {
+    pub(in super::super) async fn provision_installed_keepers(&self, db: &LogRef) -> Result<(), RegisterError> {
         let (key, empty) = birth_slot(db)?;
         self.store.put_if(&key, empty, Condition::Absent).await.map(drop)
     }
 
-    async fn directory(&self, db: &DbRef) -> Result<(Directory, Tag), RegisterError> {
+    async fn directory(&self, db: &LogRef) -> Result<(Directory, Tag), RegisterError> {
         let key = installed_keepers_key(db);
         let (bytes, tag) = self.store.get(&key).await?.ok_or_else(|| RegisterError::unprovisioned(&key))?;
         let directory: Directory = read_tagged_json(INSTALLED, &bytes)?;
@@ -34,13 +34,13 @@ impl ScopedHeadRegisters {
         Ok((directory, tag))
     }
 
-    async fn birth_stands(&self, db: &DbRef) -> ReadResult<bool> {
+    async fn birth_stands(&self, db: &LogRef) -> ReadResult<bool> {
         let head = self.head_object(&head_key(db)).await.map_err(reader_refusal)?;
         Ok(head.is_some_and(|object| object.is_gated()))
     }
 
     pub(super) async fn installation_entries(
-        &self, db: &DbRef, after: Option<DepartureCursor>, limit: usize, only: Option<Uuid>,
+        &self, db: &LogRef, after: Option<DepartureCursor>, limit: usize, only: Option<Uuid>,
     ) -> ReadResult<(Vec<(Uuid, Installation)>, Option<DepartureCursor>)> {
         for attempt in 0..MAX_HEAD_CAS_ATTEMPTS {
             let directory = match self.directory(db).await {
@@ -59,7 +59,7 @@ impl ScopedHeadRegisters {
         Err(Refusal::Busy)
     }
 
-    async fn install_page(&self, db: &DbRef, slot: u64, edit: &Replacement) -> Result<bool, RegisterError> {
+    async fn install_page(&self, db: &LogRef, slot: u64, edit: &Replacement) -> Result<bool, RegisterError> {
         let key = page_key(db, slot);
         let bytes = tagged_json(PAGE, &edit.page)?;
         let Some(prior) = &edit.prior else {
@@ -78,24 +78,24 @@ impl ScopedHeadRegisters {
         }
     }
 
-    async fn write_directory(&self, db: &DbRef, directory: &Directory, tag: Tag) -> Result<Option<Tag>, RegisterError> {
+    async fn write_directory(&self, db: &LogRef, directory: &Directory, tag: Tag) -> Result<Option<Tag>, RegisterError> {
         let bytes = tagged_json(INSTALLED, directory)?;
         let put = put_if_exact(self.store.as_ref(), &installed_keepers_key(db), bytes, Condition::Matches(tag)).await;
-        match draft_step::swapped(super::super::annex_records::told(&put), true) {
+        match draft_step::swapped(super::super::seal_preparations::told(&put), true) {
             draft_step::After::Written => put.map(Some),
             draft_step::After::Again => Ok(None),
             draft_step::After::Failed => put.map(Some),
         }
     }
 
-    async fn finish_pages(&self, db: &DbRef, mut directory: Directory, tag: Tag) -> Result<Option<(Directory, Tag)>, RegisterError> {
+    async fn finish_pages(&self, db: &LogRef, mut directory: Directory, tag: Tag) -> Result<Option<(Directory, Tag)>, RegisterError> {
         for (slot, edit) in std::mem::take(&mut directory.pending) {
             if !self.install_page(db, slot, &edit).await? { return Ok(None); }
         }
         Ok(self.write_directory(db, &directory, tag).await?.map(|tag| (directory, tag)))
     }
 
-    pub(super) async fn edit_directory(&self, db: &DbRef) -> Result<(Directory, Tag), RegisterError> {
+    pub(super) async fn edit_directory(&self, db: &LogRef) -> Result<(Directory, Tag), RegisterError> {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (directory, tag) = self.directory(db).await?;
             if !directory.changed() { return Ok((directory, tag)); }
@@ -104,7 +104,7 @@ impl ScopedHeadRegisters {
         Err(RegisterError::Busy)
     }
 
-    pub(super) async fn save_installed(&self, db: &DbRef, directory: Directory, tag: Tag) -> Result<bool, RegisterError> {
+    pub(super) async fn save_installed(&self, db: &LogRef, directory: Directory, tag: Tag) -> Result<bool, RegisterError> {
         directory.validate(db)?;
         let published = self.write_directory(db, &directory, tag).await?;
         match (pages_step::publication(published.is_some(), directory.changed()), published) {

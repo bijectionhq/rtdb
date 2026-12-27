@@ -550,7 +550,7 @@ impl LifecycleActs {
     }
 
     /// Declared loss: judges the evidence against the hot segment, births the successor from the lost database's newest
-    /// durable root, then seals `End{Lost{successor}}`; `name` passes from the lost database to the successor after the seal.
+    /// durable root, then seals `Ended{Lost{successor}}`; `name` passes from the lost database to the successor after the seal.
     /// Logkeeper waits out the lost writer's head lease inside the seal, and that is the only wait of the act.
     ///
     /// The caller recorded `successor` and `expected_version`, the version of the lost head, under the operator's retry key,
@@ -558,7 +558,7 @@ impl LifecycleActs {
     /// whole seal, with its wait: nothing durable proves an earlier one. The seal replaces `expected_version` alone, so of all the calls
     /// for one version one seal lands.
     ///
-    /// Only a `Hot` head is ever lost, and a pending restore stands on a parked one, so a successor never starts from a
+    /// Only an `Open` head is ever lost, and a pending restore stands on a parked one, so a successor never starts from a
     /// restore: one that is still pending is ended before the loss is judged, or given up when its own segment is the lost one.
     #[allow(clippy::too_many_arguments)]
     pub async fn declare_lost(
@@ -877,7 +877,7 @@ impl LifecycleActs {
     ///
     /// Never ends a database whose birth was published ([`super::bind_run`]) or whose pool name binds it, a fork reservation
     /// whose disposition has selected `Attaching` / `Attached`, or a declared-loss successor accepted by its lost
-    /// predecessor's `End{Lost}`. It finishes the records of that loss instead ([`Self::finish_loss_into`]). A create whose
+    /// predecessor's `Ended{Lost}`. It finishes the records of that loss instead ([`Self::finish_loss_into`]). A create whose
     /// caller chose the id is not ended while that caller can continue it: a born one gets its name here, and an unborn one
     /// keeps its id for a bounded time, while its pool takes births. An id under which nothing was ever recorded is not spent either.
     /// A birth that another pool reserved is left to the timer of that pool.

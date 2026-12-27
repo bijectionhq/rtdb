@@ -1,6 +1,7 @@
 //! Catalog identities covered by the K11 retained-root walk.
 
-use rtdb_log::physical::{Checkpoint, Lsn, RootBasis};
+use rtdb_log::RootBasis;
+use rtdb_log::physical::{Checkpoint, Lsn, SealedCut};
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis};
 use rtdb_lineage::{lineage, lineage_secrets};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot};
@@ -8,11 +9,9 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::{Cut, Lsn as CatalogLsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use crate::catalog::{BoundedCatalog, root_ref};
-
 use super::root_evidence::{LossPath, floor_above, is_kept};
 use super::root_identity::{ends_at, newest_at, pins, stands_as};
-use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_object, object_at};
+use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_object, checkpoint_cut, names_root, object_at};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retained_step;
@@ -27,7 +26,7 @@ pub struct RegisteredRetainedRoot {
     database: Uuid,
     through: Lsn,
     digest: [u8; 32],
-    selection: Selection<rtdb_log::physical::RootReference>,
+    selection: Selection<SealedCut>,
 }
 
 impl RegisteredRetainedRoot {
@@ -36,17 +35,17 @@ impl RegisteredRetainedRoot {
         Self { database, through: Lsn(through), digest, selection }
     }
 
-    fn narrow(mut self, evidence: Selection<rtdb_log::physical::RootReference>) -> Result<Self> {
+    fn narrow(mut self, evidence: Selection<SealedCut>) -> Result<Self> {
         self.selection = self.selection.meet(evidence).ok_or_else(unregistered)?;
         Ok(self)
     }
 
-    /// An installed Cold head is independent sealed evidence. A pending
+    /// The root of a parked head is independent sealed evidence. A pending
     /// upload alone never supplies this capability.
     pub async fn parked(store: &UnitStore, database: Uuid, image: &ColdImage) -> Result<Self> {
         let (through, digest) = image.parked_publication(database)?;
-        let checkpoint = image.basis.checkpoint().ok_or_else(unregistered)?;
-        if !checkpoint.names(&image.root) { return Err(unregistered()); }
+        let checkpoint = image.basis.own_checkpoint().ok_or_else(unregistered)?;
+        if !names_root(checkpoint, &image.root) { return Err(unregistered()); }
         Self::require(store, database, Lsn(through), digest).await?.at_checkpoint(checkpoint)
     }
 
@@ -153,17 +152,17 @@ impl RegisteredRetainedRoot {
 
     /// Resolve a fork by the root bytes it inherited even if a later publisher certified the same catalog.
     pub fn at_checkpoint(&self, checkpoint: &Checkpoint) -> Result<Self> {
-        if !ends_at(self.database.as_u128(), self.through.0, checkpoint.db.db.0, checkpoint.through.0) {
+        if !ends_at(self.database.as_u128(), self.through.0, checkpoint.log_ref.log.0, checkpoint.through.0) {
             return Err(unregistered());
         }
-        self.clone().narrow(Selection::Checkpoint(checkpoint.reference()))
+        self.clone().narrow(Selection::Cut(checkpoint_cut(checkpoint)))
     }
 
     pub async fn image(&self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
         let named = match &self.selection {
             Selection::Catalog => RootNamed::Catalog(self.digest),
             Selection::Object(digest) => RootNamed::Object(*digest),
-            Selection::Checkpoint(reference) => RootNamed::Checkpoint(reference),
+            Selection::Cut(cut) => RootNamed::Cut(cut),
         };
         let image = object_at(store, self.database, self.through, named).await?;
         let root = self.bind(&image)?;
@@ -175,7 +174,7 @@ impl RegisteredRetainedRoot {
         if let ColdRoot::Root(root) = image.decode()?
             && stands_as((root.root_publish.through.0, root.root_publish.root), root.through.0, (self.through.0, self.digest))
         {
-            self.at_checkpoint(image.basis.checkpoint().ok_or_else(unregistered)?)?;
+            self.at_checkpoint(image.basis.own_checkpoint().ok_or_else(unregistered)?)?;
             return Ok(root);
         }
         Err(Anomaly::from_code(crate::errors::ROOT_MISMATCH, "The root image disagrees with its registered catalog"))
@@ -224,9 +223,9 @@ impl RegisteredForkBirth {
         Self::current(store, database).await?.filter(|birth| &birth.fork == expected).ok_or_else(unregistered)
     }
 
-    pub async fn require_image(store: &UnitStore, database: Uuid, root: &[u8], basis: &RootBasis) -> Result<Self> {
+    pub async fn require_image(store: &UnitStore, database: Uuid, expected: &ColdImage) -> Result<Self> {
         Self::current(store, database).await?
-            .filter(|birth| birth.image.root.as_ref() == root && &birth.image.basis == basis)
+            .filter(|birth| birth.image.object() == expected.object())
             .ok_or_else(unregistered)
     }
 
@@ -267,7 +266,7 @@ impl RegisteredForkBirth {
     /// The exact parent catalog held by this child's registered, unprojected birth.
     pub(crate) fn inherited_parent_root(&self) -> Result<Option<RegisteredRetainedRoot>> {
         let projected = step::is_projected(self.fork.filtered.is_some(), self.fork.shared.is_some());
-        let basis = if let RootBasis::Fork { parent, .. } = &self.image.basis { Some(parent) } else { None };
+        let basis = self.image.basis.parent();
         match step::inherited(projected, self.fork.parent.as_u128(), self.database.as_u128(), basis.is_some()) {
             Inherited::Nothing => return Ok(None),
             Inherited::Refused => return Err(unregistered()),
@@ -325,7 +324,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_fork_cannot_rebind_its_pinned_checkpoint_to_the_child_or_a_raised_marker() {
+    async fn a_fork_cannot_rebind_its_pinned_checkpoint_to_the_child_or_to_another_history() {
         use crate::durable_roots::tests::births::certified_image;
 
         let parent = Uuid::from_u128(1);
@@ -339,20 +338,17 @@ mod tests {
             history: Default::default(),
             root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
         }).await;
-        let checkpoint = image.basis.checkpoint().unwrap();
+        let checkpoint = image.basis.own_checkpoint().unwrap();
         let registered = RegisteredRetainedRoot { database: parent, through: Lsn(7), digest: [3; 32], selection: Selection::Catalog };
         let pinned = registered.at_checkpoint(checkpoint).unwrap();
         assert!(pinned.bind(&image).is_ok());
         let other = RegisteredRetainedRoot { database: child, ..registered };
         assert_eq!(other.at_checkpoint(checkpoint).unwrap_err().code, crate::errors::BASIS_RETIRED);
-        let mut raised = checkpoint.clone();
-        raised.last_masking = Lsn(1);
-        assert_eq!(pinned.at_checkpoint(&raised).unwrap_err().code, crate::errors::BASIS_RETIRED);
-        let mut changed = image;
-        changed.basis = RootBasis::Checkpoint(Box::new(raised));
-        changed.last_masking = Lsn(1);
-        assert!(changed.decode().is_err());
-        assert!(pinned.bind(&changed).is_err());
+        let mut diverged = checkpoint.clone();
+        diverged.chain[0] ^= 1;
+        assert_eq!(pinned.at_checkpoint(&diverged).unwrap_err().code, crate::errors::BASIS_RETIRED);
+        let changed = ColdImage { basis: RootBasis::Checkpoint(Box::new(diverged)), ..image };
+        assert_eq!(pinned.bind(&changed).unwrap_err().code, crate::errors::BASIS_RETIRED);
     }
 
     #[tokio::test]

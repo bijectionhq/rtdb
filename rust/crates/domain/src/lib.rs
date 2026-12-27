@@ -13,6 +13,7 @@ pub mod cell_account;
 pub mod claim;
 pub mod erasure_assurance;
 pub mod names;
+pub mod placement;
 pub mod pool;
 pub mod principal_revocation;
 pub mod publication;

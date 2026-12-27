@@ -445,7 +445,7 @@ fn awake_head(head: &PlacedHead<'_>, awake: &proto::AwakeHead, facts: &dyn Frame
     let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid_head())?;
     if !directory_step::awake_fits(
         seal.is_some(), genesis.predecessor_end().0, head.at,
-        genesis.db.db.0.to_be_bytes().as_slice() == head.query.database_id.as_ref(),
+        genesis.log_ref.log.0.to_be_bytes().as_slice() == head.query.database_id.as_ref(),
     ) {
         return Err(invalid_head());
     }
@@ -514,7 +514,7 @@ pub(crate) fn head_birth(
     database_id: &[u8], scope: &proto::ServingScope, version: u64, floor: &proto::RestorableFloor, birth: &proto::BirthEvidence,
 ) -> Result<(), Status> {
     let (header, genesis) = seal_evidence::verify_birth(birth).map_err(|_| invalid_birth())?;
-    if header.database().0.as_slice() != database_id || genesis.db.cell.as_str() != scope.cell.as_str() {
+    if header.database().0.as_slice() != database_id || genesis.log_ref.cluster.as_str() != scope.cell.as_str() {
         return Err(invalid_birth());
     }
     use directory_step::FloorOrigin;
@@ -560,7 +560,7 @@ pub(crate) fn head_last_restore(
         .map_err(|_| invalid())?;
     if !directory_step::restore_matches(
         marker.position, fields.marker_position.0, cap.position, fields.cap_position.0,
-        fields.cap_time_micros == cap.time_micros, genesis.db.cell.as_str() == scope.cell.as_str(),
+        fields.cap_time_micros == cap.time_micros, genesis.log_ref.cluster.as_str() == scope.cell.as_str(),
     ) || !directory_step::opening_reaches(marker.position, cut.position, awake == Some(&genesis)) {
         return Err(invalid());
     }

@@ -841,7 +841,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         }),
     );
 
-    let max_split_children = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
+    let max_split_children = rtdb_log::succession::MAX_SPLIT_SUCCESSORS;
     let decoded = crate::protocol::decode::cell::DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
         database_id: Bytes::from_static(&[1; 16]),
         expected_head: Some(proto::NamedCut {

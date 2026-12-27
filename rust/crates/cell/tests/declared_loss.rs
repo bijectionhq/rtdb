@@ -111,7 +111,8 @@ impl HeadAuthority for QuietHeads {
         }))
     }
     async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
     async fn selected_loss(&self, db: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> {
         Ok(self.orders.lock().get(&db).expect("the End selects its order").clone())
     }

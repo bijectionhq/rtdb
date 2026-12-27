@@ -46,29 +46,6 @@ pub(super) fn retires(kept_from: u64, keep_from: u64) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (predecessor >= kept_from)))]
 pub(super) fn may_prepare(kept_from: u64, predecessor: u64) -> bool { predecessor >= kept_from }
 
-/// Where the control of a head is read from.
-pub(super) enum Control {
-    /// In the annex itself, which only the standing of a head without a record is.
-    Inline,
-    Record,
-    /// The head names a control of another kind, or none.
-    Refused,
-}
-
-/// `named` says whether the control that the head names is of the wanted kind.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Record <==> named == Some(true),
-        out is Inline <==> named is None && standing,
-))]
-pub(super) fn control(named: Option<bool>, standing: bool) -> Control {
-    match named {
-        Some(true) => Control::Record,
-        Some(false) => Control::Refused,
-        None => if standing { Control::Inline } else { Control::Refused },
-    }
-}
-
 /// What the store answered to a conditional put.
 #[derive(Clone, Copy)]
 pub(super) enum Put {

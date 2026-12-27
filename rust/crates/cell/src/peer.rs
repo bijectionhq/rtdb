@@ -128,7 +128,7 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Request {
-    /// Ask the successor to seal over the exact Hot head the source writer fenced.
+    /// Ask the successor to seal over the exact Open head the source writer fenced.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
     /// A writer whose node cannot read its segment's key asks the ranked successor whether it can use its keys.
     ProbeKeys(ProbeKeys),
@@ -161,7 +161,7 @@ pub enum Request {
     /// The Cell's designated recovery node asks the node holding a barrier database's writer seat to capture, seal and
     /// publish it at its barrier cut under that seat's writer tenure.
     ShipRecoveryImage(crate::lifecycle::region_recovery::shipping::HeldShipment),
-    /// The designated recovery node asks the routed pool to briefly seat and re-park this exact Cold head.
+    /// The designated recovery node asks the routed pool to briefly seat and re-park this exact Sealed head.
     RefreshParkRecovery { db: Db, expected_version: u64 },
     Maintain { db: Db, work: rtdb_cell_due::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },

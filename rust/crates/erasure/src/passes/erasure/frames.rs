@@ -71,15 +71,14 @@ pub(crate) fn frames_destroyed(
 
 /// What `head` says of its log.
 fn log_state(head: Option<&Head>) -> LogState {
-    use rtdb_log::physical::{EndCause, RootBasis};
+    use rtdb_log::physical::{DurablePoint, EndCause};
     match head {
         None => LogState::Absent,
-        Some(Head::Hot { .. }) => LogState::Serving,
-        Some(Head::Cold(..)) => LogState::Parked,
-        Some(Head::End { cause: EndCause::Lost { .. }, .. }) => LogState::Lost,
-        Some(Head::End { cause: EndCause::Split { .. }, .. }) => LogState::Ended { empty: false },
-        Some(Head::End { cause: EndCause::Terminal { last, .. }, basis, .. }) => LogState::Ended {
-            empty: frames_step::ended_empty(last.is_some(), matches!(basis, RootBasis::Empty | RootBasis::Fork { .. })),
+        Some(Head::Open { .. }) => LogState::Serving,
+        Some(Head::Sealed { .. }) => LogState::Parked,
+        Some(Head::Ended { cause: EndCause::Lost { .. }, .. }) => LogState::Lost,
+        Some(Head::Ended { cause: EndCause::Closed { last, proof, .. }, .. }) => LogState::Ended {
+            empty: frames_step::ended_empty(last.is_some(), matches!(proof, DurablePoint::Empty)),
         },
     }
 }
@@ -273,8 +272,8 @@ impl Collector {
         if left == PunctureLeft::Nothing { return Ok(Standing::Settled); }
         let ended = match log.head().await {
             Ok(head) => match head.value {
-                Head::Hot { .. } | Head::Cold(..) => Some(false),
-                Head::End { .. } => Some(true),
+                Head::Open { .. } | Head::Sealed { .. } => Some(false),
+                Head::Ended { .. } => Some(true),
             },
             Err(Refusal::NotFound) => None,
             Err(error) => return Err(rtdb_log::log_error(error)),
@@ -326,7 +325,7 @@ impl Collector {
         let Some(selection) = StagedSelection::of(store, self.storage.units().keys(), member).await? else { return Ok(None) };
         if !selection.opens().await? { return Ok(None); }
         let ended = match head {
-            Some(head) => matches!(head.value, Head::End { .. }),
+            Some(head) => matches!(head.value, Head::Ended { .. }),
             // An absent head shows no end. The listing that destroyed every key of the log does.
             None => records.log_keys_retired(member).await?.is_some(),
         };
@@ -416,7 +415,7 @@ impl Collector {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let retirements: Vec<_> = records.segment_retirements(member).await?;
         let (lower, erased) = (now.lower().0, erase.2.0);
-        let rooted = head.and_then(|head| head.value.checkpoint()).is_some_and(|checkpoint| checkpoint.db.same_database(&log.db));
+        let rooted = head.is_some_and(|head| head.value.checkpoint().is_some());
         if let Ok(none) = shown(Evidence::Unwritten { log: state, lower, erased, drops: retirements.len(), rooted }) {
             return Ok(Ok(none));
         }

@@ -18,9 +18,9 @@ pub(crate) enum HeadAt {
     Ended,
     /// In another pool.
     OtherPool,
-    /// `Hot`, with the writer of another node.
+    /// `Open`, with the writer of another node.
     OtherWriter,
-    /// `Hot`, with this node's writer.
+    /// `Open`, with this node's writer.
     Here,
     Parked,
 }
@@ -113,7 +113,7 @@ pub(crate) fn refused_step(at: HeadAt, not_silent: bool, not_here: bool, hinted:
 }
 
 /// Whether a wake keeps the writer this node holds. A takeover or the `awake` timer drops one storage withdrew on its
-/// own (an adapter handoff whose successor never sealed), and seals the head onward like any `Hot{me}` with no writer.
+/// own (an adapter handoff whose successor never sealed), and seals the head onward like any `Open{me}` with no writer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(drops_withdrawn && withdrawn)))]
 pub fn keeps_writer(drops_withdrawn: bool, withdrawn: bool) -> bool { !(drops_withdrawn && withdrawn) }
 

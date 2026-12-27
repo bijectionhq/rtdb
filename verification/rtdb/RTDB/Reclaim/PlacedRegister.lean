@@ -243,14 +243,15 @@ theorem a_completed_clip_extends_a_punctured_prefix {present punctured : Nat →
 
 /-! ## A fork child's register
 
-A fork child's inherited positions are those at or below its birth edge (its fork cut). The parent's register
+Positions here are on the version line of the family, since the log of each database counts from zero. A fork
+child's inherited positions are those at or below its birth edge (its fork cut). The parent's register
 covers them, since forks protect by reachability; the child's register holds only the child's own positions
 above the birth edge, and its bound covers those alone. -/
 
 /-- A database log's lineage. `birthEdge` is a fork child's birth edge `through` and `0` for a
-root. Logkeeper's genesis puts the child's birth segment at `genesis.base = birthEdge + 1` (`predecessor_end`
-is `base - 1`, and `keep_evidence` checks `birth_segment` against it), and each later segment starts higher, so
-the log's own positions are `(birthEdge, head]`. -/
+root. A child's own log starts empty, and its first record takes the version `birthEdge + 1`
+(`own_birth::starts_at_birth` finds the segment of that record), so the database's own positions on the line are
+`(birthEdge, head]`. -/
 structure Lineage where
   birthEdge : Nat
   head : Nat
@@ -352,7 +353,7 @@ theorem every_position_has_an_owning_ancestor :
       obtain ⟨a, member, owns⟩ := every_position_has_an_owning_ancestor rest parent tail p positive below
       exact ⟨a, List.mem_cons.mpr (Or.inr member), owns⟩
 
-/-- The child bound: a fork child's birth clip starts at its birth segment's `genesis.base = birthEdge + 1`.
+/-- The child bound: a fork child's birth clip starts at the first record of its own log, at `birthEdge + 1` on the line.
 Its gap check over `(punctured, base)` finds no frame, since the child register holds none at or below the
 birth edge, so a completed clip through `through` punctures every frame the child register holds through it,
 and each of those lies above the birth edge. -/

@@ -445,7 +445,7 @@ impl WriterCore {
         use rtdb_log::restorable_floor::RestorableFloor;
 
         let floor = Version(RestorableFloor::from_head(&observed).map_err(rtdb_log::log_error)?.position).min(loss_start);
-        if row_deadline_step::trim_should_stop(floor.0, matches!(observed.value, Head::End { .. })) { return Ok(Some(observed)); }
+        if row_deadline_step::trim_should_stop(floor.0, matches!(observed.value, Head::Ended { .. })) { return Ok(Some(observed)); }
         let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
         if annex.has_pending_row_deadline_append() { return Ok(Some(observed)); }
         let roots = annex.row_deadlines;
@@ -1328,7 +1328,7 @@ async fn settle_reservation_step(
     let head = log.head().await.map_err(rtdb_log::log_error)?;
     let settled = match acknowledged {
         Some((seat, append)) => settle_acknowledged_reservation(log, seat, head, append).await?,
-        None if matches!(head.value, Head::End { .. }) => return Ok(true),
+        None if matches!(head.value, Head::Ended { .. }) => return Ok(true),
         None => log.settle_row_deadline_append(head).await,
     };
     match after_head_compare(&settled, acknowledged.is_none()) {
@@ -1557,9 +1557,9 @@ mod tests {
         use std::time::Duration;
 
         use bytes::Bytes;
-        use logkeeper_contract::{Birth, CellId, ClockBounds, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_contract::{Birth, ClockBounds, Heads, Next, NodeId, Sealed, root_digest};
         use logkeeper_testkit::MemoryLog;
-        use rtdb_log::seat::{Seat, test_support::{AckRewrite, InterceptAck}};
+        use rtdb_log::{log_address, seat::{Seat, test_support::{AckRewrite, InterceptAck}}};
         use rtdb_value::coord::WriterEpoch;
 
         let verified_bounds = ClockBounds::new(2_000_000, 3_000_000, 500).unwrap();
@@ -1572,17 +1572,16 @@ mod tests {
                 state.set_time(100_000_000);
                 state.set_clock_bounds(verified_bounds);
             }
-            let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+            let scope = rtdb_log::memory::named("cell", "pool");
             let handle = Arc::new(MemoryLog::handle(
-                &world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots),
+                &world, [1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool),
             ));
-            let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(77) };
-            let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+            let database = Uuid::from_u128(77);
+            let log_ref = log_address::log_ref(&scope.db(database));
+            let born = handle.birth(&log_ref, Birth::empty(log_ref.log, root_digest(b"root"))).await.unwrap();
             let Sealed::Hot { head, writer } = handle.seal(
-                logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }),
+                logkeeper_contract::SealEnvelope::new(&log_ref, born.version, Next::Open { checkpoint: None, last_allowed: None }),
             ).await.unwrap() else { panic!("expected hot writer") };
-            let scope = Scope { cell, pool };
-            let database = Uuid::from_u128(db.db.0);
             let log = {
                 let state = world.lock().unwrap();
                 rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
@@ -1609,7 +1608,7 @@ mod tests {
             };
 
             // Group 1 (Lsn(1)): verified append propagates verified_bounds to DatabaseLog and creates W0.
-            let first = SealedRows::raw(vec![(Lsn(1), KeeperRecord::plain(Bytes::from_static(b"g1"), [1; 32]))]);
+            let first = SealedRows::raw(vec![(Lsn(1), KeeperRecord::new(Bytes::from_static(b"g1"), [1; 32]))]);
             let end1 = deadline_writer.append(&DeadlineBatch(vec![None]), &first, AppendKind::Submits, None)
                 .await
                 .ok()
@@ -1626,7 +1625,7 @@ mod tests {
             } else {
                 AckRewrite::TruncateQuorum
             });
-            let second = SealedRows::raw(vec![(Lsn(2), KeeperRecord::plain(Bytes::from_static(b"g2"), [2; 32]))]);
+            let second = SealedRows::raw(vec![(Lsn(2), KeeperRecord::new(Bytes::from_static(b"g2"), [2; 32]))]);
             let outcome = deadline_writer.append(&DeadlineBatch(vec![None]), &second, AppendKind::Submits, None).await;
             if wrong_end {
                 assert!(matches!(outcome, Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Unavailable)))));
@@ -1650,28 +1649,27 @@ mod tests {
         use std::time::Duration;
 
         use bytes::Bytes;
-        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed, root_digest};
         use logkeeper_testkit::MemoryLog;
-        use rtdb_log::seat::{Seat, test_support::{AckRewrite, InterceptAck}};
+        use rtdb_log::{log_address, seat::{Seat, test_support::{AckRewrite, InterceptAck}}};
         use rtdb_value::coord::WriterEpoch;
 
         let world = MemoryLog::world(Duration::from_millis(100));
         world.lock().unwrap().set_time(100_000_000);
-        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let scope = rtdb_log::memory::named("cell", "pool");
         let handle = Arc::new(MemoryLog::handle(
-            &world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool),
         ));
-        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(78) };
-        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let database = Uuid::from_u128(78);
+        let log_ref = log_address::log_ref(&scope.db(database));
+        let born = handle.birth(&log_ref, Birth::empty(log_ref.log, root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = handle
-            .seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .seal(logkeeper_contract::SealEnvelope::new(&log_ref, born.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
             .unwrap()
         else {
             panic!("expected hot writer");
         };
-        let scope = Scope { cell, pool };
-        let database = Uuid::from_u128(db.db.0);
         let log = {
             let state = world.lock().unwrap();
             rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
@@ -1692,7 +1690,7 @@ mod tests {
         let s1 = seat_writer.segment();
         seat_writer.roll(s1.id, None).await.unwrap();
         assert_ne!(seat_writer.segment().id, s1.id);
-        let record_at_1 = [(Lsn(1), KeeperRecord::plain(Bytes::from_static(b"stale-seg"), [1; 32]))];
+        let record_at_1 = [(Lsn(1), KeeperRecord::new(Bytes::from_static(b"stale-seg"), [1; 32]))];
         let refused = seated.send_group_on(s1.id, SealedGroup::raw(&record_at_1), AppendKind::Submits, None).await;
         assert!(matches!(refused, Err(WriteError::Definite(Refusal::Expired))));
         assert!(!seat_writer.stand().unknown_seen());
@@ -1710,7 +1708,7 @@ mod tests {
         };
         let count = logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
         let records: Vec<_> = (1..=count)
-            .map(|i| (Lsn(i), KeeperRecord::plain(Bytes::from_static(b"d"), [(i & 0xff) as u8; 32])))
+            .map(|i| (Lsn(i), KeeperRecord::new(Bytes::from_static(b"d"), [(i & 0xff) as u8; 32])))
             .collect();
         let records = SealedRows::raw(records);
         let batch = DeadlineBatch((0..records.len()).map(|_| None).collect());
@@ -1730,28 +1728,27 @@ mod tests {
         use std::time::Duration;
 
         use bytes::Bytes;
-        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed, root_digest};
         use logkeeper_testkit::MemoryLog;
-        use rtdb_log::seat::{Seat, test_support::{AckRewrite, InterceptAck}};
+        use rtdb_log::{log_address, seat::{Seat, test_support::{AckRewrite, InterceptAck}}};
         use rtdb_value::coord::WriterEpoch;
 
         let world = MemoryLog::world(Duration::from_millis(100));
         world.lock().unwrap().set_time(100_000_000);
-        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let scope = rtdb_log::memory::named("cell", "pool");
         let handle = Arc::new(MemoryLog::handle(
-            &world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool),
         ));
-        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(79) };
-        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let database = Uuid::from_u128(79);
+        let log_ref = log_address::log_ref(&scope.db(database));
+        let born = handle.birth(&log_ref, Birth::empty(log_ref.log, root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = handle
-            .seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .seal(logkeeper_contract::SealEnvelope::new(&log_ref, born.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
             .unwrap()
         else {
             panic!("expected hot writer");
         };
-        let scope = Scope { cell, pool };
-        let database = Uuid::from_u128(db.db.0);
         let log = {
             let state = world.lock().unwrap();
             rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
@@ -1783,7 +1780,7 @@ mod tests {
         // without ever sending Group 1.
         let count = logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
         let records: Vec<_> = (1..=count)
-            .map(|i| (Lsn(i), KeeperRecord::plain(Bytes::from_static(b"h"), [(i & 0xff) as u8; 32])))
+            .map(|i| (Lsn(i), KeeperRecord::new(Bytes::from_static(b"h"), [(i & 0xff) as u8; 32])))
             .collect();
         let records = SealedRows::raw(records);
         let batch = DeadlineBatch((0..records.len()).map(|_| None).collect());

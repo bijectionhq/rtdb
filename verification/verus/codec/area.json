@@ -858,8 +858,8 @@
       "mutate": [
         {
           "file": "verification/verus/codec/laws.rs",
-          "find": "Some((epoch, items, record, charge))\n}",
-          "replace": "Some((epoch, items, record, opened.len() as u64))\n}"
+          "find": "Some((masking, epoch, items, record, charge))\n}",
+          "replace": "Some((masking, epoch, items, record, opened.len() as u64))\n}"
         }
       ],
       "expect": [
@@ -875,8 +875,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/record_frame.rs",
-          "find": "&[b'R', b'T', b'E', 4]",
-          "replace": "&[b'R', b'T', b'E', 3]"
+          "find": "&[b'R', b'T', b'E', 5]",
+          "replace": "&[b'R', b'T', b'E', 4]"
         }
       ],
       "expect": [
@@ -1033,8 +1033,25 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/record_frame.rs",
-          "find": "Ok((epoch, items, bytes))\n}",
-          "replace": "Ok((0u64, items, bytes))\n}"
+          "find": "Ok((masking, epoch, items, bytes))\n}",
+          "replace": "Ok((masking, 0u64, items, bytes))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_loses_the_masking_byte": {
+      "defect": "An entry that hides an earlier record is decoded as one that hides nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "Ok((masking, epoch, items, bytes))\n}",
+          "replace": "Ok((false, epoch, items, bytes))\n}"
         }
       ],
       "expect": [
@@ -1050,8 +1067,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/record_frame.rs",
-          "find": "Ok((epoch, items, bytes))\n}",
-          "replace": "Ok((epoch, items, Vec::new()))\n}"
+          "find": "Ok((masking, epoch, items, bytes))\n}",
+          "replace": "Ok((masking, epoch, items, Vec::new()))\n}"
         }
       ],
       "expect": [

@@ -1,23 +1,24 @@
 //! Module `cell` (IDEAL draft 4 §13): names, routes, members, timers and the lifecycle, as SPEC revision 4
 //! (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §3.3 and §5 write them.
 //!
-//! Who writes a database is decided only by its head register, `head/<domain>/<hh>/<db:032x>`, through Logkeeper's seal
+//! Who writes a database is decided only by its head register, `head/<scope>/<hh>/<log:032x>`, through Logkeeper's seal
 //! (`logkeeper_contract::Heads::seal`). Every lifecycle event here is one seal with a different `next`, plus the
 //! create-only and CAS writes on the registers of `rtdb_log::terminal_register` around it:
 //!
 //! | Event | Head | Around it |
 //! | --- | --- | --- |
-//! | create | `Heads::birth` → `Cold(Empty)` | `unbound` timer before; bind the name after; re-check the head |
-//! | wake | `Cold → Hot{me}` | `awake` timer before the CAS; install and append only after it |
-//! | park | `Hot → Cold{root, through = E}` | folded obligations armed before the CAS |
-//! | planned move, failover | `Hot → Hot{other}` | the old writer fences first (move); `awake` timer before the CAS; Logkeeper's sweep destroys a displaced segment's key |
-//! | adapter handoff | `Hot{old}@v → Hot{successor}@v+1` | the old writer withdraws (storage); the successor's seal expects `v` and covers itself as a takeover does |
-//! | self-seal | `Hot{S, me} → Hot{S′, me}` | the writer saw `Fenced` or lost a member; withdraw its capability, `Withdrawn::reseal`, fresh writer |
-//! | drop | `→ End{Terminal, memo: empty}` | `dispose` timer before; name `Dropped` after |
-//! | pool move | `→ End{root, Moved{to: B}}` | B adopts the head from the `End`, binds the name; control updates the route |
-//! | fork | (parent's edge and root by storage) | `fork` timer before; child `Cold{ForkRoot}`; name; close the edge |
-//! | restore | hot: an append under the writer; cold: `Cold{R} → Cold{R′}` | `keep_as` forks first |
-//! | declared loss | `Hot → End{Lost{successor: D′}}` | operator evidence, `D′` as a `DeclaredLoss` fork before the CAS |
+//! | create | `Heads::birth` → `Sealed` at position 0 | `unbound` timer before; bind the name after; re-check the head |
+//! | wake | `Sealed → Open{me}` | `awake` timer before the CAS; install and append only after it |
+//! | park | `Open → Sealed{root digest, through = E}` | the root object is stored and read back, and folded obligations are armed, before the CAS |
+//! | planned move, failover | `Open → Open{other}` | the old writer fences first (move); `awake` timer before the CAS; Logkeeper's sweep destroys a displaced segment's key |
+//! | adapter handoff | `Open{old}@v → Open{successor}@v+1` | the old writer withdraws (storage); the successor's seal expects `v` and covers itself as a takeover does |
+//! | self-seal | `Open{S, me} → Open{S′, me}` | the writer saw `Fenced` or lost a member; withdraw its capability, `Withdrawn::reseal`, fresh writer |
+//! | drop | `→ Ended{Closed, memo: empty}` | `dispose` timer before; name `Dropped` after |
+//! | pool move | `Sealed`, owner A → owner B | A selects the move, B takes the head and binds the name; control updates the route |
+//! | fork | (parent's edge and root by storage) | `fork` timer before; child `Sealed` at position 0 of its own log, on its stored fork root; name; close the edge |
+//! | restore | hot: an append under the writer; cold: `Sealed{R} → Sealed{R′}` | `keep_as` forks first |
+//! | split | `→ Ended{Closed}`, the children in the annex | every child is born on its stored root before the CAS |
+//! | declared loss | `Open → Ended{Lost}`, `D′` in the annex | operator evidence, `D′` as a `DeclaredLoss` fork before the CAS |
 //!
 //! Each event's decision is a pure function of the head and evidence it read ([`decide`]); [`lifecycle`] executes it.
 //!
@@ -51,6 +52,7 @@ pub mod head_access;
 pub mod keeper_releases;
 pub mod head_evidence;
 pub mod handoff;
+pub mod kept_seal;
 pub mod seat;
 pub mod lifecycle;
 pub mod followers;

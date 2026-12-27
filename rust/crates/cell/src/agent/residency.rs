@@ -165,7 +165,7 @@ impl HeldDesk<'_> {
         Ok(AskingNews::checked_head(Some(serves)))
     }
 
-    /// Waits while the seat parks. A concurrent wake can seat the Cold successor after the idle park.
+    /// Waits while the seat parks. A concurrent wake can seat the Sealed successor after the idle park.
     async fn await_park(&self) -> Result<AskingNews> {
         let residency = &self.node.residency;
         let finished = residency.parking_finished.notified();
@@ -453,7 +453,7 @@ impl NodeServing {
     async fn prove_keys_observed(&self, asked: &crate::peer::ProbeKeys, asker: KeyDigest, segment: SegmentId) -> Result<()> {
         let head = self.seats.observe(asked.db).await?.ok_or_else(not_held)?.into_head();
         let named = head.version.0 == asked.head && head.value.segment().is_some_and(|current| current.id == segment)
-            && matches!(&head.value, Head::Hot { writer, .. } if *writer == asker);
+            && matches!(&head.value, Head::Open { writer, .. } if *writer == asker);
         if !named {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_MOVING, "The head is not the one the question names"));
         }
@@ -536,13 +536,13 @@ impl NodeServing {
         })
     }
 
-    /// The wake's basis. When `db`'s checked head is `Hot` for another node's writer, Membership resolves that exact
+    /// The wake's basis. When `db`'s checked head is `Open` for another node's writer, Membership resolves that exact
     /// writer, bound to its node by the genesis's verified writer binding, and only its settled absence lets the wake
     /// fence it. The keepers then compare the same head version. A live or unresolved writer gets a redirect.
     async fn wake_basis(&self, db: Db, budget: &DispatchBudget) -> WakeBasis {
         let log = self.log().database(db.0);
         let head = match budget.run(log.head()).await {
-            Some(Ok(head)) if matches!(&head.value, Head::Hot { writer, .. } if *writer != self.seats.me()) => head,
+            Some(Ok(head)) if matches!(&head.value, Head::Open { writer, .. } if *writer != self.seats.me()) => head,
             _ => return WakeBasis::Ordinary,
         };
         let Some(subject) = HotWriter::bound(&log, &head) else { return WakeBasis::Ordinary };
@@ -699,7 +699,7 @@ impl NodeServing {
 
     /// Starts the serving region over the writer of `db` seated here (`Tenancy::held`), unless it already serves:
     /// the node's open slot is reserved after the seat, and a refused slot or attach releases the seat, leaving the
-    /// head `Hot{me}` with no writer for the next wake to seal onward.
+    /// head `Open{me}` with no writer for the next wake to seal onward.
     async fn serve_seated(&self, db: Db, kind: WakeKind) -> Result<(InUse, u64)> {
         let db_id = DatabaseId::from(db.0);
         let tenancy = self.acts.residency().get(db).ok_or_else(not_held)?;
@@ -1090,7 +1090,7 @@ impl NodeServing {
         parked
     }
 
-    /// Park when idle (`Hot{me} → Cold{root, through: E}`), once no request uses `expected`: the [`Parking`] guard
+    /// Park when idle (`Open{me} → Sealed{root, through: E}`), once no request uses `expected`: the [`Parking`] guard
     /// keeps requests out until the park's seal lands or fails. A seat replaced by a newer owner before this guard is
     /// taken is left undisturbed.
     /// Returns whether the park ran. A serving writer due for reseal is left to the tick's chores.
@@ -1483,7 +1483,7 @@ async fn handed_off_writer(log: &PoolLog, db: Db, me: KeyDigest) -> Result<Optio
     let current = log.head().await.map_err(log_error)?;
     rtdb_log::checked_head(&log, &current.value)?;
     Ok(match current.value {
-        Head::Hot { writer, .. } if writer != me => Some(writer),
+        Head::Open { writer, .. } if writer != me => Some(writer),
         _ => None,
     })
 }
@@ -1733,7 +1733,7 @@ async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_repla
     let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), db.uuid());
     let Sealed::Hot { head: hot_b, .. } = log_b
         .heads()
-        .seal(SealEnvelope::new(&log_b.db, obs_initial.head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+        .seal(SealEnvelope::new(&log_b.log_ref(), obs_initial.head.version, Next::Open { checkpoint: None, last_allowed: None }))
         .await
         .unwrap()
     else {
@@ -1742,7 +1742,7 @@ async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_repla
     let log_a2 = cell.logs().database_log(Arc::new(cell.logs().handle(1)), db.uuid());
     let Sealed::Hot { .. } = log_a2
         .heads()
-        .seal(SealEnvelope::new(&log_a2.db, hot_b.version, Next::Hot { checkpoint: None, last_allowed: None }))
+        .seal(SealEnvelope::new(&log_a2.log_ref(), hot_b.version, Next::Open { checkpoint: None, last_allowed: None }))
         .await
         .unwrap()
     else {
@@ -1770,7 +1770,7 @@ mod handoff_tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use logkeeper_contract::{Heads, KeyDigest, Maintenance, Next, NoRoots};
+    use logkeeper_contract::{Heads, KeyDigest, Maintenance, Next};
     use rtdb_store::register::Db;
     use rtdb_log::{PoolLog, memory::KeeperCell};
 
@@ -1783,14 +1783,14 @@ mod handoff_tests {
         let (old_key, new_key): (KeyDigest, KeyDigest) = ([1; 32], [2; 32]);
         let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
         let node = |key: KeyDigest| {
-            let handle = keepers.handle(key[0], Arc::new(NoRoots));
+            let handle = keepers.handle(key[0]);
             PoolLog::new(Arc::new(handle), keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, keepers.scope())
         };
         let (old, successor) = (node(old_key), node(new_key));
         let db = Db(uuid::Uuid::from_u128(99));
         let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
         let created = old_db.create(Bytes::from_static(b"empty")).await.expect("create");
-        let woken = old.heads().seal(logkeeper_contract::SealEnvelope::new(&old_db.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("wake");
+        let woken = old.heads().seal(logkeeper_contract::SealEnvelope::new(&old_db.log_ref(), created.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("wake");
         let segment = woken.head().value.segment().expect("hot");
         // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.
         let (woken, _old_writer) = woken.into_parts();
@@ -1798,7 +1798,7 @@ mod handoff_tests {
         old_db.fence(&segment).await.expect("fence");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), None, "not held: retry");
         // The successor seals over the handed-off version.
-        successor.heads().seal(logkeeper_contract::SealEnvelope::new(&successor_db.db, woken.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("seal");
+        successor.heads().seal(logkeeper_contract::SealEnvelope::new(&successor_db.log_ref(), woken.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("seal");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
     }
 }

@@ -136,7 +136,7 @@ impl CellCoverageRead for SupersededCuts {
 async fn an_absent_or_unverifiable_certificate_clears_the_previous_coverage() {
     let cuts = Arc::new(Cuts(Mutex::new(Some(Some((12, 25, None))))));
     let shipped = ShippedCuts { cuts: cuts.clone(), max_uncovered_commits: None };
-    let mut coverage = ObservedCoverage::open(shipped, CellId::new("cell").unwrap()).await.unwrap();
+    let mut coverage = ObservedCoverage::open(shipped, CellName::try_from("cell".to_owned()).unwrap()).await.unwrap();
     assert_eq!(coverage.of(DATABASE).covered, Some(12));
 
     *cuts.0.lock() = Some(None);
@@ -157,7 +157,7 @@ async fn an_absent_or_unverifiable_certificate_clears_the_previous_coverage() {
 async fn a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_witness_is_away() {
     let cuts = Arc::new(Cuts(Mutex::new(Some(None))));
     let shipped = ShippedCuts { cuts: cuts.clone(), max_uncovered_commits: NonZeroU64::new(5) };
-    let coverage = ObservedCoverage::open(shipped, CellId::new("cell").unwrap()).await.unwrap();
+    let coverage = ObservedCoverage::open(shipped, CellName::try_from("cell".to_owned()).unwrap()).await.unwrap();
     let seen = || { let seen = coverage.of(DATABASE); (seen.covered, seen.census_us) };
     assert_eq!(seen(), (None, None), "nothing is certified yet");
     assert_eq!(coverage.of(DATABASE).limit, NonZeroU64::new(5));
@@ -183,7 +183,7 @@ async fn a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_wi
 }
 
 async fn open(witness: &Arc<Witness>, clock: &Arc<Suspending>) -> Result<ObservedGeneration> {
-    ObservedGeneration::open(witness.clone(), CellId::new("cell").unwrap(), clock.clone()).await
+    ObservedGeneration::open(witness.clone(), CellName::try_from("cell".to_owned()).unwrap(), clock.clone()).await
 }
 
 #[tokio::test]

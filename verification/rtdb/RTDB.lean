@@ -243,6 +243,13 @@ import RTDB.Log.Port
 import RTDB.Log.ReplayOrder
 import RTDB.Log.Logkeeper
 import RTDB.Log.RecordedPrefix
+import RTDB.Log.RootStore
+import RTDB.Log.RootObservation
+import RTDB.Log.RootRecurrence
+import RTDB.Log.RootBasis
+import RTDB.Log.MaskingPage
+import RTDB.Log.Succession
+import RTDB.Log.UnbornFence
 import RTDB.Log.WrittenPrefix
 import RTDB.Log.RecordedEpochs
 import RTDB.Log.FrameCommitment

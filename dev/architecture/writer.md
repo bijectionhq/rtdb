@@ -796,10 +796,11 @@ If that object does not open, the walk passes it over and takes the next root wh
 The walk then proves each step of the log from there to the head. Every acknowledged record is in the log above the older root, so none is lost.
 The writer counts `rtdb_root_object_damaged_total`, and it cuts a new root in the place of the damaged one. Nobody has to act.
 
-Three states hold nothing else that answers:
+Four states hold nothing else that answers:
 
+- The database is parked, and the object of the root that its head names is damaged. The head holds the digest of that root and none of its bytes, so nothing can be stored again from it. The park released every older root and dropped the log below. The wake is refused with `rtdb/root-damaged` before it seals, and only the same bytes under the same name open the database again: a version of the bucket or the recovery copy can give them. A database that is parked for long rests on this one object, and this is a limit of its durability.
 - The database was parked and woken, and the object of the root it was parked on was damaged after the wake. The park released every older root and dropped the log below that root.
-- The database has published no root, and its birth object was damaged after a wake. The head held the birth root until the wake. The log states the class and the signed terms of the birth, but not its window, its census or the closures it inherited.
+- The database has published no root, and its birth object is damaged. The log states the class and the signed terms of the birth, but not its window, its census or the closures it inherited.
 - The log has rolled, and no root has followed the boundary root yet. That root lies at the end of the older segment, and its publication drops that segment at once. The same holds while that drop is under way or stopped partway: an older root no longer reaches the log. An idle database stays in this state until its next flush that publishes a root. After that root, the register keeps the boundary root beside it, and either one answers for the other.
 
 Outside these states one damaged object leaves no gap.
@@ -879,14 +880,13 @@ The collection that a writer starts inside another act still runs past the fault
 | Segment drop | the key in both regions, before the row is settled | A tombstone under an open row. | Yes. The walk or the next pass settles the row. |
 | Segment drop | the last key, before the register releases the older roots | The register names a root whose following records are gone. | Yes, from the newest root, or from the one at the log's floor if that is damaged. If both are damaged, the open is refused with `rtdb/root-damaged`. |
 | Several segments | the drop of one of them | The older ones are gone, and the log begins at a segment. | Yes, as for a segment that stopped halfway. |
-| Park | the cut, before the head's seal | The head is still `Hot`. | Yes, by a failover. |
-| Park | the seal, before the root object | The parked head alone holds the root. | Yes. A wake stores the object before its own seal replaces the head (`a_wake_that_stops_after_its_seal_leaves_the_parked_root_to_the_next_writer`). |
-| Park | the root object, before the register edit | The root is pending. | Yes. The wake registers the seal that its genesis names. |
+| Park | the root object, before the head's seal | The head is still open, and names no root. The object leaves with its upload claim. | Yes, by a failover. |
+| Park | the seal, before the register edit | The sealed head names the object, and the root is pending. | Yes. The wake registers the seal that its genesis names. |
 | Park | the register edit, before the parked segment goes | The head is `Cold`, and the segment is alive, whole or with some of its record keys destroyed. | Yes, from the parked root. The wake drops the segment or records it as owed (`a_crash_before_the_parkers_drop_leaves_the_segment_for_wake`). |
 | Wake | its seal, before the writer opens | A `Hot` head over an empty segment. | Yes, from the parked root's object. |
 | Failover | its seal, before the first record | A `Hot` head over an empty segment, above records that a root may not cover. | Yes, while the keepers hold the genesis of each segment down to the root ([The look before a seal](#the-look-before-a-seal)). |
 | Restore of a parked database | the parked segment's drop, before the claim | The parked head. | Yes. The parked root covers the segment. |
-| Restore of a parked database | the restored head's seal, before its root object | The parked head alone holds the root. | Yes, as for a park. |
+| Restore of a parked database | its root object, before the restored head's seal | The claim stands, and an object that no head names. | Yes, once the restore is finished or withdrawn. |
 | Restorable floor | the head's new floor, before the history below it goes | More history than the floor promises. | Yes. Collection takes the rest. |
 | Collection | a superseded root object is closed, before its bytes go | The register still selects the newer root. | Yes. A later pass finishes the deletion. |
 | Collection | the root objects, before the files that only they reach | Files that no kept root reaches. | Yes. The retirement record stays until its files are gone. |

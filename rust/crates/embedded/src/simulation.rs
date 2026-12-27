@@ -110,7 +110,7 @@ mod tests {
 
         let client = Client::open(
             &site.medium, logkeeper_contract::Key32::new([7; 32]), crate::own_installation(&[3; 16])?,
-            Arc::default(), logkeeper::NodePorts::host(), Opening::Create,
+            logkeeper::NodePorts::host(), Opening::Create,
         )?;
         client.close();
         Ok(())

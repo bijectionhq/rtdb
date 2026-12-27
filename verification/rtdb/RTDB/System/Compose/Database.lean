@@ -88,7 +88,7 @@ structure Incorporated {V A W D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash 
     (journal : Journal V) (line : Log.Logkeeper.Timeline H d0 key states)
     (src : Source (Slot V) V A) (store : Multi.RecoveredImage.Store A D)
     (i through : Nat) (xs : List (Chunk V A)) (m : Material)
-    (ref : _root_.Logkeeper.Composition.RootRef Nat D) where
+    (ref : RTDB.Log.RootStore.RootRef Nat D) where
   plan : Multi.RootPublication.Plan
   publication : Multi.RootPublication.Publication line src store i plan
     ⟨m, Core.Resolve.Retained.project (events xs)⟩ ref
@@ -149,7 +149,7 @@ inductive Checkpoint {V : Type} (journal : Journal V) (through : Nat) : Prop whe
       {line : Log.Logkeeper.Timeline H d0 key states}
       {src : Source (Slot V) V A} {store : Multi.RecoveredImage.Store A D}
       {i : Nat} {xs : List (Chunk V A)} {m : Material}
-      {ref : _root_.Logkeeper.Composition.RootRef Nat D}
+      {ref : RTDB.Log.RootStore.RootRef Nat D}
       (injective : _root_.Logkeeper.Ideal.ChainInjective H)
       (scope : journal.recoveryDb = some src.db)
       (prior : Multi.RecoveredImage.Run line src i through xs)
@@ -163,7 +163,7 @@ inductive Checkpoint {V : Type} (journal : Journal V) (through : Nat) : Prop whe
       {line : Log.Logkeeper.Timeline H d0 key states}
       {src : Source (Slot V) V A} {store : Multi.RecoveredImage.Store A D}
       {i : Nat} {xs : List (Chunk V A)} {m : Material}
-      {ref : _root_.Logkeeper.Composition.RootRef Nat D}
+      {ref : RTDB.Log.RootStore.RootRef Nat D}
       (injective : _root_.Logkeeper.Ideal.ChainInjective H)
       (scope : journal.recoveryDb = some src.db)
       (prior : Multi.RecoveredImage.Run line src i through xs)

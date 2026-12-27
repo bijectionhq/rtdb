@@ -15,12 +15,10 @@
   "required_functions": {
     "proof::read_keys_step::act_of": "rust/crates/log/src/keeper/read_keys/read_keys_step.rs",
     "proof::journal_step::rows_taken": "rust/crates/log/src/served/journal/journal_step.rs",
-    "proof::journal_step::is_intact": "rust/crates/log/src/served/journal/journal_step.rs",
     "proof::storage_step::is_unapplied": "rust/crates/adapter-api/src/status/storage/storage_step.rs",
     "proof::laws::a_write_is_never_told_as_a_read": "verification/verus/w37_c08_steps/laws.rs",
     "proof::laws::a_replay_goes_on": "verification/verus/w37_c08_steps/laws.rs",
     "proof::laws::an_answer_within_its_page_is_folded_whole": "verification/verus/w37_c08_steps/laws.rs",
-    "proof::laws::a_masked_record_is_never_folded": "verification/verus/w37_c08_steps/laws.rs",
     "proof::laws::one_effect_alone_leaves_nothing_behind": "verification/verus/w37_c08_steps/laws.rs"
   },
   "controls": {
@@ -54,23 +52,6 @@
         {
           "file": "rust/crates/log/src/served/journal/journal_step.rs",
           "function": "rows_taken",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c08_journal_is_intact": {
-      "defect": "Folds a masked record.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/served/journal/journal_step.rs",
-          "find": "fn is_intact(masking: bool, committed: bool) -> bool {\n    !masking && committed",
-          "replace": "fn is_intact(masking: bool, committed: bool) -> bool {\n    committed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/served/journal/journal_step.rs",
-          "function": "is_intact",
           "category": "postcondition not satisfied"
         }
       ]

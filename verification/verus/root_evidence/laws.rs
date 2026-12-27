@@ -1,6 +1,6 @@
 //! What the evidence of a stored root gives a database that starts from it, over the production steps `root_evidence`.
 
-use crate::root_evidence::{Identity, Listed, Nothing, Read, borrows, carries, is_kept, listed, nothing_found, ordered};
+use crate::root_evidence::{Identity, Listed, Read, borrows, carries, is_kept, listed, ordered};
 use crate::root_evidence::{Borrows, Files, filtered_birth, in_order, staged_image, staged_opening, staged_puncture};
 use vstd::prelude::*;
 
@@ -20,11 +20,11 @@ fn staged_failures<E>(gone: bool, read: E, drop_error: E) -> (out: (Result<bool,
     (staged_opening::<(), E>(Err((gone, read))), staged_puncture(Err((gone, drop_error))))
 }
 
-/// No way to ask for a root turns a failed read into an answer: neither the reader of a listing nor a search says "gone".
-fn a_failed_read_says_nothing<B, E>(error: E, gone_since: bool) -> (out: (Listed<B, E>, Nothing))
-    ensures out.0 is Unread, out.1 is Unread,
+/// A failed read of a listed root is no answer: its reader never says "gone".
+fn a_failed_read_says_nothing<B, E>(error: E, gone_since: bool) -> (out: Listed<B, E>)
+    ensures out is Unread,
 {
-    (listed(Read::Failed(error), gone_since), nothing_found(false))
+    listed(Read::Failed(error), gone_since)
 }
 
 /// A birth that reads files of another database is refused without a reference to them, and only such a birth.

@@ -85,7 +85,7 @@ impl SeatKeeper {
         durable_roots::put_birth_root(self.storage.opener.store(), self.storage.database, &cold, None).await?;
         let log = self.storage.pool.database(self.storage.database);
         let born = log.create(cold.root.clone()).await.map_err(rtdb_log::write_error)?;
-        let root = ColdImage::of_cold_head(&born.value).ok_or_else(rtdb_log::no_writer)?;
+        let root = self.storage.opener.parent_roots().image_of_head(&log.db, &born).await?.ok_or_else(rtdb_log::no_writer)?;
         match log.seal_hot_at(born.version).await.map_err(rtdb_log::write_error)? {
             Sealed::Hot { head, writer } => Ok(Won { version: head.version, log, writer, root, tail: Vec::new() }),
             Sealed::Settled(_) => Err(rtdb_log::no_writer()),

@@ -146,7 +146,7 @@ pub fn serves_admitted(has_serving: bool, is_quarantined: bool) -> bool {
     has_serving && !is_quarantined
 }
 
-/// Whether an observed head is both `Hot` and quarantined.
+/// Whether an observed head is both `Open` and quarantined.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (is_hot && is_quarantined),
 ))]

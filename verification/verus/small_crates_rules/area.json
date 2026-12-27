@@ -56,9 +56,9 @@
     "proof::feed_step::page_disposition": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::head_binding_matches": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::hot_genesis_matches": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::sealed_end_matches": "rust/crates/pool-feed/src/feed_step.rs",
+    "proof::feed_step::birth_predecessor_matches": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::genesis_scope_valid": "rust/crates/pool-feed/src/feed_step.rs",
-    "proof::feed_step::cold_split_matches": "rust/crates/pool-feed/src/feed_step.rs",
-    "proof::feed_step::cold_root_predecessor_matches": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::non_hot_seal_is_duplicate": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::time_at_window": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::time_at_page_exact": "rust/crates/pool-feed/src/feed_step.rs",
@@ -783,6 +783,40 @@
         }
       ]
     },
+    "sealed_end_ignores_proof": {
+      "defect": "A sealed head under another proof matches the end that its seal states.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    same_cut && same_proof\n}",
+          "replace": "    same_cut\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "sealed_end_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_predecessor_ignores_digest": {
+      "defect": "A birth that names another evidence object matches its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "    at_birth && same_digest\n}",
+          "replace": "    at_birth\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "birth_predecessor_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "genesis_scope_ignores_cell": {
       "defect": "Genesis scope check ignores cell equality.",
       "mutate": [
@@ -796,40 +830,6 @@
         {
           "file": "rust/crates/pool-feed/src/feed_step.rs",
           "function": "genesis_scope_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cold_split_ignores_masking": {
-      "defect": "Cold split comparison ignores last_masking equality.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "    same_end && same_root && same_chain && same_basis && same_masking\n}",
-          "replace": "    same_end && same_root && same_chain && same_basis\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "function": "cold_split_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cold_root_predecessor_ignores_digest": {
-      "defect": "Cold-to-hot root predecessor comparison ignores root digest equality.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "    same_digest && same_cut && same_chain && same_basis\n}",
-          "replace": "    same_cut && same_chain && same_basis\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "function": "cold_root_predecessor_matches",
           "category": "postcondition not satisfied"
         }
       ]

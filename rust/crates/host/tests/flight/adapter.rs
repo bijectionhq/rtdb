@@ -1584,27 +1584,26 @@ mod pool_desk {
 
     /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
     fn created_birth(database: uuid::Uuid) -> Vec<u8> {
-        use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
+        use logkeeper_contract::{BatchSeal, ClusterId, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
         use rtdb_history::lineage::Birth;
         use rtdb_value::coord::WriterEpoch;
         use rtdb_history::frame_header::{FrameHeader, FrameOpening};
         use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
         let signer = Signer::from_seed(&[7; 32]);
-        let db = DbId(u128::from_be_bytes(*database.as_bytes()));
+        let log = LogId(u128::from_be_bytes(*database.as_bytes()));
         let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect();
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            db: DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db },
-            feed_key: FeedKey::for_database(db),
+            log_ref: LogRef { cluster: ClusterId::new("c").unwrap(), owner: logkeeper_testkit::test_group("p"), log },
+            feed_key: FeedKey::for_log(log),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
             base: Lsn(1),
-            predecessor: Predecessor::Empty,
+            predecessor: Predecessor::Empty { opaque_root_digest: logkeeper_contract::root_digest(b"birth") },
             members,
-            masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });

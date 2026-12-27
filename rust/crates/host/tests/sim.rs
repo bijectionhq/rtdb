@@ -343,7 +343,7 @@ fn identical_seed_and_fault_plan_reproduce_identical_decision_traces() {
 
 #[test]
 fn cell_media_decorates_follower_ingress_and_segment_key_ports() {
-    use logkeeper_contract::{CellId, DbId, DbRef, DomainId, HeadVersion, Key32, PoolId, PoolName, SegmentId};
+    use logkeeper_contract::{ClusterId, GroupId, HeadVersion, Key32, LogId, LogRef, OwnerGroup, ScopeId, SegmentId};
 
     let refused_code = Code::new(
         "rtdb.test/seg-key-refused",
@@ -376,13 +376,13 @@ fn cell_media_decorates_follower_ingress_and_segment_key_ports() {
         else {
             panic!("expected follower providers");
         };
-        let db = DbRef {
-            cell: CellId::new(MEMORY_CELL).unwrap(),
-            pool: PoolId::new(DomainId::new("memory").unwrap(), PoolName::new("pool-a").unwrap()),
-            db: DbId(7),
+        let log = LogRef {
+            cluster: ClusterId::new(MEMORY_CELL).unwrap(),
+            owner: GroupId::new(ScopeId::new("memory").unwrap(), OwnerGroup::new("pool-a").unwrap()),
+            log: LogId(7),
         };
         let key = Key32::new([0xAB; 32]);
-        assert!(follower.segment_keys.create(&db, SegmentId(1), HeadVersion(1), &key).await.is_err());
+        assert!(follower.segment_keys.create(&log, SegmentId(1), HeadVersion(1), &key).await.is_err());
 
         let cell_name = rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
         let trust = rtdb_identity::ingress::ClientPoolTrust::new(
@@ -2426,7 +2426,7 @@ fn sim_storage_corrupt_object_bytes_fail_closed() {
 
 #[test]
 fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
-    use logkeeper_contract::{CellId, DbId, DbRef, DomainId, HeadVersion, Key32, PoolId, PoolName, SegmentId};
+    use logkeeper_contract::{ClusterId, GroupId, HeadVersion, Key32, LogId, LogRef, OwnerGroup, ScopeId, SegmentId};
 
     let refused = Anomaly::from_code(
         Code::new(
@@ -2469,10 +2469,10 @@ fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
                 panic!("expected follower providers");
             };
             let registers = RegisterStore::new(node.registers.clone());
-            let db = DbRef {
-                cell: CellId::new(MEMORY_CELL).unwrap(),
-                pool: PoolId::new(DomainId::new("memory").unwrap(), PoolName::new("pool-a").unwrap()),
-                db: DbId(11),
+            let log = LogRef {
+                cluster: ClusterId::new(MEMORY_CELL).unwrap(),
+                owner: GroupId::new(ScopeId::new("memory").unwrap(), OwnerGroup::new("pool-a").unwrap()),
+                log: LogId(11),
             };
             let key = Key32::new([0x33; 32]);
 
@@ -2497,7 +2497,7 @@ fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
                 }
                 if follower
                     .segment_keys
-                    .create(&db, SegmentId(u128::from(i + 1)), HeadVersion(1), &key)
+                    .create(&log, SegmentId(u128::from(i + 1)), HeadVersion(1), &key)
                     .await
                     .is_err()
                 {

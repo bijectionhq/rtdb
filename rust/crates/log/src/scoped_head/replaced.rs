@@ -44,7 +44,7 @@ impl HeadObject {
 
     pub(super) fn into_tag(self) -> Tag { self.tag }
 
-    /// Whether the birth of this head is still unfinished, so its annex slots may be missing.
+    /// Whether the birth of this head is still unfinished, so the slots beside it may be missing.
     pub(super) fn is_gated(&self) -> bool { self.gate.is_some() }
 }
 
@@ -80,7 +80,7 @@ fn leaves_tenure(before: &[u8], next: &[u8]) -> Result<bool, RegisterError> {
     }
     let (held, at, was_private) = public(before)?;
     let (head, then, private) = public(next)?;
-    let same = replaced_step::same_head(held.db == head.db, held.head == head.head);
+    let same = replaced_step::same_head(held.log_ref == head.log_ref, held.head == head.head);
     Ok(ownership::unsealed(at, then, same, was_private, private))
 }
 
@@ -91,7 +91,7 @@ impl ScopedHeadRegisters {
         Ok(read.map(|(key, (stored, gate), tag)| HeadObject { key: key.to_owned(), stored, tag, gate }))
     }
 
-    /// The same head once its birth is finished, so its annex slots stand. `Lost` when another head replaced it.
+    /// The same head once its birth is finished, so the slots beside it stand. `Lost` when another head replaced it.
     pub(super) async fn published(&self, object: HeadObject) -> Result<HeadObject, RegisterError> {
         let Some(generation) = object.gate else { return Ok(object) };
         let tag = self.publish_read_birth(&object.key, generation, &object.stored, &object.tag).await?;
@@ -139,7 +139,7 @@ impl ScopedHeadRegisters {
     /// `controlled` says that the seal consumes the Move or the Resume that this head selects. A head has one control
     /// slot, and an incident recorded against a Move or a Resume takes that slot for the marked Standing, so a head that
     /// still selects one carries no mark.
-    pub(super) async fn release<'a>(
+    pub(super) fn release<'a>(
         &self, object: &'a HeadObject, envelope: &SealEnvelope, next: &HeadRecord, controlled: bool,
     ) -> Result<Replaced<'a>, RegisterError> {
         let raw = object.stored.as_ref();
@@ -148,23 +148,23 @@ impl ScopedHeadRegisters {
         if current.version != envelope.expected() { return Err(RegisterError::Lost); }
         // A private restore seals over its own working head, and the mark is on the public one.
         let judged = match restore::decode(raw) {
-            Some(pending) => pending.base(&current.db).ok_or_else(malformed)?.0,
+            Some(pending) => pending.base(&current.log_ref).ok_or_else(malformed)?.0,
             None => current,
         };
-        let selected = HeadAnnex::decode(&judged.annex).ok_or_else(malformed)?.control_digest;
-        let fence = control::write_fence(selected.map(|entry| (entry.kind, entry)));
+        let annex = HeadAnnex::decode(&judged.annex).ok_or_else(malformed)?;
+        let fence = control::write_fence(annex.control.as_ref().map(|control| (control.kind(), ())));
         let selects = control::selects_transfer(fence);
-        let ending = matches!(&next.head, Head::End { .. });
+        let ending = matches!(&next.head, Head::Ended { .. });
         let recovers = envelope.recovery().is_some();
-        // A resolution passes whatever the mark says, so it spends no read on it.
+        // A resolution passes whatever the mark says.
         let asks = match ownership::leave(controlled, selects, ending, recovers) {
             Leave::Refused => return Err(malformed()),
             Leave::Consumes => return Ok(Replaced(Over::Judged(object))),
             Leave::Resolves => false,
             Leave::Asks => true,
         };
-        let annex = self.require_unfenced_write(&judged).await?;
-        let marked = asks && self.marked(&judged.db, annex).await?;
+        let annex = Self::require_unfenced_write(&judged)?;
+        let marked = asks && Self::marked(&annex)?;
         if ownership::held_back(marked, ending, recovers) {
             return Err(quarantine_register_refusal());
         }

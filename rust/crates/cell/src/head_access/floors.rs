@@ -150,9 +150,11 @@ impl IncarnationFloors {
     }
 }
 
-/// The database's own restorable floor: the head annex's, or for a fork that has not raised it, its birth cut.
-pub(super) fn own_floor(observed: &rtdb_log::scoped_head::HeadObservation, log: &DatabaseLog) -> Result<RestorableFloor> {
-    use logkeeper_contract::RootBasis;
+/// The database's own restorable floor: the head annex's, or for a fork that has not raised it, its birth cut. `roots` holds
+/// the root that states the birth of a parked fork which never wrote.
+pub(super) async fn own_floor(
+    observed: &rtdb_log::scoped_head::HeadObservation, log: &DatabaseLog, roots: Option<&UnitStore>,
+) -> Result<RestorableFloor> {
     let floor = RestorableFloor::from_head(&observed.head).map_err(keeper_refusal)?;
     if !head_access_step::needs_birth(floor.position) { return Ok(floor); }
     let birth = match observed.fork_birth(&log.db).map_err(keeper_refusal)? {
@@ -162,12 +164,27 @@ pub(super) fn own_floor(observed: &rtdb_log::scoped_head::HeadObservation, log: 
         }
         None => None,
     };
-    let cold_cap = match &observed.head.value {
-        Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { cap, .. }, .. }) => Some(cap.0),
-        _ => None,
-    };
+    let cold_cap = if birth.is_none() { inherited_version(observed, log, roots).await? } else { None };
     let selected = head_access_step::starting_floor(floor.time_micros, birth, cold_cap);
     Ok(RestorableFloor { position: selected.position, time_micros: selected.time })
+}
+
+/// The version that a parked fork inherited and wrote nothing above. `None` for any other head: a database that wrote has its
+/// signed birth in the head.
+async fn inherited_version(
+    observed: &rtdb_log::scoped_head::HeadObservation, log: &DatabaseLog, roots: Option<&UnitStore>,
+) -> Result<Option<u64>> {
+    let Head::Sealed { cut, .. } = &observed.head.value else { return Ok(None) };
+    if cut.through != Lsn(0) { return Ok(None); }
+    let roots = roots.ok_or_else(|| Anomaly::from_code(
+        rtdb_cell_records::errors::STORAGE_UNAVAILABLE, "The root that the database was born on is unavailable on this node",
+    ))?;
+    let image = StoredRoots(roots).image_of_head(&log.db, &observed.head).await?
+        .ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;
+    Ok(match image.decode()? {
+        ColdRoot::Fork(fork) => Some(fork.frontier.0),
+        ColdRoot::Empty { .. } | ColdRoot::Imported(_) | ColdRoot::Root(_) => None,
+    })
 }
 
 fn too_many() -> Anomaly {
@@ -222,7 +239,7 @@ impl HeadAccess {
         let log = logs.database(database);
         let observed = head_evidence::observe(&logs, db).await?;
         self.ended_or_moved(&here, db, &observed.head).await?;
-        let own = own_floor(&observed, &log)?;
+        let own = own_floor(&observed, &log, Some(history.store())).await?;
         let live_marker = observed.last_restore(&log.db)?
             .map(|latest| latest.marker_position());
 

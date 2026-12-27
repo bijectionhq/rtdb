@@ -24,6 +24,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, MutexGuard, OnceCell};
 
+use crate::log_address;
 use crate::seat::Stand;
 use crate::signed_time::witness_step;
 
@@ -331,7 +332,7 @@ impl crate::segment_log::SeatedLog {
         debug_assert!(members > 0);
         #[cfg(feature = "test-fixtures")]
         self.writer.stamp_rounds.fetch_add(1, Ordering::Relaxed);
-        if stand.segment.db() != &self.log.db {
+        if stand.segment.log_ref() != &self.log.log_ref() {
             return Err(unwitnessed("the stamp segment belongs to another database"));
         }
         let wall = self.log.wall_gap.as_deref().map(|gap| (gap, gap.begin()));
@@ -408,7 +409,7 @@ impl KeeperTime {
         seat.writer.observe_append_witness(local_wall_us, raw);
     }
 
-    pub fn cell(&self) -> &logkeeper_contract::CellId { &self.log.db.cell }
+    pub fn cell(&self) -> &rtdb_domain::names::CellName { &self.log.db.cell }
 
     /// The log of `database`, asked through the same pool.
     pub fn log_of(&self, database: uuid::Uuid) -> crate::DatabaseLog { self.log.sibling(database) }
@@ -422,7 +423,7 @@ impl KeeperTime {
         if sample.epoch != seat.epoch
             || !sample.source.ptr_eq(&Arc::downgrade(&self.log.monotonic))
             || !stand.matches_opening(&sample.opening)
-            || stand.segment.db() != &self.log.db
+            || stand.segment.log_ref() != &self.log.log_ref()
             || !stand.is_current_authority()
             || seat.writer.is_withdrawn()
         {
@@ -473,10 +474,10 @@ impl KeeperTime {
         let requested_floor = self.log.policy_floor().join(minimum_policy);
         let wall = self.log.wall_gap.as_deref().map(|gap| (gap, gap.begin()));
         let timer = RoundTimer::start(self.log.monotonic.as_ref()).map_err(unwitnessed)?;
-        let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
+        let witnessed = self.log.clock.witness(&log_address::group_ref(&self.log.db.scope())).await.map_err(unwitnessed)?;
         let round_time = timer.elapsed_us().map_err(unwitnessed)?;
         let round = self.log.take_round(witnessed.verify_online_round(
-            &self.log.db.cell,
+            &log_address::cluster(&self.log.db.cell),
             self.log.verifier.now(),
             round_time,
             requested_floor,
@@ -748,7 +749,7 @@ mod tests {
 
     #[test]
     fn keeper_time_shares_monotone_lower_bound_across_clones() {
-        use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
+        use logkeeper_contract::NodeId;
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -757,23 +758,22 @@ mod tests {
         )
         .unwrap();
         det.block_on(async {
-            let cell = CellId::new("cell").unwrap();
-            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
-            let pool = logkeeper_testkit::test_pool("pool");
+            let scope = crate::memory::named("cell", "pool");
+            let cluster = log_address::cluster(&scope.cell);
+            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(cluster.clone()).unwrap();
+            let port = keepers.port([1; 32], NodeId(1), cluster, log_address::group_id(&scope.pool));
             let tier = crate::keeper::LogTier::new(
-                crate::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), crate::keeper::Placement::Static(keepers.members())),
+                crate::keeper::KeeperBoundary::standard(port, crate::keeper::Placement::Static(keepers.members())),
                 Arc::new(logkeeper::MemoryRegisters::new()),
-                cell.clone(),
-                pool.clone(),
+                scope.cell.clone(),
+                scope.pool.clone(),
                 1_000,
                 logkeeper::LogConfig::new(Duration::from_millis(1_000)),
                 keepers.identities(),
                 Arc::new(MemorySegmentKeys::new()),
-                Arc::new(NoRoots),
                 crate::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
-            let scope = Scope { cell, pool: pool.clone() };
             let db_log = crate::PoolLog::new(
                 tier.log().unwrap(),
                 keepers.identities(),
@@ -796,19 +796,19 @@ mod tests {
 
     /// A pool's log over `keepers`. With `gap` it holds each time to the limit.
     fn pool_log(keepers: &logkeeper_testkit::MemoryKeepers, gap: Option<Arc<crate::wall_gap::WallGap>>) -> crate::DatabaseLog {
-        use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
+        use logkeeper_contract::NodeId;
 
-        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let scope = crate::memory::named("cell", "pool");
         let tier = crate::keeper::LogTier::new(
             crate::keeper::KeeperBoundary::standard(
-                keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), crate::keeper::Placement::Static(keepers.members()),
+                keepers.port([1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool)), crate::keeper::Placement::Static(keepers.members()),
             ),
-            Arc::new(logkeeper::MemoryRegisters::new()), cell.clone(), pool.clone(), 1_000,
+            Arc::new(logkeeper::MemoryRegisters::new()), scope.cell.clone(), scope.pool.clone(), 1_000,
             logkeeper::LogConfig::new(Duration::from_millis(1_000)), keepers.identities(),
-            Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(NoRoots),
+            Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
             crate::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap();
-        let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool });
+        let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, scope);
         match gap {
             Some(gap) => log.with_wall_gap(gap),
             None => log,
@@ -816,7 +816,7 @@ mod tests {
     }
 
     fn three_keepers() -> logkeeper_testkit::MemoryKeepers {
-        logkeeper_testkit::MemoryKeepers::new(3, 3, 1_000).in_cell(logkeeper_contract::CellId::new("cell").unwrap()).unwrap()
+        logkeeper_testkit::MemoryKeepers::new(3, 3, 1_000).in_cluster(logkeeper_contract::ClusterId::new("cell").unwrap()).unwrap()
     }
 
     #[test]
@@ -886,22 +886,22 @@ mod tests {
 
     #[tokio::test]
     async fn prepared_witness_consume_strengthens_under_stricter_policy_and_rejects_fenced_or_withdrawn_seat() {
-        use bytes::Bytes;
-        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed};
         use logkeeper_testkit::MemoryLog;
         use rtdb_value::coord::WriterEpoch;
 
         let world = MemoryLog::world(Duration::from_millis(100));
         world.lock().unwrap().set_time(100_000_000);
-        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
-        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
-        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(31) };
-        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let scope = crate::memory::named("cell", "pool");
+        let handle = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool),
+        ));
+        let database = uuid::Uuid::from_u128(31);
+        let db = log_address::log_ref(&scope.db(database));
+        let born = handle.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
         let Sealed::Hot { head, writer } = handle.seal(
-            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }),
-        ).await.unwrap() else { panic!("expected hot writer") };
-        let scope = Scope { cell, pool };
-        let database = uuid::Uuid::from_u128(db.db.0);
+            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { panic!("expected a writer") };
         let log = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
@@ -996,7 +996,7 @@ mod tests {
 
     #[test]
     fn keeper_time_policy_widening_never_relabels_narrow_lower_bound() {
-        use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
+        use logkeeper_contract::NodeId;
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -1005,26 +1005,25 @@ mod tests {
         )
         .unwrap();
         det.block_on(async {
-            let cell = CellId::new("cell").unwrap();
-            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
-            let pool = logkeeper_testkit::test_pool("pool");
+            let scope = crate::memory::named("cell", "pool");
+            let cluster = log_address::cluster(&scope.cell);
+            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(cluster.clone()).unwrap();
+            let port = keepers.port([1; 32], NodeId(1), cluster, log_address::group_id(&scope.pool));
             let tier = crate::keeper::LogTier::new(
                 crate::keeper::KeeperBoundary::standard(
-                    keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
+                    port,
                     crate::keeper::Placement::Static(keepers.members()),
                 ),
                 Arc::new(logkeeper::MemoryRegisters::new()),
-                cell.clone(),
-                pool.clone(),
+                scope.cell.clone(),
+                scope.pool.clone(),
                 1_000,
                 logkeeper::LogConfig::new(Duration::from_millis(1_000)),
                 keepers.identities(),
                 Arc::new(MemorySegmentKeys::new()),
-                Arc::new(NoRoots),
                 crate::keeper::node_ports(&rtdb_effects::system::effects()),
             )
             .unwrap();
-            let scope = Scope { cell, pool };
             let db_log = crate::PoolLog::new(
                 tier.log().unwrap(),
                 keepers.identities(),

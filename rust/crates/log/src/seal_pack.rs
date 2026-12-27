@@ -194,7 +194,7 @@ pub fn evidence(
     replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
     if !genesis.well_formed_with_replication(replication) || genesis.id().0 != segment || genesis.base > header.first
         || !seal_pack_step::birth_at_base(header.birth, genesis.base.0, header.first.0)
-        || crate::log_address::database(&genesis.db) != database
+        || crate::log_address::database_id(genesis.log_ref.log) != database
     {
         return Err(malformed());
     }
@@ -234,7 +234,7 @@ pub fn malformed() -> Anomaly {
 #[cfg(test)]
 pub(crate) mod tests {
     use logkeeper_contract::{
-        CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
+        FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
         Signer, Zone, chain_base, plain_root,
     };
     use rtdb_history::lineage::Birth;
@@ -255,15 +255,14 @@ pub(crate) mod tests {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) },
+            log_ref: crate::log_address::log_ref(&crate::memory::named("cell", "pool").db(uuid::Uuid::from_u128(7))),
             feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
             base,
-            predecessor: Predecessor::Empty,
+            predecessor: Predecessor::Empty { opaque_root_digest: [9; 32] },
             members,
-            masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(base.0 - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS),
         })
@@ -432,7 +431,7 @@ pub(crate) mod tests {
         let birth_opening = FrameOpening {
             header: FrameHeader::Genesis { segment: genesis.id(),
                 birth: Birth::Created {
-                    database: DatabaseId(crate::log_address::database(&genesis.db).into_bytes()),
+                    database: DatabaseId(crate::log_address::database_id(genesis.log_ref.log).into_bytes()),
                     writer_epoch: WriterEpoch(1),
                     lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))
                 },
@@ -481,7 +480,7 @@ pub(crate) mod tests {
         let bounded = |seals: &[BatchSeal], at, through, max| {
             let mut encoded = Vec::new();
             for batch in seals { batch.put(&mut encoded); }
-            evidence(&decoded_header, &genesis.bytes(), &encoded, crate::log_address::database(&genesis.db),
+            evidence(&decoded_header, &genesis.bytes(), &encoded, crate::log_address::database_id(genesis.log_ref.log),
                 genesis.id().0, Lsn(at), Lsn(through), max, Replication::Standard)
         };
         let page = |seals: &[BatchSeal], at, max| bounded(seals, at, 2, max);

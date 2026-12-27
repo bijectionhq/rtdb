@@ -38,7 +38,7 @@ use route_step::{
     map_lineage_policy, opened_scope_audience_salt_present, renewed_wall_micros,
     served_outcome_kind, subscribe_feed_gate, trust_root_lookup_admitted,
 };
-use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, configured_birth, names, pool_told}, basis_bytes};
+use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, configured_birth, names, pool_told}, proof_bytes};
 
 mod pool_envelope;
 mod pool_watch;
@@ -79,7 +79,8 @@ const IN_FLIGHT: usize = 32;
 pub struct NodeHeads {
     access: HeadAccess,
     pool_watch: Option<pool_watch::PoolWatch>,
-    seal_history: Option<rtdb_cell_records::seal_history::SealHistory>,
+    /// What the domain's objects keep of each log. A role that opens its storage after its heads binds it then.
+    seal_history: std::sync::OnceLock<rtdb_cell_records::seal_history::SealHistory>,
     fork_filter_reader: Option<ForkFilterReader>,
     sealed_changes_reader: Option<SealedChangesReader>,
     footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
@@ -93,6 +94,10 @@ pub struct NodeHeads {
 
 impl NodeHeads {
     pub fn access(&self) -> &HeadAccess { &self.access }
+
+    /// Gives heads that were built before their storage opened the history that it keeps. Reads that need it are refused until
+    /// then, and a second binding changes nothing.
+    pub fn bind_seal_history(&self, history: rtdb_cell_records::seal_history::SealHistory) { let _ = self.seal_history.set(history); }
 
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.frame_facts }
 
@@ -108,7 +113,7 @@ impl NodeHeads {
         Arc::new(Self {
             access,
             pool_watch: collaborators.pool_watch,
-            seal_history: collaborators.seal_history,
+            seal_history: collaborators.seal_history.map(std::sync::OnceLock::from).unwrap_or_default(),
             fork_filter_reader: collaborators.fork_filter_reader,
             sealed_changes_reader: collaborators.sealed_changes_reader,
             footprint_inventory: collaborators.footprint_inventory,
@@ -189,7 +194,7 @@ impl NodeHeads {
             };
             // The clock is read first, so the head is no older than the time says.
             let observation = challenge.map(|challenge| Observation { challenge, at: Timestamp(watch.wall.now().as_micros()) });
-            let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.as_ref())
+            let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.get())
                 .await.map_err(|error| refusal(&error))?;
             let mut reply = super::confirmed(database_id, pool, self.access.cell(), confirmed)?;
             if let Some((name, birth)) = named {
@@ -223,7 +228,7 @@ impl NodeHeads {
             Some(name) => Some(self.name_birth(name, published.as_deref(), &pool, db).await?),
             None => None,
         };
-        let confirmed = self.access.read(&pool, admitted, writer_epoch, self.seal_history.as_ref())
+        let confirmed = self.access.read(&pool, admitted, writer_epoch, self.seal_history.get())
             .await.map_err(|error| refusal(&error))?;
         let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed)?;
         if let Some((name, birth)) = name.zip(birth) {

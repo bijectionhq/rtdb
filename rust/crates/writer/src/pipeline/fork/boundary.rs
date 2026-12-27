@@ -1,8 +1,8 @@
 //! The writerless boundary root of an awake database whose hot segment lost its quorum (Logkeeper SPEC §4 WB1–WB4).
 //!
-//! A database's head is `Hot` on a segment `S` that continues the segment `P` a quorum sealed at `E`, and `S`'s
+//! A database's head is `Open` on a segment `S` that continues the segment `P` a quorum sealed at `E`, and `S`'s
 //! quorum is gone before any writer of `S` published its boundary root at `E`. A declared loss must rest on a durable
-//! point through `E` (`DurablePoint::covers`, Lean `Ideal.Step.declareLoss` `hcov`), and only a writer of `S` cuts one.
+//! point through `E` (Lean `Ideal.Step.declareLoss` `hcov`), and only a writer of `S` cuts one.
 //! This derives it from sealed evidence alone: a reader opened at the head's recorded cut, which replays the newest
 //! root at or below `E` and `P`'s records above it from `P`'s live keepers, exactly to `E`; the state there projected,
 //! every row and every version, into files and a catalog of the database's own, as a regional replacement's image is
@@ -42,12 +42,12 @@ mod boundary_step;
 use std::sync::Arc;
 
 use boundary_step as step;
-use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, RootBasis, SegmentGenesis, SegmentId, SegmentRef, root_digest};
+use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, SegmentGenesis, SegmentId, SegmentRef, root_digest};
 use rtdb_fold_persisted::{
     durable_roots::{ColdRoot, RootRef, publication::{CertifiedRoot, put_root}, retained::RegisteredRetainedRoot},
 };
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
-use rtdb_log::{DatabaseLog, scoped_head::HeadObservation, seat::Stand, segment_continuity::SegmentContinuation};
+use rtdb_log::{DatabaseLog, RootBasis, scoped_head::HeadObservation, seat::Stand, segment_continuity::SegmentContinuation};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_unit_store::publication::UploadTag;
@@ -57,14 +57,14 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use super::{Projection, Selection, WriterCore, sealed_step::{PublishedEnd, masked_through, published_end, scan_start}};
+use super::{Projection, Selection, WriterCore, sealed_step::{PublishedEnd, masked_through, published_end}};
 use crate::pipeline::{AppendAuthority, erasure::HotTenure, flush::DROP_ATTEMPTS};
 
 impl WriterCore {
     /// The segment that the observed head is awake on, where this reader is seated on it and stands at exactly the end of the
     /// sealed one that it continues. A roll can replace the stand of a seat, so the one that was checked is given too.
     fn seated_segment<'a>(&self, head: &'a Head) -> Result<(&'a SegmentGenesis, Arc<Stand>)> {
-        let Head::Hot { genesis: hot, .. } = head else {
+        let Head::Open { genesis: hot, .. } = head else {
             return Err(ambiguous("The database is not awake: a seal already fixed its durable point"));
         };
         let (_, end) = sealed_end(hot)?;
@@ -95,17 +95,17 @@ impl WriterCore {
 
     /// The boundary checkpoint over `root`, and the root that it certifies.
     fn certified_boundary(
-        &self, log: &DatabaseLog, hot: &SegmentGenesis, sealed: SegmentRef, root: RootRef, last_masking: Lsn,
+        &self, log: &DatabaseLog, hot: &SegmentGenesis, sealed: SegmentRef, root: RootRef,
     ) -> Result<(Checkpoint, CertifiedRoot)> {
         let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
-        let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
+        let checkpoint = Checkpoint::boundary(hot, &sealed, digest, log.verifier.as_ref())
             .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
         let root = CertifiedRoot::of(root, checkpoint.clone(), self.require_prefix()?.consumed())?
             .ok_or_else(|| ambiguous("The carried fence names another history than the reader consumed"))?;
         Ok((checkpoint, root))
     }
 
-    /// Derives, publishes and returns the writerless boundary checkpoint at the end `E` of the sealed segment the `Hot`
+    /// Derives, publishes and returns the writerless boundary checkpoint at the end `E` of the sealed segment the `Open`
     /// `observed` head continues, under the writer epoch it was observed at. This database must be a
     /// reader opened at that head's recorded cut ([`crate::DatabaseOpener::writerless_boundary`]). Refuses [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`] when
     /// the head is not awake on a segment continuing a sealed one, the reader did not reach exactly `E`, or the carried
@@ -122,15 +122,13 @@ impl WriterCore {
             return Ok(winner);
         }
         let sealed = Self::sealed_predecessor(log, hot, &stand).await?;
-        let (_, end) = sealed_end(hot)?;
-        let last_masking = Lsn(step::later(self.sealed_last_masking(log, &sealed, end).await?.0, hot.masking_base.0));
         self.settle_sealed_erasure(log, &head.value, epoch).await?;
-        self.publish_boundary(log, hot, &sealed, last_masking, epoch).await
+        self.publish_boundary(log, hot, &sealed, epoch).await
     }
 
     /// Derives the root until no erase lands beside it, and publishes it.
     async fn publish_boundary(
-        &mut self, log: &DatabaseLog, hot: &SegmentGenesis, sealed: &SegmentRef, last_masking: Lsn, epoch: AppendAuthority,
+        &mut self, log: &DatabaseLog, hot: &SegmentGenesis, sealed: &SegmentRef, epoch: AppendAuthority,
     ) -> Result<Checkpoint> {
         let (_, end) = sealed_end(hot)?;
         let database = self.options.database;
@@ -140,8 +138,8 @@ impl WriterCore {
             let read = self.erasure_reader.reading().ok_or_else(|| pending("The lineage chain's erase ledgers have not been read"))?;
             self.require_boundary_masked(read.mark())?;
             let upload_expires = self.flush_read().upload_lease_expires().await?;
-            let root = self.boundary_root(log, end, epoch.epoch.0, last_masking, upload_expires).await?;
-            let (checkpoint, root) = self.certified_boundary(log, hot, sealed.clone(), root, last_masking)?;
+            let root = self.boundary_root(log, end, epoch.epoch.0, upload_expires).await?;
+            let (checkpoint, root) = self.certified_boundary(log, hot, sealed.clone(), root)?;
 
             let registered = (end.0, root.root().root_publish.root);
             let staged = records.stage_boundary(database, epoch, registered).await?
@@ -181,8 +179,8 @@ impl WriterCore {
             return Err(ambiguous("The published root has no owned checkpoint"));
         };
         let evident = checkpoint.verify_evidence(log.verifier.as_ref()).is_ok();
-        let same_database = checkpoint.db.same_database(&hot.db);
-        if !step::checkpoint_agrees(same_database, checkpoint.through.0, end.0, checkpoint.last_masking.0, hot.masking_base.0, evident) {
+        let same_log = checkpoint.log_ref.same_log(&hot.log_ref);
+        if !step::checkpoint_agrees(same_log, checkpoint.through.0, end.0, evident) {
             return Err(ambiguous("The published checkpoint disagrees with the sealed boundary"));
         }
         Ok(Some(*checkpoint))
@@ -230,7 +228,7 @@ impl WriterCore {
     /// Writes the state at the sealed `end` under the erases last read, every row and every version, into files and a
     /// catalog of this database's own, as the fork family's units seal them, under the hot segment's upload tag.
     async fn boundary_root(
-        &self, log: &DatabaseLog, end: Lsn, epoch: u64, last_masking: Lsn, upload_expires: u64,
+        &self, log: &DatabaseLog, end: Lsn, epoch: u64, upload_expires: u64,
     ) -> Result<RootRef> {
         let state = self.require_prefix()?;
         let version = state.stream.version(end)?;
@@ -266,32 +264,7 @@ impl WriterCore {
             reader_lease_floor,
             writer_history_floor: crate::pipeline::flush::history_floor_in_force(log).await?,
         };
-        Ok(RootRef { history: self.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version)? })
-    }
-
-    /// Resume K4 from the very image replay opened. Listing again can select another
-    /// attempt's marker or skip records that this reader actually replayed.
-    async fn sealed_last_masking(&self, log: &DatabaseLog, sealed: &SegmentRef, end: Lsn) -> Result<Lsn> {
-        let opened = self.seat.opening_root.as_ref().ok_or_else(|| ambiguous("The reader has no opening image"))?;
-        let image = match opened.root.root() {
-            ColdRoot::Root(root) => Some((root.through.0, opened.last_masking.0)),
-            _ => None,
-        };
-        let (last, next) = scan_start(sealed.genesis.masking_base.0, sealed.genesis.base.0, image, end.0)
-            .ok_or_else(|| ambiguous("The opening image is outside the sealed prefix"))?;
-        let (mut last, mut next) = (Lsn(last), Lsn(next));
-        while next <= end {
-            let want = step::page_records(next.0, end.0, logkeeper_contract::MAX_APPEND_RECORDS);
-            let page = log.segments().read(sealed, next, want).await
-                .map_err(rtdb_log::log_anomaly)?;
-            if page.records.is_empty() {
-                return Err(pending("The sealed segment's keepers hold no record at the next position"));
-            }
-            (last, next) = (page.segment == sealed.id)
-                .then(|| logkeeper_contract::masking_fold(last, next, end, &page.records)).flatten()
-                .ok_or_else(|| ambiguous("A sealed segment page starts elsewhere or reaches past its end"))?;
-        }
-        Ok(last)
+        Ok(RootRef { history: self.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking: state.last_masking(), depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version)? })
     }
 }
 

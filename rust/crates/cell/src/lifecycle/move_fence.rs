@@ -18,7 +18,6 @@ use super::succession::{MoveStep, move_step};
 #[path = "move_fence_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod move_fence_step;
-use move_fence_step::Amendment;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,7 +32,10 @@ pub(crate) struct MoveFence {
     /// The name differs from the first version's, whose binary would drop the retired move of the standing it carries.
     #[serde(rename = "carried_standing")]
     pub standing: Standing,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The digest of the first control of this move, in a control that amends it. A move keeps the identity of its first one.
+    /// The first control is only in the annex of the head that selected it, which the amended head replaced, so the digest
+    /// stands on the head CAS that wrote it: the amending cell takes it from the control that the head before selected.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "rtdb_cell_records::byte_text")]
     pub original_digest: Option<[u8; 32]>,
 }
 
@@ -87,7 +89,7 @@ impl MoveFence {
     fn stands_on(&self, observed: &HeadObservation) -> bool {
         let value = &observed.head.value;
         follows(self.cut.head_version, self.predecessor_head_version)
-            && move_fence_step::may_move(matches!(value, Head::Cold(_)), self.standing.is_ended())
+            && move_fence_step::may_move(matches!(value, Head::Sealed { .. }), self.standing.is_ended())
             && move_fence_step::same_cut(
                 self.cut.head_position, value.recorded().0, self.cut.time_micros, observed.cut.time_micros,
                 self.cut.frame_digest == observed.cut.frame_digest,
@@ -95,29 +97,19 @@ impl MoveFence {
     }
 
     fn phase(&self, observed: &HeadObservation) -> Option<MoveStep> {
-        let current = observed.head.pool.name.as_str();
+        let pool = rtdb_log::log_address::pool_id(&observed.head.owner).ok()?;
+        let current = pool.name.as_str();
         move_step(
             current == self.source.as_str(), current == self.destination.as_str(),
             observed.head.version.0, observed.last_seal.0, self.cut.head_version,
         )
     }
 
-    /// Reads the first control of the move `id`, which this one amends, and refuses one that selects another move.
-    async fn require_first(&self, log: &DatabaseLog, id: Uuid, digest: [u8; 32]) -> Result<()> {
-        let registers = log.scoped_heads().ok_or_else(corrupted)?;
-        let (first_id, bytes) = registers.move_control_by_digest(&log.db, digest).await.map_err(log_error)?;
-        let first: Self = serde_json::from_slice(&bytes).map_err(codec)?;
-        if !move_fence_step::is_first(first_id.as_u128(), id.as_u128(), first.original_digest.is_some(), first.same_selection(self)) {
-            return Err(corrupted());
-        }
-        Ok(())
-    }
-
+    /// The digest of the first control of this move, which `head` selected.
     pub fn selected_digest(&self, head: &logkeeper_contract::Versioned<Head>) -> Result<[u8; 32]> {
         self.original_digest.or_else(|| {
-            rtdb_log::head_annex::HeadAnnex::decode(&head.annex)
-                .and_then(|annex| annex.selected_control(rtdb_log::head_annex::ControlKind::Move))
-                .map(|control| control.digest)
+            rtdb_log::head_annex::HeadAnnex::decode(&head.annex)?
+                .selected_control(rtdb_log::head_annex::ControlKind::Move).map(rtdb_log::head_annex::Control::digest)
         }).ok_or_else(corrupted)
     }
 
@@ -126,11 +118,7 @@ impl MoveFence {
         let fence: Self = serde_json::from_slice(&bytes).map_err(codec)?;
         if !fence.names(id, log.database())? || !fence.stands_on(observed) { return Err(corrupted()); }
         let phase = fence.phase(observed).ok_or_else(corrupted)?;
-        match move_fence_step::amendment(fence.original_digest, phase == MoveStep::Adopted) {
-            Amendment::First => {}
-            Amendment::Refused => return Err(corrupted()),
-            Amendment::Amends(digest) => fence.require_first(log, id, digest).await?,
-        }
+        if !move_fence_step::may_amend(fence.original_digest.is_some(), phase == MoveStep::Adopted) { return Err(corrupted()); }
         Ok(Some((fence, phase)))
     }
 }
@@ -139,4 +127,28 @@ fn corrupted() -> Anomaly { log_error(Refusal::Corrupted) }
 
 fn codec(error: serde_json::Error) -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_cell_records::standing::longest;
+    use rtdb_log::head_annex::{CONTROL_ROOM, Control};
+
+    use super::*;
+
+    /// A standing goes along with its move. The key of a prepared fork is the longer of the two authorities.
+    #[test]
+    fn the_longest_move_fits_in_the_room_that_an_annex_has_for_it() {
+        for standing in [longest::suspended(), longest::resuming(), longest::resumed()] {
+            let fence = MoveFence {
+                database: Db(Uuid::from_u128(u128::MAX)), source: longest::pool(), destination: longest::pool(),
+                authority: MoveAuthority::PreparedFork(longest::receipt_key()), predecessor_head_version: u64::MAX,
+                cut: longest::parked(), standing, original_digest: Some([255; 32]),
+            };
+            let body = fence.encode().unwrap();
+            assert_eq!(serde_json::from_slice::<MoveFence>(&body).unwrap(), fence);
+            let Control::Move(control) = Control::moving(fence.id().unwrap(), &body) else { unreachable!() };
+            assert!(control.len() <= CONTROL_ROOM, "{}", control.len());
+        }
+    }
 }

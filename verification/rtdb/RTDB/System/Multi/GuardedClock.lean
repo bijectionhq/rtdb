@@ -6,6 +6,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.GuardedClock
 
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootWitness syncWrites)
 open RTDB.Repr.Catalog (File)
 open RTDB.Repr.Catalog.Pages
 open CheckpointMaterial (Tree Encoding required predecessor boundaryOutput)
@@ -62,7 +63,6 @@ theorem missing_index (db : Nat) (hash : Bytes → Nat) (codec : Codec Clock) (e
 
 open RTDB.Repr.Catalog (Publication)
 open ExplicitCompaction (receipts markFor submit build)
-open _root_.Logkeeper.Composition.Published (syncWrites)
 
 /-- Projection of maintenance/src/job.rs plan_compaction_jobs on the unmasked,
 uncapped branch, before the writer checks the publication.
@@ -141,7 +141,7 @@ theorem stale (old tail d : Nat) (s : Scope) (checked : Nat)
       .refused (.inputNotLive 1) := ⟨rfl, rfl, rfl⟩
 
 variable {R D : Type} [DecidableEq D]
-  {disk : Published.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
+  {disk : Log.RootStore.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
   {digest : Header D → D} {noRoot : D} {candidate : RootWitness Nat D}
   {reader : Header D → Option (Tree × List Clock)}
 
@@ -152,7 +152,7 @@ successful single-current partition and completed scoped effects.
 See Bijection llm-wiki/wiki/kernel/worlds.md (RG-168, RG-212) and
 infrastructure/storage.md for the independent hold and recovery duties. -/
 theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
-    (opened : Published.Opens disk policy digest noRoot candidate reader
+    (opened : Log.RootStore.Opens disk policy digest noRoot candidate reader
       (FrozenClock.image r, [first, second]))
     (s : Scope) (scope : s.db = r.gates.db)
     (current : ServingAuthority.Current) (grant : ServingAuthority.Eligible current s.db ⟨0, 2⟩ 2)
@@ -225,12 +225,12 @@ theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
 
 /-- The selected transfer, current catalog and surviving index are independent
 of the completed worker write. Scope all three storage queries to one lineage. -/
-theorem reopen {obj : Published.Object Nat D (Header D)}
+theorem reopen {obj : Log.RootStore.Object Nat D (Header D)}
     (db lineage mark floor : Nat) (tag : Nat → D) (hash : Bytes → Nat)
     (enc : Encoding) (codec : Codec Clock)
     (trees : Nat → Option (CheckpointPages Nat)) (store : Nat → Nat → Option Bytes)
     (access : Nat → Repr.Catalog.Cold.Storage)
-    (transfer : Published.Transfer disk policy digest noRoot candidate obj)
+    (transfer : Log.RootStore.Transfer disk policy digest noRoot candidate obj)
     (scope : candidate.ref.db = db) (position : candidate.ref.through = 18)
     (frontier : candidate.ref.lastMasking = min mark 18) (held : floor ≤ 18)
     (winner : Option D)
@@ -247,14 +247,14 @@ theorem reopen {obj : Published.Object Nat D (Header D)}
     digest h = candidate.ref.root →
     (digest obj.bytes = digest h → obj.bytes = h) →
     winner = some h.catalog →
-    Published.Opens disk policy digest noRoot candidate read (t, [payload]) ∧
+    Log.RootStore.Opens disk policy digest noRoot candidate read (t, [payload]) ∧
     ready (selected disk candidate.ref read) = some (⟨none, [], FrozenPredecessor.afterB.live⟩ : Clock) := by
   intro t base h files read emitted bindHeader won
   have opened := opened_exact (h := h) (tag := tag) (hash := hash) (enc := enc)
     (t := t) (f := output hash codec) (files := files) (decode := codec.decode)
     (bytes := codec.encode payload) transfer scope position frontier emitted bindHeader
     rfl rfl held won rfl rfl (required_eq db hash codec) rfl rfl (codec.decode_encode payload)
-  have direct : Published.Opens disk policy digest noRoot candidate read (t, [payload]) := by
+  have direct : Log.RootStore.Opens disk policy digest noRoot candidate read (t, [payload]) := by
     obtain ⟨o, found, complete, decoded⟩ := opened
     refine ⟨o, found, complete, ?_⟩
     have kept : trees lineage = some (checkpointPages hash enc t) := retained
@@ -269,11 +269,11 @@ theorem reopen {obj : Published.Object Nat D (Header D)}
 /-- Compare two independently selected roots. The original observation
 is made under its own hold, before any advance of the reader floor. -/
 theorem selected_clock (r : ProducedSuffix.L0 R) (codec : Codec Clock)
-    (prior : Published.Opens disk policy digest noRoot candidate reader
+    (prior : Log.RootStore.Opens disk policy digest noRoot candidate reader
       (FrozenClock.image r, [first, second]))
-    {later : Published.RootDisk Nat D (Header D)} {next : RootWitness Nat D}
+    {later : Log.RootStore.RootDisk Nat D (Header D)} {next : RootWitness Nat D}
     {decode : Header D → Option (Tree × List Clock)}
-    (installed : Published.Opens later policy digest noRoot next decode
+    (installed : Log.RootStore.Opens later policy digest noRoot next decode
       (root r.material.db r.material.hash codec, [payload])) :
     TwoFile.openFiles Prod.fst (selected disk candidate.ref reader) =
       ready (selected later next.ref decode) ∧

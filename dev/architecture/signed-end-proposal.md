@@ -95,7 +95,7 @@ What it does not stop: whoever may write that bucket and is a node of the pool c
 |---|---|
 | normal form | `s3:GetObject` on the exact keys of the databases that the identity may ask about |
 | only for a service of the whole installation | `s3:GetObject` on `head/<domain>/*` |
-| never | anything under `head-annex/`, where the control records are, with database names, the drop order and its caller label, principals and retry keys |
+| never | anything under `registers/rtdb/keepers/`, where the evidence of ends and suspensions is, with database names, the drop order and its caller label, principals and retry keys |
 
 It needs no `s3:ListBucket`. Without it S3 answers 403 for a missing object as well, so 403 never says that a head is absent.
 Logkeeper's registers bucket is encrypted with SSE-S3, so no right to a KMS key is needed.
@@ -111,8 +111,7 @@ What one object under `head/` carries:
 | audience digest and creator's statement, in the birth evidence and in birth roots | a digest over the members and ceilings under the salt of the birth record, and 32 bytes of the creator | which databases have the same statement |
 | erases that a root still owes | unsalted digests of the unit ids, with the times of the erase | whether a guessed unit is being erased |
 | selection of a filtered fork | ciphertext and a digest | nothing |
-| annex | floors, deadline roots, the version ceiling, digests of a control record or of fence lineages, and at the End of an ordered drop the digest of its order | activity, and that somebody ordered the drop |
-| standing in the annex, in the form from before control digests | the principal and the retry key of a suspension, in clear text | who suspended it, if such a head still exists |
+| annex | floors, deadline roots, the version ceiling, digests of fence lineages, the digest of the order of a drop, the successors of a split or a loss, and the standing, move or resume itself | activity, that somebody ordered the drop, what carries the database on, and whatever a standing says about its suspension. The digest of a control record hid that before annex v11 |
 | memo of an End | empty for a drop, otherwise the successor and a digest of the caller | the successor |
 | genesis of the last segment | keepers, zones, and the certificate of the writer's node | the layout of the installation |
 

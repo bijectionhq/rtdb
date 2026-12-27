@@ -1,6 +1,7 @@
 //! A root whose image ends on the history that its checkpoint certifies.
 
-use rtdb_log::physical::{Checkpoint, RootBasis, root_digest};
+use rtdb_log::RootBasis;
+use rtdb_log::physical::{Checkpoint, digest_eq, root_digest};
 use rtdb_log::segment_log::ImageEnd;
 use rtdb_reclaim_ledger::collection::RegisteredRoot;
 use rtdb_value::error::Result;
@@ -21,14 +22,14 @@ pub struct CertifiedRoot {
 }
 
 impl CertifiedRoot {
-    /// `None` when `checkpoint` names another history than the one `consumed` ends. Refuses a checkpoint over other bytes,
-    /// another cut or another masking position, and a root that does not read back from its bytes.
+    /// `None` when `checkpoint` names another history than the one `consumed` ends. Refuses a checkpoint over other bytes
+    /// or another cut, and a root that does not read back from its bytes.
     pub fn of(root: RootRef, checkpoint: Checkpoint, consumed: ImageEnd) -> Result<Option<Self>> {
         if !consumed.admits(&checkpoint) { return Ok(None); }
-        let (digest, last_masking) = (checkpoint.root, checkpoint.last_masking);
+        let digest = checkpoint.opaque_root_digest;
         let image = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Checkpoint(Box::new(checkpoint)))?;
         let reads_back = matches!(image.decode()?, ColdRoot::Root(read) if read == root);
-        match uncertified(digest == root_digest(&image.root), (last_masking.0, root.last_masking.0), reads_back) {
+        match uncertified(digest_eq(&digest, &root_digest(&image.root)), reads_back) {
             None => Ok(Some(Self { root, image })),
             Some(Uncertified::Foreign) => Err(malformed("a root's checkpoint names other root bytes")),
             Some(Uncertified::Unreadable) => Err(malformed("a root does not read back from its bytes")),

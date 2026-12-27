@@ -1,7 +1,7 @@
 //! What an ended log still answers for generations that no stored root or sealed pack certifies.
 
 use logkeeper_contract::{
-    BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Member, Predecessor, ReadResult, Refusal, SegmentGenesis, SegmentId,
+    BoxFuture, Checkpoint, EndCause, Head, LogRef, Lsn, Member, Predecessor, ReadResult, Refusal, SegmentGenesis, SegmentId,
     SegmentRef, SignedDrop, StoreGone, UnheldSegment,
 };
 use rtdb_effects::plan::{MayStop, drive, lent};
@@ -10,7 +10,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::{
     DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease, SegmentRetirementProbe,
     database_scope::{GoneKey, SegmentKeepers, keeper_release::Owing},
-    log_error, sealed_frame::SealedFrames,
+    log_address, log_error, sealed_frame::SealedFrames,
     ended::LogEnded,
     lost_end::GivenUp,
 };
@@ -129,10 +129,10 @@ pub enum Accounting {
 /// The end that `head` names, when it is one.
 fn head_end(head: &Head) -> Option<HeadEnd> {
     match head {
-        Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
-            Some(HeadEnd { end: end.0, last_from: Some(last.base.0) }),
-        Head::End { end, .. } => Some(HeadEnd { end: end.0, last_from: None }),
-        Head::Hot { .. } | Head::Cold(_) => None,
+        Head::Ended { cut, cause: EndCause::Closed { last: Some(last), .. } } =>
+            Some(HeadEnd { end: cut.through.0, last_from: Some(last.base.0) }),
+        Head::Ended { cut, .. } => Some(HeadEnd { end: cut.through.0, last_from: None }),
+        Head::Open { .. } | Head::Sealed { .. } => None,
     }
 }
 
@@ -176,7 +176,7 @@ fn decided(loss: std::result::Result<UnreadableEvidence, Stop>) -> Result<bool> 
 
 /// How the checked chain names one segment of this log, whether or not a keeper still describes it.
 struct Named<'a> {
-    db: &'a DbRef,
+    log: &'a LogRef,
     id: SegmentId,
     members: &'a [Member],
     /// Its genesis issue time ([`SegmentKeepers::issued_by_ms`](crate::database_scope::SegmentKeepers)).
@@ -260,8 +260,8 @@ impl DatabaseLog {
     }
 
     /// The proof that `segment` can never be read again, by its key.
-    async fn retired(&self, db: &DbRef, segment: SegmentId) -> Result<Option<UnreadableEvidence>> {
-        Ok(self.gone_key(db, segment).await?.map(|key| UnreadableEvidence::KeyRetired { key }))
+    async fn retired(&self, log: &LogRef, segment: SegmentId) -> Result<Option<UnreadableEvidence>> {
+        Ok(self.gone_key(log, segment).await?.map(|key| UnreadableEvidence::KeyRetired { key }))
     }
 
     /// The link to the segment that `named` names. Its keepers are asked where neither the chain nor its key settles it.
@@ -269,13 +269,13 @@ impl DatabaseLog {
         let place = Place { id: named.id.0, base: named.base.0, end: named.end.0 };
         let retired = match answer {
             Answer::Held(segment) => return Ok(Link::Segment { place, segment }),
-            Answer::Released => self.retired(named.db, named.id).await?,
+            Answer::Released => self.retired(named.log, named.id).await?,
             Answer::Undecided => None,
         };
         Ok(match retired {
             Some(evidence) => Link::Retired { place, evidence },
             None => Link::Closed { place, keepers: SegmentKeepers {
-                db: named.db.clone(), segment: named.id, members: named.members.to_vec(), issued_by_ms: named.issued_by_ms,
+                db: log_address::database(named.log)?, segment: named.id, members: named.members.to_vec(), issued_by_ms: named.issued_by_ms,
             } },
         })
     }
@@ -310,7 +310,7 @@ impl DatabaseLog {
                 segment_read::Ask::Batch { at, last } => (at, last),
                 segment_read::Ask::Loss { at } => {
                     let named = Named {
-                        db: segment.db(), id: segment.id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
+                        log: segment.log_ref(), id: segment.id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
                         base: segment.genesis.base, end,
                     };
                     return self.stored_nowhere(&named, at, destroyed).await.map(segment_read::Told::Lost);
@@ -319,7 +319,7 @@ impl DatabaseLog {
             let batch = match self.retained_frame_batch(segment, Lsn(at), Some(end)).await {
                 Ok(HistoryRead::Held(batch)) => batch,
                 Ok(HistoryRead::Released(HistoryRelease::Dropped { segment: retired, .. })) =>
-                    return Ok(match self.retired(segment.db(), retired).await? {
+                    return Ok(match self.retired(segment.log_ref(), retired).await? {
                         Some(evidence) => segment_read::Told::Retired(evidence),
                         None => segment_read::Told::Closed,
                     }),
@@ -355,8 +355,9 @@ impl DatabaseLog {
                 extent_read::Ask::Open { kept } => extent_read::Told::Opened(self.open_recorded(kept.keepers).await?),
                 extent_read::Ask::Gone { kept: extent_read::Kept { keepers, .. }, from } => {
                     // The record doesn't say where a segment begins or ends. Its keepers are asked for all of it.
+                    let log = log_address::log_ref(&keepers.db);
                     let named = Named {
-                        db: &keepers.db, id: keepers.segment, members: &keepers.members, issued_by_ms: keepers.issued_by_ms,
+                        log: &log, id: keepers.segment, members: &keepers.members, issued_by_ms: keepers.issued_by_ms,
                         base: Lsn(from), end: Lsn(from),
                     };
                     extent_read::Told::Gone(self.stored_nowhere(&named, from, destroyed).await?)
@@ -367,12 +368,12 @@ impl DatabaseLog {
     }
 
     async fn end_link(&self, head: &Head, at: Lsn) -> Result<Link> {
-        if let Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } = head {
+        if let Head::Ended { cut, cause: EndCause::Closed { last: Some(last), .. } } = head {
             let segment = SegmentRef::new((**last).clone());
-            let place = Place { id: segment.id.0, base: segment.genesis.base.0, end: end.0 };
+            let place = Place { id: segment.id.0, base: segment.genesis.base.0, end: cut.through.0 };
             return Ok(Link::Segment { place, segment });
         }
-        let checkpoint = head.checkpoint().filter(|checkpoint| checkpoint.db.same_database(&self.db))
+        let checkpoint = head.checkpoint().filter(|checkpoint| log_address::names(&checkpoint.log_ref, &self.db))
             .ok_or_else(|| log_error(Refusal::InvalidBasis))?;
         self.link_to_checkpoint(checkpoint, at).await
     }
@@ -382,11 +383,11 @@ impl DatabaseLog {
             Predecessor::Segment { id, base, members, end, header, .. } => {
                 let answer = predecessor_answer(self.predecessor_evidence(segment).await);
                 self.link_to(answer, &Named {
-                    db: segment.db(), id: *id, members: members.as_slice(),
+                    log: segment.log_ref(), id: *id, members: members.as_slice(),
                     issued_by_ms: header.issued_ms(), base: *base, end: *end,
                 }).await
             }
-            Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) =>
+            Predecessor::Checkpoint(checkpoint) if log_address::names(&checkpoint.log_ref, &self.db) =>
                 self.link_to_checkpoint(checkpoint, at).await,
             _ => Ok(Link::BeforeOwn { through: segment.genesis.predecessor_end().0 }),
         }
@@ -395,13 +396,13 @@ impl DatabaseLog {
     async fn link_to_checkpoint(&self, checkpoint: &Checkpoint, at: Lsn) -> Result<Link> {
         let header = checkpoint.genesis();
         self.link_to(chain_answer(self.checkpoint_genesis(checkpoint, at).await), &Named {
-            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
+            log: &header.log_ref, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
             base: header.base, end: checkpoint.through,
         }).await
     }
 
     async fn retired_or_closed(&self, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
-        Ok(match self.retired(&kept.db, kept.segment).await? {
+        Ok(match self.retired(&log_address::log_ref(&kept.db), kept.segment).await? {
             Some(evidence) => Opened::Retired(evidence),
             None => Opened::Closed(kept),
         })
@@ -409,7 +410,7 @@ impl DatabaseLog {
 
     /// Opens a segment on record. It has a successor, so a fence recorded its end, and its last seal is there.
     async fn open_recorded(&self, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
-        let segment = match self.segments().genesis(&kept.db, kept.segment, &kept.members).await {
+        let segment = match self.segments().genesis(&log_address::log_ref(&kept.db), kept.segment, &kept.members).await {
             Ok(segment) if unread_step::same_segment(segment.id.0, kept.segment.0) => segment,
             Ok(_) => return Err(log_error(Refusal::Corrupted).into()),
             Err(Refusal::Punctured) => return self.retired_or_closed(kept).await,
@@ -443,7 +444,7 @@ impl DatabaseLog {
         };
         if unread_step::is_below(from.0, header.base.0) { return Err(log_error(Refusal::InvalidBasis)); }
         let named = Named {
-            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
+            log: &header.log_ref, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
             base: header.base, end: end.through,
         };
         match self.stored_nowhere(&named, from.0, stated).await {
@@ -474,11 +475,11 @@ impl DatabaseLog {
         &self, id: SegmentId, end: Lsn, genesis: SegmentGenesis, destroyed: &dyn DestroyedStores,
     ) -> ReadResult<Option<UnheldSegment>> {
         let segment = SegmentRef::new(genesis);
-        if segment.id != id || !segment.db().same_database(&self.db) { return Err(Refusal::InvalidBasis); }
+        if segment.id != id || !log_address::names(segment.log_ref(), &self.db) { return Err(Refusal::InvalidBasis); }
         self.verifier.now().replication().refuse_other(segment.members())?;
         segment.genesis.verify_kept(self.verifier.as_ref()).map_err(|_| Refusal::Corrupted)?;
         let named = Named {
-            db: segment.db(), id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
+            log: segment.log_ref(), id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
             base: segment.genesis.base, end,
         };
         match self.store_evidence(&named, named.base.0, destroyed).await {
@@ -492,8 +493,8 @@ impl DatabaseLog {
     /// A proof can be shared across the walk, but the live key observation cannot.
     pub async fn probe_unheld_retirement(&self, unheld: &UnheldSegment) -> ReadResult<SegmentRetirementProbe> {
         let segment = unheld.segment();
-        if !segment.db().same_database(&self.db) { return Err(Refusal::InvalidBasis); }
-        self.retirement_after_description(segment.db(), segment.id, Ok(Some(segment.clone()))).await
+        if !log_address::names(segment.log_ref(), &self.db) { return Err(Refusal::InvalidBasis); }
+        self.retirement_after_description(segment.log_ref(), segment.id, Ok(Some(segment.clone()))).await
     }
 
     /// Every member answers for itself. A quorum is not enough, because one returning member can serve a sealed segment.
@@ -511,7 +512,7 @@ impl DatabaseLog {
         let (judged, signed) = drive(first, |(ask, mut signed)| async move {
             let told = match ask {
                 nowhere::Ask::Members(members) => {
-                    match self.inspect_members(named.db, named.id, members, named.issued_by_ms).await {
+                    match self.inspect_members(named.log, named.id, members, named.issued_by_ms).await {
                         Ok(inspected) => {
                             signed = inspected.signed;
                             nowhere::Told::Owing(inspected.owing.into_iter()
@@ -548,7 +549,7 @@ fn judge(
     match judged {
         Ok(stated) => Ok(stated.into_iter().map(|(member, statement)| DestroyedStore { member, statement }).collect()),
         Err(nowhere::Refusal::OtherPool) =>
-            Err(undecided(UndecidedOn::OtherPool { pool: named.db.pool.name.as_str().to_owned() })),
+            Err(undecided(UndecidedOn::OtherPool { pool: named.log.owner.group.as_str().to_owned() })),
         Err(nowhere::Refusal::Members { silent, answering }) => Err(undecided(UndecidedOn::Members { silent, answering })),
         Err(nowhere::Refusal::NoMembers) => Err(log_error(Refusal::InvalidBasis).into()),
         Err(nowhere::Refusal::Stray) => Err(log_error(Refusal::Corrupted).into()),

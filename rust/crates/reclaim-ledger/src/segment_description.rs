@@ -8,9 +8,9 @@
 use std::{collections::BTreeMap, sync::Mutex};
 
 use logkeeper_contract::{
-    BoxFuture, Checkpoint, Lsn, Predecessor, ReadResult, Refusal, RootFetch, SegmentId, SegmentRef, UnheldSegment, UnheldSource,
+    BoxFuture, Checkpoint, Lsn, Predecessor, ReadResult, Refusal, SegmentId, SegmentRef, UnheldSegment, UnheldSource,
 };
-use rtdb_log::{DatabaseLog, SegmentKeyState, SegmentRetirementProbe, unread::DestroyedStores};
+use rtdb_log::{DatabaseLog, ProvenRoot, SegmentKeyState, SegmentRetirementProbe, unread::DestroyedStores};
 use rtdb_unit_store::unit_store::UnitStore;
 
 use crate::seal_archive::Archive;
@@ -72,11 +72,12 @@ impl SegmentDescriptions<'_> {
         Pass { descriptions: *self, log, proofs: Mutex::new(BTreeMap::new()) }
     }
 
-    /// [`DatabaseLog::probe_parked_retirement`], or the archive where no keeper describes the segment.
+    /// [`DatabaseLog::probe_parked_retirement`], or the archive where no keeper describes the segment. `root` is `None` only where
+    /// its object is gone because a newer root replaced it. A live key is then undropped, and no checkpoint is named.
     pub async fn probe_parked(
-        &self, log: &DatabaseLog, checkpoint: &Checkpoint, roots: &dyn RootFetch, source: &dyn UnheldSource,
+        &self, log: &DatabaseLog, checkpoint: &Checkpoint, root: Option<&ProvenRoot>, source: &dyn UnheldSource,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
-        let probe = log.probe_parked_retirement_past(checkpoint, roots, source).await;
+        let probe = log.probe_parked_retirement_past(checkpoint, root, source).await;
         let header = checkpoint.genesis();
         self.or_archived(log, header.id(), header.base, checkpoint.through, probe, source).await
     }
@@ -104,8 +105,8 @@ impl SegmentDescriptions<'_> {
         &self, log: &DatabaseLog, checkpoint: &Checkpoint, source: &dyn UnheldSource,
     ) -> ReadResult<Option<SegmentRef>> {
         let header = checkpoint.genesis();
-        if !header.db.same_database(&log.db) { return Err(Refusal::InvalidBasis); }
-        let described = log.segments().genesis(&header.db, header.id(), &header.members).await.map(Some);
+        if !rtdb_log::log_address::names(&header.log_ref, &log.db) { return Err(Refusal::InvalidBasis); }
+        let described = log.segments().genesis(&header.log_ref, header.id(), &header.members).await.map(Some);
         self.or_stored(log, header.id(), header.base, checkpoint.through, described, source).await
     }
 

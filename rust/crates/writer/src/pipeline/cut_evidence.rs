@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, Checkpoint, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, log_exhausted, next}};
+use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::log_entry::RecordLog;
@@ -70,7 +70,7 @@ use shown_run::{By, Found};
 use cut_evidence_w29_step::{self as step, BirthAt};
 use cut_evidence_w30_step::{self as port_step, BySuccessor};
 use holder_step::{Behind, Named};
-use own_birth::{Before, BirthCopy, BirthWord};
+use own_birth::{BirthCopy, BirthWord};
 use packs::{ArchivedPacks, PacksOwed};
 pub(crate) use packs::{FullEvidence, PackSpan, RolledEvidence, evidence_has_room, packs_due, spent_past_limit, takes_reserve};
 #[cfg(verus_keep_ghost)]
@@ -132,15 +132,11 @@ pub enum PositionHolder {
     Ancestor(Option<DatabaseId>),
 }
 
-/// The position of the birth record of a database that took over the history through `edge`.
-fn birth_position(edge: Option<rtdb_catalog::publish::ForkEdge>) -> Result<Lsn> {
-    own_birth::first(edge.map(|edge| edge.through.0)).map(Lsn).ok_or_else(log_exhausted)
-}
+const BIRTH: Lsn = Lsn(own_birth::BIRTH);
 
 /// The position of this database's birth record when `version` lies below it, on history the database began with.
 fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<Option<Lsn>> {
-    let first = birth_position(state.transactions.head().meta.birth_edge())?;
-    Ok(evidence_step::born_above_version(version.0, state.stream.version(first)?.0).then_some(first))
+    Ok(evidence_step::born_above_version(version.0, state.stream.version(BIRTH)?.0).then_some(BIRTH))
 }
 
 /// What `birth` says of a cut below the record: it states the cut, or a later one.
@@ -204,9 +200,8 @@ impl WriteView<'_> {
     }
 
     /// This database's own birth record, for a reader that can't answer about `position` without it.
-    async fn succeeding_birth(&self, meta: &rtdb_fold_persisted::history::DbHead, position: u64) -> Result<SealedBirth> {
-        let first = birth_position(meta.birth_edge())?;
-        self.own_birth(first, HomeFrameLookup::Acknowledged).await?.ok_or_else(||
+    async fn succeeding_birth(&self, position: u64) -> Result<SealedBirth> {
+        self.own_birth(BIRTH, HomeFrameLookup::Acknowledged).await?.ok_or_else(||
             Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The seal of the birth record is pending")
                 .with_context("position", position.into()))
     }
@@ -219,7 +214,7 @@ impl WriteView<'_> {
         let (birth, behind) = match step::birth_at(listed.len(), meta.succeeds_loss().is_some()) {
             BirthAt::Listed(at) =>
                 self.oldest_birth(Uuid::from_bytes(listed.get(at).ok_or_else(invalid_evidence)?.database_id)).await?,
-            BirthAt::Own => (Some(self.succeeding_birth(meta, position).await?), Behind::Nobody),
+            BirthAt::Own => (Some(self.succeeding_birth(position).await?), Behind::Nobody),
             BirthAt::Nowhere => (None, Behind::Nobody),
         };
         let point = birth.map(|birth| birth.forked(self.database.db_log.facts())).transpose()?.flatten()
@@ -256,7 +251,7 @@ impl WriteView<'_> {
     /// this cell before it reaches `issuer`: nobody can prove the ancestry then.
     pub async fn births_from(&self, issuer: DatabaseId) -> Result<Option<Vec<SealedBirth>>> {
         let meta = Arc::clone(&self.database.require_prefix()?.transactions.head().meta);
-        let port = BirthsPort { view: self, first: birth_position(meta.birth_edge())?, births: Vec::new() };
+        let port = BirthsPort { view: self, births: Vec::new() };
         let (own, ancestor) = (self.database.options.database.as_u128(), u128::from_be_bytes(issuer.0));
         let Ok((led, port)) = drive(lent(births_run::begin(own, ancestor, meta.ancestors().len()), port), |(ask, mut port)| async move {
             let told = port.tell_birth(ask).await.unwrap_or_else(births_run::Told::Failed);
@@ -345,8 +340,7 @@ impl WriteView<'_> {
     ) -> Result<Option<T>> {
         let state = self.database.require_prefix()?;
         let Some(at) = state.stream.lsn(version) else { return Ok(None) };
-        let edge = state.transactions.head().meta.birth_edge().map(|edge| edge.through.0);
-        if !own_birth::readable(at.0, state.head.0, state.log_floor.0, edge) { return Ok(None); }
+        if !own_birth::readable(at.0, state.head.0, state.log_floor.0) { return Ok(None); }
         let log = &self.database.db_log;
         // A fenced writer can still answer from its committed replay prefix.
         // Entries below the opened root's replay boundary still need a log read.
@@ -469,7 +463,7 @@ impl WriteView<'_> {
     async fn vote_page(
         &self, log: &DatabaseLog, segment: &SegmentRef, after: Lsn, through: Lsn, max: usize,
     ) -> Result<Vec<BatchSeal>> {
-        if !segment.db().same_database(&log.db) { return Err(invalid_evidence()); }
+        if !rtdb_log::log_address::names(&segment.genesis.log_ref, &log.db) { return Err(invalid_evidence()); }
         let distance = usize::try_from(through.0.saturating_sub(after.0)).unwrap_or(usize::MAX);
         let limit = max.min(distance);
         let refused = match log.segments().seals_after(segment, after, through, limit).await {
@@ -556,7 +550,7 @@ impl WriteView<'_> {
         let Some(seal) = Self::resolve_recent_seal(recent, seat, at).await else { return Ok(None) };
         let stand = seat.stand();
         let Some((segment, end)) = stand.segment_holding(at) else { return Ok(None) };
-        if !segment.genesis.db.same_database(&seat.log.db) || !own_birth::answers(seal.commit.0, seal.last.0, end.map(|end| end.0)) {
+        if !rtdb_log::log_address::names(&segment.genesis.log_ref, &seat.log.db) || !own_birth::answers(seal.commit.0, seal.last.0, end.map(|end| end.0)) {
             return Ok(None);
         }
         recent.frame(&segment.genesis, seal, at, self.database.db_log.replication())
@@ -575,24 +569,6 @@ impl WriteView<'_> {
         seat_segment(seat, at).await
     }
 
-    /// Whether `segment` starts at this log's first own position, where its birth is. A creator that stopped before its
-    /// first append leaves an empty segment behind, so the birth can be on a segment that succeeds another.
-    fn birth_segment(&self, segment: &SegmentRef) -> Result<bool> {
-        let meta = &self.database.require_prefix()?.transactions.head().meta;
-        Ok(own_birth::starts_at_birth(segment.genesis.base.0, meta.birth_edge().map(|edge| edge.through.0)))
-    }
-
-    /// What `segment` follows. Without a fold to name the birth's position, a segment that succeeds an empty one can hold it.
-    fn before(&self, segment: &SegmentRef) -> Before {
-        use logkeeper_contract::{Predecessor, RootBasis};
-        match &segment.genesis.predecessor {
-            Predecessor::Empty => Before::Nothing,
-            Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } => Before::Origin,
-            Predecessor::Segment { base, end, .. } => Before::Segment { at_birth: self.birth_segment(segment).ok(), empty: end < base },
-            _ => Before::Other,
-        }
-    }
-
     /// Whether this database was born from another one, by a fork or as a loss successor.
     async fn born_of_another(&self) -> Result<bool> {
         if let Some(state) = self.database.seat.phase.prefix() {
@@ -607,7 +583,7 @@ impl WriteView<'_> {
     /// Whether `segment` holds the birth the head must name before these records go. A scoped head names every birth. An
     /// unscoped log archives only a forked one.
     async fn owes_birth_copy(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<bool> {
-        match own_birth::copy(self.before(segment), log.scoped_heads().is_some()) {
+        match own_birth::copy(segment.genesis.base.0, log.scoped_heads().is_some()) {
             BirthCopy::No => Ok(false),
             BirthCopy::Owed => Ok(true),
             BirthCopy::IfBornOfAnother => self.born_of_another().await,
@@ -663,7 +639,7 @@ impl WriteView<'_> {
     }
 
     async fn require_durable_birth(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<()> {
-        let owes = own_birth::copy(self.before(segment), log.scoped_heads().is_some());
+        let owes = own_birth::copy(segment.genesis.base.0, log.scoped_heads().is_some());
         let Ok((end, ())) = drive(lent(birth_run::begin(owes), ()), |(ask, ())| async move {
             let told = match ask {
                 birth_run::Ask::Born => self.born_of_another().await,
@@ -729,7 +705,7 @@ impl WriteView<'_> {
             seat: seat.clone(),
             segment: segment.clone(),
             owed,
-            birth: self.birth_segment(segment)?,
+            birth: own_birth::starts_at_birth(segment.genesis.base.0),
         })))
     }
 
@@ -744,7 +720,7 @@ impl WriteView<'_> {
     async fn keep_evidence(
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, closed: bool,
     ) -> Result<ArchivedPacks> {
-        self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)?).await
+        self.archive_feed(epoch).keep_packs(log, segment, through, closed, own_birth::starts_at_birth(segment.genesis.base.0)).await
     }
 
     /// Home's archive feed: its packs sealed under the publications `publications_under(epoch)` gives its flushes.
@@ -754,24 +730,13 @@ impl WriteView<'_> {
             .feed(options.database, WriterEpoch(epoch.epoch.0))
     }
 
-    /// The ledger's trim decision for a checkpoint whose object opens as this database's root, since a replacement writer
-    /// has nothing else to recover from.
+    /// The ledger's trim decision for a checkpoint. It reads the root object back as this database's own, since a replacement
+    /// writer has nothing else to recover from.
     pub(super) async fn trim_decision(
         &self, log: &DatabaseLog, evidence: TrimEvidence, unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> Result<std::result::Result<TrimBasis, TrimRefusal>> {
-        use rtdb_fold_persisted::durable_roots::{ColdRoot, RootNamed, object_at};
-
-        let database = self.database.options.database;
-        let store = self.database.store.as_ref();
-        let checkpoint = evidence.checkpoint().clone();
-        let opened = async {
-            let image = object_at(store, database, checkpoint.through, RootNamed::Checkpoint(&checkpoint.reference())).await?;
-            if logkeeper_contract::root_digest(&image.root) != checkpoint.root { return Err(invalid_evidence()); }
-            let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_evidence()); };
-            Ok(Lsn(root.root_publish.through.0))
-        };
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-            .trim_basis(log, evidence, self.database.options.parent_roots.as_ref(), opened, unheld).await
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
+            .trim_basis(log, evidence, self.database.options.parent_roots.as_ref(), unheld).await
     }
 
     /// [`Self::trim_decision`] for a caller that can only try again later.
@@ -786,7 +751,6 @@ impl WriteView<'_> {
     ) -> Result<()> {
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
 
-        let roots = &self.database.options.parent_roots;
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
         // A later writer may have settled this drop and moved the register past the parked cut.
         let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, coverage.through);
@@ -797,7 +761,7 @@ impl WriteView<'_> {
         let descriptions = segment_descriptions(self.database.store.as_ref(), &self.database.options);
         let unheld = descriptions.source(log);
         let basis = &self.trim_basis(log, TrimEvidence::Parked(coverage.clone()), &unheld).await?;
-        let drop = records.drop_journalled_segment(log, segment, coverage.through, basis, roots.as_ref(), &unheld,
+        let drop = records.drop_journalled_segment(log, segment, coverage.through, basis, &unheld,
             || self.puncture_segment_records(log, segment, coverage.through, basis, &unheld)).await;
         match drop {
             Ok(DropDisposition::Dropped) => Ok(()),
@@ -888,11 +852,11 @@ impl PuncturePort<'_> {
         match ask {
             Ask::Birth => view.require_durable_birth(log, segment).await?,
             Ask::Archive => self.kept = Some(view.kept_records(log, segment, through).await?),
-            Ask::Covers => return Ok(Told::Yes(log.database() == options.database && basis.covers(&log.db, through))),
+            Ask::Covers => return Ok(Told::Yes(log.database() == options.database && basis.covers(&rtdb_log::log_address::log_ref(&log.db), through))),
             Ask::Restore => {
                 let only = log.restore_segment(&segment.genesis.header(), through).await.map_err(log_error)?.is_some();
                 if !only && basis.checkpoint().genesis().id() == segment.id {
-                    self.sealed = Some(log.named_read_basis(segment, basis.named(), options.parent_roots.as_ref(), self.unheld).await.map_err(log_error)?);
+                    self.sealed = Some(log.named_read_basis(segment, basis.named(), basis.root(), self.unheld).await.map_err(log_error)?);
                 }
                 return Ok(Told::Yes(only));
             }
@@ -941,7 +905,7 @@ async fn seat_segment(
         None => seat.log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?,
     };
     Ok(segment
-        .filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db))
+        .filter(|(segment, _)| rtdb_log::log_address::names(&segment.genesis.log_ref, &seat.log.db))
         .map(|(segment, end)| (&seat.log, segment, end)))
 }
 
@@ -966,8 +930,8 @@ impl EvidencePort<'_> {
         let at = self.at;
         let wanted = evidence_run::Wanted {
             at: at.0, head: state.head.0, floor: state.log_floor.0,
-            // A log position, as `at` is: the predecessor root's `through`.
-            inherited: own_birth::taken_through(state.transactions.head().meta.birth_edge().map(|edge| edge.through.0)),
+            // Every record of a log is its own database's.
+            inherited: 0,
             seated: self.seat.is_some(), memory: self.recent.is_some(),
         };
         self.search(wanted).await
@@ -1028,7 +992,7 @@ impl EvidencePort<'_> {
         let asked = port_step::asks_parked_log(self.holding.is_some(), parked.is_some());
         let Some(log) = parked.filter(|_| asked) else { return Ok(Told::Holds(self.holding.is_some())); };
         self.holding = log.segment_holding(self.at).await.map_err(log_error)?.into_segment_or_loss()?
-            .filter(|(segment, _)| segment.genesis.db.same_database(&log.db))
+            .filter(|(segment, _)| rtdb_log::log_address::names(&segment.genesis.log_ref, &log.db))
             .map(|(segment, end)| (log, segment, end));
         Ok(Told::Holds(self.holding.is_some()))
     }
@@ -1062,7 +1026,8 @@ pub(super) async fn probe_parked_segment(
 ) -> logkeeper_contract::ReadResult<Option<SegmentRetirementProbe>> {
     let descriptions = segment_descriptions(store, options);
     let unheld = descriptions.source(log);
-    descriptions.probe_parked(log, checkpoint, options.parent_roots.as_ref(), &unheld).await
+    let root = crate::recovery::proven_unless_replaced(options.parent_roots.as_ref(), checkpoint).await?;
+    descriptions.probe_parked(log, checkpoint, root.as_ref(), &unheld).await
 }
 
 /// The copy of the birth record that outlives its segment: the scoped head's, or the archive's for an unscoped log.
@@ -1218,8 +1183,6 @@ impl ArchiveFeed {
 /// The calls of [`births_run`]. Each birth on the way is kept, the nearest first.
 struct BirthsPort<'r, 'a> {
     view: &'r WriteView<'a>,
-    /// The position of this database's own birth record.
-    first: Lsn,
     births: Vec<SealedBirth>,
 }
 
@@ -1227,7 +1190,7 @@ impl BirthsPort<'_, '_> {
     async fn tell_birth(&mut self, ask: births_run::Ask) -> Result<births_run::Told<Anomaly>> {
         let database = self.view.database;
         let found = if port_step::is_own_birth(ask.of, database.options.database.as_u128()) {
-            self.view.own_birth(self.first, HomeFrameLookup::Acknowledged).await?
+            self.view.own_birth(BIRTH, HomeFrameLookup::Acknowledged).await?
         } else {
             self.view.ancestor_birth(Uuid::from_u128(ask.of)).await?
         };

@@ -81,11 +81,10 @@ pub(super) fn same_duty(same_database: bool, same_segment: bool, same_members: b
 /// How a history ended.
 #[derive(Clone, Copy)]
 pub(super) enum Ended {
-    /// By a terminal seal of an open segment.
+    /// By the closing seal of an open segment.
     Opened,
-    /// By a terminal seal of a parked head.
+    /// By the closing seal of a parked head.
     Parked,
-    Split,
     Lost,
 }
 
@@ -93,8 +92,6 @@ pub(super) enum Ended {
 #[derive(Clone, Copy)]
 pub(super) enum Rests {
     Nothing,
-    /// The history of another database up to `cap`.
-    Fork { cap: u64 },
     /// `own` says that the checkpoint is of the database that ended.
     Checkpoint { own: bool, through: u64 },
     Lost,
@@ -120,10 +117,8 @@ pub(super) enum Newest {
         observed != end ==> out is Unconfirmed,
         out is Last <==> observed == end && ended is Opened,
         out is OfLoss <==> observed == end && ended is Lost && rests is Lost,
-        out is OfCheckpoint <==> observed == end && (ended is Parked || ended is Split)
-            && rests == (Rests::Checkpoint { own: true, through: end }),
-        out is Never <==> observed == end && ended is Parked
-            && ((rests is Nothing && end == 0) || rests == (Rests::Fork { cap: end })),
+        out is OfCheckpoint <==> observed == end && ended is Parked && rests == (Rests::Checkpoint { own: true, through: end }),
+        out is Never <==> observed == end && ended is Parked && rests is Nothing && end == 0,
 ))]
 pub(super) fn newest(ended: Ended, rests: Rests, end: u64, observed: u64) -> Newest {
     if observed != end { return Newest::Unconfirmed; }
@@ -131,8 +126,7 @@ pub(super) fn newest(ended: Ended, rests: Rests, end: u64, observed: u64) -> New
         (Ended::Opened, _) => Newest::Last,
         (Ended::Lost, Rests::Lost) => Newest::OfLoss,
         (Ended::Parked, Rests::Nothing) => if end == 0 { Newest::Never } else { Newest::Unconfirmed },
-        (Ended::Parked, Rests::Fork { cap }) => if cap == end { Newest::Never } else { Newest::Unconfirmed },
-        (Ended::Parked | Ended::Split, Rests::Checkpoint { own, through }) =>
+        (Ended::Parked, Rests::Checkpoint { own, through }) =>
             if own && through == end { Newest::OfCheckpoint } else { Newest::Unconfirmed },
         _ => Newest::Unconfirmed,
     }
@@ -171,9 +165,11 @@ mod tests {
     #[test]
     fn terminal_release_requires_the_observed_end_and_the_named_predecessor() {
         let basis = Rests::Checkpoint { own: true, through: 7 };
-        assert!(matches!(newest(Ended::Split, basis, 7, 7), Newest::OfCheckpoint));
-        assert!(matches!(newest(Ended::Split, basis, 7, 8), Newest::Unconfirmed));
+        assert!(matches!(newest(Ended::Parked, basis, 7, 7), Newest::OfCheckpoint));
+        assert!(matches!(newest(Ended::Parked, basis, 7, 8), Newest::Unconfirmed));
         assert!(matches!(newest(Ended::Opened, basis, 7, 6), Newest::Unconfirmed));
+        assert!(matches!(newest(Ended::Parked, Rests::Nothing, 0, 0), Newest::Never));
+        assert!(matches!(newest(Ended::Parked, Rests::Nothing, 7, 7), Newest::Unconfirmed), "a birth stands at zero");
         assert!(local_extent(true, u64::MAX, u64::MAX));
         assert!(!local_extent(false, 0, u64::MAX));
         assert!(!local_extent(true, 8, 7));

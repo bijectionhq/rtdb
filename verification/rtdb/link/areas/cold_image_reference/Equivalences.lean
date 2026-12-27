@@ -8,9 +8,9 @@ root (writer encoding and recovery decoding); it is Lean `NativeOpening.referenc
 
 namespace RTDB.Link.cold_image_reference
 
-theorem link_reference_agrees (namesRoot : Bool) (ownThrough through cpThrough cpMasking masking : Nat) :
-    reference_agrees namesRoot ownThrough through cpThrough cpMasking masking ↔
-      RTDB.System.Multi.NativeOpening.referenceAgrees namesRoot ownThrough through cpThrough cpMasking masking =
+theorem link_reference_agrees (namesRoot : Bool) (ownThrough through cpThrough : Nat) :
+    reference_agrees namesRoot ownThrough through cpThrough ↔
+      RTDB.System.Multi.NativeOpening.referenceAgrees namesRoot ownThrough through cpThrough =
         true := by
   cases namesRoot <;>
     simp [reference_agrees, RTDB.System.Multi.NativeOpening.referenceAgrees, and_assoc]

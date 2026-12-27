@@ -73,12 +73,12 @@ pub enum HomeWriter {
     Unknown,
 }
 
-/// The writer a checked `Hot` head names at its exact version, with the node its own CA-certified writer binding
+/// The writer a checked `Open` head names at its exact version, with the node its own CA-certified writer binding
 /// (Logkeeper `WriterBinding`, verified offline) binds its key to: the one authenticated way to choose the
 /// writer's advertisement key. The genesis node is otherwise only a redirect hint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HotWriter {
-    db: rtdb_log::physical::DbRef,
+    db: rtdb_domain::placement::DbRef,
     version: u64,
     segment: rtdb_log::physical::SegmentId,
     writer: rtdb_log::physical::KeyDigest,
@@ -86,12 +86,12 @@ pub struct HotWriter {
 }
 
 impl HotWriter {
-    /// `None` unless `head` is `log`'s database `Hot` in its own pool and its genesis's writer binding verifies.
+    /// `None` unless `head` is `log`'s database `Open` in its own pool and its genesis's writer binding verifies.
     /// Kept evidence: the segment can be older than the certificate that its node now has.
     /// The advertisement that this names is judged as it stands now.
     pub fn bound(log: &rtdb_log::DatabaseLog, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>) -> Option<Self> {
-        let rtdb_log::physical::Head::Hot { segment, writer, genesis } = &head.value else { return None };
-        if head.pool != log.db.pool || genesis.db != log.db || genesis.writer != *writer
+        let rtdb_log::physical::Head::Open { segment, writer, genesis } = &head.value else { return None };
+        if !log.holds_pool(head) || genesis.log_ref != log.log_ref() || genesis.writer != *writer
             || !genesis.verify_kept_writer_binding(log.verifier.as_ref())
         {
             return None;
@@ -108,14 +108,14 @@ impl HotWriter {
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn named(
-        db: rtdb_log::physical::DbRef, version: u64, segment: rtdb_log::physical::SegmentId,
+        db: rtdb_domain::placement::DbRef, version: u64, segment: rtdb_log::physical::SegmentId,
         writer: rtdb_log::physical::KeyDigest, node: NodeId,
     ) -> Self {
         Self { db, version, segment, writer, node }
     }
 }
 
-/// The standing of the exact writer a checked `Hot` predecessor names.
+/// The standing of the exact writer a checked `Open` predecessor names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NamedWriter {
     /// Its advertisement shows it live: no recovery consequence.
@@ -126,7 +126,7 @@ pub enum NamedWriter {
     Unknown,
 }
 
-/// A settled negative for the writer of one exact `Hot` predecessor, from a read of that writer's own advertisement
+/// A settled negative for the writer of one exact `Open` predecessor, from a read of that writer's own advertisement
 /// key issued after the candidate negative and settled strictly before the key-read and caller deadlines. Only
 /// [`Membership`] constructs it, and it names the database, head version, segment, writer key and node it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,7 +137,7 @@ pub struct WriterAbsence {
 }
 
 impl WriterAbsence {
-    /// Whether this evidence covers the `Hot` predecessor at `version` written by `writer`.
+    /// Whether this evidence covers the `Open` predecessor at `version` written by `writer`.
     pub fn names(&self, version: u64, writer: rtdb_log::physical::KeyDigest) -> bool {
         absence_step::covers(self.subject.version, version, self.subject.writer == writer)
     }
@@ -147,7 +147,7 @@ impl WriterAbsence {
     /// Records the nomination this evidence supports, before the keeper transition decides it.
     pub fn trace_nomination(&self) {
         tracing::info!(
-            db = %self.subject.db.db.0, version = self.subject.version, segment = %self.subject.segment.0,
+            db = %self.subject.db.db, version = self.subject.version, segment = %self.subject.segment.0,
             node = self.subject.node.as_str(), read_start = self.read_start, settled = ?self.settled,
             "The exact writer advertisement settled absent; nominating its fence",
         );
@@ -1955,13 +1955,10 @@ mod tests {
     }
 
     fn hot_writer(cell: &str, pool: &str, version: u64, writer: logkeeper_contract::KeyDigest, node: &NodeId) -> HotWriter {
-        let db = logkeeper_contract::DbRef {
-            cell: logkeeper_contract::CellId::new(cell).unwrap(),
-            pool: logkeeper_contract::PoolId::new(
-                logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new(pool).unwrap(),
-            ),
-            db: logkeeper_contract::DbId(7),
-        };
+        let db = rtdb_domain::placement::Scope {
+            cell: cell.to_owned().try_into().unwrap(),
+            pool: rtdb_domain::placement::PoolId::new("domain".to_owned().try_into().unwrap(), pool.to_owned().try_into().unwrap()),
+        }.db(uuid::Uuid::from_u128(7));
         HotWriter::named(db, version, logkeeper_contract::SegmentId(3), writer, node.clone())
     }
 

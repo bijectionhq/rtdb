@@ -16,6 +16,7 @@ verus = ["logkeeper-contract/verus", "rtdb-value/verus"]
 [dependencies]
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
+rtdb-domain.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true

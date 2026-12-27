@@ -2180,6 +2180,7 @@ theorem parkInterrupted (row : Nat → R) (prior catalog parked : D) :
 end Alternate
 
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 
 /-- Bind registration after put_cold to the object returned for the
     sealed request, including the header over the final writer cut.

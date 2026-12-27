@@ -1,5 +1,5 @@
 {
-  "summary": "Whether a fence closes the private segment of a restore over its one packet (closes), whether a seal is that packet (is_the_packet), and whether a root may be parked at the end that was compared (ends_there). So a restored head is parked where its record, its packet and its fence all end (a_restored_park_ends_at_its_record).",
+  "summary": "Whether a fence closes the private segment of a restore over its one packet (closes), whether a seal is that packet (is_the_packet), and whether a root may be parked at the end and on the chain that were compared (ends_there). So a restored head is parked where its record, its packet and its fence all end (a_restored_park_ends_at_its_record).",
   "flags": [
     "--edition",
     "2024",
@@ -56,8 +56,25 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/parked_root/closing.rs",
-          "find": "-> bool { cut == end }",
-          "replace": "-> bool { cut <= end }"
+          "find": "-> bool { cut == end && same_chain }",
+          "replace": "-> bool { cut <= end && same_chain }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/parked_root/closing.rs",
+          "function": "ends_there",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_of_another_chain_is_parked": {
+      "defect": "A root that was cut over another keeper chain is parked at the compared end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/parked_root/closing.rs",
+          "find": "-> bool { cut == end && same_chain }",
+          "replace": "-> bool { cut == end }"
         }
       ],
       "expect": [
@@ -73,7 +90,7 @@
       "mutate": [
         {
           "file": "verification/verus/compared_end/laws.rs",
-          "find": "closes(fence, packet, place) && ends_there(cut, place.at)",
+          "find": "closes(fence, packet, place) && ends_there(cut, place.at, same_chain)",
           "replace": "closes(fence, packet, place)"
         }
       ],

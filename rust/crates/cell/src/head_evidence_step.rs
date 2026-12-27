@@ -1,4 +1,4 @@
-//! What the End of a head is to a feed, a census and a reader, and where the evidence that the head lacks is looked for.
+//! What the End of a head is to a reader, and where the evidence that the head lacks is looked for.
 //!
 //! `verification/verus/w18_c07_steps` mounts this file.
 
@@ -7,18 +7,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// What an End states as its cause.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Cause {
-    /// A terminal seal. `readable`: its memo has a known layout.
-    Terminal { readable: bool },
-    Split,
-    /// `named`: it names the successor.
-    Lost { named: bool },
-}
 
 /// How the End was read.
 #[derive(Clone, Copy)]
@@ -31,30 +19,6 @@ pub(crate) enum How {
     Carried,
     Lost,
     Unexplained,
-}
-
-/// What the pool feed tells of an End.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Fed {
-    Dropped,
-    Continued,
-    Split,
-    Lost,
-    /// Nothing says that another database carries the data on, and it is no drop either.
-    Unreadable,
-}
-
-/// How a member of a census ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Member {
-    Dropped,
-    Split,
-    TerminalSeal,
-    Lost,
 }
 
 /// Where the birth of a database is looked for next.
@@ -79,82 +43,6 @@ pub(crate) enum Standing {
     /// The route does not name the pool yet, and the caller asks again.
     Moving,
     Gone,
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// A terminal seal without a readable memo tells nothing.
-pub(crate) open spec fn told_of(cause: Cause) -> Fed {
-    match cause {
-        Cause::Terminal { readable } => if readable { Fed::Continued } else { Fed::Unreadable },
-        Cause::Split => Fed::Split,
-        Cause::Lost { named } => Fed::Lost,
-    }
-}
-
-}
-
-/// What the cause alone tells the feed, once the End is known to be no drop.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == told_of(cause), !(out is Dropped)))]
-fn fed_cause(cause: Cause) -> Fed {
-    match cause {
-        Cause::Terminal { readable } => if readable { Fed::Continued } else { Fed::Unreadable },
-        Cause::Split => Fed::Split,
-        Cause::Lost { .. } => Fed::Lost,
-    }
-}
-
-/// A subscriber takes a drop for the proof that the data goes, so only a drop is told as one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Dropped <==> how is Dropped,
-        !(how is Dropped) ==> out == told_of(cause),
-))]
-pub(crate) fn fed(how: How, cause: Cause) -> Fed {
-    match how {
-        How::Dropped => Fed::Dropped,
-        How::Silent | How::Carried | How::Lost | How::Unexplained => fed_cause(cause),
-    }
-}
-
-/// Which End carried the data on: a split, or else a terminal seal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Split <==> cause is Split,
-        out is TerminalSeal <==> !(cause is Split),
-))]
-fn carried_member(cause: Cause) -> Member {
-    match cause {
-        Cause::Split => Member::Split,
-        Cause::Terminal { .. } | Cause::Lost { .. } => Member::TerminalSeal,
-    }
-}
-
-/// Whether the End names the database that took over.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> cause == (Cause::Lost { named: true })))]
-fn names_successor(cause: Cause) -> bool {
-    match cause {
-        Cause::Lost { named } => named,
-        Cause::Terminal { .. } | Cause::Split => false,
-    }
-}
-
-/// How a member of a census ended. None for a head without an End, and for a loss that names no successor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == Some(Member::Dropped) <==> how is Dropped,
-        out == Some(Member::Split) <==> how is Carried && cause is Split,
-        out == Some(Member::TerminalSeal) <==> how is Carried && !(cause is Split),
-        out == Some(Member::Lost) <==> how is Lost && cause == (Cause::Lost { named: true }),
-))]
-pub(crate) fn member(how: How, cause: Cause) -> Option<Member> {
-    match how {
-        How::Dropped => Some(Member::Dropped),
-        How::Carried => Some(carried_member(cause)),
-        How::Lost => if names_successor(cause) { Some(Member::Lost) } else { None },
-        How::Silent | How::Unexplained => None,
-    }
 }
 
 /// Whether the head has an End that a reader can be told of.

@@ -2715,7 +2715,7 @@ impl WriterDesk {
             let outcome = async {
                 let extent = SegmentExtent::fenced(&segment.genesis, end);
                 let records = CollectionRecords::new(store.as_ref());
-                let retirement = records.segment_drop(Uuid::from_u128(segment.db().db.0), Uuid::from_u128(id.0), extent).await?;
+                let retirement = records.segment_drop(rtdb_log::log_address::database_id(segment.log_ref().log), Uuid::from_u128(id.0), extent).await?;
                 if matches!(retirement, Some(SegmentRetirementState::Settled(_))) {
                     return Ok(());
                 }

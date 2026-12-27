@@ -403,7 +403,7 @@ impl HeadAccess {
             Err(Refusal::NotFound) => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::NoHead))),
             Err(error) => return Err(keeper_refusal(error)),
         };
-        if observed.head.pool != log.db.pool {
+        if !log.holds_pool(&observed.head) {
             let route = self.registers.control_records().read_route(&self.cell, due.db).await?;
             let routed_away = route.is_some_and(|route| route.value.pool != *pool);
             return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::Elsewhere { routed_away })));
@@ -436,7 +436,7 @@ impl HeadAccess {
         let read = log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)?;
         let Some((terminal, roots)) = readable_roots(read, admit_terminal) else {
             let records = self.registers.control_records();
-            return Err(SealedChangesError::Gone(head_evidence::ended(&records, &self.cell, Db(database), &observed.head.value).await?));
+            return Err(SealedChangesError::Gone(head_evidence::ended(&records, &self.cell, Db(database), &observed.head).await?));
         };
         let db_id = rtdb_value::coord::DatabaseId::from(database);
         let selector = if terminal {

@@ -299,7 +299,7 @@ impl Subscriber {
     /// Learns the database's version line, once. It stays unknown while the database has committed nothing of its own.
     async fn read_line(&mut self, node: &NodeHeads, watch: &PoolWatch) -> Outcome<()> {
         if self.line.is_some() { return Ok(()); }
-        let Some(line) = node.access.version_line(watch.serving_pool(), self.database).await
+        let Some(line) = node.access.version_line(watch.serving_pool(), self.database, node.seal_history.get()).await
             .map_err(|error| watch_subscription_refusal(&error))? else { return Ok(()) };
         self.line = Some(line);
         if let Some(committed) = self.resume.database.as_ref().and_then(|cursor| cursor.committed.as_ref())
@@ -450,7 +450,8 @@ impl Subscriber {
                 self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed: None }));
             }
             CommittedEnd::Ended { address, observed } => {
-                let head = wire_head(&observed, &address, &self.database_id)?;
+                let end = rtdb_log::ended::head_end(&observed.head).map_err(|error| refusal(&rtdb_log::log_error(error)))?;
+                let head = wire_head(&observed, end.as_ref(), &address, &self.database_id)?;
                 self.changed(proto::PoolWatchChange {
                     database_id: self.database_id.clone(),
                     lifecycle: vec![proto::PoolWatchLifecycle { head: Some(head), ..Default::default() }],
@@ -645,7 +646,7 @@ mod tests {
 
         host.acts.park(db).await.unwrap();
         let parked = host.db(db).head().await.unwrap();
-        assert!(matches!(parked.value, Head::Cold(..)));
+        assert!(matches!(parked.value, Head::Sealed { .. }));
         assert!(host.seats.held(db).is_none());
         subscriber.changed(proto::PoolWatchChange {
             database_id: database_id.clone(),

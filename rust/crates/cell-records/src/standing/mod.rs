@@ -20,6 +20,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried_step;
 pub mod errors;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod longest;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lawful_step;
 #[path = "next_step.rs"]
@@ -44,7 +46,7 @@ use crate::records::{life_step::{ResumeNumbers, resume_holds_together, suspensio
 use carried_step::{Carried, carries};
 use lawful_step::{Act, Place, Stand, annex_keeps, may_follow};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
-use rtdb_log::head_annex::STANDING_TAG;
+use rtdb_log::{EvidenceDigest, EvidenceKind, head_annex::STANDING_TAG};
 
 /// Identity of a held suspension, preserved across pool moves and returned on CAS mismatches
 /// (Amendment 8).
@@ -53,6 +55,7 @@ use rtdb_log::head_annex::STANDING_TAG;
 pub struct SuspensionId {
     pub database_id: Uuid,
     pub writer_epoch: u64,
+    #[serde(with = "crate::byte_text")]
     pub retry_key: Vec<u8>,
     /// Whose order began the suspension. The order's receipt expires after a day and a suspension does not, so the suspension
     /// itself keeps who may end it.
@@ -64,6 +67,7 @@ pub struct SuspensionId {
 #[serde(deny_unknown_fields)]
 pub struct ResumeTarget {
     pub writer_epoch: u64,
+    #[serde(with = "crate::byte_text")]
     pub retry_key: Vec<u8>,
     pub by: SuspensionParty,
 }
@@ -148,6 +152,7 @@ impl SuspensionId {
 #[serde(deny_unknown_fields)]
 pub struct HeldSuspension {
     pub scope: ScopeRef,
+    #[serde(with = "crate::byte_text")]
     pub retry_key: Vec<u8>,
 }
 
@@ -158,6 +163,7 @@ pub struct ParkedCut {
     pub head_position: u64,
     pub head_version: u64,
     pub time_micros: Option<i64>,
+    #[serde(with = "crate::byte_text")]
     pub frame_digest: Option<[u8; 32]>,
 }
 
@@ -181,11 +187,15 @@ pub struct SuspensionCut {
     /// The version of the record at `head_position`, which is what callers are told and what they name.
     pub cut_version: Version,
     pub time_micros: Option<i64>,
+    #[serde(with = "crate::byte_text")]
     pub frame_digest: Option<[u8; 32]>,
 }
 
 /// The writer's exact seal of the batch that holds a cut, and the frame at the cut. The seal names log positions, and the frame
 /// states the version. The frame is a header and the hashes that place it in the batch: it holds no record and no key of a row.
+///
+/// The genesis in the seal carries certificate chains and does not fit a head. It is stored as an object of its own before the
+/// head names it, and [`Standing`] holds its [`EvidenceDigest`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeptSeal {
@@ -200,6 +210,24 @@ impl KeptSeal {
         let seal = cut.witness.bytes().ok_or_else(rtdb_log::seal_pack::malformed)?;
         Ok(Self { seal, frame: cut.frame.encode()? })
     }
+
+    /// The body of the object that holds this seal: the length of the seal in four bytes, the seal and the frame.
+    pub fn encode(&self) -> Result<Bytes> {
+        let length = u32::try_from(self.seal.len()).map_err(|_| rtdb_log::seal_pack::malformed())?;
+        Ok([&length.to_be_bytes()[..], &self.seal, &self.frame].concat().into())
+    }
+
+    pub fn decode(body: &[u8]) -> Result<Self> {
+        let parts = || {
+            let (length, rest) = body.split_first_chunk::<4>()?;
+            rest.split_at_checked(usize::try_from(u32::from_be_bytes(*length)).ok()?)
+        };
+        let (seal, frame) = parts().ok_or_else(rtdb_log::seal_pack::malformed)?;
+        Ok(Self { seal: seal.to_vec(), frame: frame.to_vec() })
+    }
+
+    /// The name of the object that [`Self::encode`] is the body of.
+    pub fn digest(&self) -> Result<EvidenceDigest> { Ok(EvidenceKind::FenceSeal.digest(&self.encode()?)) }
 
     pub fn opened(&self, replication: rtdb_log::physical::Replication) -> Result<rtdb_log::sealed_frame::SealedFrame> {
         Ok(rtdb_log::sealed_frame::SealedFrame {
@@ -283,7 +311,9 @@ impl ReceiptKey {
 #[serde(deny_unknown_fields)]
 pub struct ResumeOrder {
     pub key: ReceiptKey,
+    #[serde(with = "crate::byte_text")]
     pub fingerprint: [u8; 32],
+    #[serde(with = "crate::byte_text")]
     pub retry_key: Vec<u8>,
 }
 
@@ -297,8 +327,11 @@ pub struct ResumeSelection {
     pub cut: SuspensionCut,
     pub verified_through: u64,
     pub successor_epoch: u64,
-    pub fence_sealed: Option<KeptSeal>,
-    pub sealed: Option<KeptSeal>,
+    /// Names the [`KeptSeal`] of the batch that holds `fence`, and `sealed` the one of the batch that holds `cut`.
+    #[serde(with = "crate::byte_text")]
+    pub fence_sealed: Option<EvidenceDigest>,
+    #[serde(with = "crate::byte_text")]
+    pub sealed: Option<EvidenceDigest>,
     pub due: rtdb_writer::due::DueSet,
 }
 
@@ -323,7 +356,7 @@ impl ResumeSelection {
             verified_through: self.verified_through,
             non_erase_at: None,
             retired_through,
-            fence_sealed: self.fence_sealed.clone(),
+            fence_sealed: self.fence_sealed,
             relied_on: relies(identity.began_by.freeze()),
         }
     }
@@ -383,10 +416,10 @@ pub enum Service {
         #[serde(deserialize_with = "Deserialize::deserialize")]
         non_erase_at: Option<u64>,
         retired_through: u64,
-        /// The exact seal of the batch holding `fence` with the frame there, taken before the head parked. Absent only at position zero.
+        /// Names the [`KeptSeal`] of the batch that holds `fence`, taken and stored before the head parked. Absent only at position zero.
         /// Erases move the head and release the segment the fence is in, so every later answer reads this one.
-        #[serde(deserialize_with = "Deserialize::deserialize")]
-        fence_sealed: Option<KeptSeal>,
+        #[serde(with = "crate::byte_text")]
+        fence_sealed: Option<EvidenceDigest>,
         /// A Drop or a fence rebuild goes on from this suspension, so only the operator or that act ends it
         /// ([`Standing::relied_on_by`]).
         relied_on: bool,
@@ -426,6 +459,7 @@ impl Service {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Quarantine {
+    #[serde(with = "crate::byte_text")]
     pub evidence_digest: [u8; 32],
     pub verified_through: Option<u64>,
 }
@@ -436,8 +470,21 @@ pub struct Quarantine {
 #[serde(deny_unknown_fields)]
 pub enum TerminalDecision {
     Dropped { end_position: u64 },
-    Sealed { successor: Uuid, capture_digest: [u8; 32], end_position: u64, evidence_digest: [u8; 32] },
-    Split { children: Vec<(Uuid, [u8; 32])>, end_position: u64, evidence_digest: [u8; 32] },
+    Sealed {
+        successor: Uuid,
+        #[serde(with = "crate::byte_text")]
+        capture_digest: [u8; 32],
+        end_position: u64,
+        #[serde(with = "crate::byte_text")]
+        evidence_digest: [u8; 32],
+    },
+    Split {
+        #[serde(with = "crate::byte_text::children")]
+        children: Vec<(Uuid, [u8; 32])>,
+        end_position: u64,
+        #[serde(with = "crate::byte_text")]
+        evidence_digest: [u8; 32],
+    },
     Lost { successor: Uuid, end_position: u64 },
 }
 
@@ -473,7 +520,7 @@ pub enum StandingEvent {
     /// Begin suspending after draining wider commits under the turn.
     BeginSuspend { identity: SuspensionId, cut: SuspensionCut },
     /// Complete parking the database into `Suspended` (no idle seat), with the exact seal of its fence.
-    CompleteSuspend { identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<KeptSeal> },
+    CompleteSuspend { identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<EvidenceDigest> },
     /// Transient erase-only act while `Suspended`, gated by mandatory `expected_head` CAS.
     EraseWhileSuspended {
         expected_head: ExpectedHead,
@@ -634,7 +681,7 @@ impl Standing {
     }
 
     pub async fn read_live(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<Self> {
-        if standing_step::live_head_is_ended(matches!(&head.value, logkeeper_contract::Head::End { .. })) {
+        if standing_step::live_head_is_ended(matches!(&head.value, rtdb_log::physical::Head::Ended { .. })) {
             return Err(Anomaly::ended());
         }
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
@@ -646,8 +693,8 @@ impl Standing {
         Ok(standing)
     }
 
-    /// Suspends at `cut`. `fence_sealed` is the exact seal of the batch holding it, with the frame there.
-    pub fn suspend_at(&self, identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<KeptSeal>) -> Result<Self> {
+    /// Suspends at `cut`. `fence_sealed` names the stored [`KeptSeal`] of the batch that holds it.
+    pub fn suspend_at(&self, identity: SuspensionId, cut: SuspensionCut, fence_sealed: Option<EvidenceDigest>) -> Result<Self> {
         let suspending = self.step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
             .map_err(StandingRefusal::into_anomaly)?;
         suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed }).map_err(StandingRefusal::into_anomaly)
@@ -709,15 +756,15 @@ impl Standing {
 
     /// The order of the suspension that this standing names, its fence with the seal kept of it once that is sealed, and
     /// whether an act relies on it.
-    fn suspension(&self) -> Option<(&SuspensionId, Option<(&SuspensionCut, Option<&KeptSeal>)>, bool)> {
+    fn suspension(&self) -> Option<(&SuspensionId, Option<(&SuspensionCut, Option<EvidenceDigest>)>, bool)> {
         let Self::Live { service, .. } = self else { return None };
         match service {
             Service::Serving { .. } => None,
             Service::Suspending { identity, .. } => Some((identity, None, false)),
             Service::Suspended { identity, fence, fence_sealed, relied_on, .. } =>
-                Some((identity, Some((fence, fence_sealed.as_ref())), *relied_on)),
+                Some((identity, Some((fence, *fence_sealed)), *relied_on)),
             Service::Resuming { identity, selected, .. } =>
-                Some((identity, Some((&selected.fence, selected.fence_sealed.as_ref())), false)),
+                Some((identity, Some((&selected.fence, selected.fence_sealed)), false)),
         }
     }
 
@@ -826,7 +873,7 @@ impl Standing {
                             verified_through: next.verified,
                             non_erase_at: next.non_erase,
                             retired_through: next.retired,
-                            fence_sealed: fence_sealed.clone(),
+                            fence_sealed: *fence_sealed,
                             relied_on: *relied_on,
                         },
                         quarantine: *quarantine,
@@ -853,7 +900,7 @@ impl Standing {
                             verified_through: *verified_through,
                             non_erase_at: *non_erase_at,
                             retired_through: *retired_through,
-                            fence_sealed: fence_sealed.clone(),
+                            fence_sealed: *fence_sealed,
                             relied_on: *relied_on,
                         }
                     }
@@ -1059,6 +1106,16 @@ impl Standing {
 
     pub fn is_suspended(&self) -> bool { matches!(self, Self::Live { service: Service::Suspended { .. }, .. }) }
 
+    /// The name of the [`KeptSeal`] of the batch that holds the suspension fence. `None` where no suspension stands, and for a
+    /// fence at position zero, which no batch holds.
+    pub fn fence_sealed(&self) -> Option<EvidenceDigest> {
+        match self {
+            Self::Live { service: Service::Suspended { fence_sealed, .. }, .. } => *fence_sealed,
+            Self::Live { service: Service::Resuming { selected, .. }, .. } => selected.fence_sealed,
+            Self::Live { service: Service::Serving { .. } | Service::Suspending { .. }, .. } | Self::Ended(_) => None,
+        }
+    }
+
     pub fn held_at(&self, db: rtdb_store::register::Db, version: u64, position: u64) -> Option<HeldSuspension> {
         let Self::Live {
             service: Service::Suspended { identity, fence, verified_through, non_erase_at: None, .. }, ..
@@ -1104,8 +1161,8 @@ impl Standing {
 
     /// An adapter reader's scope check over this standing: the database must be unquarantined, `writer_epoch` the
     /// head's unretired `current_epoch`, and the database unsuspended.
-    pub fn require_reader_scope(&self, db: &logkeeper_contract::DbRef, current_epoch: rtdb_value::coord::WriterEpoch, writer_epoch: u64) -> Result<()> {
-        self.require_unquarantined(rtdb_store::register::Db(rtdb_log::log_address::database(db)))?;
+    pub fn require_reader_scope(&self, db: &rtdb_domain::placement::DbRef, current_epoch: rtdb_value::coord::WriterEpoch, writer_epoch: u64) -> Result<()> {
+        self.require_unquarantined(Db(db.db))?;
         self.require_not_resuming()?;
         self.writer_admission().require_scope(db, current_epoch.0, writer_epoch)
     }
@@ -1170,7 +1227,7 @@ mod tests {
             .suspended_at(Version(position + 100))
     }
 
-    fn kept(byte: u8) -> KeptSeal { KeptSeal { seal: vec![byte], frame: vec![byte] } }
+    fn kept(byte: u8) -> EvidenceDigest { EvidenceDigest::stored([byte; 32]) }
 
     /// Unrun.
     #[test]
@@ -1182,6 +1239,26 @@ mod tests {
         assert_eq!(keyed(now + 5, caller()).began_at(&cut(10, 5), now), Some(1), "a time that has not come tells nothing");
         assert_eq!(keyed(now - 5, SuspensionParty::Control { principal: "control".into() }).began_at(&cut(10, 5), now), Some(1));
         assert_eq!(id().began_at(&SuspensionCut { time_micros: None, ..cut(0, 5) }, now), None);
+    }
+
+    /// Unrun. The genesis in a seal carries a certificate of each member with its chain, and the head names the seal by digest only.
+    #[test]
+    fn the_longest_standing_of_each_kind_fits_in_the_room_that_an_annex_has_for_it() {
+        let chains = KeptSeal { seal: vec![255; 5 * 3 * 1_200], frame: vec![255; 512] };
+        assert_eq!(KeptSeal::decode(&chains.encode().unwrap()).unwrap(), chains);
+        for standing in [longest::suspended(), longest::resuming(), longest::resumed()] {
+            let body = standing.encode().unwrap();
+            assert_eq!(Standing::decode(&body).unwrap(), standing);
+            assert!(body.len() <= rtdb_log::head_annex::CONTROL_ROOM, "{}", body.len());
+        }
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_kept_seal_that_is_cut_short_is_refused() {
+        let body = KeptSeal { seal: vec![1; 9], frame: Vec::new() }.encode().unwrap();
+        assert!(KeptSeal::decode(&body[..body.len() - 1]).is_err());
+        assert!(KeptSeal::decode(&body[..3]).is_err());
     }
 
     /// Unrun. `rtdb-log` reads the fence out of this encoding, and the floor of the history stops there.
@@ -1394,11 +1471,10 @@ mod tests {
 
     #[test]
     fn a_suspension_admits_reads_only_as_suspended_with_its_scope_and_fence_and_a_quarantine_refuses_readers() {
-        let db = logkeeper_contract::DbRef {
-            cell: logkeeper_contract::CellId::new("cell").unwrap(),
-            pool: logkeeper_testkit::test_pool("pool"),
-            db: logkeeper_contract::DbId(1),
-        };
+        let db = rtdb_domain::placement::Scope {
+            cell: "cell".to_owned().try_into().unwrap(),
+            pool: rtdb_domain::placement::PoolId::new("domain".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+        }.db(Uuid::from_u128(1));
         let suspended = Standing::default()
             .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(9, 5) })
             .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(9, 5), fence_sealed: Some(kept(5)) }))
@@ -1442,7 +1518,7 @@ mod tests {
         let bytes = suspended.encode().unwrap();
         assert_eq!(Standing::decode(&bytes).unwrap(), suspended);
         for tag in [b"rtdb/standing/v0\0{}".as_slice(), b"rtdb/standing/v1\0{}".as_slice(), b"rtdb/standing/v2\0{}".as_slice(),
-            b"rtdb/standing/v3\0{}".as_slice()] {
+            b"rtdb/standing/v3\0{}".as_slice(), b"rtdb/standing/v4\0{}".as_slice()] {
             assert_eq!(Standing::decode(tag).unwrap_err().code.name, "rtdb.directory/format-unsupported");
         }
     }

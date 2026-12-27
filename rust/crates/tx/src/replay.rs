@@ -217,6 +217,8 @@ pub struct Committed {
     /// trimmed read keeps the prefix only when the floor is `head + 1` (`replay_order::after_trim`). Applying a record
     /// only raises `head`. Lean `RTDB.System.Multi.SuccessionTokens.floor_bound`.
     pub floor: Lsn,
+    /// See [`Self::last_masking`].
+    last_masking: Lsn,
     /// Where the log began when this state opened or was last trimmed, never above `floor`. It lies below `floor` after an
     /// open that left out the records under its image ([`checkpoint::first_replayed`]), and where a state opened from a root
     /// object read a log that begins below it. This state holds no record from here to `floor`. A user that needs one reads
@@ -1152,7 +1154,7 @@ impl Committed {
         let standing = over_standing(&head, predecessor, root.as_ref())?;
         let fixed = if let Some(root) = &root {
             Some(FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)?)
-        } else if head.meta.birth_root_lsn() == Some(rtdb_value::coord::Lsn(predecessor.0)) {
+        } else if head.meta.is_forked() && predecessor == Lsn(0) {
             let first = head.meta.fork_line_start(rtdb_value::coord::Lsn(floor.0))?;
             Some(FrameCoordinates::aligned_at(floor, first)?)
         } else {
@@ -1160,7 +1162,7 @@ impl Committed {
         };
         let chain = match &root {
             Some(root) => Some(published_chain(&root.root_publish)),
-            None if predecessor == Lsn(0) || head.meta.birth_root_lsn() == Some(rtdb_value::coord::Lsn(predecessor.0)) =>
+            None if predecessor == Lsn(0) =>
                 Some(seeded_chain(Uuid::from_bytes(head.meta.head().basis.database_id()), predecessor)),
             None => None,
         };
@@ -1185,7 +1187,7 @@ impl Committed {
             readable_schemas: catalogs.schemas()?, wal_schemas: Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
             wal_emitted: Arc::new(std::sync::RwLock::new(std::collections::BTreeSet::new())),
             prepared_census: None, erase_reader: Arc::clone(&catalogs.erase_reader), buffers,
-            floor, log_floor: floor, head: predecessor, recorded_cut: None, imported_digest: None,
+            floor, last_masking: predecessor, log_floor: floor, head: predecessor, recorded_cut: None, imported_digest: None,
             epoch: WriterEpoch(0), standing, forked: None, pending_fork: None,
             records: Vec::new(), entry_sections: Vec::new(), charges: charges::empty(),
             stream: fixed.unwrap_or_default(),
@@ -1198,6 +1200,10 @@ impl Committed {
         })
     }
 
+    /// The newest masking record at or below [`Self::head`]. A state that opened without evidence for the records below it
+    /// answers their last position, which no masking record of them passes.
+    pub fn last_masking(&self) -> Lsn { self.last_masking }
+
     /// The exact origin and catalog the first frame must sign over this opened birth.
     pub fn pending_fork(&self) -> Option<(ForkedBirth, ForkCatalog)> { self.pending_fork }
 
@@ -1208,8 +1214,16 @@ impl Committed {
         database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
         opened: &rtdb_fold_persisted::durable_roots::Opened<rtdb_fold_persisted::durable_roots::ColdRoot>,
     ) -> Result<Self> {
+        let mut state = Self::from_cold_kind(database, catalogs, receipt_retention, opened.root()).await?;
+        state.last_masking = opened.last_masking();
+        Ok(state)
+    }
+
+    async fn from_cold_kind(
+        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        cold: &rtdb_fold_persisted::durable_roots::ColdRoot,
+    ) -> Result<Self> {
         use rtdb_fold_persisted::durable_roots::ColdRoot;
-        let cold = opened.root();
         match cold {
             ColdRoot::Empty { window, lost, census, custody_edep, .. } =>
                 Self::from_cold_empty(database, catalogs, receipt_retention, *window, *lost, census, custody_edep).await,
@@ -1492,10 +1506,9 @@ impl Committed {
             cover: RootCover::Opened,
         });
         let retained_end = if opened.interrupted { retained_end } else { RetainedEnd::Complete };
-        // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
-        // after that root's position.
-        let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.entry.fork)
-            .filter(|fork| rtdb_value::counter::follows(floor.0, fork.catalog().through.0))
+        // A fork child with no root of its own opens from the parent root its first record pins. That record is the first
+        // of the child's own log, and the pin's position lies in the parent's.
+        let forked = decoded.first().filter(|first| first.at == floor && floor == Lsn(1)).and_then(|first| first.entry.entry.fork)
             .map(|fork| (Uuid::from(fork.parent()), ForkPin {
                 root_lsn: fork.catalog().through, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
             }));
@@ -1558,6 +1571,8 @@ impl Committed {
             None => floor,
         };
         let below = decoded.partition_point(|frame| frame.at < first);
+        // Nothing here tells of the records below the retained log, so its predecessor bounds them.
+        let last_masking = decoded[..below].iter().rev().find(|frame| frame.entry.masking).map_or(predecessor, |frame| frame.at);
         let observed = observed_roots(decoded.drain(..below), floor).map_err(|error| ReplayError::failed(error, None))?;
         let checkpoint = root.as_ref().map(|root| (
             Lsn(root.root_publish.through.0), head.meta.admitted_schemas().clone(), root.root_publish.chain, root.at,
@@ -1570,6 +1585,7 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, first, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.log_floor = floor;
+        state.last_masking = last_masking;
         if first > floor { state.inherit_roots(observed); }
         state.opened_before_publish = before_publish;
         if let Some(cold) = imported && let Some(birth) = cold.imported() {
@@ -1630,13 +1646,13 @@ impl Committed {
         state.finish_read(end, false)
     }
 
-
     /// The log position a restorable floor at `version` lies at in this database's own log (engine audit A9): the physical
     /// boundary a raise of the floor is judged at ([`rtdb_log::DatabaseLog::raise_restorable_floor`]). Home's log of a
     /// database of shards holds home's frames at versions no one offset maps, so it is home's last frame at or below the
-    /// floor; at one stream it is the version's own position. The floor at the line's start lies at position 0.
+    /// floor; at one stream it is the version's own position. A floor at the line's start lies at position 0, and so does one
+    /// below it, which a fork child inherits: this log holds nothing under such a floor.
     pub fn floor_lsn(&self, version: Version) -> Result<Lsn> {
-        if version == Version(0) {
+        if version <= self.stream.version(Lsn(0))? {
             return Ok(Lsn(0));
         }
         self.stream.own_lsn(version)
@@ -1813,7 +1829,7 @@ impl Committed {
         use rtdb_log::seal_pack::malformed;
 
         let witness = packet.witness();
-        if through > self.head || witness.genesis.db.db.0.to_be_bytes() != self.transactions.cut().basis.database_id() {
+        if through > self.head || witness.genesis.log_ref.log.0.to_be_bytes() != self.transactions.cut().basis.database_id() {
             return Err(malformed());
         }
         let seal = witness.seal.ok_or_else(malformed)?;
@@ -2249,6 +2265,8 @@ impl Committed {
         if self.prepared_census.as_ref().is_some_and(|prepared| prepared.predecessor != self.head || prepared.sections != entry.sections) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH, "The prepared census belongs to another transition"));
         }
+        let masks = entry.sections.any_in(SectionFamily::masks_older_cuts)
+            || matches!(&batch, Some(EntryBatch::Application(tx)) if tx.effects().iter().any(crate::record_effect::Effect::is_erase));
         let mut publication = None;
         let mut coverage = None;
         let frame_version = resolve_version(self, lsn, &entry)?;
@@ -2281,7 +2299,7 @@ impl Committed {
                 evidence: catalog.root,
             };
             let meta = &self.transactions.head().meta;
-            if !control_order::opens_fork(self.root.is_some(), catalog.through.0, self.head.0, lsn.0)
+            if !control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0)
                 || meta.birth_edge() != Some(expected)
                 || meta.inherited_birth_version() != Some(fork.selected_version())
             {
@@ -2599,6 +2617,7 @@ impl Committed {
         }
         self.retain(entry.record, entry.sections);
         self.reach(shown);
+        if masks { self.last_masking = lsn; }
         Ok(receipt)
     }
 }
@@ -3768,12 +3787,13 @@ mod stream_index_tests {
     }
 
     #[tokio::test]
-    async fn a_fork_genesis_binds_the_parent_version_and_child_lsn_independently() {
+    async fn a_fork_child_begins_at_log_position_one_with_versions_above_its_parents() {
         use logkeeper_contract::{
-            BatchSeal, CellId, Checkpoint, CheckpointEvidence, DbId, DbRef, DomainId, FeedKey,
-            KeeperId, LOG_FORMAT, Member, NodeId, PoolId, Predecessor, RootBasis,
+            BatchSeal, Checkpoint, CheckpointEvidence, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
             SegmentGenesis, Signer, Zone, chain_base, root_digest,
         };
+        use rtdb_domain::placement::{DbRef, Scope};
+        use rtdb_log::{RootBasis, log_address, memory::named};
         use rtdb_fold_persisted::{
             catalog::roots,
             durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root},
@@ -3793,16 +3813,18 @@ mod stream_index_tests {
         let (root, sealed) = roots::write_root(&image, parent_head.catalog(), root_lsn, &catalogs.store).await.unwrap();
         let window = meta.readable_window();
         let store = catalogs.store.as_ref();
-        put_birth_root(store, parent, &ColdImage::empty(window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap(), None).await.unwrap();
+        let parent_birth = ColdImage::empty(window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
+        put_birth_root(store, parent, &parent_birth, None).await.unwrap();
         let through = Lsn(root_lsn.0);
         let last_masking = Lsn(0);
         let signer = Signer::from_seed(&[1; 32]);
-        let db = DbRef { cell: CellId::new("test").unwrap(), pool: logkeeper_contract::PoolId::new(logkeeper_contract::DomainId::new("test").unwrap(), logkeeper_contract::PoolName::new("test").unwrap()), db: DbId(parent.as_u128()) };
+        let Scope { cell, pool } = named("test", "pool");
+        let log_ref = log_address::log_ref(&DbRef { cell, pool, db: parent });
         let genesis = SegmentGenesis {
             writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_database(db.db),
-            db: db.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
-            base: Lsn(1), predecessor: Predecessor::Empty, masking_base: last_masking, nonce: 1,
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log),
+            log_ref: log_ref.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
+            base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: root_digest(&parent_birth.root) }, nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
         };
@@ -3817,7 +3839,7 @@ mod stream_index_tests {
         };
         let parent_root = ColdRoot::Root(published.clone()).encode().unwrap();
         let checkpoint = Checkpoint {
-            db, through, chain: batch_seal.chain, root: root_digest(&parent_root), last_masking,
+            log_ref, through, chain: batch_seal.chain, opaque_root_digest: root_digest(&parent_root),
             evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal },
         };
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
@@ -3831,11 +3853,16 @@ mod stream_index_tests {
             filtered: None, shared: None,
             owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         });
-        let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint), cap: through }).unwrap();
+        let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint) }).unwrap();
         put_birth_root(store, child, &birth, None).await.unwrap();
         let mut state = Committed::from_cold(child, &catalogs, window, &birth.opened().unwrap()).await.unwrap();
-        let lsn = Lsn(8);
+        assert_eq!((state.head, state.last_masking()), (Lsn(0), Lsn(0)), "the child's own log holds nothing");
+        let lsn = Lsn(1);
         assert_eq!(state.stream.version(lsn).unwrap(), Version(48));
+        for inherited in [0, 7, 47] {
+            assert_eq!(state.floor_lsn(Version(inherited)).unwrap(), Lsn(0), "no record of the child lies under a floor it inherits");
+        }
+        assert_eq!(state.floor_lsn(Version(48)).unwrap(), lsn);
         let coordinates = state.stream;
         let sections = state.transactions.head().meta.inherited_birth_admission().unwrap().as_ref()
             .map(rtdb_history::Entry::single).transpose().unwrap().unwrap_or_default();
@@ -3856,7 +3883,10 @@ mod stream_index_tests {
         let mut missing = entries(parent_version, system_time);
         missing.fork = None;
         assert_eq!(state.apply(lsn, missing, 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
-        assert_eq!(state.head, Lsn(7));
+        for elsewhere in [Lsn(2), Lsn(8)] {
+            assert!(state.apply(elsewhere, entries(parent_version, system_time), 0).await.is_err(), "the parent's position places nothing");
+        }
+        assert_eq!(state.head, Lsn(0));
         state.apply(lsn, entries(parent_version, system_time), 0).await.unwrap();
         assert_eq!(state.head, lsn);
         assert_eq!(state.forked.unwrap().1.root_lsn, root_lsn);
@@ -3891,14 +3921,14 @@ mod stream_index_tests {
 
         let refused = state.apply(marker_lsn, marker(rtdb_value::coord::Lsn(47)), 0).await.err().unwrap();
         assert_eq!(refused.code, crate::errors::MULTI_REPLAY);
-        assert_eq!(state.head, Lsn(7));
+        assert_eq!((state.head, state.last_masking()), (Lsn(7), Lsn(7)), "nothing shows which record below the opening masks");
         let accepted = marker(rtdb_value::coord::Lsn(7));
         state.prepared_census = Some(PreparedCensus {
             predecessor: state.head, version: marker_version, sections: accepted.sections.clone(),
             fold: CensusTransition::Census(state.transactions.head().meta.census_fold().clone()),
         });
         state.apply(marker_lsn, accepted, 0).await.unwrap();
-        assert_eq!(state.head, marker_lsn);
+        assert_eq!((state.head, state.last_masking()), (marker_lsn, marker_lsn), "a restore masks");
         assert_eq!(state.transactions.head().meta.last_restore_marker(), Some(marker_version));
     }
 }
@@ -4010,7 +4040,7 @@ mod idle_witness_replay_tests {
                 digest: [0x22; 32],
                 commitment: rtdb_history::frame_header::HeaderCommitment::idle(floor, Default::default()),
             });
-            let plain = log.prepare_plain(at, epoch, &beacon_bytes, false).unwrap();
+            let plain = log.prepare_plain(at, epoch, &beacon_bytes, false, false).unwrap();
             let framed = unframe_frame_payload(plain.bytes(), &header).unwrap();
             assert_eq!(framed.witnessed[0].durable_fact().widened_under(), effective);
             Entry {

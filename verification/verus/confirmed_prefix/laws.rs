@@ -14,13 +14,13 @@ pub(crate) fn a_captured_answer_is_clear(
     let answer = asked.answers();
     assert(captured == Some(asked.through) && asked.doubted == suspect && (answer is Now) ==> {
         &&& !owed_notice && !fenced && !unknown && !now_fenced && !now_unknown
-        &&& asked.target <= head && asked.last_masking <= head
+        &&& asked.target <= head
     });
 }
 
-/// A read answered from the prefix sees every record up to its target and every erase of its cut.
+/// A read answered from the prefix sees every record up to its target, and so every erase of its cut.
 pub(crate) fn an_answered_read_misses_no_record_and_no_erase(asked: Asked, record: u64)
-    requires record <= asked.target || record <= asked.last_masking,
+    requires record <= asked.target,
 {
     let answer = asked.answers();
     assert(answer is Now ==> record <= asked.through);
@@ -38,7 +38,7 @@ pub(crate) fn a_doubted_seat_answers_nothing(asked: Asked)
 pub(crate) fn a_longer_prefix_still_answers(asked: Asked, longer: Asked)
     requires
         longer.stands(), asked.through <= longer.through,
-        longer.target == asked.target, longer.last_masking == asked.last_masking,
+        longer.target == asked.target,
 {
     let (before, after) = (asked.answers(), longer.answers());
     assert(before is Now ==> after is Now);

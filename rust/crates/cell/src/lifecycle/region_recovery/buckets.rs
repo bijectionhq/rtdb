@@ -161,7 +161,7 @@ impl RecoveryBuckets {
     async fn observed(&self, db: Db) -> Result<Option<Census>> {
         let Some(log) = self.logs.routed(db).await? else { return Ok(None) };
         let head = log.head().await.map_err(rtdb_log::log_error)?;
-        if matches!(head.value, Head::End { .. }) {
+        if matches!(head.value, Head::Ended { .. }) {
             return Ok(None);
         }
         let floor = RestorableFloor::from_head(&head).map_err(|_| fault("A database head carries no readable restorable floor"))?;

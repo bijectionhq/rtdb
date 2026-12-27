@@ -4,19 +4,20 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, ColdImage, Cut, DbId, DbRef, Digest32, DomainId, EndCause, Ending, FeedKey,
-    FenceCertificate, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier, LossCertificate, LossEvidence, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal, ResealFailed,
-    RootBasis, RootFetch, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteError, WriteResult, Writer, fork_chain,
+    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, Digest32, EndCause, Ending, FeedKey,
+    FenceCertificate, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier, LogId, LogRef, LossCertificate, LossEvidence, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal, ResealFailed,
+    ScopeId, SealEnvelope, SealSends, SealSettlement, Sealed, SealedCut, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteError, WriteResult, Writer, root_digest,
 };
+use rtdb_domain::{names::{CellName, DomainName}, placement::{DbRef, PoolId, Scope}};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::coord::{Version, WriterEpoch};
+use rtdb_value::coord::WriterEpoch;
 use logkeeper_contract::{RetirementInventory, UnretiredSegmentPage};
 use rtdb_value::counter::next_u64;
 use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::{RootsStep, RowDeadlineRoots}, given_up::GivenUp, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RegisterInput, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}, staged::Staged};
-use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
+use crate::{CellLimits, deadline::{RootsStep, RowDeadlineRoots}, given_up::GivenUp, parked_root::ParkedRoot, proven_root::{ProvenRoot, RootedCheckpoint}, scoped_head::{ControlBasis, EvidenceDigest, EvidenceKind, HeadObservation, RecordedCut, RegisterInput, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}, staged::Staged, terminal::LogEnding, unborn::{RetireUnborn, RetireUnbornOutcome, UnbornFenceReceipt}};
+use crate::head_annex::{Control, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
 use crate::region_answer::{RegionAnswer, RegionServed, admit_region};
@@ -243,7 +244,7 @@ pub enum HistoryRelease {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryHolding {
     /// Directly held by this verified segment (`segment.genesis.base <= at`). `end` is `Some(end)` for a fenced or
-    /// sealed segment and `None` for the active `Hot` segment.
+    /// sealed segment and `None` for the open segment.
     Segment { segment: SegmentRef, end: Option<Lsn> },
     /// Released from keepers under authentic checkpoint, trim, or positive drop evidence.
     Released(HistoryRelease),
@@ -386,7 +387,7 @@ pub struct PurgedBarrier {
 /// [`DatabaseLog::retire_pre_barrier_keys`]: exact database and domain, verified covering
 /// [`Checkpoint`] backed by a published root (or parked head chain), active `drop_limit` hold,
 /// positively regionally tombstoned and keeper-purged barrier (`Tombstoned { opened: None }`),
-/// freshly observed public `Head::Hot` authority (excluding `Cold`, `End`, and declared `LostEnd`),
+/// freshly observed public `Head::Open` authority (excluding a sealed or an ended head),
 /// complete live walked segment chain across pools, and automatic protection of birth, restore,
 /// checkpoint-referenced, barrier, and held extents.
 ///
@@ -395,7 +396,7 @@ pub struct PurgedBarrier {
 pub struct PreBarrierAuthorization {
     observed: HeadObservation,
     database: Uuid,
-    domain: DomainId,
+    domain: DomainName,
     barrier: PurgedBarrier,
     /// The verified published checkpoint that covers `drop_limit`.
     coverage: Checkpoint,
@@ -428,7 +429,7 @@ impl PreBarrierAuthorization {
     }
 }
 
-/// Segments a seated `Hot` head reaches or the host still names. Logkeeper decides which keys are older than the chain it
+/// Segments a seated open head reaches or the host still names. Logkeeper decides which keys are older than the chain it
 /// needs. This set withholds those of them that a walk, a checkpoint, the birth, a restore or a hold names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveSegmentReachability {
@@ -458,7 +459,7 @@ fn complete_walk(
     let mut places = std::collections::BTreeMap::new();
     for (place, segment) in segments.iter().enumerate() {
         let valid = crate::scope_step::complete_walk_entry_valid(
-            segment.consistent(), segment.db().same_database(&head.db), places.insert(segment.id, place).is_some(),
+            segment.consistent(), segment.log_ref().same_log(&head.log_ref), places.insert(segment.id, place).is_some(),
         );
         if !valid { return false; }
     }
@@ -472,17 +473,14 @@ fn complete_walk(
 
 impl LiveSegmentReachability {
     /// Internal constructor used by [`DatabaseLog::authorize_pre_barrier_retirement`] (and unit tests).
-    /// Returns `None` unless `head.value` is `Head::Hot` and not a declared loss.
+    /// Returns `None` unless `head.value` is `Head::Open`.
     pub(crate) fn from_walked(
         head: &Versioned<Head>,
         walked_live: &[SegmentRef],
         walked_tombstoned: &[SegmentRef],
         extra_protected: impl IntoIterator<Item = SegmentId>,
     ) -> Option<Self> {
-        if crate::lost_end::LostEnd::is_lost(&head.value) {
-            return None;
-        }
-        let Head::Hot { genesis, .. } = &head.value else {
+        let Head::Open { genesis, .. } = &head.value else {
             return None;
         };
         let head_segment = genesis.id();
@@ -503,26 +501,12 @@ fn walked(genesis: &SegmentGenesis, id: SegmentId) -> older_keys::Walked {
     older_keys::Walked { id: id.0, names: checkpoint_named(&genesis.predecessor).map(|checkpoint| checkpoint.genesis().id().0) }
 }
 
-fn root_basis_checkpoint(basis: &RootBasis) -> Option<&Checkpoint> {
-    match basis {
-        RootBasis::Empty => None,
-        RootBasis::Checkpoint(checkpoint) => Some(checkpoint),
-        RootBasis::Fork { parent, .. } => Some(parent),
-        RootBasis::Lost { durable, .. } => match durable {
-            logkeeper_contract::DurablePoint::Empty => None,
-            logkeeper_contract::DurablePoint::Fork { parent, .. } => Some(parent),
-            logkeeper_contract::DurablePoint::Checkpoint(checkpoint) => Some(checkpoint),
-        },
-    }
-}
-
 /// The checkpoint that a link names. It names one at most.
 fn checkpoint_named(predecessor: &logkeeper_contract::Predecessor) -> Option<&Checkpoint> {
     match predecessor {
-        logkeeper_contract::Predecessor::Empty => None,
+        logkeeper_contract::Predecessor::Empty { .. } => None,
         logkeeper_contract::Predecessor::Checkpoint(checkpoint) => Some(checkpoint),
         logkeeper_contract::Predecessor::Segment { checkpoint, .. } => checkpoint.as_deref(),
-        logkeeper_contract::Predecessor::Root { basis, .. } => root_basis_checkpoint(basis),
     }
 }
 
@@ -550,7 +534,7 @@ impl RegionCoverage {
 
 /// Whether the local process may still write in its cell.
 pub trait CellWriteFence: Send + Sync {
-    fn check(&self, cell: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>>;
+    fn check(&self, cell: &CellName) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>>;
 
     /// The keeper wall instant past which no keeper may accept an append this fence allowed, so that a process that
     /// pauses after [`Self::check`] is refused. `None` when the fence bounds no append.
@@ -588,6 +572,25 @@ impl RegionalSegmentDrop {
     /// Segment keys share a domain across moves. The roster retains its original pool.
     pub(crate) fn covers(&self, db: &DbRef, segment: SegmentId) -> bool {
         database_scope_w31_step::acknowledges(self.db.same_database(db), self.segment.0, segment.0)
+    }
+}
+
+/// What a park does to the control section of the head.
+enum Selection {
+    Kept,
+    /// An empty one is the default standing.
+    Standing(Bytes),
+    Move(Control),
+}
+
+impl Selection {
+    /// Whether the control that the park selects is a standing. `None` where it selects none.
+    fn standing(&self) -> Option<bool> {
+        match self {
+            Self::Kept => None,
+            Self::Standing(_) => Some(true),
+            Self::Move(_) => Some(false),
+        }
     }
 }
 
@@ -939,7 +942,11 @@ impl PoolLog {
             Err(error) => return Err(crate::log_error(error)),
         };
         crate::checked_head(&log, &head.value)?;
-        let Ok(lost) = crate::lost_end::LostEnd::checked(db, &head.value) else { return Ok(LossRead::NotLost); };
+        let lost = match crate::lost_end::LostEnd::checked(db, &head) {
+            Ok(lost) => lost,
+            Err(error) if error.code == crate::errors::MULTI_NOT_LOST => return Ok(LossRead::NotLost),
+            Err(damaged) => return Err(damaged),
+        };
         log.require_end_envelope(&head).await.map_err(crate::log_error)?;
         Ok(LossRead::Lost(log.surviving(&head, lost).await?))
     }
@@ -960,13 +967,13 @@ impl PoolLog {
     /// roles have no native queue. Admission never certifies a retirement.
     pub fn wake_retirements(&self, database: Uuid) -> Result<()> {
         if let Some(log) = &self.view.native {
-            log.wake_retirements(&log_address::db_ref(&self.scope, database)).map_err(crate::log_error)?;
+            log.wake_retirements(&log_address::log_ref(&self.scope.db(database))).map_err(crate::log_error)?;
         }
         Ok(())
     }
 
     /// Route reads within the domain without transferring the node's local keeper or append authority.
-    pub fn routed_to(mut self, pool: logkeeper_contract::PoolId) -> ReadResult<Self> {
+    pub fn routed_to(mut self, pool: PoolId) -> ReadResult<Self> {
         match database_scope_w31_step::rerouted(self.scope.pool.domain == pool.domain, self.scope.pool == pool) {
             Reroute::Refused => return Err(Refusal::NotInScope),
             Reroute::Kept => {}
@@ -984,8 +991,9 @@ impl PoolLog {
         let client = self.view.native.as_ref()?;
         let logs = self.scoped_heads()?.bound_node_logs(client, client.node()).ok()?;
         let serves = self.own_keepers.as_ref()?.serves(&self.scope.cell, &self.scope.pool);
-        let elsewhere = logs.iter().any(|db| self.scope.cell != db.cell || self.scope.pool != db.pool);
-        database_scope_w31_step::tells_node_logs(serves, elsewhere).then(|| logs.map(log_address::database))
+        let here = log_address::group_ref(&self.scope);
+        let elsewhere = logs.iter().any(|log| here.cluster != log.cluster || here.owner != log.owner);
+        database_scope_w31_step::tells_node_logs(serves, elsewhere).then(|| logs.map(|log| log_address::database_id(log.log)))
     }
 
     /// The log of the pool's database `db`: where a database's address is built.
@@ -998,7 +1006,7 @@ impl PoolLog {
                 clock: Arc::clone(&self.clock),
                 verifier: Arc::clone(&self.verifier),
                 limits: self.limits,
-                db: log_address::db_ref(&self.scope, db),
+                db: self.scope.db(db),
             },
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
@@ -1267,7 +1275,7 @@ impl DatabaseLog {
     }
 
     fn admit_fence(&self, segment: &SegmentRef) -> ReadResult<()> {
-        match database_scope_w31_step::fence_request(segment.db().same_database(&self.db), segment.consistent()) {
+        match database_scope_w31_step::fence_request(self.owns(segment), segment.consistent()) {
             FenceRequest::Elsewhere => Err(Refusal::NotInScope),
             FenceRequest::Corrupt => Err(Refusal::Corrupted),
             FenceRequest::Ask => Ok(()),
@@ -1309,7 +1317,7 @@ impl DatabaseLog {
     }
 
     async fn checked_quorum_fence(&self, segment: &SegmentRef) -> ReadResult<Option<(FenceCertificate, Lsn, Digest32)>> {
-        if !segment.db().same_database(&self.db) || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {
+        if !self.owns(segment) || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {
             return Err(Refusal::Corrupted);
         }
         match self.segments().quorum_fence(segment).await? {
@@ -1384,7 +1392,7 @@ impl DatabaseLog {
     }
 
     /// Preserve the database and view, with the same authority restrictions as pool routing.
-    pub fn routed_to(self, pool: logkeeper_contract::PoolId) -> ReadResult<Self> {
+    pub fn routed_to(self, pool: PoolId) -> ReadResult<Self> {
         Ok(self.pool().routed_to(pool)?.database(self.database()))
     }
 
@@ -1466,9 +1474,16 @@ impl DatabaseLog {
         self.pool().database(db)
     }
 
-    pub fn database(&self) -> Uuid {
-        log_address::database(&self.db)
-    }
+    pub fn database(&self) -> Uuid { self.db.db }
+
+    /// Where Logkeeper finds this database's log.
+    pub fn log_ref(&self) -> LogRef { log_address::log_ref(&self.db) }
+
+    /// Whether `head` of this database lies in the pool that this log is routed to.
+    pub fn holds_pool(&self, head: &Versioned<Head>) -> bool { head.owner == log_address::group_id(&self.db.pool) }
+
+    /// Whether `segment` is one of this database, in whatever pool.
+    fn owns(&self, segment: &SegmentRef) -> bool { segment.log_ref().same_log(&self.log_ref()) }
 
     /// Who keeps what this process serves from the pool's unended tails ([`crate::served`]), shared with the pool.
     pub fn claims(&self) -> &ClaimKeeper { &self.claims }
@@ -1477,18 +1492,19 @@ impl DatabaseLog {
         self.recovery.as_ref()
     }
 
-    /// The permission to reclaim below `checkpoint`: its evidence verifies, its root is stored, and the public head of its
-    /// database names its cut. A restore's private view names nothing, since its turn can be cancelled.
-    pub async fn name_checkpoint(&self, checkpoint: &Checkpoint, roots: &dyn RootFetch) -> ReadResult<NamedCheckpoint> {
-        self.name_checkpoint_past(checkpoint, roots, &[]).await
+    /// The permission to reclaim below `checkpoint`: its evidence verifies, `root` proves that its root is stored, and the
+    /// public head of its database names its cut. A restore's private view names nothing, since its turn can be cancelled.
+    pub async fn name_checkpoint(&self, checkpoint: &Checkpoint, root: &ProvenRoot) -> ReadResult<NamedCheckpoint> {
+        self.name_checkpoint_past(checkpoint, root, &[]).await
     }
 
     pub(crate) async fn name_checkpoint_past(
-        &self, checkpoint: &Checkpoint, roots: &dyn RootFetch, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, checkpoint: &Checkpoint, root: &ProvenRoot, unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> ReadResult<NamedCheckpoint> {
         self.require_public_head()?;
+        if !root.proves(checkpoint) { return Err(Refusal::InvalidBasis); }
         NamedCheckpoint::confirm_past(
-            checkpoint.clone(), unheld, self.head_reads().as_ref(), self.segments().as_ref(), self.verifier.as_ref(), roots,
+            checkpoint.clone(), unheld, self.head_reads().as_ref(), self.segments().as_ref(), self.verifier.as_ref(),
         ).await
     }
 
@@ -1499,8 +1515,8 @@ impl DatabaseLog {
         receipt: &crate::KeeperJournaled<SegmentKeepers>,
     ) -> WriteResult<RegionalSegmentDrop> {
         self.require_public_head()?;
-        if !segment.consistent() || !segment.db().same_database(&self.db) || !basis.covers(segment.db(), end)
-            || !receipt.roster().names_the_same(&SegmentKeepers::from(segment))
+        if !segment.consistent() || !self.owns(segment) || !basis.covers(segment.log_ref(), end)
+            || !receipt.roster().names_the_same(&SegmentKeepers::of(segment)?)
         {
             return Err(Refusal::InvalidBasis.into());
         }
@@ -1508,12 +1524,12 @@ impl DatabaseLog {
         Ok(self.regional_segment_drop(segment.id))
     }
 
-    fn retirement_inventory(&self) -> Result<Option<Box<dyn RetirementInventory + '_>>> {
-        self.segment_keys.retirement_inventory(&self.db.pool.domain).map_err(retirement_error)
+    fn retirement_inventory<'a>(&'a self, scope: &'a ScopeId) -> Result<Option<Box<dyn RetirementInventory + 'a>>> {
+        self.segment_keys.retirement_inventory(scope).map_err(retirement_error)
     }
 
     async fn follow_retirement(&self, segment: SegmentId) -> Result<key_step::Port> {
-        let followed = self.segment_keys.follow_retirement(&self.db.pool.domain, self.db.db, segment)
+        let followed = self.segment_keys.follow_retirement(&log_address::scope_id(&self.db.pool.domain), log_address::log_id(self.db.db), segment)
             .await.map_err(retirement_error)?;
         Ok(if followed { key_step::Port::Retired } else { key_step::Port::Pending })
     }
@@ -1555,7 +1571,7 @@ impl DatabaseLog {
         }
         let segment = acknowledgement.segment;
         if let Some(recovery) = &self.recovery
-            && !recovery.retire(&self.db, segment, base, end).await?
+            && !recovery.retire(&self.log_ref(), segment, base, end).await?
         {
             return Ok(None);
         }
@@ -1566,8 +1582,9 @@ impl DatabaseLog {
     pub async fn drop_terminal_segment(
         &self, ended: &EndedLog, segment: &TerminalSegment, receipt: &crate::KeeperJournaled<SegmentKeepers>,
     ) -> Result<RegionalSegmentDrop> {
-        if !ended.db().same_database(&self.db) || !segment.db().same_database(&self.db)
-            || !receipt.roster().names_the_same(&segment.keepers())
+        let log = self.log_ref();
+        if !ended.log_ref().same_log(&log) || !segment.log_ref().same_log(&log)
+            || !receipt.roster().names_the_same(&segment.keepers().map_err(crate::log_error)?)
         {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
@@ -1620,8 +1637,9 @@ impl DatabaseLog {
     ) -> Result<TerminalKeySweepPage> {
         let ended = inventory.ended();
         let after = *attempted;
-        let inventory = self.retirement_inventory()?;
-        let port = match (crate::scope_step::terminal_sweep_gate(ended.db().same_database(&self.db), inventory.is_some()), inventory) {
+        let scope = log_address::scope_id(&self.db.pool.domain);
+        let inventory = self.retirement_inventory(&scope)?;
+        let port = match (crate::scope_step::terminal_sweep_gate(ended.log_ref().same_log(&self.log_ref()), inventory.is_some()), inventory) {
             (crate::scope_step::TerminalSweepGate::ForeignDb, _) => return Err(crate::log_error(Refusal::InvalidBasis)),
             (crate::scope_step::TerminalSweepGate::NoPort, _) | (_, None) => {
                 return Ok(TerminalKeySweepPage { retired: Vec::new(), next_after: after, saw_work: true, reconciliation_complete: false });
@@ -1629,7 +1647,7 @@ impl DatabaseLog {
             (crate::scope_step::TerminalSweepGate::Proceed, Some(port)) => port,
         };
         let limits = crate::scope_step::sweep_limits(page_limit, max_deletes, MAX_KEY_DISCOVERY_PAGE, MAX_TERMINAL_KEY_DELETES_PER_PASS);
-        let page = port.unretired_page(self.db.db, after, limits.page_limit).await.map_err(retirement_error)?;
+        let page = port.unretired_page(log_address::log_id(self.db.db), after, limits.page_limit).await.map_err(retirement_error)?;
         match crate::scope_step::terminal_page_action(page.segments.is_empty(), limits.budget) {
             crate::scope_step::TerminalPageAction::Empty => {
                 Ok(TerminalKeySweepPage { retired: Vec::new(), next_after: page.next_after, saw_work: false, reconciliation_complete: true })
@@ -1674,7 +1692,7 @@ impl DatabaseLog {
 
     /// Authorizes one bounded live pre-barrier key-retirement pass, constructing the sealed
     /// [`PreBarrierAuthorization`] token ONLY after verifying every required safety precondition:
-    /// 1. `observed` is a freshly observed `Head::Hot` for `self.db` (not `Cold`, `End`, or `LostEnd`), read from the
+    /// 1. `observed` is a freshly observed `Head::Open` for `self.db`, read from the
     ///    public register and not through a restore's private view,
     /// 2. `basis` is the ledger's trim decision for `self.db`, and its checkpoint matches the publication selected by the writer
     ///    (or equals a verified same-database parked predecessor checkpoint in the walked chain),
@@ -1694,7 +1712,7 @@ impl DatabaseLog {
         observed: HeadObservation,
         basis: &crate::TrimBasis,
         accounted: &crate::AccountedHistory,
-        published_reference: Option<&logkeeper_contract::RootReference>,
+        published: Option<&SealedCut>,
         drop_limit: Lsn,
         walked_live: &[SegmentRef],
         walked_tombstoned: &[SegmentRef],
@@ -1704,20 +1722,23 @@ impl DatabaseLog {
     ) -> Result<Option<PreBarrierAuthorization>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref)).map_err(crate::log_error)?;
         let checkpoint = basis.checkpoint();
-        let Head::Hot { genesis, .. } = &observed.head.value else {
+        let Head::Open { genesis, .. } = &observed.head.value else {
             return Ok(None);
         };
         let checkpoint_in_chain = std::iter::once(&genesis.predecessor)
             .chain(walked_live.iter().map(|seg| &seg.genesis.predecessor))
             .chain(walked_tombstoned.iter().map(|seg| &seg.genesis.predecessor))
             .any(|pred| matches!(pred, logkeeper_contract::Predecessor::Checkpoint(cp) if cp.as_ref() == checkpoint));
+        let log = self.log_ref();
         let seen = older_keys::Seen {
             public: self.require_public_head().is_ok(),
             lost: crate::lost_end::LostEnd::is_lost(&observed.head.value),
-            same_database: [&genesis.db, &checkpoint.db, &barrier_parent.genesis.db].iter().all(|db| db.same_database(&self.db)),
+            same_database: [&genesis.log_ref, &checkpoint.log_ref, &barrier_parent.genesis.log_ref].iter().all(|named| named.same_log(&log)),
             whole: complete_walk(self.verifier.as_ref(), genesis, walked_live, walked_tombstoned, barrier_parent),
-            root: match published_reference {
-                Some(reference) => older_keys::Root::Registered { of_checkpoint: reference == &checkpoint.reference() },
+            root: match published {
+                Some(cut) => older_keys::Root::Registered { of_checkpoint: *cut == SealedCut {
+                    through: checkpoint.through, chain: checkpoint.chain, opaque_root_digest: checkpoint.opaque_root_digest,
+                } },
                 None => older_keys::Root::Unregistered { in_chain: checkpoint_in_chain },
             },
         };
@@ -1725,7 +1746,7 @@ impl DatabaseLog {
             return Ok(None);
         }
         for retired in walked_tombstoned {
-            if !self.segment_key_state(retired.db(), retired.id).await.retired()? {
+            if !self.log_key_state(retired.log_ref(), retired.id).await.retired()? {
                 return Ok(None);
             }
         }
@@ -1735,7 +1756,7 @@ impl DatabaseLog {
             logkeeper_contract::Predecessor::Checkpoint(cp) => {
                 let header = cp.genesis();
                 (header.id(), header.members.as_slice(), older_keys::Below::Checkpoint {
-                    base: header.base.0, through: cp.through.0, same_database: cp.db.same_database(&self.db),
+                    base: header.base.0, through: cp.through.0, same_database: cp.log_ref.same_log(&log),
                 })
             }
             _ => return Ok(None),
@@ -1745,7 +1766,7 @@ impl DatabaseLog {
         // Recovery can stop on a tombstone even during a keeper outage. A
         // destructive pass additionally needs evidence the walk really ended.
         if !key_step::opens(
-            bounds, drop_limit.0, basis.covers(&self.db, drop_limit), accounted.covers(self.database(), barrier.end),
+            bounds, drop_limit.0, basis.covers(&log, drop_limit), accounted.covers(self.database(), barrier.end),
         )
             || !self.barrier_purged(barrier.segment, members).await?
         {
@@ -1765,7 +1786,7 @@ impl DatabaseLog {
             return Ok(None);
         };
         let covered = match logkeeper_contract::admit_covered_keys(
-            self.head_reads().as_ref(), self.segments().as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, basis.named(),
+            self.head_reads().as_ref(), self.segments().as_ref(), self.segment_keys.as_ref(), &log, drop_limit, basis.named(),
             unheld, self.verifier.as_ref(),
         ).await {
             Ok(covered) => covered,
@@ -1809,10 +1830,11 @@ impl DatabaseLog {
         &self, auth: &PreBarrierAuthorization, after: Option<SegmentId>, page_limit: usize,
     ) -> Result<(std::collections::BTreeMap<SegmentId, Option<logkeeper_contract::DeadKey>>, Option<SegmentId>, bool)> {
         let listed_page = self.segment_keys
-            .list_page(self.db.db, after, page_limit, KEY_DISCOVERY_BUDGET)
+            .list_page(log_address::log_id(self.db.db), after, page_limit, KEY_DISCOVERY_BUDGET)
             .await.map_err(segment_key_error_to_anomaly)?;
-        let (unretired_page, has_port) = match self.retirement_inventory()? {
-            Some(port) => (Some(port.unretired_page(self.db.db, after, page_limit).await.map_err(retirement_error)?), true),
+        let scope = log_address::scope_id(&self.db.pool.domain);
+        let (unretired_page, has_port) = match self.retirement_inventory(&scope)? {
+            Some(port) => (Some(port.unretired_page(log_address::log_id(self.db.db), after, page_limit).await.map_err(retirement_error)?), true),
             None => (None, false),
         };
         let page_cutoff = tighter_limit(listed_page.next_after, unretired_page.as_ref().and_then(|page| page.next_after));
@@ -1825,7 +1847,7 @@ impl DatabaseLog {
         &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F, segment: SegmentId,
     ) -> Result<()> {
         let receipt = register(segment).await?;
-        if !receipt.covers(&self.db, segment, auth.barrier.base, auth.drop_limit) {
+        if !receipt.covers(&self.log_ref(), segment, auth.barrier.base, auth.drop_limit) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
         self.check_retirement_head(auth).await
@@ -1858,7 +1880,7 @@ impl DatabaseLog {
         *attempts += 1;
         self.register_pre_barrier_key(auth, register, segment).await?;
         self.delete_segment_key(dead).await?;
-        self.segment_key_state(dead.db(), segment).await.retired()
+        self.log_key_state(dead.log_ref(), segment).await.retired()
     }
 
     async fn finish_pre_barrier_reconcile<F: std::future::Future<Output = Result<crate::ListedRetirement>>>(
@@ -1943,7 +1965,7 @@ impl DatabaseLog {
         let state = self.segment_key_state(&self.db, segment).await;
         let key = state.told();
         if !state.retired()? { return Ok(false); }
-        Ok(older_keys::purged(key, match self.segments().genesis(&self.db, segment, members).await {
+        Ok(older_keys::purged(key, match self.segments().genesis(&self.log_ref(), segment, members).await {
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => older_keys::Keepers::Without,
             Ok(_) => older_keys::Keepers::Other,
             Err(refusal) => return Err(crate::log_error(refusal)),
@@ -1954,7 +1976,7 @@ impl DatabaseLog {
         self.require_public_head().map_err(crate::log_error)?;
         let fresh = self.observe_head().await.map_err(crate::log_error)?;
         let same_segment = matches!(
-            &fresh.head.value, Head::Hot { genesis, .. } if genesis.id() == auth.reachability.head_segment
+            &fresh.head.value, Head::Open { genesis, .. } if genesis.id() == auth.reachability.head_segment
         );
         match change_step::authority(
             crate::lost_end::LostEnd::is_lost(&fresh.head.value),
@@ -1972,7 +1994,7 @@ impl DatabaseLog {
     /// (`logkeeper::Log::probe_keys`). Separately supplied roles have no such probe and prove nothing.
     pub async fn probe_keys(&self, segment: SegmentId) -> Result<()> {
         let log = self.view.native.as_ref().ok_or_else(|| crate::log_error(Refusal::Unreachable))?;
-        log.probe_keys(&self.db, segment).await.map_err(crate::write_anomaly)
+        log.probe_keys(&self.log_ref(), segment).await.map_err(crate::write_anomaly)
     }
 
     /// When no process can use a segment key any more whose regional deletion was acknowledged before this call
@@ -1983,18 +2005,18 @@ impl DatabaseLog {
     }
 
     pub fn scope(&self) -> Scope {
-        Scope { cell: self.db.cell.clone(), pool: self.db.pool.clone() }
+        self.db.scope()
     }
 
     /// Match Logkeeper's view selection, which follows the database across
     /// pools. Restore ownership below additionally requires the exact pool.
     fn restore_turn(&self) -> Option<&RestoreTurn> {
-        self.view.restore.as_ref().filter(|turn| turn.db.same_database(&self.db))
+        self.view.restore.as_ref().filter(|turn| turn.db.same_log(&self.log_ref()))
     }
 
     fn restore_owner(&self) -> ReadResult<(&ScopedHeadRegisters, &RestoreTurn)> {
         let registers = self.scoped_heads().map(Arc::as_ref).ok_or(Refusal::InvalidBasis)?;
-        let turn = self.restore_turn().filter(|turn| turn.db == self.db).ok_or(Refusal::InvalidBasis)?;
+        let turn = self.restore_turn().filter(|turn| turn.db == self.log_ref()).ok_or(Refusal::InvalidBasis)?;
         Ok((registers, turn))
     }
 
@@ -2028,15 +2050,15 @@ impl DatabaseLog {
         self.check_head(&working).map_err(crate::log_error)?;
         let corrupt = || crate::log_error(Refusal::Corrupted);
         let seen = match &working {
-            Head::Hot { .. } => {
+            Head::Open { .. } => {
                 let segment = working.segment().ok_or_else(corrupt)?;
                 // Only the end is learned here. No receipt keeps the certificate.
                 let certificate = self.fence(&segment).await.map_err(erase_fence_refused)?;
                 let (end, _) = fenced_end(self.verifier.as_ref(), &segment, certificate)?;
                 RestoreObservation::Fenced { first: segment.genesis.base.0, end: end.0 }
             }
-            Head::Cold(image) => RestoreObservation::Parked(image.cut.through.0),
-            Head::End { .. } => return Err(corrupt()),
+            Head::Sealed { cut, .. } => RestoreObservation::Parked(cut.through.0),
+            Head::Ended { .. } => return Err(corrupt()),
         };
         let through = base.recorded().0;
         capture_restore(base, through, unchanged, seen).map(Some).ok_or_else(corrupt)
@@ -2064,7 +2086,7 @@ impl DatabaseLog {
         self.check_head(&working.value).map_err(crate::log_anomaly)?;
         let open = working.value.segment();
         let left = match &working.value {
-            Head::End { .. } => end_step::Working::Ended,
+            Head::Ended { .. } => end_step::Working::Ended,
             _ if open.is_some() => end_step::Working::Open { decided: decided == Some(retry) },
             _ => end_step::Working::Parked,
         };
@@ -2148,7 +2170,7 @@ impl DatabaseLog {
     /// Fence one restore attempt. A scoped cancellation always carries
     /// the authenticated segment and the initiating turn through readback.
     pub async fn fence_restore<'a>(&'a self, segment: &'a SegmentRef) -> Result<RestoreFence<'a>> {
-        if !segment.consistent() || segment.db() != &self.db {
+        if !segment.consistent() || *segment.log_ref() != self.log_ref() {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
         let owner = self.scoped_heads().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
@@ -2201,7 +2223,7 @@ impl DatabaseLog {
             let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
             return Ok(registers.read(&self.db, Some(turn)).await?.into_head());
         }
-        self.head_reads().head(&self.db).await?.ok_or(Refusal::NotFound)
+        self.head_reads().head(&self.log_ref()).await?.ok_or(Refusal::NotFound)
     }
 
     pub async fn head_with_epoch(&self) -> ReadResult<(Versioned<Head>, WriterEpoch)> {
@@ -2220,26 +2242,23 @@ impl DatabaseLog {
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
-        self.seal_park(version, next, cut, None, None, None, None).await
+        self.seal_park(version, next, cut, Selection::Kept, None, None, None).await
     }
 
     /// Parks at an exact predecessor and publishes the prepared standing in that same keeper CAS.
     pub async fn seal_parked_with_standing(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, standing: Bytes,
     ) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        let control = registers.prepare_control(&self.db, ControlKind::Standing, standing)
-            .await.map_err(crate::scoped_head::read_error)?;
-        self.seal_park(version, next, cut, Some(control), None, None, None).await
+        self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
+        self.seal_park(version, next, cut, Selection::Standing(standing), None, None, None).await
     }
 
     /// Ends the source writer and selects the Move envelope in the same keeper CAS.
     pub async fn seal_parked_for_move(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, id: Uuid, body: Bytes,
     ) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        let control = registers.prepare_move_control(&self.db, id, body).await?;
-        self.seal_park(version, next, cut, Some(control), None, None, None).await
+        self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
+        self.seal_park(version, next, cut, Selection::Move(Control::moving(id, &body)), None, None, None).await
     }
 
     /// Parks a rewind with the row deadlines it returns. `standing` replaces the standing of the parked base, in the write
@@ -2253,11 +2272,10 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         if !next.matches_rewind(kept) { return Err(Refusal::InvalidBasis.into()); }
         let control = match standing {
-            None => None,
+            None => Selection::Kept,
             Some(standing) => {
                 self.restore_owner()?;
-                let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-                Some(registers.prepare_control(&self.db, ControlKind::Standing, standing).await.map_err(crate::scoped_head::read_error)?)
+                Selection::Standing(standing)
             }
         };
         self.seal_park(version, next, cut, control, row_deadlines, None, Some(kept)).await
@@ -2269,17 +2287,16 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, birth: &crate::sealed_frame::SealedBirth,
     ) -> WriteResult<Versioned<Head>> {
         self.restore_owner()?;
-        self.seal_park(version, next, cut, None, None, Some(birth), None).await
+        self.seal_park(version, next, cut, Selection::Kept, None, Some(birth), None).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn seal_park(
-        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, control: Option<ControlDigest>,
+        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, selection: Selection,
         row_deadlines: Option<RootsStep>, birth: Option<&crate::sealed_frame::SealedBirth>, kept: Option<&crate::KeptEnd>,
     ) -> WriteResult<Versioned<Head>> {
-        let (through, next) = (next.through(), next.into_next());
-        let standing = control.map(|control| control.kind == ControlKind::Standing);
-        let decides = match end_step::parks(standing, self.restore_turn().is_some()) {
+        let (through, last_masking, next) = (next.through(), next.last_masking(), next.into_next());
+        let decides = match end_step::parks(selection.standing(), self.restore_turn().is_some()) {
             end_step::Park::Refused => return Err(Refusal::InvalidBasis.into()),
             end_step::Park::Exact => true,
             end_step::Park::Follows => false,
@@ -2295,8 +2312,9 @@ impl DatabaseLog {
             if decides { Self::require_move_room(&observed.head)?; }
             let expected = observed.head.version;
             let mut envelope = self.seal_envelope(expected, next.clone());
+            let mut annex = self.read_annex(&observed.head).await?;
+            annex.last_masking = annex.last_masking.max(last_masking);
             if let Some(registers) = self.scoped_heads() {
-                let mut annex = self.read_annex(&observed.head).await?;
                 let decided = crate::deadline::decided_row_deadline_roots(
                     self.segments().as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
                 ).await?;
@@ -2305,12 +2323,16 @@ impl DatabaseLog {
                     Some(step) => crate::deadline::step_over(step, decided).ok_or(Refusal::InvalidBasis)?,
                 };
                 annex.row_deadline_append = None;
-                let prepared = self.prepare_seal_annex(annex, control).await?;
-                envelope = envelope.with_annex(prepared);
+                match &selection {
+                    Selection::Kept => {}
+                    Selection::Standing(standing) => annex.control = Control::standing(standing.clone()),
+                    Selection::Move(control) => annex.control = Some(control.clone()),
+                }
+                envelope = envelope.with_annex(annex.encode()?);
                 envelope.check()?;
-                registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head.value, proof))).await?;
+                registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head, proof))).await?;
             } else {
-                envelope = envelope.with_annex(observed.head.annex.clone());
+                envelope = envelope.with_annex(annex.encode()?);
             }
             let route = match (kept, self.scoped_heads()) {
                 (Some(kept), Some(_)) => Route::ParkFromFence(Box::new(kept.checkpoint().clone())),
@@ -2330,9 +2352,7 @@ impl DatabaseLog {
     pub async fn begin_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        let next = registers.prepare_control(&self.db, ControlKind::Resume, standing)
-            .await.map_err(crate::scoped_head::read_error)?;
-        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, next).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, Some(Control::Resume(standing))).await
     }
 
     /// Selects a suspended Standing over the parked head `observed`. The head keeps its cut, its writer epoch and its last
@@ -2341,42 +2361,36 @@ impl DatabaseLog {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         if !end_step::takes(end_step::Write::Suspend, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
-        let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
-            .await.map_err(crate::scoped_head::read_error)?;
-        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, next).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, Control::standing(standing)).await
     }
 
     pub async fn complete_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         if !end_step::takes(end_step::Write::Resumed, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
-        let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
-            .await.map_err(crate::scoped_head::read_error)?;
-        registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, next).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, Control::standing(standing)).await
     }
 
     /// Records an incident against the pending Resume and releases its selection, so that the quarantine can be resolved.
     pub async fn quarantine_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
-            .await.map_err(crate::scoped_head::read_error)?;
-        registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, next).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, Control::standing(standing)).await
     }
 
     pub async fn resume_seat_at(&self, observed: &HeadObservation) -> WriteResult<ResumeSeat> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let predecessor = &observed.head;
-        if matches!(&predecessor.value, Head::Hot { .. }) {
+        if matches!(&predecessor.value, Head::Open { .. }) {
             return Err(crate::scoped_head::resume_refusal().into());
         }
         let annex = HeadAnnex::decode(&predecessor.annex).ok_or(Refusal::Corrupted)?;
         let control = annex.selected_control(ControlKind::Resume).ok_or(Refusal::InvalidBasis)?;
-        if !crate::scoped_head::resume_basis(matches!(&predecessor.value, Head::Cold(_)), predecessor.pool == self.db.pool) {
+        if !crate::scoped_head::resume_basis(matches!(&predecessor.value, Head::Sealed { .. }), self.holds_pool(predecessor)) {
             return Err(Refusal::InvalidBasis.into());
         }
-        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        let next = Next::Open { checkpoint: None, last_allowed: None };
         let envelope = self.seal_envelope(predecessor.version, next.clone()).with_annex(predecessor.annex.clone());
         let installed = HeadVersion(next_u64(predecessor.version.0, || Refusal::Exhausted)?);
         match self.heads().replace(Route::Resume, envelope.clone()).await {
@@ -2392,7 +2406,7 @@ impl DatabaseLog {
             Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
                 if let Ok(current) = self.observe_head().await
                     && end_step::is_this_wake(
-                        current.writer_epoch.0, installed.0, current.head.pool == self.db.pool,
+                        current.writer_epoch.0, installed.0, self.holds_pool(&current.head),
                         next.settle_unknown(predecessor.version, &current.head, current.last_seal) == SealSettlement::Landed,
                     )
                     && registers.prepared_resume(&envelope, control).await.unwrap_or(false)
@@ -2409,10 +2423,9 @@ impl DatabaseLog {
     }
 
     pub async fn move_control(&self, head: &Versioned<Head>) -> ReadResult<Option<(Uuid, Bytes)>> {
-        match self.scoped_heads() {
-            Some(registers) => registers.move_control(&self.db, head).await,
-            None => Ok(None),
-        }
+        if self.scoped_heads().is_none() { return Ok(None); }
+        let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        annex.selected_control(ControlKind::Move).map(|control| control.as_move().ok_or(Refusal::Corrupted)).transpose()
     }
 
     pub async fn require_not_moving(&self, head: &Versioned<Head>) -> ReadResult<()> {
@@ -2433,8 +2446,7 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        let control = registers.prepare_move_control(&self.db, id, body).await?;
-        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, control).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, Some(Control::moving(id, &body))).await
     }
 
     pub async fn finish_move(
@@ -2442,9 +2454,7 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        let control = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, standing)
-            .await.map_err(crate::scoped_head::read_error)?;
-        registers.commit_exact_control(&self.db, observed, ControlBasis::Moving(id.as_u128()), control).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Moving(id.as_u128()), Control::standing(standing)).await
     }
 
     pub async fn revise_move(
@@ -2452,14 +2462,13 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        let control = registers.prepare_move_control(&self.db, id, body).await?;
-        registers.commit_exact_control(&self.db, observed, ControlBasis::Moving(id.as_u128()), control).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Moving(id.as_u128()), Some(Control::moving(id, &body))).await
     }
 
     pub async fn adopt_move_at(&self, observed: &HeadObservation, id: Uuid) -> WriteResult<Sealed> {
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let control = registers.move_seal_control(&self.db, observed, id).await?;
-        let next = Next::Move { to: self.db.pool.clone() };
+        let next = Next::Move { to: log_address::group_id(&self.db.pool) };
         let envelope = self.seal_envelope(observed.head.version, next).with_register_input(RegisterInput::Move(control).encode());
         self.heads().replace(Route::Move, envelope).await
     }
@@ -2471,11 +2480,11 @@ impl DatabaseLog {
     /// Takes over the head whose control section the caller read in `decided`. The seal follows a floor, deadline or
     /// lineage edit, but a change of the control section is a fact the caller never judged: it answers `HeadMoved`.
     pub async fn seal_hot_decided(&self, decided: &Versioned<Head>) -> WriteResult<Sealed> {
-        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        let next = Next::Open { checkpoint: None, last_allowed: None };
         self.seal_over_annex_changes(decided.version, next, Route::Decided, Some(decided)).await
     }
 
-    /// Seats a successor at the handed-off Hot revision. An annex edit invalidates the selection.
+    /// Seats a successor at the handed-off open revision. An annex edit invalidates the selection.
     pub async fn seal_hot_at(&self, expected: HeadVersion) -> WriteResult<Sealed> {
         let (head, envelope) = self.hot_envelope_at(expected).await?;
         let settled = self.settle_at_fence(&head, envelope.next(), None).await?;
@@ -2493,7 +2502,7 @@ impl DatabaseLog {
     /// Settles the reservation that a recovered head keeps from the segment before it. One at or above the base of the open
     /// segment is that segment's own, and the seal that leaves the segment settles it.
     pub async fn settle_inherited_reservation(&self, head: Versioned<Head>) -> WriteResult<Versioned<Head>> {
-        let Head::Hot { genesis, .. } = &head.value else { return Ok(head) };
+        let Head::Open { genesis, .. } = &head.value else { return Ok(head) };
         if self.inherited_reservation(genesis.base, &self.read_annex(&head).await?) {
             return self.settle_row_deadline_append(head).await;
         }
@@ -2510,7 +2519,7 @@ impl DatabaseLog {
         if !end_step::takes(end_step::Write::HandOff, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
         self.require_open_seal(&observed.head).await?;
         self.check_cell_writer().await?;
-        let envelope = self.seal_envelope(expected, Next::Hot { checkpoint: None, last_allowed: None });
+        let envelope = self.seal_envelope(expected, Next::Open { checkpoint: None, last_allowed: None });
         Ok((observed.into_head(), envelope))
     }
 
@@ -2519,7 +2528,7 @@ impl DatabaseLog {
     }
 
     async fn seal_roll_with(&self, version: HeadVersion, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Sealed> {
-        let next = Next::Hot { checkpoint, last_allowed: None };
+        let next = Next::Open { checkpoint, last_allowed: None };
         self.seal_over_annex_changes(version, next, Route::Roll(from), None).await
     }
 
@@ -2527,8 +2536,9 @@ impl DatabaseLog {
     /// where the head reserves a row-deadline append this seals the roll itself, with the reservation settled at the fenced
     /// end. Once that began, a refusal does not give the writer back.
     pub async fn reseal(
-        &self, writer: Box<dyn Writer>, checkpoint: Option<Checkpoint>,
+        &self, writer: Box<dyn Writer>, handover: Option<RootedCheckpoint>,
     ) -> std::result::Result<Box<dyn Writer>, ResealFailed> {
+        let checkpoint = handover.map(RootedCheckpoint::into_checkpoint);
         let version = match self.reserved_at(writer.segment().id).await {
             Ok(Some(version)) => version,
             Ok(None) => return writer.reseal(checkpoint).await,
@@ -2552,13 +2562,13 @@ impl DatabaseLog {
         Ok(annex.has_pending_row_deadline_append().then_some(head.version))
     }
 
-    /// The annex that a new segment over the Hot `head` takes, where `head` reserves a row-deadline append. The reservation is
+    /// The annex that a new segment over the open `head` takes, where `head` reserves a row-deadline append. The reservation is
     /// decided at the fenced end of the segment. The seal fences again and finds the same end, and it goes over exactly the
     /// version of `head`, so an annex written since then refuses it. `rolls` is the segment that a roll leaves.
     async fn settle_at_fence(
         &self, head: &Versioned<Head>, next: &Next, rolls: Option<SegmentId>,
     ) -> WriteResult<Option<Bytes>> {
-        if self.scoped_heads().is_none() || !matches!(next, Next::Hot { .. }) { return Ok(None); }
+        if self.scoped_heads().is_none() || !matches!(next, Next::Open { .. }) { return Ok(None); }
         let Some(segment) = head.value.segment() else { return Ok(None) };
         let mut annex = self.read_annex(head).await?;
         if annex.row_deadline_append.is_none() { return Ok(None); }
@@ -2570,7 +2580,7 @@ impl DatabaseLog {
             self.segments().as_ref(), &self.db, &head.value, Some(end), &annex, replication,
         ).await?;
         annex.row_deadline_append = None;
-        Ok(Some(self.prepare_seal_annex(annex, None).await?))
+        Ok(Some(annex.encode()?))
     }
 
     async fn prepare_seal_over_annex(
@@ -2604,55 +2614,66 @@ impl DatabaseLog {
         Err(Refusal::Busy.into())
     }
 
-    /// Selects terminal evidence at the exact predecessor through Logkeeper's sole seal entry.
-    pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<Sealed> {
-        let envelope = self.prepare_terminal_at(version, next, evidence).await?;
+    /// Ends the log at the exact predecessor, and selects `evidence` in the same write.
+    ///
+    /// `last_masking` is the last record of the log at its end that masks earlier ones. The annex keeps the greater of it and
+    /// its own. A caller that does not know it passes the end.
+    pub async fn seal_terminal_at(
+        &self, version: HeadVersion, ending: LogEnding, last_masking: Lsn, evidence: Bytes,
+    ) -> WriteResult<Sealed> {
+        let envelope = self.prepare_terminal_at(version, ending, last_masking, evidence).await?;
         // An End without a root is written only after the register asked the keepers of the segment it gives up.
         let _asker = self.scoped_heads().map(|registers| registers.bind_loss_asker(self.clone()));
         self.heads().replace(Route::End, envelope).await
     }
 
     /// The incident and the keeper fence must select one batch in the same End CAS.
-    pub async fn seal_held_terminal_at(&self, version: HeadVersion, held: BatchSeal, evidence: Bytes) -> WriteResult<Sealed> {
-        let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(held.last), evidence).await?;
+    pub async fn seal_held_terminal_at(
+        &self, version: HeadVersion, held: BatchSeal, last_masking: Lsn, evidence: Bytes,
+    ) -> WriteResult<Sealed> {
+        let envelope = self.prepare_terminal_at(version, LogEnding::Drop { through: held.last }, last_masking, evidence).await?;
         self.heads().replace(Route::EndHeld(held), envelope).await
     }
 
-    async fn prepare_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<SealEnvelope> {
+    async fn prepare_terminal_at(
+        &self, version: HeadVersion, ending: LogEnding, last_masking: Lsn, evidence: Bytes,
+    ) -> WriteResult<SealEnvelope> {
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-        let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
+        let (ending, succession) = ending.into_ending();
         // A restore's own turn ends nothing, so an ordinary End waits for it.
         let ending_turn = self.restore_turn().filter(|turn| turn.ends());
         let observed = registers.read(&self.db, ending_turn).await?;
         check_seal_predecessor(&observed.head, version)?;
         self.require_open_seal(&observed.head).await?;
         let mut annex = self.read_annex(&observed.head).await?;
-        if let Ending::Terminal { expected_end, .. } | Ending::Split { expected_end, .. } = ending {
-            let roots = crate::deadline::decided_row_deadline_roots(
-                self.segments().as_ref(), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.now().replication(),
-            ).await?;
-            annex.retained_deadline_slots = roots.slots;
-            annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
-            annex.row_deadline_append = None;
-        } else if let Ending::Lost { durable, .. } = ending {
+        match &ending {
+            Ending::Closed { expected_end, .. } => {
+                let roots = crate::deadline::decided_row_deadline_roots(
+                    self.segments().as_ref(), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.now().replication(),
+                ).await?;
+                annex.retained_deadline_slots = roots.slots;
+                annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
+            }
             // An ended head takes no settlement, so a reservation left here would keep every later review waiting.
-            annex.row_deadlines = self.lost_roots(
-                &observed.head.value, &annex, durable.as_ref().map(|checkpoint| checkpoint.through),
-            ).await?;
-            annex.row_deadline_append = None;
+            Ending::Lost { durable, .. } => {
+                annex.row_deadlines = self.lost_roots(
+                    &observed.head.value, &annex, durable.as_ref().map(|checkpoint| checkpoint.through),
+                ).await?;
+            }
         }
+        annex.row_deadline_append = None;
+        annex.last_masking = annex.last_masking.max(last_masking);
+        annex.succession = succession;
         // The head shows the order from the same write that ends it.
         annex.end_order = crate::end_order::stated_order(&evidence)?;
-        let control = registers.prepare_control(&self.db, ControlKind::Terminal, evidence)
-            .await.map_err(crate::scoped_head::read_error)?;
-        let prepared = self.prepare_seal_annex(annex, Some(control)).await?;
-        Ok(self.seal_envelope(version, next).with_annex(prepared))
+        annex.control = Some(Control::Terminal { digest: registers.keep_evidence(&self.db, EvidenceKind::Terminal, evidence).await? });
+        Ok(self.seal_envelope(version, Next::End(ending)).with_annex(annex.encode()?))
     }
 
     /// The deadline roots that a declared loss of the open segment leaves, without a read of that segment. A reservation that
     /// the recovery of a held batch left below it belongs to its predecessor, which is not lost.
     pub(crate) async fn lost_roots(&self, head: &Head, annex: &HeadAnnex, durable: Option<Lsn>) -> ReadResult<RowDeadlineRoots> {
-        if let Head::Hot { genesis, .. } = head && self.inherited_reservation(genesis.base, annex) {
+        if let Head::Open { genesis, .. } = head && self.inherited_reservation(genesis.base, annex) {
             return crate::deadline::decided_row_deadline_roots(
                 self.segments().as_ref(), &self.db, head, Some(genesis.predecessor_end()), annex, self.verifier.now().replication(),
             ).await;
@@ -2660,19 +2681,8 @@ impl DatabaseLog {
         crate::deadline::roots_at_durable_point(head, annex, durable)
     }
 
-    async fn prepare_seal_annex(&self, mut annex: HeadAnnex, control: Option<ControlDigest>) -> ReadResult<Bytes> {
-        if let Some(control) = control {
-            annex.control = Bytes::new();
-            annex.control_digest = Some(control);
-        }
-        match self.scoped_heads() {
-            Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error),
-            None => annex.encode(),
-        }
-    }
-
     fn seal_envelope(&self, expected: HeadVersion, next: Next) -> SealEnvelope {
-        let envelope = SealEnvelope::new(&self.db, expected, next);
+        let envelope = SealEnvelope::new(&self.log_ref(), expected, next);
         match self.restore_turn() {
             Some(turn) => envelope.with_register_input(turn.register_input()),
             None => envelope,
@@ -2688,15 +2698,12 @@ impl DatabaseLog {
 
     fn require_same_control(decided: &Versioned<Head>, current: &Versioned<Head>) -> ReadResult<()> {
         let annex = |head: &Versioned<Head>| HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted);
-        let (over, now) = (annex(decided)?, annex(current)?);
-        if change_step::decision_stands(over.control == now.control, over.control_digest == now.control_digest) {
-            return Ok(());
-        }
+        if annex(decided)?.control == annex(current)?.control { return Ok(()); }
         Err(Refusal::HeadMoved { current: Box::new(current.clone()) })
     }
 
     async fn require_open_seal(&self, current: &Versioned<Head>) -> ReadResult<()> {
-        if current.pool != self.db.pool && self.scoped_heads().is_some() {
+        if !self.holds_pool(current) && self.scoped_heads().is_some() {
             return Err(Refusal::HeadMoved { current: Box::new(current.clone()) });
         }
         self.require_not_moving(current).await?;
@@ -2711,7 +2718,7 @@ impl DatabaseLog {
         &self, previous: HeadObservation, current: Box<Versioned<Head>>,
     ) -> ReadResult<HeadObservation> {
         let found = |head: &Versioned<Head>| change_step::Found {
-            version: head.version.0, same_pool: head.pool == previous.head.pool,
+            version: head.version.0, same_pool: head.owner == previous.head.owner,
             annex_only: head.differs_only_by_annex(&previous.head),
         };
         if !change_step::annex_moved(previous.head.version.0, found(&*current)) {
@@ -2730,14 +2737,40 @@ impl DatabaseLog {
     pub async fn require_end_envelope(&self, head: &Versioned<Head>) -> ReadResult<()> {
         if crate::lost_end::LostEnd::is_lost(&head.value) {
             self.lost_segment(head).await?;
-        } else if let Some(registers) = self.scoped_heads() {
-            registers.read_control_record(&self.db, &head.annex, ControlKind::Terminal).await?;
+        } else if self.scoped_heads().is_some() {
+            self.terminal_evidence(head).await?;
         }
         Ok(())
     }
 
-    /// The segment whose loss ended this log, as the control record committed with the End names it. `None` for any
-    /// other head, and for a log with no scoped register, whose End has no control record.
+    /// What the End of `head` was decided on.
+    pub async fn terminal_evidence(&self, head: &Versioned<Head>) -> ReadResult<Bytes> {
+        self.scoped_heads().ok_or(Refusal::InvalidBasis)?.terminal_evidence(&self.db, &head.annex).await
+    }
+
+    /// Stores evidence of this database before a write that names it ([`ScopedHeadRegisters::keep_evidence`]).
+    pub async fn keep_evidence(&self, kind: EvidenceKind, body: Bytes) -> WriteResult<EvidenceDigest> {
+        self.scoped_heads().ok_or(Refusal::InvalidBasis)?.keep_evidence(&self.db, kind, body).await
+    }
+
+    /// The evidence of this database that a head or a record names.
+    pub async fn evidence(&self, kind: EvidenceKind, digest: EvidenceDigest) -> ReadResult<Bytes> {
+        self.scoped_heads().ok_or(Refusal::InvalidBasis)?.evidence(&self.db, kind, digest).await
+    }
+
+    /// Occupies the head slot of a database that was reserved and never born.
+    pub async fn retire_unborn(&self, order: RetireUnborn) -> WriteResult<RetireUnbornOutcome> {
+        if !order.child.same_database(&self.db) { return Err(Refusal::NotInScope.into()); }
+        self.scoped_heads().ok_or(Refusal::InvalidBasis)?.retire_unborn(order).await
+    }
+
+    /// The receipt in the head slot of this database, if it was retired before its birth.
+    pub async fn unborn_receipt(&self) -> ReadResult<Option<UnbornFenceReceipt>> {
+        self.scoped_heads().ok_or(Refusal::InvalidBasis)?.unborn_receipt(&self.db).await
+    }
+
+    /// The segment whose loss ended this log, as the evidence that the End selected names it. `None` for any
+    /// other head, and for a log with no scoped register, whose End has no evidence.
     pub async fn lost_segment(&self, head: &Versioned<Head>) -> ReadResult<Option<SegmentRef>> {
         Ok(self.loss_record(head).await?.map(|(_, segment)| segment))
     }
@@ -2755,19 +2788,16 @@ impl DatabaseLog {
     }
 
     async fn loss_record(&self, head: &Versioned<Head>) -> ReadResult<Option<(crate::lost_end::LossRecord, SegmentRef)>> {
-        let Head::End { cause: EndCause::Lost { .. }, end, basis, .. } = &head.value else { return Ok(None); };
-        let Some(registers) = self.scoped_heads() else { return Ok(None); };
-        let record = registers.read_control_record(&self.db, &head.annex, ControlKind::Terminal).await?;
+        let Head::Ended { cut, cause: EndCause::Lost { durable, certificate } } = &head.value else { return Ok(None); };
+        if self.scoped_heads().is_none() { return Ok(None); }
+        let record = self.terminal_evidence(head).await?;
         let record: crate::lost_end::LossRecord = serde_json::from_slice(&record).map_err(|_| Refusal::Corrupted)?;
-        let segment = record.checked_segment(&self.db, head.version, *end, basis, self.verifier.as_ref())?;
+        let segment = record.checked_segment(&self.db, head.version, cut.through, durable, certificate, self.verifier.as_ref())?;
         Ok(Some((record, segment)))
     }
 
-    pub async fn read_annex(&self, observed: &Versioned<Head>) -> ReadResult<crate::head_annex::HeadAnnex> {
-        match self.scoped_heads() {
-            Some(registers) => registers.open_annex(&self.db, &observed.annex).await.map_err(crate::scoped_head::read_error),
-            None => crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted),
-        }
+    pub async fn read_annex(&self, observed: &Versioned<Head>) -> ReadResult<HeadAnnex> {
+        HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)
     }
 
     /// The annex of `head`, to be changed and sent back over the same head.
@@ -2778,16 +2808,11 @@ impl DatabaseLog {
 
     /// The one path every annex change takes: `annex`, opened by [`Self::open_annex`] and changed, is compare-and-set at the
     /// version of the head that it was opened from, so no caller chooses the version. A moving head is refused first, and the
-    /// scoped register externalizes the neutral record and gates a resuming head, so no caller encodes an annex or chooses
-    /// those checks itself.
+    /// scoped register gates a resuming head, so no caller encodes an annex or chooses those checks itself.
     pub(crate) async fn update_annex(&self, annex: Staged<Versioned<Head>, HeadAnnex>) -> WriteResult<Versioned<Head>> {
-        let (head, mut annex) = annex.into_parts();
+        let (head, annex) = annex.into_parts();
         self.require_not_moving(&head).await?;
-        let bytes = match self.scoped_heads() {
-            Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error)?,
-            None => annex.encode()?,
-        };
-        self.heads().set_annex(&self.db, head.version, bytes).await
+        self.heads().set_annex(&self.db, head.version, annex.encode()?).await
     }
 
     /// One send of an annex change that its sender prepares again over each head it finds. `None`: another write moved
@@ -2805,30 +2830,17 @@ impl DatabaseLog {
         }
     }
 
-    /// Opens the Cell standing named by the observed head's annex.
+    /// The standing that the head selects, or the one that its pending Resume carries.
     pub async fn control_annex(&self, observed: &Versioned<Head>) -> ReadResult<Bytes> {
-        match self.scoped_heads() {
-            Some(registers) => {
-                let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
-                let kind = if annex.control_digest.is_some_and(|control| control.kind == ControlKind::Resume) {
-                    ControlKind::Resume
-                } else {
-                    ControlKind::Standing
-                };
-                registers.read_control_record(&self.db, &observed.annex, kind).await
-            }
-            None => {
-                let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
-                if annex.control_digest.is_some() { return Err(Refusal::Corrupted); }
-                Ok(annex.control)
-            }
-        }
+        let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        let resuming = annex.selected_control(ControlKind::Resume).is_some();
+        annex.control_body(if resuming { ControlKind::Resume } else { ControlKind::Standing })
     }
 
-    /// Whether the Hot head carries a quarantine mark. A head that is not Hot has no segment to roll.
+    /// Whether the open head carries a quarantine mark. Any other head has no segment to roll.
     pub async fn quarantined(&self) -> ReadResult<bool> {
         let head = self.observe_head().await?.into_head();
-        if !matches!(&head.value, Head::Hot { .. }) {
+        if !matches!(&head.value, Head::Open { .. }) {
             return Ok(false);
         }
         self.require_not_moving(&head).await?;
@@ -2867,7 +2879,7 @@ impl DatabaseLog {
         }
         {
             let mut annex = self.open_annex(observed.into_head()).await?;
-            if !annex.value_mut().lineage_stamps.insert(namespace) { return Ok(true); }
+            if !annex.value_mut().stamp_lineage(namespace)? { return Ok(true); }
             if let Some(kept) = self.resend_annex(sends, annex).await? {
                 if !self.read_annex(&kept).await?.lineage_stamps.contains(&namespace) {
                     return Err(Refusal::Corrupted.into());
@@ -2885,84 +2897,41 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
         let mut open = self.open_annex(observed).await?;
-        let annex = open.value_mut();
-        let form = end_step::form(control.is_empty(), self.scoped_heads().is_some(), annex.control_digest.is_some());
-        match (form, self.scoped_heads()) {
-            (end_step::Form::Default, _) => {
-                annex.control = control;
-                annex.control_digest = None;
-                annex.neutral_digest = None;
-            }
-            (end_step::Form::Record, Some(registers)) => {
-                let digest = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, control)
-                    .await.map_err(crate::scoped_head::read_error)?;
-                annex.control = Bytes::new();
-                annex.control_digest = Some(digest);
-            }
-            (end_step::Form::Inline, _) => annex.control = control,
-            (end_step::Form::Record | end_step::Form::Refused, _) => return Err(Refusal::Corrupted.into()),
-        }
+        open.value_mut().control = Control::standing(control);
         self.update_annex(open).await
     }
 
     async fn birth_feed_key(&self) -> WriteResult<FeedKey> {
         let Some(lookup) = self.scoped_heads().and_then(|registers| registers.feed_keys()) else {
-            return Ok(FeedKey::for_database(self.db.db));
+            return Ok(FeedKey::for_log(log_address::log_id(self.db.db)));
         };
         let key = lookup.feed_key(&self.db).await.map_err(crate::scoped_head::read_error)?;
         FeedKey::new(key).ok_or_else(|| Refusal::InvalidBasis.into())
     }
 
+    /// Creates a database on the birth root that `root` refers to. The caller stored the root object first. A birth stands at
+    /// position zero of its own log, and Logkeeper keeps the digest of `root` alone.
     pub async fn create(&self, root: Bytes) -> WriteResult<Versioned<Head>> {
-        self.create_with_deadlines(root, crate::deadline::RowDeadlineRoots::default()).await
+        self.create_with_deadlines(root, RowDeadlineRoots::default()).await
     }
 
-    /// Creates a database on a root that no checkpoint of this pool covers but that continues another database's deadlines.
-    /// Its slot roots, its standing and the Cold birth become visible in the same create-only head put.
+    /// Creates a database that inherits deadlines or a standing: a fork child, an import, or the successor of a loss. Its slot
+    /// roots, its standing and its birth become visible in the same create-only head put.
     pub async fn create_with_deadlines(
         &self, root: Bytes, annex: impl Into<crate::scoped_head::BirthAnnex>,
     ) -> WriteResult<Versioned<Head>> {
-        let feed_key = self.birth_feed_key().await?;
-        let annex = self.prepare_birth_annex(annex.into()).await?;
-        self.heads().birth(&self.db, Birth { image: ColdImage::empty(root), feed_key, annex }).await
-    }
-
-    /// The birth carries the exact bounded annex, including the immutable
-    /// standing reference. Concurrent attempts never share pending state.
-    async fn prepare_birth_annex(&self, birth: crate::scoped_head::BirthAnnex) -> ReadResult<Bytes> {
-        let control_digest = if birth.standing.is_empty() {
-            None
-        } else {
-            let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
-            Some(registers.prepare_control(&self.db, ControlKind::Standing, birth.standing)
-                .await.map_err(crate::scoped_head::read_error)?)
-        };
-        HeadAnnex { row_deadlines: birth.row_deadlines, control_digest, ..HeadAnnex::default() }.encode()
-    }
-
-    /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
-    pub async fn adopt_fork(&self, root: Bytes, basis: RootBasis) -> WriteResult<Versioned<Head>> {
-        self.adopt_fork_with_deadlines(root, basis, crate::deadline::RowDeadlineRoots::default()).await
-    }
-
-    /// The inherited slot roots, the standing and the Cold birth become visible in the same create-only head put.
-    pub async fn adopt_fork_with_deadlines(
-        &self, root: Bytes, basis: RootBasis, annex: impl Into<crate::scoped_head::BirthAnnex>,
-    ) -> WriteResult<Versioned<Head>> {
         let annex = annex.into();
         let feed_key = self.birth_feed_key().await?;
-        self.adopt_fork_with_feed_key(root, basis, annex, feed_key).await
+        self.create_with_feed_key(root, annex, feed_key).await
     }
 
     /// Creates a reserved fork with the immutable feed key admitted by PrepareFork.
-    pub async fn adopt_fork_with_feed_key(
-        &self, root: Bytes, basis: RootBasis, annex: impl Into<crate::scoped_head::BirthAnnex>, feed_key: FeedKey,
+    pub async fn create_with_feed_key(
+        &self, root: Bytes, annex: impl Into<crate::scoped_head::BirthAnnex>, feed_key: FeedKey,
     ) -> WriteResult<Versioned<Head>> {
-        let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
-        let annex = self.prepare_birth_annex(annex.into()).await?;
-        let cut = fork_child(parent, *cap);
-        let birth = Birth { image: ColdImage { root, cut, basis }, feed_key, annex };
-        self.heads().birth(&self.db, birth).await
+        let crate::scoped_head::BirthAnnex { row_deadlines, standing } = annex.into();
+        let annex = HeadAnnex { row_deadlines, control: Control::standing(standing), ..HeadAnnex::default() }.encode()?;
+        self.heads().birth(&self.db, Birth { annex, opaque_root_digest: root_digest(&root), feed_key }).await
     }
 
     /// A suspended park may carry a writer seal instead of the fence.
@@ -2981,7 +2950,7 @@ impl DatabaseLog {
                 let stands = fence.as_ref().map(|(_, end, chain)| (end.0, *chain == checkpoint.chain));
                 match (end_step::fenced(stands, checkpoint.through.0), fence) {
                     (end_step::Fenced::AsSealed, Some((certificate, end, chain))) => Ok(Cow::Owned(Checkpoint::sealed(
-                        segment, end, chain, checkpoint.root, checkpoint.last_masking, certificate, Some(*batch_seal),
+                        segment, end, chain, checkpoint.opaque_root_digest, certificate, Some(*batch_seal),
                     ))),
                     (end_step::Fenced::Unknown, _) => Err(Refusal::NotFenced),
                     (end_step::Fenced::Elsewhere | end_step::Fenced::AsSealed, _) => Err(Refusal::InvalidBasis),
@@ -2993,12 +2962,12 @@ impl DatabaseLog {
     /// The seal of `segment` that `named`, a checkpoint of its own, reads under. A fence certificate alone proves an end some
     /// quorum reached, and only the installed chain says which end the segment has.
     pub async fn named_read_basis(
-        &self, segment: &SegmentRef, named: &NamedCheckpoint, roots: &dyn RootFetch,
+        &self, segment: &SegmentRef, named: &NamedCheckpoint, root: &ProvenRoot,
         unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> ReadResult<NamedCheckpoint> {
         match self.sealed_read_basis(segment, named.checkpoint()).await? {
             std::borrow::Cow::Borrowed(_) => Ok(named.clone()),
-            std::borrow::Cow::Owned(sealed) => self.name_checkpoint_past(&sealed, roots, unheld).await,
+            std::borrow::Cow::Owned(sealed) => self.name_checkpoint_past(&sealed, root, unheld).await,
         }
     }
 
@@ -3011,16 +2980,21 @@ impl DatabaseLog {
     /// and positively regionally retired (`Tombstoned`) keys. Only [`SegmentKeyState::Tombstoned`]
     /// is positive retirement evidence.
     pub async fn segment_key_state(&self, db: &DbRef, segment: SegmentId) -> SegmentKeyState {
-        if !db.same_database(&self.db) {
+        self.log_key_state(&log_address::log_ref(db), segment).await
+    }
+
+    /// [`Self::segment_key_state`] by the log that evidence of Logkeeper names.
+    async fn log_key_state(&self, log: &LogRef, segment: SegmentId) -> SegmentKeyState {
+        if !log.same_log(&self.log_ref()) {
             return SegmentKeyState::Inaccessible(Refusal::InvalidBasis);
         }
-        observe_key_state(self.segment_keys.as_ref(), &db.pool.domain, db.db, segment).await
+        observe_key_state(self.segment_keys.as_ref(), &log.owner.scope, log.log, segment).await
     }
 
     /// The key of `segment`, if it is gone for good: both regions hold its permanent tombstone. A state that can't be read is
     /// neither a yes nor a no, so it is an error that a later read can end.
-    pub(crate) async fn gone_key(&self, db: &DbRef, segment: SegmentId) -> Result<Option<GoneKey>> {
-        let key = self.segment_key_state(db, segment).await;
+    pub(crate) async fn gone_key(&self, log: &LogRef, segment: SegmentId) -> Result<Option<GoneKey>> {
+        let key = self.log_key_state(log, segment).await;
         match key_step::gone(key.told(), segment.0) {
             key_step::Gone::Yes(gone) => Ok(Some(gone)),
             key_step::Gone::NotYet => Ok(None),
@@ -3031,13 +3005,13 @@ impl DatabaseLog {
     /// Sample the exact key after the description attempt, including silence.
     /// A missing description leaves the older prefix to the retirement journal.
     pub(crate) async fn retirement_after_description(
-        &self, db: &DbRef, id: SegmentId, description: ReadResult<Option<SegmentRef>>,
+        &self, log: &LogRef, id: SegmentId, description: ReadResult<Option<SegmentRef>>,
     ) -> ReadResult<SegmentRetirementProbe> {
         let told = match &description {
             Ok(Some(segment)) => key_step::Description::Segment {
                 consistent: segment.consistent(),
                 asked: segment.id == id,
-                same_database: segment.db().same_database(db),
+                same_database: segment.log_ref().same_log(log),
                 bound: segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()),
             },
             Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Unreachable | Refusal::Busy) =>
@@ -3051,7 +3025,7 @@ impl DatabaseLog {
             (key_step::Described::Opened | key_step::Described::Refused, Err(error)) => return Err(error),
             (key_step::Described::Refused, Ok(_)) => return Err(Refusal::Corrupted),
         };
-        let key = self.segment_key_state(db, id).await;
+        let key = self.log_key_state(log, id).await;
         Ok(SegmentRetirementProbe::observed(key, opened, keeper))
     }
 
@@ -3062,11 +3036,11 @@ impl DatabaseLog {
         let logkeeper_contract::Predecessor::Segment { id, .. } = &above.genesis.predecessor else {
             return Ok(None);
         };
-        if !above.consistent() || !above.db().same_database(&self.db) {
+        if !above.consistent() || !self.owns(above) {
             return Err(Refusal::InvalidBasis);
         }
         let description = self.segments().predecessor(above).await;
-        self.retirement_after_description(above.db(), *id, description).await.map(Some)
+        self.retirement_after_description(above.log_ref(), *id, description).await.map(Some)
     }
 
     /// The segment with `header`, ended at `through`, when all it holds is the record of the newest restore that the public head
@@ -3084,38 +3058,42 @@ impl DatabaseLog {
     /// A sealed read can race a delete after the first Live observation.
     /// A read refusal alone never settles a regional disposal obligation.
     pub async fn probe_parked_retirement(
-        &self, checkpoint: &Checkpoint, roots: &dyn RootFetch,
+        &self, checkpoint: &Checkpoint, root: Option<&ProvenRoot>,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
-        self.probe_parked_retirement_past(checkpoint, roots, &[]).await
+        self.probe_parked_retirement_past(checkpoint, root, &[]).await
     }
 
     /// Probe a park below missing intermediate segments with the same evidence as the drop.
+    ///
+    /// `root` is the root of `checkpoint`, read back, and `None` where its object is gone. That never names a checkpoint: a
+    /// segment whose key is live then stays undropped.
     pub async fn probe_parked_retirement_past(
-        &self, checkpoint: &Checkpoint, roots: &dyn RootFetch, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, checkpoint: &Checkpoint, root: Option<&ProvenRoot>, unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let genesis = checkpoint.genesis();
-        if !genesis.db.same_database(&self.db) {
+        if !genesis.log_ref.same_log(&self.log_ref()) {
             return Ok(None);
         }
         self.verifier.now().replication().refuse_other(&genesis.members)?;
         checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Refusal::InvalidBasis)?;
         let id = genesis.id();
         if let Some(segment) = self.restore_segment(genesis, checkpoint.through).await? {
-            return self.retirement_after_description(&genesis.db, id, Ok(Some(segment))).await.map(Some);
+            return self.retirement_after_description(&genesis.log_ref, id, Ok(Some(segment))).await.map(Some);
         }
-        let description = self.segments().genesis(&genesis.db, id, &genesis.members).await.map(Some);
-        let probe = self.retirement_after_description(&genesis.db, id, description).await?;
+        let description = self.segments().genesis(&genesis.log_ref, id, &genesis.members).await.map(Some);
+        let probe = self.retirement_after_description(&genesis.log_ref, id, description).await?;
         let SegmentRetirementProbe::Undropped { segment, key } = probe else {
             return Ok(Some(probe));
         };
         if key != SegmentKeyState::Live {
             return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
         }
+        // A newer root replaced this one, or a segment above it is gone. The parked segment goes under the newer root.
+        let Some(root) = root else { return Ok(Some(SegmentRetirementProbe::Undropped { segment, key })) };
         let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
-        let sealed = match self.name_checkpoint_past(&sealed, roots, unheld).await {
+        let sealed = match self.name_checkpoint_past(&sealed, root, unheld).await {
             Ok(sealed) => sealed,
-            // A newer root replaced this one, or a segment above it is gone. The parked segment goes under the newer root.
-            Err(Refusal::RootAbsent | Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
                 return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
             }
             Err(error) => return Err(error),
@@ -3131,7 +3109,7 @@ impl DatabaseLog {
         };
         // Even a successful payload can come from a cached lease. A trim
         // or empty page need not touch the key at all.
-        let latest = self.segment_key_state(&genesis.db, id).await;
+        let latest = self.log_key_state(&genesis.log_ref, id).await;
         if key_step::undecided(missing.is_some(), latest.told()) {
             return Err(SegmentRetirementProbe::unresolved_refusal(&latest, missing.as_ref()));
         }
@@ -3186,10 +3164,10 @@ impl DatabaseLog {
         &self, checkpoint: &Checkpoint, at: Lsn,
     ) -> ReadResult<HistoryRead<SegmentRef>> {
         let header = checkpoint.genesis();
-        if !header.db.same_database(&self.db) {
+        if !header.log_ref.same_log(&self.log_ref()) {
             return Err(Refusal::InvalidBasis);
         }
-        match self.segments().genesis(&header.db, header.id(), &header.members).await {
+        match self.segments().genesis(&header.log_ref, header.id(), &header.members).await {
             Ok(segment) => Ok(HistoryRead::Held(segment)),
             Err(refusal) => gone_segment(refusal, (header.id(), header.base, checkpoint.through), at, true, || Ok(None))
                 .map(TombstonedExtent::into_history_read),
@@ -3214,7 +3192,7 @@ impl DatabaseLog {
             Err(refusal) => {
                 // An empty segment ends before its base. The loss of a lapsed one then names its end.
                 let at = if matches!(refusal, Refusal::Lapsed) { (*base).min(*end) } else { *base };
-                gone_segment(refusal, (*id, *base, *end), at, current.db().same_database(&self.db),
+                gone_segment(refusal, (*id, *base, *end), at, self.owns(current),
                     || logkeeper_contract::puncture_coverage(current, *end)).map(TombstonedExtent::into_history_holding)
             }
         }
@@ -3228,10 +3206,10 @@ impl DatabaseLog {
         classify_read_refusal(self.segments().as_ref(), segment, at, segment_end, refusal).await
     }
 
-    /// Reads the latest batch seal in the Hot segment selected by `observed`.
+    /// Reads the latest batch seal in the open segment selected by `observed`.
     pub async fn latest_seal_from(&self, observed: &HeadObservation) -> ReadResult<Option<BatchSeal>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
-        check_head_identity(&self.db, &observed.head.value)?;
+        check_head_identity(&self.log_ref(), &observed.head.value)?;
         let Some(segment) = observed.head.value.segment() else { return Ok(None) };
         observed.with_seal_read(self.segments().latest_seal(&segment)).await
     }
@@ -3242,14 +3220,14 @@ impl DatabaseLog {
     }
 
     async fn initial_held_segment(&self, head: &Head) -> ReadResult<Option<SegmentRef>> {
-        check_head_identity(&self.db, head)?;
+        check_head_identity(&self.log_ref(), head)?;
         match head {
-            Head::Hot { genesis, .. } => Ok(Some(SegmentRef::new(genesis.clone()))),
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Ok(Some(SegmentRef::new((**last).clone()))),
+            Head::Open { genesis, .. } => Ok(Some(SegmentRef::new(genesis.clone()))),
+            Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } => Ok(Some(SegmentRef::new((**last).clone()))),
             parked => {
                 let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
                 let header = checkpoint.genesis();
-                match self.segments().genesis(&header.db, header.id(), &header.members).await {
+                match self.segments().genesis(&header.log_ref, header.id(), &header.members).await {
                     Ok(segment) => Ok(Some(segment)),
                     Err(refusal) if terminal_segments::undescribed(&refusal) => Ok(None),
                     Err(refusal) => Err(refusal),
@@ -3260,7 +3238,7 @@ impl DatabaseLog {
 
     async fn read_checkpoint_genesis(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
         let header = checkpoint.genesis();
-        match self.segments().genesis(&header.db, header.id(), &header.members).await {
+        match self.segments().genesis(&header.log_ref, header.id(), &header.members).await {
             Ok(older) => Ok(Some(older)),
             Err(refusal) if terminal_segments::undescribed(&refusal) => Ok(None),
             Err(refusal) => Err(refusal),
@@ -3282,7 +3260,7 @@ impl DatabaseLog {
     fn has_held_predecessor(&self, segment: &SegmentRef) -> bool {
         match &segment.genesis.predecessor {
             logkeeper_contract::Predecessor::Segment { .. } => true,
-            logkeeper_contract::Predecessor::Checkpoint(checkpoint) => checkpoint.db.same_database(&self.db),
+            logkeeper_contract::Predecessor::Checkpoint(checkpoint) => checkpoint.log_ref.same_log(&self.log_ref()),
             _ => false,
         }
     }
@@ -3296,7 +3274,7 @@ impl DatabaseLog {
             segment = older;
             went_down = true;
         }
-        Ok(match walk_step::standing(matches!(head, Head::Hot { .. }), went_down) {
+        Ok(match walk_step::standing(matches!(head, Head::Open { .. }), went_down) {
             walk_step::Standing::Open => HeldSegment::Open,
             walk_step::Standing::Sealed => HeldSegment::Sealed,
         })
@@ -3329,25 +3307,25 @@ impl DatabaseLog {
 
     /// Classifies what `head`'s predecessor chain holds for `at` using authentic keeper and key-home evidence.
     pub async fn segment_holding_from(&self, head: &Head, at: Lsn) -> ReadResult<HistoryHolding> {
-        resolve_history_holding(self.segments().as_ref(), &self.db, head, at).await
+        resolve_history_holding(self.segments().as_ref(), &self.log_ref(), head, at).await
     }
 
     /// Checks a head of this database as read ([`Head::check_basis`]), including
-    /// the retained predecessor of a hot or final segment, even on a first read.
-    /// The head carries its own root bytes, which the basis names by digest, so nothing is fetched.
+    /// the retained predecessor of an open or final segment, even on a first read.
+    /// The root behind a sealed head is not read: the head names it by digest ([`ProvenRoot`]).
     pub fn check_head(&self, head: &Head) -> ReadResult<()> {
-        check_head_identity(&self.db, head)?;
+        check_head_identity(&self.log_ref(), head)?;
         let verifier = self.verifier.as_ref();
         let genesis = match head {
-            Head::Hot { genesis, .. } => Some(genesis),
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.as_ref()),
+            Head::Open { genesis, .. } => Some(genesis),
+            Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } => Some(last.as_ref()),
             _ => None,
         };
         if let Some(genesis) = genesis {
             verifier.now().replication().refuse_other(&genesis.members)?;
             genesis.verify_kept(verifier).map_err(|_| Refusal::Corrupted)?;
         }
-        head.check_basis(&self.db, verifier)
+        head.check_basis(&self.log_ref(), verifier)
     }
 }
 
@@ -3377,40 +3355,40 @@ pub(crate) fn segment_key_state_from_observation(
     }
 }
 
-pub(crate) async fn observe_key_state(
-    keys: &dyn SegmentKeys, domain: &DomainId, db: DbId, segment: SegmentId,
+async fn observe_key_state(
+    keys: &dyn SegmentKeys, scope: &ScopeId, log: LogId, segment: SegmentId,
 ) -> SegmentKeyState {
-    segment_key_state_from_observation(keys.observe_retirement(domain, db, segment).await)
+    segment_key_state_from_observation(keys.observe_retirement(scope, log, segment).await)
 }
 
-fn check_head_identity(db: &DbRef, head: &Head) -> ReadResult<()> {
+fn check_head_identity(log: &LogRef, head: &Head) -> ReadResult<()> {
     match head {
-        Head::Hot { genesis, segment, writer } if !genesis.db.same_database(db)
+        Head::Open { genesis, segment, writer } if !genesis.log_ref.same_log(log)
             || genesis.id() != *segment || genesis.writer != *writer => Err(Refusal::InvalidBasis),
-        Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. }
-            if !last.db.same_database(db) => Err(Refusal::InvalidBasis),
+        Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. }
+            if !last.log_ref.same_log(log) => Err(Refusal::InvalidBasis),
         _ => Ok(()),
     }
 }
 
 async fn initial_history_segment(
-    segments: &dyn SegmentReads, db: &DbRef, head: &Head, at: Lsn,
+    segments: &dyn SegmentReads, log: &LogRef, head: &Head, at: Lsn,
 ) -> ReadResult<std::result::Result<(SegmentRef, Option<Lsn>), HistoryHolding>> {
-    check_head_identity(db, head)?;
+    check_head_identity(log, head)?;
     match head {
-        Head::Hot { genesis, .. } => Ok(Ok((SegmentRef::new(genesis.clone()), None))),
-        Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } => {
-            Ok(Ok((SegmentRef::new((**last).clone()), Some(*end))))
+        Head::Open { genesis, .. } => Ok(Ok((SegmentRef::new(genesis.clone()), None))),
+        Head::Ended { cut, cause: EndCause::Closed { last: Some(last), .. } } => {
+            Ok(Ok((SegmentRef::new((**last).clone()), Some(cut.through))))
         }
         parked => {
             let Some(checkpoint) = parked.checkpoint() else {
                 return Ok(Err(HistoryHolding::Released(HistoryRelease::BeforeChain { through: head.recorded() })));
             };
             let header = checkpoint.genesis();
-            match segments.genesis(&header.db, header.id(), &header.members).await {
+            match segments.genesis(&header.log_ref, header.id(), &header.members).await {
                 Ok(segment) => Ok(Ok((segment, Some(checkpoint.through)))),
                 Err(refusal) => gone_segment(
-                    refusal, (header.id(), header.base, checkpoint.through), at, header.db.same_database(db), || Ok(None),
+                    refusal, (header.id(), header.base, checkpoint.through), at, header.log_ref.same_log(log), || Ok(None),
                 ).map(|extent| Err(extent.into_history_holding())),
             }
         }
@@ -3418,9 +3396,9 @@ async fn initial_history_segment(
 }
 
 pub(crate) async fn resolve_history_holding(
-    segments: &dyn SegmentReads, db: &DbRef, head: &Head, at: Lsn,
+    segments: &dyn SegmentReads, log: &LogRef, head: &Head, at: Lsn,
 ) -> ReadResult<HistoryHolding> {
-    let (mut segment, mut segment_end) = match initial_history_segment(segments, db, head, at).await? {
+    let (mut segment, mut segment_end) = match initial_history_segment(segments, log, head, at).await? {
         Ok(start) => start,
         Err(holding) => return Ok(holding),
     };
@@ -3438,7 +3416,7 @@ pub(crate) async fn resolve_history_holding(
             Ok(Some(older)) => { segment = older; segment_end = Some(below.2); }
             Ok(None) => return Err(Refusal::Unreachable),
             Err(refusal) => return gone_segment(
-                refusal, below, at, segment.db().same_database(db), || logkeeper_contract::puncture_coverage(&segment, at),
+                refusal, below, at, segment.log_ref().same_log(log), || logkeeper_contract::puncture_coverage(&segment, at),
             ).map(TombstonedExtent::into_history_holding),
         }
     }
@@ -3484,9 +3462,9 @@ fn trimmed_release(at: Lsn, base: Lsn) -> ReadResult<HistoryRelease> {
 
 fn state(head: &Head) -> end_step::After {
     match head {
-        Head::Hot { .. } => end_step::After::Hot,
-        Head::Cold(_) => end_step::After::Parked,
-        Head::End { .. } => end_step::After::Ended,
+        Head::Open { .. } => end_step::After::Hot,
+        Head::Sealed { .. } => end_step::After::Parked,
+        Head::Ended { .. } => end_step::After::Ended,
     }
 }
 
@@ -3587,13 +3565,6 @@ pub(crate) async fn classify_read_refusal<T>(
     }
 }
 
-/// The `Hot` head a fork child wakes to continues its parent checkpoint `parent` capped at `cap`: the chain its genesis
-/// starts at, seeded by the parent checkpoint and the cap, and the last masking position it inherits, the lower of the
-/// parent checkpoint's and the cap.
-pub fn fork_child(parent: &Checkpoint, cap: Lsn) -> Cut {
-    Cut { through: cap, chain: fork_chain(parent, cap), last_masking: Lsn(parent.last_masking.0.min(cap.0)) }
-}
-
 /// What one read-only quorum-fence round proved of a segment ([`DatabaseLog::quorum_fence`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuorumFenced {
@@ -3647,7 +3618,8 @@ fn certified_end(
 mod history_holding_tests {
     use super::*;
     use std::time::Duration;
-    use logkeeper_contract::{CellId, NodeId, NoRoots, Record, SegmentKeys as _, Writer as _};
+    use logkeeper_contract::{NodeId, Record, SegmentKeys as _, Writer as _};
+    use crate::{log_address::{cluster, group_id, log_id, scope_id}, memory::named};
     use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 
     #[test]
@@ -3662,13 +3634,13 @@ mod history_holding_tests {
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
         let keys = world.lock().unwrap().segment_keys();
-        let scope_p = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool-p") };
-        let scope_q = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool-q") };
+        let scope_p = named("test", "pool-p");
+        let scope_q = named("test", "pool-q");
         let inner_p = MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope_p.cell.clone(), scope_p.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), cluster(&scope_p.cell), group_id(&scope_p.pool),
         );
         let inner_q = MemoryLog::handle(
-            &world, [2; 32], NodeId(2), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
+            &world, [2; 32], NodeId(2), cluster(&scope_q.cell), group_id(&scope_q.pool),
         );
         let faults_q = Arc::new(FaultLog::new(inner_q));
         let log_p = PoolLog::over(
@@ -3681,18 +3653,18 @@ mod history_holding_tests {
         ).database(db);
 
         let cold = log_p.heads().birth(
-            &log_p.db, Birth::empty(log_p.db.db, Bytes::from_static(b"root0")),
+            &log_p.db, Birth::empty(log_id(log_p.db.db), root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = log_p.heads().seal(
-            SealEnvelope::new(&log_p.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log_p.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
-        w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])])
+        w1.send(Lsn(1), vec![Record::new(Bytes::from_static(b"r1"), [0; 32])])
             .unwrap().await.unwrap();
         // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
         tokio::time::sleep(Duration::from_millis(100)).await;
         let Sealed::Hot { head: second, writer: _w2 } = log_q.heads().seal(
-            SealEnvelope::new(&log_q.db, first.version, Next::Move { to: log_q.db.pool.clone() }),
+            SealEnvelope::new(&log_q.log_ref(), first.version, Next::Move { to: group_id(&log_q.db.pool) }),
         ).await.unwrap() else { unreachable!() };
 
         // The key home is live, yet a decided `Punctured` is a drop: RTDB does not ask it again.
@@ -3702,10 +3674,10 @@ mod history_holding_tests {
             Ok(HistoryHolding::Released(HistoryRelease::Dropped { segment: s1.id, through: Lsn(1) }))
         );
         // A key retired at the key home does not turn a decided `Lapsed` into a drop either.
-        keys.delete(&logkeeper_testkit::dead_key(&log_p.db, s1.id)).await.unwrap();
+        keys.delete(&logkeeper_testkit::dead_key(&log_p.log_ref(), s1.id)).await.unwrap();
         faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
         assert_eq!(
-            resolve_history_holding(faults_q.as_ref(), &log_q.db, &second.value, Lsn(1)).await,
+            resolve_history_holding(faults_q.as_ref(), &log_q.log_ref(), &second.value, Lsn(1)).await,
             Ok(HistoryHolding::Lost(HistoryLoss {
                 from: Lsn(1),
                 to: Lsn(1),
@@ -3718,7 +3690,7 @@ mod history_holding_tests {
 
         let empty = second.value.segment().unwrap();
         let Sealed::Hot { head: third, .. } = log_q.heads().seal(
-            SealEnvelope::new(&log_q.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log_q.log_ref(), second.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         assert_eq!(empty.genesis.base, Lsn(2));
         faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
@@ -3738,35 +3710,33 @@ mod history_holding_tests {
 
     #[tokio::test]
     async fn live_segment_reachability_and_pre_barrier_retirement_bound_deletes_and_protect_reachable_keys() {
-        use logkeeper_contract::{DomainId, Key32, ListedSegmentKey, PoolId, PoolName};
+        use logkeeper_contract::{Key32, ListedSegmentKey};
         use logkeeper_testkit::MemorySegmentKeys;
 
         let db = Uuid::from_u128(904);
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
-        let dom = logkeeper_testkit::test_domain();
-        let foreign_dom = DomainId::new("foreign-domain").unwrap();
-        let pool_p = logkeeper_testkit::test_pool("pool-p");
-        let pool_q = logkeeper_testkit::test_pool("pool-q");
         let keys = world.lock().unwrap().segment_keys();
-        let scope_q = Scope { cell: CellId::new("test").unwrap(), pool: pool_q.clone() };
+        let scope_q = named("test", "pool-q");
+        let (pool_p, pool_q) = (named("test", "pool-p").pool, scope_q.pool.clone());
+        let dom = scope_q.pool.domain.clone();
         let inner = Arc::new(MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), cluster(&scope_q.cell), group_id(&scope_q.pool),
         ));
         let db_log = PoolLog::over(rtdb_effects::system::monotonic(), inner, keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope_q).database(db);
-        let db_p = DbRef { pool: pool_p.clone(), ..db_log.db.clone() };
+        let db_p = log_address::log_ref(&DbRef { pool: pool_p.clone(), ..db_log.db.clone() });
 
-        // Create a real Hot head chain (cold=0 -> first=1 -> hot=2) so `LiveSegmentReachability`
-        // and `retire_pre_barrier_keys` run against real installed Hot heads.
+        // Create a real chain of open heads (cold=0 -> first=1 -> hot=2) so `LiveSegmentReachability`
+        // and `retire_pre_barrier_keys` run against real installed heads.
         let cold = db_log.heads().birth(
-            &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+            &db_log.db, Birth::empty(log_id(db_log.db.db), root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: _w1 } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let walked_seg = first.value.segment().unwrap();
         let Sealed::Hot { head: hot, writer: w2 } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&db_log.log_ref(), first.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let head_seg = hot.value.segment().unwrap();
 
@@ -3784,13 +3754,13 @@ mod history_holding_tests {
         let mut writer = w2;
         while current.version.0 < 30 {
             let Sealed::Hot { head: next, writer: installed } = db_log.heads().seal(
-                SealEnvelope::new(&db_log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+                SealEnvelope::new(&db_log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
             ).await.unwrap() else { unreachable!() };
             (current, writer) = (next, installed);
         }
         let active_head_seg = current.value.segment().unwrap();
 
-        let custom_keys = Arc::new(MemorySegmentKeys::for_domain(dom.clone()));
+        let custom_keys = Arc::new(MemorySegmentKeys::for_scope(scope_id(&dom)));
         let key_mat = Key32::new([3; 32]);
         for i in 1..=20u128 {
             custom_keys.create(&db_p, SegmentId(1000 + i), HeadVersion(i as u64), &key_mat).await.unwrap();
@@ -3802,8 +3772,8 @@ mod history_holding_tests {
 
         custom_keys.create(&db_p, birth_protected, HeadVersion(1), &key_mat).await.unwrap();
         custom_keys.create(&db_p, walked_seg.id, HeadVersion(25), &key_mat).await.unwrap();
-        custom_keys.create(&db_log.db, active_head_seg.id, HeadVersion(29), &key_mat).await.unwrap();
-        custom_keys.create(&db_log.db, newer_rival, HeadVersion(29), &key_mat).await.unwrap();
+        custom_keys.create(&db_log.log_ref(), active_head_seg.id, HeadVersion(29), &key_mat).await.unwrap();
+        custom_keys.create(&db_log.log_ref(), newer_rival, HeadVersion(29), &key_mat).await.unwrap();
 
         let counted_keys = logkeeper_testkit::CountingSegmentKeys::new(Arc::clone(&custom_keys) as Arc<dyn SegmentKeys>);
         let bounded_log_no_port = DatabaseLog {
@@ -3817,30 +3787,19 @@ mod history_holding_tests {
         let bounded_reach = LiveSegmentReachability::from_walked(
             &current, &[walked_seg.clone()], &[], [birth_protected, restore_protected],
         ).unwrap();
-        writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])]).unwrap().await.unwrap();
+        writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"r1"), [0; 32])]).unwrap().await.unwrap();
         let root = Bytes::from_static(b"root1");
-        let coverage = writer.checkpoint(Lsn(1), logkeeper_contract::root_digest(&root), Lsn(0)).unwrap();
-        struct CoverageRoot(logkeeper_contract::FetchedRoot);
-        impl RootFetch for CoverageRoot {
-            fn fetch_root<'a>(
-                &'a self, reference: &'a logkeeper_contract::RootReference,
-            ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::RootLookup> {
-                use logkeeper_contract::RootLookup;
-                Box::pin(async move {
-                    if self.0.reference().as_ref() == Some(reference) { RootLookup::Found(self.0.clone()) } else { RootLookup::Absent }
-                })
-            }
-        }
-        let roots = CoverageRoot(logkeeper_contract::FetchedRoot {
-            bytes: root, db: coverage.db.clone(), through: coverage.through, chain: coverage.chain,
-            basis: RootBasis::Checkpoint(Box::new(coverage.clone())),
-        });
-        let named = bounded_log.name_checkpoint(&coverage, &roots).await.unwrap();
+        let coverage = writer.checkpoint(Lsn(1), root_digest(&root)).unwrap();
+        let proven = ProvenRoot::assumed(db_log.db.clone(), coverage.through, coverage.chain, &root);
+        let other = ProvenRoot::assumed(db_log.db.clone(), coverage.through, coverage.chain, b"another root");
+        assert!(matches!(bounded_log.name_checkpoint(&coverage, &other).await, Err(Refusal::InvalidBasis)),
+            "the proof of another root names no checkpoint");
+        let named = bounded_log.name_checkpoint(&coverage, &proven).await.unwrap();
         let admit = |through: Lsn, keys: Arc<dyn SegmentKeys>| {
             let (log, named) = (bounded_log.clone(), named.clone());
             async move {
                 logkeeper_contract::admit_covered_keys(
-                    log.head_reads().as_ref(), log.segments().as_ref(), keys.as_ref(), &log.db, through, &named,
+                    log.head_reads().as_ref(), log.segments().as_ref(), keys.as_ref(), &log.log_ref(), through, &named,
                     &[], log.verifier.as_ref(),
                 ).await
             }
@@ -3848,7 +3807,7 @@ mod history_holding_tests {
         assert!(matches!(admit(Lsn(2), Arc::clone(&bounded_log.segment_keys)).await, Err(Refusal::InvalidBasis)),
             "a cut above the checkpoint admits no key");
         assert!(matches!(
-            admit(Lsn(1), Arc::new(MemorySegmentKeys::for_domain(dom.clone()))).await, Err(Refusal::Needed { .. })
+            admit(Lsn(1), Arc::new(MemorySegmentKeys::for_scope(scope_id(&dom)))).await, Err(Refusal::Needed { .. })
         ), "a head segment without its live key gives no age to compare");
         let mut auth = PreBarrierAuthorization {
             observed: bounded_log.observe_head().await.unwrap(),
@@ -3860,13 +3819,13 @@ mod history_holding_tests {
             drop_limit: Lsn(1),
             reachability: bounded_reach,
         };
-        let foreign = PoolId::new(foreign_dom, PoolName::new("pool-x").unwrap());
+        let foreign = PoolId::new("foreign-domain".to_owned().try_into().unwrap(), "pool-x".to_owned().try_into().unwrap());
         for (segment, pool, expected, dead) in [
             (SegmentId(11), &pool_p, 0, true), (SegmentId(12), &pool_q, 1, true), (SegmentId(100), &foreign, 0, false),
             (birth_protected, &pool_p, 0, false), (restore_protected, &pool_q, 0, false),
             (walked_seg.id, &pool_p, 25, false), (newer_rival, &pool_q, 29, false), (active_head_seg.id, &pool_q, 29, false),
         ] {
-            let listed = ListedSegmentKey { segment, pool: pool.clone(), expected: HeadVersion(expected) };
+            let listed = ListedSegmentKey { segment, owner: group_id(pool), expected: HeadVersion(expected) };
             assert_eq!(auth.dead_key(&listed).is_some(), dead, "{segment}");
         }
 
@@ -3877,7 +3836,7 @@ mod history_holding_tests {
         bounded_log.check_retirement_head(&auth).await.unwrap();
 
         let register = |segment| std::future::ready(Ok(rtdb_log_release::listed_retirement(
-            bounded_log.db.clone(), segment, auth.barrier.base, auth.drop_limit,
+            bounded_log.log_ref(), segment, auth.barrier.base, auth.drop_limit,
         )));
         let wrong = |_| register(SegmentId(0));
         assert!(bounded_log.retire_pre_barrier_keys(&auth, wrong, &mut None, 8, 4).await.is_err());
@@ -3934,7 +3893,7 @@ mod history_holding_tests {
         // A primary live listing gives no permission to overwrite evidence of divergence.
         custom_keys.create(&db_p, diverged_seg, HeadVersion(1), &key_mat).await.unwrap();
         custom_keys.set_observe_override(
-            db_log.db.db,
+            log_id(db_log.db.db),
             diverged_seg,
             Some(Err(SegmentKeyObservationError::Diverged("secondary-only tombstone".into()))),
         );
@@ -3953,14 +3912,14 @@ mod history_holding_tests {
             &auth, register, &mut failed_at, MAX_KEY_DISCOVERY_PAGE, 1,
         ).await.unwrap();
         assert_eq!(suffix.retired, vec![later]);
-        custom_keys.set_observe_override(db_log.db.db, diverged_seg, None);
+        custom_keys.set_observe_override(log_id(db_log.db.db), diverged_seg, None);
         custom_keys.delete(&logkeeper_testkit::dead_key(&db_p, diverged_seg)).await.unwrap();
 
         // Interleaving head change AFTER authorization aborts immediately with `NO_WRITER` and zero deletes.
         let extra_pre = SegmentId(1088);
         custom_keys.create(&db_p, extra_pre, HeadVersion(1), &key_mat).await.unwrap();
         let Sealed::Hot { .. } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&db_log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let fenced_err = bounded_log
             .retire_pre_barrier_keys(&auth, register, &mut None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
@@ -3978,9 +3937,9 @@ mod history_holding_tests {
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
         let keys = world.lock().unwrap().segment_keys();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = named("test", "pool");
         let handle = Arc::new(MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool),
         ));
         let log_no_port = PoolLog::over(
             rtdb_effects::system::monotonic(),
@@ -3993,21 +3952,22 @@ mod history_holding_tests {
         ).database(db);
 
         let cold = log_no_port.heads().birth(
-            &log_no_port.db, Birth::empty(log_no_port.db.db, Bytes::from_static(b"root0")),
+            &log_no_port.db, Birth::empty(log_id(log_no_port.db.db), root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: hot, writer: _ } = log_no_port.heads().seal(
-            SealEnvelope::new(&log_no_port.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&log_no_port.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let _ended = log_no_port.heads().seal(
+        let ended_head = log_no_port.heads().seal(
             SealEnvelope::new(
-                &log_no_port.db,
+                &log_no_port.log_ref(),
                 hot.version,
-                Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }),
+                Next::End(Ending::Closed { expected_end: Lsn(0), memo: Bytes::new() }),
             ),
-        ).await.unwrap();
-        let TerminalSegments::Local { ended, .. } = log_no_port.terminal_segments(&HistoryGivenUp::fixture(db, Lsn(0))).await.unwrap() else {
+        ).await.unwrap().into_head();
+        let no_child = crate::settled_children::SettledChildren::of(db, &ended_head, &[]).unwrap();
+        let TerminalSegments::Local { ended, .. } = log_no_port.terminal_segments(&HistoryGivenUp::fixture(db, Lsn(0)), &no_child).await.unwrap() else {
             panic!("expected ended local log");
         };
 
@@ -4015,7 +3975,7 @@ mod history_holding_tests {
         let key_mat = Key32::new([4; 32]);
         let total = MAX_TERMINAL_KEY_DELETES_PER_PASS + 5;
         for i in 1..=total {
-            keys.create(&log_no_port.db, SegmentId(2000 + i as u128), HeadVersion(1), &key_mat).await.unwrap();
+            keys.create(&log_no_port.log_ref(), SegmentId(2000 + i as u128), HeadVersion(1), &key_mat).await.unwrap();
         }
         assert_eq!(log_no_port.retire_remaining_keys(&ended, &mut None, false).await.unwrap(), NodeKeySweep::Restart);
         let no_port_page = log_no_port
@@ -4026,13 +3986,13 @@ mod history_holding_tests {
         assert!(no_port_page.saw_work);
 
         let diverged = SegmentId(2001);
-        keys.set_observe_override(log_with_port.db.db, diverged,
+        keys.set_observe_override(log_id(log_with_port.db.db), diverged,
             Some(Err(SegmentKeyObservationError::Diverged("secondary tombstone".into()))));
         let error = log_with_port.retire_remaining_keys_page(&ended, &mut Some(SegmentId(2000)), 1, 1)
             .await.unwrap_err();
         assert_eq!(error.code, crate::errors::REFUSED_FAULT);
         assert!(keys.has_live(diverged));
-        keys.set_observe_override(log_with_port.db.db, diverged, None);
+        keys.set_observe_override(log_id(log_with_port.db.db), diverged, None);
 
         // Multi-page restartable terminal cursor retires all keys cleanly across bounded pages.
         let mut cursor = None;
@@ -4068,9 +4028,9 @@ mod history_holding_tests {
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
         let keys = world.lock().unwrap().segment_keys();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = named("test", "pool");
         let inner = MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool),
         );
         let faults = Arc::new(FaultLog::new(inner));
         let db_log = PoolLog::over(
@@ -4079,20 +4039,20 @@ mod history_holding_tests {
         ).database(db);
 
         let cold = db_log.heads().birth(
-            &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+            &db_log.db, Birth::empty(log_id(db_log.db.db), root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
-        w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])])
+        w1.send(Lsn(1), vec![Record::new(Bytes::from_static(b"r1"), [0; 32])])
             .unwrap().await.unwrap();
         let Sealed::Hot { head: second, writer: w2 } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&db_log.log_ref(), first.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
         let Sealed::Hot { head: third, writer: _w3 } = db_log.heads().seal(
-            SealEnvelope::new(&db_log.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            SealEnvelope::new(&db_log.log_ref(), second.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         drop(w2);
 
@@ -4148,7 +4108,7 @@ mod history_holding_tests {
         );
 
         // 6. A decided `Punctured` (the reader saw K_{s1} retired) on non-empty s1 -> Released(Dropped).
-        keys.delete(&logkeeper_testkit::dead_key(&db_log.db, s1.id)).await.unwrap();
+        keys.delete(&logkeeper_testkit::dead_key(&db_log.log_ref(), s1.id)).await.unwrap();
         faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
         assert_eq!(
             db_log.segment_holding_from(&second.value, Lsn(1)).await,
@@ -4192,7 +4152,8 @@ mod history_holding_tests {
 mod retirement_observation_tests {
     use super::*;
     use std::time::Duration;
-    use logkeeper_contract::{CellId, Key32, NodeId, NoRoots, ObjectOperation, PoolId, PoolName, SegmentKeyError, SegmentKeys as _};
+    use logkeeper_contract::{Key32, NodeId, ObjectOperation, SegmentKeyError, SegmentKeys as _};
+    use crate::{log_address::{cluster, group_id, log_id, log_ref, scope_id}, memory::named};
     use logkeeper_testkit::{CountingSegmentKeys, MemoryLog, MemorySegmentKeys};
 
     #[test]
@@ -4226,11 +4187,11 @@ mod retirement_observation_tests {
         assert_eq!(
             segment_key_state_from_observation(Err(SegmentKeyObservationError::Denied {
                 operation: ObjectOperation::Get,
-                object: "keys/dom/db/1/seg/2".into(),
+                object: "keys/dom/log/1/seg/2".into(),
             })),
             SegmentKeyState::Inaccessible(Refusal::StorageDenied {
                 operation: ObjectOperation::Get,
-                object: "keys/dom/db/1/seg/2".into(),
+                object: "keys/dom/log/1/seg/2".into(),
             })
         );
         assert_eq!(
@@ -4249,47 +4210,34 @@ mod retirement_observation_tests {
 
     #[tokio::test]
     async fn segment_key_state_and_observe_key_state_use_domain_scoped_observation_across_moved_pools_and_partial_writes() {
-        let dom = DomainId::new(logkeeper_testkit::TEST_DOMAIN).unwrap();
-        let foreign = DomainId::new("foreign-domain").unwrap();
+        let scope_q = named("test", "pool-q");
+        let dom = scope_id(&scope_q.pool.domain);
+        let foreign_domain: DomainName = "foreign-domain".to_owned().try_into().unwrap();
+        let foreign = scope_id(&foreign_domain);
         let db = Uuid::from_u128(77);
         let other_db = Uuid::from_u128(78);
         let seg = SegmentId(55);
 
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
-        let mem_keys = Arc::new(MemorySegmentKeys::for_domain(dom.clone()));
+        let mem_keys = Arc::new(MemorySegmentKeys::for_scope(dom.clone()));
         let counted = CountingSegmentKeys::new(Arc::clone(&mem_keys) as Arc<dyn SegmentKeys>);
-        let scope_q = Scope {
-            cell: CellId::new("test").unwrap(),
-            pool: PoolId::new(dom.clone(), PoolName::new("pool-q").unwrap()),
-        };
         let handle = Arc::new(MemoryLog::handle(
-            &world, [2; 32], NodeId(2), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
+            &world, [2; 32], NodeId(2), cluster(&scope_q.cell), group_id(&scope_q.pool),
         ));
         let db_log = PoolLog::over(
             rtdb_effects::system::monotonic(),
             handle, Arc::clone(&counted) as Arc<dyn SegmentKeys>, verifier, CellLimits::TEST_DEFAULT, scope_q.clone(),
         ).database(db);
 
-        let db_p = DbRef {
-            cell: scope_q.cell.clone(),
-            pool: PoolId::new(dom.clone(), PoolName::new("pool-p").unwrap()),
-            db: DbId(db.as_u128()),
-        };
-        let db_other = DbRef {
-            cell: scope_q.cell.clone(),
-            pool: scope_q.pool.clone(),
-            db: DbId(other_db.as_u128()),
-        };
-        let db_foreign = DbRef {
-            cell: scope_q.cell.clone(),
-            pool: PoolId::new(foreign.clone(), PoolName::new("pool-p").unwrap()),
-            db: DbId(db.as_u128()),
-        };
+        let db_other = DbRef { db: other_db, ..db_log.db.clone() };
+        let foreign_pool = PoolId::new(foreign_domain, "pool-p".to_owned().try_into().unwrap());
+        let db_foreign = DbRef { pool: foreign_pool, ..db_log.db.clone() };
+        let db_p = log_ref(&DbRef { pool: named("test", "pool-p").pool, ..db_log.db.clone() });
 
         // Absent key is Missing (never Tombstoned) and never calls `get`.
         assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Missing);
-        assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Missing);
+        assert_eq!(observe_key_state(counted.as_ref(), &dom, log_id(db), seg).await, SegmentKeyState::Missing);
         assert_eq!(counted.counts.get("get"), 0);
         assert_eq!(counted.counts.get("observe_retirement"), 2);
 
@@ -4298,9 +4246,9 @@ mod retirement_observation_tests {
         let key = Key32::new([9; 32]);
         mem_keys.create(&db_p, seg, HeadVersion(1), &key).await.unwrap();
         assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Live);
-        assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Live);
+        assert_eq!(observe_key_state(counted.as_ref(), &dom, log_id(db), seg).await, SegmentKeyState::Live);
         assert_eq!(counted.counts.get("get"), 0);
-        assert!(matches!(mem_keys.get(&db_log.db, seg).await, Err(SegmentKeyError::Corrupt(_))));
+        assert!(matches!(mem_keys.get(&db_log.log_ref(), seg).await, Err(SegmentKeyError::Corrupt(_))));
 
         // Wrong database and foreign domain fail closed before touching storage on DatabaseLog,
         // and foreign domain is refused InvalidSegmentKey on direct observe_key_state.
@@ -4313,21 +4261,21 @@ mod retirement_observation_tests {
             SegmentKeyState::Inaccessible(Refusal::InvalidBasis)
         );
         assert_eq!(
-            observe_key_state(counted.as_ref(), &foreign, DbId(db.as_u128()), seg).await,
+            observe_key_state(counted.as_ref(), &foreign, log_id(db), seg).await,
             SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey)
         );
 
         // One-region partial write is Unsettled (not Tombstoned, not loss).
         mem_keys.mark_unsettled_retirement(&db_p, seg);
         assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Unsettled);
-        assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Unsettled);
+        assert_eq!(observe_key_state(counted.as_ref(), &dom, log_id(db), seg).await, SegmentKeyState::Unsettled);
 
         // Settling both regions via delete proves Tombstoned across moved pool-q, while wrong db stays Missing.
         mem_keys.delete(&logkeeper_testkit::dead_key(&db_p, seg)).await.unwrap();
         assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Tombstoned);
-        assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Tombstoned);
+        assert_eq!(observe_key_state(counted.as_ref(), &dom, log_id(db), seg).await, SegmentKeyState::Tombstoned);
         assert_eq!(
-            observe_key_state(counted.as_ref(), &dom, DbId(other_db.as_u128()), seg).await,
+            observe_key_state(counted.as_ref(), &dom, log_id(other_db), seg).await,
             SegmentKeyState::Missing
         );
 
@@ -4340,26 +4288,26 @@ mod retirement_observation_tests {
             (
                 SegmentKeyObservationError::Denied {
                     operation: ObjectOperation::Get,
-                    object: "keys/test-domain/db/0/seg/0".into(),
+                    object: "keys/test-domain/log/0/seg/0".into(),
                 },
                 Refusal::StorageDenied {
                     operation: ObjectOperation::Get,
-                    object: "keys/test-domain/db/0/seg/0".into(),
+                    object: "keys/test-domain/log/0/seg/0".into(),
                 },
             ),
         ] {
-            mem_keys.set_observe_override(DbId(db.as_u128()), seg, Some(Err(error)));
+            mem_keys.set_observe_override(log_id(db), seg, Some(Err(error)));
             assert_eq!(db_log.barrier_purged(seg, &[]).await.unwrap_err(), crate::log_error(expected.clone()));
             assert_eq!(
                 db_log.segment_key_state(&db_log.db, seg).await,
                 SegmentKeyState::Inaccessible(expected.clone())
             );
             assert_eq!(
-                observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await,
+                observe_key_state(counted.as_ref(), &dom, log_id(db), seg).await,
                 SegmentKeyState::Inaccessible(expected)
             );
         }
-        mem_keys.set_observe_override(DbId(db.as_u128()), seg, None);
+        mem_keys.set_observe_override(log_id(db), seg, None);
         assert_eq!(counted.counts.get("get"), 0);
     }
 }

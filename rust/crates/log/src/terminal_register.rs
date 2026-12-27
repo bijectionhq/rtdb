@@ -10,7 +10,7 @@
 mod terminal_register_step;
 use terminal_register_step as step;
 
-use logkeeper_contract::{EndCause, Head};
+use logkeeper_contract::{Head, Versioned};
 use rtdb_blob::RegisterSpace;
 use rtdb_store::register::{
     CasOutcome, Cell, Db, Expected, Pool, RecordPlace, RegisterStore, RemovableRoot, Tagged, WriteDiscipline, check_component, decode_envelope, encode_envelope,
@@ -18,7 +18,7 @@ use rtdb_store::register::{
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::terminal_memo::TerminalMemo;
+use crate::{ended::{HeadEnd, ReadEnd}, terminal_memo::TerminalMemo};
 
 const TERMINAL_REGISTER_FORMAT: u32 = 6;
 
@@ -115,15 +115,16 @@ impl TerminalDecision {
     }
 
     /// Whether `head` is the end that this decision asked for. A successor continues the log position that it expects.
-    /// The children of a split fork a version, and the parent's own records can stand between it and the end.
-    pub fn matches_head(&self, head: &Head) -> bool {
-        let Head::End { end, cause, .. } = head else { return false };
-        match (&self.cause, cause) {
-            (TerminalCause::Successor(_), EndCause::Terminal { memo, .. }) =>
-                end.0 == self.expected.position && self.memo().is_some_and(|expected| expected.encode().bytes() == memo),
-            (TerminalCause::Split { children, .. }, EndCause::Split { successors, .. }) =>
-                successors.len() == children.len() && successors.iter().zip(children).all(|((db, held_digest), (child, asked_digest))|
-                    db.db.0 == child.0.as_u128() && held_digest == asked_digest),
+    /// The children of a split fork a version, and the parent's own records can stand between it and the end. A damaged head is
+    /// the end of no decision.
+    pub fn matches_head(&self, head: &Versioned<Head>) -> bool {
+        let Ok(Some(ReadEnd { end, cut, .. })) = ReadEnd::of(head) else { return false };
+        match (&self.cause, end) {
+            (TerminalCause::Successor(_), HeadEnd::Decided(memo)) =>
+                cut.through.0 == self.expected.position && self.memo() == Some(memo),
+            (TerminalCause::Split { children, .. }, HeadEnd::Split { children: ended }) =>
+                ended.len() == children.len() && ended.iter().zip(children).all(|(child, (asked, asked_digest))|
+                    child.successor.db == asked.0 && child.filter == *asked_digest),
             _ => false,
         }
     }
@@ -309,23 +310,32 @@ mod tests {
 
     #[test]
     fn only_a_successor_ends_at_the_position_that_its_order_expects() {
-        use logkeeper_contract::{CellId, DbId, DbRef, Lsn, RootBasis};
+        use crate::ended::fixtures::{closed_at, lost, split_at};
 
-        let end = |at, cause| Head::End { end: Lsn(at), root: None, chain: [0; 32], basis: RootBasis::Empty, cause, last_masking: Lsn(0) };
         let successor = decision(2);
-        let memo = successor.memo().unwrap().encode().bytes().clone();
-        let terminal = |at| end(at, EndCause::Terminal { last: None, held: None, memo: memo.clone() });
-        assert!(successor.matches_head(&terminal(4)));
-        assert!(!successor.matches_head(&terminal(5)));
+        let memo = successor.memo().unwrap().encode();
+        assert!(successor.matches_head(&closed_at(4, memo.bytes())));
+        assert!(!successor.matches_head(&closed_at(5, memo.bytes())));
+        assert!(!decision(3).matches_head(&closed_at(4, memo.bytes())));
+        assert!(!successor.matches_head(&closed_at(4, b"")), "a drop is no decision");
 
-        let child = |id: u128| DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(id) };
-        let named = |digest| (Db(uuid::Uuid::from_u128(2)), digest);
-        let split = TerminalDecision { cause: TerminalCause::Split { children: vec![named([5; 32])], source: None }, ..decision(1) };
-        let ended = |at| end(at, EndCause::Split { successors: vec![(child(2), [5; 32])] });
-        assert!(split.matches_head(&ended(4)));
-        assert!(split.matches_head(&ended(9)), "the parent parked past the version its children fork");
-        let other = TerminalDecision { cause: TerminalCause::Split { children: vec![named([6; 32])], source: None }, ..decision(1) };
-        assert!(!other.matches_head(&ended(4)));
+        let split = |children: &[(u128, [u8; 32])]| TerminalDecision {
+            cause: TerminalCause::Split {
+                children: children.iter().map(|(db, digest)| (Db(uuid::Uuid::from_u128(*db)), *digest)).collect(), source: None,
+            },
+            ..decision(1)
+        };
+        let named = [(2, [5; 32]), (3, [6; 32])];
+        assert!(split(&named).matches_head(&split_at(4, &named)));
+        assert!(split(&named).matches_head(&split_at(9, &named)), "the parent parked past the version its children fork");
+        for other in [[(2, [5; 32]), (3, [5; 32])], [(2, [5; 32]), (4, [6; 32])]] {
+            assert!(!split(&other).matches_head(&split_at(4, &named)));
+        }
+        assert!(!successor.matches_head(&split_at(4, &named)));
+        assert!(!successor.matches_head(&lost(Some(2))));
+        let mut damaged = split_at(4, &named);
+        damaged.annex = bytes::Bytes::new();
+        assert!(!split(&named).matches_head(&damaged));
     }
 
     #[test]

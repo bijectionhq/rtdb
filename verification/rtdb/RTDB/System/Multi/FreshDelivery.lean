@@ -8,6 +8,7 @@ namespace RTDB.System.Multi.FreshDelivery
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootRef)
 open _root_.Logkeeper.Boundary.Wal
 open RecoveredImage
 open ThirdTenure (Keeper)

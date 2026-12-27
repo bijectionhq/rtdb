@@ -36,7 +36,7 @@ impl MoveHead for AdoptedHead<'_> {
     async fn selects(&self) -> Result<bool> {
         // No head is ever deleted, so one that is not found says nothing about the move.
         let head = self.log.head().await.map_err(log_error)?;
-        if head.pool != self.log.db.pool { return Ok(false); }
+        if !self.log.holds_pool(&head) { return Ok(false); }
         let control = self.log.move_control(&head).await.map_err(log_error)?;
         Ok(selected_move_step::names_move(control.map(|(id, body)| (id.as_u128(), body)), self.id.as_u128()))
     }

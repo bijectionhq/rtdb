@@ -44,7 +44,7 @@ fn is_signed_cut(
     };
     let sealed = SealedFrame { witness, frame, commit: Default::default() };
     Ok(authentic_step::may_have_frame(version.0)
-        && sealed.witness.genesis.db.db.0.to_be_bytes() == database
+        && sealed.witness.genesis.log_ref.log.0.to_be_bytes() == database
         && sealed.digest() == exact.seal.frame_digest
         && sealed.home_version(facts)? == version)
 }

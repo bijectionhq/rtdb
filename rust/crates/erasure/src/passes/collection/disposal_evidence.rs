@@ -577,9 +577,9 @@ fn terminal(ended: LogEnded, manifest: &lineage::Lineage) -> Result<CheckedEndin
         EndKind::Unborn => Ok(CheckedEnding::unborn(db)),
         EndKind::UnsealedFork => manifest.born_of
             .filter(|parent| matches!(parent.birth, lineage::Birth::Fork { .. } | lineage::Birth::BitemporalFork { .. }))
-            .and_then(|parent| CheckedEnding::unsealed_fork(db, end, parent.source_through))
+            .and_then(|_| CheckedEnding::unsealed_fork(db, end))
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::NOT_ENDED,
-                "UnsealedFork end must match the cut recorded by its fork birth")),
+                "An unsealed fork ends at its birth, which its lineage records")),
     }
 }
 
@@ -837,7 +837,7 @@ mod tests {
     use super::*;
     use crate::passes::collector::NoDrops;
     use bytes::Bytes;
-    use logkeeper_contract::{EndCause, Head, Lsn, RootBasis};
+    use logkeeper_contract::{DurablePoint, EndCause, Head, HeadVersion, SealedCut, Versioned};
 
     #[test]
     fn each_residual_class_independently_blocks_a_grant() {
@@ -1005,7 +1005,7 @@ mod tests {
     struct Dropped(Vec<Uuid>, RuledDrop);
 
     impl RuledDrops for Dropped {
-        fn of<'a>(&'a self, database: Uuid) -> logkeeper_contract::BoxFuture<'a, Option<RuledDrop>> {
+        fn of<'a>(&'a self, database: Uuid) -> futures::future::BoxFuture<'a, Option<RuledDrop>> {
             Box::pin(async move { self.0.contains(&database).then_some(self.1) })
         }
     }
@@ -1048,18 +1048,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unsealed_fork_ending_uses_the_lineage_cut() {
+    async fn an_unsealed_fork_ends_at_its_own_start_once_its_lineage_records_a_fork_birth() {
         let store = rtdb_unit_store::memory::units();
         let parent = Uuid::from_u128(1);
         let fork = Uuid::from_u128(2);
-        let head = Head::End {
-            end: Lsn(8), root: None, chain: [0; 32], basis: RootBasis::Empty,
-            cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() }, last_masking: Lsn(0),
+        let head = Versioned {
+            value: Head::Ended {
+                cut: SealedCut::empty([1; 32]),
+                cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo: Bytes::new() },
+            },
+            version: HeadVersion(5),
+            annex: rtdb_log::head_annex::HeadAnnex::default().encode().unwrap(),
+            owner: rtdb_log::log_address::group_id(&rtdb_log::memory::named("cell", "pool").pool),
         };
-        let ended = LogEnded::unsealed_fork(fork, &head, Lsn(8)).unwrap();
+        let ended = LogEnded::unsealed_fork(fork, &head).unwrap();
         assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_err());
         lineage::record_child(&store, parent, fork, lineage::Birth::Fork { at: 7, as_of: None }, None, lineage::BornOn::default())
             .await.unwrap();
-        assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_err());
+        assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_ok());
     }
 }

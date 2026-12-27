@@ -9,10 +9,11 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_store::register::{Db, Pool};
 use logkeeper_contract::{
-    DurablePoint, EndCause, Ending, Head, HeadVersion, EvidenceVerifier, KeyDigest, Lsn, Next, PoolId,
-    Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
+    DurablePoint, EndCause, Head, HeadVersion, EvidenceVerifier, KeyDigest, Lsn,
+    Predecessor, Replication, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
-use rtdb_log::log_address;
+use rtdb_cell_records::pool_name::holder;
+use rtdb_log::{ended::{HeadEnd, head_end}, log_error, terminal::LogEnding};
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_cell_membership::outcome::Outcome;
@@ -27,13 +28,11 @@ mod continued;
 mod decide_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
-pub use continued::Continued;
+pub use continued::{Continued, ProvenPoint, point_of};
 mod quiet_window;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod terminal_step;
 pub use quiet_window::QuietWindow;
-
-pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
 
 /// The operator's evidence for a declared loss (SPEC r4 §3.3, §9 Q11): the lost keepers' instances are terminated, so
 /// their disks cannot return and serve the old quorum. Never produced automatically.
@@ -120,10 +119,9 @@ pub enum Place {
     Ended { moved: Option<Pool> },
     /// Another node writes it.
     Writer(KeyDigest),
-    /// Its `Hot` head names this node: the act runs on this node's writer.
+    /// Its `Open` head names this node: the act runs on this node's writer.
     Here,
-    /// Parked at `version` on `root`.
-    Parked { version: HeadVersion, root: Bytes },
+    Parked { version: HeadVersion },
 }
 
 impl Place {
@@ -150,9 +148,9 @@ impl Place {
 
 pub(crate) fn stage(head: &Head) -> Stage {
     let kind = match head {
-        Head::Hot { .. } => decide_step::HeadKindTag::Hot,
-        Head::Cold(_) => decide_step::HeadKindTag::Cold,
-        Head::End { .. } => decide_step::HeadKindTag::End,
+        Head::Open { .. } => decide_step::HeadKindTag::Hot,
+        Head::Sealed { .. } => decide_step::HeadKindTag::Cold,
+        Head::Ended { .. } => decide_step::HeadKindTag::End,
     };
     match decide_step::head_stage_tag(kind) {
         decide_step::StageTag::Hot => Stage::Hot,
@@ -161,17 +159,18 @@ pub(crate) fn stage(head: &Head) -> Stage {
     }
 }
 
-/// Where `current` leaves an act of the node `me`.
-pub fn place(current: &Versioned<Head>, me: KeyDigest, here: &Pool) -> Place {
-    let in_pool = current.pool.name.as_str() == here.as_str();
-    let mine = matches!(&current.value, Head::Hot { writer, .. } if *writer == me);
-    match (stand(in_pool, stage(&current.value), mine), &current.value) {
-        (Stand::Elsewhere, _) => Place::Ended { moved: Some(pool_of(&current.pool)) },
+/// Where `current` leaves an act of the node `me`. Refuses a head that no data pool owns.
+pub fn place(current: &Versioned<Head>, me: KeyDigest, here: &Pool) -> Result<Place> {
+    let owner = holder(current)?;
+    let in_pool = owner.as_str() == here.as_str();
+    let mine = matches!(&current.value, Head::Open { writer, .. } if *writer == me);
+    Ok(match (stand(in_pool, stage(&current.value), mine), &current.value) {
+        (Stand::Elsewhere, _) => Place::Ended { moved: Some(owner) },
         (Stand::Here, _) => Place::Here,
-        (Stand::Other, Head::Hot { writer, .. }) => Place::Writer(*writer),
-        (Stand::Parked, Head::Cold(image)) => Place::Parked { version: current.version, root: image.root.clone() },
+        (Stand::Other, Head::Open { writer, .. }) => Place::Writer(*writer),
+        (Stand::Parked, Head::Sealed { .. }) => Place::Parked { version: current.version },
         (Stand::Ended | Stand::Other | Stand::Parked, _) => Place::Ended { moved: None },
-    }
+    })
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -181,7 +180,7 @@ pub fn place(current: &Versioned<Head>, me: KeyDigest, here: &Pool) -> Place {
 /// ever born under an ended id again, and any other head is another database's, [`rtdb_cell_records::errors::CLAIMED_ID_TAKEN`].
 pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
     match existing {
-        Head::End { .. } => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
+        Head::Ended { .. } => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
         _ => Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{name}: {db} is another database's id")),
     }
 }
@@ -194,7 +193,7 @@ pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
 pub enum Wake {
     /// Nothing to seal: answer this.
     Answer(Outcome),
-    /// Seal the head to `Hot{me}`: a wake of a parked head, a takeover the wake's basis admits, or a self-seal.
+    /// Seal the head to `Open{me}`: a wake of a parked head, a takeover the wake's basis admits, or a self-seal.
     Seal,
 }
 
@@ -215,7 +214,7 @@ pub fn wake(place: &Place, version: u64, permit: Permit) -> Wake {
     }
 }
 
-/// How many times a wake of this node's own `Hot` head waits out the keepers' `NotSilent` and seals again before it
+/// How many times a wake of this node's own `Open` head waits out the keepers' `NotSilent` and seals again before it
 /// answers the refusal (N-Q): one wait covers a predecessor process of this node that stopped within `q`, and a second
 /// covers one member restart (its quiet window restarts at process start) within the first.
 pub const SILENCE_WAITS: usize = 2;
@@ -253,17 +252,11 @@ pub fn wake_refused(error: &Anomaly, place: &Place, silence_waits: usize) -> Wak
 // -------------------------------------------------------------------------------------------------
 // Park
 
-/// Whether an `End` was a drop: terminal, with no memo (a `seal_terminal` decision carries one). Only a drop is
-/// disposed of.
-pub fn dropped(cause: &EndCause) -> bool {
-    rtdb_head_look::read_cause(cause) == rtdb_head_look::told_end::EndRead::Dropped
-}
-
-/// The segment a park of `head` leaves behind, which the parker drops once the `Cold` head is confirmed: the one a
-/// `Hot{me}` head names as the park begins.
+/// The segment a park of `head` leaves behind, which the parker drops once the `Sealed` head is confirmed: the one a
+/// `Open{me}` head names as the park begins.
 pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
     match head {
-        Head::Hot { writer, genesis, .. } if decide_step::parked_segment_owned(true, *writer == me) => {
+        Head::Open { writer, genesis, .. } if decide_step::parked_segment_owned(true, *writer == me) => {
             Some(SegmentRef::new(genesis.clone()))
         }
         _ => {
@@ -279,15 +272,6 @@ pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
 pub fn successor_unrecorded(successor: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(
         "The cut of {successor}, which this database forked, is not recorded in this domain; retry once it is readable here"))
-}
-
-// -------------------------------------------------------------------------------------------------
-// Drop
-
-/// The `End` a drop seals from the parked head at `through`: terminal, with no memo (API-v1 OQ-13). Every `End`'s
-/// basis is a checkpoint (IDEAL §0.2). A parked head ends on its root, which carries over.
-pub fn end(through: Lsn) -> Next {
-    Next::End(Ending::Terminal { expected_end: through, memo: Bytes::new() })
 }
 
 /// The operator's statement about one silent member of the segment before the lost one.
@@ -334,30 +318,35 @@ pub enum Loss {
 /// loss seal judges). Neighbouring segments often share their members, so evidence that also covers the predecessor
 /// says nothing against a loss of the hot segment (13 F5-1). Evidence left over from a segment sealed onward onto the
 /// same members passes here. Logkeeper's seal then fences the hot segment and refuses, because its keepers answer.
-fn loss_head_facts(head: &Head, successor: Db, evidence: &LossEvidence, replication: Replication) -> (bool, bool, bool) {
-    let (covered, onward) = match head {
-        Head::Hot { genesis, .. } => (
+fn loss_head_facts(
+    head: &Versioned<Head>, successor: Db, evidence: &LossEvidence, replication: Replication,
+) -> Result<(bool, bool, bool)> {
+    let (covered, onward) = match &head.value {
+        Head::Open { genesis, .. } => (
             log_evidence(evidence).covers_with_replication(&genesis.members, replication),
             sealed_by_quorum(&genesis.predecessor, evidence, replication),
         ),
         _ => (false, false),
     };
-    let (is_lost_end, has_named, succ_eq) = match head {
-        Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } => {
-            (true, true, log_address::successor(named).1 == successor.0)
-        }
-        Head::End { cause: EndCause::Lost { successor: None }, .. } => (true, false, false),
-        _ => (false, false, false),
+    let (is_lost_end, has_named, succ_eq) = match head_end(head).map_err(log_error)? {
+        Some(HeadEnd::Lost { successor: Some(named) }) => (true, true, named.db == successor.0),
+        Some(HeadEnd::Lost { successor: None }) => (true, false, false),
+        Some(HeadEnd::Dropped | HeadEnd::Decided(_) | HeadEnd::Split { .. }) | None => (false, false, false),
     };
-    (covered, onward, decide_step::loss_successor_matches(is_lost_end, has_named, succ_eq))
+    Ok((covered, onward, decide_step::loss_successor_matches(is_lost_end, has_named, succ_eq)))
 }
 
-pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEvidence, replication: Replication) -> Loss {
-    let (covered, onward, declared) = loss_head_facts(&head, successor, evidence, replication);
-    match (loss_route(stage(&head), covered, onward, declared), head) {
-        (LossRoute::Declare, Head::Hot { segment, genesis, .. }) => Loss::Declare { segment, genesis },
+pub fn loss(
+    name: &str, db: Db, head: &Versioned<Head>, successor: Db, evidence: &LossEvidence, replication: Replication,
+) -> Loss {
+    let (covered, onward, declared) = match loss_head_facts(head, successor, evidence, replication) {
+        Ok(facts) => facts,
+        Err(damaged) => return Loss::Refused(damaged),
+    };
+    match (loss_route(stage(&head.value), covered, onward, declared), &head.value) {
+        (LossRoute::Declare, Head::Open { segment, genesis, .. }) => Loss::Declare { segment: *segment, genesis: genesis.clone() },
         (LossRoute::SealedOnward, _) => Loss::SealedOnward,
-        (LossRoute::Unproven, Head::Hot { genesis, .. }) => Loss::Refused(loss_unproven(name, db, &genesis)),
+        (LossRoute::Unproven, Head::Open { genesis, .. }) => Loss::Refused(loss_unproven(name, db, genesis)),
         (LossRoute::Declared, _) => Loss::Declared,
         // A retry after a refused declaration whose failover the database has since parked lands here too.
         (LossRoute::NotLost, _) => Loss::Refused(not_lost(name, db)),
@@ -368,9 +357,9 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
 /// The `End` a declared loss seals: the CAS without a quorum fence, carrying `evidence`, at the durable point
 /// `continued` names (its checkpoint, or the birth basis). A loss that nothing continues is never sealed: no release would
 /// ever free what the lost database stored.
-pub fn lost(evidence: &LossEvidence, continued: Continued) -> Next {
+pub fn lost(evidence: &LossEvidence, continued: Continued) -> LogEnding {
     let (successor, durable) = continued.into_parts();
-    Next::End(Ending::Lost { evidence: log_evidence(evidence), durable, successor: Some(successor) })
+    LogEnding::Lost { evidence: log_evidence(evidence), durable, successor: Some(successor) }
 }
 
 pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence {
@@ -398,7 +387,7 @@ pub fn certified_loss(
     verifier: &dyn EvidenceVerifier,
 ) -> Result<()> {
     let cert = match head {
-        Head::End { cause: EndCause::Lost { .. }, basis: RootBasis::Lost { certificate, .. }, .. } => Some(certificate),
+        Head::Ended { cause: EndCause::Lost { certificate, .. }, .. } => Some(certificate),
         _ => None,
     };
     let evidence_eq = cert.is_some_and(|certificate| certificate.evidence == log_evidence(evidence));
@@ -459,7 +448,7 @@ pub fn loss_contradicted(name: &str, db: Db) -> Anomaly {
 pub fn loss_unanswered(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, format!(
         "The loss of {db} is not settled, because keepers that had to answer gave no answer. Silence is no sign of a lost store: \
-         look first whether the hint bucket of the keepers, the registers bucket of the cell, can be reached. While it cannot, \
+         look first whether the hint bucket of the keepers, Logkeeper's registers bucket, can be reached. While it cannot, \
          every keeper is silent and holds its records, so name none as lost and repeat this call once it is back. If the bucket \
          answers, every member that the evidence does not name must answer too, and when it names all of them, one other keeper \
          of the cell must. Bring that keeper back or start a new one, and repeat this call",

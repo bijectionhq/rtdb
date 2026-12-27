@@ -53,11 +53,10 @@ pub struct SealedRecord(Record, SealedFor);
 
 impl SealedRecord {
     /// The record of `frame` with its opened copy, both encoded from the one opening.
-    pub(super) fn of_frame(frame: &StoredFrame<'_>, plain: &[u8], masking: bool) -> Result<(Self, Bytes)> {
+    pub(super) fn of_frame(frame: &StoredFrame<'_>, plain: &[u8]) -> Result<(Self, Bytes)> {
         let commit = frame.opening.commitment()?;
         let (sealed, accepted) = frame.encode_pair(plain)?;
-        let record = if masking { Record::masking(sealed, commit) } else { Record::plain(sealed, commit) };
-        Ok((Self(record, SealedFor::One(frame.opening.header.segment())), accepted))
+        Ok((Self(Record::new(sealed, commit), SealedFor::One(frame.opening.header.segment())), accepted))
     }
 
     pub fn into_record(self) -> Record { self.0 }
@@ -156,7 +155,7 @@ mod tests {
 
     #[test]
     fn a_batch_and_its_groups_keep_the_segment_their_frames_were_sealed_for() {
-        let sealed = |segment| SealedRecord(Record::plain(Bytes::from_static(b"frame"), [0; 32]), SealedFor::One(SegmentId(segment)));
+        let sealed = |segment| SealedRecord(Record::new(Bytes::from_static(b"frame"), [0; 32]), SealedFor::One(SegmentId(segment)));
         let mut rows = SealedRows::with_capacity(3);
         rows.push(Lsn(1), sealed(7));
         rows.push(Lsn(2), sealed(7));

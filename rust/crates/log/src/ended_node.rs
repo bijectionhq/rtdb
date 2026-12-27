@@ -17,16 +17,18 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    ClockBounds, DbRef, Ending, FeedKey, Head, HeadReads, Heads, Lsn, Next, NodeId, Refusal, RetireUnborn,
-    RetireUnbornOutcome, SealEnvelope, WriteError,
+    ClockBounds, Ending, FeedKey, Head, HeadReads, Heads, HeadVersion, Lsn, Next, NodeId, Refusal, SealEnvelope, WriteError,
 };
+use rtdb_domain::placement::DbRef;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
+use crate::log_address::{log_id, log_ref};
 use crate::node_heads::NodeHeads;
 use crate::probe::node_probe_log;
 use crate::scoped_head::ScopedHeadRegisters;
 use crate::served::{Revocations, Silence, fence_wait, node_served_log, served_step, settle_step};
+use crate::unborn::{RetireUnborn, RetireUnbornOutcome};
 use covered_end::covered_end;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -65,6 +67,7 @@ pub enum Claims {
 /// Passive Object: the logs of one ended node.
 pub struct EndedNodeLogs {
     client: Arc<logkeeper::Log>,
+    registers: Arc<ScopedHeadRegisters>,
     heads: Arc<NodeHeads>,
     silence: Silence,
 }
@@ -73,7 +76,7 @@ impl EndedNodeLogs {
     /// The logs of `node`, which has ended. `registers` takes heads of them from here on. `client` writes for the pool that
     /// the node was in.
     pub fn of(
-        client: Arc<logkeeper::Log>, registers: &ScopedHeadRegisters, node: NodeId, bounds: ClockBounds,
+        client: Arc<logkeeper::Log>, registers: &Arc<ScopedHeadRegisters>, node: NodeId, bounds: ClockBounds,
     ) -> Result<Self> {
         if !ended_node_step::can_take_over(client.node().0, node.0) {
             return Err(crate::log_error(Refusal::InvalidBasis));
@@ -81,7 +84,7 @@ impl EndedNodeLogs {
         let owner = registers.served_database(&client, client.node()).map_err(crate::log_error)?;
         let heads = Arc::new(NodeHeads::ended(client.clone(), owner.cell, owner.pool, node));
         registers.settle_ended_node(heads.served(), heads.probe());
-        Ok(Self { client, heads, silence: Silence::assumed(bounds) })
+        Ok(Self { client, registers: Arc::clone(registers), heads, silence: Silence::assumed(bounds) })
     }
 
     /// The cell's quiet window, from which a seal takes the total time it waits for the ended node.
@@ -95,11 +98,11 @@ impl EndedNodeLogs {
     }
 
     pub async fn standing(&self, log: NodeLog) -> Result<Standing> {
-        match HeadReads::head(self.client.as_ref(), self.database(log)).await {
+        match HeadReads::head(self.client.as_ref(), &log_ref(self.database(log))).await {
             Ok(None) => Ok(Standing::Unborn),
-            Ok(Some(head)) if matches!(head.value, Head::End { .. }) => Ok(Standing::Ended),
+            Ok(Some(head)) if matches!(head.value, Head::Ended { .. }) => Ok(Standing::Ended),
             Ok(Some(_)) => Ok(Standing::Open),
-            Err(Refusal::RetiredUnborn { .. }) => Ok(Standing::Spent),
+            Err(refusal) if crate::refusal::is_retired_unborn(&refusal) => Ok(Standing::Spent),
             Err(refusal) => Err(crate::log_error(refusal)),
         }
     }
@@ -107,12 +110,12 @@ impl EndedNodeLogs {
     /// Makes the birth of `log` impossible: its head key is taken for good. `false` where the birth came first.
     pub async fn spend(&self, log: NodeLog) -> Result<bool> {
         let child = self.database(log).clone();
-        let feed_key = FeedKey::new(child.db.0.to_be_bytes().to_vec()).ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+        let feed_key = FeedKey::new(child.db.as_bytes().to_vec()).ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
         let named = |domain: &[u8]| -> [u8; 32] { Sha256::digest(domain).into() };
         let order = RetireUnborn {
             child, feed_key, reservation: named(b"rtdb/ended-node-reservation\0"), decision: named(b"rtdb/ended-node-decision\0"),
         };
-        match self.heads.retire_unborn(order).await.map_err(crate::write_error)? {
+        match self.registers.retire_unborn(order).await.map_err(crate::write_error)? {
             RetireUnbornOutcome::RetiredUnborn(_) => Ok(true),
             RetireUnbornOutcome::Occupied(_) => Ok(false),
         }
@@ -151,7 +154,7 @@ impl EndedNodeLogs {
             };
             match read {
                 Ok(head) => {
-                    if claims.only_unended(log.db.db, &head.value) { unended.insert(db); }
+                    if claims.only_unended(log_id(db), &head.value) { unended.insert(db); }
                     claims.settle(&log.db, &head.value);
                 }
                 Err(refusal) => tracing::warn!(%db, %refusal, "The head of a database that an ended node read could not be read"),
@@ -181,12 +184,12 @@ impl EndedNodeLogs {
     /// The seal names the version that was read and the last position that was replayed, so a claim that another process
     /// added after the replay refuses it.
     pub async fn end_served(&self, claims: &Revocations, given_up: bool) -> Result<bool> {
-        if !ended_node_step::same_served_log(claims.database().as_u128(), self.heads.served().db.0) {
+        if !ended_node_step::same_served_log(claims.database().as_u128(), self.heads.served().db.as_u128()) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
         let (head, open) = claims.replayed_head().await?;
         let end = match &head.value {
-            Head::Hot { genesis, .. } => covered_end(
+            Head::Open { genesis, .. } => covered_end(
                 ended_node_step::owns_head(genesis.writer_node.0, self.client.node().0), genesis.base.0, open, given_up,
             ),
             _ => None,
@@ -198,16 +201,17 @@ impl EndedNodeLogs {
 
     /// Ends the probe log, which never holds a record.
     pub async fn end_probe(&self) -> Result<()> {
-        let head = HeadReads::head(self.client.as_ref(), self.heads.probe()).await.map_err(crate::log_error)?.ok_or_else(crate::no_head)?;
+        let head = HeadReads::head(self.client.as_ref(), &log_ref(self.heads.probe())).await.map_err(crate::log_error)?.ok_or_else(crate::no_head)?;
         self.seal(self.heads.probe(), head.version, Lsn(0)).await
     }
 
-    async fn seal(&self, db: &DbRef, version: logkeeper_contract::HeadVersion, end: Lsn) -> Result<()> {
+    async fn seal(&self, db: &DbRef, version: HeadVersion, end: Lsn) -> Result<()> {
+        let log = log_ref(db);
         let mut waits = 0;
         let mut spent = Duration::ZERO;
         loop {
-            let ending = Next::End(Ending::Terminal { expected_end: end, memo: Bytes::new() });
-            match self.heads.seal(SealEnvelope::new(db, version, ending)).await {
+            let ending = Next::End(Ending::Closed { expected_end: end, memo: Bytes::new() });
+            match self.heads.seal(SealEnvelope::new(&log, version, ending)).await {
                 Ok(_) => return Ok(()),
                 Err(error @ WriteError::Definite(Refusal::NotSilent { remaining_ms })) if served_step::waits_again(waits) => {
                     let Some(wait) = fence_wait(&mut spent, remaining_ms, self.silence) else { return Err(crate::write_error(error)); };

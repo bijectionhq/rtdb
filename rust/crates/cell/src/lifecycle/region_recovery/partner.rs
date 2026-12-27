@@ -553,30 +553,30 @@ impl PartnerRecovery {
 
 // A wake may have installed the first segment before publishing its singleton.
 // It may finish that attempt, but cannot publish a route without the post-wake opening.
-fn require_initial(head: &logkeeper_contract::Head, db: &logkeeper_contract::DbRef, root: [u8; 32]) -> Result<()> {
+fn require_initial(head: &logkeeper_contract::Head, db: &rtdb_domain::placement::DbRef, root: [u8; 32]) -> Result<()> {
     let valid = match head {
-        logkeeper_contract::Head::Cold(cold) => partner_step::parked(
-            logkeeper_contract::root_digest(&cold.root) == root,
-            matches!(cold.basis, logkeeper_contract::RootBasis::Empty),
+        logkeeper_contract::Head::Sealed { cut, proof } => partner_step::parked(
+            cut.opaque_root_digest == root, matches!(proof, logkeeper_contract::DurablePoint::Empty),
         ),
-        logkeeper_contract::Head::Hot { genesis, .. } => partner_step::initial_head(
-            &genesis.db == db, genesis.base.0,
-            matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty),
+        logkeeper_contract::Head::Open { genesis, .. } => partner_step::initial_head(
+            genesis.log_ref == rtdb_log::log_address::log_ref(db), genesis.base.0,
+            matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { opaque_root_digest } if opaque_root_digest == root),
         ),
-        logkeeper_contract::Head::End { .. } => false,
+        logkeeper_contract::Head::Ended { .. } => false,
     };
     if valid { return Ok(()); }
     Err(fault("The replacement has no matching parked root or initial segment"))
 }
 
 fn require_genesis(
-    birth: &rtdb_log::sealed_frame::SealedBirth, db: &logkeeper_contract::DbRef, expected: rtdb_history::lineage::ForkedBirth,
+    birth: &rtdb_log::sealed_frame::SealedBirth, db: &rtdb_domain::placement::DbRef, expected: rtdb_history::lineage::ForkedBirth,
 ) -> Result<()> {
     let genesis = &birth.witness.genesis;
     let coordinates = birth.frame.opening.header.coordinates()?;
     let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts)?;
     let matches = partner_step::genesis_matches(
-        &genesis.db == db, matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty), fork == Some(expected),
+        genesis.log_ref == rtdb_log::log_address::log_ref(db),
+        matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }), fork == Some(expected),
     );
     if !partner_step::opens_import(matches, expected.open_import(genesis.base.0, coordinates).is_some()) {
         return Err(fault("The observed replacement genesis disagrees with the installed root"));

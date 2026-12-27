@@ -160,7 +160,7 @@ def fenceAt (s : Keeper V) (k S : Nat) : Keeper V :=
 def sealToAt (s : Keeper V) (S : Nat) (F : Nat → Bool) (E : Nat) (nx : _root_.Logkeeper.Ideal.Next (Database.Slot V))
     (destination : Nat) : Keeper V :=
   { s with
-    head := nx.toHead E, pool := nx.poolAfter s.pool destination, ver := s.ver + 1,
+    head := nx.toHead E, group := nx.groupAfter s.group destination, ver := s.ver + 1,
     sealed := upd s.sealed S (some ⟨E, F, s.now⟩),
     installed := nx.install s.now s.installed,
     hotAt := nx.recordHotCAS s.ver s.hotAt,

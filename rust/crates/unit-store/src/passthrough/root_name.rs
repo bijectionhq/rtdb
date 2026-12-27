@@ -10,7 +10,7 @@ use rtdb_value::{decimal20, ordered_hex::fixed};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::decimal20::{digits, number, spelled};
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, string::is_ascii_spec_bytes, utf8::{self, encode_utf8}};
+use vstd::{prelude::*, utf8::encode_utf8};
 
 /// What the name of a root object says.
 #[derive(Clone, Copy)]
@@ -19,8 +19,6 @@ use vstd::{prelude::*, string::is_ascii_spec_bytes, utf8::{self, encode_utf8}};
 pub enum RootName {
     /// The one root that a database is born with. Its name is below every root that a writer can name.
     Birth,
-    /// A copy of the birth root whose object does not open, stored by the holder of the head's `version`.
-    BirthCopy { version: u64 },
     /// A root that the writer `publisher` cut at `position`, with the digests of its catalog and of its bytes.
     Own { position: u64, publisher: u64, catalog: [u8; 32], digest: [u8; 32] },
 }
@@ -30,16 +28,12 @@ verus! {
 
 pub open spec fn place(first: u64, second: u64) -> Seq<u8> { digits(first as int, 20).push(47u8) + digits(second as int, 20) }
 
-/// `birth`, the last part of the name of a copy.
-pub open spec fn copy_mark() -> Seq<u8> { seq![98u8, 105, 114, 116, 104] }
-
 pub open spec fn identity(catalog: Seq<u8>, digest: Seq<u8>) -> Seq<u8> { fixed::hex(catalog).push(45u8) + fixed::hex(digest) }
 
 /// The text of a name.
 pub open spec fn text_of(name: RootName) -> Seq<u8> {
     match name {
         RootName::Birth => place(0, 0),
-        RootName::BirthCopy { version } => place(0, version).push(47u8) + copy_mark(),
         RootName::Own { position, publisher, catalog, digest } => place(position, publisher).push(47u8) + identity(catalog@, digest@),
     }
 }
@@ -56,9 +50,7 @@ pub closed spec fn shaped(text: Seq<u8>) -> bool {
     &&& if text.len() == 41 {
         number(text.subrange(0, 20)) == 0 && number(text.subrange(21, 41)) == 0
     } else {
-        text[41] == 47 && if rest == copy_mark() { number(text.subrange(0, 20)) == 0 } else {
-            rest.len() == 129 && rest[64] == 45 && all_hex(rest.take(64)) && all_hex(rest.skip(65))
-        }
+        text[41] == 47 && rest.len() == 129 && rest[64] == 45 && all_hex(rest.take(64)) && all_hex(rest.skip(65))
     }
 }
 
@@ -104,18 +96,12 @@ pub proof fn a_name_is_shaped(name: RootName)
             a_place_is_two_numbers(0, 0, Seq::empty());
             assert(text =~= place(0, 0) + Seq::empty());
         }
-        RootName::BirthCopy { version } => {
-            a_place_is_two_numbers(0, version, seq![47u8] + copy_mark());
-            assert(text =~= place(0, version) + (seq![47u8] + copy_mark()));
-            assert(text.skip(42) =~= copy_mark());
-        }
         RootName::Own { position, publisher, catalog, digest } => {
             let rest = identity(catalog@, digest@);
             a_place_is_two_numbers(position, publisher, seq![47u8] + rest);
             an_identity_is_two_digests(catalog@, digest@);
             assert(text =~= place(position, publisher) + (seq![47u8] + rest));
             assert(text.skip(42) =~= rest);
-            assert(rest.len() != copy_mark().len());
         }
     }
 }
@@ -128,7 +114,6 @@ pub proof fn one_name(one: RootName, other: RootName)
     let text = text_of(one);
     let parts = |name: RootName| match name {
         RootName::Birth => (0u64, 0u64, Seq::<u8>::empty()),
-        RootName::BirthCopy { version } => (0u64, version, seq![47u8] + copy_mark()),
         RootName::Own { position, publisher, catalog, digest } => (position, publisher, seq![47u8] + identity(catalog@, digest@)),
     };
     let (mine, its) = (parts(one), parts(other));
@@ -211,21 +196,6 @@ fn write_place(first: u64, second: u64) -> String {
 pub fn write(name: &RootName) -> String {
     match name {
         RootName::Birth => write_place(0, 0),
-        RootName::BirthCopy { version } => {
-            let mut out = write_place(0, *version);
-            #[cfg(verus_keep_ghost)]
-            let before = verus_exec_expr!(Ghost(out@));
-            out.push_str("/birth");
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                reveal_strlit("/birth");
-                is_ascii_spec_bytes("/birth");
-                utf8::encode_utf8_concat(before@, "/birth"@);
-                assert(encode_utf8("/birth"@) =~= seq![47u8, 98, 105, 114, 116, 104]);
-                assert(encode_utf8(out@) =~= text_of(*name));
-            }
-            out
-        }
         RootName::Own { position, publisher, catalog, digest } => {
             let mut out = write_place(*position, *publisher);
             #[cfg(verus_keep_ghost)]
@@ -245,14 +215,6 @@ pub fn write(name: &RootName) -> String {
             out
         }
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rest@ == copy_mark())))]
-fn marks_a_copy(rest: &[u8]) -> bool {
-    let out = rest.len() == 5 && rest[0] == b'b' && rest[1] == b'i' && rest[2] == b'r' && rest[3] == b't' && rest[4] == b'h';
-    #[cfg(verus_keep_ghost)]
-    proof! { if out { assert(rest@ =~= copy_mark()); } }
-    out
 }
 
 /// What the name `text` says, or none where it names no root.
@@ -287,9 +249,6 @@ pub fn read(text: &[u8]) -> Option<RootName> {
         assert(rest@ =~= text@.skip(42));
         assert(text@ =~= place(position, publisher).push(47u8) + rest@);
     }
-    if marks_a_copy(rest) {
-        return if position == 0 { Some(RootName::BirthCopy { version: publisher }) } else { None };
-    }
     if rest.len() != 129 || rest[64] != b'-' { return None; }
     let (catalog, digest) = (&rest[..64], &rest[65..]);
     #[cfg(verus_keep_ghost)]
@@ -311,14 +270,13 @@ mod tests {
     fn a_name_reads_back_as_what_it_was_written_from() {
         let own = RootName::Own { position: 7, publisher: u64::MAX, catalog: [0xab; 32], digest: [1; 32] };
         assert_eq!(write(&RootName::Birth), format!("{:020}/{:020}", 0, 0));
-        assert_eq!(write(&RootName::BirthCopy { version: 9 }), format!("{:020}/{:020}/birth", 0, 9));
         assert_eq!(write(&own), format!("{:020}/{}/{}-{}", 7, u64::MAX, "ab".repeat(32), "01".repeat(32)));
-        for name in [RootName::Birth, RootName::BirthCopy { version: 0 }, RootName::BirthCopy { version: 9 }, own] {
+        for name in [RootName::Birth, own] {
             assert_eq!(read(write(&name).as_bytes()), Some(name));
         }
         let text = write(&own);
         for wrong in [
-            String::new(), format!("{:020}/{:020}", 0, 1), format!("{:020}/{:020}/birth", 1, 0), format!("{:020}/{:020}/", 0, 0),
+            String::new(), format!("{:020}/{:020}", 0, 1), format!("{:020}/{:020}/birth", 0, 9), format!("{:020}/{:020}/", 0, 0),
             format!("{text}0"), text.to_uppercase(), text.replace('-', "/"), text.replacen('/', "-", 1), text[1..].to_owned(),
         ] {
             assert_eq!(read(wrong.as_bytes()), None, "{wrong}");

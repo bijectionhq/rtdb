@@ -1,8 +1,7 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, EndCause, Head, Lsn, RootBasis};
-use rtdb_log::{DatabaseLog, PoolLog, log_error, scoped_head::HeadObservation};
-use rtdb_pool_feed::FeedEndKind;
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, DurablePoint, Head, Lsn, SealedCut, Versioned};
+use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, head_end}, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell_records::registers::Registers;
 use rtdb_database::serving::AttachmentAccess;
@@ -10,7 +9,7 @@ use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, LossRecord, LossSt
 use rtdb_cell_records::records::NameRecord;
 use {
     rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}},
-    rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, terminal_memo::TerminalMemo, writer_seal::WriterSeal},
+    rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
 };
 
 
@@ -18,7 +17,7 @@ use rtdb_cell_records::floor_evidence::{FloorEvidence, restorable_floor};
 use rtdb_cell_records::fences::census::MemberEnd;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::seal_history::SealHistory;
-use rtdb_head_look::{end_of, read_cause, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
+use rtdb_head_look::{read_head_end, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
 
 #[path = "head_evidence_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,7 +27,7 @@ mod head_evidence_step;
 mod head_evidence_w33_step;
 
 use head_evidence_step::{
-    BirthLook, Cause, Fed, How, Member, Standing, after_head, after_seals, fed, is_recorded_drop, member, name_standing, tells_end,
+    BirthLook, How, Standing, after_head, after_seals, is_recorded_drop, name_standing, tells_end,
 };
 use head_evidence_w33_step::{Bound, bound_to};
 
@@ -48,7 +47,7 @@ pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
 pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64) -> Result<()> {
     let log = pool.database(db.0);
     log.require_not_moving(&observed.head).await.map_err(log_error)?;
-    if observed.head.pool != pool.scope.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
+    if !log.holds_pool(&observed.head) { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     rtdb_cell_records::standing::Standing::read_live(&log, &observed.head).await?
         .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
 }
@@ -56,17 +55,17 @@ pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, a
 pub async fn parked(
     registers: &Registers, cell: &Cell, pool: &PoolLog, db: Db, observed: &HeadObservation,
 ) -> Result<Option<ParkedEvidence>> {
-    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &observed.head.value else { return Ok(None) };
+    let Head::Sealed { cut: SealedCut { through, chain, .. }, .. } = &observed.head.value else { return Ok(None) };
     let Some(checkpoint) = observed.head.value.checkpoint() else { return Ok(None) };
     let log = pool.database(db.0);
-    if !checkpoint.db.same_database(&log.db) { return Ok(None); }
+    if !rtdb_log::log_address::names(&checkpoint.log_ref, &log.db) { return Ok(None); }
     if let Some(exact) = exact_seal(registers, cell, db, observed, checkpoint, (through, chain)).await? { return Ok(Some(exact)); }
     fence_backed(&log, observed, checkpoint, (through, chain)).map(Some)
 }
 
 /// The seal that the cell keeps of the parked database, where it opens exactly the observed checkpoint.
 async fn exact_seal(
-    registers: &Registers, cell: &Cell, db: Db, observed: &HeadObservation, checkpoint: &Checkpoint, (through, chain): (&Lsn, &[u8; 32]),
+    registers: &Registers, cell: &Cell, db: Db, observed: &HeadObservation, checkpoint: &Checkpoint, (through, chain): (&Lsn, &Digest32),
 ) -> Result<Option<ParkedEvidence>> {
     if checkpoint.through == *through && checkpoint.chain == *chain && observed.cut.frame_digest.is_some()
         && let Some(ParkedSeal::Exact { sealed, .. }) = registers.control_records().parked_seal(cell, db).await?
@@ -80,7 +79,7 @@ async fn exact_seal(
 
 /// The evidence that a sealed checkpoint carries itself, for a database whose exact seal is not kept.
 fn fence_backed(
-    log: &DatabaseLog, observed: &HeadObservation, checkpoint: &Checkpoint, (through, chain): (&Lsn, &[u8; 32]),
+    log: &DatabaseLog, observed: &HeadObservation, checkpoint: &Checkpoint, (through, chain): (&Lsn, &Digest32),
 ) -> Result<ParkedEvidence> {
     if matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }) {
         let fenced = FenceBacked { writer_epoch: observed.writer_epoch.0, checkpoint: checkpoint.bytes() };
@@ -188,64 +187,46 @@ fn how_of(end: EndRead) -> How {
     }
 }
 
-fn cause_of(cause: &EndCause) -> Cause {
-    match cause {
-        EndCause::Terminal { memo, .. } => Cause::Terminal { readable: TerminalMemo::decode(memo).is_some() },
-        EndCause::Split { .. } => Cause::Split,
-        EndCause::Lost { successor } => Cause::Lost { named: successor.is_some() },
-    }
-}
-
-/// How the pool feed tells the end of `head`. `None` for a head without an End. A terminal seal whose memo cannot be read is
-/// refused: nothing then says that another database carries the data on, and it is no drop either.
-pub fn feed_end(head: &Head) -> Result<Option<FeedEndKind>> {
-    let Head::End { cause, .. } = head else { return Ok(None) };
-    Ok(Some(match fed(how_of(read_cause(cause)), cause_of(cause)) {
-        Fed::Dropped => FeedEndKind::Dropped,
-        Fed::Continued => FeedEndKind::Continued,
-        Fed::Split => FeedEndKind::Split,
-        Fed::Lost => FeedEndKind::Lost,
-        Fed::Unreadable => return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout")),
-    }))
-}
+/// How the pool feed tells the end of `head`. `None` for a head without an End. An End whose memo or succession cannot be read
+/// is refused: nothing then says that another database carries the data on, and it is no drop either.
+pub fn feed_end(head: &Versioned<Head>) -> Result<Option<HeadEnd>> { head_end(head).map_err(log_error) }
 
 /// How a census member with this `head` had ended. `None` for a head without an End, and for a loss that names no successor.
-pub(crate) fn member_end(head: &Head) -> Option<MemberEnd> {
-    let Head::End { cause, .. } = head else { return None };
-    match (member(how_of(end_of(head)), cause_of(cause))?, cause) {
-        (Member::Dropped, _) => Some(MemberEnd::Dropped),
-        (Member::Split, _) => Some(MemberEnd::Split),
-        (Member::TerminalSeal, _) => Some(MemberEnd::TerminalSeal),
-        (Member::Lost, EndCause::Lost { successor: Some((_, successor)) }) =>
-            Some(MemberEnd::Lost { successor: DatabaseId(successor.0.to_be_bytes()) }),
-        (Member::Lost, _) => None,
-    }
+pub(crate) fn member_end(head: &Versioned<Head>) -> Result<Option<MemberEnd>> {
+    Ok(match feed_end(head)? {
+        Some(HeadEnd::Dropped) => Some(MemberEnd::Dropped),
+        Some(HeadEnd::Decided(_)) => Some(MemberEnd::TerminalSeal),
+        Some(HeadEnd::Split { .. }) => Some(MemberEnd::Split),
+        Some(HeadEnd::Lost { successor: Some(successor) }) => Some(MemberEnd::Lost { successor: DatabaseId(*successor.db.as_bytes()) }),
+        Some(HeadEnd::Lost { successor: None }) | None => None,
+    })
 }
 
-/// The record of the loss that ended `head`, or what its End says where that record is gone.
-async fn head_loss(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<Option<LossRecord>> {
-    let Head::End { cause: EndCause::Lost { successor: Some((_, successor)) }, .. } = head else { return Ok(None) };
+/// The record of the loss that `end` states, or what the End says where that record is gone.
+async fn head_loss(records: &ControlRecords, cell: &Cell, db: Db, end: &HeadEnd) -> Result<Option<LossRecord>> {
+    let HeadEnd::Lost { successor: Some(successor) } = end else { return Ok(None) };
     let kept = records.loss_record(cell, db).await?;
-    Ok(Some(kept.unwrap_or_else(|| LossRecord::decided(Db(uuid::Uuid::from_u128(successor.0)), None))))
+    Ok(Some(kept.unwrap_or_else(|| LossRecord::decided(Db(successor.db), None))))
 }
 
 /// How `db` ended, read from its `head`, which outlives its records. `None` for a head without an End, and for a loss that
 /// names no successor.
-pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<Option<DatabaseEnd>> {
-    Ok(match end_of(head) {
-        EndRead::Dropped => Some(DatabaseEnd::Dropped),
-        EndRead::Ended => Some(DatabaseEnd::Ended),
-        EndRead::Lost => head_loss(records, cell, db, head).await?.map(DatabaseEnd::Lost),
-        EndRead::Silent | EndRead::Unexplained => None,
+pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db, head: &Versioned<Head>) -> Result<Option<DatabaseEnd>> {
+    let Some(end) = feed_end(head)? else { return Ok(None) };
+    Ok(match end {
+        HeadEnd::Dropped => Some(DatabaseEnd::Dropped),
+        HeadEnd::Decided(_) | HeadEnd::Split { .. } => Some(DatabaseEnd::Ended),
+        HeadEnd::Lost { .. } => head_loss(records, cell, db, &end).await?.map(DatabaseEnd::Lost),
     })
 }
 
 /// What a reader of the ended `head` of `db` is told. A head without an End tells nothing.
-pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<NameGone> {
-    let end = end_of(head);
-    if !tells_end(how_of(end)) { return Ok(NameGone::Unknown); }
-    let loss = head_loss(records, cell, db, head).await?;
-    Ok(told(db, end, loss.as_ref(), false, None))
+pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Versioned<Head>) -> Result<NameGone> {
+    let Some(end) = feed_end(head)? else { return Ok(NameGone::Unknown) };
+    let read = read_head_end(&end);
+    if !tells_end(how_of(read)) { return Ok(NameGone::Unknown); }
+    let loss = head_loss(records, cell, db, &end).await?;
+    Ok(told(db, read, loss.as_ref(), false, None))
 }
 
 /// What is told of `db`, which has no head, to a caller who may read it.
@@ -354,10 +335,11 @@ pub enum ConfirmedKind {
     },
     Parked {
         through: u64,
-        chain: [u8; 32],
-        root: bytes::Bytes,
-        basis: logkeeper_contract::RootBasis,
-        last_masking: u64,
+        chain: Digest32,
+        /// The digest of the root that the head seals. The root itself lies in its object, which is not read here.
+        opaque_root_digest: Digest32,
+        /// What proves the cut to a verifier.
+        proof: DurablePoint,
         evidence: Option<ParkedEvidence>,
         restorable_floor: FloorEvidence,
     },
@@ -412,7 +394,7 @@ async fn departed(
 async fn life(
     log: &DatabaseLog, observed: &HeadObservation, history: Option<&SealHistory>,
 ) -> Result<(Option<SealedBirth>, Option<rtdb_log::scoped_head::LastRestoreEvidence>)> {
-    if matches!(observed.head.value, Head::End { .. }) { return Ok((None, None)); }
+    if matches!(observed.head.value, Head::Ended { .. }) { return Ok((None, None)); }
     let birth = birth_evidence(log, observed, history).await?;
     Ok((birth, observed.last_restore(&log.db)?))
 }
@@ -425,26 +407,26 @@ pub async fn read(
     let observed = observe(&log, db).await?;
     let database_log = log.database(db.0);
     database_log.require_not_moving(&observed.head).await.map_err(log_error)?;
-    if observed.head.pool != log.scope.pool {
+    if !database_log.holds_pool(&observed.head) {
         let kind = departed(registers, cell, pool, db, &observed).await?;
         return Ok(ConfirmedHead {
             version: observed.head.version.0, writer_epoch: observed.writer_epoch, position: observed.head.value.recorded().0,
             time_micros: None, frame_digest: None, birth: None, last_restore: None, kind,
         });
     }
-    if !matches!(observed.head.value, Head::End { .. }) && let Some(epoch) = writer_epoch {
+    if !matches!(observed.head.value, Head::Ended { .. }) && let Some(epoch) = writer_epoch {
         require_scope(&log, db, &observed, epoch).await?;
     }
     let position = observed.head.value.recorded().0;
     let floor = || restorable_floor(&database_log, &observed, history);
     let (birth, last_restore) = life(&database_log, &observed, history).await?;
     let kind = match &observed.head.value {
-        Head::Hot { genesis, .. } => ConfirmedKind::Awake { genesis: genesis.clone(), restorable_floor: floor().await?, },
-        Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis }) => ConfirmedKind::Parked {
-            through: through.0, chain: *chain, root: root.clone(), basis: basis.clone(), last_masking: last_masking.0,
+        Head::Open { genesis, .. } => ConfirmedKind::Awake { genesis: genesis.clone(), restorable_floor: floor().await?, },
+        Head::Sealed { cut: SealedCut { through, chain, opaque_root_digest }, proof } => ConfirmedKind::Parked {
+            through: through.0, chain: *chain, opaque_root_digest: *opaque_root_digest, proof: proof.clone(),
             evidence: parked(registers, cell, &log, db, &observed).await?, restorable_floor: floor().await?,
         },
-        Head::End { .. } => ConfirmedKind::Retired,
+        Head::Ended { .. } => ConfirmedKind::Retired,
     };
     Ok(ConfirmedHead {
         version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
@@ -456,23 +438,49 @@ pub async fn read(
 mod tests {
     use super::*;
 
+    use bytes::Bytes;
+    use logkeeper_contract::{EndCause, FenceCertificate, HeadVersion, LossCertificate, LossEvidence, SegmentId};
+    use rtdb_log::{EvidenceDigest, head_annex::{Control, HeadAnnex}, succession::{SplitChild, Succession, Successor}, terminal_memo::TerminalMemo};
+
+    fn heir(n: u128) -> Successor {
+        Successor { pool: rtdb_log::memory::named("c1", "a").pool, db: uuid::Uuid::from_u128(n) }
+    }
+
+    fn head_ended(cause: EndCause, succession: Option<Succession>) -> Versioned<Head> {
+        let control = Some(Control::Terminal { digest: EvidenceDigest::stored([8; 32]) });
+        Versioned {
+            value: Head::Ended { cut: SealedCut { through: Lsn(3), chain: [0; 32], opaque_root_digest: logkeeper_contract::NO_ROOT }, cause },
+            version: HeadVersion(7),
+            annex: HeadAnnex { control, succession, ..HeadAnnex::default() }.encode().unwrap(),
+            owner: rtdb_log::log_address::group_id(&heir(1).pool),
+        }
+    }
+
+    fn closed(memo: Bytes, succession: Option<Succession>) -> Versioned<Head> {
+        head_ended(EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo }, succession)
+    }
+
+    fn lost(successor: Option<Successor>) -> Versioned<Head> {
+        let certificate = LossCertificate {
+            segment: SegmentId(1), round: 1, members: Vec::new(), fences: FenceCertificate { replies: Vec::new() },
+            evidence: LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
+        };
+        head_ended(EndCause::Lost { durable: DurablePoint::Empty, certificate }, Some(Succession::Lost { successor }))
+    }
+
+    fn named() -> Bytes { TerminalMemo { successor: uuid::Uuid::from_u128(9), capture_digest: [7; 32] }.encode().into_bytes() }
+
     /// A subscriber takes a drop for the proof that the data goes, and other databases carry on what a terminal seal ended.
     #[test]
     fn the_pool_feed_tells_a_drop_only_for_a_drop() {
-        let ended = |cause| Head::End {
-            end: logkeeper_contract::Lsn(7), root: None, chain: logkeeper_contract::EMPTY_CHAIN, basis: RootBasis::Empty, cause,
-            last_masking: logkeeper_contract::Lsn(0),
-        };
-        let terminal = |memo| ended(EndCause::Terminal { last: None, held: None, memo });
-        let named = TerminalMemo { successor: uuid::Uuid::from_u128(9), capture_digest: [7; 32] }.encode().into_bytes();
-        assert_eq!(feed_end(&terminal(bytes::Bytes::new())).unwrap(), Some(FeedEndKind::Dropped));
-        assert_eq!(feed_end(&terminal(named)).unwrap(), Some(FeedEndKind::Continued));
-        assert_eq!(
-            feed_end(&terminal(bytes::Bytes::from_static(b"unknown layout"))).unwrap_err().code,
-            rtdb_store::errors::FORMAT_UNSUPPORTED,
-        );
-        assert_eq!(feed_end(&ended(EndCause::Split { successors: Vec::new() })).unwrap(), Some(FeedEndKind::Split));
-        assert_eq!(feed_end(&ended(EndCause::Lost { successor: None })).unwrap(), Some(FeedEndKind::Lost));
+        assert_eq!(feed_end(&closed(Bytes::new(), None)).unwrap(), Some(HeadEnd::Dropped));
+        assert!(matches!(feed_end(&closed(named(), None)).unwrap(), Some(HeadEnd::Decided(_))));
+        assert!(feed_end(&closed(Bytes::from_static(b"unknown layout"), None)).is_err());
+        let children = [8, 9].map(|child| SplitChild { successor: heir(child), filter: [1; 32] }).to_vec();
+        let split = closed(Bytes::from_static(b"rtdb/split-end/v1\0"), Some(Succession::Split { children: children.clone() }));
+        assert_eq!(feed_end(&split).unwrap(), Some(HeadEnd::Split { children }));
+        let unread = Versioned { annex: Bytes::from_static(b"damaged"), ..split };
+        assert!(feed_end(&unread).is_err(), "a split whose succession cannot be read is no drop");
     }
 
     #[test]
@@ -506,17 +514,10 @@ mod tests {
     async fn only_the_end_of_a_drop_is_told_as_a_drop() {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let (cell, db, successor) = (Cell::new("c1"), Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
-        let end = |cause| Head::End {
-            end: logkeeper_contract::Lsn(3), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty, cause,
-            last_masking: logkeeper_contract::Lsn(0),
-        };
-        let terminal = |memo: &'static [u8]| end(EndCause::Terminal { last: None, held: None, memo: bytes::Bytes::from_static(memo) });
-        assert_eq!(ended(&records, &cell, db, &terminal(b"")).await.unwrap(), NameGone::Dropped);
-        assert_eq!(ended(&records, &cell, db, &terminal(b"sealed")).await.unwrap(), NameGone::Ended);
-        assert_eq!(ended(&records, &cell, db, &end(EndCause::Lost { successor: None })).await.unwrap(), NameGone::Unknown);
-        let lost = end(EndCause::Lost {
-            successor: Some((logkeeper_testkit::test_pool("b"), logkeeper_contract::DbId(successor.0.as_u128()))),
-        });
+        assert_eq!(ended(&records, &cell, db, &closed(Bytes::new(), None)).await.unwrap(), NameGone::Dropped);
+        assert_eq!(ended(&records, &cell, db, &closed(named(), None)).await.unwrap(), NameGone::Ended);
+        assert_eq!(ended(&records, &cell, db, &lost(None)).await.unwrap(), NameGone::Unknown);
+        let lost = lost(Some(heir(successor.0.as_u128())));
         let told = NameGone::lost(db, &LossRecord::decided(successor, None));
         assert_eq!(ended(&records, &cell, db, &lost).await.unwrap(), told, "a loss without its record names the successor and no cut");
 

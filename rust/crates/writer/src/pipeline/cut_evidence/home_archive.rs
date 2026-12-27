@@ -180,11 +180,11 @@ pub async fn home_certificate_extent(log: &DatabaseLog) -> Result<(Version, Lsn)
 
 pub async fn certificate_log_end(log: &DatabaseLog, head: &Head) -> Result<Lsn> {
     match head {
-        Head::End { end, .. } => {
+        Head::Ended { cut, .. } => {
             rtdb_log::checked_head(log, head)?;
-            Ok(*end)
+            Ok(cut.through)
         }
-        Head::Hot { .. } | Head::Cold(_) => Ok(rtdb_log::FreshProbe::new(log.clone()).cut().await?.position()),
+        Head::Open { .. } | Head::Sealed { .. } => Ok(rtdb_log::FreshProbe::new(log.clone()).cut().await?.position()),
     }
 }
 
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn archive_evidence_refuses_an_authenticated_retired_frame() {
         use logkeeper_contract::{
-            BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
+            BatchSeal, FeedKey, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, Predecessor,
             SegmentGenesis, Signer, Zone, chain_base, plain_root,
         };
         use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
@@ -251,13 +251,13 @@ mod tests {
 
         let signer = Signer::generate().unwrap();
         let at = Lsn(1);
-        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
+        let log_ref = rtdb_log::log_address::log_ref(&rtdb_log::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1)));
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32],
-            writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty,
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref, writer: [1; 32],
+            writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty { opaque_root_digest: NO_ROOT },
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
-            masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
+            nonce: 1, last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
         let header = FrameHeader::Continuing(ContinuingHeader {
             segment: genesis.id(), idle_rounds: Vec::new(), time: ContinuingTime::Untimed,

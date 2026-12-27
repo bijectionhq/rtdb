@@ -7,7 +7,7 @@ use ledger_loss_step as step;
 
 use logkeeper_contract::Head;
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
-use rtdb_fold_persisted::durable_roots::{self, ColdImage as RootImage};
+use rtdb_fold_persisted::durable_roots;
 use rtdb_lineage::lineage::{self, Ancestry, Descent};
 use rtdb_store::register::Db;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -56,7 +56,7 @@ impl<'a> LedgerReads<'a> {
         Ok(None)
     }
 
-    /// Why no writer opens `db` from `head` now, for good or not. A seal to `Hot` over it would leave a head that nobody can park.
+    /// Why no writer opens `db` from `head` now, for good or not. A seal to `Open` over it would leave a head that nobody can park.
     pub async fn refusal(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
         match self.lost_entry(db, head).await? {
             None => self.unread_entry(db, head).await,
@@ -84,14 +84,13 @@ impl<'a> LedgerReads<'a> {
 
     async fn fork_depth(self, db: Db, head: &Head) -> Result<u32> {
         let (root, damage) = match head {
-            Head::Cold(..) => (RootImage::of_cold_head(head), None),
-            Head::Hot { .. } => {
+            Head::Open { .. } | Head::Sealed { .. } => {
                 let origin = lineage::lineage(self.store, db.0).await?.born_of;
                 if !step::needs_replay_root(origin.is_some()) { return Ok(0); }
                 // Every root of a database is as many forks deep, so an older one answers too.
                 durable_roots::newest_replay_base(self.store, db.0, None).await?.or_older()
             }
-            Head::End { .. } => return Ok(0),
+            Head::Ended { .. } => return Ok(0),
         };
         step::replay_depth(root.map(|image| image.depth()), damage)
     }

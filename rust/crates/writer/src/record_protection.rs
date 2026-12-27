@@ -235,7 +235,7 @@ impl RecordProtection for LogRecordProtection {
     }
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, _seal: BatchSeal) {
-        let db = rtdb_log::log_address::database(&segment.genesis.db);
+        let db = rtdb_log::log_address::database_id(segment.genesis.log_ref.log);
         self.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::WRITER_EQUIVOCATED_TOTAL,
             rtdb_log::errors::WRITER_EQUIVOCATED.name,
@@ -283,7 +283,7 @@ mod tests {
     async fn restore_frame(
         log: &SegmentLog, at: Lsn, fields: RestoredControlFields, record: &[u8],
     ) -> (FrameOpening, Bytes, Option<RestoredRecordOpening>) {
-        let plain = log.prepare_plain(at, WriterEpoch(1), record, false).unwrap();
+        let plain = log.prepare_plain(at, WriterEpoch(1), record, false, false).unwrap();
         let address = FrameCoordinates::default().address(at).unwrap();
         let encode = |digest, restore| Ok(rtdb_history::frame_header::FrameHeader::Continuing(
             rtdb_history::frame_header::ContinuingHeader {
@@ -353,8 +353,8 @@ mod tests {
     #[tokio::test]
     async fn non_restored_control_frame_carrying_restore_digest_is_quarantined_and_still_punctured() {
         use logkeeper_contract::{
-            AcceptedPage, BatchSeal, CellId, CommitBound, DbId, DbRef, FeedKey, Key32, KeeperId, LOG_FORMAT, Member,
-            NodeId, PositionState, Predecessor, Record as KeeperRecord, Replication, SealedRun, SegState,
+            AcceptedPage, BatchSeal, CommitBound, FeedKey, Key32, KeeperId, LOG_FORMAT, Member,
+            NO_ROOT, NodeId, PositionState, Predecessor, Record as KeeperRecord, Replication, SealedRun, SegState,
             SegmentGenesis, SegmentRef, Signer, StateRound, Zone, chain_base, chain_step, plain_root, seal_record_payload,
         };
         let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
@@ -391,28 +391,23 @@ mod tests {
         ));
 
         let signer = Signer::generate().unwrap();
-        let db_ref = DbRef {
-            cell: CellId::new("cell").unwrap(),
-            pool: logkeeper_testkit::test_pool("pool"),
-            db: DbId(db.as_u128()),
-        };
+        let log_ref = rtdb_log::log_address::log_ref(&rtdb_log::memory::named("cell", "pool").db(db));
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_database(db_ref.db),
-            db: db_ref,
+            feed_key: FeedKey::for_log(log_ref.log),
+            log_ref,
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
             base: Lsn(1),
-            predecessor: Predecessor::Empty,
+            predecessor: Predecessor::Empty { opaque_root_digest: NO_ROOT },
             members: (1..=3).map(|id| Member {
                 keeper: KeeperId(id),
                 zone: Zone::new(format!("euw1-az{id}")).unwrap(),
                 store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)),
             }).collect(),
-            masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
@@ -424,8 +419,8 @@ mod tests {
         let segment = SegmentRef::new(genesis);
         let stored = StoredFrame { opening: opening.clone(), ciphertext: &sealed }.encode().unwrap();
         let key = Key32::new([9; 32]);
-        let mut held = KeeperRecord::plain(stored, commit);
-        held.bytes = seal_record_payload(&key, segment.id, Lsn(1), held.masking, &held.bytes).unwrap().into();
+        let mut held = KeeperRecord::new(stored, commit);
+        held.bytes = seal_record_payload(&key, segment.id, Lsn(1), &held.bytes).unwrap().into();
         let base = chain_base(segment.id);
         let seal = BatchSeal::sign_batch(
             &signer, segment.id, Lsn(1), Lsn(0), base, chain_step(&base, &held), root, Lsn(1),
@@ -436,7 +431,7 @@ mod tests {
         let mut round = StateRound::ask(&segment, Replication::Standard, &mut requests, |q, request| q.push(request)).unwrap();
         for request in requests {
             let state = SegState {
-                fencing: PositionState::Open, accepted: Lsn(1), commit: Lsn(1), last_masking: Lsn(0), base: Lsn(1),
+                fencing: PositionState::Open, accepted: Lsn(1), commit: Lsn(1), base: Lsn(1),
                 tip: None, signed: None, stamp: None,
             };
             round.take(request.send(|_, _| Ok(state)), |_, _| true, || true).unwrap();

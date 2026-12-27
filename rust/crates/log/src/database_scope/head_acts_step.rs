@@ -39,7 +39,7 @@ pub(super) fn held<H, S, F>(act: Act, after: After, batch: H) -> Option<Delivery
     } else { None }
 }
 
-/// Both pool changes and parks leave a Cold head. Only a park can use a retained fence.
+/// Both pool changes and parks leave a sealed head. Only a park can use a retained fence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match (act, fence) {
         (Act::Park, Some(f)) => if after is Parked { Some(Delivery::ParkFromFence(f)) } else { None },

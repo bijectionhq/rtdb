@@ -487,10 +487,9 @@ mod tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use logkeeper_contract::NoRoots;
     use logkeeper_testkit::{CountingSegmentKeys, MemorySegmentKeys};
     use rtdb_blob::{ReadContext, ReadContextSource, ReadLease};
-    use rtdb_log::{CellLimits, memory::KeeperCell};
+    use rtdb_log::{CellLimits, memory::KeeperCell, terminal::LogEnding};
     use rtdb_unit_store::collection_kind::KeeperWork;
     use rtdb_store::register::RegisterStore;
 
@@ -517,7 +516,7 @@ mod tests {
 
         let keys = Arc::new(MemorySegmentKeys::new());
         let keepers = KeeperCell::new(Duration::from_millis(100), keys).unwrap();
-        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let (log, heads) = keepers.scoped_handle(1);
         let log = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
             .with_scoped_heads(heads).with_own_keepers(keepers.own_keepers(1));
         let cell = Cell::new(log.scope.cell.as_str());
@@ -532,9 +531,9 @@ mod tests {
             let database = Uuid::from_u128(id);
             let db = log.database(database);
             let cold = db.create(Bytes::from_static(b"root")).await.unwrap();
-            let evidence = serde_json::json!({"predecessor": cold.version.0});
-            db.seal_terminal_at(cold.version, rtdb_log::terminal::drop_seal(logkeeper_contract::Lsn(0)),
-                Bytes::from(evidence.to_string())).await.unwrap();
+            let evidence = Bytes::from(serde_json::json!({"predecessor": cold.version.0}).to_string());
+            let origin = logkeeper_contract::Lsn(0);
+            db.seal_terminal_at(cold.version, LogEnding::Drop { through: origin }, origin, evidence).await.unwrap();
             records.hold_pool_segments(&pool, Db(database)).await.unwrap();
             let pages = if Db(database) == short { 2 } else if Db(database) == last { 3 } else { 4 };
             for index in 0..=(pages - 1) * KEEPER_RELEASES_PER_PASS {
@@ -578,7 +577,7 @@ mod tests {
     async fn a_full_page_of_refusals_still_resumes_at_the_next_installation() {
         let keys = Arc::new(MemorySegmentKeys::new());
         let keepers = KeeperCell::new(Duration::from_millis(100), keys).unwrap();
-        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let (log, heads) = keepers.scoped_handle(1);
         let pool = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
             .with_scoped_heads(heads).with_own_keepers(keepers.own_keepers(1));
         let log = pool.database(Uuid::from_u128(594));
@@ -608,7 +607,7 @@ mod tests {
         let keys = Arc::new(MemorySegmentKeys::new());
         let quiet = Duration::from_millis(100);
         let keepers = KeeperCell::new(quiet, keys.clone()).unwrap();
-        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let (log, heads) = keepers.scoped_handle(1);
         let source = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
             .with_scoped_heads(heads.clone()).with_own_keepers(keepers.own_keepers(1));
         let cell = Cell::new(source.scope.cell.as_str());
@@ -630,7 +629,7 @@ mod tests {
         for rolls in [DEPARTURE_BATCH, 0] {
             let (_, _, claim) = heads.begin_restore(&log.db, cold.version, [7; 32], epoch).await.unwrap();
             let private = log.for_restore(&claim).unwrap();
-            let wake = Next::Hot { checkpoint: None, last_allowed: None };
+            let wake = Next::Open { checkpoint: None, last_allowed: None };
             let Sealed::Hot { mut writer, .. } = private.seal(cold.version, wake).await.unwrap()
                 else { panic!("private writer") };
             ids.push(writer.segment().id);
@@ -666,7 +665,7 @@ mod tests {
         let epoch = log.observe_head().await.unwrap().writer_epoch.0;
         let (_, _, claim) = heads.begin_restore(&log.db, cold.version, [8; 32], epoch).await.unwrap();
         let private = log.for_restore(&claim).unwrap();
-        let wake = Next::Hot { checkpoint: None, last_allowed: None };
+        let wake = Next::Open { checkpoint: None, last_allowed: None };
         let Sealed::Hot { writer, .. } = private.seal(cold.version, wake.clone()).await.unwrap() else { panic!("private") };
         let first = writer.segment().id;
         let writer = writer.reseal(None).await.unwrap_or_else(|failure| panic!("{:?}", failure.error));
@@ -685,24 +684,24 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn live_node_logs_reconcile_failed_swaps_without_a_route_or_a_departure() {
         use logkeeper::LogConfig;
-        use logkeeper_contract::{Birth, CellId, Lsn, Next, NodeId, Scope, SealEnvelope};
+        use logkeeper_contract::{Birth, Lsn, Next, NodeId, SealEnvelope, root_digest};
         use logkeeper_testkit::MemoryKeepers;
-        use rtdb_log::{keeper::{KeeperBoundary, LogTier, Placement}, memory::CutBeforeWrite};
+        use rtdb_log::{keeper::{KeeperBoundary, LogTier, Placement}, log_address, memory::{CutBeforeWrite, named}};
 
-        let cell = CellId::new("cell").unwrap();
-        let pool = logkeeper_testkit::test_pool("pool");
-        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
-        let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
+        let scope = named("cell", "pool");
+        let cluster = log_address::cluster(&scope.cell);
+        let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster.clone()).unwrap();
+        let port = keepers.port([1; 32], NodeId(1), cluster, log_address::group_id(&scope.pool));
         let keys = Arc::new(MemorySegmentKeys::new());
         let registers = Arc::new(CutBeforeWrite::default());
         let effects = rtdb_effects::system::effects();
         let tier = LogTier::new(
             KeeperBoundary::standard(port, Placement::Static(keepers.members())), registers.clone(),
-            cell.clone(), pool.clone(), 1000, LogConfig::new(Duration::from_secs(1)), keepers.identities(),
-            keys.clone(), Arc::new(NoRoots), rtdb_log::keeper::node_ports(&effects),
+            scope.cell.clone(), scope.pool.clone(), 1000, LogConfig::new(Duration::from_secs(1)), keepers.identities(),
+            keys.clone(), rtdb_log::keeper::node_ports(&effects),
         ).unwrap();
         let client = tier.log().unwrap();
-        let scope = Scope { cell: cell.clone(), pool: pool.clone() };
+        let (cell, pool) = (Cell::new(scope.cell.as_str()), Pool::new(scope.pool.name.as_str()));
         let fixture = PoolLog::new(client.clone(), keepers.identities(), CellLimits::TEST_DEFAULT, scope.clone());
         let source = PoolLog::for_node(
             &tier, CellLimits::from_quiet_ms(1000, 64 << 20, 1 << 20), scope, fixture.claims().clone(),
@@ -710,7 +709,7 @@ mod tests {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let store = Arc::new(rtdb_unit_store::memory::units());
         let ledger = CollectionRecords::new(&store);
-        let releases = KeeperReleases::new(Cell::new(cell.as_str()), Pool::new(pool.name.as_str()), source, store.clone(), records);
+        let releases = KeeperReleases::new(cell, pool, source, store.clone(), records);
         let later = Effects::new(
             effects.monotonic().clone(), rtdb_effects::manual::FixedWall::at_micros(i64::MAX), effects.entropy().clone(), None,
         );
@@ -720,9 +719,9 @@ mod tests {
             let log = releases.log.database(worker.database);
             worker.pass().await;
             assert!(matches!(log.head().await, Err(logkeeper_contract::Refusal::NotFound)));
-            let cold = client.birth(&log.db, Birth::empty(log.db.db, Bytes::from_static(b"node"))).await.unwrap();
-            let wake = || SealEnvelope::new(&log.db, cold.version, Next::Hot { checkpoint: None, last_allowed });
-            *registers.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.db));
+            let cold = client.birth(&log.log_ref(), Birth::empty(log.log_ref().log, root_digest(b"node"))).await.unwrap();
+            let wake = || SealEnvelope::new(&log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed });
+            *registers.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.log_ref()));
             assert!(client.seal(wake()).await.is_err());
             *registers.armed.lock().unwrap() = None;
             let lost = log.installed_keepers().await.unwrap();
@@ -743,26 +742,26 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_corrupt_checkpoint_journal_cannot_block_a_cancelled_private_installation() {
         use logkeeper::{LogConfig, MemoryRegisters};
-        use logkeeper_contract::{CellId, Lsn, Next, NodeId, Scope, Sealed, SegmentKeys};
+        use logkeeper_contract::{Lsn, Next, NodeId, Sealed, SegmentKeys};
         use logkeeper_testkit::MemoryKeepers;
-        use rtdb_log::{ParkedRoot, keeper::{KeeperBoundary, LogTier, Placement}, scoped_head::RecordedCut};
+        use rtdb_log::{ParkedRoot, keeper::{KeeperBoundary, LogTier, Placement}, log_address, memory::named, scoped_head::RecordedCut};
         use rtdb_reclaim_ledger::collection::CollectionKey;
         use rtdb_store::register::Db;
 
-        let cell = CellId::new("cell").unwrap();
+        let cluster = log_address::cluster(&named("cell", "source").cell);
         let quiet = Duration::from_secs(1);
-        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+        let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster.clone()).unwrap();
         let registers = Arc::new(MemoryRegisters::new());
         let keys = Arc::new(MemorySegmentKeys::new());
         let open = |node: u8, name: &str| {
-            let pool = logkeeper_testkit::test_pool(name);
-            let port = keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone());
+            let scope = named("cell", name);
+            let port = keepers.port([node; 32], NodeId(node.into()), cluster.clone(), log_address::group_id(&scope.pool));
             let tier = LogTier::new(
                 KeeperBoundary::standard(port.clone(), Placement::Static(keepers.members())),
-                registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(quiet), keepers.identities(),
-                keys.clone(), Arc::new(NoRoots), rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
+                registers.clone(), scope.cell.clone(), scope.pool.clone(), 1000, LogConfig::new(quiet), keepers.identities(),
+                keys.clone(), rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
             ).unwrap();
-            PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool })
+            PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, scope)
                 .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port)
         };
         let database = Uuid::from_u128(917);
@@ -774,7 +773,7 @@ mod tests {
         let heads = source.scoped_heads().unwrap();
         let (_, _, claim) = heads.begin_restore(&old.db, cold.version, [7; 32], epoch).await.unwrap();
         let private = old.for_restore(&claim).unwrap();
-        let wake = Next::Hot { checkpoint: None, last_allowed: None };
+        let wake = Next::Open { checkpoint: None, last_allowed: None };
         let Sealed::Hot { mut writer, .. } = private.seal(cold.version, wake).await.unwrap() else { panic!("private writer") };
         let first = writer.segment().id;
         for _ in 0..8 {
@@ -799,8 +798,8 @@ mod tests {
         target.adopt_move_at(&old.observe_head().await.unwrap(), id).await.unwrap();
         let parked = target.finish_move(&target.observe_head().await.unwrap(), id, Bytes::new()).await.unwrap();
         assert_eq!(parked.value.checkpoint().unwrap().genesis().id(), segment.id);
-        keys.mark_unsettled_retirement(&old.db, segment.id);
-        assert!(keys.follow_retirement(&old.db.pool.domain, old.db.db, segment.id).await.unwrap());
+        keys.mark_unsettled_retirement(&old.log_ref(), segment.id);
+        assert!(keys.follow_retirement(&old.log_ref().owner.scope, old.log_ref().log, segment.id).await.unwrap());
         assert!(keys.has_live(abandoned.id));
 
         let store = Arc::new(rtdb_unit_store::memory::units());
@@ -808,7 +807,7 @@ mod tests {
         let corrupt = CollectionKey::SegmentRetirement { database, segment: Uuid::from_u128(segment.id.0) }.encode().unwrap();
         store.create(&corrupt, Bytes::from_static(b"corrupt")).await.unwrap();
         assert!(ledger.segment_retirements(database).await.is_err());
-        let releases = KeeperReleases::new(Cell::new(cell.as_str()), pool.clone(), source.clone(), store.clone(), records.clone());
+        let releases = KeeperReleases::new(Cell::new("cell"), pool.clone(), source.clone(), store.clone(), records.clone());
         releases.holds().pass().await.unwrap();
         assert!(keys.is_deleted(first), "the oldest comparison is below the checkpoint and move");
         assert!(keys.is_deleted(abandoned.id));
@@ -827,7 +826,7 @@ mod tests {
 
         let keys = Arc::new(MemorySegmentKeys::new());
         let keepers = KeeperCell::new(Duration::from_millis(100), keys.clone()).unwrap();
-        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let (log, heads) = keepers.scoped_handle(1);
         let pool = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
             .with_scoped_heads(heads).with_own_keepers(keepers.own_keepers(1));
         let served = pool.claims().own().unwrap();
@@ -840,12 +839,12 @@ mod tests {
         let installed = log.installed_keepers().await.unwrap();
         let entry = installed.iter().find(|entry| entry.segment == segment).unwrap();
         for state in [SegmentKeyRetirement::Present, SegmentKeyRetirement::Absent, SegmentKeyRetirement::Unsettled] {
-            keys.set_observe_override(entry.db.db, segment, Some(Ok(state)));
+            keys.set_observe_override(log.log_ref().log, segment, Some(Ok(state)));
             assert_eq!(PoolDeparture::new(log.clone()).advance(&ledger).await.unwrap(), DepartureProgress::Waiting);
             assert_eq!(log.installed_keepers().await.unwrap(), installed);
             assert!(ledger.owes_keeper_releases(database).await.unwrap());
         }
-        keys.set_observe_override(entry.db.db, segment, Some(Ok(SegmentKeyRetirement::Retired)));
+        keys.set_observe_override(log.log_ref().log, segment, Some(Ok(SegmentKeyRetirement::Retired)));
         assert_eq!(PoolDeparture::new(log.clone()).advance(&ledger).await.unwrap(), DepartureProgress::Waiting);
         assert!(log.installed_keepers().await.unwrap().iter().all(|other| other.segment != segment));
         assert!(ledger.owes_keeper_releases(database).await.unwrap());
@@ -889,7 +888,7 @@ mod tests {
     async fn failed_hold_and_statement_reads_still_let_the_next_page_reach_logkeeper() {
         let keys = CountingSegmentKeys::new(Arc::new(MemorySegmentKeys::new()));
         let keepers = KeeperCell::new(Duration::from_millis(100), keys.clone()).unwrap();
-        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let (log, heads) = keepers.scoped_handle(1);
         let log = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
             .with_scoped_heads(heads).with_own_keepers(keepers.own_keepers(1));
         let served = log.claims().own().unwrap();

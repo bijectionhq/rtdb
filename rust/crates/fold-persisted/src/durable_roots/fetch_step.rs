@@ -1,4 +1,4 @@
-//! Parent checkpoint admission, cache accounting and bounded retry decisions.
+//! Cache accounting and bounded retry decisions of root reads.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -8,9 +8,6 @@ use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub enum Pause { Stop, Minimum, Requested }
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub enum Answer<T> { Found(T), Absent, Unavailable }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -27,13 +24,6 @@ pub open spec fn pause(again: bool, requested: u128, minimum: u128, bound: u128)
     else if requested < minimum { Pause::Minimum }
     else { Pause::Requested }
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (owner && masking),
-))]
-pub(crate) fn checkpoint_matches(owner: bool, masking: bool) -> bool {
-    owner && masking
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -96,20 +86,5 @@ pub(crate) fn retry_pause(again: bool, requested: u128, minimum: u128, bound: u1
         Pause::Minimum
     } else {
         Pause::Requested
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match read {
-        Ok(Ok(Some(value))) => Answer::Found(value),
-        Ok(Ok(None)) => Answer::Absent,
-        Ok(Err(_)) | Err(_) => Answer::Unavailable,
-    },
-))]
-pub(crate) fn stored_answer<T, E, D>(read: Result<Result<Option<T>, E>, D>) -> Answer<T> {
-    match read {
-        Ok(Ok(Some(root))) => Answer::Found(root),
-        Ok(Ok(None)) => Answer::Absent,
-        Ok(Err(_)) | Err(_) => Answer::Unavailable,
     }
 }

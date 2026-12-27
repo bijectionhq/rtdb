@@ -1,5 +1,5 @@
 {
-  "summary": "What a record that is written once may become, and how long a prepared seal is kept. The first writer of a prepared seal, of a control and of the keepers of a segment wins, and the same write again changes nothing (once, the_first_record_stays). Prepared seals are let go only below the head that stands, and none is made over a head that was sealed since (retires, may_prepare, no_draft_returns_below_the_line). A control is read from the annex itself only where the head names no record (control). A changed record counts as written only if its own put landed (swapped), and an empty one as soon as any is there (provisioned). A parked cut is a birth only with the sealed first batch of this very segment (birth_cut).",
+  "summary": "What a record that is written once may become, and how long a prepared seal is kept. The first writer of a prepared seal and of the keepers of a segment wins, and the same write again changes nothing (once, the_first_record_stays). Prepared seals are let go only below the head that stands, and none is made over a head that was sealed since (retires, may_prepare, no_draft_returns_below_the_line). A changed record counts as written only if its own put landed (swapped), and an empty one as soon as any is there (provisioned). A parked cut is a birth only with the sealed first batch of this very segment (birth_cut).",
   "flags": [
     "--edition",
     "2024",
@@ -8,7 +8,7 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/log/src/scoped_head/annex_records.rs",
+    "rust/crates/log/src/scoped_head/seal_preparations.rs",
     "rust/crates/log/src/scoped_head/installed_keepers.rs"
   ],
   "required_functions": {
@@ -17,7 +17,6 @@
     "proof::draft_step::once": "rust/crates/log/src/scoped_head/draft_step.rs",
     "proof::draft_step::retires": "rust/crates/log/src/scoped_head/draft_step.rs",
     "proof::draft_step::may_prepare": "rust/crates/log/src/scoped_head/draft_step.rs",
-    "proof::draft_step::control": "rust/crates/log/src/scoped_head/draft_step.rs",
     "proof::laws::the_first_record_stays": "verification/verus/seal_draft/laws.rs",
     "proof::laws::no_draft_returns_below_the_line": "verification/verus/seal_draft/laws.rs",
     "proof::draft_step::provisioned": "rust/crates/log/src/scoped_head/draft_step.rs",
@@ -90,23 +89,6 @@
         {
           "file": "rust/crates/log/src/scoped_head/draft_step.rs",
           "function": "may_prepare",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_control_of_another_kind_is_read": {
-      "defect": "A control of another kind is opened.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
-          "find": "Some(false) => Control::Refused,",
-          "replace": "Some(false) => Control::Record,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
-          "function": "control",
           "category": "postcondition not satisfied"
         }
       ]

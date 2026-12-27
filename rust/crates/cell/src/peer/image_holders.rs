@@ -50,7 +50,7 @@ impl PeerImageHolders {
             let Some((pool, log)) = self.logs.routed_pool(db).await? else { return Ok(HomeWriter::Unknown) };
             let head = log.head().await.map_err(rtdb_log::log_error)?;
             rtdb_log::checked_head(&log, &head.value)?;
-            let Head::Hot { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
+            let Head::Open { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
             Membership::resolve_home_writer(
                 &self.records, &self.cell, &self.pool, &pool, writer, self.wall.as_ref(), budget,
             ).await

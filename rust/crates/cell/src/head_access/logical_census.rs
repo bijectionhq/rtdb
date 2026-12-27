@@ -1,4 +1,4 @@
-use rtdb_fold_persisted::{census::Aggregate, durable_roots::{ColdImage, ColdRoot}};
+use rtdb_fold_persisted::{census::Aggregate, durable_roots::{ColdRoot, StoredRoots}};
 use rtdb_value::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_cell_records::standing::{HeldSuspension, Standing};
@@ -151,7 +151,7 @@ impl HeadAccess {
             return self.changed_census_head(here, pool, db, observed, inventory).await.map(Some);
         }
         self.ended_or_moved(here, db, &observed.head).await?;
-        if !matches!(observed.head.value, Head::Hot { .. }) {
+        if !matches!(observed.head.value, Head::Open { .. }) {
             return self.recorded_census(here, pool, db, &observed, inventory).await;
         }
         match self.awake_census(here, pool, db, &observed, inventory).await {
@@ -245,10 +245,10 @@ impl HeadAccess {
         let log = self.logs.of(here).await?.database(db.0);
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
         let ended = match &head.value {
-            Head::End { .. } => true,
-            Head::Cold(_) | Head::Hot { .. } => false,
+            Head::Ended { .. } => true,
+            Head::Sealed { .. } | Head::Open { .. } => false,
         };
-        match logical_census_step::head_fate(head.pool.name.as_str() != here.as_str(), ended) {
+        match logical_census_step::head_fate(rtdb_cell_records::pool_name::holder(head)? != *here, ended) {
             HeadFate::Moved => Err(self.registers.control_records().departure(&self.cell, here, db, head).await?.refusal()),
             HeadFate::Ended => Err(Anomaly::ended()),
             HeadFate::Here => Ok(()),
@@ -266,7 +266,9 @@ async fn census_at(
     let TerminalCut { position, time_micros } = recorded_cut(observed);
     let at = |version| CensusCut { version, log_position: Some(Lsn(position)), time_micros };
     if position == 0
-        && let Some(image) = ColdImage::of_cold_head(&observed.head.value)
+        && matches!(observed.head.value, Head::Sealed { .. })
+        && let store = inventory.ok_or_else(no_inventory)?.0.store()
+        && let Some(image) = StoredRoots(store.as_ref()).image_of_head(&log.db, &observed.head).await?
         && let ColdRoot::Empty { lost: None, census, .. } = image.decode()?
     {
         let totals = totals.then(|| RecordedTotals {

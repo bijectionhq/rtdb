@@ -540,7 +540,7 @@ impl Cell {
         self.logs.end(db_id).await.unwrap()
     }
 
-    /// Creates `db_id` born `Cold` on the empty root.
+    /// Creates `db_id` born parked on the empty root.
     pub async fn create(&self, db_id: Uuid) {
         self.logs.create(db_id).await.unwrap();
     }

@@ -262,44 +262,25 @@ class LogShellTests(ShellCase):
     def test_the_retained_annex_encodes_the_version_ceiling(self):
         """R60 RV2, RV3, §8: the retained head annex version ceiling and namespace prefix."""
         shell = "version-ceiling"
-        encodes = "an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body"
-        decodes = "the decoder reads a v5 ceiling ahead of the v4 body and a v4 annex as carrying none"
-        tags = "the v4, v5 and v6 tags are distinct versions of the annex"
-        wraps = "a nonempty namespace set prefixes the unchanged v4 or v5 annex with v6 and a counted ordered set"
-        unwraps = "the decoder consumes one canonical v6 namespace prefix before decoding the same v4 or v5 ceiling and body"
+        ceiling = "the version ceiling is an optional big-endian section of the one layout"
+        written = "the namespaces are written behind their count"
+        read = "the counted namespaces are read in their one ascending order"
         stride = "the ceiling rises in strides of 2^32"
         for law, original, replacements in (
-            (encodes, "None => bytes.extend_from_slice(TAG),", ("None => bytes.extend_from_slice(TAG_V5),",)),
-            (encodes, "bytes.extend_from_slice(TAG_V5);", ("bytes.extend_from_slice(TAG);",)),
-            (encodes, "bytes.extend_from_slice(&ceiling.0.to_be_bytes());",
-             ("", "bytes.extend_from_slice(&ceiling.0.to_le_bytes());")),
-            (decodes, "None => (None, bytes.strip_prefix(TAG)?),",
-             ("None => (None, bytes),", "None => (Some(Version(0)), bytes.strip_prefix(TAG)?),")),
-            (decodes, "let (ceiling, body) = v5.split_first_chunk::<8>()?;", ("let (body, ceiling) = v5.split_last_chunk::<8>()?;",)),
-            (decodes, "u64::from_be_bytes(*ceiling)", ("u64::from_le_bytes(*ceiling)",)),
-            (tags, 'const TAG: &[u8] = b"rtdb/head-annex/v4\\0";', ('const TAG: &[u8] = b"rtdb/head-annex/v5\\0";',)),
-            (tags, 'const TAG_V5: &[u8] = b"rtdb/head-annex/v5\\0";', ('const TAG_V5: &[u8] = b"rtdb/head-annex/v4\\0";',)),
-            (tags, 'const TAG_V6: &[u8] = b"rtdb/head-annex/v6\\0";', ('const TAG_V6: &[u8] = b"rtdb/head-annex/v5\\0";',)),
-            (wraps, "if !self.lineage_stamps.is_empty() {", ("if true {", "if false {")),
-            (wraps, "bytes.extend_from_slice(TAG_V6);", ("",)),
-            (wraps, "bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_be_bytes());",
-             ("bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_le_bytes());",)),
-            (wraps, "for namespace in &self.lineage_stamps {\n                bytes.extend_from_slice(namespace);",
-             ("for namespace in self.lineage_stamps.iter().rev() {\n                bytes.extend_from_slice(namespace);",)),
-            (wraps, "bytes.extend_from_slice(namespace);", ("",)),
-            (unwraps, "bytes.strip_prefix(TAG_V6)", ("bytes.strip_prefix(TAG_V5)",)),
-            (unwraps, "step::namespace_bytes(u16::from_be_bytes(*count), remaining.len())?",
-             ("step::namespace_bytes(u16::from_le_bytes(*count), remaining.len())?", "0", "remaining.len()")),
-            (unwraps, "remaining.split_at_checked(length)?", ("remaining.split_at_checked(32)?",)),
-            (unwraps, "lineage_stamps.last().is_some_and(|last| !step::namespace_before(last, &namespace))",
-             ("lineage_stamps.last().is_some_and(|last| *last > namespace)", "false")),
-            (unwraps, "            remaining\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",
-             ("            namespaces\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",)),
-            (unwraps, "            lineage_stamps,",
-             ("            lineage_stamps: BTreeSet::new(),",)),
+            (ceiling, "read_optional(input)?.map(u64::from_be_bytes).map(Version)",
+             ("read_optional(input)?.map(u64::from_le_bytes).map(Version)", "None")),
+            (ceiling, "self.version_ceiling.map(|ceiling| ceiling.0.to_be_bytes())",
+             ("self.version_ceiling.map(|ceiling| ceiling.0.to_le_bytes())", "None::<[u8; 8]>")),
+            (written, "map_err(|_| too_large())?.to_be_bytes());\n        for namespace in",
+             ("map_err(|_| too_large())?.to_le_bytes());\n        for namespace in",)),
+            (written, "for namespace in &self.lineage_stamps {", ("for namespace in self.lineage_stamps.iter().rev() {",)),
+            (read, "step::namespace_bytes(count, input.len())?", ("0", "input.len()")),
+            (read, "read.last().is_some_and(|last| !step::namespace_before(last, &namespace))",
+             ("read.last().is_some_and(|last| *last > namespace)", "false")),
+            (read, "        read.insert(namespace);\n", ("",)),
             (stride, "Version(stride::over(through.0))", ("through",)),
             ("raises and successors both use the observed End tag",
-             "stride::permits(access, matches!(head.value, Head::End { .. }))", ("stride::permits(access, false)",)),
+             "stride::permits(access, matches!(head.value, Head::Ended { .. }))", ("stride::permits(access, false)",)),
             ("a raise refuses an End head, whose ceiling is final",
              "if !permits_ceiling_access(&head, stride::Access::Raise) {\n                return Err(Refusal::Ended { current: Box::new(head) }.into());\n            }\n", ("",)),
             ("a raise is monotone: a ceiling in force at or above the one asked is answered and nothing is written",
@@ -329,50 +310,32 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
 
-    def test_both_annexes_use_the_collection_section(self):
+    def test_the_head_annex_has_one_layout_inside_the_limit_of_a_head(self):
+        tag = "the annex has one layout behind one closed v11 tag"
+        limit = "the reader and the writer hold the annex to the limit of a head"
+        reads = "the reader takes every section in one order and leaves no byte over"
+        writes = "the writer puts every section in the order of the reader"
+        pair = "a deadline pair is read and written in slots and fired order"
+        agrees = "an annex whose sections disagree is neither read nor written"
         for law, original, changed in (
-            ("the bounded deadline pair precedes collection in slots and fired order",
-             "let (slots, fired) = read_deadlines(&mut input, flags)?;", "let (fired, slots) = read_deadlines(&mut input, flags)?;"),
-            ("the bounded deadline pair precedes collection in slots and fired order",
-             "flags |= write_deadlines(&mut out, annex.row_deadlines.slots, annex.row_deadlines.fired);",
-             "flags = write_deadlines(&mut out, annex.row_deadlines.slots, annex.row_deadlines.fired);"),
-            ("the bounded layout carries both collection positions and the deadline through the shared section",
-             "collection::read(input, position, flags)?", "collection::read(input, u64::MAX, flags)?"),
-            ("the bounded layout carries both collection positions and the deadline through the shared section",
-             "flags |= collection::append", "flags = collection::append"),
-            ("the inline layout opens the collection section at the committed floor",
-             "step::collection_prefix(rest.len())?", "rest.len()"),
-            ("the inline layout opens the collection section at the committed floor",
-             "digest => Some(digest.try_into().ok()?)", "digest => None"),
-            ("the inline layout opens the collection section at the committed floor",
-             "collection::inline(rest, position)?", "collection::inline(rest, u64::MAX)?"),
-            ("the inline layout opens the collection section at the committed floor",
-             "collection::append(&mut bytes, self.collected_before, self.collection_candidate)",
-             "collection::append(&mut bytes, self.collected_before, None)"),
+            (tag, 'b"rtdb/head-annex/v11\\0"', 'b"rtdb/head-annex/v11"'),
+            (tag, "bytes.strip_prefix(TAG)?", "bytes.strip_prefix(TAG).unwrap_or(bytes)"),
+            (limit, "if bytes.len() > MAX_HEAD_ANNEX { return None; }", ""),
+            (limit, "if out.len() > MAX_HEAD_ANNEX { return Err(too_large()); }", ""),
+            (reads, "if flags & !(collection::COLLECTED | collection::CANDIDATE) != 0 { return None; }", ""),
+            (reads, "collection::read(input, position, flags)?", "collection::read(input, u64::MAX, flags)?"),
+            (reads, "control::complete(input.len(),", "control::complete(0,"),
+            (writes, "self.collected_before, self.collection_candidate) as u8", "self.collected_before, None) as u8"),
+            (writes, "put_optional(&mut out, self.retained_deadline_slots);", ""),
+            (writes, "succession::put(&mut out, self.succession.as_ref());", "succession::put(&mut out, None);"),
+            (pair, "slots: read_optional(input)?, fired: read_optional(input)?", "fired: read_optional(input)?, slots: read_optional(input)?"),
+            (pair, "    put_optional(bytes, roots.slots);\n    put_optional(bytes, roots.fired);",
+             "    put_optional(bytes, roots.fired);\n    put_optional(bytes, roots.slots);"),
+            (agrees, "value.admissible() && value != Self::default()", "true"),
+            (agrees, "is_none_or(|next| ending && succession::admissible(next))", "is_none_or(succession::admissible)"),
+            (agrees, "if !self.admissible() { return Err(Refusal::InvalidBasis); }", ""),
         ):
             self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
-
-    def test_bounded_head_rejects_a_substituted_neutral_digest(self):
-        read = "the bounded reader checks the complete word and takes precisely the named neutral digest"
-        write = "the bounded writer emits the digest that supplies its pending bit"
-        for law, original, changed in (
-            ("the bounded body starts immediately after the v10 tag", "bytes.strip_prefix(TAG)", "Some(bytes)"),
-            (read, "control::read_control_flags(flags)?", "control::read_control_flags(flags & 0x0fff)?"),
-            (read, "digest: take(&mut input)?, pending_append", "digest: take(&mut input)?, pending_append: false"),
-            (read, "control::complete(input.len(),", "control::complete(0,"),
-            (write, "annex.neutral_digest.map(|neutral| neutral.pending_append)", "None"),
-            (write, "out.extend_from_slice(&neutral.digest);", "out.extend_from_slice(&control.digest);"),
-            (write, "&flags.to_be_bytes()", "&flags.to_le_bytes()"),
-        ):
-            self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
-
-    def test_bounded_head_annex_rejects_an_oversized_prefix(self):
-        self.check_rejected_replacements(
-            "head-annex-budget",
-            "the bounded annex prefix is at most 19 bytes and the total budget stays at 238",
-            'b"rtdb/head-annex/v10"',
-            ('b"rtdb/head-annex/v10\\0"', 'b"rtdb/head-annex/v100"'),
-        )
 
     def test_home_restore_records_and_chains_its_marker(self):
         shell = "restore-chain"

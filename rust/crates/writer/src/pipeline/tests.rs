@@ -844,7 +844,6 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
 
     assert!(matches!(first.db_log.fresh_head().await.unwrap(), rtdb_log::segment_log::FreshHead::Fenced));
     assert!(first.db_log.head().await.is_err());
-    assert!(first.flush_read().last_masking().await.is_err());
     let log = first.db_log.seat().unwrap().log.clone();
     let probe = rtdb_log::FreshProbe::new(log);
     let head = probe.quorum_head().await.unwrap();
@@ -4821,13 +4820,13 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     assert!(matches!(reclamation.collect_disposed(&unused).await.unwrap(), DisposalProgress::Remaining { .. }));
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     assert!(records.disposal_settled(DATABASE).await.unwrap().is_none());
-    assert!(keys.get(last.db(), last.id).await.is_ok());
+    assert!(keys.get(&last.genesis.log_ref, last.id).await.is_ok());
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &log, ended).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(&log).await.unwrap(), DisposalProgress::Remaining { .. }));
     let receipt = settled_disposal(&cell, DATABASE).await;
     assert_eq!(receipt.end, ended.end().0);
-    assert!(matches!(keys.get(last.db(), last.id).await, Err(logkeeper_contract::SegmentKeyError::Punctured)));
+    assert!(matches!(keys.get(&last.genesis.log_ref, last.id).await, Err(logkeeper_contract::SegmentKeyError::Punctured)));
     assert!(records.segment_retirements(DATABASE).await.unwrap().is_empty());
 }
 
@@ -5649,13 +5648,12 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
 }
 
 #[test]
-fn a_committed_head_agrees_with_the_log_until_a_masking_record_passes_it() {
+fn a_committed_head_agrees_with_the_log_until_any_record_passes_it() {
     use rtdb_log::segment_log::QuorumHead;
     let committed = Lsn(7);
-    assert!(QuorumHead { head: Lsn(7), last_masking: Lsn(3) }.agrees_through(committed).unwrap());
-    assert!(QuorumHead { head: Lsn(12), last_masking: Lsn(7) }.agrees_through(committed).unwrap(), "rows written past it");
-    assert!(!QuorumHead { head: Lsn(12), last_masking: Lsn(8) }.agrees_through(committed).unwrap());
-    let regressed = QuorumHead { head: Lsn(6), last_masking: Lsn(0) }.agrees_through(committed).unwrap_err();
+    assert!(QuorumHead { head: committed }.agrees_through(committed).unwrap());
+    assert!(!QuorumHead { head: Lsn(8) }.agrees_through(committed).unwrap(), "the keepers cannot say that the record hides nothing");
+    let regressed = QuorumHead { head: Lsn(6) }.agrees_through(committed).unwrap_err();
     assert_eq!(regressed.code.name, "rtdb/log-regressed");
 }
 
@@ -6425,7 +6423,6 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
 async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use logkeeper_contract::{Head, Heads as _, Next, Sealed};
-    use rtdb_fold_persisted::durable_roots::ColdImage;
     use crate::recovery::Won;
 
     let cell = Cell::new();
@@ -6442,11 +6439,11 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
 
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
     let current = log.head().await.unwrap();
-    let Head::Cold(..) = current.value else { panic!("expected cold head"); };
-    let Sealed::Hot { head, writer } = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() else {
+    let Head::Sealed { .. } = current.value else { panic!("expected cold head"); };
+    let Sealed::Hot { head, writer } = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
         panic!("expected hot seal");
     };
-    let root = ColdImage::of_cold_head(&current.value).unwrap();
+    let root = cell.logs.image_of(DATABASE, &current).await;
     let won = Won { log: log.clone(), writer, version: head.version, root, tail: Vec::new() };
     handle.open_writer(won).await.unwrap();
 

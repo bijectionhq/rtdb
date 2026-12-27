@@ -5,10 +5,10 @@
 //!   [`VERSION_CEILING_STRIDE`], before a version lease above it is durable in its Mark. A home resumed under V9′ grants
 //!   nothing above the ceiling until it has raised it to cover its new lease.
 //! - **Monotone.** A raise to a ceiling at or below the one in force changes nothing.
-//! - **Final at `End`.** Logkeeper refuses `set_annex` on an `End` head, and so does [`DatabaseLog::raise_version_ceiling`]:
+//! - **Final at the end.** Logkeeper refuses `set_annex` on an ended head, and so does [`DatabaseLog::raise_version_ceiling`]:
 //!   the ceiling an ended head carries is the one a home-loss successor reads ([`ended_version_ceiling`]) to place its first
 //!   version above every version the lost home could have granted.
-//! - **Absent at N = 1.** A database of one shard has no home, so nothing raises its ceiling, and its annex stays v4.
+//! - **Absent at N = 1.** A database of one shard has no home, so nothing raises its ceiling, and its annex states none.
 
 use logkeeper_contract::{Head, Refusal, SealSends, Versioned, WriteResult};
 use rtdb_value::coord::Version;
@@ -32,7 +32,7 @@ fn reaches(held: Option<Version>, asked: Version) -> Option<Version> {
 }
 
 fn permits_ceiling_access(head: &Versioned<Head>, access: stride::Access) -> bool {
-    stride::permits(access, matches!(head.value, Head::End { .. }))
+    stride::permits(access, matches!(head.value, Head::Ended { .. }))
 }
 
 /// The version ceiling `head` carries: `None` where no home ever raised one.
@@ -59,7 +59,7 @@ impl DatabaseLog {
 
     /// Raises the version ceiling on this database's head to `ceiling` by compare-and-set of its annex, keeping every other
     /// section, and returns the ceiling in force after it: at least `ceiling`. Monotone: a ceiling at or below the one in
-    /// force changes nothing. An `End` head is refused [`Refusal::Ended`]: its ceiling is final. A competing annex write is
+    /// force changes nothing. An ended head is refused [`Refusal::Ended`]: its ceiling is final. A competing annex write is
     /// retried over the head it left; an outcome left unknown is settled by reading the head back, since a raise repeated
     /// over its own landed write changes nothing. Once a send was unknown, a raise that stops without finding its ceiling
     /// answers `Unknown`, never a refusal: the raise may have landed before the head ended.

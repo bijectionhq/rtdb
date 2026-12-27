@@ -91,12 +91,11 @@ theorem reopening_preserves_coverage (applied version through : Nat) (recorded p
 #print axioms frontier_readback
 #print axioms reopening_preserves_coverage
 
-/-- `readback::admits_masking`, decided by `durable_roots::ColdImage` for every owned root on
-the writer's encoding and on recovery's decoding: the checkpoint names a masking position at
-least the root's own and at most its cut, and raises it only on non-committed (sealed)
-evidence. -/
-def admitsMasking (own named through : Nat) (committed : Bool) : Bool :=
-  decide (own ≤ named ∧ named ≤ through ∧ (named = own ∨ committed = false))
+/-- `readback::admits_masking`, decided by `durable_roots::ColdImage` for every root on
+the writer's encoding and on recovery's decoding: the head's masking frontier is at least the
+root's own position and at most the cut. A checkpoint of Logkeeper says nothing of masking. -/
+def admitsMasking (own named through : Nat) : Bool :=
+  decide (own ≤ named ∧ named ≤ through)
 
 /-- `anchor::digest_match`: a held digest settles the warm comparison of the reread bytes. -/
 def digestMatch [DecidableEq H] (held : Option H) (observed : H) : Option Bool :=

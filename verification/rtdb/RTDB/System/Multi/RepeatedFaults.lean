@@ -7,6 +7,7 @@ namespace RTDB.System.Multi.RepeatedFaults
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object RootDisk RootPolicy Transfer)
 open _root_.Logkeeper.ControlPackets (accept)
 open SuccessorRun (controlState liveGen)
 open ThirdTenure (Keeper)

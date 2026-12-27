@@ -1,5 +1,5 @@
 {
-  "summary": "Which stored root counts. A root that can't be read is told as unread and never as gone or absent (listed, nothing_found, a_failed_read_says_nothing). Its checkpoint must name its position and its bytes (beside), a fork root stands where its parent's checkpoint ends (forks_at), and the durable point is refused while its root is owned and not found (still_owned). A birth that reads another database's files needs its reference (borrows, is_kept, a_borrowed_birth_needs_its_reference). A declared loss hands on only a birth that nothing superseded, with no lower custody dependency (hands_on, carries, LossPath::admits, a_dependency_stays_along_losses).",
+  "summary": "Which stored root counts. A root that can't be read is told as unread and never as gone or absent (listed, a_failed_read_says_nothing). Its checkpoint must name its position and its bytes (beside), a fork root stands where its parent's checkpoint ends (forks_at), and the durable point is refused while its root is owned and not found (still_owned). A birth that reads another database's files needs its reference (borrows, is_kept, a_borrowed_birth_needs_its_reference). A declared loss hands on only a birth that nothing superseded, with no lower custody dependency (hands_on, carries, LossPath::admits, a_dependency_stays_along_losses).",
   "flags": [
     "--edition",
     "2024",
@@ -24,12 +24,10 @@
     "proof::laws::staged_failures": "verification/verus/root_evidence/laws.rs",
     "proof::root_evidence::same_root": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::listed": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-    "proof::root_evidence::nothing_found": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::beside": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::still_owned": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::can_put": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::forks_at": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-    "proof::root_evidence::needs_copy": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::borrows": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::is_kept": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::inherits_birth": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
@@ -116,23 +114,6 @@
         }
       ]
     },
-    "a_search_of_no_store_finds_absence": {
-      "defect": "A cache without a store says that a root is absent.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "find": "if searched { Nothing::Absent } else { Nothing::Unread }",
-          "replace": "{ let _ = searched; Nothing::Absent }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "function": "nothing_found",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_checkpoint_of_other_bytes_is_taken": {
       "defect": "A checkpoint at the same position certifies other root bytes.",
       "mutate": [
@@ -185,35 +166,18 @@
       ]
     },
     "a_fork_stands_above_its_parent_s_root": {
-      "defect": "A fork root names a cap past the end of the parent's checkpoint.",
+      "defect": "A fork root stands below the end of the parent's checkpoint.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "find": "checkpoint_of == parent && cap == through && cap == at\n}",
-          "replace": "checkpoint_of == parent && cap >= through && cap == at\n}"
+          "find": "    checkpoint_of == parent && through == at\n}",
+          "replace": "    checkpoint_of == parent && through >= at\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
           "function": "forks_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_birth_object_that_left_comes_back": {
-      "defect": "A birth object that is gone is copied from the head again.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "find": "Some(opens) => head_holds_birth && !opens, None => false",
-          "replace": "Some(opens) => head_holds_birth && !opens, None => head_holds_birth"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "function": "needs_copy",
           "category": "postcondition not satisfied"
         }
       ]

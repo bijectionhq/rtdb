@@ -8,8 +8,9 @@ namespace RTDB.System.Multi.ProducedSuffix.Run
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootRef Transfer)
+open RTDB.Log.RootObservation (Scope)
 open _root_.Logkeeper.Composition.Published
-open _root_.Logkeeper.RegisterObservation (Scope)
 open SuccessorRun (controlState throughB through15)
 
 noncomputable section

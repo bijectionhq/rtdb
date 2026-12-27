@@ -133,17 +133,17 @@
     "theorem": "link_opening"
   },
   {
-    "name": "masking_raise_committed",
+    "name": "masking_past_the_cut",
     "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "find": "    ensures out == (own <= named && named <= through && (named == own || !committed)),",
-    "replace": "    ensures out == (own <= named && named <= through),",
+    "find": "    ensures out == (own <= named && named <= through),",
+    "replace": "    ensures out == (own <= named),",
     "theorem": "link_admits_masking"
   },
   {
     "name": "masking_lower",
     "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "find": "    ensures out == (own <= named && named <= through && (named == own || !committed)),",
-    "replace": "    ensures out == (named <= through && (named == own || !committed)),",
+    "find": "    ensures out == (own <= named && named <= through),",
+    "replace": "    ensures out == (named <= through),",
     "theorem": "link_admits_masking"
   }
 ]

@@ -184,7 +184,7 @@ impl HeadAccess {
             Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(keeper_refusal(error)),
         };
-        if listed_deadlines_step::wrong_pool(observed.head.pool == log.db.pool) { return Ok(None); }
+        if listed_deadlines_step::wrong_pool(log.holds_pool(&observed.head)) { return Ok(None); }
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)? else {
             return Ok(None);
         };

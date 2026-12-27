@@ -55,20 +55,20 @@ pub async fn seal_with_hold(
         }
         None => log.head().await.unwrap(),
     };
-    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = parked.value else {
-        panic!("expected a parked head before terminal seal");
-    };
+    let Head::Sealed { cut: sealed, .. } = &parked.value else { panic!("expected a parked head before terminal seal") };
+    let through = sealed.through;
     let retain_for = if retain_until.is_some() { 3_600 } else { 0 };
     let capture_digest = [9; 32];
     let recorded = log.observe_head().await.unwrap();
     assert_eq!(recorded.head.version, parked.version);
-    let cut = TerminalCut { position: through.0, time_micros: recorded.cut.time_micros };
     let frame = rtdb_fold_persisted::history::evidence::live_frame(&log, &recorded, through).await.unwrap()
         .expect("the keepers hold the frame at the parked end");
+    let version = frame.home_version(&rtdb_history::frame_facts::AlignedFacts).unwrap();
+    let cut = TerminalCut { position: version.0, time_micros: recorded.cut.time_micros };
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: successor.0,
-        cut_version: rtdb_value::coord::Version(cut.position),
+        cut_version: version,
         cut_time_micros: cut.time_micros,
         capture_digest,
         sealed_batch: Some(rtdb_cell_records::standing::KeptSeal::of(&frame).unwrap()),
@@ -83,12 +83,12 @@ pub async fn seal_with_hold(
     let standing = rtdb_cell_records::standing::TerminalDecision::Sealed {
         successor: successor.0,
         capture_digest,
-        end_position: cut.position,
+        end_position: through.0,
         evidence_digest: evidence.digest(),
     };
     let heads = PoolHeads::new(cell.clone(), pool.clone(), own, Arc::new(CellLogs(logs.0.clone())), records);
     assert!(matches!(heads.end_parked(db, parked.version.0, &standing).await.unwrap(),
-        SealOutcome::Sealed { lsn, .. } if lsn == cut.position));
+        SealOutcome::Sealed { lsn, .. } if lsn == through.0));
     let decision = TerminalDecision { retain_for, ..TerminalDecision::successor(successor, cut, capture_digest) };
     let scoped = ScopedTerminalRecord {
         pool,
@@ -98,7 +98,7 @@ pub async fn seal_with_hold(
     };
     let key = TerminalRegisters::terminal_key(&cell, db).unwrap();
     assert!(matches!(cas_at(registers.directory().shared().objects(), rtdb_store::register::Expected::at(&key, None).unwrap(), &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
-    through.0
+    cut.position
 }
 
 /// The pool's one cut-view opener over `cell`'s pool log and storage, bounded as a test node's.

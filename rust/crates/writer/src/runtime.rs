@@ -10,7 +10,7 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use logkeeper_contract::{Head, Lsn};
 use rtdb_fold_persisted::{
-    durable_roots::{ColdImage, ColdRoot, birth_object},
+    durable_roots::{ColdImage, ColdRoot, StoredRoots, birth_object},
     history::{DbHead, evidence::live_frame},
     persisted::history::ForkFrom,
 };
@@ -284,20 +284,15 @@ fn root_line(root: ColdRoot) -> Result<FrameCoordinates> { root.version_line().m
 
 async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, store: &UnitStore) -> Result<FrameCoordinates> {
     let head = &observed.head.value;
-    let root = match head {
-        Head::Cold(image) => Some(&image.root),
-        Head::End { root, .. } => root.as_ref(),
-        Head::Hot { .. } => None,
-    };
-    if let Some(root) = root {
-        return root_line(ColdRoot::decode(root)?);
+    if let Some(image) = StoredRoots(store).image_of_head(&log.db, &observed.head).await? {
+        return root_line(image.decode()?);
     }
     let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
     let newest = log.segments().query(&segment).await.map_err(log_error)?.commit;
     if newest < segment.genesis.base {
         // A writer that woke and committed nothing. The signed birth fixes the line of the database for good.
         if let Some(birth) = observed.birth(&log.db).map_err(log_error)? { return birth.version_line(log.facts()); }
-        // The first writer of the database signs its birth with its first commit, and a Hot head names no root. The root
+        // The first writer of the database signs its birth with its first commit, and an open head names no root. The root
         // that the database was born on was stored before its head, and its kind says where the versions start.
         let born = birth_object(store, log.database()).await?.ok_or_else(unreadable_stream)?;
         return root_line(born.decode()?);
@@ -319,7 +314,7 @@ async fn search_floor_frame(
 ) -> Result<Option<SignedHomeBoundary>> {
     let value = &head.head.value;
     let mut through = value.recorded();
-    if matches!(value, Head::Hot { .. }) {
+    if matches!(value, Head::Open { .. }) {
         let seal = log.latest_seal_from(head).await.map_err(log_error)?;
         through = Lsn(runtime_step::boundary_limit(through.0, seal.map(|seal| seal.last.0)));
         if let Some(frame) = rtdb_log::sealed_frame::find_home_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
@@ -330,7 +325,7 @@ async fn search_floor_frame(
     }
     match archive {
         Some(archive) => Ok(archive.signed_floor(version, through, log.facts()).await?.and_then(|boundary| {
-            let same = boundary.frame().witness.genesis.db.same_database(&log.db);
+            let same = rtdb_log::log_address::names(&boundary.frame().witness.genesis.log_ref, &log.db);
             runtime_step::in_database(same, boundary)
         })),
         None => Ok(None),

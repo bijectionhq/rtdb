@@ -10,6 +10,10 @@ pub const DATABASE_ENDED: Code = Code::new("rtdb/database-ended", Kind::NotFound
 pub const DATABASE_EXISTS: Code = Code::new("rtdb/database-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const DEADLINE_OVERFLOW: Code = Code::new("rtdb.clock/deadline-overflow", Kind::Fault(FaultKind::Internal));
 pub const END_MISMATCH: Code = Code::new("rtdb/end-mismatch", Kind::Conflict(ConflictKind::Conflict));
+/// A head or a record names evidence, and the object is not in the store.
+pub const EVIDENCE_MISSING: Code = Code::new("rtdb/evidence-missing", Kind::NotFound(NotFoundKind::NotRetained));
+/// A ledger keeps the fences of as many lineages as its head can list, and a write that would stamp one more is refused.
+pub const LINEAGE_STAMPS_FULL: Code = Code::new("rtdb.log/lineage-stamps-full", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)));
 /// The code of a head whose fence certificate or root basis does not admit the end and chain it records.
 pub const FENCE_CERTIFICATE: Code = Code::new("rtdb/fence-certificate", Kind::Fault(FaultKind::Internal));
 pub const FORK_DISPOSITION: Code = Code::new("rtdb.multi/fork-disposition", Kind::Conflict(ConflictKind::Conflict));
@@ -37,6 +41,8 @@ pub const REGION_UNWITNESSED: Code = Code::new("rtdb/region-unwitnessed", Kind::
 /// It is admitted again once a newer cut covers more. Nothing was written.
 pub const REGION_UNCOVERED: Code = Code::new("rtdb/region-uncovered", Kind::Busy(BusyKind::Busy));
 pub use rtdb_history::errors::REPLICATION_DIFFERS;
+/// The code of a head slot that holds a database retired before its birth.
+pub const RETIRED_UNBORN: Code = Code::new("RETIRED_UNBORN", Kind::NotFound(NotFoundKind::Database));
 pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));
 /// A writer equivocation quarantined the database: only a resolution seals over its head.
 pub const WRITER_QUARANTINED: Code =

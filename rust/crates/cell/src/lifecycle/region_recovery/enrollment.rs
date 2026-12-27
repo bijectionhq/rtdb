@@ -18,8 +18,9 @@ use enrollment_step as step;
 use std::{collections::HashMap, num::NonZeroU64, sync::Arc, time::Duration};
 
 use bijection_effects::{Monotonic, RelayAnchor, Tick};
-use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal};
+use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
 use parking_lot::Mutex;
+use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{RecoveryActivation, cell::{CellCoverageRead, WriterGeneration, WriterJournal, verify_latest_cell_cut}};
 use rtdb_log::{database_scope::RegionCoverage, region_answer::{RegionAnswer, region_answer}};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -47,7 +48,7 @@ impl CellWriterEnrollment {
     /// Enrolls the node under the generation the witness holds now. A node of a replaced cell starts too, so that its
     /// maintenance runs: it writes nothing and answers no read. `shipped` is present in a cell that ships recovery images.
     pub async fn enroll(
-        active: Arc<RecoveryActivation>, journal: Arc<dyn WriterJournal>, cell: CellId, monotonic: Arc<dyn Monotonic>,
+        active: Arc<RecoveryActivation>, journal: Arc<dyn WriterJournal>, cell: CellName, monotonic: Arc<dyn Monotonic>,
         shipped: Option<ShippedCuts>,
     ) -> Result<Self> {
         let coverage = match shipped {
@@ -87,7 +88,7 @@ impl CellWriterEnrollment {
 }
 
 impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
-    fn check(&self, cell: &CellId) -> BoxFuture<'_, ReadResult<()>> {
+    fn check(&self, cell: &CellName) -> BoxFuture<'_, ReadResult<()>> {
         let matches = cell == &self.generation.cell;
         Box::pin(async move {
             let serving = if matches {
@@ -135,12 +136,12 @@ struct CoveredDatabase {
 /// Monitor: the newest certified cut of the cell, shared by every database of the node.
 struct ObservedCoverage {
     shipped: ShippedCuts,
-    cell: CellId,
+    cell: CellName,
     observed: Mutex<Covered>,
 }
 
 impl ObservedCoverage {
-    async fn open(shipped: ShippedCuts, cell: CellId) -> Result<Self> {
+    async fn open(shipped: ShippedCuts, cell: CellName) -> Result<Self> {
         let opened = Self { shipped, cell, observed: Mutex::default() };
         opened.observe().await?;
         Ok(opened)
@@ -197,7 +198,7 @@ struct Observed {
 /// Monitor: the newest observation of the cell's writer generation, shared by every database of the node.
 struct ObservedGeneration {
     journal: Arc<dyn WriterJournal>,
-    cell: CellId,
+    cell: CellName,
     /// The generation the node started under, or the retired one it found.
     expected: NonZeroU64,
     monotonic: Arc<dyn Monotonic>,
@@ -205,7 +206,7 @@ struct ObservedGeneration {
 }
 
 impl ObservedGeneration {
-    async fn open(journal: Arc<dyn WriterJournal>, cell: CellId, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
+    async fn open(journal: Arc<dyn WriterJournal>, cell: CellName, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
         let begun = (monotonic.now(), RelayAnchor::sample(&monotonic));
         let (expected, is_serving) = match journal.read_generation(cell.as_str()).await? {
             WriterGeneration::Serving { generation, .. } => (generation, true),

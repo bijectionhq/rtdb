@@ -3,10 +3,12 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    BatchSeal, Birth, DbRef, Head, HeadVersion, Heads, Next, ParkCheckpoint, Refusal, RetireUnborn, RetireUnbornOutcome, SealEnvelope, Sealed,
+    BatchSeal, Birth, Head, HeadVersion, Heads, Next, ParkCheckpoint, Refusal, SealEnvelope, Sealed,
     SegmentId, Versioned, WriteResult,
 };
+use rtdb_domain::placement::DbRef;
 
+use crate::log_address::log_ref;
 use crate::scoped_head::{ScopedHeadRegisters, ScopedHeads};
 use super::end_step::{self, After, Delivery, dispatch};
 
@@ -14,7 +16,7 @@ pub(super) type Route = end_step::Route<BatchSeal, SegmentId, Box<ParkCheckpoint
 
 pub(super) fn after(next: &Next) -> After {
     match next {
-        Next::Hot { .. } => After::Hot,
+        Next::Open { .. } => After::Hot,
         Next::Move { .. } => After::Moved,
         Next::Park { .. } => After::Parked,
         Next::End(_) => After::Ended,
@@ -22,7 +24,7 @@ pub(super) fn after(next: &Next) -> After {
 }
 
 /// The head register as RTDB writes it. Every replacement of a head goes through [`Self::replace`], because nothing else
-/// here reaches Logkeeper's seal. The other three writes leave the segment that a head names as it is.
+/// here reaches Logkeeper's seal. The other two writes leave the segment that a head names as it is.
 #[derive(Clone)]
 pub struct HeadActs(Arc<dyn Heads>);
 
@@ -37,7 +39,7 @@ impl HeadActs {
     /// refused before anything is sent.
     ///
     /// A writer requires the receipt of this call's own CAS. A private park can also settle when another finisher
-    /// installed the identical record. Only a settled Cold head comes back from that operation.
+    /// installed the identical record. Only a sealed head comes back from that operation.
     pub(super) async fn replace(&self, route: Route, envelope: SealEnvelope) -> WriteResult<Sealed> {
         let envelope = match dispatch(route, after(envelope.next())) {
             None => return Err(Refusal::InvalidBasis.into()),
@@ -50,16 +52,11 @@ impl HeadActs {
     }
 
     /// Creates the head of a new database.
-    pub async fn birth(&self, db: &DbRef, birth: Birth) -> WriteResult<Versioned<Head>> { self.0.birth(db, birth).await }
-
-    /// Occupies the key of a head that was never born.
-    pub async fn retire_unborn(&self, order: RetireUnborn) -> WriteResult<RetireUnbornOutcome> {
-        self.0.retire_unborn(order).await
-    }
+    pub async fn birth(&self, db: &DbRef, birth: Birth) -> WriteResult<Versioned<Head>> { self.0.birth(&log_ref(db), birth).await }
 
     /// Replaces the annex of an open head.
     pub(crate) async fn set_annex(&self, db: &DbRef, expected: HeadVersion, annex: bytes::Bytes) -> WriteResult<Versioned<Head>> {
-        self.0.set_annex(db, expected, annex).await
+        self.0.set_annex(&log_ref(db), expected, annex).await
     }
 
     /// Any envelope, for tests that prepare a head by hand.
@@ -73,8 +70,8 @@ mod tests {
 
     #[test]
     fn a_route_admits_only_its_own_transition() {
-        let hot = Next::Hot { checkpoint: None, last_allowed: None };
-        let end = crate::terminal::drop_seal(logkeeper_contract::Lsn(3));
+        let hot = Next::Open { checkpoint: None, last_allowed: None };
+        let end = Next::End(logkeeper_contract::Ending::Closed { expected_end: logkeeper_contract::Lsn(3), memo: bytes::Bytes::new() });
         for route in [Route::Decided, Route::HandOff, Route::Roll(SegmentId(1)), Route::Resume] {
             assert!(dispatch(route.clone(), after(&hot)).is_some());
             assert!(dispatch(route, after(&end)).is_none());

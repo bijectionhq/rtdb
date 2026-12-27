@@ -979,7 +979,7 @@ theorem unseen_loss (prior : List Event) {p f : Nat}
 A loss rewinds positions to its frontier, so a later segment's base is no end
 of an earlier one. The walk reads the head's lineage back, segment by
 segment, and stops at the first record that names the served segment's end
-(Rust `TailEnd::{of, of_predecessor, of_basis}`); `Before` sends it one
+(Rust `TailEnd::{of, of_predecessor}`); `Before` sends it one
 segment further back. -/
 
 /-- What one step of the lineage says of the served segment. -/

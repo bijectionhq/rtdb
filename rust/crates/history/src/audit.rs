@@ -352,9 +352,9 @@ pub struct VerifiedAudit {
 /// is the one that it must have.
 fn open_frame(frame: &SealedFrame, shows: Shows, scope: AuditScope<'_>, cut_version: u64) -> Result<OpenedFrame, Invalid> {
     let opened = frame.open()?;
-    let named = &frame.genesis.db;
+    let named = &frame.genesis.log_ref;
     admit_segment(
-        scope.cell.as_bytes(), &scope.database, named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(), Invalid::Identity,
+        scope.cell.as_bytes(), &scope.database, named.cluster.as_str().as_bytes(), &named.log.0.to_be_bytes(), Invalid::Identity,
         || frame.verify_writer(scope.identities),
     )?;
     if !frame_shows(shows, opened.version, cut_version) {
@@ -483,8 +483,8 @@ mod tests {
     use super::*;
     use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, hiding_digest, record_leaf};
     use logkeeper_contract::{
-        BatchSeal, Caller, CellId, Checkpoint, CheckpointEvidence, ClockBounds, DbId, DbRef, DomainId, ED25519, FeedKey,
-        FenceCertificate, IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch, PoolId, PoolName,
+        BatchSeal, Caller, ClusterId, Checkpoint, CheckpointEvidence, ClockBounds, LogId, LogRef, ScopeId, ED25519, FeedKey,
+        FenceCertificate, IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NO_ROOT, NodeId, PlainBatch, GroupId, OwnerGroup,
         PositionState, Predecessor, Role, SegmentGenesis, SignKind, SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone,
         chain_base, plain_root, verify_signature,
     };
@@ -494,8 +494,8 @@ mod tests {
         [0x42; 16]
     }
 
-    fn pool() -> PoolId {
-        PoolId::new(DomainId::new("domain").unwrap(), PoolName::new("test-pool").unwrap())
+    fn owner() -> GroupId {
+        GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new("test-pool").unwrap())
     }
 
     /// A node identity that signs with a key of its own.
@@ -530,11 +530,11 @@ mod tests {
             signed_by(&keeper(known).key, kind, bytes, signature).then(|| Zone::new(format!("euw1-az{known}")).unwrap())
         }
 
-        fn verify_keeper_node(&self, _: KeeperId, _: &CellId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool { false }
+        fn verify_keeper_node(&self, _: KeeperId, _: &ClusterId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool { false }
 
         fn verify_caller(&self, _: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
             signed_by(&writer(1).key, kind, bytes, signature).then(|| Caller {
-                key: [1; 32], node: NodeId(1), cell: CellId::new("test-cell").unwrap(), role: Role::Writer(pool()),
+                key: [1; 32], node: NodeId(1), cluster: ClusterId::new("test-cell").unwrap(), role: Role::Writer(owner()),
             })
         }
 
@@ -551,9 +551,9 @@ mod tests {
         }
 
         fn kept_keeper_node(
-            &self, id: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+            &self, id: KeeperId, cluster: &ClusterId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
         ) -> bool {
-            self.verify_keeper_node(id, cell, at_ms, kind, bytes, signature)
+            self.verify_keeper_node(id, cluster, at_ms, kind, bytes, signature)
         }
 
         fn kept_caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
@@ -577,26 +577,25 @@ mod tests {
         record_plaintext: &[u8],
     ) -> SealedFrame {
         let signer = Signer::from_seed(&[seed; 32]);
-        let db_id = DbId(u128::from_be_bytes(database));
+        let log = LogId(u128::from_be_bytes(database));
         let mut genesis = SegmentGenesis {
             writer_binding: IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            db: DbRef {
-                cell: CellId::new("test-cell").unwrap(),
-                pool: pool(),
-                db: db_id,
+            log_ref: LogRef {
+                cluster: ClusterId::new("test-cell").unwrap(),
+                owner: owner(),
+                log,
             },
-            feed_key: FeedKey::for_database(db_id),
+            feed_key: FeedKey::for_log(log),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
             base: Lsn(1),
-            predecessor: Predecessor::Empty,
+            predecessor: Predecessor::Empty { opaque_root_digest: [0x11; 32] },
             members: (1..=3)
                 .map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("euw1-az{n}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(n)) })
                 .collect(),
-            masking_base: Lsn(0),
             nonce,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         };
@@ -896,13 +895,13 @@ mod tests {
             100_000, ClockBounds::DEFAULT, ZERO_NONCE,
         ).unwrap();
         let checkpoint = Checkpoint {
-            db: frame.genesis.db.clone(), through: Lsn(through), chain, root: [0; 32], last_masking: Lsn(0),
+            log_ref: frame.genesis.log_ref.clone(), through: Lsn(through), chain, opaque_root_digest: NO_ROOT,
             evidence: CheckpointEvidence::Sealed {
                 genesis: frame.genesis.header(), fence_certificate: FenceCertificate { replies: vec![fenced(1), fenced(2)] }, tip: None,
             },
         };
         QuorumAnchor {
-            claim: FenceClaim { database: frame.genesis.db.db.0.to_be_bytes(), writer_epoch: 7, through, chain },
+            claim: FenceClaim { database: frame.genesis.log_ref.log.0.to_be_bytes(), writer_epoch: 7, through, chain },
             checkpoint_bytes: checkpoint.bytes(),
         }
     }

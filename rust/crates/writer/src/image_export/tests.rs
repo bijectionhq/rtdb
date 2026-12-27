@@ -248,7 +248,7 @@ async fn park_exports_the_final_cut_under_its_tenure_and_wake_then_write_changes
         let checkpoint = head.value.checkpoint().unwrap();
         let captures = capture.captured.lock().unwrap();
         let (_, _, through, time, root) = captures.last().copied().unwrap();
-        assert_eq!((through, root), (checkpoint.through, checkpoint.root));
+        assert_eq!((through, root), (checkpoint.through, checkpoint.opaque_root_digest));
         assert_eq!(time, receipt.system_time);
     }
     let captures = capture.captured.lock().unwrap();

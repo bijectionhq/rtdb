@@ -3,10 +3,12 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicBool, Or
 use crate::head_access::SealedChangesReader;
 use bytes::Bytes;
 use logkeeper::{Condition, LogConfig, RegisterError, Objects, Tag};
-use logkeeper_contract::{BoxFuture, CellId, Ending, Head, Lsn, Next, NoRoots, NodeId, PoolId, Scope};
+use logkeeper_contract::{BoxFuture, GroupId, Head, Lsn, NodeId};
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 use {
-    rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, keeper::{LogTier, Placement}},
+    rtdb_domain::placement::Scope,
+    rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, keeper::{LogTier, Placement}, log_address, memory::named as named_scope,
+        succession::{SplitChild, Successor}, terminal::LogEnding},
     rtdb_history::row_deadline::{Edit, Slots},
 };
 use rtdb_value::id::TableRef;
@@ -44,7 +46,7 @@ impl rtdb_cell_due::selected_move::MoveHead for FinishedAfter {
 struct FireStore {
     inner: logkeeper::MemoryRegisters,
     fail_publication: Arc<AtomicBool>,
-    fail_adoption: Option<(PoolId, Arc<AtomicBool>)>,
+    fail_adoption: Option<(GroupId, Arc<AtomicBool>)>,
 }
 
 type RegisterResult<T> = std::result::Result<T, RegisterError>;
@@ -57,7 +59,7 @@ impl Objects for FireStore {
         if (key.starts_with(logkeeper::locator::HEAD_ROOT) && self.fail_publication.load(Ordering::SeqCst))
             || self.fail_adoption.as_ref().is_some_and(|(destination, fail)| {
                 fail.load(Ordering::SeqCst) && rtdb_log::scoped_head::decode_head_record(&value)
-                    .is_some_and(|record| record.db.pool == *destination)
+                    .is_some_and(|record| record.log_ref.owner == *destination)
             })
         {
             return Box::pin(async { Err(RegisterError::Ambiguous) });
@@ -74,14 +76,14 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
     ).unwrap();
     det.block_on(async {
         let pool = Pool::new("pool");
-        let cell = CellId::new("cell").unwrap();
-        let scope = Scope { cell: cell.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
+        let cell = named_scope("cell", "pool").cell;
+        let scope = named_scope("cell", pool.as_str());
         let registers = DueStore::in_memory();
-        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(log_address::cluster(&cell)).unwrap();
         let tier = LogTier::new(
-            rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
+            rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell), log_address::group_id(&scope.pool)), Placement::Static(keepers.members())),
             Arc::new(logkeeper::MemoryRegisters::new()), cell, scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-            keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()),
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
@@ -137,8 +139,8 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
     det.block_on(async move {
     let objects = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let pool = Pool::new("pool");
-    let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
-    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let Scope { cell: cell_id, pool: pool_id } = named_scope("cell", pool.as_str());
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(log_address::cluster(&cell_id)).unwrap();
     let db = Db(Uuid::from_u128(7));
     let fail_publication = Arc::new(AtomicBool::new(false));
     let raw = Arc::new(FireStore {
@@ -150,9 +152,9 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
     let fresh_owner = || {
         let registers = DueStore::new(objects.clone());
         let tier = LogTier::new(
-            rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
+            rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell_id), log_address::group_id(&pool_id)), Placement::Static(keepers.members())),
             raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-            keepers.identities(), keys.clone(), Arc::new(NoRoots),
+            keepers.identities(), keys.clone(),
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
@@ -185,13 +187,13 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
         arm(&registers, &Cell::new("cell"), &pool, db, &armed, "test").await.unwrap();
         fail_publication.store(true, Ordering::SeqCst);
         assert!(fire(&registers, &logs, &marker).await.is_err());
-        assert!(matches!(log.head().await.unwrap().value, Head::Cold(_)));
+        assert!(matches!(log.head().await.unwrap().value, Head::Sealed { .. }));
     }
 
     fail_publication.store(false, Ordering::SeqCst);
     let (registers, logs) = fresh_owner();
     let log = logs.database(db.0);
-    assert!(matches!(log.head().await.unwrap().value, Head::Cold(_)));
+    assert!(matches!(log.head().await.unwrap().value, Head::Sealed { .. }));
     assert!(fire(&registers, &logs, &marker).await.unwrap());
     let head = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
@@ -204,10 +206,10 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
     assert!(fire(&registers, &logs, &marker).await.unwrap());
     assert_eq!(log.head().await.unwrap(), head);
 
-    log.seal_terminal_at(head.version, Next::End(Ending::Split {
-        successors: vec![(logs.database(Uuid::from_u128(10)).db.clone(), [4; 32]), (logs.database(Uuid::from_u128(11)).db.clone(), [5; 32])],
-        expected_end: Lsn(0),
-    }), Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string())).await.unwrap();
+    let child = |id, filter| SplitChild { successor: Successor { pool: logs.scope.pool.clone(), db: Uuid::from_u128(id) }, filter };
+    log.seal_terminal_at(head.version, LogEnding::Split {
+        expected_end: Lsn(0), children: vec![child(10, [4; 32]), child(11, [5; 32])],
+    }, Lsn(0), Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string())).await.unwrap();
     let sealed = log.head().await.unwrap();
     assert!(fire(&registers, &logs, &other_marker).await.unwrap());
     assert_eq!(log.head().await.unwrap(), sealed);
@@ -247,8 +249,8 @@ fn a_refused_home_table_shapes_no_fired_deadline_page_or_token() {
         for with_refused_table in [false, true] {
             let objects = rtdb_store::register::RegisterStore::in_memory().space().clone();
             let pool = Pool::new("pool");
-            let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
-            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+            let Scope { cell: cell_id, pool: pool_id } = named_scope("cell", pool.as_str());
+            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(log_address::cluster(&cell_id)).unwrap();
             let registers = DueStore::new(objects.clone());
             let raw = Arc::new(FireStore {
                 inner: logkeeper::MemoryRegisters::new(),
@@ -256,9 +258,9 @@ fn a_refused_home_table_shapes_no_fired_deadline_page_or_token() {
                 fail_adoption: None,
             });
             let tier = LogTier::new(
-                rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
+                rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell_id), log_address::group_id(&pool_id)), Placement::Static(keepers.members())),
                 raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-                keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+                keepers.identities(), Arc::new(MemorySegmentKeys::new()),
                 rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
             ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
             let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
@@ -371,23 +373,23 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let objects = Arc::clone(cell.store());
     let registers = DueStore::in_memory();
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
-    let cell_id = CellId::new("cell").unwrap();
+    let cell_id = named_scope("cell", "pool").cell;
     let db = Db(Uuid::from_u128(17));
-    let scope = |pool: &Pool| Scope { cell: cell_id.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
+    let scope = |pool: &Pool| named_scope("cell", pool.as_str());
     let fail_adoption = Arc::new(AtomicBool::new(true));
-    let destination_pool = scope(&to).pool;
+    let destination_pool = log_address::group_id(&scope(&to).pool);
     let raw = Arc::new(FireStore {
         inner: logkeeper::MemoryRegisters::new(),
         fail_publication: Arc::new(AtomicBool::new(false)),
         fail_adoption: Some((destination_pool, fail_adoption.clone())),
     });
-    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(log_address::cluster(&cell_id)).unwrap();
     let open = |pool: &Pool| {
         let scope = scope(pool);
         let tier = LogTier::new(
-            rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
+            rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell_id), log_address::group_id(&scope.pool)), Placement::Static(keepers.members())),
             raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-            keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()),
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads())
@@ -508,7 +510,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert_eq!(registers.arm_database_dues(&cell_name, db, None, &due).await.unwrap(), from);
     assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
     assert!(destination.adopt(db, Some(&orders), from.clone(), &authority).await.is_err());
-    assert_eq!(to_db.head().await.unwrap().pool, from_db.db.pool);
+    assert_eq!(to_db.head().await.unwrap().owner, from_db.log_ref().owner);
     assert_eq!(records.read_route(&cell_name, db).await.unwrap().unwrap().value.pool, from);
     let copied_follow_up = DueMarker::after_erase(to.clone(), db, &after);
     let original = DueMarker::of_row_deadline(from.clone(), db, &named(db, &armed).await);
@@ -614,15 +616,15 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
     use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId};
 
     let pool = Pool::new("pool");
-    let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
-    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let Scope { cell: cell_id, pool: pool_id } = named_scope("cell", pool.as_str());
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(log_address::cluster(&cell_id)).unwrap();
     let db = Db(Uuid::from_u128(17));
     let registers = DueStore::in_memory();
     let raw = Arc::new(logkeeper::MemoryRegisters::new());
     let tier = LogTier::new(
-        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
+        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell_id), log_address::group_id(&pool_id)), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-        keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        keepers.identities(), Arc::new(MemorySegmentKeys::new()),
         rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
@@ -658,15 +660,15 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
 #[tokio::test]
 async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_own() {
     let pool = Pool::new("pool");
-    let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
-    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let Scope { cell: cell_id, pool: pool_id } = named_scope("cell", pool.as_str());
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(log_address::cluster(&cell_id)).unwrap();
     let db = Db(Uuid::from_u128(19));
     let registers = DueStore::in_memory();
     let raw = Arc::new(logkeeper::MemoryRegisters::new());
     let tier = LogTier::new(
-        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
+        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell_id), log_address::group_id(&pool_id)), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-        keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        keepers.identities(), Arc::new(MemorySegmentKeys::new()),
         rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
@@ -875,14 +877,14 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let objects = Arc::clone(cell.store());
     let registers = DueStore::in_memory();
     let pool = Pool::new("pool");
-    let cell_id = CellId::new("cell").unwrap();
-    let scope = Scope { cell: cell_id.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
+    let cell_id = named_scope("cell", "pool").cell;
+    let scope = named_scope("cell", pool.as_str());
     let raw = Arc::new(logkeeper::MemoryRegisters::new());
-    let keepers = MemoryKeepers::at_wall_epoch(3, 3, 1_000, 1).in_cell(cell_id.clone()).unwrap();
+    let keepers = MemoryKeepers::at_wall_epoch(3, 3, 1_000, 1).in_cluster(log_address::cluster(&cell_id)).unwrap();
     let tier = LogTier::new(
-        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
+        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell_id), log_address::group_id(&scope.pool)), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-        keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+        keepers.identities(), Arc::new(MemorySegmentKeys::new()),
         rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let pool_log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
@@ -950,7 +952,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &named(db, &earlier_fired).await)).await.unwrap());
     let observed = log.observe_head().await.unwrap();
     let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let line = crate::head_access::observed_line(&log, &observed).await.unwrap().unwrap();
+    let line = crate::head_access::observed_line(&log, &observed, Some(objects.as_ref())).await.unwrap().unwrap();
     let cut = SuspensionCut {
         head_position: observed.head.value.recorded().0, cut_version: line.version(observed.head.value.recorded()).unwrap(), head_version: observed.head.version.0 + 1,
         time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
@@ -1086,14 +1088,14 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let objects = Arc::clone(cell.store());
     let registers = DueStore::in_memory();
     let pool = Pool::new("pool");
-    let cell_id = CellId::new("cell").unwrap();
-    let scope = Scope { cell: cell_id.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
+    let cell_id = named_scope("cell", "pool").cell;
+    let scope = named_scope("cell", pool.as_str());
     let raw = Arc::new(logkeeper::MemoryRegisters::new());
-    let keepers = MemoryKeepers::at_wall_epoch(3, 3, 1_000, 1).in_cell(cell_id.clone()).unwrap();
+    let keepers = MemoryKeepers::at_wall_epoch(3, 3, 1_000, 1).in_cluster(log_address::cluster(&cell_id)).unwrap();
     let tier = LogTier::new(
-        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
+        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell_id), log_address::group_id(&scope.pool)), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-        keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+        keepers.identities(), Arc::new(MemorySegmentKeys::new()),
         rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let pool_log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
@@ -1196,7 +1198,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     assert!(pre_restore_page.last_restore.is_none());
     let pre_restore_cursor = pre_restore_page.resume.expect("page 1 leaves a continuation cursor");
 
-    // Cold in-place restore back to Batch 1 at 60 ms, then reconcile external due registers (d).
+    // Sealed in-place restore back to Batch 1 at 60 ms, then reconcile external due registers (d).
     now.store(60_000, Ordering::SeqCst);
     monotonic.sleep(Duration::from_millis(10)).await;
     let parked_before_restore = log.observe_head().await.unwrap();
@@ -1319,13 +1321,13 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
         .unwrap();
     let registers = DueStore::new(opened.registers);
     let pool = Pool::new("pool");
-    let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
-    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let Scope { cell: cell_id, pool: pool_id } = named_scope("cell", pool.as_str());
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(log_address::cluster(&cell_id)).unwrap();
     let raw = Arc::new(logkeeper::MemoryRegisters::new());
     let tier = LogTier::new(
-        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), Placement::Static(keepers.members())),
+        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), log_address::cluster(&cell_id), log_address::group_id(&pool_id)), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-        keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        keepers.identities(), Arc::new(MemorySegmentKeys::new()),
         rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
     let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })

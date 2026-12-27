@@ -6,6 +6,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.MultiCatalog
 
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootPolicy RootWitness)
 open RTDB.Repr.Catalog.Pages
 open CheckpointMaterial (Tree Encoding predecessor before required)
 open TableCommit (tailRecord tailFile)
@@ -55,12 +56,12 @@ theorem references (db old tail : Nat) (hash : Bytes → Nat) (enc : Encoding) :
     restore hash enc (rootDigest hash enc t) (checkpointPages hash enc t) = some t :=
   ⟨rfl, rfl, pages_roundtrip hash enc _⟩
 
-variable {disk : Published.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
+variable {disk : Log.RootStore.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
   {digest : Header D → D} {noRoot : D} {candidate : RootWitness Nat D}
-  {obj : Published.Object Nat D (Header D)}
+  {obj : Log.RootStore.Object Nat D (Header D)}
 
 theorem selected_pair {reader : Header D → Option (Tree × List P)} {t : Tree}
-    (opened : Published.Opens disk policy digest noRoot candidate reader (t, [a, b])) :
+    (opened : Log.RootStore.Opens disk policy digest noRoot candidate reader (t, [a, b])) :
     selected disk candidate.ref reader = some (t, [a, b]) := by
   obtain ⟨o, found, _, read⟩ := opened
   simp [selected, found, read]
@@ -70,7 +71,7 @@ The register compares full tags before projecting the winning catalog name. -/
 theorem open_pair (project : D → Nat) (lineage : Nat)
     (trees : Nat → Option (CheckpointPages Nat)) (objects : Nat → Nat → Option Bytes)
     (access : Nat → Repr.Catalog.Cold.Storage)
-    (transfer : Published.Transfer disk policy digest noRoot candidate obj)
+    (transfer : Log.RootStore.Transfer disk policy digest noRoot candidate obj)
     (scope : candidate.ref.db = db) (cut : candidate.ref.through = 11)
     (current : candidate.ref.lastMasking = mask) (held : floor ≤ 11)
     (headerCut : obj.bytes.through = 11) (headerMask : obj.bytes.mask = mask)
@@ -84,7 +85,7 @@ theorem open_pair (project : D → Nat) (lineage : Nat)
       .opened (predecessor old))
     (tailAccess : Repr.Catalog.Cold.follow (access lineage) db 0 (tailFile tail) =
       .opened (tailFile tail)) :
-    Published.Opens disk policy digest noRoot candidate
+    Log.RootStore.Opens disk policy digest noRoot candidate
       (directRead (access lineage) db (fromRegister project hash enc codec.decode
         candidate.ref.db candidate.ref.through candidate.ref.lastMasking floor winner
         (trees lineage) (objects lineage))) (tree db old tail, [a, b]) := by

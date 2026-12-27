@@ -55,7 +55,7 @@ theorem retry_iff (d : Directory A) (t : Retained.Turn A) (original : Retained.R
     simp [fp, req]
 
 open Multi.Record.ExampleA
-open _root_.Logkeeper.Composition.Published (receive syncWrites receive_written)
+open RTDB.Log.RootStore (receive receive_written syncWrites)
 
 def source := sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer
 

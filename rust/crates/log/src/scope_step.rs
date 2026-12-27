@@ -298,15 +298,14 @@ pub fn parked_probe_action(is_undropped: bool, is_live: bool) -> ParkedProbeActi
 /// Whether `name_checkpoint` refusal on a parked segment leaves it undropped rather than failing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> root_absent || not_found || punctured || lapsed,
+        out <==> not_found || punctured || lapsed,
 ))]
 pub fn parked_name_defers(
-    root_absent: bool,
     not_found: bool,
     punctured: bool,
     lapsed: bool,
 ) -> bool {
-    root_absent || not_found || punctured || lapsed
+    not_found || punctured || lapsed
 }
 
 /// Whether a lineage stamp update is admitted for the observed head.

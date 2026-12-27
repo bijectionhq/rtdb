@@ -8,6 +8,7 @@ namespace RTDB.System.Multi.PhysicalRetirement
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.WalRestart
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object RootDisk RootPolicy Transfer)
 open _root_.Logkeeper.TrimRound (plan response deliver)
 open _root_.Logkeeper.Keeper.Publication (Committer trim_sync)
 open SuccessorRun (controlState liveGen)
@@ -107,7 +108,7 @@ private theorem roundAt (permission : Handoff ⟨db, 18⟩ 11 18 22)
     cases recorded
   have first : Step HistoryA.hash [] ready one :=
     deliver (g := liveGen) (k := 1) (S := 2) (q := 18) (quorum := 2)
-      (sample := fun _ => slotReply ready) (extra := fun _ => false) received HistoryA.inj reach basis path
+      (sample := fun _ => slotReply ready) (extra := fun _ => false) HistoryA.inj reach basis path
       (keep ready frame.loss) gen (by decide) send (fun _ _ _ _ answer => answer)
       (Nat.le_trans (Nat.le_of_eq frame.firstBase) (by decide : 7 ≤ 19))
   obtain ⟨erase, drop, _, _, _, cover, _⟩ :=
@@ -121,7 +122,7 @@ private theorem roundAt (permission : Handoff ⟨db, 18⟩ 11 18 22)
   have journal := bootHistory ready
   have last : Step HistoryA.hash [] boot late :=
     deliver (g := liveGen) (k := 3) (S := 2) (q := 18) (quorum := 2)
-      (sample := fun _ => slotReply ready) (extra := fun _ => false) received HistoryA.inj reach basis
+      (sample := fun _ => slotReply ready) (extra := fun _ => false) HistoryA.inj reach basis
       ((path.trans retired).trans reboot) (keep boot frame.loss) gen (by decide) send
       (fun _ _ _ _ answer => journal.2.2.trans answer)
       (Nat.le_trans (Nat.le_of_eq frame.thirdBase) (by decide : 7 ≤ 19))

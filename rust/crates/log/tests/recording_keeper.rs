@@ -6,16 +6,16 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use logkeeper::{KeeperPort, LogConfig, MemoryRegisters, PortError};
 use logkeeper_contract::{
-    Birth, BoxFuture, CellId, Clock, DbRef, Heads, KeeperId, KeyDigest, Lsn, Next, NoRoots, NodeId,
-    Member, Record, Scope, Sealed,
+    Birth, BoxFuture, Clock, Heads, KeeperId, KeyDigest, Lsn, Member, Next, NodeId, Record, Sealed, root_digest,
 };
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::MemorySegmentKeys;
 use parking_lot::Mutex;
+use rtdb_domain::placement::{PoolId, Scope};
 use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 use rtdb_log::{
     keeper::LogTier,
-    log_address::db_ref,
+    log_address::{group_ref, log_ref},
     memory::in_process,
 };
 use uuid::Uuid;
@@ -73,35 +73,33 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
     let det = DeterministicEffects::new(Seed(77), FaultPlan::empty()).unwrap();
     let effects = det.effects();
     det.block_on(async move {
-        let cell = CellId::new("cell").unwrap();
-        let pool = logkeeper_testkit::test_pool("pool");
+        let name = str::to_owned;
         let scope = Scope {
-            cell: cell.clone(),
-            pool: pool.clone(),
+            cell: name("cell").try_into().unwrap(),
+            pool: PoolId::new(name("domain").try_into().unwrap(), name("pool").try_into().unwrap()),
         };
         let (keepers, ports) =
-            in_process(cell.clone(), 3, 3, 1_000, &effects).unwrap();
-        let rtdb_log::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+            in_process(scope.cell.clone(), 3, 3, 1_000, &effects).unwrap();
+        let rtdb_log::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
         };
         let recorder = Arc::new(RecordingKeeperPort::new(port));
         let tier = LogTier::new(
             rtdb_log::keeper::KeeperBoundary::standard(Arc::clone(&recorder) as Arc<dyn KeeperPort>, placement),
             Arc::new(MemoryRegisters::new()),
-            cell.clone(),
-            pool.clone(),
+            scope.cell.clone(),
+            scope.pool.clone(),
             1_000,
             LogConfig::new(Duration::from_millis(1_000)),
             keepers.verifier(),
             Arc::new(MemorySegmentKeys::new()),
-            Arc::new(NoRoots),
             rtdb_log::keeper::node_ports(&effects),
         )
         .unwrap();
         let log = tier.log().unwrap();
 
         // Witnessing sends only Witness RPCs, never Append.
-        let _ = log.witness(&scope).await.unwrap();
+        let _ = log.witness(&group_ref(&scope)).await.unwrap();
         let witness_requests = recorder.take_requests();
         assert!(!witness_requests.is_empty());
         assert!(
@@ -112,13 +110,13 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
         );
 
         // Appending a sensitive plaintext record sends ciphertext to keepers, never raw plaintext.
-        let db: DbRef = db_ref(&scope, Uuid::from_bytes([9; 16]));
+        let address = log_ref(&scope.db(Uuid::from_bytes([9; 16])));
         let head = log
-            .birth(&db, Birth::empty(db.db, Bytes::from_static(b"birth")))
+            .birth(&address, Birth::empty(address.log, root_digest(b"birth")))
             .await
             .unwrap();
         let Sealed::Hot { writer, .. } = log
-            .seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+            .seal(logkeeper_contract::SealEnvelope::new(&address, head.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
             .unwrap()
         else {
@@ -126,7 +124,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
         };
         let secret = b"TOP-SECRET-PLAINTEXT-PAYLOAD-12345";
         let _ = writer
-            .send(Lsn(1), vec![Record::plain(Bytes::from_static(secret), [0; 32])])
+            .send(Lsn(1), vec![Record::new(Bytes::from_static(secret), [0; 32])])
             .unwrap()
             .await
             .unwrap();

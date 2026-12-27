@@ -1,12 +1,12 @@
 //! The head of a database that may have ended, read through the pool that the head names.
 
-use logkeeper_contract::{EndCause, Head, Refusal, Versioned};
-use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropBasis, DropRecord, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
+use logkeeper_contract::{Head, Refusal, Versioned};
+use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
 use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
-use rtdb_log::{DatabaseLog, head_annex::ControlKind};
+use rtdb_log::{DatabaseLog, ended::HeadEnd, refusal::is_retired_unborn};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LostCut};
-use rtdb_value::{end_order::DropOrdered, error::{Anomaly, Code, Result}};
+use rtdb_value::{end_order::{DropOrdered, EndOrder}, error::{Anomaly, Code, Result}};
 use uuid::Uuid;
 
 use super::{Db, FootprintInventory, HeadAccess, Pool, keeper_refusal};
@@ -40,7 +40,8 @@ pub enum EndAnswer {
 }
 
 /// What a pool may sign of an end. Every field is read from the head and the order that its End selected, except the time
-/// when the end was recorded, and for a loss the cut that its record keeps.
+/// when the end was recorded, and for a loss the cut that its record keeps. The order stays as long as the head that names it, so
+/// the answer is the same after disposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatedEnd {
     /// The pool that holds the head.
@@ -62,10 +63,11 @@ pub struct StatedEnd {
 
 impl StatedEnd {
     fn of(pool: &Pool, end: DatabaseEnd, head: &Versioned<Head>, drop: Option<&SelectedDrop>) -> Self {
-        let EndedAt { head_version, position, unreadable_by_micros, dropped_at_micros, ordered: _, recorded_at_millis: _ } =
-            EndedAt::of(head.version.0, head.value.recorded().0, drop.map(|drop| &drop.record), 0);
-        let ordered = drop.map(|drop| drop.ordered);
-        Self { pool: pool.clone(), end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: None, lost_cut: None }
+        Self {
+            pool: pool.clone(), end, head_version: head.version.0, position: head.value.recorded().0,
+            unreadable_by_micros: drop.map(|drop| drop.unreadable_by_micros), dropped_at_micros: drop.and_then(|drop| drop.dropped_at_micros),
+            ordered: drop.map(|drop| drop.ordered), recorded_at_millis: None, lost_cut: None,
+        }
     }
 
     /// Whether `kept` tells the same of this end. A fact that an older build did not record is no contradiction.
@@ -100,16 +102,16 @@ fn heir_of(end: &DatabaseEnd) -> Option<u128> {
 
 /// The End of a database that others carry on, as its head states it. The record of a loss adds the shared cut, where it names
 /// the same successor.
-fn continued_end(head: &Head, loss: Option<&LossRecord>) -> Option<DatabaseEnd> {
-    let Head::End { cause, .. } = head else { return None };
-    match (rtdb_head_look::end_of(head), cause) {
-        (EndRead::Ended, _) => Some(DatabaseEnd::Ended),
-        (EndRead::Lost, EndCause::Lost { successor: Some((_, successor)) }) => {
-            let shared = loss.filter(|loss| ended_step::names_heir(Some(successor.0), loss.successor.0.as_u128()))
+fn continued_end(end: &HeadEnd, loss: Option<&LossRecord>) -> Option<DatabaseEnd> {
+    match end {
+        HeadEnd::Decided(_) | HeadEnd::Split { .. } => Some(DatabaseEnd::Ended),
+        HeadEnd::Lost { successor: Some(successor) } => {
+            let heir = successor.db;
+            let shared = loss.filter(|loss| ended_step::names_heir(Some(heir.as_u128()), loss.successor.0.as_u128()))
                 .and_then(|loss| loss.surviving);
-            Some(DatabaseEnd::Lost(LossRecord::decided(Db(Uuid::from_u128(successor.0)), shared)))
+            Some(DatabaseEnd::Lost(LossRecord::decided(Db(heir), shared)))
         }
-        (EndRead::Silent | EndRead::Dropped | EndRead::Lost | EndRead::Unexplained, _) => None,
+        HeadEnd::Dropped | HeadEnd::Lost { successor: None } => None,
     }
 }
 
@@ -198,13 +200,17 @@ impl LookedEnd {
             Err(error) => return Self::silent(HeadLook::Unread, through, Some(error)),
         };
         let SettledHead { pool, head, .. } = &*settled;
-        let read = rtdb_head_look::end_of(&head.value);
+        let end = match crate::head_evidence::feed_end(head) {
+            Ok(end) => end,
+            Err(error) => return Self::silent(HeadLook::Unread, pool, Some(error)),
+        };
+        let read = end.as_ref().map_or(EndRead::Silent, rtdb_head_look::read_head_end);
         let stated = match read {
             EndRead::Dropped => match selected_drop(&settled).await {
                 Ok(drop) => Some(StatedEnd::of(pool, DatabaseEnd::Dropped, head, drop.as_ref())),
                 Err(error) => return Self::silent(HeadLook::Unread, pool, Some(error)),
             },
-            _ => continued_end(&head.value, loss).map(|end| StatedEnd::of(pool, end, head, None)),
+            _ => end.as_ref().and_then(|end| continued_end(end, loss)).map(|end| StatedEnd::of(pool, end, head, None)),
         };
         Self { look: HeadLook::Read(read), pool: pool.clone(), stated, unread: None }
     }
@@ -265,15 +271,15 @@ impl HeadAccess {
             let head = match log.head().await {
                 Ok(head) => head,
                 Err(Refusal::NotFound) => return Ok(OwnHead::Absent),
-                Err(Refusal::RetiredUnborn { .. }) => return Ok(OwnHead::Unborn),
+                Err(error) if is_retired_unborn(&error) => return Ok(OwnHead::Unborn),
                 Err(error) => return Err(keeper_refusal(error)),
             };
-            match ended_step::after_look(head.pool == log.db.pool, left) {
+            match ended_step::after_look(log.holds_pool(&head), left) {
                 Look::Settled => {
                     log.check_head(&head.value).map_err(keeper_refusal)?;
                     return Ok(OwnHead::Settled(Box::new(SettledHead { pool, log, head })));
                 }
-                Look::Again(rest) => (pool, left) = (Pool::new(head.pool.name.as_str()), rest),
+                Look::Again(rest) => (pool, left) = (rtdb_cell_records::pool_name::holder(&head)?, rest),
                 Look::Moved => return Err(keeper_refusal(Refusal::Busy)),
             }
         }
@@ -338,9 +344,11 @@ impl HeadAccess {
     }
 }
 
-/// The record of a drop, and the order that both it and the head name.
+/// What the record of a drop says, and the order that both it and the head name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct SelectedDrop {
-    record: DropRecord,
+    unreadable_by_micros: i64,
+    dropped_at_micros: Option<i64>,
     ordered: DropOrdered,
 }
 
@@ -348,23 +356,30 @@ struct SelectedDrop {
 /// another order than its record is damaged, and nobody is told an order of it.
 async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
     let SettledHead { log, head, .. } = settled;
-    let heads = log.scoped_heads().ok_or_else(|| keeper_refusal(Refusal::InvalidBasis))?;
-    let envelope = heads.read_control_record(&log.db, &head.annex, ControlKind::Terminal).await.map_err(keeper_refusal)?;
+    let envelope = log.terminal_evidence(head).await.map_err(keeper_refusal)?;
     let record = match crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, head, &envelope)?.0 {
         DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => record,
         DropEvidence::ForkDiscard { .. } => return Ok(None),
     };
     let shown = rtdb_log::end_order::shown_order(&head.annex, &envelope).map_err(keeper_refusal)?;
-    let ordered = match record.basis { DropBasis::Ordered(_) => true, DropBasis::Family { .. } | DropBasis::Unbound => false };
-    if !ended_step::order_stands(ordered, shown.is_some()) { return Err(keeper_refusal(Refusal::Corrupted)); }
-    Ok(Some(SelectedDrop { record, ordered: shown.map_or(DropOrdered::ByNobody, DropOrdered::By) }))
+    drop_of(EndedAt::of(head.version.0, head.value.recorded().0, Some(&record), 0), shown)
+}
+
+/// The drop that `at` tells, under the order that the head shows.
+fn drop_of(at: EndedAt, shown: Option<EndOrder>) -> Result<Option<SelectedDrop>> {
+    if !ended_step::order_stands(at.ordered == Some(true), shown.is_some()) { return Err(keeper_refusal(Refusal::Corrupted)); }
+    Ok(at.unreadable_by_micros.map(|unreadable_by_micros| SelectedDrop {
+        unreadable_by_micros, dropped_at_micros: at.dropped_at_micros,
+        ordered: shown.map_or(DropOrdered::ByNobody, DropOrdered::By),
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{DbId, HeadVersion, Lsn, RootBasis};
-    use rtdb_cell_records::records::{DropOrigin, EndedAccess, SurvivingCut};
+    use logkeeper_contract::{HeadVersion, Lsn, SealedCut};
+    use rtdb_log::succession::Successor;
+    use rtdb_cell_records::records::{DropBasis, DropOrigin, DropRecord, EndedAccess, SurvivingCut};
     use rtdb_head_look::told_end::SignedCause;
     use rtdb_database::serving::AttachmentAccess;
 
@@ -372,9 +387,13 @@ mod tests {
 
     const DB: Db = Db(Uuid::from_u128(7));
 
-    fn end(cause: EndCause) -> Versioned<Head> {
-        let value = Head::End { end: Lsn(9), root: None, chain: [0; 32], basis: RootBasis::Empty, cause, last_masking: Lsn(0) };
-        Versioned { value, version: HeadVersion(4), annex: Bytes::new(), pool: logkeeper_testkit::test_pool("pool") }
+    fn ended_head() -> Versioned<Head> {
+        let cut = SealedCut { through: Lsn(9), chain: [0; 32], opaque_root_digest: logkeeper_contract::NO_ROOT };
+        let cause = logkeeper_contract::EndCause::Closed {
+            proof: logkeeper_contract::DurablePoint::Empty, last: None, held: None, memo: Bytes::new(),
+        };
+        let owner = rtdb_log::log_address::group_id(&rtdb_log::memory::named("cell", "pool").pool);
+        Versioned { value: Head::Ended { cut, cause }, version: HeadVersion(4), annex: Bytes::new(), owner }
     }
 
     fn kept(kind: DatabaseEnd, pool: &str, at: EndedAt) -> EndedDatabase {
@@ -389,11 +408,11 @@ mod tests {
     #[test]
     fn a_drop_is_signed_only_where_its_record_tells_the_same_end() {
         let drop = DropRecord { unreadable_by_micros: 50, admitted_at_micros: Some(20), counters: Default::default(), origin: DropOrigin::default(), basis: DropBasis::Unbound };
-        let drop = SelectedDrop { record: drop, ordered: DropOrdered::ByNobody };
-        let head = end(EndCause::Terminal { last: None, held: None, memo: Bytes::new() });
+        let at = EndedAt::of(4, 9, Some(&drop), 80);
+        let drop = drop_of(at, None).unwrap().unwrap();
+        let head = ended_head();
         let read = StatedEnd::of(&Pool::new("pool"), DatabaseEnd::Dropped, &head, Some(&drop));
         assert_eq!((read.head_version, read.position, read.dropped_at_micros, read.ordered), (4, 9, Some(20), Some(DropOrdered::ByNobody)));
-        let at = EndedAt::of(4, 9, Some(&drop.record), 80);
         let sign = EndStatement::Sign(SignedCause::Dropped);
         assert_eq!(answer(&read, None, None), sign);
         for agrees in [at, EndedAt { dropped_at_micros: None, ordered: None, ..at }] {
@@ -413,17 +432,18 @@ mod tests {
     #[test]
     fn a_loss_is_signed_with_the_successor_of_its_head_and_the_recorded_cut() {
         let heir = Db(Uuid::from_u128(8));
-        let head = end(EndCause::Lost { successor: Some((logkeeper_testkit::test_pool("pool"), DbId(heir.0.as_u128()))) });
+        let head = ended_head();
+        let lost = HeadEnd::Lost { successor: Some(Successor { pool: rtdb_log::memory::named("cell", "pool").pool, db: heir.0 }) };
         let loss = LossRecord::decided(heir, Some(SurvivingCut::at(6, Some(60))));
-        let read = StatedEnd::of(&Pool::new("pool"), continued_end(&head.value, Some(&loss)).unwrap(), &head, None);
+        let read = StatedEnd::of(&Pool::new("pool"), continued_end(&lost, Some(&loss)).unwrap(), &head, None);
         assert_eq!(read.end, DatabaseEnd::Lost(loss.clone()));
         assert_eq!(answer(&read, None, Some(&loss)), EndStatement::Sign(SignedCause::Lost));
 
         let other = LossRecord { successor: Db(Uuid::from_u128(9)), ..loss };
-        let read = StatedEnd::of(&Pool::new("pool"), continued_end(&head.value, Some(&other)).unwrap(), &head, None);
+        let read = StatedEnd::of(&Pool::new("pool"), continued_end(&lost, Some(&other)).unwrap(), &head, None);
         assert_eq!(read.end, DatabaseEnd::Lost(LossRecord::decided(heir, None)), "the cut of another successor is not told");
         assert_eq!(answer(&read, None, Some(&other)), EndStatement::Disagreement);
-        assert_eq!(continued_end(&end(EndCause::Lost { successor: None }).value, None), None);
+        assert_eq!(continued_end(&HeadEnd::Lost { successor: None }, None), None);
     }
 
     #[test]

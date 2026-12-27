@@ -799,7 +799,7 @@ impl DecodedFork {
         let invalid = || invalid_request_status("adapter fork requires the parent's committed Exact seal with inline genesis");
         let seal = request.parent_seal.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires exactly one parent cut proof"))?;
         let writer = exact_writer_seal(seal).map_err(|_| invalid())?;
-        require(writer.genesis.db.db.0.to_be_bytes() == *parent.0.as_bytes(), "adapter fork requires the parent's committed Exact seal with inline genesis")?;
+        require(writer.genesis.log_ref.log.0.to_be_bytes() == *parent.0.as_bytes(), "adapter fork requires the parent's committed Exact seal with inline genesis")?;
         let evidence = writer.bytes().ok_or_else(invalid)?;
         Ok(Self {
             child, parent, cut: TerminalCut { position: cut.position, time_micros: cut.time_micros }, filter,
@@ -1091,7 +1091,7 @@ fn decode_split_cause(
         Ok::<_, Status>(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
     }).transpose()?;
     require(splits(split.children.len(), split_source.is_some()), "adapter split has an invalid number of children")?;
-    require_at_most(split.children.len(), rtdb_log::physical::MAX_SPLIT_SUCCESSORS, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children")?;
+    require_at_most(split.children.len(), rtdb_log::succession::MAX_SPLIT_SUCCESSORS, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children")?;
     let mut ids = BTreeSet::new();
     let mut children = Vec::with_capacity(split.children.len());
     for child in &split.children {
@@ -1388,11 +1388,11 @@ mod tests {
 
     #[test]
     fn fork_decodes_a_sealed_parent_cut_and_refuses_another_position_or_unbounded_filter() {
-        use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
-        use logkeeper_contract::{Predecessor, Signer, chain_base};
+        use crate::protocol::seal_evidence::{seal_evidence, tests::{empty, genesis, seal}};
+        use logkeeper_contract::{Signer, chain_base};
 
         let signer = Signer::from_seed(&[7; 32]);
-        let genesis = genesis(&signer, 1, Predecessor::Empty);
+        let genesis = genesis(&signer, 1, empty());
         let chain = chain_base(genesis.id());
         let batch = seal(&signer, &genesis, 0, 3, chain, chain, 3);
         let mut request = proto::ForkRequest {

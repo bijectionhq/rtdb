@@ -59,7 +59,7 @@ pub fn needs_automatic_expiry_coverage(has_armed: bool, has_coverage: bool) -> b
     has_armed && !has_coverage
 }
 
-/// Whether `trim_row_deadline_history` stops immediately (zero floor or terminal `Head::End`).
+/// Whether `trim_row_deadline_history` stops immediately (zero floor or an ended head).
 #[cfg_attr(verus_keep_ghost, verus_spec(stop =>
     ensures
         stop == (floor == 0 || is_end),

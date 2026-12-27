@@ -27,7 +27,7 @@ impl HostHandle {
     pub fn simulated_lost_cursor(
         &self, db: &Attachment, targets: &[logkeeper_contract::SegmentId],
     ) -> Result<tokio::sync::oneshot::Receiver<logkeeper_contract::SegmentId>> {
-        let database = logkeeper_contract::DbId(db.serving_scope().r#ref.database_id.0.as_u128());
+        let database = db.serving_scope().r#ref.database_id.0;
         self.simulated_seats(db)?.pool_log().scoped_heads()
             .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
             .simulate_lost_cursor(database, targets).map_err(rtdb_log::log_error)
@@ -37,7 +37,7 @@ impl HostHandle {
     pub fn simulated_retirement_cut(
         &self, db: &Attachment, target: logkeeper_contract::SegmentId,
     ) -> Result<tokio::sync::oneshot::Receiver<(Vec<logkeeper_contract::SegmentId>, tokio::sync::oneshot::Receiver<()>)>> {
-        let database = logkeeper_contract::DbId(db.serving_scope().r#ref.database_id.0.as_u128());
+        let database = db.serving_scope().r#ref.database_id.0;
         self.simulated_seats(db)?.pool_log().scoped_heads()
             .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
             .simulate_retirement_cut(database, target).map_err(rtdb_log::log_error)
@@ -53,13 +53,13 @@ impl HostHandle {
         let (active, _) = seats.simulated_writer(scope).await?;
         let log = seats.pool_log().database(scope.r#ref.database_id.0);
         let version = log.head().await.map_err(rtdb_log::log_error)?.version;
-        let ids = media.create_orphans(active.db(), version).await?;
+        let ids = media.create_orphans(active.log_ref(), version).await?;
         let Some(&first) = ids.first() else {
             return Err(Anomaly::from_code(crate::errors::KEY_HOME, "The media made no orphan key"));
         };
-        let reader = media.lease_orphan(active.db(), first).await?;
+        let reader = media.lease_orphan(active.log_ref(), first).await?;
         for &id in &ids {
-            media.block_secondary(active.db().db, id);
+            media.block_secondary(active.log_ref().log, id);
             seats.simulated_interrupt_registration(scope, id).await?;
         }
         self.simulated_seats(db)?;

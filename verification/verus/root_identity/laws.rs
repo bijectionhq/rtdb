@@ -14,15 +14,15 @@ fn all_and_only_requested_names<N>(published: N, seal: Option<N>, name: N) -> (c
 }
 
 /// Certification and both put guards together exclude a later register, a released root,
-/// and an image of another cut, catalog, masking position or digest.
+/// and an image of another cut, catalog or digest.
 fn a_registered_put_matches_its_certificate(
     staged: Identity, certified: Identity, register_epoch: u64, supplied: bool, writer: u64,
-    names_bytes: bool, masking: (u64, u64), reads_back: bool,
+    names_bytes: bool, reads_back: bool,
 ) -> (out: bool)
     ensures out <==> staged == certified && register_epoch <= writer && supplied
-        && names_bytes && masking.0 == masking.1 && reads_back,
+        && names_bytes && reads_back,
 {
-    let valid = uncertified(names_bytes, masking, reads_back).is_none();
+    let valid = uncertified(names_bytes, reads_back).is_none();
     valid && same_root(staged, certified) && can_put(Some((register_epoch, supplied)), writer)
 }
 

@@ -2,8 +2,8 @@ import Std
 
 /-!
 Fork discard retirement fence (`cell/src/lifecycle/fork_discard.rs`, `log/src/ended.rs`
-`LogEnded::retired_unborn`, `reclaim/src/collection/disposal.rs` and, in the pinned Logkeeper,
-`HeadAuthority::{birth, retire_unborn}` and `RetireUnborn::receipt`).
+`LogEnded::retired_unborn`, `log/src/unborn.rs` `RetireUnborn::receipt`, `log/src/scoped_head.rs`
+`ScopedHeadRegisters::retire_unborn` and `reclaim/src/collection/disposal.rs`). Logkeeper writes only the birth.
 
 Birth and unborn retirement both write the child's head key with a create-only condition, so of all writes
 to one slot at most one lands: a retirement that lands excludes every birth and a birth that lands turns the
@@ -53,18 +53,17 @@ theorem birth_and_unborn_retirement_exclude_each_other {Head Receipt : Type} (re
       (run (none : Option (Slot Head Receipt)) [.retired receipt, .head record]).2 = 1 := by
   constructor <;> simp [run]
 
-/-- The fields `RetireUnborn::receipt` copies, at head version one. -/
+/-- The fields `RetireUnborn::receipt` copies. -/
 structure Receipt (Db Key : Type) where
   child : Db
   feedKey : Key
   reservation : Nat
   decision : Nat
-  headVersion : Nat
   deriving DecidableEq
 
 /-- `unborn_retirement` from the child, its reserved feed key and the discard order, then its `receipt()`. -/
 def expectedReceipt {Db Key : Type} (child : Db) (feedKey : Key) (reservation decision : Nat) : Receipt Db Key :=
-  { child, feedKey, reservation, decision, headVersion := 1 }
+  { child, feedKey, reservation, decision }
 
 /-- `LogEnded::retired_unborn`: an unborn end only for the expected receipt. -/
 def retiredUnborn {Db Key : Type} [DecidableEq Db] [DecidableEq Key] (child : Db) (feedKey : Key)

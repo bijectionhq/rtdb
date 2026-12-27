@@ -187,7 +187,7 @@ impl PushBatchNotification {
         frame: &SealedFrame,
         quorum_acks: u16,
     ) -> Result<Self> {
-        if frame.witness.genesis.db.db.0.to_be_bytes() != database_id.0 {
+        if frame.witness.genesis.log_ref.log.0.to_be_bytes() != database_id.0 {
             return Err(Anomaly::from_code(
                 crate::errors::FOREIGN_BASIS,
                 "The sealed frame belongs to another database",

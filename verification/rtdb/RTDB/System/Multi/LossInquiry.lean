@@ -8,6 +8,7 @@ namespace RTDB.System.Multi.LossInquiry
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object RootDisk RootPolicy Transfer)
 open SuccessorRun (controlState liveGen)
 open RecoveryLoss (partialState wipe both single doubleLoss catchup reentry)
 open RepairedReentry (sent partition)

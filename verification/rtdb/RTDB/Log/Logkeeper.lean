@@ -317,7 +317,7 @@ theorem Timeline.cellWitness (line : Timeline H d0 key states) {i j S ti : Nat}
     _root_.Logkeeper.Composition.WitnessSelection H d0 (states i) S
       zones zoneOf answers nonce f ∧ (states j).installed S = some ti := by
   have authorized := later.toZoneSelectedAnswers
-  exact ⟨.cellZones ⟨ti, installed⟩ authorized.distinctZones authorized.distinctDomains
+  exact ⟨.clusterZones ⟨ti, installed⟩ authorized.distinctZones authorized.distinctDomains
     (fun a ha => ⟨authorized.configuredZones a ha, authorized.named a ha⟩)
     authorized.enoughAnswers, (line.interval le).steps.keeps_installed installed⟩
 
@@ -2737,7 +2737,7 @@ section AppendClock
 
 open _root_.Logkeeper.DurableTime
 
-/-- RTE stores the original through position and the widened lower and
+/-- The witness rows of an `RTE` or `RTZ` record store the original through position and the widened lower and
 offline sample upper. Only the first two fields enter deadline decisions. -/
 def reloadFloor (wire : Nat × Int × Int) : Option (Nat × Int) :=
   if wire.2.1 ≤ wire.2.2 then some (wire.1, wire.2.1) else none

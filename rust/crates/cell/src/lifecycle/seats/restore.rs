@@ -97,7 +97,7 @@ impl SettlePort<'_> {
 
     async fn read_head(&mut self) -> Result<Told<Anomaly>> {
         let observed = self.seats.observe(self.db).await?.ok_or_else(no_head)?;
-        let (version, parked) = (observed.head.version.0, matches!(observed.head.value, Head::Cold(..)));
+        let (version, parked) = (observed.head.version.0, matches!(observed.head.value, Head::Sealed { .. }));
         self.observed = Some(observed);
         Ok(Told::Head { version, parked })
     }
@@ -163,7 +163,7 @@ impl AnswerPort<'_> {
             Ask::Rewind => Told::Yes(self.read_rewind(log).await?),
             // A head that cannot be read now says nothing of the timers. Only an ended, removed or moved database owes none here.
             Ask::Keeps => Told::Yes(match log.head().await {
-                Ok(head) => head.pool == log.db.pool && !matches!(head.value, Head::End { .. }),
+                Ok(head) => log.holds_pool(&head) && !matches!(head.value, Head::Ended { .. }),
                 Err(Refusal::NotFound) => false,
                 Err(error) => return Err(log_error(error)),
             }),
@@ -203,7 +203,7 @@ fn time_not_settled() -> Anomaly {
 
 /// Which reader answers for `head`.
 fn source(head: &Head) -> Source {
-    restore_step::source(matches!(head, Head::Hot { .. }), matches!(head, Head::End { .. }))
+    restore_step::source(matches!(head, Head::Open { .. }), matches!(head, Head::Ended { .. }))
 }
 
 /// The refusal for a restore of `db` that [`settle_run`] ended without an answer.
@@ -236,7 +236,7 @@ impl Seats {
         if observed.head.version != expected {
             return Err(head_moved(db, "the restore's recorded head changed"));
         }
-        let cold = self.checked_restore_root(db, &observed.head.value).await?;
+        let cold = self.checked_restore_root(db, &observed.head).await?;
         let opener = self.databases.opener();
         let log = self.log(db);
         let from = source(&observed.head.value);
@@ -261,10 +261,12 @@ impl Seats {
         Ok(RestoreFrontier { version, last_commit: applied.cut.basis.version(), writer_epoch })
     }
 
-    pub(super) async fn checked_restore_root(&self, db: Db, head: &Head) -> Result<Option<ColdRoot>> {
+    pub(super) async fn checked_restore_root(&self, db: Db, head: &Versioned<Head>) -> Result<Option<ColdRoot>> {
         use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 
-        let Some(image) = RootImage::of_cold_head(head) else { return Ok(None); };
+        if !matches!(head.value, Head::Sealed { .. }) { return Ok(None); }
+        let roots = self.databases.opener().parent_roots();
+        let Some(image) = roots.image_of_head(&self.log(db).db, head).await? else { return Ok(None); };
         let cold = image.decode()?;
         if let ColdRoot::Root(_) = &cold {
             let buffers = self.databases.opener().buffers();
@@ -275,7 +277,7 @@ impl Seats {
     }
 
     /// Restores `db`, parked at `version`, to `target`: storage rewinds the cold cut and seals the
-    /// restored head (`Cold{R} → Cold{R′}`), recording the scope change under `retry_digest` (carrying `kept`
+    /// restored head (`Sealed{R} → Sealed{R′}`), recording the scope change under `retry_digest` (carrying `kept`
     /// when a pre-restore fork was preserved), so a retry finds the restore and its cut proof. The suspension that
     /// `admitted` rests on ends in the same write that shows the restored head.
     #[allow(clippy::too_many_arguments)]
@@ -418,13 +420,17 @@ impl Seats {
         Ok(())
     }
 
+    pub(in crate::lifecycle) async fn kept_seal(&self, db: Db, named: Option<EvidenceDigest>) -> Result<Option<KeptSeal>> {
+        crate::kept_seal::read(&self.log(db), named).await
+    }
+
     pub(in crate::lifecycle) async fn resume_cut(
-        &self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<&KeptSeal>,
+        &self, db: Db, expected_version: u64, fence: SuspensionCut, fence_sealed: Option<EvidenceDigest>,
     ) -> Result<crate::lifecycle::acts::ResumeCut> {
         let log = self.log(db);
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
-        if !restore_step::is_still_parked(observed.head.version.0, expected_version, matches!(&observed.head.value, Head::Cold(_))) {
+        if !restore_step::is_still_parked(observed.head.version.0, expected_version, matches!(&observed.head.value, Head::Sealed { .. })) {
             return Err(head_moved(db, "the parked suspension changed before Resume"));
         }
         let at = observed.head.value.recorded();
@@ -432,9 +438,11 @@ impl Seats {
             head_position: at.0, head_version: expected_version,
             time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
         };
+        // The receipt of the Resume carries this seal, so a Resume that nobody could answer is not selected.
+        self.kept_seal(db, fence_sealed).await?;
         // Only an erase moves the head past the fence. Without one, the seal the suspension kept is the seal of this cut.
         let (cut, sealed) = if restore_step::keeps_fence(at.0, fence.head_position) {
-            (parked.suspended_at(fence.cut_version), fence_sealed.cloned())
+            (parked.suspended_at(fence.cut_version), fence_sealed)
         } else {
             self.suspension_cut(db, &observed, parked, None).await?
         };
@@ -480,7 +488,7 @@ impl Seats {
     ) -> Result<TimeStand> {
         let now = rtdb_log::KeeperTime::new(log).witness().await?.lower();
         let floor = instant_step::settling_floor(as_of_micros, now.0).ok_or_else(time_not_settled)?;
-        match restore_step::settling(matches!(head.value, Head::Hot { .. }), marked) {
+        match restore_step::settling(matches!(head.value, Head::Open { .. }), marked) {
             Settling::Mark => {
                 let Some(seat) = self.held(db) else { return Ok(TimeStand::Open) };
                 let mark = seat.advance_idle_owner_time(Version(0), Version(u64::MAX)).await?;
@@ -507,14 +515,14 @@ impl Seats {
         }.map_err(log_error)?;
         let head = &observed.head;
         rtdb_log::checked_head(log, &head.value)?;
-        match decide::place(head, self.me, &self.pool) {
+        match decide::place(head, self.me, &self.pool)? {
             Place::Ended { .. } => return Err(ended(db)),
             Place::Writer(_) => {
                 return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
             }
             Place::Here | Place::Parked { .. } => {}
         }
-        self.checked_restore_root(db, &head.value).await?;
+        self.checked_restore_root(db, head).await?;
         let storage = self.databases.opener();
         let database = if matches!(source(&head.value), Source::Writer) {
             let buffers = storage.buffers();

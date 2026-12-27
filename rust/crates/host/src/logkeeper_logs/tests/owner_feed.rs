@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use logkeeper::{KeeperPort, PortError};
-use logkeeper_contract::{AdvanceReplayChange, AdvanceReplayPage, AdvanceRouting, BoxFuture, DbId, OwnerPage, OwnerRoute, SegmentId};
+use logkeeper_contract::{AdvanceReplayChange, AdvanceReplayPage, AdvanceRouting, BoxFuture, LogId, OwnerPage, OwnerRoute, SegmentId};
 use logkeeper_proto::{OwnerRefusal, OwnerReply, OwnerRequest, SegRefusal, SegReply, SegRequest};
 use prost::Message;
 use rtdb_adapter_server::protocol::{lifecycle::refusal, proto};
@@ -25,7 +25,7 @@ enum OwnerFeedReply {
     OutsideScope,
     Malformed,
     Unexpected,
-    RetainedReplay { db: DbId, feed_key: FeedKey },
+    RetainedReplay { log: LogId, feed_key: FeedKey },
 }
 
 struct OwnerFeedPort {
@@ -93,11 +93,11 @@ impl KeeperPort for OwnerFeedPort {
                 }
                 OwnerFeedReply::Malformed => Ok(SegReply::Refused(SegRefusal::Malformed)),
                 OwnerFeedReply::Unexpected => Ok(SegReply::Owner(OwnerReply::Elapsed)),
-                OwnerFeedReply::RetainedReplay { db, feed_key } => {
+                OwnerFeedReply::RetainedReplay { log, feed_key } => {
                     let point = AdvanceReplayPoint::new(self.cursor.owner, self.cursor.generation, 1);
                     let page = AdvanceReplayPage {
                         changes: vec![AdvanceReplayChange {
-                            point, db: *db, feed_key: feed_key.clone(), segment: SegmentId(5), committed: Lsn(1),
+                            point, log: *log, feed_key: feed_key.clone(), segment: SegmentId(5), committed: Lsn(1),
                         }],
                         more: false,
                     };
@@ -126,7 +126,7 @@ impl OwnerFeed {
         let store = Arc::new(logkeeper::MemoryRegisters::new());
         let cursor = OwnerCursor {
             stream: AdvanceStream {
-                scope: Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") },
+                group_ref: log_address::group_ref(&named("cell", "pool")),
                 range: FeedKeyRange::default(),
                 birth: 1,
             },
@@ -146,10 +146,10 @@ impl OwnerFeed {
             &store,
             "pool",
             Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
-            |key, node, cell, _| {
-                // A writer of another storage domain: no standing for this domain's feed.
-                let elsewhere = logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("elsewhere").unwrap(), "pool");
-                let outside = keepers.port_in(key, node, cell, logkeeper_contract::Role::Writer(elsewhere));
+            |key, node, cluster, _| {
+                // A writer of another storage domain has no standing for the feed of this one.
+                let elsewhere = logkeeper_testkit::group_in(logkeeper_contract::ScopeId::new("elsewhere").unwrap(), "pool");
+                let outside = keepers.port_in(key, node, cluster, logkeeper_contract::Role::Writer(elsewhere));
                 Arc::new(OwnerFeedPort { outside, cursor, target, reply, calls: calls.clone() })
             },
         ).await;
@@ -230,12 +230,10 @@ async fn keeper_owner_feed_replay_refuses_substituted_nested_and_inverted_ceilin
 
 #[tokio::test]
 async fn keeper_owner_feed_replay_cannot_substitute_a_current_head_for_a_selected_transition() {
-    use logkeeper_contract::Birth;
-
-    let db = DbId(7);
+    let database = uuid::Uuid::from_u128(7);
     let feed_key = FeedKey::new(b"orders".to_vec()).unwrap();
     let owner = OwnerFeed::with_reply(OwnerFeedCall::Replay, OwnerFeedReply::RetainedReplay {
-        db, feed_key: feed_key.clone(),
+        log: log_address::log_id(database), feed_key: feed_key.clone(),
     }).await;
     let start = &owner.position.cursors[0];
     let scope = Scope { cell: owner.logs.cell_id.clone(), pool: owner.logs.own.clone() };
@@ -243,9 +241,8 @@ async fn keeper_owner_feed_replay_cannot_substitute_a_current_head_for_a_selecte
     let point = AdvanceReplayPoint::new(cursor.owner, cursor.generation, 1);
     let ceiling = OwnerCursor { seq: 1, ..cursor };
     let through = encode_cursor_token(&ceiling, &AdvanceVector::from([(point.source, point.sequence)]));
-    let log = owner.logs.of(&Pool::new("pool")).await.unwrap().database(uuid::Uuid::from_u128(db.0));
-    let birth = Birth { feed_key, ..Birth::empty(db, Bytes::from_static(b"current")) };
-    log.heads().birth(&log.db, birth).await.unwrap();
+    let log = owner.logs.of(&Pool::new("pool")).await.unwrap().database(database);
+    log.create_with_feed_key(Bytes::from_static(b"current"), rtdb_log::deadline::RowDeadlineRoots::default(), feed_key).await.unwrap();
     assert!(owner.logs.tier.scoped_heads().read(&log.db, None).await.is_ok());
 
     let selected = ReplaySpan { to: Some(through.clone()), limit: 1, selection: &owner.selection };

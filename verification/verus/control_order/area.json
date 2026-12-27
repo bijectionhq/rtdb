@@ -120,13 +120,13 @@
         }
       ]
     },
-    "a_fork_skips_a_position": {
-      "defect": "A fork's first record leaves a gap after its parent's end.",
+    "a_fork_opens_at_a_later_position": {
+      "defect": "A fork's first record leaves a gap at the start of its log.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/control_order.rs",
-          "find": "!rooted && inherited < at && at - inherited == 1 && head",
-          "replace": "!rooted && inherited < at && head"
+          "find": "    !rooted && at == 1 && head == 0\n}",
+          "replace": "    !rooted && at >= 1 && head == 0\n}"
         }
       ],
       "expect": [

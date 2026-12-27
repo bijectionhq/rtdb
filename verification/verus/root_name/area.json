@@ -19,29 +19,11 @@
     "proof::root_name::push_number": "rust/crates/unit-store/src/passthrough/root_name.rs",
     "proof::root_name::write_place": "rust/crates/unit-store/src/passthrough/root_name.rs",
     "proof::root_name::write": "rust/crates/unit-store/src/passthrough/root_name.rs",
-    "proof::root_name::marks_a_copy": "rust/crates/unit-store/src/passthrough/root_name.rs",
     "proof::root_name::read": "rust/crates/unit-store/src/passthrough/root_name.rs",
     "proof::laws::a_name_reads_back": "verification/verus/root_name/laws.rs",
     "proof::laws::a_cut_root_is_no_birth": "verification/verus/root_name/laws.rs"
   },
   "controls": {
-    "a_copy_above_zero_is_a_birth": {
-      "defect": "A copy of a birth root under a later position is read as the birth.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
-          "find": "return if position == 0 { Some(RootName::BirthCopy",
-          "replace": "return if position <= 1 { Some(RootName::BirthCopy"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
-          "function": "read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "another_place_is_the_birth": {
       "defect": "A root without a catalog at a later position is read as the birth.",
       "mutate": [
@@ -110,23 +92,6 @@
         }
       ]
     },
-    "a_copy_names_no_version": {
-      "defect": "Every copy of a birth root has the same name.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
-          "find": "write_place(0, *version)",
-          "replace": "write_place(0, 0)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
-          "function": "write",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "a_digit_is_left_out": {
       "defect": "The last digit of a number is not written.",
       "mutate": [
@@ -161,23 +126,6 @@
         }
       ]
     },
-    "a_mark_is_told_by_its_length": {
-      "defect": "Any five bytes mark a copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
-          "find": "let out = rest.len() == 5 && rest[0] == b'b' && rest[1]",
-          "replace": "let out = rest.len() == 5 && rest[1]"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
-          "function": "marks_a_copy",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "the_law_reads_no_name": {
       "defect": "The law answers without reading the name.",
       "mutate": [
@@ -195,13 +143,13 @@
         }
       ]
     },
-    "the_law_forgets_the_copies": {
-      "defect": "The law takes a copy of the birth root for a cut root.",
+    "the_law_takes_a_cut_root_for_a_birth": {
+      "defect": "The law takes a root that a writer cut for the birth.",
       "mutate": [
         {
           "file": "verification/verus/root_name/laws.rs",
-          "find": "Some(RootName::Birth) | Some(RootName::BirthCopy { .. }) => true",
-          "replace": "Some(RootName::Birth) => true"
+          "find": "        _ => false,",
+          "replace": "        _ => true,"
         }
       ],
       "expect": [

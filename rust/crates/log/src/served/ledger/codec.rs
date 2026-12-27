@@ -2,7 +2,7 @@
 //! let the decoder check the entire shape before touching any payload.
 
 use super::rows::ServedRecord;
-use logkeeper_contract::{DbId, Lsn, SegmentId};
+use logkeeper_contract::{LogId, Lsn, SegmentId};
 #[cfg(verus_keep_ghost)]
 use vstd::bytes::{spec_u64_from_le_bytes, spec_u64_to_le_bytes};
 #[cfg(verus_keep_ghost)]
@@ -34,7 +34,7 @@ pub open spec fn decoded(bytes: Seq<u8>) -> Option<ServedRecord> {
     if bytes.len() < 42 || bytes[0] != 2 {
         None
     } else {
-        let db = DbId(id_value(bytes.subrange(2, 18)));
+        let db = LogId(id_value(bytes.subrange(2, 18)));
         let segment = SegmentId(id_value(bytes.subrange(18, 34)));
         let first = Lsn(spec_u64_from_le_bytes(bytes.subrange(34, 42)));
         if bytes[1] == 0 && bytes.len() == 50 {
@@ -87,7 +87,7 @@ impl ServedRecord {
         let Some(shape) = codec_step::shape(bytes[1], bytes.len()) else {
             return None;
         };
-        let db = DbId(read_id(&bytes[2..18]));
+        let db = LogId(read_id(&bytes[2..18]));
         let segment = SegmentId(read_id(&bytes[18..HEADER_LEN]));
         let first = Lsn(read_word(&bytes[HEADER_LEN..END_LEN]));
         match shape {

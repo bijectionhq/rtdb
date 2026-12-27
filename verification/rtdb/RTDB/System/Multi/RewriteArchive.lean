@@ -9,6 +9,7 @@ namespace RTDB.System.Multi.RewriteArchive
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export _root_.Logkeeper.Plain
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (RootPolicy RootRef)
 open _root_.Logkeeper.TrimRound (plan response)
 open RTDB.Repr.Catalog.Pages (Codec)
 open RetirementA (LiveDropGate archiveRun manifest_of_run ManifestCovers)

@@ -1,4 +1,4 @@
-//! Both head layouts store the same collection section. A nonzero
+//! The collection section of a head annex. A nonzero
 //! collected position takes one word. An armed claim takes three,
 //! including the prior position even when it is zero.
 
@@ -113,8 +113,7 @@ pub(super) proof fn recover(
 
 }
 
-/// The bounded layout stores the two returned bits in its flags.
-/// In the inline layout the section length determines the bits.
+/// The annex stores the two returned bits before the section.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == bits(before, pending),
@@ -132,7 +131,7 @@ pub(super) fn append(data: &mut Vec<u8>, before: u64, pending: Pending) -> u16 {
 }
 
 /// Consume exactly the flagged section. The following bytes belong
-/// to the retained deadlines and control evidence.
+/// to the other sections.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (out is Some) == (parse(input@, floor, flags) is Some),
@@ -173,33 +172,4 @@ pub(super) fn read(input: &[u8], floor: u64, flags: u16) -> Option<(u64, Pending
     #[cfg(verus_keep_ghost)]
     proof! { assert(input@ =~= body(before, Some((at, until))) + rest@); }
     Some((before, Some((at, until)), rest))
-}
-
-/// Inline annexes end the section at the optional retained digest.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (out is Some) == ({
-            let flags = if input@.len() == 0 { 0u16 }
-                else if input@.len() == 8 { COLLECTED } else { COLLECTED | CANDIDATE };
-            &&& (input@.len() == 0 || input@.len() == 8 || input@.len() == 24)
-            &&& parse(input@, floor, flags) is Some
-        }),
-        out matches Some((before, pending)) ==> input@ == body(before, pending) && before <= floor,
-        out matches Some((before, Some((at, _)))) ==> before < at <= floor,
-))]
-pub(super) fn inline(input: &[u8], floor: u64) -> Option<(u64, Pending)> {
-    let flags = match input.len() {
-        0 => 0,
-        8 => COLLECTED,
-        24 => COLLECTED | CANDIDATE,
-        _ => return None,
-    };
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        masks();
-        assert(0u16 & 96u16 == 0u16 && 32u16 & 96u16 == 32u16 && 96u16 & 96u16 == 96u16)
-            by (bit_vector);
-    }
-    let (before, pending, _) = read(input, floor, flags)?;
-    Some((before, pending))
 }

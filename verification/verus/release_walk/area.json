@@ -25,7 +25,7 @@
     "proof::laws::a_live_key_of_the_pool_is_found": "verification/verus/release_walk/laws.rs",
     "proof::release_step::same_duty": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::release_step::newest": "rust/crates/log/src/database_scope/release_step.rs",
-    "proof::laws::a_split_never_had_no_segment": "verification/verus/release_walk/laws.rs"
+    "proof::laws::an_open_log_had_a_segment": "verification/verus/release_walk/laws.rs"
   },
   "controls": {
     "release_an_earlier_end": {
@@ -213,19 +213,19 @@
         }
       ]
     },
-    "the_split_is_judged_as_a_parked_end": {
+    "an_open_end_is_judged_as_a_parked_one": {
       "defect": "The law asks about a parked End.",
       "mutate": [
         {
           "file": "verification/verus/release_walk/laws.rs",
-          "find": "newest(Ended::Split, rests, end, end)",
+          "find": "newest(Ended::Opened, rests, end, end)",
           "replace": "newest(Ended::Parked, rests, end, end)"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/release_walk/laws.rs",
-          "function": "a_split_never_had_no_segment",
+          "function": "an_open_log_had_a_segment",
           "category": "postcondition not satisfied"
         }
       ]

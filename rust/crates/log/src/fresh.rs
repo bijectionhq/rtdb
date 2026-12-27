@@ -23,7 +23,7 @@ use crate::DatabaseLog;
 use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{QuorumHead, checked_head, log_anomaly};
+use crate::{QuorumHead, checked_head, log_address::log_ref, log_anomaly};
 pub use joining::{Join, join};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -33,21 +33,17 @@ mod joining;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FreshCut {
     /// The database is awake on `segment`: answer at `target`, applying only records at or below it.
-    Hot { segment: SegmentId, target: Lsn, last_masking: Lsn },
+    Hot { segment: SegmentId, target: Lsn },
     /// The database is parked: its root at `through` is its state.
-    Cold { through: Lsn, last_masking: Lsn },
+    Cold { through: Lsn },
 }
 
 impl FreshCut {
-    fn point(self) -> fresh_step::Point {
-        match self {
-            Self::Hot { target, last_masking, .. } => fresh_step::hot(target.0, last_masking.0),
-            Self::Cold { through, last_masking } => fresh_step::cold(through.0, last_masking.0),
-        }
-    }
-
     pub fn position(self) -> Lsn {
-        Lsn(fresh_step::position(self.point()))
+        match self {
+            Self::Hot { target, .. } => target,
+            Self::Cold { through } => through,
+        }
     }
 }
 
@@ -97,7 +93,7 @@ impl Inner {
                 let mut rounds = inner.rounds();
                 rounds.sent = rounds.next.take();
             }
-            inner.log.head_reads().fresh(&inner.log.db).await
+            inner.log.head_reads().fresh(&log_ref(&inner.log.db)).await
         }.boxed().shared();
         // A round that is not registered still answers its caller; no other read joins it.
         if let Some(read) = round.downgrade() {
@@ -147,7 +143,7 @@ impl FreshProbe {
     pub async fn cut(&self) -> Result<FreshCut> {
         match self.0.join().await.map_err(log_anomaly)? {
             Fresh::Hot { segment, query, .. } => {
-                let cut = FreshCut::Hot { segment: segment.id, target: query.target, last_masking: query.last_masking };
+                let cut = FreshCut::Hot { segment: segment.id, target: query.target };
                 fresh_step::committed_cut(query.committed(), cut).ok_or_else(|| Anomaly::from_code(
                     crate::errors::FRESH_UNCOMMITTED_ROUND, "A fresh round answered an uncommitted or fenced query",
                 ))
@@ -157,24 +153,21 @@ impl FreshProbe {
 
                 checked_head(&self.0.log, &head.value)?;
                 let reply = match head.value {
-                    Head::Cold(image) => Settled::Image(FreshCut::Cold {
-                        through: image.cut.through, last_masking: image.cut.last_masking,
-                    }),
-                    Head::End { .. } => Settled::End,
-                    Head::Hot { .. } => Settled::Hot,
+                    Head::Sealed { cut, .. } => Settled::Image(FreshCut::Cold { through: cut.through }),
+                    Head::Ended { .. } => Settled::End,
+                    Head::Open { .. } => Settled::Hot,
                 };
                 fresh_step::settled_cut(reply).map_err(|why| match why {
                     Rejection::Ended => Anomaly::gone("The database has ended"),
-                    Rejection::StillHot => Anomaly::from_code(crate::errors::FRESH_SETTLED_HOT, "A settled fresh read named a Hot head"),
+                    Rejection::StillHot => Anomaly::from_code(crate::errors::FRESH_SETTLED_HOT, "A settled fresh read named an open head"),
                 })
             }
         }
     }
 
-    /// The head an exact-cut mirror is checked against: the cut, with the last masking position at or below it.
+    /// The head an exact-cut mirror is checked against.
     pub async fn quorum_head(&self) -> Result<QuorumHead> {
-        let (head, last_masking) = fresh_step::quorum(self.cut().await?.point());
-        Ok(QuorumHead { head: Lsn(head), last_masking: Lsn(last_masking) })
+        Ok(QuorumHead { head: self.cut().await?.position() })
     }
 }
 
@@ -194,18 +187,20 @@ mod tests {
     use bytes::Bytes;
     use logkeeper::{KeeperPort, Log, LogConfig, MemoryRegisters};
     use logkeeper_contract::{
-        BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, EvidenceVerifier, Lsn, Next, NoRoots, NodeId,
-        ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
+        BoxFuture, Feed, Fresh, Head, HeadVersion, Heads, EvidenceVerifier, LogRef, Lsn, Next, NodeId,
+        ReadResult, HeadReads, Record, Sealed, Versioned, Writer, chain_base,
     };
     use logkeeper_testkit::MemorySegmentKeys;
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };
+    use rtdb_domain::placement::Scope;
     use rtdb_value::error::Anomaly;
     use crate::{
         DatabaseLog,
         keeper::{LogTier, faulty::{ArcKeeperPort, Faulty}},
-        memory::{KeeperSet, in_process_simulated},
+        log_address::{log_id, log_ref},
+        memory::{KeeperSet, in_process_simulated, named},
     };
 
     use super::{FreshCut, FreshProbe};
@@ -214,9 +209,7 @@ mod tests {
     const QUIET_MS: u64 = 100;
     const NODE: &str = "node-1";
 
-    fn scope() -> Scope {
-        Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") }
-    }
+    fn scope() -> Scope { named("cell", "pool") }
 
     /// Node 1's log client over an in-process set of three keepers in three zones, its keeper calls decorated with the
     /// scheduler's consultation.
@@ -239,7 +232,6 @@ mod tests {
             crate::keeper::KeeperBoundary::standard(port, placement),
             Arc::new(MemoryRegisters::new()), scope.cell, scope.pool, QUIET_MS,
             LogConfig::new(Duration::from_millis(QUIET_MS)), keepers.verifier(), Arc::new(MemorySegmentKeys::new()),
-            Arc::new(NoRoots),
             crate::keeper::node_ports(&det.effects()),
         ).unwrap();
         Keepers { log: tier.log().unwrap(), verifier: keepers.verifier(), _tier: tier, _keepers: keepers }
@@ -276,23 +268,23 @@ mod tests {
     }
 
     async fn awake(log: &DatabaseLog) -> (Box<dyn Writer>, HeadVersion) {
-        let born = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"empty"))).await.unwrap();
-        match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, born.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+        let born = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log_id(log.db.db), [1; 32])).await.unwrap();
+        match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log_ref(&log.db), born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { head, writer } => (writer, head.version),
-            Sealed::Settled(head) => panic!("a wake installs a Hot head, not {head:?}"),
+            Sealed::Settled(head) => panic!("a wake installs an open head, not {head:?}"),
         }
     }
 
     #[test]
-    fn a_fresh_read_answers_at_the_committed_target_with_its_last_masking_position() {
+    fn a_fresh_read_answers_at_the_committed_target() {
         run(FaultPlan::empty(), |keepers| async move {
             let log = log_of(&keepers, None);
             let (writer, _) = awake(&log).await;
-            writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32]), Record::masking(Bytes::from_static(b"b"), [0; 32])])
+            writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"a"), [0; 32]), Record::new(Bytes::from_static(b"b"), [0; 32])])
                 .unwrap()
                 .await.unwrap();
             let probe = FreshProbe::new(log);
-            assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { segment: writer.segment().id, target: Lsn(2), last_masking: Lsn(2) });
+            assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { segment: writer.segment().id, target: Lsn(2) });
         });
     }
 
@@ -302,12 +294,12 @@ mod tests {
             let log = log_of(&keepers, None);
             let (writer, _) = awake(&log).await;
             assert!(
-                writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"timed out"), [0; 32])]).unwrap().await.is_err(),
+                writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"timed out"), [0; 32])]).unwrap().await.is_err(),
                 "an append one keeper of three accepts commits nothing",
             );
             let probe = FreshProbe::new(log);
             match probe.cut().await {
-                Ok(cut) => assert_eq!(cut, FreshCut::Hot { segment: writer.segment().id, target: Lsn(0), last_masking: Lsn(0) }),
+                Ok(cut) => assert_eq!(cut, FreshCut::Hot { segment: writer.segment().id, target: Lsn(0) }),
                 Err(error) => assert_eq!(error.code.name, "rtdb/log-unavailable"),
             }
         });
@@ -323,7 +315,7 @@ mod tests {
             let chain = chain_base(writer.segment().id);
             let park = crate::ParkedRoot::assumed(Bytes::from_static(b"root"), Lsn(0), chain, Lsn(0));
             log.seal_parked(version, park, crate::scoped_head::RecordedCut::default()).await.unwrap();
-            assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
+            assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0) });
         });
     }
 
@@ -335,17 +327,17 @@ mod tests {
     }
 
     impl HeadReads for Gated {
-        fn fresh<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Fresh>> {
+        fn fresh<'a>(&'a self, db: &'a LogRef) -> BoxFuture<'a, ReadResult<Fresh>> {
             Box::pin(async move {
                 self.rounds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 self.gate.acquire().await.expect("the gate stays open").forget();
                 self.inner.fresh(db).await
             })
         }
-        fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> {
+        fn head<'a>(&'a self, db: &'a LogRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> {
             Box::pin(async move { self.inner.head(db).await })
         }
-        fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
+        fn feed<'a>(&'a self, db: &'a LogRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
             Box::pin(async move { self.inner.feed(db, from, max).await })
         }
     }
@@ -369,7 +361,7 @@ mod tests {
             drop(first);
             assert!(probe.0.rounds().sent.is_none());
 
-            writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"), [0; 32])]).unwrap().await.unwrap();
+            writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"after"), [0; 32])]).unwrap().await.unwrap();
             gated.gate.add_permits(1);
             assert_eq!(probe.cut().await.unwrap().position(), Lsn(1));
             assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -433,7 +425,7 @@ mod tests {
             settle().await;
             assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
             // Invoked after the first round was sent: neither may answer from it.
-            writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"), [0; 32])]).unwrap().await.unwrap();
+            writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"after"), [0; 32])]).unwrap().await.unwrap();
             let later: Vec<_> = (0..8).map(|_| tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } })).collect();
             settle().await;
             assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1, "the later reads wait for the round in flight to finish");

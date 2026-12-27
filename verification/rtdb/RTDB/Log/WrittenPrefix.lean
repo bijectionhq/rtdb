@@ -15,8 +15,8 @@ written position extends it (`Extends`).
 first positions of that log. Seals, wakes, terminal cuts and declared losses are steps of the induction, so
 a writer replacement needs no premise.
 
-A database that was born from an image has a ghost segment for the records of its ancestors
-(`Ideal.Image`). `Extends` speaks of that segment too, and there the parent has to supply it.
+Every log is born empty, that of a fork child too, so `Extends` speaks only of records that this database wrote.
+The records of an ancestor are in the image that the child was born on, and this file says nothing of them.
 
 Lean was not run on this file.
 -/

@@ -9,6 +9,7 @@ namespace RTDB.System.Multi.PhysicalRetirement
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.TrimRound (queryBound slot)
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (RootDisk RootPolicy RootRef Transfer receiver)
 open RTDB.Reclaim RTDB.Reclaim.Replacement
 open RTDB.Repr.Catalog.Pages
 open CheckpointMaterial
@@ -147,7 +148,7 @@ protected object name alone supplies neither pages nor a decoded file. -/
 theorem protected_read {P : Type} (auth : LawfulReclamation.Authorization run db census)
     (mark₆ : Nat) (pending : List (UploadedSuccessor.Upload R))
     (keys : List (RootRef Nat (List R))) (policy : RootPolicy Nat (List R)) (noRoot : List R)
-    (sample : _root_.Logkeeper.RegisterObservation.Scope Nat) (pin : Option (List R))
+    (sample : RTDB.Log.RootObservation.Scope Nat) (pin : Option (List R))
     (current : sample = RegisterObservation.scope run.input)
     (pinned : pin = none ∨ pin = some run.input.candidate.ref.root)
     (admits : policy.admits run.input.db run.input.candidate.evidence 11 run.input.seal.chain)
@@ -156,7 +157,7 @@ theorem protected_read {P : Type} (auth : LawfulReclamation.Authorization run db
     (k : Nat) (member : k ∈ liveGen.members) :
     let x := run.input
     let winner := UploadedSuccessor.winner x
-    let pointer := _root_.Logkeeper.RegisterObservation.observe
+    let pointer := RTDB.Log.RootObservation.observe
       (RegisterObservation.scope x) sample winner
       (fun _ => RegisterObservation.carried x.object pin) x.candidate.ref
     let d := receiver pointer (UploadedSuccessor.durable x mark₆ pending) keys
@@ -170,7 +171,7 @@ theorem protected_read {P : Type} (auth : LawfulReclamation.Authorization run db
     (pages = some (checkpointPages x.hash x.enc t) → ∀ bytes, objects x.file.name = some bytes →
       (x.hash bytes ≠ x.file.digest → RootOpening.selected d x.candidate.ref read = none) ∧
       (x.hash bytes = x.file.digest → ∀ p, decode bytes = some p →
-        Published.Opens d policy x.digest noRoot x.candidate read (t, [p]))) ∧
+        Log.RootStore.Opens d policy x.digest noRoot x.candidate read (t, [p]))) ∧
     ∃ next j, Reclaim.apply (afterRelease db) none (.retain (.session db) 2 (replayTarget 11)) =
         .ok next ∧ ReaderDuty.Due next 2 db 11 ∧ next.reach (.obj ⟨db, 11⟩) ∧
       j ∈ liveGen.members ∧ ∀ p, 11 < p → p ≤ 15 →

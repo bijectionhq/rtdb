@@ -260,8 +260,8 @@ impl FrameCoordinates {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FrameAddress {
-    /// Home's frame at `at` on a line whose versions are its log positions, as in a new database and every fork of one. A
-    /// child of a line that an import began starts above its log position, so a birth takes its address from its root.
+    /// Home's frame at `at` on a line whose versions are its log positions, as in a new database. The log of a child begins at
+    /// one and its versions above those that it inherits, so the birth of a child takes its address from its root.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|line: FrameCoordinates| line.one_line() && line.offset == 0 ==> #[trigger] line.names(at, out),
     ))]

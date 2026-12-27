@@ -43,8 +43,8 @@ impl TrimEvidence {
     pub(super) open spec fn selected_by(self, register: RootRegister) -> bool {
         match self {
             TrimEvidence::Published { catalog, checkpoint } =>
-                allows(register.lookup((checkpoint.through.0, catalog)), checkpoint.root),
-            TrimEvidence::Parked(checkpoint) => register.seals(checkpoint.through.0, checkpoint.root),
+                allows(register.lookup((checkpoint.through.0, catalog)), checkpoint.opaque_root_digest),
+            TrimEvidence::Parked(checkpoint) => register.seals(checkpoint.through.0, checkpoint.opaque_root_digest),
         }
     }
 }
@@ -156,7 +156,7 @@ impl RootRegister {
                 let root = (checkpoint.through.0, catalog);
                 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 let mut inspected = verus_exec_expr! { Ghost(0nat) };
-                if self.published_image(root, &checkpoint.root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_none() {
+                if self.published_image(root, &checkpoint.opaque_root_digest, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_none() {
                     return None;
                 }
                 #[cfg(verus_keep_ghost)]
@@ -171,7 +171,7 @@ impl RootRegister {
                 if !self.selects_seal(&checkpoint) { return None; }
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    self.seal_covers(checkpoint.through.0, checkpoint.root);
+                    self.seal_covers(checkpoint.through.0, checkpoint.opaque_root_digest);
                     let i = choose|i: int| 0 <= i < self.covered@.len()
                         && (#[trigger] self.covered@[i]).root.0 == checkpoint.through.0;
                     assert(checkpoint.through.0 <= self.covered@[i].root.0);
@@ -184,6 +184,9 @@ impl RootRegister {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Selected {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.named()))]
+    pub(super) fn checkpoint(&self) -> &Checkpoint { &self.checkpoint }
+
     /// The one call of [`trim_cut::held`]. `opened` is the cut that the checkpoint's stored object holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == (opened.0 == self.named().through.0),

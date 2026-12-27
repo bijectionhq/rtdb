@@ -1,4 +1,4 @@
-import Logkeeper.PublishedCustody
+import RTDB.Log.RootStore
 import RTDB.System.Multi.RootAppend
 import RTDB.System.Multi.RegisterObservation
 import RTDB.System.Multi.RootOpening
@@ -8,6 +8,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.UploadedSuccessor
 
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object Opens RootDisk RootPolicy RootRef RootWitness Transfer barrier delivered_barrier lookup receiveMany receiver select selected_iff successive uploaded_transfer)
 open _root_.Logkeeper.Ideal (chainTo)
 open RTDB.Repr.Catalog.Pages
 open CheckpointMaterial
@@ -199,14 +200,14 @@ winner. The surviving page bundle must correspond to this exact tree.
 A different generation at the right file name fails on digest mismatch.
 Equal digests alone do not identify a generation. -/
 theorem surviving_media {P : Type} (h : Decoded x)
-    (sample : _root_.Logkeeper.RegisterObservation.Scope Nat) (pin : Option (List R))
+    (sample : RTDB.Log.RootObservation.Scope Nat) (pin : Option (List R))
     (current : sample = RegisterObservation.scope x)
     (pinned : pin = none ∨ pin = some x.candidate.ref.root)
     (admits : policy.admits x.db x.candidate.evidence 11 x.seal.chain)
     (named : x.digest x.written ≠ noRoot) (received : x.candidate.ref ∈ keys)
     (floor : Nat) (held : floor ≤ 11) (decode : Bytes → Option P)
     (pages : Option (CheckpointPages Nat)) (objects : Nat → Option Bytes) :
-    let pointer := _root_.Logkeeper.RegisterObservation.observe
+    let pointer := RTDB.Log.RootObservation.observe
       (RegisterObservation.scope x) sample (winner x)
       (fun _ => RegisterObservation.carried x.object pin) x.candidate.ref
     let d := receiver pointer (durable x mark₆ pending) keys

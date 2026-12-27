@@ -11,6 +11,7 @@ namespace RTDB.System.Multi.InterruptedPrefixes
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (Object RootDisk RootPolicy Transfer)
 
 noncomputable section
 set_option maxRecDepth 8192

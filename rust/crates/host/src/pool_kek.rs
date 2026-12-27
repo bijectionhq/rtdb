@@ -28,10 +28,10 @@ impl PoolKeks for KeyHomePoolKeks {
     async fn answer(&self, pool: &Pool, request: PoolKekRequest) -> Result<PoolKekAnswer> {
         match request {
             PoolKekRequest::Newest => {
-                let generation = self.0.pool_kek_generation(pool.as_str()).await.map_err(refused)?;
+                let generation = self.0.group_kek_generation(pool.as_str()).await.map_err(refused)?;
                 Ok(PoolKekAnswer::Newest { generation })
             }
-            PoolKekRequest::Replace { from } => match self.0.rotate_pool_kek(pool.as_str(), from).await.map_err(refused)? {
+            PoolKekRequest::Replace { from } => match self.0.rotate_group_kek(pool.as_str(), from).await.map_err(refused)? {
                 Rotation::Replaced { by } => Ok(PoolKekAnswer::Replaced { by }),
                 Rotation::Refused { newest } => Ok(PoolKekAnswer::Other { newest }),
             },

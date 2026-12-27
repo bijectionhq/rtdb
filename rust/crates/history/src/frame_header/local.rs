@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{CellId, Lsn, SegmentId};
+use logkeeper_contract::{ClusterId, Lsn, SegmentId};
 use rtdb_value::{codec::{CanonicalCodec, Committed}, coord::Version, framing::Framing};
 
 use super::{
@@ -34,7 +34,7 @@ const OPENING: u8 = 0;
 /// kind is never taken for the other.
 pub const LOCAL_CELL: &str = "rtdb-embedded";
 
-pub fn is_local_cell(cell: &CellId) -> bool { cell.as_str() == LOCAL_CELL }
+pub fn is_local_cell(cell: &ClusterId) -> bool { cell.as_str() == LOCAL_CELL }
 
 /// Where a local frame stands: at the start of its segment, or behind a decision.
 #[derive(Clone, Copy)]

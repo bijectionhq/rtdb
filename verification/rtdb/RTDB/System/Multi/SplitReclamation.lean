@@ -7,6 +7,7 @@ namespace RTDB.System.Multi.HistoryReclamation
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.WalRestart
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open RTDB.Log.RootStore (RootRef)
 open RecoveredImage HistoryA
 
 noncomputable section

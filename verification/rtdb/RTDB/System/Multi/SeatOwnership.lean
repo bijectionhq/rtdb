@@ -146,7 +146,7 @@ theorem Installed.matches {s : Sys Nat W R X} {wf : WriterFaithfulTenure s} {gra
 `key` maps a writer's public key to its owner identity. -/
 structure Reads {S : Type} {s : Sys Nat W R X} (wf : WriterFaithfulTenure s) (key : S → Nat) (pool : Nat) (inPool : Bool)
     (recorded : Nat) (hot : Option (HotHead S)) : Prop where
-  pool : inPool = true → s.pool = pool
+  pool : inPool = true → s.group = pool
   head : ∀ h, hot = some h → s.head = .hot h.segment ∧ wf.ownerOf h.segment = key h.writer ∧ wf.epochOf h.segment = recorded
 
 /-- A head that names a seat gives that seat's grant: its pool, its segment or its writer, and the recorded epoch, which
@@ -203,7 +203,7 @@ variable {s r t : Sys Nat W R X} {ws : WriterFaithfulTenure s} {wr : WriterFaith
 theorem one_owner_can_append (inj : ChainInjective H) (left : Reachable H d0 s) (right : Reachable H d0 r)
     (first : TenureHistorySteps H d0 s ws t wt) (second : TenureHistorySteps H d0 r wr t wt)
     (a : Installed ws old) (b : Installed wr next)
-    (poolA : t.pool = old.pool) (poolB : t.pool = next.pool)
+    (poolA : t.group = old.pool) (poolB : t.group = next.pool)
     (votesA : FreshQuorum t old.segment) (votesB : FreshQuorum t next.segment) : old = next :=
   exclusive inj left right first second a.matches b.matches poolA poolB votesA votesB
 

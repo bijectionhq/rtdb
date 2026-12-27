@@ -214,6 +214,7 @@ theorem Surviving.no_object (w : Surviving row src xs ys) (s : Compose.State bac
 section Reacquisition
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (RootFetch RootRef RootWitness)
 
 variable {W B D X : Type} {H : ChainHash D B} {d0 : D} {writerKey : W → Nat}
   {states : Nat → Sys Nat W B X} {line : Log.Logkeeper.Timeline H d0 writerKey states}
@@ -365,7 +366,7 @@ namespace RTDB.System.Multi.RootPublication
 open RecoveredImage
 open RTDB.Core.Resolve
 open _root_.Logkeeper.Ideal (Sys)
-open _root_.Logkeeper.Composition (RootFetch RootWitness RootRef)
+open RTDB.Log.RootStore (RootFetch RootRef RootWitness)
 
 /-- The read samples the deployment at the publication's committed
 readback time. The backend projection, object addressing, supported
@@ -498,7 +499,6 @@ noncomputable def Publication.openedFromRead {Value W B D X V A : Type}
     found := found
     matched := completed.matched
     raised := Nat.le_of_eq mask
-    sealedRaise := fun lt => False.elim ((Nat.ne_of_lt lt) mask)
     pages := writePages image
     available := available
     checked := (congrArg Header.catalog same).symm

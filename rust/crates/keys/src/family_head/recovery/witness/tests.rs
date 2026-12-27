@@ -719,11 +719,11 @@ async fn a_loss_renews_its_reader_grant_only_later_and_also_after_the_fence() {
 
 mod tenures {
     use logkeeper_contract::{
-        CellId, DbId, DbRef, DomainId, EMPTY_CHAIN, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PositionState, Predecessor, RootBasis,
+        Checkpoint, CheckpointEvidence, ClusterId, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, PositionState, Predecessor, ScopeId,
         SegmentGenesis, SegmentRef, SignedPosition, Signer as SegmentSigner, Stamps, TenureEvidence, TenureSigner,
         ZERO_NONCE, Zone,
     };
-    use logkeeper_testkit::{TestIdentities, bind_writer, pool_in, unbound_writer};
+    use logkeeper_testkit::{TestIdentities, bind_writer, group_in, older_header, unbound_writer};
     use rtdb_crypto::Signer as _;
 
     use super::*;
@@ -745,23 +745,34 @@ mod tenures {
 
     /// A segment of `bucket(database)`'s database from position 11, written under the segment key of seed 5.
     fn segment(database: u128) -> SegmentRef {
+        let log_ref = LogRef {
+            cluster: ClusterId::new(CELL).unwrap(),
+            owner: group_in(ScopeId::new("domain").unwrap(), "pool"),
+            log: LogId(database),
+        };
+        let members: Vec<Member> = (1..=3).map(|k| Member { keeper: KeeperId(k), zone: zone(k), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)) }).collect();
         SegmentRef::new(bind_writer(SegmentGenesis {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            db: DbRef {
-                cell: CellId::new(CELL).unwrap(),
-                pool: pool_in(DomainId::new("domain").unwrap(), "pool"),
-                db: DbId(Uuid::from_u128(database).as_u128()),
-            },
+            log_ref: log_ref.clone(),
             feed_key: FeedKey::default(),
             writer: [1; 32],
             writer_node: NodeId(2),
             writer_binding: unbound_writer(),
             segment_key: SegmentSigner::from_seed(&[5; 32]).public_key(),
             base: Lsn(11),
-            predecessor: Predecessor::Root { digest: [0; 32], through: Lsn(10), chain: EMPTY_CHAIN, basis: RootBasis::Empty },
-            members: (1..=3).map(|k| Member { keeper: KeeperId(k), zone: zone(k), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)) }).collect(),
-            masking_base: Lsn(0),
+            predecessor: Predecessor::Checkpoint(Box::new(Checkpoint {
+                log_ref: log_ref.clone(),
+                through: Lsn(10),
+                chain: [3; 32],
+                opaque_root_digest: [7; 32],
+                evidence: CheckpointEvidence::Sealed {
+                    genesis: older_header(log_ref, 1, members.clone()),
+                    fence_certificate: FenceCertificate { replies: Vec::new() },
+                    tip: None,
+                },
+            })),
+            members,
             nonce: 42,
             last_allowed: Lsn(100),
         }))

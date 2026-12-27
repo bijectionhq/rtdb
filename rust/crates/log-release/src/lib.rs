@@ -66,7 +66,7 @@ impl<T> JournaledEnd<T> {
 /// and journaled its roster if it had one. A key need never have opened a segment.
 #[derive(Debug)]
 pub struct ListedRetirement {
-    db: logkeeper_contract::DbRef,
+    log_ref: logkeeper_contract::LogRef,
     segment: logkeeper_contract::SegmentId,
     barrier: logkeeper_contract::Lsn,
     limit: logkeeper_contract::Lsn,
@@ -79,19 +79,19 @@ fn bounds(
 }
 
 pub fn listed_retirement(
-    db: logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+    log_ref: logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId,
     barrier: logkeeper_contract::Lsn, limit: logkeeper_contract::Lsn,
 ) -> ListedRetirement {
-    ListedRetirement { db, segment, barrier, limit }
+    ListedRetirement { log_ref, segment, barrier, limit }
 }
 
 impl ListedRetirement {
     pub fn covers(
-        &self, db: &logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+        &self, log_ref: &logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId,
         barrier: logkeeper_contract::Lsn, limit: logkeeper_contract::Lsn,
     ) -> bool {
         listed_retirement_step::covers(
-            &self.db == db, bounds(self.segment, self.barrier, self.limit), bounds(segment, barrier, limit),
+            &self.log_ref == log_ref, bounds(self.segment, self.barrier, self.limit), bounds(segment, barrier, limit),
         )
     }
 }

@@ -43,7 +43,7 @@ impl LifecycleActs {
         if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed, .. }, .. } = &current
             && held == &identity
         {
-            return Ok(LifecycleOutcome::Suspended { identity, cut: *cut, sealed: fence_sealed.clone() });
+            return Ok(LifecycleOutcome::Suspended { identity, cut: *cut, sealed: self.heads.kept_seal(db, *fence_sealed).await? });
         }
         self.refuse_beside_another(db, version, &current, &identity).await?;
         current.require_not_resuming()?;
@@ -54,7 +54,7 @@ impl LifecycleActs {
         };
         let Ok(end) = drive(suspend_run::begin(version), port).await;
         match end {
-            Ok((cut, sealed)) => Ok(LifecycleOutcome::Suspended { identity, cut, sealed }),
+            Ok((cut, sealed)) => Ok(LifecycleOutcome::Suspended { identity, cut, sealed: self.heads.kept_seal(db, sealed).await? }),
             Err(unfinished) => Err(suspend_unfinished(db, unfinished)),
         }
     }
@@ -82,7 +82,7 @@ impl LifecycleActs {
     /// Carries out one act of the Suspend of `identity`. An error says nothing of whether a write landed.
     async fn suspend_act(
         &self, db: Db, tenancy: &Tenancy, identity: &SuspensionId, act: suspend_run::Act,
-    ) -> Result<suspend_run::Told<(SuspensionCut, Option<KeptSeal>), Anomaly>> {
+    ) -> Result<suspend_run::Told<(SuspensionCut, Option<EvidenceDigest>), Anomaly>> {
         use suspend_run::{Act, Told};
         Ok(match act {
             Act::Sign { at } => Told::Signed { version: self.sign_birth(db, tenancy, at).await? },
@@ -162,7 +162,7 @@ impl LifecycleActs {
             Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. }
                 if completed.selected.order == order || completed.answers(db, suspension, expected_cut) => {
                 self.report_resume(db, completed).await?;
-                return Ok(resume_outcome(completed, &order));
+                return self.resume_outcome(db, completed, &order).await;
             }
             Standing::Live { service: Service::Resuming { selected, .. }, .. } => {
                 if selected.order != order {
@@ -184,12 +184,12 @@ impl LifecycleActs {
                     }));
                 }
                 let due = self.heads.derive(db, Disposition::Serving).await?;
-                let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_ref()).await?;
+                let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, *fence_sealed).await?;
                 let began = next_u64(view.version, exhausted)?;
                 let successor_epoch = next_u64(began, exhausted)?;
                 let selected = Box::new(ResumeSelection {
                     order: order.clone(), pool: self.pool.clone(), fence: *fence, cut, verified_through: *verified_through, successor_epoch,
-                    fence_sealed: fence_sealed.clone(), sealed, due,
+                    fence_sealed: *fence_sealed, sealed, due,
                 });
                 let resuming = current.step(StandingEvent::BeginResume {
                     expected_head: ExpectedHead { position: view.position.0, version: view.version },
@@ -209,7 +209,7 @@ impl LifecycleActs {
         // A wake elsewhere may complete this order first.
         let completed = self.seal_resume(db, &tenancy, &resuming, found, true).await?;
         self.conclude_resume(db, &tenancy, &completed).await?;
-        Ok(resume_outcome(&completed, &order))
+        self.resume_outcome(db, &completed, &order).await
     }
 
     /// Ends what another caller left pending on the head of `db`, a restore or a Resume, before an act reads the head under
@@ -383,7 +383,7 @@ impl LifecycleActs {
         let key = self.records.receipt_key(pool, &order.key)?;
         let receipt = self.records.receipts().read(&key).await?;
         if let Some(record) = receipt {
-            let outcome = resume_outcome(completed, order);
+            let outcome = self.resume_outcome(db, completed, order).await?;
             if confirms_resume(&record.value, order, &outcome)? {
                 return Ok(());
             }
@@ -407,6 +407,22 @@ impl LifecycleActs {
         self.heads.run_hygiene(db).await
     }
 
+    /// The receipt of `order`, which `completed` answers. It carries both seals whole, because it outlives the database.
+    async fn resume_outcome(&self, db: Db, completed: &CompletedResume, order: &ResumeOrder) -> Result<LifecycleOutcome> {
+        let selected = &completed.selected;
+        Ok(LifecycleOutcome::Resumed {
+            identity: completed.identity.clone(),
+            successor_epoch: selected.successor_epoch,
+            evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
+                pool: selected.pool.clone(),
+                retry_key: order.retry_key.clone(),
+                suspension: selected.fence,
+                cut: selected.cut,
+                fence_sealed: self.heads.kept_seal(db, selected.fence_sealed).await?,
+                sealed: self.heads.kept_seal(db, selected.sealed).await?,
+            }),
+        })
+    }
 }
 
 pub(super) fn confirms_resume(
@@ -446,22 +462,6 @@ fn suspend_unfinished(db: Db, unfinished: suspend_run::Unfinished<Anomaly>) -> A
             Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original suspension seal cannot be confirmed"),
         suspend_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
         suspend_run::Unfinished::Failed(error) => error,
-    }
-}
-
-/// The receipt of `order`, which `completed` answers.
-fn resume_outcome(completed: &CompletedResume, order: &ResumeOrder) -> LifecycleOutcome {
-    rtdb_cell_records::records::LifecycleOutcome::Resumed {
-        identity: completed.identity.clone(),
-        successor_epoch: completed.selected.successor_epoch,
-        evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
-            pool: completed.selected.pool.clone(),
-            retry_key: order.retry_key.clone(),
-            suspension: completed.selected.fence,
-            cut: completed.selected.cut,
-            fence_sealed: completed.selected.fence_sealed.clone(),
-            sealed: completed.selected.sealed.clone(),
-        }),
     }
 }
 

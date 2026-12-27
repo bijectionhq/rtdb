@@ -2,11 +2,10 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, DurablePoint, Head, HeadVersion, Lsn, Member, Predecessor, Refusal, RootBasis, SegmentId, SegmentRef,
-    Versioned, Writer, root_digest,
+    BatchSeal, Checkpoint, Head, HeadVersion, Lsn, Member, Predecessor, Refusal, SegmentId, SegmentRef, Versioned, Writer, root_digest,
 };
 use rtdb_log::{
-    DatabaseLog, SegmentKeyState, SegmentRetirementProbe, log_anomaly, write_anomaly,
+    DatabaseLog, ProvenRoot, RootBasis, RootReadBack, RootedCheckpoint, SegmentKeyState, SegmentRetirementProbe, log_anomaly, write_anomaly,
     segment_continuity::SegmentContinuation,
 };
 use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent};
@@ -17,7 +16,7 @@ use std::convert::Infallible;
 use uuid::Uuid;
 
 use rtdb_fold_persisted::durable_roots::{
-    ColdImage, ColdRoot, RootNamed, StoredRoots, newest_replay_base, object_at, publication::{PublishedCheckpoint, put_cold_if_missing},
+    ColdImage, RootNamed, StoredRoots, checkpoint_cut, newest_replay_base, object_at, publication::PublishedCheckpoint,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -36,7 +35,7 @@ use recovery_w33_step::Unheld;
 use step::{Link, Step};
 use tail::FencedTail;
 
-/// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
+/// An open head this node's CAS installed, with the capability to write its segment that the seal returned: the one
 /// writer that appends to it.
 pub struct Won {
     pub log: DatabaseLog,
@@ -45,7 +44,7 @@ pub struct Won {
     /// the version and keeps the epoch, which [`crate::pipeline::SeatLifecycle::open_writer`] reads from the head that
     /// names the segment.
     pub version: HeadVersion,
-    /// The root the writer opens from: on a wake, the `Cold` head the CAS replaced; on a failover or a move, what
+    /// The root the writer opens from: on a wake, the sealed head the CAS replaced; on a failover or a move, what
     /// [`Won::failover`] finds.
     pub root: ColdImage,
     /// The fenced segments that hold the records between `root` and the writer's segment, oldest first: empty on a wake.
@@ -57,7 +56,7 @@ impl Won {
     pub fn segment(&self) -> &SegmentRef { self.writer.segment() }
 
     /// The `Won` of a failover, a move or a reseal onto new members, where the CAS that returned `won` and `writer`
-    /// replaced a `Hot` head: walks the genesis predecessors from the genesis `won` carries down to the newest root
+    /// replaced an open head: walks the genesis predecessors from the genesis `won` carries down to the newest root
     /// object the register still supplies ([`newest_replay_base`]), and takes every fenced segment above that root as the
     /// tail. Each step checks the predecessor's final seal and quorum fence, and refuses `rtdb/predecessor-unsigned`
     /// otherwise.
@@ -78,8 +77,8 @@ impl Won {
     ) -> Result<Self> {
         let current = writer.segment();
         if !recovery_step::capability_admitted(
-            &won == writer.installed_head(), current.db() == &log.db, won.pool == log.db.pool,
-            current.consistent(), won.value == Head::hot(current.genesis.clone()),
+            &won == writer.installed_head(), rtdb_log::log_address::names(current.log_ref(), &log.db), log.holds_pool(&won),
+            current.consistent(), won.value == Head::open(current.genesis.clone()),
         ) {
             return Err(rtdb_log::no_writer());
         }
@@ -101,7 +100,7 @@ impl Way {
     /// Whether this look was at the head at `version`.
     pub fn is_of(&self, version: HeadVersion) -> bool { recovery_step::same_version(self.version.0, version.0) }
 
-    /// The way of a `Cold` head, which carries its own root.
+    /// The way of a sealed head, which names its own root.
     pub(crate) fn parked(version: HeadVersion) -> Self { Self { version, segments: Vec::new() } }
 
     /// The look before a seal that opens nobody. It needs no root that this build can decode: while the keepers hold the head's
@@ -168,7 +167,7 @@ async fn kept(log: &DatabaseLog, segment: &SegmentRef) -> Result<Kept> {
     // A tombstone answers this query too, so an answer without a record does not say that the genesis is still there.
     let refused = match log.segments().latest_seal(segment).await {
         Ok(Some(seal)) => return Ok(Kept::Held(Some(seal.last))),
-        Ok(None) => match log.segments().genesis(segment.db(), segment.id, segment.members()).await {
+        Ok(None) => match log.segments().genesis(segment.log_ref(), segment.id, segment.members()).await {
             Ok(_) => return Ok(Kept::Held(None)),
             Err(refused) => refused,
         },
@@ -187,7 +186,7 @@ fn unheld(refused: &Refusal) -> Unheld {
     )
 }
 
-/// What a seat over a `Hot` head opens from.
+/// What a seat over an open head opens from.
 pub(crate) struct Looked {
     pub root: ColdImage,
     pub tail: Vec<SegmentRef>,
@@ -196,7 +195,7 @@ pub(crate) struct Looked {
     pub way: Way,
 }
 
-/// Walks down from `segment`, which the `Hot` head at `version` names, and writes nothing. Refuses where a seal over that head
+/// Walks down from `segment`, which the open head at `version` names, and writes nothing. Refuses where a seal over that head
 /// would leave no way down.
 pub(crate) async fn look(log: &DatabaseLog, store: &UnitStore, version: HeadVersion, segment: &SegmentRef) -> Result<Looked> {
     let (root, tail) = walk_for_read(log, store, segment).await?;
@@ -208,13 +207,22 @@ pub(crate) async fn look(log: &DatabaseLog, store: &UnitStore, version: HeadVers
     Ok(Looked { root, tail, through, way: Way { version, segments } })
 }
 
-/// Stores the root object of the parked head `parked`, where none is stored. A park seals its head first and stores the
-/// object next, so a park that stopped between the two leaves the root in the head alone. The seal of a wake replaces that
-/// head, so a wake calls this before it. Every later recovery opens from the object.
-pub async fn keep_parked_root(store: &UnitStore, db: Uuid, parked: &Versioned<Head>) -> Result<()> {
-    let Some(image) = ColdImage::of_cold_head(&parked.value) else { return Ok(()) };
-    if !matches!(image.basis, RootBasis::Checkpoint(_)) || !matches!(image.decode()?, ColdRoot::Root(_)) { return Ok(()); }
-    put_cold_if_missing(store, db, parked.version.0, &image).await
+/// The newest root that `database` published in `segment`, with the proof that its object is stored: what a seal of the next
+/// segment hands over.
+pub async fn newest_rooted(store: &UnitStore, database: Uuid, segment: SegmentId) -> Result<Option<RootedCheckpoint>> {
+    let Some(published) = PublishedCheckpoint::newest_in(store, database, segment).await? else { return Ok(None) };
+    let checkpoint = published.into_checkpoint();
+    let root = ProvenRoot::of_checkpoint(&StoredRoots(store), &checkpoint).await.map_err(log_anomaly)?;
+    root.rooted(checkpoint).map(Some).ok_or_else(invalid)
+}
+
+/// The proof of the root of `checkpoint`. `None`: its object is gone, because a newer root replaced it.
+pub(crate) async fn proven_unless_replaced(roots: &dyn RootReadBack, checkpoint: &Checkpoint) -> logkeeper_contract::ReadResult<Option<ProvenRoot>> {
+    match ProvenRoot::of_checkpoint(roots, checkpoint).await {
+        Ok(root) => Ok(Some(root)),
+        Err(Refusal::NotFound) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// The root a writer of `current` opens from and the fenced segments above it, oldest first ([`Won::failover`]).
@@ -263,18 +271,14 @@ async fn walk_by(
 /// evidence even after the parent's files have left storage.
 pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<()> {
     let invalid = || Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The replay base lacks valid checkpoint evidence"));
-    match &image.basis {
-        RootBasis::Checkpoint(cp) | RootBasis::Lost { durable: DurablePoint::Checkpoint(cp), .. } => {
-            if !cp.db.same_database(&log.db) { return Err(invalid()); }
-            cp.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
-        }
-        RootBasis::Fork { parent, .. } | RootBasis::Lost { durable: DurablePoint::Fork { parent, .. }, .. } => {
-            // The parent is another log than this one, so its policy is asked too.
-            rtdb_log::same_policy(log.verifier.as_ref(), &parent.genesis().members)?;
-            parent.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
-        }
-        RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => Ok(()),
+    if let Some(cp) = image.basis.own_checkpoint() {
+        if !rtdb_log::log_address::names(&cp.log_ref, &log.db) { return Err(invalid()); }
+        return cp.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid());
     }
+    let Some(parent) = image.basis.parent() else { return Ok(()) };
+    // The parent is another log than this one, so its policy is asked too.
+    rtdb_log::same_policy(log.verifier.as_ref(), &parent.genesis().members)?;
+    parent.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
 }
 
 /// Establish the anchor without relying on any older genesis still being
@@ -283,7 +287,7 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
 fn check_anchor(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis) -> Result<()> {
     let verifier = log.verifier.as_ref();
     rtdb_log::same_policy(verifier, &genesis.members)?;
-    if !genesis.db.same_database(&log.db) || !genesis.well_formed_with_replication(verifier.now().replication())
+    if !rtdb_log::log_address::names(&genesis.log_ref, &log.db) || !genesis.well_formed_with_replication(verifier.now().replication())
         || !genesis.verify_kept_writer_binding(verifier)
     {
         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The replay anchor failed verification")));
@@ -334,7 +338,7 @@ fn check_fenced_image(
     };
     if *end != image.through { return Ok(()); }
     let fenced = BatchEnd { segment: *id, last: *end, chain: *chain };
-    let root = image.basis.checkpoint().map(|cp| {
+    let root = image.basis.own_checkpoint().map(|cp| {
         (BatchEnd { segment: cp.genesis().id(), last: cp.through, chain: cp.chain }, cp)
     });
     if !fenced.covers_image(*base, root.map(|(cut, _)| cut)) {
@@ -356,7 +360,7 @@ fn check_covering_header(
     if let Some((cut, cp)) = root && cut.segment == *id {
         let prior = cp.genesis();
         if prior.base != *base || &prior.members != members
-            || !prior.db.same_database(&genesis.db) || prior.feed_key != genesis.feed_key
+            || !prior.log_ref.same_log(&genesis.log_ref) || prior.feed_key != genesis.feed_key
             || seal.as_ref().is_some_and(|s| !VerifiedSeal::for_checkpoint(s, cp, *end))
         { return Err(invalid()); }
     }
@@ -415,7 +419,7 @@ async fn walk_from(
         let link = match predecessor {
             Predecessor::Segment { .. } => Link::Segment,
             Predecessor::Checkpoint(cp) => Link::Parked(cp.through.0),
-            Predecessor::Root { .. } | Predecessor::Empty => Link::Birth,
+            Predecessor::Empty { .. } => Link::Birth,
         };
         // A database's birth root carries its window, so only its root object, written before its first append, can stand
         // for it.
@@ -424,7 +428,7 @@ async fn walk_from(
         let image = match (step::next(end.0, listed, link, through.map(|limit| limit.0), other), &newest, predecessor) {
             (Step::Open, Some(image), _) => image,
             (Step::ReadParked, _, Predecessor::Checkpoint(cp)) => {
-                match object_at(store, log.database(), cp.through, RootNamed::Checkpoint(&cp.reference())).await {
+                match object_at(store, log.database(), cp.through, RootNamed::Cut(&checkpoint_cut(cp))).await {
                     Ok(image) => parked = image,
                     Err(error) if recovery_step::parked_root_missing(listed, end.0, error.is(&Kind::NotFound(NotFoundKind::MissingObject))) => {
                         return Err(missing());
@@ -466,7 +470,7 @@ async fn walk_from(
             }
         }
         check_replay_base(log, image)?;
-        let owner = image.basis.checkpoint().map(|cp| (cp.genesis().id(), cp.through));
+        let owner = image.basis.own_checkpoint().map(|cp| (cp.genesis().id(), cp.through));
         if !admits_replay(segment.id, segment.genesis.base, segment.genesis.last_allowed, image.through, owner) {
             // A successor can publish between the head read and an unbounded listing.
             if recovery_step::overtaken(through.is_some(), owner.map(|(id, at)| (id == segment.id, at.0)), image.through.0) {
@@ -557,9 +561,10 @@ impl OlderPort<'_> {
         let (id, base, end, probe, direct) = match &self.above.genesis.predecessor {
             Predecessor::Segment { id, base, end, .. } =>
                 (*id, *base, *end, log.probe_predecessor_retirement(&self.above).await, true),
-            Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&log.db) => {
+            Predecessor::Checkpoint(checkpoint) if rtdb_log::log_address::names(&checkpoint.log_ref, &log.db) => {
                 let header = checkpoint.genesis();
-                (header.id(), header.base, checkpoint.through, log.probe_parked_retirement(checkpoint, &StoredRoots(store)).await, false)
+                let root = proven_unless_replaced(&StoredRoots(store), checkpoint).await.map_err(log_anomaly)?;
+                (header.id(), header.base, checkpoint.through, log.probe_parked_retirement(checkpoint, root.as_ref()).await, false)
             }
             _ => return Ok(None),
         };
@@ -654,15 +659,15 @@ impl From<Anomaly> for ResealRefused {
 
 impl Withdrawn {
     /// The writer's self-seal (SPEC r4 Q1(a)): seals its segment onto fresh members and a fresh key through the
-    /// capability, handing over the checkpoint of the newest root published in that segment, and returns the
-    /// `Won` a fresh database opens with.
+    /// capability, handing over the checkpoint of the newest root published in that segment, which is read back first, and
+    /// returns the `Won` a fresh database opens with.
     pub async fn reseal(self, store: &UnitStore) -> std::result::Result<Won, ResealRefused> {
-        let published = match PublishedCheckpoint::newest_in(store, self.log.database(), self.writer.segment().id).await {
-            Ok(published) => published,
+        let handover = match newest_rooted(store, self.log.database(), self.writer.segment().id).await {
+            Ok(handover) => handover,
             Err(anomaly) => return Err(ResealRefused { anomaly, withdrawn: Some(self) }),
         };
         let Withdrawn { log, writer } = self;
-        let writer = match log.reseal(writer, published.map(PublishedCheckpoint::into_checkpoint)).await {
+        let writer = match log.reseal(writer, handover).await {
             Ok(writer) => writer,
             Err(failed) => {
                 // No fence sent by this call says nothing about a rival's successful seal.
@@ -679,17 +684,16 @@ impl Withdrawn {
     }
 }
 
-/// Whether the root `predecessor` wakes from is `image`: `None` when it names no root at `image`'s position. An empty birth
-/// has no digest to compare, so only an image on the empty basis stands for it.
+/// Whether the root `predecessor` wakes from is `image`: `None` when it names no root at `image`'s position. Only a birth
+/// image stands for a birth, by the digest that the head took for it.
 pub(crate) fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
     match predecessor {
-        Predecessor::Empty => recovery_step::empty_named(image.through.0, image.basis == RootBasis::Empty),
-        Predecessor::Root { digest, through, chain, basis } if recovery_step::names_position(through.0, image.through.0) => {
-            Some(recovery_step::root_named(root_digest(&image.root) == *digest, *chain == image.chain(), basis == &image.basis))
-        }
+        Predecessor::Empty { opaque_root_digest } => recovery_step::birth_named(
+            image.through.0, root_digest(&image.root) == *opaque_root_digest, matches!(image.basis, RootBasis::Empty | RootBasis::Fork { .. }),
+        ),
         Predecessor::Checkpoint(checkpoint) if recovery_step::names_position(checkpoint.through.0, image.through.0) => {
             Some(recovery_step::checkpoint_named(
-                checkpoint.names(&image.root), image.basis.checkpoint().map(|cp| cp.reference() == checkpoint.reference()),
+                checkpoint_cut(checkpoint) == image.cut(), image.basis.own_checkpoint().map(|cp| checkpoint_cut(cp) == checkpoint_cut(checkpoint)),
             ))
         }
         _ => None,
@@ -702,7 +706,7 @@ mod tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use logkeeper_contract::{CellId, Head, HeadVersion, Lsn, Next, NodeId, NoRoots, Record, Scope, Sealed, Versioned, Writer as LogWriter};
+    use logkeeper_contract::{Head, HeadVersion, Lsn, Next, NodeId, Record, Sealed, Versioned, Writer as LogWriter};
     use logkeeper_testkit::MemoryLog;
     use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
     use uuid::Uuid;
@@ -710,7 +714,7 @@ mod tests {
     use super::*;
 
     async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-        match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+        match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), expected, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { head, writer } => (head, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -732,17 +736,17 @@ mod tests {
         let db = Uuid::from_u128(1);
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = rtdb_log::memory::named("test", "pool");
         let handle = Arc::new(MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), rtdb_log::log_address::cluster(&scope.cell), rtdb_log::log_address::group_id(&scope.pool),
         ));
         let log = PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let created = log.create(birth.root.clone()).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
-        writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
+        writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
         let prior = previous.value.segment().unwrap();
         let (next, _writer) = wake_as(&log, previous.version).await;
         let successor = next.value.segment().unwrap();
@@ -778,9 +782,9 @@ mod tests {
         let db = Uuid::from_u128(2);
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = rtdb_log::memory::named("test", "pool");
         let inner = MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), rtdb_log::log_address::cluster(&scope.cell), rtdb_log::log_address::group_id(&scope.pool),
         );
         let faults = Arc::new(FaultLog::new(inner));
         let log = PoolLog::over(
@@ -790,9 +794,9 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let created = log.create(birth.root.clone()).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
-        writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
+        writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
         let (next, _writer) = wake_as(&log, previous.version).await;
         let successor = next.value.segment().unwrap();
 
@@ -821,9 +825,9 @@ mod tests {
         let db = Uuid::from_u128(3);
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = rtdb_log::memory::named("test", "pool");
         let inner = MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), rtdb_log::log_address::cluster(&scope.cell), rtdb_log::log_address::group_id(&scope.pool),
         );
         let faults = Arc::new(FaultLog::new(inner));
         let keys = world.lock().unwrap().segment_keys();
@@ -834,7 +838,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let created = log.create(birth.root.clone()).await.unwrap();
         // Empty segments so `birth.through == Lsn(0)` covers every predecessor (`predecessor_end == Lsn(0)`).
         let (first, _w1) = wake_as(&log, created.version).await;
         let s1 = first.value.segment().unwrap();
@@ -859,7 +863,7 @@ mod tests {
         // keeps tail empty so open_writer does not fail reading S1, and records Pending work.
         let store_inaccessible = rtdb_unit_store::memory::writer();
         rtdb_fold_persisted::durable_roots::put_birth_root(store_inaccessible.as_ref(), db, &birth, None).await.unwrap();
-        keys.set_observe_override(log.db.db, s1.id, Some(Err(SegmentKeyObservationError::Unavailable("key home down".into()))));
+        keys.set_observe_override(log.log_ref().log, s1.id, Some(Err(SegmentKeyObservationError::Unavailable("key home down".into()))));
         let (root, tail) = walk(&log, store_inaccessible.as_ref(), &s2).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
@@ -870,7 +874,7 @@ mod tests {
         // H5 (Missing key = NotFound, never Tombstoned): records Pending work instead of treating absent as retired.
         let store_missing = rtdb_unit_store::memory::writer();
         rtdb_fold_persisted::durable_roots::put_birth_root(store_missing.as_ref(), db, &birth, None).await.unwrap();
-        keys.set_observe_override(log.db.db, s1.id, Some(Ok(SegmentKeyRetirement::Absent)));
+        keys.set_observe_override(log.log_ref().log, s1.id, Some(Ok(SegmentKeyRetirement::Absent)));
         let (root, tail) = walk(&log, store_missing.as_ref(), &s2).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
@@ -878,13 +882,13 @@ mod tests {
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].0, Uuid::from_u128(s1.id.0));
 
-        keys.set_observe_override(log.db.db, s1.id, None);
+        keys.set_observe_override(log.log_ref().log, s1.id, None);
 
         // H3 (Out-of-order drop, C15-11(a)): K_{S2} tombstoned while S2's genesis is still readable
         // and K_{S1} is still Live -> walks past S2, keeps tail empty/contiguous, records S1 Pending.
         let store_ooo = rtdb_unit_store::memory::writer();
         rtdb_fold_persisted::durable_roots::put_birth_root(store_ooo.as_ref(), db, &birth, None).await.unwrap();
-        logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &logkeeper_testkit::dead_key(&log.db, s2.id)).await.unwrap();
+        logkeeper_contract::SegmentKeys::delete(keys.as_ref(), &logkeeper_testkit::dead_key(&log.log_ref(), s2.id)).await.unwrap();
         let (root, tail) = walk(&log, store_ooo.as_ref(), &s3).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
@@ -905,13 +909,13 @@ mod tests {
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
         let mem_keys = world.lock().unwrap().segment_keys();
         let counted_keys = CountingSegmentKeys::new(Arc::clone(&mem_keys) as Arc<dyn logkeeper_contract::SegmentKeys>);
-        let scope_p = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool-p") };
-        let scope_q = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool-q") };
+        let scope_p = rtdb_log::memory::named("test", "pool-p");
+        let scope_q = rtdb_log::memory::named("test", "pool-q");
         let handle_p = Arc::new(MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope_p.cell.clone(), scope_p.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), rtdb_log::log_address::cluster(&scope_p.cell), rtdb_log::log_address::group_id(&scope_p.pool),
         ));
         let inner_q = MemoryLog::handle(
-            &world, [2; 32], NodeId(2), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
+            &world, [2; 32], NodeId(2), rtdb_log::log_address::cluster(&scope_q.cell), rtdb_log::log_address::group_id(&scope_q.pool),
         );
         let faults_q = Arc::new(FaultLog::new(inner_q));
         let log_p = PoolLog::over(
@@ -928,12 +932,12 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log_p.heads().birth(&log_p.db, logkeeper_contract::Birth::empty(log_p.db.db, birth.root.clone())).await.unwrap();
+        let created = log_p.create(birth.root.clone()).await.unwrap();
         // S1 in pool-p, then live move to S2 in pool-q, then S3 in pool-q.
         let (first, _w1) = wake_as(&log_p, created.version).await;
         let s1 = first.value.segment().unwrap();
         let Sealed::Hot { head: second, writer: _w2 } = log_q.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&log_q.db, first.version, Next::Move { to: log_q.db.pool.clone() }),
+            logkeeper_contract::SealEnvelope::new(&log_q.log_ref(), first.version, Next::Move { to: rtdb_log::log_address::group_id(&log_q.db.pool) }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
         let (third, _w3) = wake_as(&log_q, second.version).await;
@@ -962,7 +966,7 @@ mod tests {
         // as durable Pending work across repeated recovery without blocking covered-root service.
         let store_unsettled = rtdb_unit_store::memory::writer();
         rtdb_fold_persisted::durable_roots::put_birth_root(store_unsettled.as_ref(), db, &birth, None).await.unwrap();
-        mem_keys.mark_unsettled_retirement(&log_q.db, s2.id);
+        mem_keys.mark_unsettled_retirement(&log_q.log_ref(), s2.id);
         for _ in 0..2 {
             faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
             let (root, tail) = walk(&log_q, store_unsettled.as_ref(), &s3).await.unwrap();
@@ -977,7 +981,7 @@ mod tests {
         // recovery succeeds immediately without blocking covered-root service and with zero
         // `SegmentKeys::list` calls, keeping S1's existing durable obligation intact for the writer's
         // bounded pre-barrier drop pass.
-        mem_keys.delete(&logkeeper_testkit::dead_key(&log_q.db, s2.id)).await.unwrap();
+        mem_keys.delete(&logkeeper_testkit::dead_key(&log_q.log_ref(), s2.id)).await.unwrap();
         let lists_before = counted_keys.counts.get("list");
         faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
         let (root, tail) = walk(&log_q, store.as_ref(), &s3).await.unwrap();
@@ -999,9 +1003,9 @@ mod tests {
         let db = Uuid::from_u128(0x10_1002);
         let world = MemoryLog::world(Duration::ZERO);
         let verifier = world.lock().unwrap().identities();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = rtdb_log::memory::named("test", "pool");
         let handle = |key, node| MemoryLog::handle(
-            &world, [key; 32], NodeId(node), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [key; 32], NodeId(node), rtdb_log::log_address::cluster(&scope.cell), rtdb_log::log_address::group_id(&scope.pool),
         );
         let faults = Arc::new(FaultLog::new(handle(1, 1)));
         let rival = Arc::new(handle(2, 2));
@@ -1013,7 +1017,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let created = log.create(birth.root.clone()).await.unwrap();
         let (hot, writer) = wake_as(&log, created.version).await;
         faults.inject(LogCall::Reseal, Refusal::Busy.into());
         let busy = (Withdrawn { log, writer }).reseal(store.as_ref()).await.err().unwrap();
@@ -1033,21 +1037,21 @@ mod tests {
         let db = Uuid::from_u128(0x10_1001);
         let world = MemoryLog::world(Duration::ZERO);
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = rtdb_log::memory::named("test", "pool");
         let handle_a = Arc::new(MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [1; 32], NodeId(1), rtdb_log::log_address::cluster(&scope.cell), rtdb_log::log_address::group_id(&scope.pool),
         ));
         let handle_b = Arc::new(MemoryLog::handle(
-            &world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            &world, [2; 32], NodeId(2), rtdb_log::log_address::cluster(&scope.cell), rtdb_log::log_address::group_id(&scope.pool),
         ));
         let log_a = PoolLog::over(rtdb_effects::system::monotonic(), handle_a, world.lock().unwrap().segment_keys(), verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone()).database(db);
         let log_b = PoolLog::over(rtdb_effects::system::monotonic(), handle_b, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log_a.heads().birth(&log_a.db, logkeeper_contract::Birth::empty(log_a.db.db, birth.root.clone())).await.unwrap();
+        let created = log_a.create(birth.root.clone()).await.unwrap();
         let (hot1, writer1) = wake_as(&log_a, created.version).await;
-        writer1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
+        writer1.send(Lsn(1), vec![Record::new(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
 
         let won = match (Withdrawn { log: log_a.clone(), writer: writer1 }).reseal(store.as_ref()).await {
             Ok(won) => won,

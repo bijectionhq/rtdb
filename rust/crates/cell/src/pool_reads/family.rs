@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use bincode::Options;
-use logkeeper_contract::{Head};
+use logkeeper_contract::Head;
 use rtdb_database::serving::FamilySubjectHistory;
 use rtdb_log::{DatabaseLog, FreshCut, FreshProbe, log_error};
 use rtdb_lineage::lineage;
@@ -141,7 +141,7 @@ impl PoolReads {
             *visits -= 1;
             if climb_breaks(roster.ancestors.insert(parent), roster.ancestors.len(), max_members) { return Err(incomplete()); }
             let ended = if parent == roster.root { None } else {
-                Some(matches!(self.family_head(parent).await?.1.value, Head::End { .. }))
+                Some(matches!(self.family_head(parent).await?.1.value, Head::Ended { .. }))
             };
             match passes(ended) {
                 Passes::On => {}
@@ -268,7 +268,7 @@ impl PoolReads {
         let log = self.log.database(member.uuid());
         let head = log.head().await.map_err(log_error)?;
         log.check_head(&head.value).map_err(log_error)?;
-        if head.pool != log.db.pool {
+        if !log.holds_pool(&head) {
             return Err(cross_pool());
         }
         Standing::read_live(&log, &head).await?.require_unquarantined(db)?;
@@ -305,15 +305,15 @@ impl PoolReads {
     pub async fn family_member(&self, member: DatabaseId) -> Result<FamilyMember> {
         let (log, head) = self.family_head(member).await?;
         let rest = match &head.value {
-            Head::Hot { .. } => Rest::Awake,
-            Head::Cold(image) => Rest::Parked {
-                recorded: image.cut.through.0,
+            Head::Open { .. } => Rest::Awake,
+            Head::Sealed { cut, .. } => Rest::Parked {
+                recorded: cut.through.0,
                 answered: match FreshProbe::new(log).cut().await? {
                     FreshCut::Cold { through, .. } => Some(through.0),
                     FreshCut::Hot { .. } => None,
                 },
             },
-            Head::End { .. } => Rest::Ended,
+            Head::Ended { .. } => Rest::Ended,
         };
         let selector = match read_by(rest) {
             ReadBy::Writer => return Ok(FamilyMember::Hot),

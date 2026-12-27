@@ -209,7 +209,6 @@ impl HeadAuthority for Trace {
         let version = self.standing.lock().0;
         let place = self.place.lock().clone().unwrap_or(Place::Parked {
             version: logkeeper_contract::HeadVersion(version),
-            root: bytes::Bytes::new(),
         });
         Ok(Some((version, place)))
     }
@@ -237,13 +236,18 @@ impl HeadAuthority for Trace {
         self.drop_evidence.lock().clone().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, expected_version: u64, _: SuspensionCut, _: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<ResumeCut> {
+    async fn resume_cut(&self, _: Db, expected_version: u64, _: SuspensionCut, _: Option<EvidenceDigest>) -> Result<ResumeCut> {
         let state = self.standing.lock();
         assert_eq!(state.0, expected_version);
         Ok(ResumeCut {
             cut: SuspensionCut { head_version: state.0, head_position: state.1, cut_version: rtdb_value::coord::Version(state.1), time_micros: None, frame_digest: None },
             sealed: None,
         })
+    }
+
+    async fn kept_seal(&self, _: Db, named: Option<EvidenceDigest>) -> Result<Option<KeptSeal>> {
+        if named.is_some() { return Err(Anomaly::from_code(rtdb_log::errors::EVIDENCE_MISSING, "No seal is kept here")); }
+        Ok(None)
     }
 
     async fn selected_loss(&self, _db: Db, version: u64) -> Result<LossOrder> {
@@ -2812,7 +2816,7 @@ async fn an_act_settles_the_restore_another_caller_left() {
 
     let (trace, acts, _) = hidden();
     let read = acts.read(LifecycleRead::Suspension { db }).await.unwrap();
-    assert!(matches!(read, LifecycleReadAnswer::Head(Some(_))) && !*trace.pending_restore.lock(), "a suspension is read under no hidden head");
+    assert!(matches!(read, LifecycleReadAnswer::Suspension(Some(_))) && !*trace.pending_restore.lock(), "a suspension is read under no hidden head");
     let (trace, acts, _) = hidden();
     assert_eq!(acts.read(LifecycleRead::ReplayRestore { db, retry_digest: [1; 32] }).await.unwrap(), LifecycleReadAnswer::Restore(None));
     assert!(!*trace.pending_restore.lock());
@@ -3039,13 +3043,7 @@ async fn recovery_rotation_seats_the_selected_cold_version_and_completes_the_par
 }
 
 fn absence_of(version: u64, writer: logkeeper_contract::KeyDigest) -> super::WakeBasis {
-    let db = logkeeper_contract::DbRef {
-        cell: logkeeper_contract::CellId::new("c1").unwrap(),
-        pool: logkeeper_contract::PoolId::new(
-            logkeeper_contract::DomainId::new("d1").unwrap(), logkeeper_contract::PoolName::new("p1").unwrap(),
-        ),
-        db: logkeeper_contract::DbId(101),
-    };
+    let db = rtdb_log::memory::named("c1", "p1").db(Uuid::from_u128(101));
     let subject = rtdb_cell_membership::membership::HotWriter::named(
         db, version, logkeeper_contract::SegmentId(9), writer, rtdb_store::register::NodeId::new("writer-node"),
     );
@@ -3114,7 +3112,7 @@ async fn a_suspended_database_wakes_only_for_erasure() {
     assert_eq!(trace.derived.lock().last(), Some(&(db, Disposition::Parked)));
 }
 
-/// N-Q: a restarted node wakes its own `Hot` head, which no writer here holds, and its seal is refused `NotSilent`
+/// N-Q: a restarted node wakes its own `Open` head, which no writer here holds, and its seal is refused `NotSilent`
 /// while its predecessor process's last append is within `q`. The wake waits out the keepers' report under the turn
 /// and seals again. A duplicate process that keeps speaking is answered `rtdb.multi/writer-not-silent` after
 /// [`crate::decide::SILENCE_WAITS`] full waits. Neither is a redirect to this node.

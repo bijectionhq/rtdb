@@ -102,7 +102,7 @@ pub fn owner_frame_witness_valid(opened_v: u64, through: u64, judge_at: u64, ope
     opened_v < through && !(judge_at >= incarnation && opened_at < incarnation)
 }
 
-/// Whether a segment genesis begins a newly created database: empty predecessor at position 1.
+/// Whether a segment is the first of its log: nothing before it, and position 1.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (empty_predecessor && first_position == 1)))]
 pub fn is_create_segment(empty_predecessor: bool, first_position: u64) -> bool {
     empty_predecessor && first_position == 1

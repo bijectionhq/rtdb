@@ -15,20 +15,19 @@ struct Fixture {
     keepers: KeeperCell,
     records: ControlRecords,
     time: KeeperTime,
-    cell: CellId,
+    cell: CellName,
 }
 
 impl Fixture {
     fn new() -> Self {
         let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
         keepers.set_time(NOW);
-        let cell = CellId::new("cell").unwrap();
-        let scope = logkeeper_contract::Scope { cell: cell.clone(), pool: logkeeper_testkit::test_pool("pool") };
+        let scope = keepers.scope();
         let log = rtdb_log::DatabaseLog::over(
-            rtdb_effects::system::monotonic(), Arc::new(keepers.handle(1, Arc::new(logkeeper_contract::NoRoots))),
+            rtdb_effects::system::monotonic(), Arc::new(keepers.handle(1)),
             keepers.segment_keys(), keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, &scope, uuid::Uuid::nil(),
         );
-        Self { keepers, records: ControlRecords::on(RegisterStore::in_memory()), time: KeeperTime::new(&log), cell }
+        Self { keepers, records: ControlRecords::on(RegisterStore::in_memory()), time: KeeperTime::new(&log), cell: scope.cell }
     }
 
     fn build(&self, revision: &str, enrollment: Option<Arc<dyn CellWriteFence>>) -> StoreAdmission {
@@ -67,7 +66,7 @@ async fn work_admitted_under_an_older_generation_meets_the_current_one_and_a_rol
     fixture.admit(2, &['a']).await;
     a.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
-    assert_eq!(a.check(&CellId::new("other").unwrap()).await, Err(Refusal::Fenced));
+    assert_eq!(a.check(&CellName::try_from("other".to_owned()).unwrap()).await, Err(Refusal::Fenced));
 }
 
 #[tokio::test]
@@ -105,7 +104,7 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
     struct Lost;
 
     impl CellWriteFence for Lost {
-        fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> {
+        fn check(&self, _: &CellName) -> BoxFuture<'_, ReadResult<()>> {
             Box::pin(async { Err(Refusal::Fenced) })
         }
 

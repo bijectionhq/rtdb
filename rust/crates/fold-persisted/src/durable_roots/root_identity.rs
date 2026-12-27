@@ -162,19 +162,19 @@ impl Import {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Uncertified {
-    /// The checkpoint names other bytes, or another position for the last erase.
+    /// The checkpoint names other bytes.
     Foreign,
     /// The bytes read back as another root.
     Unreadable,
 }
 
-/// Whether a root may be put under its checkpoint. Each pair is what the checkpoint says and what the root says.
+/// Whether a root may be put under its checkpoint.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> names_bytes && masking.0 == masking.1 && reads_back,
-    out is Some ==> (out->0 is Unreadable <==> names_bytes && masking.0 == masking.1),
+    out is None <==> names_bytes && reads_back,
+    out is Some ==> (out->0 is Unreadable <==> names_bytes),
 ))]
-pub(super) fn uncertified(names_bytes: bool, masking: (u64, u64), reads_back: bool) -> Option<Uncertified> {
-    if !names_bytes || masking.0 != masking.1 { return Some(Uncertified::Foreign); }
+pub(super) fn uncertified(names_bytes: bool, reads_back: bool) -> Option<Uncertified> {
+    if !names_bytes { return Some(Uncertified::Foreign); }
     if reads_back { None } else { Some(Uncertified::Unreadable) }
 }
 

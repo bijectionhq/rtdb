@@ -65,7 +65,7 @@ pub fn shown_order(annex: &[u8], record: &[u8]) -> Result<Option<EndOrder>, Refu
 mod tests {
     use serde_json::{Value, json};
 
-    use crate::head_annex::{ControlDigest, ControlKind};
+    use crate::{head_annex::Control, scoped_head::EvidenceDigest};
 
     use super::*;
 
@@ -117,7 +117,7 @@ mod tests {
     fn a_head_that_shows_another_order_than_its_record_names_none() {
         let stated = |by: u8| record(Value::Null, json!({ "family": { "statement": vec![by; 32], "fence_version": null } }), json!("Ordinary"));
         let shows = |end_order| HeadAnnex {
-            end_order, control_digest: Some(ControlDigest { kind: ControlKind::Terminal, digest: [1; 32] }), ..HeadAnnex::default()
+            end_order, control: Some(Control::Terminal { digest: EvidenceDigest::stored([1; 32]) }), ..HeadAnnex::default()
         }.encode().unwrap();
         let order = stated_order(&stated(5)).unwrap().unwrap();
         let annex = shows(Some(order));

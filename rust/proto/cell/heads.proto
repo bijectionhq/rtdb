@@ -310,26 +310,31 @@ message AwakeHead {
   rtdb.data.v1.SealEvidence sealed = 1;
 }
 
-// Cold: parked, and no keeper holds anything for it. The register's root
-// stands for the whole history through through.
+// Cold: parked, and no keeper holds anything for it. The root object that
+// opaque_root_digest names stands for the whole history through through.
 
 message ParkedHead {
+  reserved 3 to 5;
+  reserved "root", "basis", "last_masking";
+
   // A log position, the one of HeadEvidence.cut.
   uint64 through = 1;
   // 32 bytes: the chain digest at through.
   bytes chain = 2;
-  // The root reference bytes, which basis names by root_digest.
-  bytes root = 3;
-  // RootBasis::put: the checkpoint, fork, re-root or loss evidence for root.
-  // A checkpoint's Committed evidence is the writer's seal at through; its
-  // Sealed evidence is the keepers' fence certificate of the parked segment.
-  bytes basis = 4;
-  optional uint64 last_masking = 5;
+  // 32 bytes: the digest of the reference to the database's root object at through.
+  // The server answers it from the head, and does not read the object.
+  bytes opaque_root_digest = 8;
+  // The proof in the head register that the log ends at through: one zero byte for a log that holds no record, or
+  // a byte of value one and then the canonical bytes of the Logkeeper Checkpoint, which names opaque_root_digest,
+  // through and chain. The checkpoint's Committed evidence is the writer's seal at through. Its Sealed evidence is the
+  // keepers' fence certificate of the parked segment.
+  // A database that is created, is forked or succeeds a declared loss starts on a log that holds no record.
+  bytes proof = 9;
   oneof evidence {
     // The retained inline genesis and Exact batch seal at the checkpoint cut.
     rtdb.data.v1.SealEvidence exact = 6;
     // The checkpoint's certified fenced end, with the signing keepers' certificate chains.
-    // It binds scope.writer_epoch and cut, and confers no batch coverage.
+    // Its checkpoint is the one that proof holds. It binds scope.writer_epoch and cut, and confers no batch coverage.
     FenceBacked fence_backed = 7;
   }
 }

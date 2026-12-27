@@ -3,7 +3,7 @@ import RTDB.Writer.RecordCharge
 /-!
 # The length of an application record body
 
-`RTDB.Writer.RecordCharge` charges an uncompressed frame `242 + … + r` for a record body of `r` bytes and leaves `r`
+`RTDB.Writer.RecordCharge` charges an uncompressed frame `243 + … + r` for a record body of `r` bytes and leaves `r`
 an input. This module computes `r` for an application batch from the lengths of its protobuf leaves, transcribing:
 
 * `varint::encoded_len` (`width`) and `submessage::bytes` (`field`, one key byte, the length, the value),
@@ -252,7 +252,7 @@ zstd is not tried, so the least such frame is the LZ4 frame of an empty block. -
 theorem charge_within (b : Batch) (lawfulB : b.Lawful) (f : Frame) (lawful : f.Lawful)
     (placed : Bool) (header : f.header = ⟨true, placed, false⟩) (encoded : f.body.record = body b)
     (small : body b < appendHalf) :
-    261 ≤ f.charge ∧ f.charge ≤ 250 + bit placed 8 + 24 * f.witnesses + body b := by
+    261 ≤ f.charge ∧ f.charge ≤ 251 + bit placed 8 + 24 * f.witnesses + body b := by
   have low := RTDB.Writer.RecordCharge.record_floor f lawful (by rw [header]) (by rw [encoded]; exact small)
   have least := body_floor b lawfulB
   rw [encoded] at low

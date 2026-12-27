@@ -1,5 +1,5 @@
 # Copied from the Logkeeper repository: deploy/prometheus/logkeeper-alerts.yml
-# at revision 9f4bdafff493ea5b9d51b86e54bb81632a915359.
+# at revision e23eef9cca6d08275183978c546b99b1952fb451.
 # Change the rules there, then copy the file and update this revision. Everything
 # below the next line is that file, byte for byte.
 # ---
@@ -12,7 +12,7 @@
 #   logkeeper_space_left_bytes, logkeeper_space_step_bytes  disk and memory left once
 #                            everything admitted is written, and the unit of its limits
 #   logkeeper_space_level    3 all, 2 no new segment, 1 no append, 0 no repair
-#   logkeeper_pools_short_of_space, logkeeper_pools_without_appends  data pools at these limits
+#   logkeeper_groups_short_of_space, logkeeper_groups_without_appends  owner groups at these limits
 #   logkeeper_volume_free_bytes, logkeeper_volume_reserve_held  each volume by `volume`
 #   logkeeper_start_time_seconds  when the process started
 #   logkeeper_last_exit_status  the exit status of the process before, if the supervisor told it
@@ -75,7 +75,7 @@ groups:
           severity: critical
         annotations:
           summary: "Bucket {{ $labels.bucket }} is out of reach, and the keepers of {{ $value }} zones answer nobody"
-          description: "Appends, reads and fences of the cell stop until the keepers reach the bucket. Nothing is lost. Repair the access to {{ $labels.bucket }}: the service, the network path or the keeper role. Do nothing to the keepers: each answers again within about ten seconds of the bucket. Do not restart them and declare no loss."
+          description: "Appends, reads and fences of the cluster stop until the keepers reach the bucket. Nothing is lost. Repair the access to {{ $labels.bucket }}: the service, the network path or the keeper role. Do nothing to the keepers: each answers again within about ten seconds of the bucket. Do not restart them and declare no loss."
 
       - alert: LogkeeperHintBucketFailing
         expr: logkeeper_entry_remaining_seconds{job="logkeeper"} < logkeeper_entry_lifetime_seconds{job="logkeeper"} / 2
@@ -105,7 +105,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }} cannot drop retired segments"
-          description: "Bucket {{ $labels.bucket }} keeps answering {{ $labels.result }} for the keys of segments to drop. They keep their records, so its disks fill. denied: grant the keeper role s3:GetObject on keys/<domain>/db/*/seg/*, or find why the object is absent. not_retired: a caller asked before the key was retired in both buckets, or the marker has no label."
+          description: "Bucket {{ $labels.bucket }} keeps answering {{ $labels.result }} for the keys of segments to drop. They keep their records, so its disks fill. denied: grant the keeper role s3:GetObject on keys/<scope>/log/*/seg/*, or find why the object is absent. not_retired: a caller asked before the key was retired in both buckets, or the marker has no label."
 
       - alert: LogkeeperWitnessStuckAhead
         # The keeper signed a witness time far in the future (its clock was
@@ -118,7 +118,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }} signs witness times far ahead of its clock"
-          description: "The keeper's last signed witness time is more than 10 minutes ahead of its wall clock (logkeeper_witness_ahead_seconds), so it keeps signing that future time. Witnesses drop its answers while it is a minority of its cell; if keepers in two zones are stuck, before-T witness claims refuse until their clocks catch up. Fix the host clock (NTP). The keeper recovers by itself once its clock passes the stuck time."
+          description: "The keeper's last signed witness time is more than 10 minutes ahead of its wall clock (logkeeper_witness_ahead_seconds), so it keeps signing that future time. Witnesses drop its answers while it is a minority of its cluster; if keepers in two zones are stuck, before-T witness claims refuse until their clocks catch up. Fix the host clock (NTP). The keeper recovers by itself once its clock passes the stuck time."
 
       - alert: LogkeeperClockUnsafe
         # The keeper judges its own clock at each scrape (X-7): unsynchronized,
@@ -130,7 +130,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }} signs no time, because its clock is not within its bounds"
-          description: "The log line 'refusing to sign a witness' names the fault. A cell stands one such keeper. Repair the time synchronization of the host (chronyc tracking). The keeper signs again by itself."
+          description: "The log line 'refusing to sign a witness' names the fault. A cluster stands one such keeper. Repair the time synchronization of the host (chronyc tracking). The keeper signs again by itself."
 
       - alert: LogkeeperClocksUnsafeInSeveralZones
         expr: count(count by (zone) (logkeeper_clock_unsafe{job="logkeeper"} == 1)) >= 2
@@ -139,7 +139,7 @@ groups:
           severity: critical
         annotations:
           summary: "Keepers in {{ $value }} zones sign no time, because their clocks are not within their bounds"
-          description: "Segments with members in these zones get no quorum of signed times, so deadlines, pins and leases of the cell stop advancing. Nothing is lost. Look for one common cause first: the time source of the hosts, or an image that was rolled out."
+          description: "Segments with members in these zones get no quorum of signed times, so deadlines, pins and leases of the cluster stop advancing. Nothing is lost. Look for one common cause first: the time source of the hosts, or an image that was rolled out."
 
       - alert: LogkeeperOwnerHandoffsStuck
         expr: logkeeper_owner_pending_handoffs{job="logkeeper"} > 0
@@ -183,7 +183,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }} is running out of {{ $labels.resource }}"
-          description: "It has {{ $value }} steps left. It refuses new segments below 5 and appends below 3. The keepers of a cell fill at about the same rate, so check the others and add keepers or disk now."
+          description: "It has {{ $value }} steps left. It refuses new segments below 5 and appends below 3. The keepers of a cluster fill at about the same rate, so check the others and add keepers or disk now."
 
       - alert: LogkeeperSpaceRunningOut
         expr: predict_linear(logkeeper_space_left_bytes{job="logkeeper"}[1h], 4 * 3600) < on (instance, zone, resource) 5 * logkeeper_space_step_bytes{job="logkeeper"}
@@ -192,7 +192,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }} refuses new segments within four hours at its present rate"
-          description: "Its {{ $labels.resource }} falls below 5 steps within four hours. Add keepers or disk, or find the databases that publish no flush."
+          description: "Its {{ $labels.resource }} falls below 5 steps within four hours. Add keepers or disk, or find the logs that publish no flush."
 
       - alert: LogkeeperSpaceShort
         expr: logkeeper_space_level{job="logkeeper"} < 3
@@ -201,7 +201,7 @@ groups:
           severity: critical
         annotations:
           summary: "Keeper {{ $labels.instance }} takes no new segments for want of space"
-          description: "Its databases are asked to publish a flush and drop what it covers. If the level does not return to 3, add keepers or disk before it falls to 1, where appends stop."
+          description: "Its logs are asked to publish a flush and drop what it covers. If the level does not return to 3, add keepers or disk before it falls to 1, where appends stop."
 
       - alert: LogkeeperZonesShortOfSpace
         expr: count(count by (zone) (logkeeper_space_level{job="logkeeper"} < 3)) >= 2
@@ -210,7 +210,7 @@ groups:
           severity: critical
         annotations:
           summary: "Keepers are short of space in {{ $value }} zones"
-          description: "With members short in two zones, a segment has no quorum with space, and its database takes only the writes that release log. Add keepers or disk in these zones."
+          description: "With members short in two zones, a segment has no quorum with space, and its log takes only the writes that release log. Add keepers or disk in these zones."
 
       - alert: LogkeeperAppendsStopped
         expr: logkeeper_space_level{job="logkeeper"} < 2
@@ -219,16 +219,16 @@ groups:
           severity: critical
         annotations:
           summary: "Keeper {{ $labels.instance }} refuses appends for want of space"
-          description: "It still serves reads, fences and drops. Segments that a published flush covers can still be dropped. A database whose quorum is refused can publish no flush, so nothing else is released without more keepers or disk."
+          description: "It still serves reads, fences and drops. Segments that a published flush covers can still be dropped. A log whose quorum is refused can publish no flush, so nothing else is released without more keepers or disk."
 
-      - alert: LogkeeperPoolOutOfSpace
-        expr: logkeeper_pools_without_appends{job="logkeeper"} > 0 and on (instance, zone) logkeeper_space_level{job="logkeeper"} >= 2
+      - alert: LogkeeperGroupOutOfSpace
+        expr: logkeeper_groups_without_appends{job="logkeeper"} > 0 and on (instance, zone) logkeeper_space_level{job="logkeeper"} >= 2
         for: 1m
         labels:
           severity: critical
         annotations:
-          summary: "Keeper {{ $labels.instance }} refuses the appends of {{ $value }} data pools"
-          description: "Each holds its whole share of the keeper, three quarters of its disk or memory. Other pools are not affected. Release log of the pool or add keepers."
+          summary: "Keeper {{ $labels.instance }} refuses the appends of {{ $value }} owner groups"
+          description: "Each holds its whole share of the keeper, three quarters of its disk or memory. Other groups are not affected. Release log of the group or add keepers."
 
       - alert: LogkeeperReserveMissing
         expr: logkeeper_volume_reserve_held{job="logkeeper"} == 0
@@ -298,7 +298,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }}'s certificate is past three quarters of its lifetime"
-          description: "logkeeper-renew on the keeper's host has not renewed it, or the keeper refused the renewal. Check `journalctl -u logkeeper-renew`, the cell CA, and the keeper's log for `refused a reload`. The keeper keeps serving meanwhile; do not restart it (README: Renew a certificate)."
+          description: "logkeeper-renew on the keeper's host has not renewed it, or the keeper refused the renewal. Check `journalctl -u logkeeper-renew`, the cluster CA, and the keeper's log for `refused a reload`. The keeper keeps serving meanwhile; do not restart it (README: Renew a certificate)."
 
       - alert: LogkeeperReloadRefused
         # A renewer that writes one file after the other can cause a moment of it.
@@ -317,7 +317,7 @@ groups:
           severity: critical
         annotations:
           summary: "Keeper {{ $labels.instance }}'s certificate is past five sixths of its lifetime without a renewal"
-          description: "Renewal keeps failing (`journalctl -u logkeeper-renew`). Once the certificate expires the keeper refuses every handshake and signs no fence reply until a renewal is installed. Fix the cell CA or the keeper role's acm-pca permissions, then `systemctl restart logkeeper-renew`."
+          description: "Renewal keeps failing (`journalctl -u logkeeper-renew`). Once the certificate expires the keeper refuses every handshake and signs no fence reply until a renewal is installed. Fix the cluster CA or the keeper role's acm-pca permissions, then `systemctl restart logkeeper-renew`."
 
       - alert: LogkeeperCertificateInvalid
         expr: logkeeper_certificate_invalid{job="logkeeper"} == 1

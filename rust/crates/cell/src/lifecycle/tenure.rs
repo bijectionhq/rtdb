@@ -26,7 +26,7 @@ pub fn floor(retired_through: u64) -> u64 {
     if retired_through == u64::MAX { retired_through } else { retired_through + 1 }
 }
 
-/// Whether a `Hot` seal that landed at version `sealed` opens a tenure: it reaches `floor`, and a resume's seal is
+/// Whether a `Open` seal that landed at version `sealed` opens a tenure: it reaches `floor`, and a resume's seal is
 /// `pinned` to the epoch its selection recorded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (floor <= sealed && (!pinned || sealed == floor)),
@@ -125,7 +125,7 @@ fn succeeds(predecessor: u64, named: Option<u64>) -> bool {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Permit {
-    /// Nothing more: a parked head, or this node's own `Hot` head.
+    /// Nothing more: a parked head, or this node's own `Open` head.
     Own,
     /// A settled absence of the writer that the head at `version` names.
     Absent { version: u64, writer: [u8; 32] },
@@ -193,7 +193,7 @@ fn same_key(a: &[u8; 32], b: &[u8; 32]) -> bool {
 /// another node's writer without evidence for that writer at that version.
 ///
 /// It does not say that the old writer is silent. A keeper refuses to fence a segment whose writer it heard within its
-/// quiet window (`NotSilent`), and a `Hot` head is replaced only over a quorum of those fences. Every permit relies on
+/// quiet window (`NotSilent`), and a `Open` head is replaced only over a quorum of those fences. Every permit relies on
 /// that check, and [`Permit::Unborn`] has no other evidence about the writer.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

@@ -234,7 +234,7 @@ variable {W D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D (Slot V)} {d0 : 
   {journal : Journal V} {line : Log.Logkeeper.Timeline H d0 key states}
   {source : Source (Slot V) V A} {store : RecoveredImage.Store A D}
   {i through : Nat} {xs : List (Chunk V A)} {m : Material}
-  {ref : _root_.Logkeeper.Composition.RootRef Nat D}
+  {ref : RTDB.Log.RootStore.RootRef Nat D}
   (flush : Incorporated journal line source store i through xs m ref)
 
 theorem ordered :

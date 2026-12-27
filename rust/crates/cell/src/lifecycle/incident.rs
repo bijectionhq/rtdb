@@ -1,10 +1,10 @@
 //! Reads, from one checked head, where its history left the segment of a recorded equivocation.
 //!
-//! Every answer comes from evidence the head itself carries: the predecessor fence of a `Hot` genesis, or the checkpoint
-//! of a `Cold` one. A head that names the disputed segment, or whose direct predecessor is another segment, proves
+//! Every answer comes from evidence the head itself carries: the predecessor fence of a `Open` genesis, or the checkpoint
+//! of a `Sealed` one. A head that names the disputed segment, or whose direct predecessor is another segment, proves
 //! nothing, and nothing proven quarantines ([`excludes_dispute`] answers `false`).
 
-use logkeeper_contract::{BatchSeal, Head, EvidenceVerifier, Refusal, RootBasis, SegmentGenesis};
+use logkeeper_contract::{BatchSeal, DurablePoint, EvidenceVerifier, Head, Refusal, SegmentGenesis};
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 use rtdb_log::segment_continuity::SegmentContinuation as _;
 use rtdb_store::register::Db;
@@ -17,22 +17,20 @@ mod incident_step;
 /// The certified end at which `head`'s history left `disputed`, if its direct predecessor is that segment.
 fn left_at(head: &Head, disputed: &SegmentGenesis, verifier: &dyn EvidenceVerifier) -> Option<HistoryEnd> {
     match head {
-        Head::Hot { genesis, .. } => genesis
+        Head::Open { genesis, .. } => genesis
             .continuation_of(disputed, None, Some(verifier))
             .ok()
             .map(|end| HistoryEnd { last: end.last.0, chain: end.chain }),
-        Head::Cold(image) => match &image.basis {
-            RootBasis::Checkpoint(checkpoint)
-                if incident_step::parks_segment(
-                    checkpoint.genesis() == &disputed.header(), checkpoint.db.same_database(&disputed.db),
-                    checkpoint.through.0, image.cut.through.0, checkpoint.chain == image.cut.chain,
-                ) && checkpoint.verify_evidence(verifier).is_ok() =>
-            {
-                Some(HistoryEnd { last: image.cut.through.0, chain: image.cut.chain })
-            }
-            _ => None,
-        },
-        Head::End { .. } => None,
+        Head::Sealed { cut, proof: DurablePoint::Checkpoint(checkpoint) }
+            if incident_step::parks_segment(
+                checkpoint.genesis() == &disputed.header(), checkpoint.log_ref.same_log(&disputed.log_ref),
+                checkpoint.through.0, cut.through.0, checkpoint.chain == cut.chain,
+            ) && checkpoint.verify_evidence(verifier).is_ok() =>
+        {
+            Some(HistoryEnd { last: cut.through.0, chain: cut.chain })
+        }
+        Head::Sealed { .. } => None,
+        Head::Ended { .. } => None,
     }
 }
 
@@ -58,9 +56,9 @@ pub(super) fn continues_held(
     head: &Head, disputed: &SegmentGenesis, held: &BatchSeal, verifier: &dyn EvidenceVerifier,
 ) -> bool {
     match head {
-        Head::Hot { genesis, .. } => genesis.continuation_of(disputed, Some(held), Some(verifier)).is_ok(),
-        Head::Cold(_) => left_at(head, disputed, verifier) == Some(batch(held).end),
-        Head::End { .. } => false,
+        Head::Open { genesis, .. } => genesis.continuation_of(disputed, Some(held), Some(verifier)).is_ok(),
+        Head::Sealed { .. } => left_at(head, disputed, verifier) == Some(batch(held).end),
+        Head::Ended { .. } => false,
     }
 }
 
@@ -70,7 +68,7 @@ pub(crate) fn contradicts(refusal: &Refusal) -> bool {
     matches!(refusal, Refusal::InvalidFence | Refusal::Corrupted | Refusal::Equivocated { .. })
 }
 
-/// Raises an incident, at every attempt, for a takeover that the keepers of the `Hot` segment of `head` refused so. The
+/// Raises an incident, at every attempt, for a takeover that the keepers of the `Open` segment of `head` refused so. The
 /// head stays unmarked: one keeper with a forged batch must not end a database. The takeover succeeds once a quorum
 /// without that keeper answers.
 pub(crate) fn report_contradicted_fence(db: Db, head: &Head, refusal: &Refusal) {

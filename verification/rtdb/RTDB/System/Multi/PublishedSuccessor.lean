@@ -8,6 +8,7 @@ namespace RTDB.System.Multi.PublishedSuccessor
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition
+open RTDB.Log.RootStore (Object RootPolicy RootRef RootWitness Transfer publish selected_iff syncWrites synced_transfer synced_value)
 open _root_.Logkeeper.Composition.Published
 open RootPublication CheckpointMaterial
 open RecoveredImage (Header Store Chunk writePages header)

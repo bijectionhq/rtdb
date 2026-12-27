@@ -113,15 +113,9 @@ proof fn a_fence_never_outlives_its_certificate(seconds: u64, nanos: u32)
 }
 
 /// A checkpoint that is the boundary of one sealed end is that of no other.
-proof fn a_checkpoint_is_the_boundary_of_one_end(through: u64, one: u64, other: u64, masked: u64, floor: u64)
-    requires boundary::is_boundary(true, through, one, masked, floor), boundary::is_boundary(true, through, other, masked, floor),
+proof fn a_checkpoint_is_the_boundary_of_one_end(through: u64, one: u64, other: u64)
+    requires boundary::is_boundary(true, through, one), boundary::is_boundary(true, through, other),
     ensures one == other,
-{
-}
-
-/// The last erase that a boundary root is certified with is one that its published checkpoint is taken with.
-proof fn a_derived_boundary_is_found_again(end: u64, scanned: u64, floor: u64)
-    ensures boundary::is_boundary(true, end, end, boundary::high(scanned, floor), floor),
 {
 }
 

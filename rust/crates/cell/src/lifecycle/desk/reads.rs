@@ -22,7 +22,7 @@ impl DeskReads {
     pub fn records(&self) -> RecordReads<'_> { self.0.records().reads() }
 
     /// The committed head of `db`, or `None` where it has none.
-    pub async fn suspension(&self, caller: &CallerScope, pool: &Pool, db: Db) -> Result<Option<HeadView>> {
+    pub async fn suspension(&self, caller: &CallerScope, pool: &Pool, db: Db) -> Result<Option<SealedView>> {
         let reply = self.ask(caller, pool, step::suspension(db)).await?;
         step::accept(step::take_head(reply)).map_err(|()| other_answer())
     }
@@ -37,7 +37,7 @@ impl DeskReads {
 
     async fn ask(
         &self, caller: &CallerScope, pool: &Pool, query: step::Query<Db>,
-    ) -> Result<step::Reply<HeadView, ForksView>> {
+    ) -> Result<step::Reply<SealedView, ForksView>> {
         let (pool, query) = step::request(pool.clone(), query);
         let read = match query {
             step::Query::Suspension(db) => LifecycleRead::Suspension { db },
@@ -45,7 +45,7 @@ impl DeskReads {
         };
         let answer = self.0.read(caller, LifecycleReadRequest { pool, read }).await?;
         Ok(match answer {
-            LifecycleReadAnswer::Head(head) => step::Reply::Head(head),
+            LifecycleReadAnswer::Suspension(head) => step::Reply::Head(head),
             LifecycleReadAnswer::Forks(page) => step::Reply::Forks(page),
             _ => step::Reply::Other,
         })

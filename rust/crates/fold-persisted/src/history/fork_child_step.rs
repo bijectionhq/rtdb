@@ -12,10 +12,6 @@ pub type Cap = (u64, u64, i64, Option<i64>);
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn predecessor(edge: Option<(u64, u64)>) -> Option<u64> {
-    match edge { Some(pair) => Some(pair.0), None => None }
-}
-
 pub open spec fn frontier(edge: Option<(u64, u64)>) -> Option<u64> {
     match edge { Some(pair) => Some(pair.1), None => None }
 }
@@ -23,13 +19,6 @@ pub open spec fn frontier(edge: Option<(u64, u64)>) -> Option<u64> {
 pub open spec fn equivalent(a: Cap, b: Cap) -> bool {
     a.0 == b.0 && a.1 == b.1 && a.2 == b.2 && a.3 == b.3
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == predecessor(edge),
-))]
-pub(crate) fn root_lsn(edge: Option<(u64, u64)>) -> Option<u64> {
-    match edge { Some((through, _)) => Some(through), None => None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

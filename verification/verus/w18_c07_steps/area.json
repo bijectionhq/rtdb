@@ -61,11 +61,6 @@
     "proof::window_step::with_relation": "rust/crates/typed/src/query/join_chain/window_step.rs",
     "proof::window_step::lacks_required": "rust/crates/typed/src/query/join_chain/window_step.rs",
     "proof::window_step::held_after": "rust/crates/typed/src/query/join_chain/window_step.rs",
-    "proof::head_evidence_step::fed_cause": "rust/crates/cell/src/head_evidence_step.rs",
-    "proof::head_evidence_step::fed": "rust/crates/cell/src/head_evidence_step.rs",
-    "proof::head_evidence_step::carried_member": "rust/crates/cell/src/head_evidence_step.rs",
-    "proof::head_evidence_step::names_successor": "rust/crates/cell/src/head_evidence_step.rs",
-    "proof::head_evidence_step::member": "rust/crates/cell/src/head_evidence_step.rs",
     "proof::head_evidence_step::tells_end": "rust/crates/cell/src/head_evidence_step.rs",
     "proof::head_evidence_step::is_recorded_drop": "rust/crates/cell/src/head_evidence_step.rs",
     "proof::head_evidence_step::after_head": "rust/crates/cell/src/head_evidence_step.rs",
@@ -93,7 +88,6 @@
     "proof::laws::a_later_relationship_reads_as_much": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::a_relationship_runs_at_one_place": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::an_empty_mask_holds_nothing": "verification/verus/w18_c07_steps/laws.rs",
-    "proof::laws::only_a_readable_seal_continues": "verification/verus/w18_c07_steps/laws.rs",
     "proof::born_step::matches_intent": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs"
   },
   "controls": {
@@ -858,91 +852,6 @@
         {
           "file": "rust/crates/typed/src/query/join_chain/window_step.rs",
           "function": "held_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_evidence_fed_cause": {
-      "defect": "Tells a seal with an unreadable memo as continued.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "find": "fn fed_cause(cause: Cause) -> Fed {\n    match cause {\n        Cause::Terminal { readable } => if readable { Fed::Continued } else { Fed::Unreadable },",
-          "replace": "fn fed_cause(cause: Cause) -> Fed {\n    match cause {\n        Cause::Terminal { .. } => Fed::Continued,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "function": "fed_cause",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_evidence_fed": {
-      "defect": "Tells a head that could not be explained as a drop.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "find": "        How::Dropped => Fed::Dropped,\n        How::Silent | How::Carried | How::Lost | How::Unexplained => fed_cause(cause),",
-          "replace": "        How::Dropped | How::Unexplained => Fed::Dropped,\n        How::Silent | How::Carried | How::Lost => fed_cause(cause),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "function": "fed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_evidence_carried_member": {
-      "defect": "Takes a split for a terminal seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "find": "        Cause::Split => Member::Split,",
-          "replace": "        Cause::Split => Member::TerminalSeal,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "function": "carried_member",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_evidence_names_successor": {
-      "defect": "Takes a terminal seal for a loss with a successor.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "find": "        Cause::Terminal { .. } | Cause::Split => false,",
-          "replace": "        Cause::Terminal { .. } | Cause::Split => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "function": "names_successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c07_evidence_member": {
-      "defect": "Tells a loss without a successor as one with it.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "find": "if names_successor(cause) { Some(Member::Lost) } else { None }",
-          "replace": "Some(Member::Lost)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_evidence_step.rs",
-          "function": "member",
           "category": "postcondition not satisfied"
         }
       ]

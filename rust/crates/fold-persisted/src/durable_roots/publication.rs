@@ -21,13 +21,13 @@ pub use published::PublishedCheckpoint;
 pub use stored::{Claim, PublishableNow, Stored, claim_outlasts};
 
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_log::physical::RootBasis;
+use rtdb_log::RootBasis;
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, RegisteredRoot, StagedRoot};
 use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
 use super::root_evidence::{can_put, same_root};
 use super::root_identity::parked_checkpoint;
-use super::{ColdImage, ColdRoot, RootNamed, malformed};
+use super::{ColdImage, ColdRoot, malformed};
 #[cfg(any(test, feature = "test-support"))]
 use super::RootRef;
 use rtdb_value::error::{Anomaly, Result};
@@ -67,9 +67,9 @@ pub async fn put_unstaged_root(
     put_root(store, &StagedRoot::fixture(db, epoch, certified.identity()), &certified, 0).await
 }
 
-/// Writes the root object of a `Cold` head after the log supplies its sealed checkpoint. A wake writes it
-/// again when it is missing, so a crash between the two leaves nothing a
-/// failover walks to without its object.
+/// Writes the root object that a park is about to name, on the checkpoint of the parker's own fence or of its live writer.
+/// It precedes the seal: a head holds the digest of its root alone, and the seal takes only a root that was read back
+/// ([`rtdb_log::ProvenRoot`]). An object whose seal never landed leaves with the upload tag of `epoch`.
 pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<ParkedObject> {
     let direct = match &image.basis {
         RootBasis::Checkpoint(checkpoint) => Some(checkpoint.as_ref()),
@@ -81,20 +81,6 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
     image.require_owner(db)?;
     let (object, bytes) = image.named_object(db, Some(epoch))?;
     CollectionRecords::new(store).store_parked(db, epoch, checkpoint, &object, bytes).await
-}
-
-/// [`put_cold`] when `db` holds no whole root object of `image`: a wake's repair of a park whose seal landed and whose
-/// object did not, or whose object is damaged since. The head gives the root and its checkpoint, so nothing is taken from
-/// the damaged object. It stays beside the new one, whose name carries this epoch, until collection retires it. An object
-/// it finds can lie under an ended claim, so it is no [`ParkedObject`]. A wake registers through
-/// [`super::register_woken_root`], which opens the object first.
-pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
-    let checkpoint = image.basis.checkpoint().ok_or_else(|| malformed("a parked root needs its checkpoint"))?;
-    let keys = super::object_keys_at(store, db, image.through).await?;
-    match super::select_listed(store, db, keys, Some(RootNamed::Checkpoint(&checkpoint.reference())), None).await?.or_older().0 {
-        Some(_) => Ok(()),
-        None => put_cold(store, db, epoch, image).await.map(drop),
-    }
 }
 
 /// The object is written only while the register holds `held` under no later epoch. The claim comes first, so a collector

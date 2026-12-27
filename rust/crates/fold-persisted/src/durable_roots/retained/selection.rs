@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_log::physical::{RootReference, digest_eq};
+use rtdb_log::physical::{SealedCut, digest_eq};
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_reclaim_ledger::collection::{PublishedRoot, RegisteredRoot};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -15,23 +15,26 @@ use vstd::prelude::*;
 pub(super) enum Selection<R> {
     Catalog,
     Object([u8; 32]),
-    Checkpoint(R),
+    Cut(R),
 }
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 pub(super) type Projection<R> = spec_fn(R) -> [u8; 32];
-pub(super) type Key = ((Seq<char>, Seq<char>, Seq<char>, u128), u64, [u8; 32], [u8; 32], u64);
+/// The position, the chain and the root digest of a cut.
+pub(super) type Key = (u64, [u8; 32], [u8; 32]);
 
-pub(super) open spec fn observed(s: Selection<RootReference>) -> Selection<Key> {
+pub(super) open spec fn key_of(cut: SealedCut) -> Key { (cut.through.0, cut.chain, cut.opaque_root_digest) }
+
+pub(super) open spec fn observed(s: Selection<SealedCut>) -> Selection<Key> {
     match s {
         Selection::Catalog => Selection::Catalog,
         Selection::Object(d) => Selection::Object(d),
-        Selection::Checkpoint(r) => Selection::Checkpoint(r.key()),
+        Selection::Cut(r) => Selection::Cut(key_of(r)),
     }
 }
 
-pub(super) open spec fn answer(a: Option<Selection<RootReference>>) -> Option<Selection<Key>> {
+pub(super) open spec fn answer(a: Option<Selection<SealedCut>>) -> Option<Selection<Key>> {
     match a { Some(s) => Some(observed(s)), None => None }
 }
 
@@ -40,7 +43,7 @@ pub(super) open spec fn selects<R>(a: Option<Selection<R>>, r: R, key: Projectio
         None => false,
         Some(Selection::Catalog) => true,
         Some(Selection::Object(d)) => key(r) == d,
-        Some(Selection::Checkpoint(held)) => held == r,
+        Some(Selection::Cut(held)) => held == r,
     }
 }
 
@@ -52,18 +55,18 @@ pub(super) open spec fn intersection<R>(
         Selection::Object(d) => match b {
             Selection::Catalog => Some(a),
             Selection::Object(e) => if d == e { Some(a) } else { None },
-            Selection::Checkpoint(r) => if key(r) == d { Some(b) } else { None },
+            Selection::Cut(r) => if key(r) == d { Some(b) } else { None },
         },
-        Selection::Checkpoint(r) => if selects(Some(b), r, key) { Some(a) } else { None },
+        Selection::Cut(r) => if selects(Some(b), r, key) { Some(a) } else { None },
     }
 }
 
-// One exact checkpoint has a witness even if many references can
-// point at one image. Its other fields cannot be coarsened to a digest.
+// One exact cut has a witness even if many cuts can
+// name one image. Its other fields cannot be coarsened to a digest.
 pub(super) proof fn exact<R>(a: Selection<R>, r: R, key: Projection<R>)
     ensures
-        intersection(a, Selection::Checkpoint(r), key) ==
-            if selects(Some(a), r, key) { Some(Selection::Checkpoint(r)) } else { None },
+        intersection(a, Selection::Cut(r), key) ==
+            if selects(Some(a), r, key) { Some(Selection::Cut(r)) } else { None },
 {}
 
 pub(super) proof fn meet_iff<R>(a: Selection<R>, b: Selection<R>, key: Projection<R>, r: R)
@@ -112,7 +115,7 @@ pub(super) proof fn recheck<R>(items: Seq<Selection<R>>, key: Projection<R>, r: 
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl Selection<RootReference> {
+impl Selection<SealedCut> {
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.0 == entry.key(),
         out.1 == match entry.constraint() { Some(d) => Self::Object(d), None => Self::Catalog },
@@ -125,10 +128,10 @@ impl Selection<RootReference> {
         (entry.root(), selection)
     }
 
-    /// Preserve the original pool, chain and masking position even
-    /// when two references carry the same whole-image digest.
+    /// Preserve the position and the chain even when two cuts carry the
+    /// same whole-image digest.
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        ensures answer(out) == intersection(observed(self), observed(other), |k: Key| k.3),
+        ensures answer(out) == intersection(observed(self), observed(other), |k: Key| k.2),
     ))]
     pub(super) fn meet(self, other: Self) -> Option<Self> {
         match (self, other) {
@@ -136,11 +139,13 @@ impl Selection<RootReference> {
             (Self::Object(a), Self::Object(b)) => {
                 if digest_eq(&a, &b) { Some(Self::Object(a)) } else { None }
             }
-            (Self::Object(d), Self::Checkpoint(r)) | (Self::Checkpoint(r), Self::Object(d)) => {
-                if digest_eq(&d, &r.root) { Some(Self::Checkpoint(r)) } else { None }
+            (Self::Object(d), Self::Cut(r)) | (Self::Cut(r), Self::Object(d)) => {
+                if digest_eq(&d, &r.opaque_root_digest) { Some(Self::Cut(r)) } else { None }
             }
-            (Self::Checkpoint(a), Self::Checkpoint(b)) => {
-                if a == b { Some(Self::Checkpoint(a)) } else { None }
+            (Self::Cut(a), Self::Cut(b)) => {
+                let same = a.through.0 == b.through.0 && digest_eq(&a.chain, &b.chain)
+                    && digest_eq(&a.opaque_root_digest, &b.opaque_root_digest);
+                if same { Some(Self::Cut(a)) } else { None }
             }
         }
     }

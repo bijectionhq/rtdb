@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use logkeeper_contract::{Head, Lsn, Refusal};
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
 use rtdb_catalog::Admission;
-use rtdb_fold_persisted::{catalog::roots::Catalogs, durable_roots::{ColdImage, ColdRoot, object_at, retained::RegisteredRetainedRoot}};
+use rtdb_fold_persisted::{catalog::roots::Catalogs, durable_roots::{ColdImage, ColdRoot, StoredRoots, object_at, retained::RegisteredRetainedRoot}};
 use crate::recovery::walk_for_read;
 use rtdb_log::{
     DatabaseLog, FreshCut, FreshProbe,
@@ -529,20 +529,26 @@ impl FamilyCapture {
             SettledStream::Head { head, epoch, through } => self.read_settled_member(log, family, head, epoch, through).await,
             // H.19 G11 step 3: a pending private rewind settled by its fenced segment is captured from its base, whether or not
             // the rewind landed and whether or when it is exposed; never waiting on exposure or on the restorer.
-            SettledStream::PrivateRewind { base } => self.read_restore_base(log.database(), &base).await,
+            SettledStream::PrivateRewind { base } => self.read_restore_base(&log, &base).await,
         }
     }
 
     /// H.19 G11 step 3: the parked base of `member`'s pending private rewind, opened at the registered retained root
     /// `open_restore_base` required. A rewind re-exposes only versions retained there, so its full retained history of held
     /// units, undone intervals included (G10), is a superset of both outcomes of the rewind.
-    async fn read_restore_base(&self, member: Uuid, base: &Head) -> Result<Committed> {
-        let image = ColdImage::of_cold_head(base).ok_or_else(fork_fence::fenced)?;
+    async fn read_restore_base(&self, log: &DatabaseLog, base: &Head) -> Result<Committed> {
+        let member = log.database();
+        let image = self.parked_root(log, base).await?;
         let cold = image.opened()?;
         if let ColdRoot::Root(_) = cold.root() {
             RegisteredRetainedRoot::parked(self.store.as_ref(), member, &image).await?;
         }
         Committed::from_cold(member, &self.catalogs, self.adapter_receipt_retention, &cold).await
+    }
+
+    async fn parked_root(&self, log: &DatabaseLog, parked: &Head) -> Result<ColdImage> {
+        let cut = parked.cut().ok_or_else(fork_fence::fenced)?;
+        StoredRoots(self.store.as_ref()).image(&log.db, cut).await?.ok_or_else(fork_fence::fenced)
     }
 
     /// H.16, H.15.2: settles every stream of each strict descendant of `issuer` for `instance`, found by one registry
@@ -563,7 +569,7 @@ impl FamilyCapture {
             let settled = settle_stream(store, family, issuer, instance, &sibling, self.hold_lease, takeover, self.monotonic.as_ref()).await?;
             // A pending rewind's fenced segment, an ended log: no stream of the member appends.
             let SettledStream::Head { head, epoch, through } = settled else { continue };
-            if matches!(head, Head::End { .. }) {
+            if matches!(head, Head::Ended { .. }) {
                 continue;
             }
             self.read_settled_member(sibling, family, head, epoch, through).await?;
@@ -576,11 +582,8 @@ impl FamilyCapture {
     ) -> Result<Committed> {
         let member = log.database();
         let (image, reader) = match &head {
-            Head::Cold(_) => (
-                ColdImage::of_cold_head(&head).ok_or_else(fork_fence::fenced)?,
-                None,
-            ),
-            Head::Hot { .. } => {
+            Head::Sealed { .. } => (self.parked_root(&log, &head).await?, None),
+            Head::Open { .. } => {
                 let segment = head.segment().ok_or_else(fork_fence::fenced)?;
                 let (image, tail) = walk_for_read(&log, self.store.as_ref(), &segment).await?;
                 let monotonic = Arc::clone(&self.monotonic);
@@ -598,7 +601,7 @@ impl FamilyCapture {
                     });
                 (image, Some(reader))
             }
-            Head::End { .. } => return Err(fork_fence::fenced()),
+            Head::Ended { .. } => return Err(fork_fence::fenced()),
         };
         let mut state = Committed::from_cold(
             member,
@@ -737,7 +740,7 @@ pub enum SettledStream {
 
 /// HG3′ (H.1.2, H.8, H.19 G1, G11): the instance is already in the slot, so the lease is read before the keeper cut.
 /// Settled iff (a) no lease, (b) `Ended` through its last, (c) `Open` having seen a generation at or after the
-/// instance's add, through its sent extent, or (d) a newer tenure, a `Cold` or `End` head, or a fenced private
+/// instance's add, through its sent extent, or (d) a newer tenure, a parked or ended head, or a fenced private
 /// segment. An `Opening` lease settles only by (d). Never by age: past `HOLD_ARM_WAIT` the capture cannot complete.
 pub async fn settle_stream(
     store: &UnitStore, family: Uuid, asker: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
@@ -766,18 +769,18 @@ pub async fn settle_stream(
                 Err(error) => return Err(rtdb_log::log_error(error)),
             };
             log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-            if matches!(observed.value, Head::End { .. }) {
+            if matches!(observed.value, Head::Ended { .. }) {
                 let through = observed.value.recorded();
                 return Ok(SettledStream::Head { head: observed.value, epoch, through });
             }
             let fresh = probe.cut().await?;
             let through = fresh.position();
             let pair = match (&observed.value, fresh) {
-                (Head::Cold(image), FreshCut::Cold { .. }) => CutPair::Cold(image.cut.through.0, through.0),
-                (head @ Head::Hot { .. }, FreshCut::Hot { segment, .. }) =>
+                (Head::Sealed { cut, .. }, FreshCut::Cold { .. }) => CutPair::Cold(cut.through.0, through.0),
+                (head @ Head::Open { .. }, FreshCut::Hot { segment, .. }) =>
                     CutPair::Hot(head.segment().map(|own| own.id.0), segment.0),
-                (Head::Cold(_), FreshCut::Hot { .. }) | (Head::Hot { .. }, FreshCut::Cold { .. })
-                | (Head::End { .. }, _) => CutPair::Changed,
+                (Head::Sealed { .. }, FreshCut::Hot { .. }) | (Head::Open { .. }, FreshCut::Cold { .. })
+                | (Head::Ended { .. }, _) => CutPair::Changed,
             };
             if hold_step::stream_settles(
                 pair, log.scoped_heads().is_some(), lease.map(|held| held.epoch), epoch,

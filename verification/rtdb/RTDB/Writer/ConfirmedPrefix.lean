@@ -15,19 +15,20 @@ def doubted (fenced unknown nowFenced nowUnknown : Bool) : Bool :=
 def stands (owns suspect live : Bool) : Prop :=
   owns = true ∧ suspect = false ∧ live = true
 
-def covers (through target masking : Nat) : Prop :=
-  max target masking ≤ through
+def covers (through target : Nat) : Prop :=
+  target ≤ through
 
-/-- Every record required by the read, including any later masking record, lies in the captured head.
+/-- Every record that the read must see lies in the captured head. An erase that the cut must respect is a masking
+record at or below the target, so it is one of them.
 Both stands must be clear even when one has replaced the other. -/
-theorem answered_capture {head through target masking : Nat}
+theorem answered_capture {head through target : Nat}
     {owed owns fenced unknown nowFenced nowUnknown live : Bool}
     (taken : capture head owed = some through)
     (current : stands owns (doubted fenced unknown nowFenced nowUnknown) live)
-    (covered : covers through target masking) :
+    (covered : covers through target) :
     owed = false ∧ through = head ∧ owns = true ∧ live = true ∧
       fenced = false ∧ unknown = false ∧ nowFenced = false ∧ nowUnknown = false ∧
-      ∀ record, record ≤ target ∨ record ≤ masking → record ≤ head := by
+      ∀ record, record ≤ target → record ≤ head := by
   have cleared : owed = false ∧ through = head := by
     cases owed <;> simp [capture] at taken
     exact ⟨rfl, taken.symm⟩
@@ -37,16 +38,15 @@ theorem answered_capture {head through target masking : Nat}
   refine ⟨cleared.1, cleared.2, owner, active, clear.1.1, clear.1.2, clear.2.1, clear.2.2, ?_⟩
   intro record required
   rw [← cleared.2]
-  exact Nat.le_trans (required.elim (fun h => Nat.le_trans h (Nat.le_max_left target masking))
-    (fun h => Nat.le_trans h (Nat.le_max_right target masking))) covered
+  exact Nat.le_trans required covered
 
 /-- An acknowledged record at or before the fresh target cannot be missing from an answering prefix. -/
-theorem acknowledged_record {record durable applied target masking through : Nat} {readback : Bool}
+theorem acknowledged_record {record durable applied target through : Nat} {readback : Bool}
     (ack : Read.Ack.mayAcknowledge record durable applied readback = true)
-    (requested : durable ≤ target) (covered : covers through target masking) :
+    (requested : durable ≤ target) (covered : covers through target) :
     record ≤ through := by
   have held := ((Read.Ack.ack_gate record durable applied readback).mp ack).2.1
   unfold covers at covered
-  exact Nat.le_trans (Nat.le_trans held requested) (Nat.le_trans (Nat.le_max_left target masking) covered)
+  exact Nat.le_trans (Nat.le_trans held requested) covered
 
 end RTDB.Writer.ConfirmedPrefix

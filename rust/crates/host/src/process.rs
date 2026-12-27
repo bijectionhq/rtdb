@@ -112,9 +112,14 @@ pub struct NodeDomain {
     pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
 
+/// The one resolver of the process, which [`LogkeeperLogs::over`] makes with the verifier of its log.
+pub(crate) fn root_resolver(logs: &rtdb_cell::lifecycle::LifecycleLogs) -> Result<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>> {
+    logs.parent_roots.clone().ok_or_else(|| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, "The logs of the process name no resolver of roots"))
+}
+
 /// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings, for a node (which disposes
 /// of its databases' key series and therefore requires `Keys::Retiring`). Its databases charge their memory to a scope
-/// of the process's `memory`, report to and read from the pool `seat` names, and remember fork parents' roots in
+/// of the process's `memory`, report to and read from the pool `seat` names, and resolve the roots that heads name through
 /// `parent_roots`. With `cache`, the node's disk cache, its immutable objects are read from that cache, then from the
 /// zone peer the cache consults, then from storage. Each database derives its iids from its fork family's lineage
 /// secret, from the domain's key home; its log records are sealed by Logkeeper's client under each segment's own key
@@ -1017,8 +1022,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;
                 let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
-                let parent_roots = settings.logs.parent_roots.clone()
-                    .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
+                let parent_roots = root_resolver(&settings.logs)?;
                 let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
                 let grants = rtdb_cell_records::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
                 let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::with_proof_clock(
@@ -1707,8 +1711,7 @@ async fn stateless_analytical_node(
             |configuration, cache, metrics| {
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;
-                let parent_roots = settings.logs.parent_roots.clone()
-                    .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
+                let parent_roots = root_resolver(&settings.logs)?;
                 let grants = rtdb_cell_records::grant_roots::GrantSource::new(
                     settings.registers.directory().shared().clone(), cell.clone(), pool.clone(),
                 );
@@ -1727,6 +1730,9 @@ async fn stateless_analytical_node(
                     &settings.runtime,
                 )?;
                 let cache_bytes = opener.settings().cache_bytes;
+                let seal_history = rtdb_cell_records::seal_history::SealHistory::new(
+                    opener.buffers().object_store().clone(), opener.domain_name().into(),
+                );
                 let views = rtdb_cell::cut_views::CutViews::new(
                     pool.clone(),
                     own_log.clone(),
@@ -1749,6 +1755,7 @@ async fn stateless_analytical_node(
                     pool_watch: Some(PoolWatch::new(
                         pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
                     )),
+                    seal_history: Some(seal_history),
                     incidents: Some(incidents),
                     census_client_roots: configuration.census_client_roots.clone(),
                     ..Default::default()

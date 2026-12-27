@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentGenesis, SegmentId, chain_base};
 use rtdb_reclaim_ledger::seal_archive::Archive;
-use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
+use rtdb_log::{DatabaseLog, log_address::names, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
@@ -68,7 +68,7 @@ impl SealHistory {
 
     pub(crate) async fn kept_frame(&self, log: &DatabaseLog, at: Lsn) -> rtdb_value::error::Result<Option<SealedFrame>> {
         Ok(archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.now().replication()).await?
-            .filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
+            .filter(|frame| names(&frame.witness.genesis.log_ref, &log.db)))
     }
 
     pub fn archive(&self, log: &DatabaseLog) -> Archive<'_> {
@@ -83,13 +83,13 @@ impl SealHistory {
     }
 
     pub async fn kept_any_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
-        archived_birth(&self.archive(log), |db| db.same_database(&log.db)).await
+        archived_birth(&self.archive(log), |born| born.same_database(&log.db)).await
     }
 
     pub async fn page(
         &self, log: &DatabaseLog, start: HistoryStart, through: Lsn, max: usize,
     ) -> Result<Vec<SealedFrames>, HistoryError> {
-        let database = rtdb_log::log_address::database(&log.db);
+        let database = log.database();
         let archive = Archive::new(self.store.as_ref(), &self.domain, database, log.verifier.now().replication());
         let at = match &start {
             HistoryStart::After(after) => batch(after)?.last,
@@ -109,16 +109,16 @@ impl SealHistory {
         let observed = log.observe_head().await.map_err(log_error)?;
         log.check_head(&observed.head.value).map_err(log_error)?;
         let ended = match &observed.head.value {
-            Head::End { end, .. } => Some(end.0),
-            Head::Hot { .. } | Head::Cold(_) => None,
+            Head::Ended { cut, .. } => Some(cut.through.0),
+            Head::Open { .. } | Head::Sealed { .. } => None,
         };
-        match page_step::restore_source(observed.head.pool == log.db.pool, ended) {
+        match page_step::restore_source(log.holds_pool(&observed.head), ended) {
             RestoreSource::Local => return Ok(observed),
             RestoreSource::Retired(end) => return Err(HistoryError::Retired(end)),
             RestoreSource::Departure => {}
         }
         let (cell, pool) = here;
-        let db = rtdb_store::register::Db(rtdb_log::log_address::database(&log.db));
+        let db = rtdb_store::register::Db(log.database());
         Err(match registers.control_records().departure(cell, pool, db, &observed.head).await.map_err(HistoryError::Read)? {
             crate::records::Departure::Moved(route) => {
                 HistoryError::Moved { pool: route.pool, route_generation: route.generation }
@@ -237,7 +237,7 @@ impl SealHistory {
                     .map(|(live, _)| live.genesis),
             };
             let checked = held.map(|genesis| {
-                let usable = page_step::usable_genesis(genesis.db.same_database(&log.db), genesis.well_formed());
+                let usable = page_step::usable_genesis(names(&genesis.log_ref, &log.db), genesis.well_formed());
                 let opens = usable && page_step::opens_at(genesis.base.0, first.0, genesis.id() == segment, chain_base(segment) == chain);
                 (genesis, opens)
             });
@@ -252,7 +252,7 @@ impl SealHistory {
     async fn check_anchor(archive: &Archive<'_>, log: &DatabaseLog, after: &WriterSeal) -> Result<(), HistoryError> {
         let signed = batch(after)?;
         let at = signed.last;
-        if !page_step::usable_genesis(after.genesis.db.same_database(&log.db), after.genesis.well_formed()) {
+        if !page_step::usable_genesis(names(&after.genesis.log_ref, &log.db), after.genesis.well_formed()) {
             return Err(HistoryError::Discontinuous);
         }
         let mut source = Source::Archive;
@@ -330,7 +330,7 @@ impl SealHistory {
                 Some(frame) => frame,
                 None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable)?,
             };
-            if !page_step::archived_frame(frame.position()?.0, boundary.0, frame.witness.genesis.db.same_database(&log.db)) {
+            if !page_step::archived_frame(frame.position()?.0, boundary.0, names(&frame.witness.genesis.log_ref, &log.db)) {
                 return Err(HistoryError::Discontinuous);
             }
             if first == Some(boundary) && let Some((segment, chain)) = genesis {
@@ -363,7 +363,7 @@ fn links(log: &DatabaseLog, prior: &PageAnchor, genesis: &SegmentGenesis, seal: 
         )),
     };
     if !page_step::same_history(
-        genesis.db.same_database(&log.db), genesis.well_formed(), prior.genesis.feed_key == genesis.feed_key,
+        names(&genesis.log_ref, &log.db), genesis.well_formed(), prior.genesis.feed_key == genesis.feed_key,
     ) {
         return Ok(false);
     }

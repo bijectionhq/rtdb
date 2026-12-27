@@ -56,7 +56,7 @@ open _root_.Logkeeper.NativeMoves (Backed runCalls Since.here dead_in_run verifi
 open _root_.Logkeeper.ReplacedWriter (CallsAt Dead UnderCeiling inRun)
 open _root_.Logkeeper.RegisterElection (keepsPast)
 open _root_.Logkeeper.Licence (Later)
-open _root_.Logkeeper.Composition (RootRef)
+open RTDB.Log.RootStore (RootRef)
 open Multi.RecoveredImage (Store)
 open Multi.RegisteredDrop (Entry Trim Past Passes Newest)
 open WriterReplacement (Execution)
