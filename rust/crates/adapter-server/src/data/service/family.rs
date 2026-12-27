@@ -195,29 +195,15 @@ impl DataService {
         &self, request: Request<proto::DescendantBindingProbeRequest>,
     ) -> Result<Response<proto::DescendantBindingProbeReply>, Status> {
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
-        let body_bytes = request.get_ref().encoded_len();
-        let page = if request.get_ref().routed.is_some() {
-            let UnaryRequest { admitted, metadata, body, _charge, controls, .. } =
-                self.unary_request(request, UnaryBudget::Message(32))?;
-            let page = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, async {
+        let peer = PublicCall::of(&request)?;
+        let _charged = charge(peer.memory(), request.get_ref().encoded_len(), 32)?;
+        let origin = RequestOrigin { relayed: true, ..Default::default() };
+        let page = peer.cancellation().run_until_cancelled(
+            async {
                 let family = self.family_subjects().ok_or_else(incomplete)?;
-                family.read_descendant_probe(
-                    body, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
-                ).await
-            }, relay_effect(Verb::DescendantBindingProbe)).await??;
-            self.check_account(&admitted, relay_effect(Verb::DescendantBindingProbe)).await?;
-            page
-        } else {
-            let peer = PublicCall::of(&request)?;
-            let _charged = charge(peer.memory(), body_bytes, 32)?;
-            let origin = RequestOrigin { relayed: true, ..Default::default() };
-            peer.cancellation().run_until_cancelled(
-                async {
-                    let family = self.family_subjects().ok_or_else(incomplete)?;
-                    family.read_descendant_probe(request.into_inner(), origin, None, peer.cancellation()).await
-                },
-            ).await.ok_or_else(incomplete)??
-        };
+                family.read_descendant_probe(request.into_inner(), origin, peer.cancellation()).await
+            },
+        ).await.ok_or_else(incomplete)??;
         handoff_member(page, &egress)
     }
 }

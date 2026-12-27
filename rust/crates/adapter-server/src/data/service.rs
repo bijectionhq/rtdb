@@ -2080,18 +2080,6 @@ where
         .server_streaming(crate::dispatch::Handler::new(forward), request).await
 }
 
-/// Decode a routed member exchange at cell ingress before sending it to the target pool.
-pub async fn serve_forwarded_member<M, R, F, Fut>(request: http::Request<Body>, forward: F) -> http::Response<Body>
-where
-    M: prost::Name + Default + Send + 'static,
-    R: Message + Send + 'static,
-    F: FnOnce(Request<M>) -> Fut,
-    Fut: Future<Output = Result<Response<R>, Status>>,
-{
-    crate::dispatch::grpc(CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
-        .unary(crate::dispatch::Handler::new(forward), request).await
-}
-
 fn decode_place_census_args(
     body: &proto::PlaceCensusRequest,
 ) -> Result<(rtdb_typed::model::TableName, rtdb_typed::place_census::Start, std::num::NonZeroUsize), Status> {

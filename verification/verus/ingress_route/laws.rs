@@ -129,13 +129,9 @@ fn header_probe_advances(names: &[u8], from: usize, feature: &[u8])
     }
 }
 
-/// A member path dispatches only a named operation and only a family-subject read opens a scan.
-fn family_dispatch(page: bool, probe: bool, subjects: bool) {
-    let member = family::member_exchange(page, probe);
+/// Only a family-subject read opens a scan.
+fn family_dispatch(subjects: bool) {
     let read = family::read_exchange(subjects);
-    assert(member is Refused <==> !page && !probe);
-    assert(member is Page <==> page);
-    assert(member is BindingProbe <==> !page && probe);
     assert(read is Stream <==> !subjects);
 }
 

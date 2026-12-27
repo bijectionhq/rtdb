@@ -825,8 +825,11 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
         }, &chain);
         point.metadata_mut().insert("authorization", authorization.parse().unwrap());
         rtdb_wire::grpc::pool::target_family_member(&mut point, &pool_b, &pool_a);
-        let member = data_client.family_member_page(point).await.unwrap().into_inner();
-        assert_eq!(member.member_database_id.as_ref(), child_id.0.as_bytes());
+        assert_eq!(data_client.family_member_page(point).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+        let mut probe = with_chain(data::DescendantBindingProbeRequest::default(), &chain);
+        probe.metadata_mut().insert("authorization", authorization.parse().unwrap());
+        rtdb_wire::grpc::pool::target_family_member(&mut probe, &pool_b, &pool_a);
+        assert_eq!(data_client.descendant_binding_probe(probe).await.unwrap_err().code(), tonic::Code::PermissionDenied);
         drop(data_client);
     }).await;
 }

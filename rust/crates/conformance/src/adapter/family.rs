@@ -195,25 +195,9 @@ impl Adapter {
         let request = self.request(wire::Empty {});
         let features = self.data.capabilities(request).await?.into_inner().features;
         assert!(features.iter().any(|name| name == rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE));
-        let Route::Root { pool: home, remote, .. } = &mut self.route else { return Err("missing remote child".into()) };
+        let Route::Root { remote, .. } = &mut self.route else { return Err("missing remote child".into()) };
         let unit = remote.propose(9).await?;
         let descendant = DatabaseId(remote.target.id);
-        let Route::Member(away) = &remote.route else { unreachable!() };
-        let (home, away) = (home.clone(), away.clone());
-        let binding = reference(9, BindingIntent::Adopt { unit, descendant });
-        let mut request = self.request(wire::DescendantBindingProbeRequest {
-            delegation: None, parent_request_digest: vec![9; 32].into(),
-            bindings: vec![typed::append::binding_ref_to_wire(&binding)],
-            routed: Some(wire::RoutedFamilyMember {
-                root: Bytes::copy_from_slice(&self.target.id), member: Bytes::copy_from_slice(&descendant.0),
-                authorized_pool: home.as_str().to_owned(),
-            }),
-        });
-        pool::target_family_member(&mut request, &away, &home);
-        let reply = self.data.descendant_binding_probe(request).await?.into_inner();
-        assert_eq!(reply.bindings.len(), 1);
-        assert!(matches!(&reply.bindings[0].state, Some(wire::binding_probe_result::State::Live(live))
-            if live.unit.as_ref() == unit.bytes() && live.issued > 0));
         let parent = self.mint(9, 10).await?;
         applied(self.put_bound(9, reference(9, BindingIntent::Propose(parent))).await?)?;
         self.check_hits(9, parent, descendant, unit).await

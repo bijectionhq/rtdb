@@ -3247,8 +3247,6 @@ class ProtocolsShellTests(ShellCase):
             ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
              "Arc::clone(&self).channel(target, hint, false).await?;\n        let mut peer",
              "Arc::clone(&self).channel(home.clone(), hint, false).await?;\n        let mut peer"),
-            ("FX1 an explicit member exchange refuses a pool delegation before forwarding",
-             "ingress_step::client_member(delegation.is_some(), routed.is_some())", "ingress_step::client_member(false, routed.is_some())"),
             ("FX2 the target admits only the original routed client's cell-root grant",
              "of_operator: matches!(capability.root(), rtdb_trust::capability::RootRef::Operator(_)),", "of_operator: true,"),
             ("FX2 the target admits only the original routed client's cell-root grant",

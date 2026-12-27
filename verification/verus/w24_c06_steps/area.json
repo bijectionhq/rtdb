@@ -31,7 +31,6 @@
     "proof::family_step::names_feature": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::next_name": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::read_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::member_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::failure": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -204,23 +203,6 @@
         {
           "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
           "function": "read_exchange",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c06_family_member_exchange": {
-      "defect": "Reads a page for every other path.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "        MemberExchange::Refused\n",
-          "replace": "        MemberExchange::Page\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "function": "member_exchange",
           "category": "postcondition not satisfied"
         }
       ]

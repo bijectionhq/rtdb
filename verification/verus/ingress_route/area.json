@@ -23,7 +23,6 @@
     "proof::family_step::names_feature": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::next_name": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::read_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
-    "proof::family_step::member_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::failure": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::ingress_call_step::feed_claim": "rust/crates/adapter-server/src/ingress_call_step.rs",
     "proof::ingress_call_step::feed_end": "rust/crates/adapter-server/src/ingress_call_step.rs",
@@ -131,23 +130,6 @@
         {
           "file": "verification/verus/ingress_route/laws.rs",
           "function": "header_probe_advances",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "page_and_probe_are_reversed": {
-      "defect": "A member page is dispatched as a binding probe.",
-      "mutate": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "find": "family::member_exchange(page, probe)",
-          "replace": "family::member_exchange(probe, page)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "family_dispatch",
           "category": "assertion failed"
         }
       ]

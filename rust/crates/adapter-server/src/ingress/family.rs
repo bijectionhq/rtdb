@@ -5,7 +5,7 @@ use std::result::Result;
 use futures::stream::{self, BoxStream};
 use rtdb_adapter_api::{DataClient, data::v1 as proto, data_paths};
 use crate::protocol::status::unsupported_status;
-use crate::data::service::{MAX_MESSAGE_BYTES, serve_forwarded_member, serve_forwarded_read};
+use crate::data::service::{MAX_MESSAGE_BYTES, serve_forwarded_read};
 use rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
 use rtdb_wire::grpc::pool::target_family_member;
 use tokio::sync::mpsc;
@@ -17,7 +17,7 @@ use proto::{family_scan_command::Command, family_scan_step::Step};
 #[path = "family_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
-use family_step::{Failure, MemberExchange, ReadExchange};
+use family_step::{Failure, ReadExchange};
 
 const FAMILY_HITS_FEATURE: &[u8] = b"typed.family-subject-hits";
 
@@ -210,82 +210,6 @@ impl RoutedIngress {
         })
     }
 
-    pub(super) fn forward_member_exchange(
-        self: Arc<Self>,
-        request: http::Request<Body>,
-        target: PoolName,
-        hint: Arc<str>,
-        fence: Arc<StreamEgress>,
-        report_deadline: bool,
-    ) -> BoxFuture<'static, http::Response<Body>> {
-        Box::pin(async move {
-            let path = request.uri().path();
-            match family_step::member_exchange(path == data_paths::FAMILY_MEMBER_PAGE, path == data_paths::DESCENDANT_BINDING_PROBE) {
-                MemberExchange::Page => {
-                    serve_forwarded_member(
-                        request,
-                        move |call: Request<proto::FamilyMemberPageRequest>| -> BoxFuture<'static, Result<Response<proto::FamilyMemberPageReply>, Status>> {
-                            Box::pin(async move {
-                                require_client_member(
-                                    call.get_ref().delegation.as_ref(),
-                                    call.get_ref().routed.as_ref(),
-                                )?;
-                                let channel = Arc::clone(&self).channel(target, hint, false).await?;
-                                let mut peer = self.data_client(channel.channel);
-                                require_family_relay(&mut peer, call.metadata()).await?;
-                                let anchor = RelayAnchor::sample(self.effects.monotonic());
-                                let reply = peer.family_member_page(call).await.map_err(negotiated)?;
-                                self.forward_member_answer(reply, &channel.peer, &fence, &anchor, report_deadline)
-                            })
-                        },
-                    )
-                    .await
-                }
-                MemberExchange::BindingProbe => {
-                    serve_forwarded_member(
-                        request,
-                        move |call: Request<proto::DescendantBindingProbeRequest>| -> BoxFuture<'static, Result<Response<proto::DescendantBindingProbeReply>, Status>> {
-                            Box::pin(async move {
-                                require_client_member(
-                                    call.get_ref().delegation.as_ref(),
-                                    call.get_ref().routed.as_ref(),
-                                )?;
-                                let channel = Arc::clone(&self).channel(target, hint, false).await?;
-                                let mut peer = self.data_client(channel.channel);
-                                require_family_relay(&mut peer, call.metadata()).await?;
-                                let anchor = RelayAnchor::sample(self.effects.monotonic());
-                                let reply = peer
-                                    .descendant_binding_probe(call)
-                                    .await
-                                    .map_err(negotiated)?;
-                                self.forward_member_answer(reply, &channel.peer, &fence, &anchor, report_deadline)
-                            })
-                        },
-                    )
-                    .await
-                }
-                MemberExchange::Refused => unsupported_status(FAMILY_RELAY_FEATURE, "Only a family member exchange is relayed here").into_http(),
-            }
-        })
-    }
-
-    fn forward_member_answer<T>(
-        &self,
-        mut reply: Response<T>,
-        peer: &RelaySession,
-        fence: &StreamEgress,
-        anchor: &RelayAnchor,
-        report_deadline: bool,
-    ) -> Result<Response<T>, Status> {
-        let witness = self.fence_family_answer(
-            peer, fence,
-            relay_witness(reply.metadata()).ok_or_else(unavailable)?,
-            anchor,
-        )?;
-        set_witness(reply.metadata_mut(), &witness, report_deadline)?;
-        Ok(reply)
-    }
-
     async fn forward_family_member(
         self: Arc<Self>,
         client: Arc<IngressClient>,
@@ -385,18 +309,6 @@ async fn require_family_relay(
     Ok(())
 }
 
-fn require_client_member(
-    delegation: Option<&proto::MemberReadDelegation>,
-    routed: Option<&proto::RoutedFamilyMember>,
-) -> Result<(), Status> {
-    if !ingress_step::client_member(delegation.is_some(), routed.is_some()) {
-        return Err(forbidden_status(
-            "Cell ingress requires a client-authenticated family member request",
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -411,20 +323,5 @@ mod tests {
         }
         assert!(relay_absent(&Status::unimplemented("missing"), false));
         assert!(!relay_absent(&Status::unavailable("lost"), true));
-    }
-
-    #[test]
-    fn ingress_refuses_pool_delegation_on_both_member_exchanges() {
-        let routed = proto::RoutedFamilyMember::default();
-        let delegation = proto::MemberReadDelegation::default();
-        assert!(require_client_member(None, Some(&routed)).is_ok());
-        assert_eq!(
-            require_client_member(Some(&delegation), Some(&routed))
-                .unwrap_err()
-                .code(),
-            tonic::Code::PermissionDenied
-        );
-        assert!(require_client_member(Some(&delegation), None).is_err());
-        assert!(require_client_member(None, None).is_err());
     }
 }

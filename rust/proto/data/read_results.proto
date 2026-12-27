@@ -23,7 +23,7 @@ message MemberReadDelegation {
   optional rtdb.admission.v1.CapabilityKey account = 7;
 }
 
-// A client-authenticated member exchange through the same cell's ingress.
+// A member page that the cell's ingress asks for in a scan, under the grant of its client.
 message RoutedFamilyMember {
   bytes root = 1;
   bytes member = 2;
@@ -71,12 +71,13 @@ message FamilyMemberPageReply {
   FamilyMemberPosition next = 8;
 }
 
-// Point probes use the same member authority as family pages.
+// A node asks another node of its pool, under the same delegation as a family page.
 message DescendantBindingProbeRequest {
   MemberReadDelegation delegation = 1;
   bytes parent_request_digest = 2;
   repeated UnitBindingRef bindings = 3;
-  RoutedFamilyMember routed = 4;
+  reserved 4;
+  reserved "routed";
 }
 
 // Private cell ingress exchange. Open is first, then one result per requested member.

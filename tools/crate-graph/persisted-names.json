@@ -3704,7 +3704,6 @@
    "rtdb.data.v1.DescendantBindingProbeRequest.bindings=3",
    "rtdb.data.v1.DescendantBindingProbeRequest.delegation=1",
    "rtdb.data.v1.DescendantBindingProbeRequest.parent_request_digest=2",
-   "rtdb.data.v1.DescendantBindingProbeRequest.routed=4",
    "rtdb.data.v1.Describe.table=1",
    "rtdb.data.v1.Described.PreparedIndex.coverage=5",
    "rtdb.data.v1.Described.PreparedIndex.expires_at_micros=4",
@@ -20311,6 +20310,12 @@
     "serde.variant Request::FenceRecovery"
    ],
    "reason": "The protocol of tenure fences left the wire and the cell: a caller keeps its fence as a guarded row. Zero users and a hard cutover, so its messages, calls, records and peer requests are gone and nothing reads them."
+  },
+  {
+   "names": [
+    "proto.field rtdb.data.v1.DescendantBindingProbeRequest.routed=4"
+   ],
+   "reason": "Only a node of the same pool asks for a descendant binding, under a delegation. No client request carries a route for it."
   }
  ]
 }

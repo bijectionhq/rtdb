@@ -177,8 +177,8 @@ The rows say what a call asks for beyond that, and what is marked.
 | `RaiseFloor` | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
 | `Read` and `Changes` of a sealed database, `PendingRowDues`, `WakeupDebt` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
 | `RetainedFootprint`, `LogicalCensus`, `RetainedFloor`, `RestorableFloors` | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
-| `FamilyScan`, `FamilyMemberPage`, `DescendantBindingProbe` | A grant to read the member that is named | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |
-| `Capabilities`, `FamilyRelayCapabilities` | Any admitted caller. The second: anybody | What this build can do |
+| `FamilyScan`, `FamilyMemberPage`, `DescendantBindingProbe` | The ingress and the nodes of the pool, never a client, under a grant to read the member that is named | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |
+| `Capabilities`, `FamilyRelayCapabilities` | Any admitted caller. The second: the ingress | What this build can do |
 | `ReadRecoveryCertificate` | It is not served | Nothing |
 
 ### SQL, HTTP and embedded

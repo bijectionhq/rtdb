@@ -196,7 +196,7 @@ impl RoutedIngress {
             } = call;
             let mut channel = match route {
                 Forward::Family => return Ok(self.forward_family(request, client, hint, remote, pool, fence, report_deadline).await),
-                Forward::Member => return Ok(self.forward_member_exchange(request, pool, hint, fence, report_deadline).await),
+                Forward::Member => return Err(private_exchange()),
                 Forward::Changes => {
                     let channel = Arc::clone(&self).channel(pool, hint, watch).await?;
                     return Ok(self.forward_changes(request, channel, report_deadline).await);
@@ -405,6 +405,11 @@ async fn route_database<B>(router: &dyn PoolRouter, request: &mut http::Request<
     Ok(())
 }
 
+/// The nodes of a cell and its ingress read a family for a client. No client takes a step of it itself.
+fn private_exchange() -> Status {
+    forbidden_status("The exchanges of a family read are private to the cell")
+}
+
 fn admit_route<B>(
     request: &mut http::Request<B>, client: &IngressClient, now: SystemTime, remote: Option<SocketAddr>,
 ) -> std::result::Result<PoolName, Status> {
@@ -413,10 +418,10 @@ fn admit_route<B>(
     let feature = authorized_pool_feature(request.uri().path());
     let authorized_pool = ingress_step::authorizing_pool(
         ingress_only_path(request.uri().path()), feature.is_some(), &target.pool, target.authorized_pool.as_ref(),
-    ).map_err(|refusal| forbidden_status(match refusal {
-        RouteRefusal::Private => "The family scan exchange is private to cell ingress",
-        RouteRefusal::NoHome => "This RPC does not allow an authorized pool",
-    }))?;
+    ).map_err(|refusal| match refusal {
+        RouteRefusal::Private => private_exchange(),
+        RouteRefusal::NoHome => forbidden_status("This RPC does not allow an authorized pool"),
+    })?;
     let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
     *request.headers_mut() = metadata.into_headers();
     if let Some(feature) = ingress_step::relay_requirement(authorized_pool != &target.pool, feature) {

@@ -296,6 +296,12 @@ A `Changes` feed opens with `until.sealed`, which carries the interests, the wri
 Such an open with a name, `require_seal_evidence`, `event_pages`, `cursor_pin_id`, `cursor_account` or `holds_nothing` is refused `InvalidRequest`.
 Both answer through a cell ingress under a fresh keeper witness, like every other read and feed.
 
+=== No client takes a step of a family read
+
+A cell ingress refuses `FamilyMemberPage` and `DescendantBindingProbe` to a client with `PermissionDenied`, as it already refused `FamilyScan` and `FamilyRelayCapabilities`.
+Send one `Read` with a query for the subjects of a family: the ingress and the pools join its members.
+`DescendantBindingProbeRequest.routed` is gone.
+
 === RTDB keeps no register of a caller's fences
 
 The protocol of tenure fences is gone from the wire, with its messages and registers.

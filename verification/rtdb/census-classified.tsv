@@ -1717,7 +1717,6 @@ rust/crates/adapter-server/src/data/service.rs	route	shell	thin data-service RPC
 rust/crates/adapter-server/src/data/service.rs	route_group_code	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	route_read	shell	dispatches the placed read, surfaces the checked epoch refusal before announcement and binds read_handoff and opening_ceiling to each streamed view and the original keeper round
 rust/crates/adapter-server/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
-rust/crates/adapter-server/src/data/service.rs	serve_forwarded_member	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	serve_forwarded_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	serve_writer_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	set_relay_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1833,6 +1832,7 @@ rust/crates/adapter-server/src/ingress.rs	lost_call	shell	maps the loss verdict 
 rust/crates/adapter-server/src/ingress.rs	lost_open	shell	passes the loss claim to feed_status on local expiry or feed_open_status on a channel refusal
 rust/crates/adapter-server/src/ingress.rs	new	shell	starts with an empty channel map
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
+rust/crates/adapter-server/src/ingress.rs	private_exchange	shell	names the refusal of a family exchange that a client sends
 rust/crates/adapter-server/src/ingress.rs	route_database	shell	puts the pool that the router found in place of the database that the request names; an absent database gets the refusal of an ungranted pool
 rust/crates/adapter-server/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
 rust/crates/adapter-server/src/ingress.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
@@ -1841,8 +1841,6 @@ rust/crates/adapter-server/src/ingress/family.rs	data_client	shell	configures th
 rust/crates/adapter-server/src/ingress/family.rs	fence_family_answer	shell	passes the sampled witness to RelayAnswer and spends its admission on the stream fence
 rust/crates/adapter-server/src/ingress/family.rs	forward_family	shell	opens the home channel and runs the exchange that read_exchange answers
 rust/crates/adapter-server/src/ingress/family.rs	forward_family_member	shell	hands pool, delegation and authorization to remote_member and passes the admitted request to the target pool
-rust/crates/adapter-server/src/ingress/family.rs	forward_member_answer	shell	reads the relay witness, calls fence_family_answer and writes the response metadata
-rust/crates/adapter-server/src/ingress/family.rs	forward_member_exchange	shell	runs the exchange that member_exchange answers for the path
 rust/crates/adapter-server/src/ingress/family.rs	lists_feature	shell	walks the names of one header value by name_end, name_start, name_stop, names_feature and next_name
 rust/crates/adapter-server/src/ingress/family.rs	negotiated	shell	names the message of told_failure for an exchange
 rust/crates/adapter-server/src/ingress/family.rs	open_family_scan	shell	puts the opening query on a new command stream
@@ -1850,7 +1848,6 @@ rust/crates/adapter-server/src/ingress/family.rs	reads_family_subjects	shell	loo
 rust/crates/adapter-server/src/ingress/family.rs	relay_absent	shell	projects tonic code and detail length into ingress_step::relay_absent
 rust/crates/adapter-server/src/ingress/family.rs	relay_family_read	shell	passes the read on and hands its witness to fence_family_answer before the answer
 rust/crates/adapter-server/src/ingress/family.rs	relay_family_scan	shell	reads each step of the scan: a member goes to answer_family_member, a finished answer through finished_scan and fence_family_answer
-rust/crates/adapter-server/src/ingress/family.rs	require_client_member	shell	projects delegation and route presence into client_member and maps refusal
 rust/crates/adapter-server/src/ingress/family.rs	require_family_relay	shell	asks the pool for its features and maps a missing relay to unsupported by told_failure
 rust/crates/adapter-server/src/ingress/family.rs	requires_family_hits	shell	hands each readable value of the header to lists_feature
 rust/crates/adapter-server/src/ingress/family.rs	set_witness	shell	strips the incoming header and writes the checked witness only when witness_headers selected reporting

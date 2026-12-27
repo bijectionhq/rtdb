@@ -82,7 +82,6 @@ impl FamilySubjects {
 
     pub(in crate::data::service) async fn read_descendant_probe(
         &self, request: proto::DescendantBindingProbeRequest, origin: RequestOrigin,
-        client: Option<(&Admitted, MetadataMap)>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<MemberPage<proto::DescendantBindingProbeReply>, Status> {
         let routing = self.routing().ok_or_else(incomplete)?;
@@ -91,7 +90,7 @@ impl FamilySubjects {
         }
         let digest = member_read::descendant_probe_digest(&request);
         let (member, authority) = self.asked_member(
-            &request.delegation, &request.routed, client.as_ref().map(|(admitted, _)| *admitted), digest, Right::Write, None,
+            &request.delegation, &None, None, digest, Right::Write, None,
         ).await?;
         let routed = origin.relayed;
         let (target, authority) = self.authorized_member(routing, member, authority, origin).await?;
@@ -111,8 +110,7 @@ impl FamilySubjects {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) => {
                 let session = peer.relay_member(self.ingress.pool()).map_err(member_error)?;
                 let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
-                let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
-                let request = Request::from_parts(metadata, Default::default(), request);
+                let request = Request::new(request);
                 let anchor = bijection_effects::RelayAnchor::sample(&self.monotonic);
                 let response = peer.descendant_binding_probe(request).await?;
                 let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;
@@ -162,7 +160,6 @@ impl DescendantBindingReader for MemberProbe {
             delegation: None,
             parent_request_digest: Bytes::copy_from_slice(&self.request_digest),
             bindings: bindings.iter().map(binding_ref_to_wire).collect(),
-            routed: None,
         };
         let mut delegation = proto::MemberReadDelegation {
             account,
@@ -175,7 +172,7 @@ impl DescendantBindingReader for MemberProbe {
         member_read::seal(&mut delegation, capability.cell().as_str(), capability.pool().as_str(), &signer)?;
         request.delegation = Some(delegation);
         let cancellation = self.admitted.cancellation();
-        let page = self.service.read_descendant_probe(request, RequestOrigin::default(), None, cancellation).await.map_err(anomaly)?;
+        let page = self.service.read_descendant_probe(request, RequestOrigin::default(), cancellation).await.map_err(anomaly)?;
         let live = page.delivery.cutoff().map(|cutoff| cutoff.is_live());
         let reply = release_probe(live, page.reply).ok_or_else(|| anomaly(relay_read_deadline()))?;
         decode(reply, bindings).map_err(anomaly)

@@ -1,4 +1,4 @@
-//! What the relay of a family read decides: which feature a header asks for, which exchange a call takes, and whether a
+//! What the relay of a family read decides: which feature a header asks for, how a read reaches the home pool, and whether a
 //! failure says that the pool has no relay.
 
 #![forbid(unsafe_code)]
@@ -13,14 +13,6 @@ pub(super) enum ReadExchange {
     Stream,
     /// The home pool hands out its remote members, which this ingress reads for it.
     Scan,
-}
-
-/// Which exchange of one family member a path names.
-pub(super) enum MemberExchange {
-    Page,
-    BindingProbe,
-    /// This route relays nothing else.
-    Refused,
 }
 
 /// What the caller is told of a failed exchange.
@@ -158,19 +150,6 @@ pub(super) fn next_name(length: usize, end: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Scan <==> family_subjects))]
 pub(super) fn read_exchange(family_subjects: bool) -> ReadExchange {
     if family_subjects { ReadExchange::Scan } else { ReadExchange::Stream }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Page <==> page, out is BindingProbe <==> !page && binding_probe,
-))]
-pub(super) fn member_exchange(page: bool, binding_probe: bool) -> MemberExchange {
-    if page {
-        MemberExchange::Page
-    } else if binding_probe {
-        MemberExchange::BindingProbe
-    } else {
-        MemberExchange::Refused
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Unsupported <==> relay_absent))]

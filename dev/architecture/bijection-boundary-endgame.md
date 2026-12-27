@@ -55,7 +55,7 @@ No primitive names a pool, a member, a shard or a route.
 | `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
 | `Changes` | Watch. The history of a sealed database is a range that ends. |
-| `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. |
+| `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. No client can send them (built, unverified). They still stand in the data service. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |
 | `ReadRecoveryCertificate` | Attest. |
 | `LookupWakeupLane`, `LookupWakeupLayout`, `WakeupDebt` | Bijection. A lane, its cursor and its debt are ordinary rows of the scheduler. RTDB keeps the declared interest whose matching commit arms a deadline. |

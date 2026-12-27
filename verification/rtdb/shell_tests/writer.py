@@ -1249,9 +1249,9 @@ class WriterShellTests(ShellCase):
             ("AD2 a descendant transport failure ends the only member probe attempt",
              "release_probe(live, page.reply)", "release_probe(Some(true), page.reply)"),
             ("AD2 a descendant transport failure ends the only member probe attempt",
-             "let page = self.service.read_descendant_probe(request, RequestOrigin::default(), None, cancellation).await.map_err(anomaly)?;",
-             "let page = match self.service.read_descendant_probe(request.clone(), RequestOrigin::default(), None, cancellation).await {\n"
-             "            Err(_) => self.service.read_descendant_probe(request, RequestOrigin::default(), None, cancellation).await,\n"
+             "let page = self.service.read_descendant_probe(request, RequestOrigin::default(), cancellation).await.map_err(anomaly)?;",
+             "let page = match self.service.read_descendant_probe(request.clone(), RequestOrigin::default(), cancellation).await {\n"
+             "            Err(_) => self.service.read_descendant_probe(request, RequestOrigin::default(), cancellation).await,\n"
              "            ok => ok,\n"
              "        }.map_err(anomaly)?;"),
             ("AD2 Submit propagates a failed probe without retrying the decision",

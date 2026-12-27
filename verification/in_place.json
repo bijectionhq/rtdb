@@ -4239,7 +4239,6 @@
         "rtdb_adapter_server::data::writer_step::verb_of": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::ingress::family::family_step::failure": "rust/crates/adapter-server/src/ingress/family_step.rs",
         "rtdb_adapter_server::ingress::family::family_step::is_blank": "rust/crates/adapter-server/src/ingress/family_step.rs",
-        "rtdb_adapter_server::ingress::family::family_step::member_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
         "rtdb_adapter_server::ingress::family::family_step::name_end": "rust/crates/adapter-server/src/ingress/family_step.rs",
         "rtdb_adapter_server::ingress::family::family_step::name_start": "rust/crates/adapter-server/src/ingress/family_step.rs",
         "rtdb_adapter_server::ingress::family::family_step::name_stop": "rust/crates/adapter-server/src/ingress/family_step.rs",
@@ -8247,12 +8246,6 @@
           "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
           "find": "    byte == 32 || byte == 9\n}\n",
           "replace": "    byte == 32\n}\n"
-        },
-        "w24_c06_family_member_exchange": {
-          "function": "rtdb_adapter_server::ingress::family::family_step::member_exchange",
-          "file": "rust/crates/adapter-server/src/ingress/family_step.rs",
-          "find": "        MemberExchange::Refused\n",
-          "replace": "        MemberExchange::Page\n"
         },
         "w24_c06_family_name_end": {
           "function": "rtdb_adapter_server::ingress::family::family_step::name_end",
