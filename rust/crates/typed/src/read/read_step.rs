@@ -164,7 +164,7 @@ pub fn seek_stops_early(count: Option<u64>) -> bool {
     matches!(count, None | Some(0))
 }
 
-/// Whether a spatial or vector ranked page may emit disclosure-safe `RankedPageMeta`.
+/// Whether a spatial or vector ranked page may emit scope-safe `RankedPageMeta`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (unrestricted && no_visibility && !valid_time && !expires && staged_empty && !has_membership),
 ))]
@@ -179,7 +179,7 @@ pub fn ranked_meta_admitted(
     unrestricted && no_visibility && !valid_time && !expires && staged_empty && !has_membership
 }
 
-/// Whether a text ranked page may emit disclosure-safe `RankedPageMeta`.
+/// Whether a text ranked page may emit scope-safe `RankedPageMeta`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (base_admitted && all_access && !has_patterns),
 ))]

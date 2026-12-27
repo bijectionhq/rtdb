@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use bytes::Bytes;
 use rtdb_format::cow_page::{self, PageDescriptor, RootRef, Row};
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, unit_digest::{ProtectedUnits, UnitDigest}};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, key_id::{ProtectedUnits, KeyId}};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
@@ -26,7 +26,7 @@ impl StagingPartRef {
 
     /// Writes one canonical body and commits to it under `salt`.
     pub async fn store_body(
-        pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], salt: [u8; 32], units: BTreeSet<UnitDigest>,
+        pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], salt: [u8; 32], units: BTreeSet<KeyId>,
     ) -> Result<Self> {
         let digest = Self::commit_body(&salt, bytes);
         let body_bytes = body_step::manifest_size(bytes.len());
@@ -159,10 +159,10 @@ mod tests {
         let memory = MemoryBudget::new(4 << 20);
         let mut bytes = vec![0x65; 2 * BODY_PAGE_BYTES + 1];
         bytes[0] = 0xff;
-        let units = [UnitDigest::of(b"subject")].into();
+        let units = [KeyId::of(b"subject")].into();
         let held = StagingPartRef::store_body(&pages, &memory, &bytes, [6; 32], units).await.unwrap();
         let decoded = StagingPartRef::decode(&held.encode()).unwrap();
-        assert_eq!(decoded.units(), &BTreeSet::from([UnitDigest::of(b"subject")]));
+        assert_eq!(decoded.units(), &BTreeSet::from([KeyId::of(b"subject")]));
         assert_eq!(decoded.open_body(&pages, &memory).await.unwrap(), bytes);
         let changed = StagingPartRef { body_bytes: decoded.body_bytes - 1, ..decoded.clone() };
         assert!(changed.open_body(&pages, &memory).await.is_err());

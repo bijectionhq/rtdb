@@ -1,4 +1,4 @@
-use rtdb_value::{labels::LabelScope, ordered_hex::hex_bytes};
+use rtdb_value::{scope::ScopeGrant, ordered_hex::hex_bytes};
 
 use super::*;
 
@@ -35,8 +35,8 @@ fn exact_qualified_actor_and_raw_write_labels_choose_the_candidate() {
         actor, ConfiguredSource::Grant([3; 32]), labels, NonZeroU64::new(2).unwrap(),
         ExactBirth { cell: &realm, pool: &pool, database: [1; 16], key: &[0xff, 0] },
     );
-    let a = LabelCoverage::Only(LabelScope { read: Default::default(), write: [b"a".to_vec()].into() });
-    let ab = LabelCoverage::Only(LabelScope { read: Default::default(), write: [b"b".to_vec(), b"a".to_vec()].into() });
+    let a = LabelCoverage::Only(ScopeGrant { read: Default::default(), write: [b"a".to_vec()].into() });
+    let ab = LabelCoverage::Only(ScopeGrant { read: Default::default(), write: [b"b".to_vec(), b"a".to_vec()].into() });
     let oidc = |issuer| Account::Oidc { issuer, subject: "alice" };
     let first = f2(oidc("https://issuer.example/"), &a).unwrap();
     assert_ne!(first, f2(oidc("https://issuer.example/"), &ab).unwrap());

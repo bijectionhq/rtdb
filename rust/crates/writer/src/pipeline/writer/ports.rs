@@ -52,7 +52,7 @@ pub(super) enum WriterControl {
     TxStatusAt {
         key: rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
-        TxStatusScoped { key: rtdb_value::retry_identity::RetryIdentity, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
+        TxStatusScoped { key: rtdb_value::retry_identity::RetryIdentity, labels: ScopeGrant, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     AuthenticatedHeadMeta(Reply<Arc<rtdb_fold_persisted::history::DbHead>>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
@@ -168,7 +168,7 @@ pub(super) enum AfterCutControl {
         expected: Option<[u8; 32]>,
         body: StoredPartBody,
         /// The labels that the caller may write.
-        visibility: DecisionVisibility,
+        visibility: DecisionScope,
         reply: Reply<StagedPart>,
     },
     PublishParts {
@@ -178,7 +178,7 @@ pub(super) enum AfterCutControl {
         manifest: [u8; 32],
         tail: Option<Part>,
         within: Option<HistoryWindow>,
-        visibility: DecisionVisibility,
+        visibility: DecisionScope,
         /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
         turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool,
@@ -856,7 +856,7 @@ impl WriterHandle {
     /// here, on the caller's task, so its size does not hold the writer.
     pub async fn stage_publication_part(
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<[u8; 32]>,
-        part: Part, visibility: DecisionVisibility,
+        part: Part, visibility: DecisionScope,
     ) -> Result<StagedPart> {
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
         let body = crate::publication::stored_body(part)?.with_looked_up(Arc::clone(&looked_up));
@@ -880,7 +880,7 @@ impl WriterHandle {
     /// Decide a manifest as one ordered submission and return its receipt with the frame that proves it.
     pub async fn publish_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility,
+        within: Option<HistoryWindow>, visibility: DecisionScope,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default()).await
     }
@@ -891,7 +891,7 @@ impl WriterHandle {
     /// ordered again once that turn ends or lapses, as a submission is. The default turn orders as [`Self::publish_publication`].
     pub async fn publish_publication_ordered(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
+        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.publish_publication_with_edep(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false, None, None, None, None).await
     }
@@ -900,7 +900,7 @@ impl WriterHandle {
     /// Hosted requests for a dedicated turn require its configured support on fresh ordering.
     pub async fn publish_publication_with_edep(
         &self, admission: PublicationAdmission, requirement: CommitRequirement, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
+        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
@@ -984,7 +984,7 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
     }
 
-    pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
+    pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &ScopeGrant, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         let (key, labels) = (key.clone(), labels.clone());
         self.call_control(|reply| WriterControl::TxStatusScoped { key, labels, receipt_namespace, reply }).await
     }

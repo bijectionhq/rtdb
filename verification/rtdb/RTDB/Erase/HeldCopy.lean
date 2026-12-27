@@ -8,7 +8,7 @@ set_option autoImplicit false
 A copy under a legal hold is readable until its release or until an erase that wins over holds, through every step of the
 history of its database.
 
-Such an erase names the held unit of a person beside the person's own unit (`rtdb_value::unit_digest::held_unit`), and a copy
+Such an erase names the held unit of a person beside the person's own unit (`rtdb_value::key_id::held_unit`), and a copy
 carries the held unit of every person of its source. It removes the copies that stand and lets no later erase make one, so
 `an_erase_that_wins_leaves_no_copy` in either order. An erase that names a person's own unit alone is a `commit` here: it
 leaves each copy to its hold.

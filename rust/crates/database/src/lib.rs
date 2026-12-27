@@ -70,7 +70,7 @@ use self::{
 
 /// Rechecks the current scope of a pool reader against its placement authority.
 #[async_trait::async_trait]
-pub trait ReaderScope: Send + Sync {
+pub trait ScopeFilter: Send + Sync {
     async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()>;
 }
 
@@ -103,7 +103,7 @@ pub struct DatabaseHandle {
     floor_in_force: FreshViewCoalescer<u64>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
-    reader: Option<Arc<dyn ReaderScope>>,
+    reader: Option<Arc<dyn ScopeFilter>>,
     /// Where this handle's reads take their head from.
     source: Source,
 }
@@ -149,7 +149,7 @@ impl DatabaseHandle {
 
     /// Follows a pool database under the scope authority that must check every scoped read.
     pub async fn follow_pool(
-        writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>,
+        writes: Arc<WriterHandle>, scope: Arc<dyn ScopeFilter>,
     ) -> Result<Self> {
         let followed = Self::spawn_followed(writes, Some(scope)).await?;
         followed.ensure_follower_runtime()?;
@@ -157,7 +157,7 @@ impl DatabaseHandle {
     }
 
     async fn spawn_followed(
-        writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>,
+        writes: Arc<WriterHandle>, reader: Option<Arc<dyn ScopeFilter>>,
     ) -> Result<Self> {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
@@ -166,12 +166,12 @@ impl DatabaseHandle {
         Ok(Self::assembled(writes, reader, Source::Followed(follower)))
     }
 
-    /// Opens a cut view over `writes`, a read-only seat a [`ReaderScope`] authority opened at one checked head-register
+    /// Opens a cut view over `writes`, a read-only seat a [`ScopeFilter`] authority opened at one checked head-register
     /// version: the head is captured once here and never advances, and no replica task follows the log for it
     /// (`CutView` CV2). A seat replayed to the log head it observed covers every commit acknowledged before it opened
     /// (CV3), so a cut above the view's head refuses `rtdb/basis-ahead` at once. Every scoped read rechecks `scope`; a
     /// view of a recorded, sealed or ended head has none and checks its seat's own pool scope.
-    pub async fn view(writes: Arc<WriterHandle>, scope: Option<Arc<dyn ReaderScope>>) -> Result<Self> {
+    pub async fn view(writes: Arc<WriterHandle>, scope: Option<Arc<dyn ScopeFilter>>) -> Result<Self> {
         let head = Self::replayed(&writes).await?;
         Ok(Self::assembled(writes, scope, Source::Viewed(head)))
     }
@@ -210,7 +210,7 @@ impl DatabaseHandle {
     }
 
 
-    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, source: Source) -> Self {
+    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ScopeFilter>>, source: Source) -> Self {
         let database_id = writes.database_id();
         let lineage_keys = writes.lineage_keys().clone();
         let monotonic = writes.monotonic();

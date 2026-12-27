@@ -8,7 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::carried::ReaderScope::clone": "verification/verus/answer_delivery/proof.rs",
+    "proof::carried::ScopeFilter::clone": "verification/verus/answer_delivery/proof.rs",
     "proof::delivery_step::may_leave": "rust/crates/database/src/serving/delivery_step.rs",
     "proof::authority::DatabaseAdmission::reader_scope": "rust/crates/session/src/admission/authority.rs",
     "proof::authority::DatabaseAdmission::advanced_by": "rust/crates/session/src/admission/authority.rs",
@@ -24,8 +24,8 @@
       "mutate": [
         {
           "file": "verification/verus/answer_delivery/proof.rs",
-          "find": "{ ReaderScope(self.0) }",
-          "replace": "{ ReaderScope(0) }"
+          "find": "{ ScopeFilter(self.0) }",
+          "replace": "{ ScopeFilter(0) }"
         }
       ],
       "expect": [

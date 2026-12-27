@@ -1,6 +1,6 @@
 //! Ordered feed positions and visibility of address-only change markers.
 
-use rtdb_value::{coord::Version, id::TableRef, labels::ReaderScope};
+use rtdb_value::{coord::Version, id::TableRef, scope::ScopeFilter};
 
 /// Where an event lies in the change order: its commit's version, then its opaque 32-byte event key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,8 +28,8 @@ pub struct Access {
 /// caller's table read right is checked before the scan). A governed table admits only a reader whose visibility covers the whole
 /// table, `Unrestricted`: a marker would otherwise reveal that a protected event existed where the filtered feed hides it, so a
 /// public or label-scoped reader skips it as it skips an invisible event.
-pub fn admits_reader(reader: &ReaderScope, access: &Access) -> bool {
-    super::changes_step::marker_visible(access.governed, matches!(reader, ReaderScope::Unrestricted))
+pub fn admits_reader(reader: &ScopeFilter, access: &Access) -> bool {
+    super::changes_step::marker_visible(access.governed, matches!(reader, ScopeFilter::Unrestricted))
 }
 
 #[cfg(test)]
@@ -47,8 +47,8 @@ mod tests {
     #[test]
     fn a_governed_marker_requires_unrestricted_visibility() {
         let governed = Access { governed: true };
-        assert!(!admits_reader(&ReaderScope::PublicOnly, &governed));
-        assert!(admits_reader(&ReaderScope::Unrestricted, &governed));
-        assert!(admits_reader(&ReaderScope::PublicOnly, &Access::default()));
+        assert!(!admits_reader(&ScopeFilter::PublicOnly, &governed));
+        assert!(admits_reader(&ScopeFilter::Unrestricted, &governed));
+        assert!(admits_reader(&ScopeFilter::PublicOnly, &Access::default()));
     }
 }

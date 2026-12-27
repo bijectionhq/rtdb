@@ -49,7 +49,7 @@ const ROOT: &str = "family/v1";
 /// it (`rtdb_erase_ledger::erase_ledger::Entry`). The issuer and its position are the closure link's.
 /// It carries what a member that never read the issuer's ledger needs to hold the closure and owe its resolution: the
 /// erase's admission time and the in-flight bound recorded with it, which give the units' in-flight deadline, the legal
-/// deadline `erase_by`, and the digests of the units it closed (`rtdb_value::unit_digest::UnitDigest`), never empty.
+/// deadline `erase_by`, and the digests of the units it closed (`rtdb_value::key_id::KeyId`), never empty.
 /// It holds no plaintext unit and no subject.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FamilyEraseEffect {

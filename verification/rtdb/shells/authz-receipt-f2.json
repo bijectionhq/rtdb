@@ -15,7 +15,7 @@
         "both candidate sources use the common canonical actor digest": "(?s)let actor = actor::digest\\(Purpose::ReceiptCandidate, &actor\\);.*?let actor = actor::digest\\(Purpose::ReceiptCandidate, &account\\.selector\\(\\)\\);"
       },
       "forbid": {
-        "candidate derivation cannot take a verb or use projected authority": "RightSet|ReaderScope|reader_scope\\(|DecisionVisibility|\\bVerb\\b"
+        "candidate derivation cannot take a verb or use projected authority": "RightSet|ScopeFilter|reader_scope\\(|DecisionScope|\\bVerb\\b"
       }
     },
     {

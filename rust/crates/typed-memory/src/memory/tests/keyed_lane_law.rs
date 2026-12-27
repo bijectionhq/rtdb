@@ -109,7 +109,7 @@ impl Run {
         let covered: Vec<_> = (0..2).filter(|&half| lane.range().contains(HALVES[half])).collect();
         let key = KeySelector::DeclaredColumn("body".into());
         let selection = KeyedSelection::new(table(), b"one".to_vec(), lane.range(), key, false).unwrap();
-        let page = self.rows.db.keyed_lane_changes(&lane, None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap();
+        let page = self.rows.db.keyed_lane_changes(&lane, None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap();
         let head = self.rows.db.head;
         let start = lane.guard().start;
         match page {

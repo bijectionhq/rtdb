@@ -14,7 +14,7 @@ fn context(options: QueryOptions) -> Arc<QueryContext> {
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let database = DatabaseSnapshot::without_partitions(storage, rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, options, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, options, &CancellationToken::new()).unwrap()
 }
 
 #[tokio::test]
@@ -174,7 +174,7 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
         Arc::clone(&memory),
         Timestamp(300),
         "UTC",
-        rtdb_value::labels::ReaderScope::Unrestricted,
+        rtdb_value::scope::ScopeFilter::Unrestricted,
         QueryOptions::default(),
         &CancellationToken::new(),
     )?;

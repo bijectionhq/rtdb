@@ -45,6 +45,8 @@ External connectors submit data through RTDB's transaction surface and own upstr
 | `rtdb_flight_sql::ticket::Cut` | Sealed ticket's choice of a snapshot token or database visibility times for a query. |
 | `rtdb_catalog::publish::ForkEdge` | Inherited catalog boundary with the predecessor's space, the log position and version of its root, and the evidence digest. |
 | `rtdb_lineage::lineage::ForkEdge` | Per-child lineage manifest entry that pins parent roots for collection while the fork is open. |
+| `rtdb_value::scope::ScopeFilter` | Opaque scopes whose rows a read admits. RTDB compares them and [knows no policy](trust.md#opaque-scope-isolation). |
+| `rtdb_value::key_id::KeyId` | Opaque identity of an erasure unit, which an erase closes. |
 
 ## Evidence types
 

@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, convert::Infallib
 
 use imbl::OrdMap;
 use rtdb_text::score::epoch::within_statistics_band;
-use rtdb_value::{budget::Budget, coord::{TimedCut, Version}, error::{Anomaly, Result}, labels::RowAccess, timestamp::Timestamp};
+use rtdb_value::{budget::Budget, coord::{TimedCut, Version}, error::{Anomaly, Result}, scope::RowAccess, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -65,9 +65,9 @@ struct Partitions;
 impl PartitionBudget {
     /// The budget of a read of `places` places for a reader `access` admits: a reader with more admitted labels than the
     /// budget holds for its places is already past the cap and reads the exact summary.
-    pub fn new(access: rtdb_value::labels::RowAccess<'_>, places: usize) -> std::result::Result<Self, PartitionLimit> {
+    pub fn new(access: rtdb_value::scope::RowAccess<'_>, places: usize) -> std::result::Result<Self, PartitionLimit> {
         let whole = Budget::new(MAX_STATISTICS_PARTITIONS as u64);
-        if let rtdb_value::labels::RowAccess::Labels(labels) = access {
+        if let rtdb_value::scope::RowAccess::Labels(labels) = access {
             let per_place = labels.iter().filter(|label| !label.is_empty()).count();
             if !whole.admits(per_place.saturating_mul(places) as u64) { return Err(PartitionLimit); }
         }

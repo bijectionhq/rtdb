@@ -15,13 +15,13 @@ pub const UNITS: &str = "_units";
 pub fn attached<T>(cell: Option<&Value>, mut of: impl FnMut(&[u8]) -> T) -> Option<Vec<T>> {
     let absent = matches!(cell, None | Some(Value::Null | Value::Undefined));
     let listed = if let Some(Value::List(units)) = cell { Some(units) } else { None };
-    match unit_digest_step::carried(absent, listed.is_some()) {
-        unit_digest_step::Carried::Nothing => Some(Vec::new()),
-        unit_digest_step::Carried::Listed => listed?.iter().map(|unit| match unit.as_ref() {
+    match key_id_step::carried(absent, listed.is_some()) {
+        key_id_step::Carried::Nothing => Some(Vec::new()),
+        key_id_step::Carried::Listed => listed?.iter().map(|unit| match unit.as_ref() {
             Value::Binary(unit) => Some(of(unit)),
             _ => None,
         }).collect(),
-        unit_digest_step::Carried::Unreadable => None,
+        key_id_step::Carried::Unreadable => None,
     }
 }
 
@@ -79,7 +79,7 @@ pub use generation_name::{names, one_name};
 mod held_form;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod unit_digest_step;
+mod key_id_step;
 
 const HELD_UNIT: &[u8] = b"rtdb.held-unit.v1\0";
 
@@ -88,7 +88,7 @@ const HELD_UNIT: &[u8] = b"rtdb.held-unit.v1\0";
 /// bytes of `unit`, so both have one anchor.
 pub fn held_unit(unit: &[u8]) -> Vec<u8> {
     let digest = Sha256::new_with_prefix(HELD_UNIT).chain_update(unit).finalize();
-    unit_digest_step::anchored(unit, HELD_UNIT, digest.as_slice())
+    key_id_step::anchored(unit, HELD_UNIT, digest.as_slice())
 }
 
 /// Whether `unit` has the form of a [`held_unit`]. Only a copy under a hold carries one.
@@ -98,7 +98,7 @@ const HELD_PREPARATION: &[u8] = b"rtdb.held-preparation.v1\0";
 
 /// The unit that every copy of one preparation carries: the copies that an erase under a hold writes in records of their
 /// own before the one that closes its units. `preparation` differs for each attempt, so no attempt finds copies of another.
-pub fn held_preparation(preparation: &[u8; 32]) -> Vec<u8> { unit_digest_step::tagged(HELD_PREPARATION, preparation) }
+pub fn held_preparation(preparation: &[u8; 32]) -> Vec<u8> { key_id_step::tagged(HELD_PREPARATION, preparation) }
 
 /// Whether `unit` has the form of a [`held_preparation`]. Only the writer's own copies carry one, and no erase names one.
 pub fn is_held_preparation(unit: &[u8]) -> bool { crate::format_tag::body(HELD_PREPARATION, unit).is_some() }
@@ -108,7 +108,7 @@ const HELD_SOURCE: &[u8] = b"rtdb.held-source.v1\0";
 /// The unit that every copy of the record `source_id` carries under every hold, whatever its table and place. Its postings
 /// answer which copies of one record stand, at all places at once. It stands for no person: no erase names one.
 pub fn held_source(source_id: &[u8]) -> Vec<u8> {
-    unit_digest_step::tagged(HELD_SOURCE, Sha256::new_with_prefix(HELD_SOURCE).chain_update(source_id).finalize().as_slice())
+    key_id_step::tagged(HELD_SOURCE, Sha256::new_with_prefix(HELD_SOURCE).chain_update(source_id).finalize().as_slice())
 }
 
 /// Whether `unit` has the form of a [`held_source`]. Only a copy under a hold carries one.
@@ -123,9 +123,9 @@ pub fn names_receipt_dependency(unit: &[u8]) -> bool { unit.starts_with(RECEIPT_
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
-pub use stored::UnitDigest;
+pub use stored::KeyId;
 
-impl UnitDigest {
+impl KeyId {
     /// The digest of `unit`.
     pub fn of(unit: &[u8]) -> Self {
         let mut digest = Sha256::new();
@@ -147,16 +147,16 @@ impl UnitDigest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct UnitAnchorKey {
     cell: u64,
-    digest: UnitDigest,
+    digest: KeyId,
 }
 
 impl UnitAnchorKey {
     pub fn of(unit: &[u8]) -> Result<Self> {
-        Ok(Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))
+        Ok(Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit)))
     }
 
     /// Restores a binding carried by a durable record or the authenticated owner port.
-    pub fn from_parts(cell: u64, digest: UnitDigest) -> Self { Self { cell, digest } }
+    pub fn from_parts(cell: u64, digest: KeyId) -> Self { Self { cell, digest } }
 
     /// The raw unit prefix carried in durable records and owner messages.
     pub fn cell_number(self) -> u64 { self.cell }
@@ -168,13 +168,13 @@ impl UnitAnchorKey {
         }
     }
 
-    pub fn digest(self) -> UnitDigest { self.digest }
+    pub fn digest(self) -> KeyId { self.digest }
 }
 
 /// The highest purged generation of each protection, named by its digest in the erase ledger.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct PurgedGenerations(BTreeMap<UnitDigest, u64>);
+pub struct PurgedGenerations(BTreeMap<KeyId, u64>);
 
 impl PurgedGenerations {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
@@ -183,11 +183,11 @@ impl PurgedGenerations {
     pub fn len(&self) -> usize { self.0.len() }
 
     pub fn get(&self, protection: &[u8; 32]) -> Option<u64> {
-        if !unit_digest_step::can_answer(self.len()) { return None; }
-        self.0.get(&UnitDigest::of(protection)).copied()
+        if !key_id_step::can_answer(self.len()) { return None; }
+        self.0.get(&KeyId::of(protection)).copied()
     }
 
-    fn record(&mut self, protection: UnitDigest, generation: u64) {
+    fn record(&mut self, protection: KeyId, generation: u64) {
         let closed = self.0.entry(protection).or_insert(generation);
         *closed = (*closed).max(generation);
     }
@@ -200,7 +200,7 @@ impl PurgedGenerations {
 impl FromIterator<GenerationUnit> for PurgedGenerations {
     fn from_iter<I: IntoIterator<Item = GenerationUnit>>(units: I) -> Self {
         let mut purged = Self::default();
-        for unit in units { purged.record(UnitDigest::of(&unit.protection), unit.generation); }
+        for unit in units { purged.record(KeyId::of(&unit.protection), unit.generation); }
         purged
     }
 }
@@ -209,18 +209,18 @@ impl FromIterator<GenerationUnit> for PurgedGenerations {
 /// without naming at least one unit (SHARD-v2 R53, R37). An erase's purge receipt holds only on payloads whose units
 /// intersect the erase's.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProtectedUnits(BTreeSet<UnitDigest>);
+pub struct ProtectedUnits(BTreeSet<KeyId>);
 
 impl ProtectedUnits {
     /// `units` as protected units, `None` for the empty set.
-    pub fn new(units: BTreeSet<UnitDigest>) -> Option<Self> {
+    pub fn new(units: BTreeSet<KeyId>) -> Option<Self> {
         if units.is_empty() { None } else { Some(Self(units)) }
     }
 
-    pub fn units(&self) -> &BTreeSet<UnitDigest> { &self.0 }
+    pub fn units(&self) -> &BTreeSet<KeyId> { &self.0 }
 
     /// Whether any of these units is in `closed`.
-    pub fn intersects(&self, closed: &BTreeSet<UnitDigest>) -> bool { !self.0.is_disjoint(closed) }
+    pub fn intersects(&self, closed: &BTreeSet<KeyId>) -> bool { !self.0.is_disjoint(closed) }
 }
 
 #[cfg(test)]
@@ -244,7 +244,7 @@ mod tests {
         let anchor = Cell::At(0x1234_5678_9abc_def0);
         assert_eq!(unit_anchor_cell(&prefix).unwrap(), anchor);
         assert_eq!(unit_anchor_cell(&another).unwrap(), anchor);
-        assert_ne!(UnitDigest::of(&prefix), UnitDigest::of(&another));
+        assert_ne!(KeyId::of(&prefix), KeyId::of(&another));
         assert_eq!(HOME_UNIT_PREFIX, u64::MAX);
         let home = [b"\xff\xff\xff\xff\xff\xff\xff\xff".as_slice(), b"suffix"].concat();
         for (unit, cell) in [(&home[..], Cell::Home), (&[0; 8], Cell::At(0)), (&prefix, anchor)] {
@@ -302,8 +302,8 @@ mod tests {
     #[test]
     fn protected_units_are_never_empty_and_intersect_only_their_own() {
         assert!(ProtectedUnits::new(BTreeSet::new()).is_none(), "custody without units cannot be constructed");
-        let carried = ProtectedUnits::new(BTreeSet::from([UnitDigest::of(b"a")])).unwrap();
-        assert!(carried.intersects(&BTreeSet::from([UnitDigest::of(b"a"), UnitDigest::of(b"b")])));
-        assert!(!carried.intersects(&BTreeSet::from([UnitDigest::of(b"b")])));
+        let carried = ProtectedUnits::new(BTreeSet::from([KeyId::of(b"a")])).unwrap();
+        assert!(carried.intersects(&BTreeSet::from([KeyId::of(b"a"), KeyId::of(b"b")])));
+        assert!(!carried.intersects(&BTreeSet::from([KeyId::of(b"b")])));
     }
 }

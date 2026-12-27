@@ -14,7 +14,7 @@ use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions, RegisteredWitness, 
 use rtdb_value::{
     coord::{TimedCut, Version},
     epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
-    labels::{DecisionVisibility, ReaderScope},
+    scope::{DecisionScope, ScopeFilter},
     timestamp::Timestamp,
 };
 
@@ -34,7 +34,7 @@ impl Reference for Embedded {
 
     fn control(&mut self, cut: TimedCut) { self.0.replay_control(cut); }
 
-    fn submit(&mut self, request: &Submit, visibility: &DecisionVisibility, time: Timestamp) -> Evidence {
+    fn submit(&mut self, request: &Submit, visibility: &DecisionScope, time: Timestamp) -> Evidence {
         self.0.submit(request, [4; 32], visibility, time).unwrap_or_else(Evidence::Unrecorded)
     }
 
@@ -43,7 +43,7 @@ impl Reference for Embedded {
     }
 
     async fn read(
-        &self, query: &Query, at: Option<u64>, scope: &ReaderScope, record: bool, max_page_bytes: Option<u64>,
+        &self, query: &Query, at: Option<u64>, scope: &ScopeFilter, record: bool, max_page_bytes: Option<u64>,
     ) -> rtdb_value::error::Result<Page> {
         let options = ReadOptions { max_page_bytes, witness: if record { AnswerWitness::Recorded } else { AnswerWitness::Inline } };
         let mut read = self.0.read_with_options(
@@ -58,7 +58,7 @@ impl Reference for Embedded {
 
     fn restore(&mut self, cap: u64, time: Timestamp) { self.0.restore(cap, time).unwrap(); }
 
-    fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Followed {
+    fn changes(&self, after: u64, selection: &Selection, scope: &ScopeFilter) -> Followed {
         let page = self.0.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), selection, scope).unwrap();
         let (cursor, groups) = match page {
             Changes::Page { cursor, groups, .. } => (cursor, groups),
@@ -72,12 +72,12 @@ impl Reference for Embedded {
         Followed::Page { through: through.0, changes }
     }
 
-    fn watch(&self, held: &Guard, scope: &ReaderScope) -> RegisteredWitness {
+    fn watch(&self, held: &Guard, scope: &ScopeFilter) -> RegisteredWitness {
         let Guard::Answer { sealed, recipe } = held else { panic!("a guard over an answer") };
         self.0.register_held_witness(sealed, Some(recipe), scope, false).unwrap()
     }
 
-    fn verdict(&self, watch: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<Option<Timestamp>, u64> {
+    fn verdict(&self, watch: &RegisteredWitness, scope: &ScopeFilter, now: Timestamp) -> Result<Option<Timestamp>, u64> {
         match self.0.witness_verdict(watch, scope, now).unwrap() {
             WitnessVerdict::Invalidated(at) => Err(at.0),
             WitnessVerdict::Stable { recheck_at } => Ok(recheck_at),

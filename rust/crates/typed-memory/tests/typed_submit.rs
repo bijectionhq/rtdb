@@ -5,7 +5,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     coord::{DatabaseId, LogId},
-    labels::DecisionVisibility,
+    scope::DecisionScope,
     timestamp::Timestamp,
 };
 
@@ -30,7 +30,7 @@ fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
             domain: None,
         })],
     };
-    let scope = DecisionVisibility::unrestricted();
+    let scope = DecisionScope::unrestricted();
     let first = database.submit(&request, [9; 32], &scope, Timestamp(1)).unwrap();
     assert!(matches!(first, Evidence::Applied { .. }));
     let committed = database.cut();

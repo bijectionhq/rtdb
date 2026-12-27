@@ -9,8 +9,8 @@ use rtdb_value::{
     error::{Anomaly, ForbiddenKind, Kind},
     id::TableRef,
     index_key::KeyRange,
-    labels::{ReaderScope, RowAccess},
-    unit_digest::UnitDigest,
+    scope::{ScopeFilter, RowAccess},
+    key_id::KeyId,
 };
 
 use rtdb_typed::{
@@ -24,12 +24,12 @@ use super::{MemoryDatabase, PredecessorView, Result, State, erasure_fingerprint,
 
 impl MemoryDatabase {
     /// Reads one authenticated retained occupancy page under the caller's effective read scope.
-    pub async fn place_census(&self, request: Request, scope: &ReaderScope) -> Result<ObservedPage, ReadRefusal> {
+    pub async fn place_census(&self, request: Request, scope: &ScopeFilter) -> Result<ObservedPage, ReadRefusal> {
         let report = ReadReport::default();
         self.census_page(request, scope, &report).await.map_err(|reason| report.refusal(reason))
     }
 
-    async fn census_page(&self, request: Request, scope: &ReaderScope, report: &ReadReport) -> Result<ObservedPage> {
+    async fn census_page(&self, request: Request, scope: &ScopeFilter, report: &ReadReport) -> Result<ObservedPage> {
         self.require_ordinary_history()?;
         request.check_limit()?;
         let sealer = TokenSealer::new(self.id);
@@ -155,36 +155,36 @@ impl Occupancy {
 
 impl State {
     pub(super) fn retains_occupancy(
-        &self, probe: rtdb_typed::reservation::OccupancyProbe<'_>, cut: u64, erased: &BTreeSet<UnitDigest>,
+        &self, probe: rtdb_typed::reservation::OccupancyProbe<'_>, cut: u64, erased: &BTreeSet<KeyId>,
     ) -> Result<bool> {
         let Some(section) = self.sections.get(&occupancy::key(probe.table.clone())) else { return Ok(false); };
         let range = probe.range();
         let entries = section.entries_in(&range).filter(|entry| entry.at <= cut).filter_map(|entry| {
-            occupancy::closed(entry, |unit| erased.contains(&UnitDigest(*unit))).map(|hidden| (!hidden).then_some(entry)).transpose()
+            occupancy::closed(entry, |unit| erased.contains(&KeyId(*unit))).map(|hidden| (!hidden).then_some(entry)).transpose()
         });
         occupancy::has_retained(entries, probe.generation)
     }
 
     fn census_frontier(
-        &self, table: &TableRef, range: &KeyRange, cut: u64, generation: u64, erased: &BTreeSet<UnitDigest>,
+        &self, table: &TableRef, range: &KeyRange, cut: u64, generation: u64, erased: &BTreeSet<KeyId>,
         frontier: &mut occupancy::Frontier,
     ) -> Result<()> {
         let Some(section) = self.sections.get(&occupancy::key(table.clone())) else { return Ok(()); };
         let entries = section.entries_in(range).filter(|entry| entry.at <= cut).filter_map(|entry| {
-            occupancy::closed(entry, |unit| erased.contains(&UnitDigest(*unit))).map(|hidden| (!hidden).then_some(entry)).transpose()
+            occupancy::closed(entry, |unit| erased.contains(&KeyId(*unit))).map(|hidden| (!hidden).then_some(entry)).transpose()
         });
         frontier.offer_run(entries, generation)
     }
 
     fn occupancy_at(
-        &self, table: &TableRef, range: &KeyRange, cut: u64, erased: &BTreeSet<UnitDigest>,
+        &self, table: &TableRef, range: &KeyRange, cut: u64, erased: &BTreeSet<KeyId>,
     ) -> Result<Occupancy> {
         let sections: Vec<_> = self.sections.get(&occupancy::key(table.clone()))
             .map(|section| section.within(range)).into_iter().collect();
         let mut hidden = Vec::new();
         if !erased.is_empty() {
             for entry in sections.iter().flat_map(|section| section.entries()) {
-                if occupancy::closed(entry, |unit| erased.contains(&UnitDigest(*unit)))? {
+                if occupancy::closed(entry, |unit| erased.contains(&KeyId(*unit)))? {
                     hidden.push(entry.version);
                 }
             }

@@ -7,7 +7,7 @@ use rtdb_value::{
     coord::{DatabaseId, TimedCut},
     error::Result,
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 
 use super::{Outcome, Receipt, ResolvedTransact, record_shape};
@@ -25,7 +25,7 @@ pub(super) fn unit_message(admission: &DatedUnitAdmission) -> proto::DatedUnitAd
 
 pub(super) fn unit_from_message(message: proto::DatedUnitAdmission, receipt: &Receipt) -> Result<DatedUnitAdmission> {
     Ok(DatedUnitAdmission::from_committed(
-        UnitDigest(array(message.unit_digest, "dated unit digest")?),
+        KeyId(array(message.unit_digest, "dated unit digest")?),
         DatabaseId(array(message.founder_database_id, "dated unit founder")?),
         TimedCut {
             basis: receipt.basis,
@@ -56,8 +56,8 @@ impl ResolvedTransact {
             fingerprint: self.fingerprint,
         };
         let decision = self.receipt.timed_cut();
-        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest)
-            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();
+        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(KeyId)
+            .chain(self.metadata.instant_units().map(|unit| KeyId::of(unit))).collect();
         let (admissions, admit_before) = admit(request, founder, decision, &written, evidence)?.into_parts();
         self.check_unit_mints(&admissions).map_err(|_| Refusal::Malformed)?;
         self.dated_units = admissions;
@@ -76,8 +76,8 @@ impl ResolvedTransact {
         ) {
             return Err(invalid_record());
         }
-        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest)
-            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();
+        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(KeyId)
+            .chain(self.metadata.instant_units().map(|unit| KeyId::of(unit))).collect();
         if !admissions.iter().all(|admission| record_shape::mint_member(
             admission.founder() == first.founder(), admission.origin().basis == self.receipt.basis,
             admission.origin().system_time.0, self.receipt.system_time.0,

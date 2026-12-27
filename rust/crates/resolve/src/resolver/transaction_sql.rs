@@ -300,7 +300,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         match ddl {
             Ddl::CreateTable { table, columns, placement } => {
                 let table = table.table;
-                for (name, _) in &columns { rtdb_value::unit_digest::require_application_column(name)?; }
+                for (name, _) in &columns { rtdb_value::key_id::require_application_column(name)?; }
                 self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
                 self.writes.buffer.create_sql_table(&table, &columns, placement)
             }

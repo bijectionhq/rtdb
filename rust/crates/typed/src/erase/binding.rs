@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, index_key::{KeyRange, ordered_place, successor}, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, scope::{ProtectedRowUnreadable, ScopeFilter, RowAccess}, index_key::{KeyRange, ordered_place, successor}, timestamp::Timestamp, key_id::{UnitAnchorKey, KeyId}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -291,7 +291,7 @@ impl SubjectPart {
 
 /// A label-scoped scan must prove every exact route readable before opening the table.
 pub fn require_subject_routes(
-    scope: &ReaderScope,
+    scope: &ScopeFilter,
     label_column: Option<&str>,
     places: &BTreeSet<Vec<u8>>,
     families: &BTreeSet<Vec<u8>>,
@@ -526,7 +526,7 @@ impl BoundUnit {
     }
 
     pub fn anchor(self) -> UnitAnchorKey {
-        UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.bytes()))
+        UnitAnchorKey::from_parts(self.cell, KeyId::of(&self.bytes()))
     }
 }
 
@@ -556,7 +556,7 @@ impl CarrierBindingVerdict {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::unit_digest::{GenerationUnit, unit_anchor_cell};
+    use rtdb_value::key_id::{GenerationUnit, unit_anchor_cell};
 
     const POINT: BindingPoint = BindingPoint { cell: 0x1234_5678_aabb_ccdd, subject: [9; 32] };
 
@@ -720,7 +720,7 @@ mod tests {
 
     #[test]
     fn a_binding_at_the_numeric_home_prefix_keeps_its_point_and_anchors_at_home() {
-        use rtdb_value::{unit_digest::HOME_UNIT_PREFIX};
+        use rtdb_value::{key_id::HOME_UNIT_PREFIX};
         use rtdb_value::cell::{Cell};
 
         let unit = BoundUnit::new_dated(HOME_UNIT_PREFIX, 0, [1; 10]).unwrap();

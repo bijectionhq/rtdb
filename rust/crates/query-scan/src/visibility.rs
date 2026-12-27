@@ -1,7 +1,7 @@
 //! Row-visibility scope and per-partition-scan visibility resolution.
 //!
 //! Row visibility resolves inside `rtdb-query-scan` in one per-partition-scan transient ([`RowVisibility`])
-//! over each partition's captured [`Snapshot`] and the statement's explicit [`ReadVisibility`].
+//! over each partition's captured [`Snapshot`] and the statement's explicit [`StatementScope`].
 
 #[path = "visibility_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -14,7 +14,7 @@ use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_typed::model::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_value::{
-    error::{Anomaly, Result}, id::TableRef, labels::{ReadVisibility, ReaderScope, RowAccess},
+    error::{Anomaly, Result}, id::TableRef, scope::{StatementScope, ScopeFilter, RowAccess},
     time::{EventOp, TemporalBounds}, timestamp::Timestamp,
 };
 
@@ -69,7 +69,7 @@ pub fn check_dropped_types(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBou
 #[derive(Clone, Debug)]
 pub struct RowVisibility {
     column: Option<String>,
-    visibility: ReadVisibility,
+    visibility: StatementScope,
     live_at: Option<Timestamp>,
     shown: ShownRows,
 }
@@ -77,12 +77,12 @@ pub struct RowVisibility {
 impl RowVisibility {
     /// The visibility by label alone. It shows expired rows and the rows of a dropped table, so no scan reads under it.
     #[cfg(test)]
-    pub(crate) fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &ReadVisibility) -> Self {
+    pub(crate) fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &StatementScope) -> Self {
         Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone(), live_at: None, shown: ShownRows::ALL }
     }
 
     /// The visibility every row `scan` yields over `bounds` passes, its lifetime included.
-    pub fn for_scan(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds, visibility: &ReadVisibility) -> Self {
+    pub fn for_scan(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds, visibility: &StatementScope) -> Self {
         let table = &scan.table.name.table;
         Self {
             live_at: expiry_instant(snapshot, scan, bounds),
@@ -104,9 +104,9 @@ impl RowVisibility {
     /// unreadable rows).
     pub fn filter_labels(&self) -> Option<(&str, &BTreeSet<Vec<u8>>)> {
         let labels = match &self.visibility {
-            ReadVisibility::Query(ReaderScope::Scoped { labels }) => Some(&labels.read),
-            ReadVisibility::Query(ReaderScope::PublicOnly | ReaderScope::Unrestricted)
-            | ReadVisibility::Decision(_) => None,
+            StatementScope::Query(ScopeFilter::Scoped { labels }) => Some(&labels.read),
+            StatementScope::Query(ScopeFilter::PublicOnly | ScopeFilter::Unrestricted)
+            | StatementScope::Decision(_) => None,
         };
         visibility_step::filter_labels(self.column.as_deref(), labels)
     }
@@ -115,7 +115,7 @@ impl RowVisibility {
     /// rather than failing with `ERASED_ASSERTION`, and unreadable rows are filtered away.
     pub fn hides_redacted_assertions(&self) -> bool {
         visibility_step::hide_redactions(
-            matches!(self.visibility, ReadVisibility::Query(_)),
+            matches!(self.visibility, StatementScope::Query(_)),
             self.visibility.row_access(self.column.is_some()) == RowAccess::All,
         )
     }
@@ -175,7 +175,7 @@ fn stored_expiry(batch: &IndexBatch, row: usize) -> Result<Option<i64>> {
 mod tests {
     use std::ops::ControlFlow;
 
-    use rtdb_value::{id::Iid, labels::LabelScope, time::{EventHeader, Interval}};
+    use rtdb_value::{id::Iid, scope::ScopeGrant, time::{EventHeader, Interval}};
 
     use super::*;
 
@@ -189,13 +189,13 @@ mod tests {
             position: None, commit_position: 0, iid: Iid::MIN, system_from: Timestamp(10),
             valid_time: Interval::from_micros(20, 30)?, op: EventOp::Redacted,
         };
-        let resolve = |scope: ReaderScope| {
+        let resolve = |scope: ScopeFilter| {
             let visibility = RowVisibility { column: Some("label".into()), visibility: scope.into(), live_at: None, shown: ShownRows::ALL };
             let mut resolver = crate::partition::point_resolver(bounds, false, None)?.unwrap();
             resolver.resolve(EventHeader { op: visibility.project_operation(header.op), ..header })
         };
-        assert_eq!(resolve(ReaderScope::Unrestricted).unwrap_err().code, rtdb_fold_core::errors::ERASED_ASSERTION);
-        assert_eq!(resolve(ReaderScope::scoped(LabelScope::default()))?, ControlFlow::Break(None));
+        assert_eq!(resolve(ScopeFilter::Unrestricted).unwrap_err().code, rtdb_fold_core::errors::ERASED_ASSERTION);
+        assert_eq!(resolve(ScopeFilter::scoped(ScopeGrant::default()))?, ControlFlow::Break(None));
         Ok(())
     }
 }

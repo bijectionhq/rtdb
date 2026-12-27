@@ -9,7 +9,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{coord::DatabaseId, id::TableRef, unit_digest::UnitDigest};
+use crate::{coord::DatabaseId, id::TableRef, key_id::KeyId};
 #[cfg(verus_keep_ghost)]
 use crate::{
     byte_order_keys::{byte_order, byte_strings_compare_lexicographically, lawful_by},
@@ -141,27 +141,27 @@ impl orders::OrdSpecImpl for DatabaseId {
 
 /// What an ordered set or map of units needs. Two that compare equal are one.
 pub proof fn units_are_ordered()
-    ensures obeys_cmp::<UnitDigest>(), obeys_cmp_concrete_eq::<UnitDigest>(),
+    ensures obeys_cmp::<KeyId>(), obeys_cmp_concrete_eq::<KeyId>(),
 {
-    let shown = |key: UnitDigest| key.0@;
-    lawful_by::<UnitDigest>(shown);
-    assert forall|a: UnitDigest, b: UnitDigest| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a == b by {
+    let shown = |key: KeyId| key.0@;
+    lawful_by::<KeyId>(shown);
+    assert forall|a: KeyId, b: KeyId| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a == b by {
         assert(shown(a) == a.0@ && shown(b) == b.0@);
         if a.0@ == b.0@ { assert(a.0 =~= b.0); }
     }
 }
 
-impl orders::PartialEqSpecImpl for UnitDigest {
+impl orders::PartialEqSpecImpl for KeyId {
     open spec fn obeys_eq_spec() -> bool { true }
     open spec fn eq_spec(&self, other: &Self) -> bool { self.0@ == other.0@ }
 }
 
-impl orders::PartialOrdSpecImpl for UnitDigest {
+impl orders::PartialOrdSpecImpl for KeyId {
     open spec fn obeys_partial_cmp_spec() -> bool { true }
     open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(byte_order(self.0@, other.0@)) }
 }
 
-impl orders::OrdSpecImpl for UnitDigest {
+impl orders::OrdSpecImpl for KeyId {
     open spec fn obeys_cmp_spec() -> bool { true }
     open spec fn cmp_spec(&self, other: &Self) -> Ordering { byte_order(self.0@, other.0@) }
 }
@@ -245,7 +245,7 @@ impl Ord for DatabaseId {
     }
 }
 
-impl PartialEq for UnitDigest {
+impl PartialEq for KeyId {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]
     fn eq(&self, other: &Self) -> bool {
         let same = self.0 == other.0;
@@ -255,14 +255,14 @@ impl PartialEq for UnitDigest {
     }
 }
 
-impl Eq for UnitDigest {}
+impl Eq for KeyId {}
 
-impl PartialOrd for UnitDigest {
+impl PartialOrd for KeyId {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
-impl Ord for UnitDigest {
+impl Ord for KeyId {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]
     fn cmp(&self, other: &Self) -> Ordering {
         #[cfg(verus_keep_ghost)]

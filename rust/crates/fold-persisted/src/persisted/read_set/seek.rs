@@ -528,7 +528,7 @@ impl BatchScope {
 /// The projected basis of `cut` under `scope`: how many batches wrote, ended or erased a row under a label the scope reads,
 /// from the newest restore record at or below the cut, whose position the count starts at ([`rtdb_typed::changes::scoped_number`]).
 pub async fn projected_basis(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &ScopeGrant,
 ) -> Result<u64> {
     let through = cut.basis.position();
     let restored = head.restored_by(through);
@@ -541,7 +541,7 @@ pub async fn projected_basis(
 
 /// Whether the batch at `position` names a label that `scope` reads, or none where its row is not held.
 pub async fn batch_names(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, position: u64, scope: &LabelScope,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, position: u64, scope: &ScopeGrant,
 ) -> Result<Option<bool>> {
     let counted = counted_batches(head, storage, memory, head.cut(), position..=position, scope).await?;
     Ok(step::any_named(counted.held, counted.meeting))
@@ -560,7 +560,7 @@ pub fn batch_row_names(event: &StoredEvent, scope: &BatchScope) -> Option<bool> 
 
 async fn counted_batches(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
-    positions: std::ops::RangeInclusive<u64>, scope: &LabelScope,
+    positions: std::ops::RangeInclusive<u64>, scope: &ScopeGrant,
 ) -> Result<CountedBatches> {
     let table = batches_table();
     let head = head.make_resident(std::slice::from_ref(&table)).await?;

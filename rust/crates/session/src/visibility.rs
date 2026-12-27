@@ -14,11 +14,11 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_database::visibility::{admit_scoped, event_visible, project_event_at_cut, visibility_at_cut};
+use rtdb_database::scope_filter::{admit_scoped, event_visible, project_event_at_cut, scope_column_at_cut};
 use rtdb_database::read_files::{DatabaseFiles, ScopedCut};
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
     rtdb_database::read_selector::ReadSelector,
 };
@@ -28,7 +28,7 @@ use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, Cha
 
 #[derive(Clone)]
 pub struct ServingScope {
-    pub labels: LabelScope,
+    pub labels: ScopeGrant,
     pub receipt_namespace: [u8; 32],
     pub hold: Option<[u8; 16]>,
 }
@@ -90,7 +90,7 @@ impl ServingScope {
     ) -> Result<(AdmittedQuery, Basis)> {
         let (read, cut, raw) =
             admit_scoped(head, storage, memory, &self.labels, self.receipt_namespace, self.hold, at, now).await?;
-        let query = AdmittedQuery { read, cut, claim: None, reader_scope: ReaderScope::scoped(self.labels.clone()) };
+        let query = AdmittedQuery { read, cut, claim: None, reader_scope: ScopeFilter::scoped(self.labels.clone()) };
         Ok((query, raw))
     }
 
@@ -129,7 +129,7 @@ impl ServingScope {
         &self, source: &ChangeSource<'_>, request: &Changes, applied: &[AppliedBatch], bound: &PageBound,
     ) -> Result<(Option<FeedStop>, Option<ScopedDrop>)> {
         let PageBound { after, upper, descending, raw_after, .. } = *bound;
-        let scope = ReaderScope::scoped(self.labels.clone());
+        let scope = ScopeFilter::scoped(self.labels.clone());
         // The scope's own labels tell whether it may hold an erased row, and no image is left to show it by.
         let ends = source.erase_end(&request.tables, &scope, after == 0, raw_after.position(), bound.through, |_, _, _| false).await?;
         let ends = match ends {
@@ -218,7 +218,7 @@ impl ServingScope {
     /// The changes of one batch that the scope can see.
     async fn batch_rows(&self, source: &ChangeSource<'_>, request: &Changes, batch: &AppliedBatch) -> Result<Vec<ChangeRow>> {
         let head = source.head;
-        let scope = ReaderScope::scoped(self.labels.clone());
+        let scope = ScopeFilter::scoped(self.labels.clone());
         let writes = &batch.writes;
         let before = source.storage.standing_rows(
             head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
@@ -285,7 +285,7 @@ impl ServingScope {
     /// Whether the reader can hold rows of `table` that a drop at `at` ends.
     fn may_hold(&self, head: &CapturedHead, applied: &[AppliedBatch], starts_empty: bool, table: &TableRef, at: u64) -> bool {
         let database = head.cut().basis.database_id();
-        let labelled = visibility_at_cut(head, table, Basis::new(database, at)).is_some();
+        let labelled = scope_column_at_cut(head, table, Basis::new(database, at)).is_some();
         match image_step::drop_query(labelled, starts_empty) {
             DropQuery::Ignore => false,
             DropQuery::CheckBatch => true,

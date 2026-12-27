@@ -4,7 +4,7 @@ use rtdb_erasure::settlement::{CommittedErase, ErasureRecords, KeptErase, Retire
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::{held_losses::HeldLosses, submit::HistoryWindow};
-use rtdb_value::{hash::Digest, labels::DecisionVisibility};
+use rtdb_value::{hash::Digest, scope::DecisionScope};
 use rtdb_tx::adapter::AdapterSubmitOptions;
 use rtdb_tx::transact::Receipt;
 use rtdb_writer::publication::{PublicationAdmission, StagedPart};
@@ -153,14 +153,14 @@ impl DatabaseHandle {
 
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, AdapterSubmitOptions::default(), Default::default(), None, None, None).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
@@ -183,7 +183,7 @@ impl DatabaseHandle {
 
     pub(crate) async fn stage_publication(
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
-        visibility: rtdb_value::labels::DecisionVisibility,
+        visibility: rtdb_value::scope::DecisionScope,
     ) -> Result<StagedPart> {
         self.writes.stage_publication_part(admission, id, key, expected, part, visibility).await
     }
@@ -191,7 +191,7 @@ impl DatabaseHandle {
     pub(crate) async fn publish_publication(
         &self, admission: PublicationAdmission, requirement: rtdb_history::commit_proof::CommitRequirement,
         id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
-        visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
+        visibility: DecisionScope, turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
@@ -363,7 +363,7 @@ impl DatabaseHandle {
     /// Co-located ingress supplies authenticated authority, never a guest-selected principal.
     pub async fn exec_procedure(
         &self, registry: &rtdb_typed::procedure::Registry, call: rtdb_typed::procedure::ExecProcedure,
-        principal: Digest, visibility: DecisionVisibility, grant: Option<rtdb_typed::submit::SubmitGrant>,
+        principal: Digest, visibility: DecisionScope, grant: Option<rtdb_typed::submit::SubmitGrant>,
     ) -> std::result::Result<Result<(AdapterReceipt, Option<SealedFrame>)>, rtdb_typed::procedure::Refusal> {
         let epoch = call.epoch;
         let submit = registry.bind(call)?;

@@ -17,7 +17,7 @@ pub(super) enum Step<'a> {
     /// A decision, by its receipt key, its fingerprint and which arm applied, if one did.
     Decided { receipt: &'a RetryIdentity, fingerprint: &'a Digest, branch: Option<rtdb_typed::submit::Branch> },
     /// The erases another member issued, resolved here.
-    Resolved(&'a BTreeSet<UnitDigest>),
+    Resolved(&'a BTreeSet<KeyId>),
     /// A restore to this cut.
     Restored(u64),
     /// A pin or another register edit.

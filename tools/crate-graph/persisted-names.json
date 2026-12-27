@@ -12099,9 +12099,6 @@
    "ReactionMutation::Withdraw",
    "ReadPattern::Ranged",
    "ReadPattern::Whole",
-   "ReaderScope::PublicOnly",
-   "ReaderScope::Scoped",
-   "ReaderScope::Unrestricted",
    "RebuildStatus::Draining",
    "RebuildStatus::Published",
    "Receipt::Prepared",
@@ -12601,6 +12598,9 @@
    "ScalarType::Uuid",
    "ScanAccess::Full",
    "ScanAccess::Points",
+   "ScopeFilter::PublicOnly",
+   "ScopeFilter::Scoped",
+   "ScopeFilter::Unrestricted",
    "ScopeJobKind::HoldFenceClose",
    "ScopeJobLeft::Elsewhere",
    "ScopeJobLeft::Nothing",
@@ -19751,6 +19751,14 @@
     "serde.variant Request::CreateInstallation"
    ],
    "reason": "An installation is the owner's concept. RTDB creates and deletes a named database, so its admin service, its codes and Control's peer request say database, and the operator's recovery read says replacement. Field numbers are unchanged. No former name is accepted."
+  },
+  {
+   "names": [
+    "serde.variant ReaderScope::PublicOnly",
+    "serde.variant ReaderScope::Scoped",
+    "serde.variant ReaderScope::Unrestricted"
+   ],
+   "reason": "A read takes a filter of opaque scopes, so its type is ScopeFilter. The variants and their fields are unchanged, and serde writes no type name, so no stored or sent byte changes."
   }
  ]
 }

@@ -17,7 +17,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::{
     coord::Cut,
     error::{Anomaly, Result},
-    labels::LabelScope,
+    scope::ScopeGrant,
     retry_identity::{RetryIdentity, RetryWindow},
     timestamp::Timestamp,
 };
@@ -63,7 +63,7 @@ pub struct ProjectedReceipt(Receipt);
 impl ProjectedReceipt {
     pub async fn project(
         head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-        mut receipt: Receipt, labels: Option<&LabelScope>,
+        mut receipt: Receipt, labels: Option<&ScopeGrant>,
     ) -> Result<Self> {
         let projected = if let Some(labels) = labels {
             let cut = receipt.timed_cut();

@@ -4,7 +4,7 @@ use rtdb_keys::names::{LineageId, UnitSeal};
 
 use rtdb_value::{
     codec::{ImageError, image, read_image},
-    error::{Anomaly, Kind, Result, UnavailableKind}, object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest},
+    error::{Anomaly, Kind, Result, UnavailableKind}, object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId},
 };
 use uuid::Uuid;
 
@@ -49,7 +49,7 @@ impl StagedPayloadKey {
             ImageError::Truncated | ImageError::Trailing => bad_key(key, "malformed staged payload custody"),
         })?;
         let units = unit_order::canonical(&custody.units)
-            .then(|| ProtectedUnits::new(custody.units.into_iter().map(UnitDigest).collect())).flatten()
+            .then(|| ProtectedUnits::new(custody.units.into_iter().map(KeyId).collect())).flatten()
             .ok_or_else(|| bad_key(key, "staged payload custody names no units, or not each once in order"))?;
         Ok(Self {
             address,
@@ -153,7 +153,7 @@ mod tests {
             address: PhysicalObjectName { database_id: Uuid::from_u128(2), sequence: 3 },
             epoch: 4,
             seal: UnitSeal { lineage: LineageId([5; 16]), keyring: [6; 16], object: 7 },
-            units: ProtectedUnits::new(BTreeSet::from([UnitDigest([8; 32])])).unwrap(),
+            units: ProtectedUnits::new(BTreeSet::from([KeyId([8; 32])])).unwrap(),
         };
         let key = CollectionKey::StagedPayload { database, address: payload.address }.encode().unwrap();
         assert!(CollectionKey::parse(&key, Uuid::from_u128(2)).is_err());

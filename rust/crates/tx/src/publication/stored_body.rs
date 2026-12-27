@@ -6,7 +6,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 
 use super::{Part, PartError, StageLease};
 
@@ -51,7 +51,7 @@ impl StoredPartBody {
     pub fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.looked_up.as_ref() }
 
     /// Stable custody keys for the row bytes of the body.
-    pub fn units(&self) -> BTreeSet<UnitDigest> { self.body.part.units() }
+    pub fn units(&self) -> BTreeSet<KeyId> { self.body.part.units() }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use rtdb_value::{
     coord::{TimedCut, Version},
     error::{Anomaly, ForbiddenKind, Kind, Result},
     index_key::{KeyRange, KeyRanges},
-    labels::ReaderScope,
+    scope::ScopeFilter,
 };
 
 use crate::{
@@ -50,8 +50,8 @@ pub(super) async fn answer<S: SectionSource>(
     Ok((Answer::EmptyRange { first_occupied }, footprint))
 }
 
-pub(super) fn check_scope(shape: &Shape, scope: &ReaderScope) -> Result<()> {
-    if occupied::scope_permits(matches!(shape, Shape::EmptyRange { .. }), scope == &ReaderScope::Unrestricted) {
+pub(super) fn check_scope(shape: &Shape, scope: &ScopeFilter) -> Result<()> {
+    if occupied::scope_permits(matches!(shape, Shape::EmptyRange { .. }), scope == &ScopeFilter::Unrestricted) {
         return Ok(());
     }
     let kind = Kind::Forbidden(ForbiddenKind::PermissionDenied);

@@ -42,7 +42,7 @@ pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
 pub struct OrderedTransaction {
     request: GuardedWrite,
     anchor: Option<Anchor>,
-    visibility: Option<rtdb_value::labels::DecisionVisibility>,
+    visibility: Option<rtdb_value::scope::DecisionScope>,
     namespace: Option<[u8; 32]>,
 }
 
@@ -77,7 +77,7 @@ impl OrderedTransaction {
     pub fn carries_client_tag(&self) -> bool { self.request.client_admission_tag.is_some() }
 
     /// Carries the admitted authority with the request through local ordered submission and retries.
-    pub fn with_visibility(mut self, visibility: rtdb_value::labels::DecisionVisibility) -> Self {
+    pub fn with_visibility(mut self, visibility: rtdb_value::scope::DecisionScope) -> Self {
         self.visibility = Some(visibility);
         self
     }
@@ -89,7 +89,7 @@ impl OrderedTransaction {
 
     pub(super) fn receipt_namespace(&self) -> Option<[u8; 32]> { self.namespace }
 
-    pub(super) fn take_visibility(&mut self) -> Option<rtdb_value::labels::DecisionVisibility> {
+    pub(super) fn take_visibility(&mut self) -> Option<rtdb_value::scope::DecisionScope> {
         self.visibility.take()
     }
 

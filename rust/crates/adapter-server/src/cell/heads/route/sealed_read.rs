@@ -6,7 +6,7 @@
 use rtdb_database::feeds::AdapterRows;
 use rtdb_value::error::{Kind, NotFoundKind};
 use rtdb_auth::AnswerRelease;
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 
 use crate::protocol::pages::{birth_cut_evidence, cut_evidence, frame_sealed_exactly, typed_read_page};
 
@@ -19,7 +19,7 @@ impl BoundHeads {
         let queries = request.queries;
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
         let every = queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place());
-        if !page_step::snapshot_allowed(scope == ReaderScope::Unrestricted, every) {
+        if !page_step::snapshot_allowed(scope == ScopeFilter::Unrestricted, every) {
             return Err(Reason::Unauthorized(Default::default()));
         }
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;

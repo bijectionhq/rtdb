@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
-use rtdb_value::{labels::{DecisionSupport, DecisionVisibility, clearance::{Basis, basis}}, timestamp::Timestamp};
+use rtdb_value::{scope::{DecisionSupport, DecisionScope, support::{Basis, basis}}, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, HeldUnit, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry};
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
@@ -15,7 +15,7 @@ use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, 
 use crate::held_losses::{LossKind, LossTally, MAX_UNFOUND};
 use crate::query::tuple_expr::compare_values;
 use crate::{erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::{gap_at, kept_parts}, expiry_live_at, legal_hold_definition, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
-use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_source, is_held_unit}};
+use rtdb_value::{place::{row_key, split_key, with_row_key}, key_id::{GenerationUnit, is_held_preparation, is_held_source, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -239,7 +239,7 @@ fn unjudged(guard: usize) -> impl Fn(WitnessError) -> Refusal {
 /// The judge reads the predecessor's rows through this view alone.
 struct AtCommit<'v, V> {
     view: &'v V,
-    visibility: &'v DecisionVisibility,
+    visibility: &'v DecisionScope,
     work: Option<&'v SubmitWork>,
     generations: Option<LiveGenerations<'v>>,
     /// The batch's assigned history time.
@@ -373,7 +373,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         judge_step::any_matches(&self.view.visible(&predicate.table, predicate)?, |row| Ok(row.live_at(self.time) && selected(row)?))
     }
 
-    /// Clears a guard's predicate before any row it names is read (trust.allium `DecisionClearance`): a restricted
+    /// Clears a guard's predicate before any row it names is read (trust.allium `DecisionScopeSupport`): a restricted
     /// table's rows are inspected only at places the caller reads by construction or at keys the submission writes
     /// with admitted labels. Any other support refuses here, whatever the table holds, and so does an indexed
     /// place set whose registry the caller cannot read wholesale.
@@ -423,7 +423,7 @@ fn stated_label<'a>(put: &'a PutRow, column: &str) -> Option<&'a [u8]> {
 }
 
 /// The keys the submission writes in any arm with a label the request itself admits, by table: the one support beyond
-/// the caller's readable labels that a guard may disclose (trust.allium `DecisionClearance`).
+/// the caller's readable labels that a guard may disclose (trust.allium `DecisionScopeSupport`).
 /// Any arm suffices: a caller that may write a key can always name it in the arm a guard selects, so requiring every
 /// arm would withhold nothing.
 struct WrittenKeys(BTreeMap<TableName, BTreeSet<Vec<u8>>>);
@@ -1143,7 +1143,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
         Ok(())
     }
 
-    fn record_define(&mut self, def: &TableDef, lineage: &Lineage, visibility: Option<&rtdb_value::labels::Visibility>) {
+    fn record_define(&mut self, def: &TableDef, lineage: &Lineage, visibility: Option<&rtdb_value::scope::ScopeTagColumn>) {
         let table = def.table.clone();
         if let Some(visibility) = visibility {
             self.visibility.insert(table.clone(), visibility.column.clone());
@@ -2975,7 +2975,7 @@ impl SubmitJudge {
     /// Judge one submission against `view`, taking the assigned witnessed time from `assign_time`.
     pub fn judge_at(
         view: &impl Predecessor,
-        visibility: &DecisionVisibility,
+        visibility: &DecisionScope,
         principal: Digest,
         submit: &Submit,
         observed: Timestamp,
@@ -2988,7 +2988,7 @@ impl SubmitJudge {
     /// Judge the same request while reporting work on this attempt, including any refusal.
     pub fn judge_at_reporting(
         view: &impl Predecessor,
-        visibility: &DecisionVisibility,
+        visibility: &DecisionScope,
         principal: Digest,
         submit: &Submit,
         observed: Timestamp,
@@ -3035,7 +3035,7 @@ impl SubmitJudge {
     /// A hosted grant can assign a position beyond the next local predecessor position.
     pub fn judge_at_with_fences(
         view: &impl Predecessor,
-        visibility: &DecisionVisibility,
+        visibility: &DecisionScope,
         admitted: Admitted<'_>,
         observed: Timestamp,
         fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>,

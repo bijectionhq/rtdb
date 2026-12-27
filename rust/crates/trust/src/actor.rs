@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn every_digest_covers_the_documented_bytes() {
-        use rtdb_value::labels::LabelScope;
+        use rtdb_value::scope::ScopeGrant;
         let realm = CellName::try_from("c1".to_owned()).unwrap();
         let count = |n: u64| n.to_be_bytes();
         let hashed = |parts: &[&[u8]]| -> ActorDigest { Sha256::digest(parts.concat()).into() };
@@ -116,7 +116,7 @@ mod tests {
         assert_eq!(digest(Purpose::FenceActor, &key), hashed(&[b"rtdb.fence/actor/v1\0", &[2], &count(2), b"c1", &[3; 32]]));
 
         let rights = RightSet::only(crate::rights::Right::Read);
-        let labels = LabelCoverage::Only(LabelScope { read: [b"a".to_vec(), b"bc".to_vec()].into(), write: Default::default() });
+        let labels = LabelCoverage::Only(ScopeGrant { read: [b"a".to_vec(), b"bc".to_vec()].into(), write: Default::default() });
         assert_eq!(configured_grant(&local, "*", rights, &labels, true), hashed(&[
             b"rtdb.authz/configured-grant/v1\0", &ann, &count(1), b"*", &rights.bits().to_be_bytes(),
             &[1], &count(2), &count(1), b"a", &count(2), b"bc", &count(0), &[1],
@@ -134,7 +134,7 @@ mod tests {
         let realm = CellName::try_from("east".to_owned()).unwrap();
         let local = TenantSelector::Local { realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         let read = RightSet::only(Right::Read);
-        let scoped = |label: &[u8]| LabelCoverage::Only(rtdb_value::labels::LabelScope {
+        let scoped = |label: &[u8]| LabelCoverage::Only(rtdb_value::scope::ScopeGrant {
             read: [label.to_vec()].into(), write: Default::default(),
         });
         let base = configured_grant(&local, "orders", read, &LabelCoverage::All, false);

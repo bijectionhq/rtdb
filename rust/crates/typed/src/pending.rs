@@ -1,6 +1,6 @@
 //! Scope of a pending deadline traversal, independent of its execution profile.
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, RowRange};
-use rtdb_value::{coord::HOME_OWNER, labels::ReaderScope};
+use rtdb_value::{coord::HOME_OWNER, scope::ScopeFilter};
 use sha2::{Digest as _, Sha256};
 
 use crate::submit::reaction::ReactionAddress;
@@ -33,12 +33,12 @@ pub struct PendingScope<'a> {
     pub rows: RowRange<'a>,
     pub owner: Option<u32>,
     pub hashes: Option<rtdb_domain::cell::KeyHashRange>,
-    pub reader: &'a ReaderScope,
+    pub reader: &'a ScopeFilter,
 }
 
 impl<'a> PendingScope<'a> {
     /// Every owner and every coordinate of `rows`.
-    pub fn of_rows(rows: RowRange<'a>) -> Self { Self { rows, owner: None, hashes: None, reader: &ReaderScope::Unrestricted } }
+    pub fn of_rows(rows: RowRange<'a>) -> Self { Self { rows, owner: None, hashes: None, reader: &ScopeFilter::Unrestricted } }
 
     pub fn admits_coordinate(&self, coordinate: u32) -> bool {
         pending_step::admits_place(self.hashes.map(|hashes| hashes.contains(coordinate)))
@@ -58,7 +58,7 @@ impl PendingScope<'_> {
     /// same whole-database read authority as the reaction itself.
     pub fn reaction(&self, row: &RowAddress, role: &str) -> Option<bool> {
         let addressed = ReactionAddress::parts(&row.row_key).is_some();
-        pending_step::reaction_slot(addressed, role == REACTION_PURPOSE, *self.reader == ReaderScope::Unrestricted)
+        pending_step::reaction_slot(addressed, role == REACTION_PURPOSE, *self.reader == ScopeFilter::Unrestricted)
     }
 }
 

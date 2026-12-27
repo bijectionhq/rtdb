@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{answer_step, config_step, gate_step, gate_step::Lease, restore_step, session_info_step, unit_digest_step};
+use crate::{answer_step, config_step, gate_step, gate_step::Lease, restore_step, session_info_step, key_id_step};
 use vstd::prelude::*;
 
 verus! {
@@ -8,19 +8,19 @@ verus! {
 /// A copy under a hold has the anchor of the unit that it carries, so one cell answers for both.
 proof fn a_held_unit_keeps_its_anchor(unit: Seq<u8>, tag: Seq<u8>, digest: Seq<u8>)
     requires unit.len() >= 8,
-    ensures unit_digest_step::anchored_form(unit, tag, digest).take(8) == unit.take(8),
+    ensures key_id_step::anchored_form(unit, tag, digest).take(8) == unit.take(8),
 {
-    assert(unit_digest_step::anchored_form(unit, tag, digest).take(8) =~= unit.take(8));
+    assert(key_id_step::anchored_form(unit, tag, digest).take(8) =~= unit.take(8));
 }
 
 /// Units with one anchor and different digests stay different units.
 proof fn held_units_differ_by_their_digests(unit: Seq<u8>, tag: Seq<u8>, one: Seq<u8>, other: Seq<u8>)
-    requires unit_digest_step::anchored_form(unit, tag, one) == unit_digest_step::anchored_form(unit, tag, other),
+    requires key_id_step::anchored_form(unit, tag, one) == key_id_step::anchored_form(unit, tag, other),
     ensures one == other,
 {
-    let start = unit.take(unit_digest_step::routed(unit.len() as int)) + tag;
-    assert(unit_digest_step::anchored_form(unit, tag, one).skip(start.len() as int) =~= one);
-    assert(unit_digest_step::anchored_form(unit, tag, other).skip(start.len() as int) =~= other);
+    let start = unit.take(key_id_step::routed(unit.len() as int)) + tag;
+    assert(key_id_step::anchored_form(unit, tag, one).skip(start.len() as int) =~= one);
+    assert(key_id_step::anchored_form(unit, tag, other).skip(start.len() as int) =~= other);
 }
 
 /// A name decides alone: the id of the connection does not make another name its user.

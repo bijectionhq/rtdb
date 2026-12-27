@@ -8,7 +8,7 @@ use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, Sectio
 use rtdb_index::section::SectionKey;
 use rtdb_typed::{model::Defined, read::AggregateReplay, recorded_answer::RecordedAnswer};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, scope::ScopeFilter, timestamp::Timestamp};
 
 use crate::typed::derive::TypedDerivation;
 
@@ -30,7 +30,7 @@ pub(super) struct Observation {
     pub answer: RecordedAnswer,
     pub defined: Defined,
     pub places: BTreeSet<Vec<u8>>,
-    pub scope: ReaderScope,
+    pub scope: ScopeFilter,
     pub visibility: Option<String>,
 }
 

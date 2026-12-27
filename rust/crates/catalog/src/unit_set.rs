@@ -3,7 +3,7 @@
 //! Each data file carries, beside its Bloom filter over the digests of the units its rows are attached to
 //! ([`super::SegmentUnits`]), the exact, ordered set of their 64-bit fingerprints, stored as one sealed sidecar object that
 //! only a Bloom hit reads. A fingerprint is the first eight bytes, little endian, of a unit's domain-separated digest
-//! ([`rtdb_value::unit_digest::UnitDigest`]), which is already a uniform hash, so a fingerprint collision only widens the set of files a removal pass
+//! ([`rtdb_value::key_id::KeyId`]), which is already a uniform hash, so a fingerprint collision only widens the set of files a removal pass
 //! rewrites: the set is an exact superset of the units the file holds, never a subset.
 //!
 //! A derived file (an index section, a witness file) is built over the base rows of its trie and carries the set of its
@@ -23,7 +23,7 @@ use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::PhysicalObjectName, stated::Stated, varint};
 #[cfg(any(test, feature = "test-support"))]
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 
 use super::{Admission, PublishedObject, proto::publication};
 
@@ -60,7 +60,7 @@ impl UnitSet {
 
     /// The set of the units whose digests are `units`.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn of_units(units: impl IntoIterator<Item = UnitDigest>) -> Self { Self::of(units.into_iter().map(|unit| fingerprint(&unit.0))) }
+    pub fn of_units(units: impl IntoIterator<Item = KeyId>) -> Self { Self::of(units.into_iter().map(|unit| fingerprint(&unit.0))) }
 
     pub fn len(&self) -> usize { self.0.len() }
 
@@ -157,7 +157,7 @@ pub async fn read_unit_set(store: &UnitStore, set: &PublishedUnitSet, memory: &A
 mod tests {
     use super::*;
 
-    fn digest(seed: u8) -> UnitDigest { UnitDigest::of(&[seed]) }
+    fn digest(seed: u8) -> KeyId { KeyId::of(&[seed]) }
 
     #[test]
     fn a_set_is_sorted_deduplicated_and_round_trips() {

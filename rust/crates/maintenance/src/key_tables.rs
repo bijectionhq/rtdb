@@ -16,7 +16,7 @@ use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::index::{FileSection, file_section, read_section};
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_value::{calendar::CivilDate, id::{Iid, StatsSeed}, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{calendar::CivilDate, id::{Iid, StatsSeed}, timestamp::Timestamp, key_id::KeyId};
 use rtdb_scratch::ScratchFile;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
@@ -195,7 +195,7 @@ impl SegmentCompactor {
     /// Writes the data and then the metadata of one file. A file that one unit owns is sealed under keys of its own, which
     /// are published once both are stored.
     async fn put_output(
-        &self, compartment: Option<UnitDigest>, format: DataFormat, reserved: &FileNames, (data, metadata): (ScratchFile, ScratchFile),
+        &self, compartment: Option<KeyId>, format: DataFormat, reserved: &FileNames, (data, metadata): (ScratchFile, ScratchFile),
         cancellation: &CancellationToken,
     ) -> Result<(publication::PhysicalObject, publication::PhysicalObject)> {
         let data_pager: &'static dyn Paging = match format {

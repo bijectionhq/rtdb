@@ -1037,7 +1037,7 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
 
 #[tokio::test]
 async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its_slot() {
-    use rtdb_value::{labels::DecisionVisibility, id::Place};
+    use rtdb_value::{scope::DecisionScope, id::Place};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1045,7 +1045,7 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
     let namespace = [4; 32];
     let lookup_key = rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
     assert!(before.lookup(&lookup_key, namespace, Place::Home, None).await.unwrap().is_none());
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
     let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     let after = cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap();
@@ -1060,12 +1060,12 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
 #[tokio::test]
 async fn a_recorded_write_is_told_from_another_request_under_its_key_without_a_decision() {
     use rtdb_tx::transact::ReceiptMatch;
-    use rtdb_value::{labels::DecisionVisibility, id::Place};
+    use rtdb_value::{scope::DecisionScope, id::Place};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let namespace = [4; 32];
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
     let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     let before = writer.head().cut();
@@ -1082,12 +1082,12 @@ async fn a_recorded_write_is_told_from_another_request_under_its_key_without_a_d
 
 #[tokio::test]
 async fn only_a_log_that_has_ended_opens_the_last_receipt_directory() {
-    use rtdb_value::{labels::DecisionVisibility, id::Place};
+    use rtdb_value::{scope::DecisionScope, id::Place};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let namespace = [4; 32];
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
     let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     assert!(cell.storage.ended_receipt_directory(cell.logs.observer(DATABASE)).await.unwrap().is_none(), "a live log can still take a first send");
@@ -3399,9 +3399,9 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
     let pipeline = crate::WriterHandle::new(writer);
     let mut request = put(1, 1, "validation");
     request.then = Effects::default();
-    let labels = rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
+    let labels = rtdb_value::scope::ScopeGrant { read: BTreeSet::new(), write: BTreeSet::new() };
 
-    let receipt = pipeline.transact_scoped(request, labels.clone(), [7; 32], rtdb_value::labels::ReaderScope::scoped(labels).for_decision()).await.unwrap();
+    let receipt = pipeline.transact_scoped(request, labels.clone(), [7; 32], rtdb_value::scope::ScopeFilter::scoped(labels).for_decision()).await.unwrap();
     assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
     assert_eq!(log.head().await.unwrap(), before);
 }
@@ -5061,10 +5061,10 @@ async fn a_lost_database_opens_no_receipt_directory() {
 
 #[tokio::test]
 async fn a_successor_answers_only_the_receipts_that_survived_the_declared_loss() {
-    use rtdb_value::{id::Place, labels::DecisionVisibility};
+    use rtdb_value::{id::Place, scope::DecisionScope};
 
     let namespace = [4; 32];
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     let order = || writer::TransactionOrder::Admitted(&visibility, Some(namespace));
     let key = |id: u8| rtdb_value::retry_identity::RetryIdentity::perpetual([id; 16]).unwrap();
     let cell = Cell::new();

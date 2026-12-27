@@ -7,7 +7,7 @@ use {
 };
 use bijection_effects::Entropy;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
+    rtdb_value::{scope::ScopeGrant, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
     rtdb_value::coord::SpaceId,
 };
@@ -252,7 +252,7 @@ pub async fn verify_claims_in<'a>(
     database_id: Uuid,
     keys: &dyn TokenKeyRing,
     claims: impl IntoIterator<Item = &'a Claim>,
-    scope: Option<&LabelScope>,
+    scope: Option<&ScopeGrant>,
 ) -> VerifiedClaims {
     let mut verified = Vec::new();
     for claim in claims {
@@ -271,7 +271,7 @@ pub(crate) async fn open_scoped_claim(
     database_id: Uuid,
     keys: &dyn TokenKeyRing,
     claim: &Claim,
-    scope: &LabelScope,
+    scope: &ScopeGrant,
 ) -> Result<ClaimEvidence> {
     let (payload, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
     let payload = tokens_step::behind(SCOPED_CLAIM_DOMAIN, &payload).ok_or_else(|| Claim::invalid())?;
@@ -301,7 +301,7 @@ pub async fn resume_page_in(
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
     token: &[u8],
-    scope: Option<&LabelScope>,
+    scope: Option<&ScopeGrant>,
     now: Timestamp,
 ) -> Result<(PageToken, TokenIssuer)> {
     let page = open_page_in(database_id, keys.as_ref(), token, scope, now).await?;
@@ -310,7 +310,7 @@ pub async fn resume_page_in(
 
 /// Refuses a token at or past its sealed expiry before any of its contents are compared.
 async fn open_page_in(
-    database_id: Uuid, keys: &dyn TokenKeyRing, token: &[u8], scope: Option<&LabelScope>, now: Timestamp,
+    database_id: Uuid, keys: &dyn TokenKeyRing, token: &[u8], scope: Option<&ScopeGrant>, now: Timestamp,
 ) -> Result<PageToken> {
     let (bytes, _) = open_token::<QueryPage>(database_id, keys, token).await?;
     let invalid = || QueryPage::invalid();
@@ -376,7 +376,7 @@ impl TokenIssuer {
     }
 
     /// The claim of a label-scoped query over all it could read at the raw `basis`, with `valid_at` as its current valid time.
-    pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &LabelScope, entropy: &dyn Entropy) -> Result<Claim> {
+    pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &ScopeGrant, entropy: &dyn Entropy) -> Result<Claim> {
         let database_id = *self.database_id.as_bytes();
         if !of_reader(&basis.database_id(), &database_id) { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
@@ -388,7 +388,7 @@ impl TokenIssuer {
         Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.key, &bytes)?))
     }
 
-    pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp) -> Result<Vec<u8>> {
+    pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&ScopeGrant>, expires_at: Timestamp) -> Result<Vec<u8>> {
         let database_id = *self.database_id.as_bytes();
         let reader = tokens_step::reading_identity(database_id, scope.map(|scope| scope.main_read_database_id(database_id)));
         if !of_reader(&page.basis.database_id(), &reader) {
@@ -506,7 +506,7 @@ mod tests {
     async fn a_derived_read_token_refuses_tampering_and_a_foreign_database() {
         use rtdb_index::{section::{ContributorDigest, SectionKey, WideSummary}, total::Overflow};
         use rtdb_index_witness::witness::{DerivedFootprint, TotalWitness};
-        use rtdb_value::{coord::TimedCut, id::TableRef, index_key::{ordered_place, prefix_range}, labels::ReaderScope};
+        use rtdb_value::{coord::TimedCut, id::TableRef, index_key::{ordered_place, prefix_range}, scope::ScopeFilter};
 
         let database = Uuid::from_u128(42);
         let kms = service().await;
@@ -517,7 +517,7 @@ mod tests {
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
         let ranges = (0..440).map(|member| prefix_range(ordered_place(format!("member{member:04}").as_bytes()))).collect();
         let summary = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
-        let witness = WitnessEvidence::new(cut, 0, &ReaderScope::Unrestricted, (),
+        let witness = WitnessEvidence::new(cut, 0, &ScopeFilter::Unrestricted, (),
             DerivedFootprint::summary(section, ranges, summary), Timestamp(13));
         let proof = issuer(database, Arc::clone(&ring)).await.unwrap()
             .seal_derived_read(&witness.encode().unwrap().unwrap()).unwrap();
@@ -563,8 +563,8 @@ mod tests {
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
         let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
-        let read = LabelScope { read: [vec![1]].into(), ..Default::default() };
-        let other = LabelScope { read: [vec![2]].into(), ..Default::default() };
+        let read = ScopeGrant { read: [vec![1]].into(), ..Default::default() };
+        let other = ScopeGrant { read: [vec![2]].into(), ..Default::default() };
         let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
         let source = Basis::new(database_id, 129);
         let first = token_issuer.seal_scoped_claim(source, Timestamp(13), &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();

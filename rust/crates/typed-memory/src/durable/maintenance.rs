@@ -6,7 +6,7 @@ use rtdb_typed::submit::{Head, Refusal, SWEEP_PRINCIPAL, Submit, maintenance_key
 use rtdb_value::{
     coord::{DatabaseId, LogId, TimedCut},
     error::{Anomaly, IncorrectKind, Kind, Result},
-    labels::DecisionVisibility,
+    scope::DecisionScope,
     lapse::WitnessedLower,
     timestamp::Timestamp,
 };
@@ -68,7 +68,7 @@ impl ExpiryPage {
         ))?;
         Ok(order(LocalSubmission {
             authority: self.authority,
-            predecessor: self.predecessor, prepared: &prepared, principal: SWEEP_PRINCIPAL, visibility: &DecisionVisibility::unrestricted(),
+            predecessor: self.predecessor, prepared: &prepared, principal: SWEEP_PRINCIPAL, visibility: &DecisionScope::unrestricted(),
             stamp: self.stamp, witness: Some(self.witness), cover: None, lease: None, epochs: None,
         }))
     }

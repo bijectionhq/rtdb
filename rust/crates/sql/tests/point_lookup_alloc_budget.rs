@@ -18,7 +18,7 @@ use rtdb_sql::{PrepareOptions, parse_in};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     id::TableRef,
-    labels::ReaderScope,
+    scope::ScopeFilter,
     ordered::StructFields,
     position::{TransactionKey, TxId},
     time::Interval,
@@ -102,7 +102,7 @@ async fn sql_point_lookup_stays_within_allocation_budgets() {
         Arc::clone(&memory),
         Timestamp(2000),
         "UTC",
-        ReaderScope::Unrestricted,
+        ScopeFilter::Unrestricted,
         QueryOptions::default(),
         &cancel,
     )

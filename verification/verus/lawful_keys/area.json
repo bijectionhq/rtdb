@@ -15,9 +15,9 @@
     "proof::cut::DatabaseId::eq": "rust/crates/value/src/lawful_keys.rs",
     "proof::cut::DatabaseId::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
     "proof::cut::DatabaseId::cmp": "rust/crates/value/src/lawful_keys.rs",
-    "proof::unit_digest::UnitDigest::eq": "rust/crates/value/src/lawful_keys.rs",
-    "proof::unit_digest::UnitDigest::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
-    "proof::unit_digest::UnitDigest::cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::key_id::KeyId::eq": "rust/crates/value/src/lawful_keys.rs",
+    "proof::key_id::KeyId::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::key_id::KeyId::cmp": "rust/crates/value/src/lawful_keys.rs",
     "proof::lawful_keys::UuidKey::eq": "rust/crates/value/src/lawful_keys.rs",
     "proof::lawful_keys::UuidKey::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
     "proof::lawful_keys::UuidKey::cmp": "rust/crates/value/src/lawful_keys.rs",
@@ -169,8 +169,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/lawful_keys.rs",
-          "find": "impl Ord for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<32>(); }\n        self.0.cmp(&other.0)",
-          "replace": "impl Ord for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<32>(); }\n        other.0.cmp(&self.0)"
+          "find": "impl Ord for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<32>(); }\n        self.0.cmp(&other.0)",
+          "replace": "impl Ord for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<32>(); }\n        other.0.cmp(&self.0)"
         }
       ],
       "expect": [

@@ -11,7 +11,7 @@ use rtdb_typed::{
     submit::{EraseUnits, Instant, Mutation, PutRow, Submit, Term},
 };
 use rtdb_value::{
-    coord::{DatabaseId, LogId}, hash::Digest, labels::ReaderScope, retry_identity::RetryIdentity,
+    coord::{DatabaseId, LogId}, hash::Digest, scope::ScopeFilter, retry_identity::RetryIdentity,
 };
 
 pub const ID: [u8; 16] = [7; 16];
@@ -104,7 +104,7 @@ pub fn texts(database: &EmbeddedDatabase) -> Vec<String> {
         staged: Default::default(), section_after: None,
     };
     let read = wait(snapshot.read(
-        &[query], Some(cut.basis.position()), &ReaderScope::Unrestricted, usize::MAX, cut.system_time, None,
+        &[query], Some(cut.basis.position()), &ScopeFilter::Unrestricted, usize::MAX, cut.system_time, None,
     )).unwrap();
     let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
     rows.iter().map(|(row, _)| match &row.columns["text"] {

@@ -1055,7 +1055,7 @@ pub enum WindowSeekPlan {
 }
 
 /// Choose the physical strategy for a partitioned window purely from declarations,
-/// returning both the chosen [`WindowSeekPlan`] and its closed disclosure-safe
+/// returning both the chosen [`WindowSeekPlan`] and its closed scope-safe
 /// [`PlanReceipt`] under [`PlanDomain::Window`].
 pub fn plan_window_with_receipt(inputs: WindowSeekInputs<'_>) -> PlanChoice<WindowSeekPlan> {
     let (fallback_plan, fallback_strategy) = window_fallback_strategy(inputs.op);
@@ -1118,7 +1118,7 @@ fn build_window_plan_choice(
 
 fn window_rejection_reason(decision: window_step::WindowSeekDecision) -> RejectionReason {
     match decision {
-        window_step::WindowSeekDecision::RejectDisclosure => RejectionReason::DisallowedByDisclosure,
+        window_step::WindowSeekDecision::RejectScope => RejectionReason::DisallowedByScope,
         window_step::WindowSeekDecision::RejectShape => RejectionReason::UnsupportedShape,
         window_step::WindowSeekDecision::RejectFallible => RejectionReason::OverflowRequiresCompleteFold,
         window_step::WindowSeekDecision::RejectEagerBound => RejectionReason::EagerBoundCheckRequired,
@@ -1741,7 +1741,7 @@ mod tests {
         });
         assert_eq!(protected.plan, WindowSeekPlan::MaterializedSort);
         assert_eq!(protected.receipt.chosen, PhysicalStrategy::WindowMaterializedSort);
-        assert_eq!(protected.receipt.rejected[0].reason, RejectionReason::DisallowedByDisclosure);
+        assert_eq!(protected.receipt.rejected[0].reason, RejectionReason::DisallowedByScope);
     }
 
     #[test]

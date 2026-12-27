@@ -115,7 +115,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
-    rtdb_value::{labels::{DecisionVisibility, LabelScope}, error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
+    rtdb_value::{scope::{DecisionScope, ScopeGrant}, error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryReservation,
     rtdb_keys::claims::ClaimVerifier,
 };
@@ -229,9 +229,9 @@ enum Control {
 }
 
 pub struct Scope {
-    labels: LabelScope,
+    labels: ScopeGrant,
     namespace: [u8; 32],
-    visibility: DecisionVisibility,
+    visibility: DecisionScope,
 }
 
 impl Scope {
@@ -247,7 +247,7 @@ impl Scope {
 /// owes, so a typed submit always carries its epoch and is answered with its own sealed frame, and every other write a receipt reply.
 pub enum Origin {
     Local(Reply<Receipt>),
-    Admitted { visibility: DecisionVisibility, namespace: Option<[u8; 32]>, reply: Reply<Receipt> },
+    Admitted { visibility: DecisionScope, namespace: Option<[u8; 32]>, reply: Reply<Receipt> },
     Scoped(Scope, Reply<Receipt>),
     /// A serving write under a workload grant that carries no erase rights.
     Serving { epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
@@ -283,7 +283,7 @@ impl Origin {
         }
     }
 
-    fn visibility(&self) -> Option<&DecisionVisibility> {
+    fn visibility(&self) -> Option<&DecisionScope> {
         match self {
             Self::Admitted { visibility, .. } => Some(visibility),
             Self::Scoped(scope, _) => Some(&scope.visibility),
@@ -352,8 +352,8 @@ impl Origin {
 pub(super) enum TransactionOrder<'a> {
     Local,
     Maintenance(&'a MaintenancePermit),
-    Admitted(&'a DecisionVisibility, Option<[u8; 32]>),
-    Scoped(WriteAuthority<'a>, &'a DecisionVisibility),
+    Admitted(&'a DecisionScope, Option<[u8; 32]>),
+    Scoped(WriteAuthority<'a>, &'a DecisionScope),
     /// A typed submit's transaction: it applies only while `epoch`, the writer epoch its exchange bound, is this
     /// database's writer epoch (`WriteView::require_adapter_epoch`); the append is fenced by the keepers under it.
     Bound { epoch: u64 },
@@ -369,7 +369,7 @@ pub(super) enum TransactionOrder<'a> {
 }
 
 impl<'a> TransactionOrder<'a> {
-    fn visibility(self) -> Option<&'a DecisionVisibility> {
+    fn visibility(self) -> Option<&'a DecisionScope> {
         match self {
             Self::Admitted(visibility, _) | Self::Scoped(_, visibility) => Some(visibility),
             Self::Local | Self::Maintenance(_) | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
@@ -1024,7 +1024,7 @@ impl WriterHandle {
     /// The answer carries its own frame with its inclusion proof under the original seal of the batch holding it.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(
             epoch, principal, submit, grant, visibility,
@@ -1037,7 +1037,7 @@ impl WriterHandle {
     /// Public writers also use the reservation book because they can overlap a public reservation.
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options,
@@ -1046,7 +1046,7 @@ impl WriterHandle {
 
     pub async fn adapter_submit_with_fences(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
@@ -1247,7 +1247,7 @@ impl WriterHandle {
     }
 
     pub async fn transact_admitted(
-        &self, request: GuardedWrite, visibility: DecisionVisibility, namespace: Option<[u8; 32]>,
+        &self, request: GuardedWrite, visibility: DecisionScope, namespace: Option<[u8; 32]>,
     ) -> Result<Receipt> {
         let claims = self.verify_claims(&request, None).await;
         self.order(request, claims, |reply| Origin::Admitted { visibility, namespace, reply }).await
@@ -1261,9 +1261,9 @@ impl WriterHandle {
     pub async fn transact_scoped(
         &self,
         request: GuardedWrite,
-        labels: LabelScope,
+        labels: ScopeGrant,
         receipt_namespace: [u8; 32],
-        visibility: DecisionVisibility,
+        visibility: DecisionScope,
     ) -> Result<Receipt> {
         self.submit(
             request,
@@ -1285,7 +1285,7 @@ impl WriterHandle {
     }
 
     /// The claims `request` carries, verified here, off the writer's task.
-    async fn verify_claims(&self, request: &GuardedWrite, labels: Option<&LabelScope>) -> VerifiedClaims {
+    async fn verify_claims(&self, request: &GuardedWrite, labels: Option<&ScopeGrant>) -> VerifiedClaims {
         if request.claims().next().is_none() {
             return VerifiedClaims::default();
         }
@@ -4358,7 +4358,7 @@ impl Writes<'_> {
 impl WriteView<'_> {
     /// The receipt recorded under `namespace`, or its proved absence, both under the evidence `current`.
     pub(crate) async fn original_receipt(
-        &self, current: &ReceiptsNow, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
+        &self, current: &ReceiptsNow, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&ScopeGrant>,
     ) -> Result<Option<Receipt>> {
         let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
@@ -4369,7 +4369,7 @@ impl WriteView<'_> {
     /// when the surviving history holds none. A receipt this database cannot place on that history is refused.
     pub(crate) async fn inherited_receipt(
         &self, current: &ReceiptsNow, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_value::retry_identity::RetryIdentity,
-        namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
+        namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&ScopeGrant>,
     ) -> Result<Option<Receipt>> {
         let unplaced = |detail| Anomaly::from_code(
             rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(), detail,
@@ -4444,7 +4444,7 @@ impl WriteView<'_> {
     }
 
     async fn project_with_labels(
-        &self, receipt: Receipt, labels: Option<&LabelScope>,
+        &self, receipt: Receipt, labels: Option<&ScopeGrant>,
     ) -> Result<rtdb_tx::ledger::ProjectedReceipt> {
         let head = self.database.durable_transactions()?.head();
         let buffers = &self.database.buffers;
@@ -4464,7 +4464,7 @@ impl WriteView<'_> {
     /// The refusal of a request whose key holds the receipt of another one. It tells of that write, so an erase waits for
     /// its masking mark here as in a status.
     pub(super) async fn retry_conflict(&self, receipt: Receipt, scope: Option<WriteAuthority<'_>>, request: &GuardedWrite) -> Anomaly {
-        use rtdb_value::labels::ReaderScope;
+        use rtdb_value::scope::ScopeFilter;
 
         if self.tells_of_own_erase(&receipt)
             && let Err(pending) = self.database.erasure().require_told(receipt.basis.position()).await
@@ -4472,11 +4472,11 @@ impl WriteView<'_> {
             return pending.into();
         }
 
-        let public = LabelScope::default();
+        let public = ScopeGrant::default();
         let labels = scope.and_then(|scope| scope.labels).or_else(|| match request.read_scope() {
-            Some(ReaderScope::Scoped { labels }) => Some(labels),
-            Some(ReaderScope::PublicOnly) => Some(&public),
-            Some(ReaderScope::Unrestricted) | None => None,
+            Some(ScopeFilter::Scoped { labels }) => Some(labels),
+            Some(ScopeFilter::PublicOnly) => Some(&public),
+            Some(ScopeFilter::Unrestricted) | None => None,
         });
         let projected = self.project_with_labels(receipt, labels).await;
         match projected {

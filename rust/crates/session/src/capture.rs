@@ -12,7 +12,7 @@ use rtdb_database::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
 use rtdb_query::{DatabaseSnapshot, HeldJudgement};
 use rtdb_domain::claim::ClaimReads;
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 use rtdb_database::read_capture::{DatabaseCapture, ReadCut};
 use rtdb_database::{read_progress::InflightBasis, serving::ServingAttachment};
 use bijection_effects::Monotonic;
@@ -42,8 +42,8 @@ pub struct AdmittedQuery {
     pub read: HeldRead,
     pub cut: ReadCut,
     pub claim: Option<Claim>,
-    /// The explicit reader scope placed from auth admission; unrestricted reads carry `ReaderScope::Unrestricted`.
-    pub reader_scope: ReaderScope,
+    /// The explicit reader scope placed from auth admission; unrestricted reads carry `ScopeFilter::Unrestricted`.
+    pub reader_scope: ScopeFilter,
 }
 
 /// The engine's database over an admitted read, whose statements each open the tables they scan.

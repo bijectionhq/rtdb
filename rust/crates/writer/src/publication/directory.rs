@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::{DecisionVisibility, RowAnswers}, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, scope::{DecisionScope, RowAnswers}, retry_identity::split_derived, timestamp::Timestamp, key_id::KeyId};
 
 use super::{
     balance::{Refusal, retire, revise},
@@ -386,7 +386,7 @@ impl<'a> Directory<'a> {
     #[allow(clippy::too_many_arguments)]
     pub async fn prepare_publish(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest, tail: Option<&Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility, snapshot: &Snapshot, predecessor_position: u64,
+        within: Option<HistoryWindow>, visibility: DecisionScope, snapshot: &Snapshot, predecessor_position: u64,
     ) -> Result<GuardedWrite> {
         let entries = self.require_manifest(root, id, expected).await?;
         let live_until = manifest_lease(&entries)?;
@@ -422,7 +422,7 @@ impl<'a> Directory<'a> {
     #[allow(clippy::too_many_arguments)]
     async fn finish_publish_request(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest, tail: Option<&Part>,
-        visibility: DecisionVisibility, snapshot: &Snapshot, submit: rtdb_typed::submit::Submit,
+        visibility: DecisionScope, snapshot: &Snapshot, submit: rtdb_typed::submit::Submit,
         entries: &BTreeMap<PartKey, StagingPartRef>, parts: Vec<Part>, live_until: Option<Timestamp>,
         memory: Arc<MemoryReservation>,
     ) -> Result<GuardedWrite> {
@@ -478,10 +478,10 @@ impl<'a> Directory<'a> {
     /// Settles K6 over the root after any selected Publish release. The emitted edit still compares the original root. The other
     /// parts of a publication that carries a closed unit go with it, since no Publish may apply them without the erased one.
     pub(crate) async fn settle_erased_units(
-        &self, predecessor: &StagingRoot, root: &StagingRoot, closed: &BTreeSet<UnitDigest>,
+        &self, predecessor: &StagingRoot, root: &StagingRoot, closed: &BTreeSet<KeyId>,
         position: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
-        let mut matches: BTreeMap<Vec<u8>, BTreeSet<UnitDigest>> = BTreeMap::new();
+        let mut matches: BTreeMap<Vec<u8>, BTreeSet<KeyId>> = BTreeMap::new();
         for &unit in closed {
             for key in self.part_keys_for_unit(root, unit).await? {
                 matches.entry(key).or_default().insert(unit);
@@ -532,7 +532,7 @@ impl<'a> Directory<'a> {
     }
 
     /// Opaque directory keys indexed under a unit digest at the held root.
-    pub async fn part_keys_for_unit(&self, root: &StagingRoot, unit: UnitDigest) -> Result<Vec<Vec<u8>>> {
+    pub async fn part_keys_for_unit(&self, root: &StagingRoot, unit: KeyId) -> Result<Vec<Vec<u8>>> {
         let Some(custody) = root.unit_custody() else { return Ok(Vec::new()); };
         let mut keys = Vec::new();
         rtdb_cow_tree::visit(self.pages, custody, staging_range(&unit.0), self.memory, |row| {
@@ -582,7 +582,7 @@ fn manifest_lease(parts: &BTreeMap<PartKey, StagingPartRef>) -> Result<Option<Ti
     Ok(earliest)
 }
 
-fn custody_edits(address: &[u8], previous: &BTreeSet<UnitDigest>, next: &BTreeSet<UnitDigest>) -> Vec<Edit> {
+fn custody_edits(address: &[u8], previous: &BTreeSet<KeyId>, next: &BTreeSet<KeyId>) -> Vec<Edit> {
     let removed = previous.difference(next).map(|unit| {
         let key = custody_key(*unit, address);
         (key.clone(), Edit::Delete(key))
@@ -727,8 +727,8 @@ mod tests {
 
     #[test]
     fn a_custody_interval_selects_one_unit_and_keeps_the_whole_address() {
-        let held = UnitDigest([0xff; 32]);
-        let other = UnitDigest([0xfe; 32]);
+        let held = KeyId([0xff; 32]);
+        let other = KeyId([0xfe; 32]);
         let part = [0xff, 0, 0x80];
         let row = custody_key(held, &part);
         assert!(staging_range(&held.0).contains(&row));
@@ -878,8 +878,8 @@ mod tests {
         for retry in [RetryIdentity::perpetual([3; 16]).unwrap(), RetryIdentity::bounded(Timestamp(500), [3; 16]).unwrap()] {
             let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: retry };
             let before = StagingRoot::EMPTY;
-            let old = UnitDigest::of(b"old-unit");
-            let new = UnitDigest::of(b"new-unit");
+            let old = KeyId::of(b"old-unit");
+            let new = KeyId::of(b"new-unit");
             let entry = entry_key(&id, &key);
             let body_bytes = body(b"old-unit").encode().len() as u64;
             let address = key.cell.encode().len() + key.name.len();
@@ -936,8 +936,8 @@ mod tests {
         })).unwrap();
         let (_, stage) = directory.stage(&StagingRoot::EMPTY, &id, key, None, body(b"carried"), 1024).await.unwrap();
         let held = stage.unwrap().next;
-        let carried = BTreeSet::from([UnitDigest::of(b"carried")]);
-        let unrelated = BTreeSet::from([UnitDigest::of(b"unrelated")]);
+        let carried = BTreeSet::from([KeyId::of(b"carried")]);
+        let unrelated = BTreeSet::from([KeyId::of(b"unrelated")]);
         assert!(held.carries_units(&pages, &memory, &carried).await.unwrap(), "a part carrying the erase's unit holds its receipt");
         assert!(!held.carries_units(&pages, &memory, &unrelated).await.unwrap(), "an unrelated staged part holds nothing");
         assert!(!StagingRoot::EMPTY.carries_units(&pages, &memory, &carried).await.unwrap());
@@ -980,7 +980,7 @@ mod tests {
         let directory = Directory::new(&pages, &memory);
         assert!(target.open_body(&pages, &memory).await.is_err());
 
-        let closed = [UnitDigest::of(b"first"), UnitDigest::of(b"second")].into();
+        let closed = [KeyId::of(b"first"), KeyId::of(b"second")].into();
         let removal = directory.settle_erased_units(&root, &root, &closed, 6, Timestamp(10)).await.unwrap().unwrap();
         assert_eq!(removal.predecessor, root);
         let next = removal.next;
@@ -995,7 +995,7 @@ mod tests {
         assert_eq!(release.released_bytes.get(), root.charged_bytes());
         assert_eq!(next.charged_bytes(), 0);
         assert!(directory.entries(&next, &id).await.unwrap().is_empty(), "no Publish may apply {unrelated:?} without the erased part");
-        assert!(directory.part_keys_for_unit(&next, UnitDigest::of(b"also-indexed")).await.unwrap().is_empty());
+        assert!(directory.part_keys_for_unit(&next, KeyId::of(b"also-indexed")).await.unwrap().is_empty());
         assert!(directory.settle_erased_units(&next, &next, &closed, 7, Timestamp(11)).await.unwrap().is_none());
     }
 
@@ -1009,7 +1009,7 @@ mod tests {
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, address.clone(), None, part, 4096).await.unwrap();
         let root = edit.unwrap().next;
-        let unit = UnitDigest::of(b"unrelated");
+        let unit = KeyId::of(b"unrelated");
         let forged = directory.edit(&root, Vec::new(), vec![Edit::Put(Row {
             key: custody_key(unit, &entry_key(&id, &address)), value: Vec::new(),
         })], root.charged_bytes(), None).await.unwrap().next;
@@ -1095,7 +1095,7 @@ mod tests {
         );
         let tail = Part::new(Vec::new(), vec![observe(4)], None).unwrap();
         let write = directory.prepare_publish(&root, &id, last_manifest, Some(&tail), None,
-            DecisionVisibility::unrestricted(), head.snapshot(), 1).await.unwrap();
+            DecisionScope::unrestricted(), head.snapshot(), 1).await.unwrap();
         let (principal, submit) = write.adapter_submit().unwrap();
         assert_eq!(*principal, id.principal);
         assert_eq!(submit.ops, [observe(1), observe(2), observe(3), observe(4)]);
@@ -1115,7 +1115,7 @@ mod tests {
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
-        let write_only = || DecisionVisibility::unrestricted().with_row_answers(RowAnswers::Refused);
+        let write_only = || DecisionScope::unrestricted().with_row_answers(RowAnswers::Refused);
         let observe = Mutation::Observe(Guard::Witnessed { sealed: vec![4; 32] });
         for (mutations, reads) in [(Vec::new(), false), (vec![observe], true)] {
             let part = Part::new(Vec::new(), mutations, None).unwrap();
@@ -1125,7 +1125,7 @@ mod tests {
             let refused = directory.prepare_publish(&root, &id, staged.manifest, None, None, write_only(), head.snapshot(), 1).await.err();
             assert_eq!(refused.is_some_and(|error| error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))), reads);
             assert!(directory.prepare_publish(&root, &id, staged.manifest, None, None,
-                DecisionVisibility::unrestricted(), head.snapshot(), 1).await.is_ok());
+                DecisionScope::unrestricted(), head.snapshot(), 1).await.is_ok());
         }
     }
 
@@ -1172,7 +1172,7 @@ mod tests {
         assert!(abandoned_bodies.is_subset(&reachable));
         assert!(retained_bodies.is_subset(&reachable));
         assert!(recovered.abandon(&root, &id, first.manifest, 5, Timestamp(1)).await.is_err());
-        let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot(), 1).await.unwrap();
+        let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionScope::unrestricted(), head.snapshot(), 1).await.unwrap();
         assert_eq!(write.key, id.receipt_key());
         let (released, abandon) = recovered.abandon(&root, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
         let reachable = abandon.next.reachable_objects(&pages).await.unwrap();
@@ -1182,7 +1182,7 @@ mod tests {
         assert!(retained_bodies.is_subset(&reachable));
         assert_eq!(released, 38);
         assert_eq!(abandon.next.charged_bytes(), 11);
-        assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot(), 1).await.is_ok());
+        assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionScope::unrestricted(), head.snapshot(), 1).await.is_ok());
         let retention = std::time::Duration::from_micros(4);
         let head = with_staging(&abandon.next);
         let retained = recovered.release_for(&head.witnessed(Timestamp(4)), &id, ReleaseSlot::Abandon, retention)

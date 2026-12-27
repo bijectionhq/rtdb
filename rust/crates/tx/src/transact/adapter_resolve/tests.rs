@@ -85,7 +85,7 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
     let selection = WitnessSelection {
         table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"family".to_vec()]), valid: ValidSelect::All,
     };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::labels::ReaderScope::Unrestricted, selection, footprint, Timestamp(50));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(50));
     let grant = SignedEntry {
         key, version: VersionId { iid: [1; 16], system_from: 60, version: 0, ordinal: 0 },
         at: 6, time: 60, sign: Sign::Plus, payload: Vec::new(), summary: Summary { rows: 1, ..Summary::default() },
@@ -126,7 +126,7 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
     let selection = WitnessSelection {
         table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"family".to_vec()]), valid: ValidSelect::All,
     };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::labels::ReaderScope::Unrestricted, selection, footprint, Timestamp(50));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(50));
     let signed = |grant, sign| {
         let mut key = prefix(grant);
         assert!(ordered_field(&FieldValue::Binary(b"family\0member"), &mut key));
@@ -168,7 +168,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         table: table(), places: BTreeSet::from([left.clone(), right.clone()]), families: BTreeSet::new(), valid: ValidSelect::All,
     };
     let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(50) };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::labels::ReaderScope::Unrestricted, selection, footprint, Timestamp(60));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(60));
     let write = |place: &[u8], at: u64| -> (u64, (IndexDelta, bool)) {
         let entry = SignedEntry {
             key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: at as i64, version: at, ordinal: 0 },
@@ -206,7 +206,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
     assert!(stable(judge(inserted_then_removed(), 5)));
     assert!(invalidated(judge(inserted_then_removed(), 7), 6));
     assert_eq!(judge_unchanged_witness_parts(&witness, inserted_then_removed(), Version(7)).unwrap(), Some(Version(6)));
-    assert!(witness.check_context([1; 16], 1, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
+    assert!(witness.check_context([1; 16], 1, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
 
     let changed = |at| WitnessPart { first_change: Some(Version(at)), ..part(vec![]) };
     for (before, after) in [(7, 9), (9, 7)] {
@@ -656,7 +656,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
     let part = Part::new(vec![adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 }], vec![], None).unwrap();
     let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
     let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [0].into(), absent_guards: Default::default() };
-    let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
+    let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
@@ -678,7 +678,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
     let part = Part::new(vec![adapter::Guard::Absent { predicate: predicate.clone() }], vec![], None).unwrap();
     let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
     let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: Default::default(), absent_guards: [0].into() };
-    let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
+    let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
@@ -708,7 +708,7 @@ fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
                 guards: history.then_some(1 - absence_index).into_iter().collect(),
                 absent_guards: absence.then_some(absence_index).into_iter().collect(),
             };
-            let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
+            let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
                 .reuse_staged_guards([(&part, &prefix)]).unwrap();
             let mut keys = BTreeSet::new();
             read_keys(&lineage, &|_| rtdb_value::id::PlacementClass::Home,
@@ -757,7 +757,7 @@ fn expiry_guard_bounds_each_explicit_place_and_keeps_the_family_range() {
 #[test]
 fn governed_guards_seek_places_before_unit_or_expiry_filters() {
     use rtdb_typed::filter::{Column, Compare, Filter};
-    let visibility = Visibility { column: "label".into() };
+    let visibility = ScopeTagColumn { column: "label".into() };
     let places = Predicate { places: [b"solo".to_vec()].into(), ..every_place(None) };
     let all = super::predecessor::sought_keys(&places, Some(&visibility));
     for filter in [
@@ -798,7 +798,7 @@ fn an_evolving_definition_records_the_position_of_the_define_that_added_each_col
 
 #[test]
 fn a_typed_visibility_declaration_lowers_to_the_native_catalog_effect() {
-    let visibility = Visibility { column: typed::PLACE.into() };
+    let visibility = ScopeTagColumn { column: typed::PLACE.into() };
     let def = TableDef {
         table: table(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,
         place_by: None,
@@ -877,14 +877,14 @@ fn committed_routers_masks_fork_router_whose_training_unit_is_closed_in_family_l
     use rtdb_fold_persisted::{HeadState, history::DbHead};
     use rtdb_index::{generation::{RouterGeneration, RouterScope}, lifecycle::SectionCoverage, router::RouterModel};
     use rtdb_unit_store::unit_store::UnitStore;
-    use rtdb_value::{coord::SpaceId, id::Iid, unit_digest::UnitDigest};
+    use rtdb_value::{coord::SpaceId, id::Iid, key_id::KeyId};
     use crate::typed::routers::{RouterTraining, committed_routers, generation_cells, training_cells};
 
     let points: Vec<[f32; 2]> = (0..1024).map(|i| [1.0, (i / 2) as f32 - 256.0]).collect();
     let inputs: Vec<_> = points.iter().map(|point| point.as_slice()).collect();
     let model = RouterModel::train(2, &inputs).unwrap().unwrap();
-    let closed_unit = UnitDigest::of(b"unit/erased-on-ancestor").0;
-    let kept_unit = UnitDigest::of(b"unit/kept").0;
+    let closed_unit = KeyId::of(b"unit/erased-on-ancestor").0;
+    let kept_unit = KeyId::of(b"unit/kept").0;
 
     let scope = RouterScope {
         table: table().table_ref(),
@@ -921,7 +921,7 @@ fn committed_routers_masks_fork_router_whose_training_unit_is_closed_in_family_l
 
     // Closing an unrelated unit keeps the router admitted.
     let mut unrelated = LineageErasures::default();
-    unrelated.close_units([UnitDigest::of(b"unit/other").0], Timestamp(20));
+    unrelated.close_units([KeyId::of(b"unit/other").0], Timestamp(20));
     let kept_head = head.with_lineage_erasures(Arc::new(unrelated));
     assert_eq!(committed_routers(&lifecycle, &models, kept_head.snapshot()).unwrap().len(), 1);
 }
@@ -955,7 +955,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
             guards: vec![], ops: vec![op], alternative: None, fence_lineage: None, blinding: None, within: None,
-        }, DecisionVisibility::unrestricted());
+        }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
     }
@@ -1053,7 +1053,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
             guards: vec![], ops, alternative: None, fence_lineage: None, blinding: None, within: None,
-        }, DecisionVisibility::unrestricted());
+        }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
     }
@@ -1110,7 +1110,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         let request = GuardedWrite::adapter_admitted(PRINCIPAL, adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
             guards: vec![], ops, alternative: None, fence_lineage: None, blinding: None, within: None,
-        }, DecisionVisibility::unrestricted());
+        }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(state, buffers, &request, at, None).await?;
         let receipt = state.adopt_prepared(&append)?;
         assert_eq!(receipt.outcome, Outcome::Then);
@@ -1157,7 +1157,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         let address = publication::PartKey { cell: publication::PartCell::HOME, name: b"guards".to_vec() };
         let digest = rtdb_fold_persisted::history::StagingPartRef::commit_body(&[6; 32], &part.encode());
         let manifest = publication::manifest_digest([(&address, &digest)]);
-        GuardedWrite::publication_admitted(PRINCIPAL, submit, manifest, None, DecisionVisibility::unrestricted())
+        GuardedWrite::publication_admitted(PRINCIPAL, submit, manifest, None, DecisionScope::unrestricted())
             .with_publication_premises([part])?
             .reuse_staged_guards([(part, &prefix)])
     };
@@ -1200,7 +1200,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         let iid = crate::typed::placer::row_iid(head.snapshot().lineage_keys(), &rtdb_value::id::PlacementClass::Home,
             &table, &rtdb_value::place::row_key(b"here", &[1]))?;
         let subject = rtdb_fold_core::erasure::dependency::subject_digest(&table, iid);
-        let covered = reads.dependencies().iter().any(|entry| rtdb_value::unit_digest::UnitDigest::of(entry).0 == subject);
+        let covered = reads.dependencies().iter().any(|entry| rtdb_value::key_id::KeyId::of(entry).0 == subject);
         assert_eq!(covered, reads.contains(&seek));
         let mixed = adapter.submit.selection_guards().any(|guard| matches!(guard, Guard::Unchanged { .. }));
         assert_eq!(covered, mixed || retried, "the ended row contributes only when its place was read");
@@ -1208,7 +1208,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
     };
 
     let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
-    masks.close_units([rtdb_value::unit_digest::UnitDigest::of(b"other").0], Timestamp(50));
+    masks.close_units([rtdb_value::key_id::KeyId::of(b"other").0], Timestamp(50));
     let masked = state.head().with_lineage_erasures(Arc::new(masks));
     let restored = state.head().meta.restored(rtdb_fold_persisted::history::RestoreRecord {
         position: 2, cap: Timestamp(40), at: 4, through: 3, marker_commit: Some(Timestamp(70)),
@@ -1412,7 +1412,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
             guards: vec![], ops: vec![op], alternative: None, fence_lineage: None, blinding: None, within: None,
-        }, DecisionVisibility::unrestricted());
+        }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         let TransactionRecord::Tx(tx) = append.record();
         for effect in tx.effects() {

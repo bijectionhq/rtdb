@@ -2507,7 +2507,7 @@ mod batch_tests {
             object::PhysicalObjectName,
             position::TxId,
             time::{EventPosition, Interval},
-            unit_digest::UnitDigest,
+            key_id::KeyId,
         };
 
         let store_backend = rtdb_unit_store::memory::writer();
@@ -2623,7 +2623,7 @@ mod batch_tests {
         let tries = TrieCatalog::default().with_live_tries(table.clone(), [trie0, trie1]).unwrap();
         let live = LiveIndex::new(None, TrieConfig::default());
         let mut erasures = rtdb_fold_core::erasure::LineageErasures::default();
-        erasures.close_units([UnitDigest::of(b"unit-closed").0, UnitDigest::of(b"unit-d").0], Timestamp(1000));
+        erasures.close_units([KeyId::of(b"unit-closed").0, KeyId::of(b"unit-d").0], Timestamp(1000));
         let snapshot = Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(live), lineage)
             .with_lineage_erasures(Arc::new(erasures));
         let reader = Reader::whole(snapshot, &storage, Arc::clone(&memory));

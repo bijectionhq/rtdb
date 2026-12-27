@@ -18,7 +18,7 @@ use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
 use rtdb_value::algebra::cut;
-use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, labels::ReadVisibility, timestamp::Timestamp, value::Value, zone::ZoneId};
+use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, scope::StatementScope, timestamp::Timestamp, value::Value, zone::ZoneId};
 use rtdb_format::table_keys::TrieKey;
 
 use crate::partition_step::{self, LeafMatchVerdict};
@@ -417,7 +417,7 @@ pub struct PartitionRead<W: ScanEvaluator> {
     pub pushdowns: Option<W::Narrowing>,
     pub canonical_entity_iids: bool,
     /// The explicit read scope placed from auth admission.
-    pub visibility: ReadVisibility,
+    pub visibility: StatementScope,
     /// The inclusive IID range the scan is confined to, by its fragment's prefix and its `_id` range predicates; every IID, otherwise.
     pub confined: Option<(Iid, Iid)>,
     /// The rows of old erases that the scan reads from the ledger, once for all its partitions, where a page has no key.
@@ -1846,12 +1846,12 @@ mod pruning_tests {
     use rtdb_value::{
         coord::Version,
         id::TableRef,
-        labels::{LabelScope, ReaderScope},
+        scope::{ScopeGrant, ScopeFilter},
         logical::{ListKind, LogicalType, ScalarType},
         object::PhysicalObjectName,
         ordered::StructFields,
         time::Interval,
-        unit_digest::UnitDigest,
+        key_id::KeyId,
     };
 
     use crate::{
@@ -2242,7 +2242,7 @@ mod pruning_tests {
         fixtures: BTreeMap<TrieKey, PageFixture>,
         label_column: Option<&str>,
         erasures: LineageErasures,
-        visibility: ReadVisibility,
+        visibility: StatementScope,
         bounds: TemporalBounds,
         predicates: Vec<Expr>,
         project_valid_to: bool,
@@ -2349,8 +2349,8 @@ mod pruning_tests {
         (outcome, decodes.load(Ordering::SeqCst), obs.counts())
     }
 
-    fn scoped_vis(places: &[&[u8]]) -> ReadVisibility {
-        ReadVisibility::from(ReaderScope::scoped(LabelScope {
+    fn scoped_vis(places: &[&[u8]]) -> StatementScope {
+        StatementScope::from(ScopeFilter::scoped(ScopeGrant {
             read: places.iter().map(|p| p.to_vec()).collect(),
             write: BTreeSet::new(),
         }))
@@ -2604,7 +2604,7 @@ mod pruning_tests {
             k_bob.clone(), 70, None, &[put_event(iid, 10, (0, 100), b"bob", 9, &[])],
             false, true, None, false, seed, &memory,
         );
-        let decision = ReadVisibility::from(ReaderScope::scoped(LabelScope {
+        let decision = StatementScope::from(ScopeFilter::scoped(ScopeGrant {
             read: BTreeSet::from([b"alice".to_vec()]),
             write: BTreeSet::new(),
         }).for_decision());
@@ -2638,7 +2638,7 @@ mod pruning_tests {
 
         // 1. RTDBDIR3 closed-unit page: all rows bound to `unit-closed` and labeled `alice`.
         let mut closed_erasures = LineageErasures::default();
-        closed_erasures.close_units([UnitDigest::of(b"unit-closed").0], Timestamp(40));
+        closed_erasures.close_units([KeyId::of(b"unit-closed").0], Timestamp(40));
 
         let k_closed = TrieKey::l0_in(vec![], Version(2)).unwrap();
         let (t_closed, f_closed) = build_single_page_fixture(
@@ -2665,7 +2665,7 @@ mod pruning_tests {
             &table, vec![t_closed.clone()], BTreeMap::from([(k_closed.clone(), PageFixture {
                 metadata: Arc::clone(&f_closed.metadata), point: f_closed.point.clone(), batches: f_closed.batches.clone(),
             })]),
-            Some(COL_PLACE), closed_erasures.clone(), ReadVisibility::from(ReaderScope::Unrestricted),
+            Some(COL_PLACE), closed_erasures.clone(), StatementScope::from(ScopeFilter::Unrestricted),
             bounds, vec![], false, false,
         ).await;
         assert_eq!(unres_decodes, 1);
@@ -2718,7 +2718,7 @@ mod pruning_tests {
         };
         let (unit_rows, unit_decodes, unit_counts) = run_scan(
             &table, vec![tx, ty], BTreeMap::from([(kx, fx), (ky, fy)]),
-            None, LineageErasures::default(), ReadVisibility::from(ReaderScope::Unrestricted),
+            None, LineageErasures::default(), StatementScope::from(ScopeFilter::Unrestricted),
             bounds, vec![units_pred], false, false,
         ).await;
         assert_eq!(unit_rows.unwrap(), vec![(22, None)]);

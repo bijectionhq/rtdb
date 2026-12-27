@@ -7,7 +7,7 @@ mod sample_retention_step;
 use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_typed::{changes::{EditSeen, EraseMarks}, instant::{Edit, Op, Sample}};
-use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
+use rtdb_value::{coord::Version, error::Result, key_id::KeyId};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
@@ -103,7 +103,7 @@ impl DisplacedSamples<'_> {
     /// What `edit` of the commit `at` displaced, or can have displaced. `closed` is absent where no unit is closed, and then no block
     /// is decoded.
     pub fn of(
-        &mut self, at: Version, edit: &rtdb_typed::instant::Edit, closed: Option<impl Fn(&UnitDigest) -> bool>,
+        &mut self, at: Version, edit: &rtdb_typed::instant::Edit, closed: Option<impl Fn(&KeyId) -> bool>,
         admission: &mut impl rtdb_typed::read::Admission,
     ) -> Result<Displaced> {
         let Some((first, last)) = edit.op.extent() else { return Ok(Displaced::Nothing) };
@@ -128,7 +128,7 @@ impl DisplacedSamples<'_> {
 
     fn erased_slots(
         &mut self, held: &(InstantSeriesKey, usize), block: &PersistedTimeSeriesBlock, extent: &super::InlineExtent,
-        closed: Option<&impl Fn(&UnitDigest) -> bool>, admission: &mut impl rtdb_typed::read::Admission,
+        closed: Option<&impl Fn(&KeyId) -> bool>, admission: &mut impl rtdb_typed::read::Admission,
     ) -> Result<Option<&RoaringBitmap>> {
         if let Some(closed) = closed && !self.erased.contains_key(held) {
             let samples = block.versioned_samples(|need| admission.charge(sample_retention_step::decode_charge(extent.decode_bytes, need as u64)))?;
@@ -175,7 +175,7 @@ impl InstantSeriesManifest {
     /// A page summary never establishes that an individual attachment is closed.
     #[cfg(test)]
     fn live_samples(
-        &self, key: &InstantSeriesKey, at: Version, closed: impl Fn(&UnitDigest) -> bool,
+        &self, key: &InstantSeriesKey, at: Version, closed: impl Fn(&KeyId) -> bool,
     ) -> Result<BTreeMap<i64, (Version, Sample)>> {
         let cut = super::admit_cut(self.retained_floor, at)?;
         let mut live = BTreeMap::new();
@@ -196,7 +196,7 @@ impl InstantSeriesManifest {
     /// Legal holds read retained history, including masked starts (but
     /// never already erased data). A block outlives its feed interval.
     pub fn retained_samples(
-        &self, units: &BTreeSet<Vec<u8>>, closed: impl Fn(&UnitDigest) -> bool, admission: &mut rtdb_catalog::Admission,
+        &self, units: &BTreeSet<Vec<u8>>, closed: impl Fn(&KeyId) -> bool, admission: &mut rtdb_catalog::Admission,
     ) -> Result<Vec<(Version, InstantSeriesKey, u64, Sample)>> {
         let selected = |sample: &Sample| !sample.units.is_disjoint(units) && !sample.is_erased(&closed);
         let mut found = self.held_blocks(&selected, admission)?;
@@ -265,7 +265,7 @@ impl InstantSeriesManifest {
     /// Apply exact marker and family closures after the transaction's series edits. Each table that loses a sample here is
     /// marked with `version`, where the feed of a reader who may hold the sample ends. A sample that a later edit displaced
     /// counts too: a reader at the cap of a restore below that edit holds it again. So does an edit that loses its key.
-    pub fn close_at(&self, version: Version, closed: &BTreeSet<UnitDigest>) -> Result<(Self, LostSamples)> {
+    pub fn close_at(&self, version: Version, closed: &BTreeSet<KeyId>) -> Result<(Self, LostSamples)> {
         self.require_transaction_version(version)?;
         let mut lost = LostSamples::default();
         let mut next = self.excluding(closed, |key, label| {
@@ -281,11 +281,11 @@ impl InstantSeriesManifest {
 
     /// The history without the closed samples and without a mark, for an image that no reader followed yet or that is only
     /// compared.
-    pub fn rewrite_excluding(&self, closed: &BTreeSet<UnitDigest>) -> Result<Self> {
+    pub fn rewrite_excluding(&self, closed: &BTreeSet<KeyId>) -> Result<Self> {
         self.excluding(closed, |_, _| {})
     }
 
-    fn excluding(&self, closed: &BTreeSet<UnitDigest>, mut lost: impl FnMut(&InstantSeriesKey, &[u8])) -> Result<Self> {
+    fn excluding(&self, closed: &BTreeSet<KeyId>, mut lost: impl FnMut(&InstantSeriesKey, &[u8])) -> Result<Self> {
         if closed.is_empty() { return Ok(self.clone()); }
         let is_closed = |sample: &Sample| sample.is_erased(|unit| closed.contains(unit));
         let mut gone = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
@@ -473,7 +473,7 @@ impl PersistedTimeSeriesBlock {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, Sample, UnitDigest, Version};
+    use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, Sample, KeyId, Version};
     use crate::{history::DbHead, persisted::timeseries_store::InstantSeriesDelta};
     use rtdb_typed::{instant::{Edit, Op}, model::TableName};
     use rtdb_value::{coord::{Cut, TimedCut}, error::Result, schema::Schema, timestamp::Timestamp};
@@ -497,7 +497,7 @@ mod tests {
             filter::{Predicate, ValidSelect}, instant::Reduction, query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
         };
-        use rtdb_value::labels::RowAccess;
+        use rtdb_value::scope::RowAccess;
         let old = put(10, 1);
         let mut replacement = old.clone();
         let Op::Put(row) = &mut replacement.op else { unreachable!() };
@@ -565,7 +565,7 @@ mod tests {
         ])?;
         let mut admission = rtdb_catalog::Admission::read(&MemoryBudget::new(1 << 20))?;
         let units = [vec![99; 8]].into();
-        let held = history.retained_samples(&units, |unit| *unit == UnitDigest::of(&[2; 8]), &mut admission)?;
+        let held = history.retained_samples(&units, |unit| *unit == KeyId::of(&[2; 8]), &mut admission)?;
         assert_eq!(held.len(), 4);
         let hold = Hold { id: vec![4], at: HoldAt::Source, on: [(b"unit".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
         let mut ids = std::collections::BTreeSet::new();
@@ -596,7 +596,7 @@ mod tests {
             filter::{Predicate, ValidSelect}, judge::held_copy, query::{Query, Shape},
             read::series::Purpose, submit::{Hold, HoldAt}, workspace::Workspace,
         };
-        use rtdb_value::{coord::DatabaseId, labels::RowAccess};
+        use rtdb_value::{coord::DatabaseId, scope::RowAccess};
 
         let first = put(20, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
@@ -664,7 +664,7 @@ mod tests {
         let late = tx(5, vec![put(20, 6), put(-20, 7)]);
         let mut reference = source.through(Version(3))?;
         let mut child = packed.through(Version(3))?;
-        let closed = [UnitDigest::of(&[6; 8])].into();
+        let closed = [KeyId::of(&[6; 8])].into();
         reference.apply_delta(&late)?;
         child.apply_delta(&late)?;
         child.compact_through(Version(5))?;
@@ -690,7 +690,7 @@ mod tests {
         use rtdb_typed::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
         };
-        use rtdb_value::labels::RowAccess;
+        use rtdb_value::scope::RowAccess;
 
         let old = put(-8, 1);
         let key = InstantSeriesKey::new(old.table.table_ref(), old.place.clone(), old.series_id.clone());
@@ -729,7 +729,7 @@ mod tests {
             staged: Default::default(), section_after: None,
         };
         let branch = image.through(Version(2))?;
-        let mut purged = branch.rewrite_excluding(&[UnitDigest::of(&[2; 8])].into())?;
+        let mut purged = branch.rewrite_excluding(&[KeyId::of(&[2; 8])].into())?;
         purged.compact_through(Version(2))?;
         let purged = InstantSeriesManifest::decode_standalone(&purged.encode_standalone()?)?;
         purged.require_history(Version(2), 2, std::iter::empty())?;
@@ -751,7 +751,7 @@ mod tests {
                     let actual = read(manifest, time, Purpose::Replay)?;
                     assert_eq!(actual.digest, expected.digest);
                     assert_eq!(actual.erasure, expected.erasure);
-                    let depends = |byte| actual.erasure.intersects(|u| *u == UnitDigest::of(&[byte; 8]), |_, _| false);
+                    let depends = |byte| actual.erasure.intersects(|u| *u == KeyId::of(&[byte; 8]), |_, _| false);
                     assert!(!depends(1));
                     assert_eq!(depends(2), replacement);
                     assert_eq!(depends(3), time < 10);
@@ -775,7 +775,7 @@ mod tests {
         settled.compact_through(Version(2))?;
         assert!(settled.events.contains_key(&Version(2)));
         let displaced = |manifest: &InstantSeriesManifest, edit: &Edit, unit: Option<u8>| manifest.displaced_samples().of(
-            Version(2), edit, unit.map(|unit| move |closed: &UnitDigest| *closed == UnitDigest::of(&[unit; 8])),
+            Version(2), edit, unit.map(|unit| move |closed: &KeyId| *closed == KeyId::of(&[unit; 8])),
             &mut rtdb_typed::workspace::Workspace::unlimited());
         for (unit, known, folded) in [
             (None, super::Displaced::Standing, super::Displaced::Folded), (Some(3), super::Displaced::Standing, super::Displaced::Folded),
@@ -792,7 +792,7 @@ mod tests {
     fn erased_replacement_keeps_its_point_retraction_across_checkpoint_and_fork() -> Result<()> {
         let a = put(1, 1);
         let key = InstantSeriesKey::new(a.table.table_ref(), a.place.clone(), a.series_id.clone());
-        let closed = [UnitDigest::of(&[4; 8])].into();
+        let closed = [KeyId::of(&[4; 8])].into();
         let log = [
             InstantSeriesDelta {
                 version: Version(1), registrations: vec![key.table.clone()],
@@ -805,7 +805,7 @@ mod tests {
         let mut before = InstantSeriesManifest::replay(&log[..1])?;
         before.apply_delta(&InstantSeriesDelta::try_decode(&log[1].encode()?)?)?;
         assert_eq!(before, InstantSeriesManifest::replay(&log)?);
-        let visible = before.live_samples(&key, Version(2), |unit| *unit == UnitDigest::of(&[4; 8]))?;
+        let visible = before.live_samples(&key, Version(2), |unit| *unit == KeyId::of(&[4; 8]))?;
         assert_eq!(visible.range(..=2).next_back().unwrap().0, &1);
         assert_eq!(visible[&3].1.label, vec![3]);
         let reopened = InstantSeriesManifest::decode_standalone(&before.encode_standalone()?)?;
@@ -817,18 +817,18 @@ mod tests {
         // The put of the erased sample displaced one that stands, until an erase reaches that one too.
         let replacement = put(2, 4);
         let displaced = |manifest: &InstantSeriesManifest, unit: Option<u8>| manifest.displaced_samples().of(
-            Version(2), &replacement, unit.map(|unit| move |closed: &UnitDigest| *closed == UnitDigest::of(&[unit; 8])),
+            Version(2), &replacement, unit.map(|unit| move |closed: &KeyId| *closed == KeyId::of(&[unit; 8])),
             &mut rtdb_typed::workspace::Workspace::unlimited());
         assert_eq!(displaced(&replica, None)?, super::Displaced::Standing);
         assert_eq!(displaced(&replica, Some(3))?, super::Displaced::Standing, "the closed unit is of another sample");
         assert_eq!(displaced(&replica, Some(2))?, super::Displaced::Erased);
-        let (both, _) = replica.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?;
+        let (both, _) = replica.close_at(Version(3), &[KeyId::of(&[2; 8])].into())?;
         assert_eq!(displaced(&both, None)?, super::Displaced::Nothing);
         assert_eq!(InstantSeriesManifest::decode_standalone(&replica.encode_standalone()?)?, replica);
         assert_eq!(InstantSeriesManifest { erased: BTreeMap::new(), ..replica.clone() }, before.rewrite_excluding(&closed)?);
         // A second pass over the clean image finds nothing, and a closure that reaches no sample marks no table.
         assert_eq!(replica.close_at(Version(4), &closed)?, (replica.clone(), Default::default()));
-        assert_eq!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[77; 8])].into())?.0), None);
+        assert_eq!(marked(&before.close_at(Version(3), &[KeyId::of(&[77; 8])].into())?.0), None);
         // The restore keeps the mark above its cap, a fork below it has none, and a floor above its version ends it.
         let mut undone = replica.clone();
         undone.rewind(Version(2))?;
@@ -840,7 +840,7 @@ mod tests {
         raised.compact_through(Version(4))?;
         assert_eq!(marked(&raised), None);
         // A second erase leaves the first mark in place, also over a checkpoint, a restore and a fork. (Unrun.)
-        let (twice, _) = replica.close_at(Version(6), &[UnitDigest::of(&[2; 8])].into())?;
+        let (twice, _) = replica.close_at(Version(6), &[KeyId::of(&[2; 8])].into())?;
         let within = |manifest: &InstantSeriesManifest, after, through| manifest.erased.get(&key.table)
             .and_then(|marks| marks.newest_within(after, false, through));
         let again = InstantSeriesManifest::decode_standalone(&twice.encode_standalone()?)?;
@@ -855,7 +855,7 @@ mod tests {
         raised.compact_through(Version(4))?;
         assert_eq!((within(&raised, 0, 5), within(&raised, 4, 9)), (None, Some(6)));
         // The displaced sample of instant 2 is what a reader at 1 holds, also after a restore below its displacement.
-        assert_eq!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?.0), mark);
+        assert_eq!(marked(&before.close_at(Version(3), &[KeyId::of(&[2; 8])].into())?.0), mark);
         assert_eq!(replica.live_samples(&key, Version(1), |_| false)?[&2].1.label, vec![2]);
         let head = DbHead::genesis([1; 16]).advance(TimedCut {
             basis: Cut::new([1; 16], 3), system_time: Timestamp(3),
@@ -885,7 +885,7 @@ mod tests {
             tx(4, vec![of(8, b"over", put(5, 1)), Edit { op: Op::Span { from: 4, to: None }, ..of(8, b"span", first.clone()) }]),
             tx(5, vec![Edit { op: Op::Point(77), key_payload: b"other".to_vec(), ..first.clone() }]),
         ])?;
-        let closed = [UnitDigest::of(&[1; 8])].into();
+        let closed = [KeyId::of(&[1; 8])].into();
         let (clean, _) = manifest.close_at(Version(6), &closed)?;
         assert!(clean.events.values().flatten().all(|(_, edit)| edit.names_no_series() == (*edit == Edit::erased(first.table.clone()))),
             "an edit that lost its series keeps no place and no label");
@@ -901,7 +901,7 @@ mod tests {
         assert_eq!(InstantSeriesManifest::decode_standalone(&clean.encode_standalone()?)?, clean);
         assert_eq!(clean.rewrite_excluding(&closed)?, clean);
         // The replaced put is erased by its own unit, although no block ever held it.
-        let clean = clean.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
+        let clean = clean.rewrite_excluding(&[KeyId::of(&[6; 8])].into())?;
         assert!(clean.events[&Version(1)].iter().all(|(_, edit)| edit.names_no_series() && edit.key_payload.is_empty()));
         clean.require_history(Version(6), 0, std::iter::empty())
     }
@@ -922,7 +922,7 @@ mod tests {
             Ok([b"place-person".as_slice(), b"series-person"].iter().any(|part| bytes.windows(part.len()).any(|window| window == *part)))
         };
         assert!(names(&manifest)?);
-        let (clean, _) = manifest.close_at(Version(4), &[UnitDigest::of(&[1; 8])].into())?;
+        let (clean, _) = manifest.close_at(Version(4), &[KeyId::of(&[1; 8])].into())?;
         assert!(!names(&clean)?);
         assert_eq!(clean.series.len(), 1);
         Ok(())
@@ -962,7 +962,7 @@ mod tests {
         let manifest = InstantSeriesManifest::replay(&[
             tx(1, vec![put(5, 2)]), tx(2, vec![put(5, 1)]), tx(3, vec![point.clone()]), tx(4, vec![put(5, 1)]), tx(5, vec![point]),
         ])?;
-        let (clean, _) = manifest.close_at(Version(6), &[UnitDigest::of(&[1; 8])].into())?;
+        let (clean, _) = manifest.close_at(Version(6), &[KeyId::of(&[1; 8])].into())?;
         let kept = clean.events.iter().filter(|(_, edits)| !edits[0].1.names_no_series())
             .map(|(at, edits)| (at.0, edits[0].1.label.clone())).collect::<Vec<_>>();
         assert_eq!(kept, [(1, vec![2]), (2, vec![2])], "the replacement has the label of the sample that it ended");
@@ -986,7 +986,7 @@ mod tests {
         let mut source = InstantSeriesManifest::default();
         source.series.entry(key.clone()).or_default().append_entry(block)?;
         source.compact_through(Version(2))?;
-        let closed = [UnitDigest::of(&[1; 8])].into();
+        let closed = [KeyId::of(&[1; 8])].into();
         let clean = source.rewrite_excluding(&closed)?;
         assert_eq!(clean.series[&key].blocks()[0].samples(|_| Ok(()))?, samples[1..]);
         for cut in [Version(2), Version(3)] {
@@ -1016,7 +1016,7 @@ mod tests {
             InstantSeriesDelta { version: Version(2), registrations: vec![],
                 edits: vec![put(5, 3), put(15, 4), put(i64::MAX, 4)] },
         ])?;
-        let clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
+        let clean = history.rewrite_excluding(&[KeyId::of(&[1; 8])].into())?;
         let fork = history.through(Version(1))?;
         for (manifest, since) in [(&history, Version(2)), (&clean, Version(2)), (&fork, Version(1))] {
             for cut in [Version(1), Version(2)] {
@@ -1059,7 +1059,7 @@ mod tests {
             filter::{Keyset, Predicate, ValidSelect}, instant::Reduction, model::Value, query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
         };
-        use rtdb_value::labels::RowAccess;
+        use rtdb_value::scope::RowAccess;
         let edit = put(-5, 1);
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let mut query = Query {
@@ -1104,7 +1104,7 @@ mod tests {
             |_| false, &mut Workspace::unlimited(), Purpose::Record);
         assert!(matches!(read(&query, Version(2)), Err(e) if e.code.name == crate::errors::CUT_RETIRED.name));
         let first = read(&query, Version(3))?;
-        assert!(first.erasure.intersects(|unit| *unit == UnitDigest::of(&[3; 8]), |_, _| false));
+        assert!(first.erasure.intersects(|unit| *unit == KeyId::of(&[3; 8]), |_, _| false));
         assert_ne!(first.digest, read(&query, Version(4))?.digest);
         for (i, live) in cuts.iter().enumerate().skip(2) {
             let cut = Version(i as u64 + 1);
@@ -1131,7 +1131,7 @@ mod tests {
             version: Version(6), registrations: vec![], edits: vec![put(10, 6)],
         })?;
         branch.compact_through(Version(6))?;
-        let clean = branch.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
+        let clean = branch.rewrite_excluding(&[KeyId::of(&[6; 8])].into())?;
         let restored = InstantSeriesManifest::decode_standalone(&clean.encode_standalone()?)?;
         let live = restored.live_samples(&key, Version(6), |_| false)?;
         assert!(!live.contains_key(&10));
@@ -1144,7 +1144,7 @@ mod tests {
     fn restored_line_rejects_an_undone_origin_inside_a_later_packed_block() -> Result<()> {
         use crate::history::RestoreRecord;
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
-        use rtdb_value::labels::RowAccess;
+        use rtdb_value::scope::RowAccess;
         let first = put(-10, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
         let query = Query {
@@ -1195,7 +1195,7 @@ mod tests {
         let mut reference = original.through(Version(3))?;
         reference.apply_delta(&correction)?;
         let corrected = branch.advance(cut(7))?.apply_instant_series_delta(&correction)?;
-        let purge = [UnitDigest::of(&[7; 8])].into();
+        let purge = [KeyId::of(&[7; 8])].into();
         reference = reference.rewrite_excluding(&purge)?;
         assert!(corrected.instant_series().close_at(Version(3), &purge).is_err());
         let clean = corrected.advance(cut(8))?.with_instant_series(corrected.instant_series().close_at(Version(8), &purge)?.0);
@@ -1296,7 +1296,7 @@ mod tests {
         let mut wrong_last = good.clone();
         wrong_last.events.get_mut(&Version(2)).unwrap()[4].1 = put(30, 4);
         assert!(reopen(wrong_last).is_err());
-        let purged = good.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
+        let purged = good.rewrite_excluding(&[KeyId::of(&[6; 8])].into())?;
         assert_eq!(reopen(purged)?.instant_series().series[&key].blocks().len(), 1);
         Ok(())
     }
@@ -1343,7 +1343,7 @@ mod tests {
         assert_ne!(settled.named_line().lost(after, Version(4)), below);
 
         // The mark of an erase goes with the edits before it.
-        let (series, _) = head.advance(cut(9))?.instant_series().close_at(Version(9), &[UnitDigest::of(&[1; 8])].into())?;
+        let (series, _) = head.advance(cut(9))?.instant_series().close_at(Version(9), &[KeyId::of(&[1; 8])].into())?;
         let erased = head.advance(cut(9))?.with_instant_series(series).advance(cut(11))?
             .apply_instant_series_delta(&InstantSeriesDelta { version: Version(11), registrations: vec![], edits: vec![point(30)] })?;
         assert_eq!(erased.compact_below(Timestamp(110))?.instant_series().erased_at(&key.table), Some(Version(9)));
@@ -1362,7 +1362,7 @@ mod tests {
                 edits: vec![put(5, 3)] },
         ])?;
         history.rewind(Version(1))?;
-        let mut clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
+        let mut clean = history.rewrite_excluding(&[KeyId::of(&[1; 8])].into())?;
         assert_eq!(clean.series[&key].blocks().len(), 1);
         clean.apply_delta(&InstantSeriesDelta { version: Version(3), registrations: vec![],
             edits: vec![Edit { op: Op::Point(3), ..put(3, 2) }] })?;
@@ -1373,7 +1373,7 @@ mod tests {
     #[test]
     fn packed_page_requires_its_own_peak_but_covered_replay_needs_no_block() -> Result<()> {
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
-        use rtdb_value::labels::RowAccess;
+        use rtdb_value::scope::RowAccess;
         let mut large = put(100, 3);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
         let query = Query {
@@ -1441,7 +1441,7 @@ mod tests {
             assert_eq!(recovered.live_samples(&key, at, |_| false)?, expected);
             assert_eq!(recovered.through(at)?.live_samples(&key, at, |_| false)?, expected);
         }
-        let units = [UnitDigest::of(&[1; 8])].into();
+        let units = [KeyId::of(&[1; 8])].into();
         assert_eq!(recovered.rewrite_excluding(&units)?.live_samples(&key, Version(3), |_| false)?,
             original.rewrite_excluding(&units)?.live_samples(&key, Version(3), |_| false)?);
         Ok(())
@@ -1450,7 +1450,7 @@ mod tests {
     #[test]
     fn native_page_skips_large_unrelated_blocks_and_refuses_a_required_block() -> Result<()> {
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
-        use rtdb_value::labels::RowAccess;
+        use rtdb_value::scope::RowAccess;
         let mut large = put(100, 1);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
         let query = Query {
@@ -1469,7 +1469,7 @@ mod tests {
         assert!(read(Purpose::Page)?.digest.is_none());
         let recorded = read(Purpose::Record)?;
         assert_eq!(recorded.digest, read(Purpose::Replay)?.digest);
-        assert!(recorded.erasure.intersects(|unit| *unit == UnitDigest::of(&[1; 8]), |_, _| false));
+        assert!(recorded.erasure.intersects(|unit| *unit == KeyId::of(&[1; 8]), |_, _| false));
         let recovered = InstantSeriesManifest::decode_standalone(&history.encode_standalone()?)?;
         let mut units = Workspace::new(128);
         let replay = recovered.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
@@ -1479,7 +1479,7 @@ mod tests {
         assert_eq!(recorded.erasure, replay.erasure);
         assert!(recovered.select_samples(&query, Version(2), Timestamp(1), RowAccess::All, None,
             |_| false, &mut Workspace::new(8192), Purpose::Replay).is_err());
-        let closed = |unit: &UnitDigest| *unit == UnitDigest::of(&[1; 8]);
+        let closed = |unit: &KeyId| *unit == KeyId::of(&[1; 8]);
         let mut remaining = Workspace::new(96);
         let restricted = recovered.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
             closed, &mut remaining, Purpose::Replay)?;
@@ -1500,15 +1500,15 @@ mod tests {
         assert_eq!(issued.digest, reopened.digest);
         assert_eq!(issued.erasure, reopened.erasure);
         for byte in [1, 4] {
-            assert!(reopened.erasure.intersects(|u| *u == UnitDigest::of(&[byte; 8]), |_, _| false));
+            assert!(reopened.erasure.intersects(|u| *u == KeyId::of(&[byte; 8]), |_, _| false));
         }
         assert!(recovered.select_samples(&staged, Version(2), Timestamp(1), RowAccess::All, None,
             |_| false, &mut Workspace::new(8192), Purpose::Replay).is_err());
         staged.staged.instant_series.push(put(100, 5));
         let replaced = recovered.select_samples(&staged, Version(3), Timestamp(1), RowAccess::All, None,
-            |u| *u == UnitDigest::of(&[1; 8]), &mut Workspace::new(8192), Purpose::Replay)?;
-        assert!(!replaced.erasure.intersects(|u| *u == UnitDigest::of(&[1; 8]), |_, _| false));
-        assert!(replaced.erasure.intersects(|u| *u == UnitDigest::of(&[5; 8]), |_, _| false));
+            |u| *u == KeyId::of(&[1; 8]), &mut Workspace::new(8192), Purpose::Replay)?;
+        assert!(!replaced.erasure.intersects(|u| *u == KeyId::of(&[1; 8]), |_, _| false));
+        assert!(replaced.erasure.intersects(|u| *u == KeyId::of(&[5; 8]), |_, _| false));
         let mut hidden = query.clone();
         hidden.predicate.valid = ValidSelect::At(100);
         let labels = [vec![2]].into();

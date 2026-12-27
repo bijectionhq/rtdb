@@ -207,9 +207,9 @@ pub struct LineageErasures {
     /// How far each resolution in parts came, by the erase's issuer and position.
     parts: BTreeMap<([u8; 16], u64), ResolutionParts>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
-    /// (`rtdb_value::unit_digest::UnitDigest`), with each unit's earliest recorded in-flight deadline.
+    /// (`rtdb_value::key_id::KeyId`), with each unit's earliest recorded in-flight deadline.
     closed: BTreeMap<[u8; 32], Timestamp>,
-    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    purged_generations: rtdb_value::key_id::PurgedGenerations,
     /// The legal deadline (`erase_by`) of each closed unit, the earliest where several erases closed it: the time by which the
     /// physical-removal job must have removed every version of the unit from the database's data and derived files (X20).
     due: BTreeMap<[u8; 32], Timestamp>,
@@ -891,7 +891,7 @@ impl LineageErasures {
         self.purged_generations.get(protection)
     }
 
-    pub fn close_generations(&mut self, purged: &rtdb_value::unit_digest::PurgedGenerations) {
+    pub fn close_generations(&mut self, purged: &rtdb_value::key_id::PurgedGenerations) {
         self.purged_generations.join(purged);
     }
 

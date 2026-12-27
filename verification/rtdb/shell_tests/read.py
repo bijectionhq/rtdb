@@ -222,7 +222,7 @@ class ReadShellTests(ShellCase):
         held = "the empty range witness holds the admitted index bounds and the excluded version only after the history read"
         for law, original, mutant in (
             (gate, "empty_range::check_scope(&query.shape, scope)?;", ""),
-            (scope, "scope == &ReaderScope::Unrestricted", "true"),
+            (scope, "scope == &ScopeFilter::Unrestricted", "true"),
             (held, "source.admit_empty_range_history(&key, &range, after).await?;", ""),
             (held, "occupied::witness_after(after.0, first_occupied.map(|at| at.0))", "occupied::witness_after(after.0, None)"),
             (held, "after: Version(lower)", "after: Version(first)"),
@@ -857,7 +857,7 @@ class ReadShellTests(ShellCase):
             ("a sweep resumes only the authenticated cursor of this owner and wake",
              "sweeps_on(life.as_ref() == incarnation, sealed, sweep)", "sweeps_on(true, sealed, sweep)"),
             ("a sweep resumes only the authenticated cursor of this owner and wake",
-             "call.principal.reader_scope(&body.database) != ReaderScope::Unrestricted", "false"),
+             "call.principal.reader_scope(&body.database) != ScopeFilter::Unrestricted", "false"),
             ("a counter page seals its exclusive address and releases under renewed scope",
              "address_to_wire(after)", "Default::default()"),
             ("a counter page seals its exclusive address and releases under renewed scope",
@@ -1267,7 +1267,7 @@ class ReadShellTests(ShellCase):
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (body)",
              "if let Some(protected) = ProtectedUnits::new(units) {", ("if !units.is_empty() {",)),
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (port)",
-             "async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::unit_digest::ProtectedUnits,",
+             "async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::key_id::ProtectedUnits,",
              ("async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes,",)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
              "receipt.lease_deadline.judge(now) == DeadlineVerdict::Past", ("receipt.lease_deadline.judge(now) != DeadlineVerdict::NotYet",)),
@@ -1624,7 +1624,7 @@ class ReadShellTests(ShellCase):
         law = "only a visible batch before the first stop can advance the change page"
         for original, replacement in (
             ("before_stop(stop, batch.cut.basis.position())", "before_stop(None, batch.cut.basis.position())"),
-            ("group_step(writes.len(), *scope == ReaderScope::Unrestricted", "group_step(batch.writes.len(), true"),
+            ("group_step(writes.len(), *scope == ScopeFilter::Unrestricted", "group_step(batch.writes.len(), true"),
             ("GroupStep::Omit => continue,", "GroupStep::Omit => break,"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
@@ -1655,7 +1655,7 @@ class ReadShellTests(ShellCase):
 
     def test_a_reader_of_labels_is_not_told_why_its_feed_ended(self):
         for original, replacement in (
-            ("=> request.scope == ReaderScope::Unrestricted,", "=> request.scope != ReaderScope::PublicOnly,"),
+            ("=> request.scope == ScopeFilter::Unrestricted,", "=> request.scope != ScopeFilter::PublicOnly,"),
             ("scopes.iter().all(|scope| **scope", "scopes.iter().any(|scope| **scope"),
             ("AdapterChanges::Expired { end, time: None, restores", "AdapterChanges::Expired { end, time: Some(time(end.at()).await?), restores"),
         ):

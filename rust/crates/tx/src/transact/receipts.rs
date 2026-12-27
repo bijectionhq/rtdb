@@ -10,7 +10,7 @@ use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::retry_identity::{RetryIdentity, same_slot};
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 
 use rtdb_typed::judge::judge_step::ReceiptStep;
 
@@ -232,8 +232,8 @@ impl ResolvedTransact {
         extend_with_written_units(&mut entries, &self.effects);
         if self.effects.iter().any(Effect::records_erasure) {
             if self.acknowledges_only()? {
-                let closed: BTreeSet<UnitDigest> = crate::record_effect::closed_by(&self.effects).into_iter().collect();
-                entries.retain(|entry| receipts_w35_step::keeps_unit(closed.contains(&UnitDigest::of(entry))));
+                let closed: BTreeSet<KeyId> = crate::record_effect::closed_by(&self.effects).into_iter().collect();
+                entries.retain(|entry| receipts_w35_step::keeps_unit(closed.contains(&KeyId::of(entry))));
             } else {
                 entries.insert(rtdb_fold_core::erasure::dependency::withheld());
             }

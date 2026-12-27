@@ -11,7 +11,7 @@ use rtdb_value::{
     coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch},
     error::{Anomaly, Result},
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 use sha2::{Digest, Sha256};
 
@@ -43,7 +43,7 @@ pub struct AppendGroup {
     /// The minimum fixed request and unit expiry from ordered admission.
     pub admit_before: Timestamp,
     pub effect: [u8; 32],
-    pub units: BTreeSet<UnitDigest>,
+    pub units: BTreeSet<KeyId>,
 }
 
 /// An exact source decision and the carried issuance proof for one unit.
@@ -54,7 +54,7 @@ pub struct SourceIssuance {
     pub position: Version,
     pub effect: [u8; 32],
     pub proof: [u8; 32],
-    pub unit: UnitDigest,
+    pub unit: KeyId,
 }
 
 /// One issuer ledger entry's family erase by unit. Its position is on the issuer's logical history,
@@ -175,7 +175,7 @@ fn validate_group(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>) -> st
 }
 
 fn encode_erase(group: &AppendGroup, erase: FamilyErase) -> std::result::Result<(FamilyErase, Vec<u8>), SealRefusal> {
-    let covered = erase.effect.units.iter().all(|unit| group.units.contains(&UnitDigest(*unit)));
+    let covered = erase.effect.units.iter().all(|unit| group.units.contains(&KeyId(*unit)));
     if !erase_seal_step::valid_erase(erase.position.0, covered) {
         return Err(SealRefusal::InvalidGroup);
     }

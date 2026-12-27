@@ -12,7 +12,7 @@
     "proof::properties::Order::is_tie_broken": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Identity::is_stable": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::ValidTime::requires_clock_invalidation": "rust/crates/typed/src/algebra/properties.rs",
-    "proof::properties::Disclosure::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::ScopeAdmission::join": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Maintenance::join": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Dependency::snapshot": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Dependency::join": "rust/crates/typed/src/algebra/properties.rs",
@@ -68,14 +68,14 @@
     "proof::evidence::AdmittedPlan::accept": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::check_source": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::check_delivery": "rust/crates/typed/src/algebra/evidence.rs",
-    "proof::disclosed::is_public_clear": "rust/crates/typed/src/planning/disclosed.rs",
-    "proof::disclosed::is_public_clear_atemporal": "rust/crates/typed/src/planning/disclosed.rs",
-    "proof::disclosed::SelectionBasis::shown": "rust/crates/typed/src/planning/disclosed.rs",
-    "proof::disclosed::RejectionReason::is_data_dependent": "rust/crates/typed/src/planning/disclosed.rs",
-    "proof::disclosed::RejectionReason::is_shown": "rust/crates/typed/src/planning/disclosed.rs",
-    "proof::disclosed::StatsProvenance::is_admissible": "rust/crates/typed/src/planning/disclosed.rs",
-    "proof::disclosed::StatsProvenance::is_stale_for": "rust/crates/typed/src/planning/disclosed.rs",
-    "proof::disclosed::admissible_statistics_are_not_stale": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::scope_admitted::is_public_clear": "rust/crates/typed/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::is_public_clear_atemporal": "rust/crates/typed/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::SelectionBasis::shown": "rust/crates/typed/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::RejectionReason::is_data_dependent": "rust/crates/typed/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::RejectionReason::is_shown": "rust/crates/typed/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::StatsProvenance::is_admissible": "rust/crates/typed/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::StatsProvenance::is_stale_for": "rust/crates/typed/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::admissible_statistics_are_not_stale": "rust/crates/typed/src/planning/scope_admitted.rs",
     "proof::checked::asks": "rust/crates/typed/src/planning/checked.rs",
     "proof::checked::order_fault": "rust/crates/typed/src/planning/checked.rs",
     "proof::checked::may_list": "rust/crates/typed/src/planning/checked.rs",
@@ -276,14 +276,14 @@
       "defect": "A receipt of a protected read names a cost.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "find": "{ clear || !self.is_data_dependent() }",
           "replace": "{ true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "function": "is_shown",
           "category": "postcondition not satisfied"
         }
@@ -293,14 +293,14 @@
       "defect": "A read of expiring rows counts as clear.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
-          "find": "        && !disclosure.expiry_enforced\n}\n\n/// [`is_public",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
+          "find": "        && !scope_admission.expiry_enforced\n}\n\n/// [`is_public",
           "replace": "}\n\n/// [`is_public"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "function": "is_public_clear",
           "category": "postcondition not satisfied"
         }
@@ -310,14 +310,14 @@
       "defect": "A protected read shows that it found nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "find": "Self::CostEstimated | Self::CompleteZero => Self::DeterministicFallback,\n            Self::OnlyLegal",
           "replace": "Self::CostEstimated => Self::DeterministicFallback,\n            Self::CompleteZero | Self::OnlyLegal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -327,14 +327,14 @@
       "defect": "Statistics that count hidden rows steer a plan.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "find": " || self.covers_hidden_rows {",
           "replace": " {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "function": "is_admissible",
           "category": "postcondition not satisfied"
         }
@@ -413,7 +413,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "valid_time.requires_clock_invalidation() || disclosure.expiry_enforced,",
+          "find": "valid_time.requires_clock_invalidation() || scope_admission.expiry_enforced,",
           "replace": "valid_time.requires_clock_invalidation(),"
         }
       ],
@@ -766,12 +766,12 @@
       ]
     },
     "properties_can_use_existence_access_without_disclosure_clear_fields_only": {
-      "defect": "`can_use_existence_access` no longer asks for `self.disclosure.clear_fields_only`.",
+      "defect": "`can_use_existence_access` no longer asks for `self.scope_admission.clear_fields_only`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "self.disclosure.clear_fields_only && !self.disclosure.per_row_admitted\n    }",
-          "replace": "!self.disclosure.per_row_admitted\n    }"
+          "find": "self.scope_admission.clear_fields_only && !self.scope_admission.per_row_admitted\n    }",
+          "replace": "!self.scope_admission.per_row_admitted\n    }"
         }
       ],
       "expect": [
@@ -800,34 +800,34 @@
       ]
     },
     "is_public_clear_atemporal_without_is_public_clear_props_disclosure_allow_cost_alternatives": {
-      "defect": "`is_public_clear_atemporal` no longer asks for `is_public_clear(&props.disclosure, allow_cost_alternatives)`.",
+      "defect": "`is_public_clear_atemporal` no longer asks for `is_public_clear(&props.scope_admission, allow_cost_alternatives)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
-          "find": "is_public_clear(&props.disclosure, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
+          "find": "is_public_clear(&props.scope_admission, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)",
           "replace": "matches!(props.valid_time, ValidTime::Atemporal)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "function": "is_public_clear_atemporal",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "rejectionreason_is_data_dependent_answers_true_for_disallowedbydisclosure_requiresexactans": {
-      "defect": "`is_data_dependent` answers `true` where it must answer `false` for `Self::DisallowedByDisclosure | Self::RequiresExactAnswer | Self::ContinuationForbidsApproximate |...`.",
+      "defect": "`is_data_dependent` answers `true` where it must answer `false` for `Self::DisallowedByScope | Self::RequiresExactAnswer | Self::ContinuationForbidsApproximate |...`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "find": "| Self::NonCommutingJoin => false,",
           "replace": "| Self::NonCommutingJoin => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "function": "is_data_dependent",
           "category": "postcondition not satisfied"
         }
@@ -837,14 +837,14 @@
       "defect": "`is_stale_for` omits the check `self.sketches_dropped`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "find": "if self.sketches_dropped {",
           "replace": "if false && self.sketches_dropped {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "file": "rust/crates/typed/src/planning/scope_admitted.rs",
           "function": "is_stale_for",
           "category": "postcondition not satisfied"
         }
@@ -872,7 +872,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "dependency: self.dependency.resting_on(self.valid_time, self.disclosure),",
+          "find": "dependency: self.dependency.resting_on(self.valid_time, self.scope_admission),",
           "replace": "dependency: self.dependency,"
         }
       ],
@@ -902,12 +902,12 @@
       ]
     },
     "admittedplan_admit_omits_eligible_disclosure_clear_fields_only": {
-      "defect": "`admit` omits the check `!eligible.disclosure.clear_fields_only`.",
+      "defect": "`admit` omits the check `!eligible.scope_admission.clear_fields_only`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/evidence.rs",
-          "find": "if !eligible.disclosure.clear_fields_only {",
-          "replace": "if false && !eligible.disclosure.clear_fields_only {"
+          "find": "if !eligible.scope_admission.clear_fields_only {",
+          "replace": "if false && !eligible.scope_admission.clear_fields_only {"
         }
       ],
       "expect": [
@@ -1140,12 +1140,12 @@
       ]
     },
     "properties_can_use_maintained_answers_omits_disclosure_per_row_admitted": {
-      "defect": "`can_use_maintained_answers` omits the check `self.disclosure.per_row_admitted`.",
+      "defect": "`can_use_maintained_answers` omits the check `self.scope_admission.per_row_admitted`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "return Err(refusal);\n        }\n        if self.disclosure.per_row_admitted {",
-          "replace": "return Err(refusal);\n        }\n        if false && self.disclosure.per_row_admitted {"
+          "find": "return Err(refusal);\n        }\n        if self.scope_admission.per_row_admitted {",
+          "replace": "return Err(refusal);\n        }\n        if false && self.scope_admission.per_row_admitted {"
         }
       ],
       "expect": [
@@ -1174,12 +1174,12 @@
       ]
     },
     "fastpathrefusal_into_composition_refusal_confuses_notexact": {
-      "defect": "`into_composition_refusal` answers `CompositionRefusal::DisclosureUnsatisfied` where it must answer `CompositionRefusal::ApproximateNotAllowed` for `Self::NotExact`.",
+      "defect": "`into_composition_refusal` answers `CompositionRefusal::ScopeUnsatisfied` where it must answer `CompositionRefusal::ApproximateNotAllowed` for `Self::NotExact`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
           "find": "Self::NotExact => CompositionRefusal::ApproximateNotAllowed,",
-          "replace": "Self::NotExact => CompositionRefusal::DisclosureUnsatisfied,"
+          "replace": "Self::NotExact => CompositionRefusal::ScopeUnsatisfied,"
         }
       ],
       "expect": [
@@ -1208,12 +1208,12 @@
       ]
     },
     "a_joined_basis_forgets_a_disclosure": {
-      "defect": "A join rests on the disclosure of its first input alone.",
+      "defect": "A join rests on the scope_admission of its first input alone.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "            disclosure: self.disclosure.join(other.disclosure),\n",
-          "replace": "            disclosure: self.disclosure,\n"
+          "find": "            scope_admission: self.scope_admission.join(other.scope_admission),\n",
+          "replace": "            scope_admission: self.scope_admission,\n"
         }
       ],
       "expect": [

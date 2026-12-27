@@ -10,10 +10,10 @@ use rtdb_embedded::{
 use rtdb_history::certificate::single_log;
 use rtdb_typed::{model::TableName, purge::ErasureState, submit::{Evidence, Mutation, Submit}};
 use rtdb_typed_memory::durable::MAX_IMAGE_LIMIT;
-use rtdb_value::{coord::Version, labels::DecisionVisibility, timestamp::Timestamp};
+use rtdb_value::{coord::Version, scope::DecisionScope, timestamp::Timestamp};
 
 fn decide(database: &mut EmbeddedDatabase, request: &Submit) -> Decided {
-    let decided = database.submit(request, PRINCIPAL, &DecisionVisibility::unrestricted()).unwrap();
+    let decided = database.submit(request, PRINCIPAL, &DecisionScope::unrestricted()).unwrap();
     assert!(decided.applied(), "{:?}", decided.outcome);
     assert!(decided.interrupted.is_none(), "{:?}", decided.interrupted);
     decided
@@ -193,7 +193,7 @@ fn an_erase_waits_for_an_answer_that_is_still_being_delivered_and_then_ends() {
     let mut database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
     decide(&mut database, &request(1, vec![define(), put_of(1, "a secret", b"unit/ada")]));
     let (_, guard) = database.guard_cut().unwrap();
-    let decided = database.submit(&request(2, vec![erase(b"unit/ada")]), PRINCIPAL, &DecisionVisibility::unrestricted()).unwrap();
+    let decided = database.submit(&request(2, vec![erase(b"unit/ada")]), PRINCIPAL, &DecisionScope::unrestricted()).unwrap();
     assert_eq!(decided.interrupted.map(|error| error.kind()), Some(std::io::ErrorKind::ResourceBusy));
     let Ok(Evidence::Applied { erasures, .. }) = decided.outcome else { panic!("applied") };
     assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Pending { .. }));
@@ -262,7 +262,7 @@ fn a_page_and_the_position_behind_it_are_one_decision() {
     assert_eq!(wait(database.position()).unwrap(), Some(position(4)));
 
     let reserved = Mutation::DropTable { table: TableName::new("sys", "replica_position").unwrap(), permit: [1; 32] };
-    let direct = database.submit(&request(5, vec![reserved.clone()]), PRINCIPAL, &DecisionVisibility::unrestricted());
+    let direct = database.submit(&request(5, vec![reserved.clone()]), PRINCIPAL, &DecisionScope::unrestricted());
     assert!(matches!(direct, Err(SubmitError::Reserved)));
     let inside = wait(database.install_page(page(5, Some(4), vec![reserved]), PRINCIPAL));
     assert!(matches!(inside, Err(InstallError::Submit(SubmitError::Reserved))));
@@ -285,7 +285,7 @@ fn a_database_at_its_limit_refuses_to_grow_and_goes_on() {
     let mut database = EmbeddedDatabase::open_local(&path, EmbeddedConfig { image_limit: 1, ..config() }).unwrap();
     let cut = database.cut().unwrap();
     let more = request(2, vec![put(2, "b")]);
-    let refused = database.submit(&more, PRINCIPAL, &DecisionVisibility::unrestricted());
+    let refused = database.submit(&more, PRINCIPAL, &DecisionScope::unrestricted());
     assert!(matches!(refused, Err(SubmitError::TooLarge)));
     assert_eq!(database.cut().unwrap(), cut);
     let delete = Mutation::Delete { table: table(), place: PLACE.to_vec(), id: vec![1], units: Default::default() };

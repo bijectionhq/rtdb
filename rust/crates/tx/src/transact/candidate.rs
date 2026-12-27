@@ -1,6 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
+use rtdb_value::{coord::TimedCut as Cut, scope::DecisionScope};
 use rtdb_value::walks;
 use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SideIndexAction, SingleScopeAction, VisibilityDeclareAction};
 use super::db_writer::{DbHead, Reads, Version, visible};
@@ -93,7 +93,7 @@ pub(super) struct Candidate<'a> {
     own: BTreeMap<TableRef, BTreeMap<EntityId, Own>>,
     touched: BTreeSet<TableRef>,
     declared: BTreeSet<TableRef>,
-    scope: Option<&'a LabelScope>,
+    scope: Option<&'a ScopeGrant>,
     affected_labels: BTreeSet<Vec<u8>>,
     single_scope: bool,
     /// The history each tallied row had before its first write since the last fold of the tallies.
@@ -186,7 +186,7 @@ impl Rows for Candidate<'_> {
 /// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
 impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
-        let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
+        let digest = rtdb_value::key_id::KeyId::of(unit).0;
         // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
         // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
         // closure from the root's ledger entry, which every family member reads before it decides a write.
@@ -204,7 +204,7 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
 
 impl<'a> Candidate<'a> {
     /// `cut` is the decision's: the arm's definitions take effect there.
-    pub(super) fn new(view: &'a View<'a>, cut: Cut, scope: Option<&'a LabelScope>) -> Result<Self> {
+    pub(super) fn new(view: &'a View<'a>, cut: Cut, scope: Option<&'a ScopeGrant>) -> Result<Self> {
         Ok(Self {
             view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
             cut, metadata: Metadata::default(), effects: Vec::new(), author: Author::Nobody, own: BTreeMap::new(),
@@ -354,7 +354,7 @@ impl<'a> Candidate<'a> {
 
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
     /// transaction's start.
-    pub(super) fn execute(&mut self, arm: &ClearedArm<'_>, visibility: &DecisionVisibility) -> Result<()> {
+    pub(super) fn execute(&mut self, arm: &ClearedArm<'_>, visibility: &DecisionScope) -> Result<()> {
         let effects = arm.effects();
         self.author = arm.author();
         let cut = self.terms();
@@ -414,7 +414,7 @@ impl<'a> Candidate<'a> {
                 rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                 self.execute_delete(&table, [(&id, locality.as_ref())], valid, cut, &units)?;
             }
-            LoweredOp::Row(effect) => self.execute_row(&effect, cut, &DecisionVisibility::unrestricted())?,
+            LoweredOp::Row(effect) => self.execute_row(&effect, cut, &DecisionScope::unrestricted())?,
             LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } =>
                 self.execute_adapter_erase_versions(table, id, versions, ends_visible)?,
             LoweredOp::FoldExpired { table, place, projection, events } => {
@@ -663,7 +663,7 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn execute_put_rows(&mut self, table: &TableRef, rows: &[Row], if_absent: bool, visibility: &DecisionVisibility) -> Result<()> {
+    fn execute_put_rows(&mut self, table: &TableRef, rows: &[Row], if_absent: bool, visibility: &DecisionScope) -> Result<()> {
         let definition = self.write_definition(table)?;
         for row in rows {
             let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
@@ -697,7 +697,7 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn execute_row(&mut self, effect: &RowEffect, cut: Cut, visibility: &DecisionVisibility) -> Result<()> {
+    fn execute_row(&mut self, effect: &RowEffect, cut: Cut, visibility: &DecisionScope) -> Result<()> {
         match effect {
             RowEffect::Put { table, rows, if_absent } => self.execute_put_rows(table, rows, *if_absent, visibility),
             RowEffect::Delete { table, ids, valid } =>
@@ -851,7 +851,7 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn present(&self, table: &TableRef, id: &EntityId, valid: Interval, visibility: &DecisionVisibility) -> Result<bool> {
+    fn present(&self, table: &TableRef, id: &EntityId, valid: Interval, visibility: &DecisionScope) -> Result<bool> {
         let history = self.standing(table, id, valid.lower())?;
         let mut present = false;
         for (_, _, version) in visible_segments(&history, valid) {
@@ -1126,8 +1126,8 @@ impl<'a> Candidate<'a> {
         Ok(self.entities(table)?.iter().any(|(_, history)| history.iter().any(|version| version.cells.is_some())))
     }
 
-    fn declare_visibility(&self, table: &TableRef, definition: &mut BranchTable, visibility: &Visibility) -> Result<bool> {
-        if let Some(builtin) = Visibility::builtin(table) {
+    fn declare_visibility(&self, table: &TableRef, definition: &mut BranchTable, visibility: &ScopeTagColumn) -> Result<bool> {
+        if let Some(builtin) = ScopeTagColumn::builtin(table) {
             if builtin == visibility { return Ok(true); }
             return Err(Anomaly::from_code(crate::errors::VISIBILITY_DECLARATION, "The kernel table keeps its visibility column"));
         }
@@ -1212,7 +1212,7 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    pub(super) fn check_constraints(&self, visibility: &DecisionVisibility) -> Result<()> {
+    pub(super) fn check_constraints(&self, visibility: &DecisionScope) -> Result<()> {
         let cut = self.terms();
         let constrained = self.meta.tables(self.cut.basis)
             .filter(|(table, definition)| {
@@ -1281,7 +1281,7 @@ fn apply_side_index_action(
     }
 }
 
-fn require_constraint_clearance(visibility: &DecisionVisibility, governed: bool, fixed_label: Option<&[u8]>) -> Result<()> {
+fn require_constraint_clearance(visibility: &DecisionScope, governed: bool, fixed_label: Option<&[u8]>) -> Result<()> {
     visibility.require(governed, fixed_label).map_err(|_| constraint_above_writer())
 }
 
@@ -1431,7 +1431,7 @@ fn validate_column(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, visibility: &Visibility) -> Result<()> {
+fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, visibility: &ScopeTagColumn) -> Result<()> {
     use rtdb_value::logical::ScalarType;
 
     validate_column(&visibility.column)?;
@@ -1579,7 +1579,7 @@ mod registration_tests {
         assert!(ClearedArm::of(&put(vec![row(Value::Utf8("unit".into()))])).is_err(), "a cell that lists no units cannot be read back");
         let named = row(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
         let effects = put(vec![named.clone()]);
-        let reserved = rtdb_value::unit_digest::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
+        let reserved = rtdb_value::key_id::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
         let refused = ClearedArm::of(&effects).err().unwrap();
         assert_eq!(refused.code, reserved.code);
         assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");
@@ -1603,7 +1603,7 @@ mod registration_tests {
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
         let reads = Reads::new(&set, &head);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
-        let scope = LabelScope { read: BTreeSet::new(), write: [b"low".to_vec(), Vec::new()].into() };
+        let scope = ScopeGrant { read: BTreeSet::new(), write: [b"low".to_vec(), Vec::new()].into() };
         let labels = |labels: &[Option<&[u8]>]| labels.iter().map(|label| label.map(<[u8]>::to_vec)).collect::<BTreeSet<_>>();
         let admitted = |scoped: bool, labels: BTreeSet<Option<Vec<u8>>>| {
             Candidate::new(&view, head.cut(), scoped.then_some(&scope)).unwrap().authorize_labels(&BranchTable::default(), labels).is_ok()
@@ -1736,7 +1736,7 @@ fn read_valid_from_keeps_complete_history_unless_the_decision_bounds_it() {
     assert_eq!(read_valid_from(&meta, &request(vec![], erase), cut), Timestamp::MIN);
     let declare_vis = Effects::catalog(vec![CatalogEffect::Declare {
         table: table.clone(),
-        change: Declaration::Visibility(Visibility { column: "label".into() }),
+        change: Declaration::Visibility(ScopeTagColumn { column: "label".into() }),
     }]);
     assert_eq!(read_valid_from(&meta, &request(vec![], declare_vis), cut), Timestamp::MIN);
 }

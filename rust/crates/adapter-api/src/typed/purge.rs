@@ -518,7 +518,7 @@ mod tests {
             purge::ErasureState,
             submit::{EraseUnits, Evidence, Mutation, Submit},
         };
-        use rtdb_value::{coord::LogId, labels::DecisionVisibility};
+        use rtdb_value::{coord::LogId, scope::DecisionScope};
 
         let root = DatabaseId([6; 16]);
         let mut db = MemoryDatabase::create(root.0, [8; 32]);
@@ -529,7 +529,7 @@ mod tests {
                 database_id: LogId::of(root).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([time.max(1); 16]).unwrap(),
                 guards: Vec::new(), alternative: None, within: None, ops,
             };
-            db.submit(&request, [9; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()
+            db.submit(&request, [9; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time))).unwrap()
         };
         submit(&mut db, 1, vec![Mutation::Define(TableDef {
             table, columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,

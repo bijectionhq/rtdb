@@ -10,20 +10,20 @@ def readerOf : ReadScope → Reader
   | .unrestricted => .Everything
   | .scoped => .ByLabel
 
-def sightOf : TableSight → Sight
+def reachOf : TableSight → ScopeReach
   | .all => .Whole
   | .none => .Hidden
   | .labels => .ByLabel
 
-theorem link_sight_spec (reader : ReadScope) (governed : Bool) :
-    sight_spec (readerOf reader) governed = sightOf (scopeFor reader governed) := by
-  cases reader <;> cases governed <;> simp [sight_spec, readerOf, sightOf, scopeFor]
+theorem link_reach_spec (reader : ReadScope) (governed : Bool) :
+    reach_spec (readerOf reader) governed = reachOf (scopeFor reader governed) := by
+  cases reader <;> cases governed <;> simp [reach_spec, readerOf, reachOf, scopeFor]
 
 theorem link_admits_spec (sight : TableSight) (named held : Bool) :
-    admits_spec (sightOf sight) named held ↔ allowsLabel sight named held = true := by
-  cases sight <;> cases named <;> cases held <;> simp [admits_spec, sightOf, allowsLabel]
+    admits_spec (reachOf sight) named held ↔ allowsLabel sight named held = true := by
+  cases sight <;> cases named <;> cases held <;> simp [admits_spec, reachOf, allowsLabel]
 
-#print axioms link_sight_spec
+#print axioms link_reach_spec
 #print axioms link_admits_spec
 
 theorem link_project {Version : Type} [Nonempty Version] (winner : Version) (canRead : Bool) :

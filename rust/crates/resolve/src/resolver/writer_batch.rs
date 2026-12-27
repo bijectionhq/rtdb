@@ -8,7 +8,7 @@ use rtdb_domain::claim::ClaimReads;
 use rtdb_keys::claims::{ClaimBinding, ClaimEvidence};
 use rtdb_value::{
     error::{Anomaly, Result},
-    labels::DecisionVisibility,
+    scope::DecisionScope,
     position::{TransactionKey, TxId},
     timestamp::Timestamp,
 };
@@ -41,13 +41,13 @@ struct WriterBatch {
     /// Taken while an operation applies, and left empty by one that fails.
     staged: Option<Staged>,
     options: SubmitOptions,
-    visibility: DecisionVisibility,
+    visibility: DecisionScope,
     resolve: Arc<SqlResolve>,
     reads: Arc<ClaimReads>,
 }
 
 impl WriterBatch {
-    fn open(base: Read, clock: Timestamp, options: SubmitOptions, visibility: DecisionVisibility, resolve: Arc<SqlResolve>) -> Result<Self> {
+    fn open(base: Read, clock: Timestamp, options: SubmitOptions, visibility: DecisionScope, resolve: Arc<SqlResolve>) -> Result<Self> {
         let Some(observed) = step::observed_time(options.system_time, clock.0) else {
             return Err(Anomaly::from_code(crate::errors::SYSTEM_TIME, "A database's writer assigns every transaction's system time"));
         };
@@ -68,7 +68,7 @@ impl WriterBatch {
 }
 
 impl Resolver for SqlResolve {
-    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>> {
+    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionScope) -> Result<Box<dyn ResolutionBatch>> {
         Ok(Box::new(WriterBatch::open(base, now, options, visibility, self)?))
     }
 

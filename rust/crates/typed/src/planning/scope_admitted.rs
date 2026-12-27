@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::algebra::{Disclosure, Properties, ValidTime};
+use crate::algebra::{ScopeAdmission, Properties, ValidTime};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -16,7 +16,7 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SelectionBasis {
-    /// Only one physical strategy satisfied algebra, disclosure, order, and memory legality.
+    /// Only one physical strategy satisfied algebra, scope admission, order, and memory legality.
     OnlyLegalCandidate,
     /// A complete-zero witness or empty domain settled the query without scanning.
     CompleteZero,
@@ -26,7 +26,7 @@ pub enum SelectionBasis {
     DeclarativePreference,
     /// Request-local runtime feedback adapted the strategy across windows or probes.
     AdaptiveRuntime,
-    /// Missing, stale, staged, or disclosure-withheld statistics triggered deterministic static fallback.
+    /// Missing, stale, staged, or scope-withheld statistics triggered deterministic static fallback.
     DeterministicFallback,
 }
 
@@ -35,7 +35,7 @@ pub enum SelectionBasis {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RejectionReason {
-    DisallowedByDisclosure,
+    DisallowedByScope,
     RequiresExactAnswer,
     ContinuationForbidsApproximate,
     StagedOverlayPresent,
@@ -103,9 +103,9 @@ pub struct StatsProvenance {
 verus! {
 
 /// Every reader of the table sees all of it, and no row leaves it by an erase or an expiry.
-pub open spec fn public_clear(disclosure: Disclosure) -> bool {
-    !disclosure.per_row_admitted && disclosure.clear_fields_only
-        && !disclosure.erasure_unit_sensitive && !disclosure.expiry_enforced
+pub open spec fn public_clear(scope_admission: ScopeAdmission) -> bool {
+    !scope_admission.per_row_admitted && scope_admission.clear_fields_only
+        && !scope_admission.erasure_unit_sensitive && !scope_admission.expiry_enforced
 }
 
 /// The reason follows from row counts, memory, retained state or statistics, not from the schema, the query or a policy.
@@ -147,23 +147,23 @@ pub proof fn admissible_statistics_are_not_stale(provenance: StatsProvenance, cu
 
 /// Whether every reader may see the whole input and the caller's policy lets cost choose a plan (`F16-05`, `F16-12`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (allow_cost_alternatives && public_clear(*disclosure)),
+    ensures out == (allow_cost_alternatives && public_clear(*scope_admission)),
 ))]
-pub(super) const fn is_public_clear(disclosure: &Disclosure, allow_cost_alternatives: bool) -> bool {
+pub(super) const fn is_public_clear(scope_admission: &ScopeAdmission, allow_cost_alternatives: bool) -> bool {
     allow_cost_alternatives
-        && !disclosure.per_row_admitted
-        && disclosure.clear_fields_only
-        && !disclosure.erasure_unit_sensitive
-        && !disclosure.expiry_enforced
+        && !scope_admission.per_row_admitted
+        && scope_admission.clear_fields_only
+        && !scope_admission.erasure_unit_sensitive
+        && !scope_admission.expiry_enforced
 }
 
 /// [`is_public_clear`] for an input without valid time, whose committed counts hold no version outside the instant that is
 /// read (`CH-03`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (allow_cost_alternatives && public_clear(props.disclosure) && props.valid_time is Atemporal),
+    ensures out == (allow_cost_alternatives && public_clear(props.scope_admission) && props.valid_time is Atemporal),
 ))]
 pub(super) const fn is_public_clear_atemporal(props: &Properties, allow_cost_alternatives: bool) -> bool {
-    is_public_clear(&props.disclosure, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)
+    is_public_clear(&props.scope_admission, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -190,7 +190,7 @@ impl RejectionReason {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == tells_of_data(self)))]
     pub const fn is_data_dependent(self) -> bool {
         match self {
-            Self::DisallowedByDisclosure
+            Self::DisallowedByScope
             | Self::RequiresExactAnswer
             | Self::ContinuationForbidsApproximate
             | Self::StagedOverlayPresent

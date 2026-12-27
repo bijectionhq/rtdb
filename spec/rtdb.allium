@@ -1539,7 +1539,7 @@ guarantee SerializableDecision {
     -- premises: LogSegment.FencedAppendExclusive, WitnessedInstant.WitnessIsALowerBound, WitnessedInstant.WitnessIsAnUpperBound (clock questions).
     -- class: safety.
     -- law: C1 + C4 (Mediation per resolver; touch kinds point, successor, sum, box, schema, mask, scope, clock); transaction, writer, read; 04 owns the touch relation.
-    -- Decision disclosure (C7 label_scope on the refusal channel) is closed by trust.allium DecisionClearance: a guard, claim or condition over a governed table is cleared from the request, the scope and the catalog before any row is read (typed/src/judge.rs, tx/src/transact/decide.rs DecisionSupport), and uncleared support refuses whatever the table holds.
+    -- Decision disclosure (C7 label_scope on the refusal channel) is closed by trust.allium DecisionScopeSupport: a guard, claim or condition over a governed table is cleared from the request, the scope and the catalog before any row is read (typed/src/judge.rs, tx/src/transact/decide.rs DecisionSupport), and uncleared support refuses whatever the table holds.
     -- Residual, authorised: inside Written support a refusal discloses that an unreadable version exists at a key the caller names and may write, never its content (CapabilityIsolation).
     for d in Decision:
         d.outcome == committed implies
@@ -1815,7 +1815,7 @@ guarantee CapabilityIsolation {
     -- premises: StablePrincipal, Signature.Unforgeable.
     -- class: safety.
     -- law: C7 label_scope + admission; trust, transaction.
-    -- Decision observations are cleared before any row is read (trust.allium DecisionClearance; typed/src/judge.rs and tx/src/transact/decide.rs DecisionSupport), so a guard over hidden rows outside cleared support refuses as a function of the request, scope and catalog alone.
+    -- Decision observations are cleared before any row is read (trust.allium DecisionScopeSupport; typed/src/judge.rs and tx/src/transact/decide.rs DecisionSupport), so a guard over hidden rows outside cleared support refuses as a function of the request, scope and catalog alone.
     -- Written support is authorised disclosure: a caller that may write a key it names may learn through a decision refusal that an unreadable version exists there, and never its content; write authority, not a blind write's behaviour, is the reason.
     -- Residual, accepted: that existence disclosure (G and W) reaches write-only scopes, which read nothing else.
     for p in ObserverPair:

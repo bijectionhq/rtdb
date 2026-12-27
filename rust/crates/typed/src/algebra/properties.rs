@@ -81,9 +81,9 @@ pub open spec fn suits(need: MultiplicityNeed, delivered: Multiplicity) -> bool 
 pub open spec fn meets(held: Properties, req: Requirements) -> bool {
     &&& suits(req.multiplicity, held.multiplicity)
     &&& req.requires_exact ==> exact(held.approximation)
-    &&& req.requires_clear_fields ==> held.disclosure.clear_fields_only
-    &&& held.disclosure.per_row_admitted ==> req.allows_per_row_disclosure
-    &&& held.disclosure.erasure_unit_sensitive ==> req.allows_erasure_sensitive
+    &&& req.requires_clear_fields ==> held.scope_admission.clear_fields_only
+    &&& held.scope_admission.per_row_admitted ==> req.allows_per_row_admission
+    &&& held.scope_admission.erasure_unit_sensitive ==> req.allows_erasure_sensitive
     &&& req.requires_atemporal_or_fixed ==> !(held.valid_time is MovingPresent) && !(held.valid_time is Interval)
     &&& req.requires_identity ==> !(held.identity is Anonymous)
     &&& req.requires_tie_broken_order ==> tie_broken(held.order)
@@ -92,18 +92,18 @@ pub open spec fn meets(held: Properties, req: Requirements) -> bool {
 
 /// An erasure can take rows out of the answer.
 pub open spec fn erasable(held: Properties) -> bool {
-    held.disclosure.erasure_unit_sensitive || held.dependency.erasure_bound
+    held.scope_admission.erasure_unit_sensitive || held.dependency.erasure_bound
 }
 
 /// The answer changes with time alone.
 pub open spec fn timed(held: Properties) -> bool {
-    held.disclosure.expiry_enforced || held.dependency.clock_bound || held.valid_time is MovingPresent
+    held.scope_admission.expiry_enforced || held.dependency.clock_bound || held.valid_time is MovingPresent
 }
 
 /// Nothing but a write changes the answer: neither an erasure nor time.
 pub open spec fn retainable(held: Properties) -> bool {
     &&& exact(held.approximation)
-    &&& held.disclosure.clear_fields_only
+    &&& held.scope_admission.clear_fields_only
     &&& !erasable(held)
     &&& !timed(held)
     &&& held.valid_time is Atemporal
@@ -111,11 +111,11 @@ pub open spec fn retainable(held: Properties) -> bool {
 }
 
 /// The answer is also the same for every reader.
-pub open spec fn maintainable(held: Properties) -> bool { retainable(held) && !held.disclosure.per_row_admitted }
+pub open spec fn maintainable(held: Properties) -> bool { retainable(held) && !held.scope_admission.per_row_admitted }
 
 pub open spec fn scopable(held: Properties) -> bool {
     &&& exact(held.approximation)
-    &&& held.disclosure.clear_fields_only
+    &&& held.scope_admission.clear_fields_only
     &&& !(held.continuation is Forbidden)
     &&& !(held.valid_time is Interval)
 }
@@ -123,7 +123,7 @@ pub open spec fn scopable(held: Properties) -> bool {
 pub open spec fn obligations(held: Properties) -> ScopedMaintenanceObligations {
     let pointed = held.valid_time is FixedInstant || held.valid_time is MovingPresent;
     ScopedMaintenanceObligations {
-        requires_scoped_evidence: held.disclosure.per_row_admitted || erasable(held) || timed(held) || pointed,
+        requires_scoped_evidence: held.scope_admission.per_row_admitted || erasable(held) || timed(held) || pointed,
         requires_unit_exclusion: erasable(held),
         requires_time_boundary: timed(held),
         requires_valid_time_mode: pointed,
@@ -132,7 +132,7 @@ pub open spec fn obligations(held: Properties) -> ScopedMaintenanceObligations {
 
 pub open spec fn seekable(held: Properties) -> bool {
     &&& exact(held.approximation)
-    &&& held.disclosure.clear_fields_only
+    &&& held.scope_admission.clear_fields_only
     &&& !(held.continuation is Forbidden)
     &&& tie_broken(held.order)
 }
@@ -140,8 +140,8 @@ pub open spec fn seekable(held: Properties) -> bool {
 pub open spec fn rankable(held: Properties) -> bool {
     &&& !(held.approximation is RecallBounded)
     &&& !calibrated(held.dependency.maintenance)
-    &&& held.disclosure.clear_fields_only
-    &&& !held.disclosure.per_row_admitted
+    &&& held.scope_admission.clear_fields_only
+    &&& !held.scope_admission.per_row_admitted
     &&& !erasable(held)
     &&& !timed(held)
     &&& held.valid_time is Atemporal
@@ -292,7 +292,7 @@ impl ValidTime {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct Disclosure {
+pub struct ScopeAdmission {
     /// Row-level label or placement admission can hide individual rows.
     /// Forbids existence shortcuts that bypass per-row admission and forbids disclosing
     /// covered-vs-late materialization splits.
@@ -308,7 +308,7 @@ pub struct Disclosure {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Disclosure {
+impl ScopeAdmission {
     /// Combine two inputs conservatively without widening a scope or dropping custody/expiry.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
@@ -411,14 +411,14 @@ impl Dependency {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.maintenance == self.maintenance,
-            out.clock_bound == (self.clock_bound || valid_time is MovingPresent || disclosure.expiry_enforced),
-            out.erasure_bound == (self.erasure_bound || disclosure.erasure_unit_sensitive),
+            out.clock_bound == (self.clock_bound || valid_time is MovingPresent || scope_admission.expiry_enforced),
+            out.erasure_bound == (self.erasure_bound || scope_admission.erasure_unit_sensitive),
     ))]
-    pub const fn resting_on(self, valid_time: ValidTime, disclosure: Disclosure) -> Self {
+    pub const fn resting_on(self, valid_time: ValidTime, scope_admission: ScopeAdmission) -> Self {
         Self {
             maintenance: self.maintenance,
-            clock_bound: self.clock_bound || valid_time.requires_clock_invalidation() || disclosure.expiry_enforced,
-            erasure_bound: self.erasure_bound || disclosure.erasure_unit_sensitive,
+            clock_bound: self.clock_bound || valid_time.requires_clock_invalidation() || scope_admission.expiry_enforced,
+            erasure_bound: self.erasure_bound || scope_admission.erasure_unit_sensitive,
         }
     }
 }
@@ -569,7 +569,7 @@ pub struct Properties {
     pub identity: Identity,
     pub multiplicity: Multiplicity,
     pub valid_time: ValidTime,
-    pub disclosure: Disclosure,
+    pub scope_admission: ScopeAdmission,
     pub dependency: Dependency,
     pub approximation: Approximation,
     pub continuation: Continuation,
@@ -582,7 +582,7 @@ pub struct Properties {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Basis {
     pub valid_time: ValidTime,
-    pub disclosure: Disclosure,
+    pub scope_admission: ScopeAdmission,
     pub dependency: Dependency,
 }
 
@@ -595,13 +595,13 @@ impl Basis {
             out.valid_time is Atemporal == (self.valid_time is Atemporal && other.valid_time is Atemporal),
             out.dependency.clock_bound == (self.dependency.clock_bound || other.dependency.clock_bound),
             out.dependency.erasure_bound == (self.dependency.erasure_bound || other.dependency.erasure_bound),
-            out.disclosure.per_row_admitted == (self.disclosure.per_row_admitted || other.disclosure.per_row_admitted),
-            out.disclosure.clear_fields_only == (self.disclosure.clear_fields_only && other.disclosure.clear_fields_only),
+            out.scope_admission.per_row_admitted == (self.scope_admission.per_row_admitted || other.scope_admission.per_row_admitted),
+            out.scope_admission.clear_fields_only == (self.scope_admission.clear_fields_only && other.scope_admission.clear_fields_only),
     ))]
     pub const fn join(self, other: Self) -> Self {
         Self {
             valid_time: self.valid_time.join(other.valid_time),
-            disclosure: self.disclosure.join(other.disclosure),
+            scope_admission: self.scope_admission.join(other.scope_admission),
             dependency: self.dependency.join(other.dependency),
         }
     }
@@ -618,7 +618,7 @@ pub struct Requirements {
     pub requires_atemporal_or_fixed: bool,
     pub requires_identity: bool,
     pub requires_tie_broken_order: bool,
-    pub allows_per_row_disclosure: bool,
+    pub allows_per_row_admission: bool,
     pub allows_erasure_sensitive: bool,
     pub requires_workspace_charge: bool,
 }
@@ -636,8 +636,8 @@ pub enum CompositionRefusal {
     ApproximateNotAllowed,
     /// Moving-present input cannot enter a fixed-instant-only operator.
     MovingPresentNotAllowed,
-    /// Required column is not clear or per-row disclosure forbids this operator.
-    DisclosureUnsatisfied,
+    /// Required column is not clear or per-row scope admission forbids this operator.
+    ScopeUnsatisfied,
     /// Erasure-unit-sensitive input cannot enter a cache or retained state without recheck.
     ErasureUnitUnsafe,
     /// Operator requires stable row identity, but input is [`Identity::Anonymous`].
@@ -662,7 +662,7 @@ impl Properties {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.valid_time == self.valid_time,
-            out.disclosure == self.disclosure,
+            out.scope_admission == self.scope_admission,
             out.dependency.maintenance == self.dependency.maintenance,
             out.dependency.clock_bound == timed(*self),
             out.dependency.erasure_bound == erasable(*self),
@@ -670,8 +670,8 @@ impl Properties {
     pub const fn basis(&self) -> Basis {
         Basis {
             valid_time: self.valid_time,
-            disclosure: self.disclosure,
-            dependency: self.dependency.resting_on(self.valid_time, self.disclosure),
+            scope_admission: self.scope_admission,
+            dependency: self.dependency.resting_on(self.valid_time, self.scope_admission),
         }
     }
 
@@ -693,13 +693,13 @@ impl Properties {
         if req.requires_exact && !self.approximation.is_exact() {
             return Err(CompositionRefusal::ApproximateNotAllowed);
         }
-        if req.requires_clear_fields && !self.disclosure.clear_fields_only {
-            return Err(CompositionRefusal::DisclosureUnsatisfied);
+        if req.requires_clear_fields && !self.scope_admission.clear_fields_only {
+            return Err(CompositionRefusal::ScopeUnsatisfied);
         }
-        if !req.allows_per_row_disclosure && self.disclosure.per_row_admitted {
-            return Err(CompositionRefusal::DisclosureUnsatisfied);
+        if !req.allows_per_row_admission && self.scope_admission.per_row_admitted {
+            return Err(CompositionRefusal::ScopeUnsatisfied);
         }
-        if !req.allows_erasure_sensitive && self.disclosure.erasure_unit_sensitive {
+        if !req.allows_erasure_sensitive && self.scope_admission.erasure_unit_sensitive {
             return Err(CompositionRefusal::ErasureUnitUnsafe);
         }
         if req.requires_atemporal_or_fixed
@@ -729,13 +729,13 @@ impl Properties {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
         }
-        if !self.disclosure.clear_fields_only {
-            return Err(FastPathRefusal::DisclosureRestricted);
+        if !self.scope_admission.clear_fields_only {
+            return Err(FastPathRefusal::ScopeRestricted);
         }
-        if self.disclosure.erasure_unit_sensitive || self.dependency.erasure_bound {
+        if self.scope_admission.erasure_unit_sensitive || self.dependency.erasure_bound {
             return Err(FastPathRefusal::ErasureUnitSensitive);
         }
-        if self.disclosure.expiry_enforced {
+        if self.scope_admission.expiry_enforced {
             return Err(FastPathRefusal::ExpiryEnforced);
         }
         if !matches!(self.valid_time, ValidTime::Atemporal) {
@@ -756,7 +756,7 @@ impl Properties {
         if let Err(refusal) = self.can_use_retained_pages() {
             return Err(refusal);
         }
-        if self.disclosure.per_row_admitted {
+        if self.scope_admission.per_row_admitted {
             return Err(FastPathRefusal::PerRowAdmitted);
         }
         Ok(())
@@ -781,8 +781,8 @@ impl Properties {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
         }
-        if !self.disclosure.clear_fields_only {
-            return Err(FastPathRefusal::DisclosureRestricted);
+        if !self.scope_admission.clear_fields_only {
+            return Err(FastPathRefusal::ScopeRestricted);
         }
         if matches!(self.continuation, Continuation::Forbidden) {
             return Err(FastPathRefusal::ContinuationForbidden);
@@ -791,13 +791,13 @@ impl Properties {
             return Err(FastPathRefusal::TemporalAxisNotAtemporal);
         }
         let requires_unit_exclusion =
-            self.disclosure.erasure_unit_sensitive || self.dependency.erasure_bound;
-        let requires_time_boundary = self.disclosure.expiry_enforced
+            self.scope_admission.erasure_unit_sensitive || self.dependency.erasure_bound;
+        let requires_time_boundary = self.scope_admission.expiry_enforced
             || self.dependency.clock_bound
             || matches!(self.valid_time, ValidTime::MovingPresent);
         let requires_valid_time_mode =
             matches!(self.valid_time, ValidTime::FixedInstant | ValidTime::MovingPresent);
-        let requires_scoped_evidence = self.disclosure.per_row_admitted
+        let requires_scoped_evidence = self.scope_admission.per_row_admitted
             || requires_unit_exclusion
             || requires_time_boundary
             || requires_valid_time_mode;
@@ -815,8 +815,8 @@ impl Properties {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
         }
-        if !self.disclosure.clear_fields_only {
-            return Err(FastPathRefusal::DisclosureRestricted);
+        if !self.scope_admission.clear_fields_only {
+            return Err(FastPathRefusal::ScopeRestricted);
         }
         if matches!(self.continuation, Continuation::Forbidden) {
             return Err(FastPathRefusal::ContinuationForbidden);
@@ -830,10 +830,10 @@ impl Properties {
     /// Whether a right join relation may use grouped existence probes (`JoinAccess::Existence`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out == (self.disclosure.clear_fields_only && !self.disclosure.per_row_admitted),
+            out == (self.scope_admission.clear_fields_only && !self.scope_admission.per_row_admitted),
     ))]
     pub const fn can_use_existence_access(&self) -> bool {
-        self.disclosure.clear_fields_only && !self.disclosure.per_row_admitted
+        self.scope_admission.clear_fields_only && !self.scope_admission.per_row_admitted
     }
 
     /// Whether a ranked read is algebraically eligible for bounded top-k maintenance across
@@ -852,16 +852,16 @@ impl Properties {
         {
             return Err(FastPathRefusal::NotExact);
         }
-        if !self.disclosure.clear_fields_only {
-            return Err(FastPathRefusal::DisclosureRestricted);
+        if !self.scope_admission.clear_fields_only {
+            return Err(FastPathRefusal::ScopeRestricted);
         }
-        if self.disclosure.per_row_admitted {
+        if self.scope_admission.per_row_admitted {
             return Err(FastPathRefusal::PerRowAdmitted);
         }
-        if self.disclosure.erasure_unit_sensitive || self.dependency.erasure_bound {
+        if self.scope_admission.erasure_unit_sensitive || self.dependency.erasure_bound {
             return Err(FastPathRefusal::ErasureUnitSensitive);
         }
-        if self.disclosure.expiry_enforced {
+        if self.scope_admission.expiry_enforced {
             return Err(FastPathRefusal::ExpiryEnforced);
         }
         if !matches!(self.valid_time, ValidTime::Atemporal) {
@@ -891,7 +891,7 @@ impl Properties {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FastPathRefusal {
     NotExact,
-    DisclosureRestricted,
+    ScopeRestricted,
     PerRowAdmitted,
     ErasureUnitSensitive,
     ExpiryEnforced,
@@ -929,7 +929,7 @@ impl FastPathRefusal {
     pub const fn into_composition_refusal(self) -> CompositionRefusal {
         match self {
             Self::NotExact => CompositionRefusal::ApproximateNotAllowed,
-            Self::DisclosureRestricted
+            Self::ScopeRestricted
             | Self::PerRowAdmitted
             | Self::UnsupportedRankOrder
             | Self::ScopeUnbound
@@ -937,7 +937,7 @@ impl FastPathRefusal {
             | Self::EpochDrifted
             | Self::CutUncovered
             | Self::StandingLapsed
-            | Self::IncompleteCoverage => CompositionRefusal::DisclosureUnsatisfied,
+            | Self::IncompleteCoverage => CompositionRefusal::ScopeUnsatisfied,
             Self::ErasureUnitSensitive | Self::ContinuationForbidden => {
                 CompositionRefusal::ErasureUnitUnsafe
             },

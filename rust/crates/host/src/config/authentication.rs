@@ -11,7 +11,7 @@ use rtdb_auth::{AccountIncarnation, AddressBlock, AuthConfig, Grants, LocalAccou
 use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::error::Result;
-use rtdb_value::labels::LabelScope;
+use rtdb_value::scope::ScopeGrant;
 use super::{invalid, stated_grant::{self, Access, Stated}};
 
 pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig {
@@ -275,16 +275,16 @@ fn grant_access(name: &str) -> Result<Access> {
     }
 }
 
-fn grant_scope(mut labels: YamlFields, all_labels: bool) -> Result<LabelScope> {
+fn grant_scope(mut labels: YamlFields, all_labels: bool) -> Result<ScopeGrant> {
     // Beside `all`, a list of labels is a field that nobody asked for, and `finish` refuses it.
-    let scope = if all_labels { LabelScope::default() } else {
+    let scope = if all_labels { ScopeGrant::default() } else {
         let mut decode_labels = |key| -> Result<_> {
             labels.sequence(key)?.unwrap_or_default().into_iter().map(|value| match value {
                 Yaml::String(label) if step::valid_label(label.len()) => Ok(label.into_bytes()),
                 _ => Err(invalid("A grant label must be a nonempty string")),
             }).collect()
         };
-        LabelScope { read: decode_labels("read")?, write: decode_labels("write")? }
+        ScopeGrant { read: decode_labels("read")?, write: decode_labels("write")? }
     };
     labels.finish()?;
     Ok(scope)

@@ -25,7 +25,7 @@ use rtdb_value::{
     time::EventHeader,
     timestamp::Timestamp,
     truth::Relation,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
     value::Value,
     zone::{FixedOffset, ZoneId},
 };
@@ -223,7 +223,7 @@ impl PageTest {
                 column: column.to_owned(),
                 bytes: bytes.to_vec(),
                 positions: BloomFilter::byte_value_positions(item, seed)?,
-                unit_digest: (is_units && matches!(item, Value::Binary(_))).then(|| UnitDigest::of(bytes).0),
+                unit_digest: (is_units && matches!(item, Value::Binary(_))).then(|| KeyId::of(bytes).0),
             }));
         }
         Ok(all(tests))
@@ -851,7 +851,7 @@ mod tests {
     fn visibility_page_test_prunes_unreadable_labels_on_l0_bounds_and_l1_blooms_without_false_negatives() {
         use std::collections::{BTreeMap, BTreeSet};
         use rtdb_fold_persisted::{live::LiveIndex, snapshot::Snapshot};
-        use rtdb_value::{id::TableRef, labels::{LabelScope, ReadVisibility, ReaderScope}};
+        use rtdb_value::{id::TableRef, scope::{ScopeGrant, StatementScope, ScopeFilter}};
 
         let seed = rtdb_keys::memory::stats_seed();
         let table = TableRef::new("app", "docs");
@@ -883,7 +883,7 @@ mod tests {
             RowVisibility::for_partition(
                 &governed_snapshot,
                 &table,
-                &ReadVisibility::from(ReaderScope::scoped(LabelScope { read, write: BTreeSet::new() })),
+                &StatementScope::from(ScopeFilter::scoped(ScopeGrant { read, write: BTreeSet::new() })),
             )
         };
 
@@ -921,23 +921,23 @@ mod tests {
         // Empty allowed set and PublicOnly on governed table yield Never.
         assert!(!PageTest::for_visibility(&scoped(&[]), seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
         assert!(!PageTest::for_visibility(&scoped(&[b""]), seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
-        let public_vis = RowVisibility::for_partition(&governed_snapshot, &table, &ReadVisibility::from(ReaderScope::PublicOnly));
+        let public_vis = RowVisibility::for_partition(&governed_snapshot, &table, &StatementScope::from(ScopeFilter::PublicOnly));
         assert!(!PageTest::for_visibility(&public_vis, seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
 
         // Decision visibility NEVER prunes unreadable labels (must surface ProtectedRowUnreadable).
-        let decision = ReaderScope::scoped(LabelScope {
+        let decision = ScopeFilter::scoped(ScopeGrant {
             read: BTreeSet::from([b"tenant-a".to_vec()]),
             write: BTreeSet::new(),
         }).for_decision();
-        let decision_vis = RowVisibility::for_partition(&governed_snapshot, &table, &ReadVisibility::from(decision));
+        let decision_vis = RowVisibility::for_partition(&governed_snapshot, &table, &StatementScope::from(decision));
         assert!(PageTest::for_visibility(&decision_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
 
         // Unrestricted and ungoverned tables never prune via visibility.
-        let unres_vis = RowVisibility::for_partition(&governed_snapshot, &table, &ReadVisibility::from(ReaderScope::Unrestricted));
+        let unres_vis = RowVisibility::for_partition(&governed_snapshot, &table, &StatementScope::from(ScopeFilter::Unrestricted));
         let ungov_vis = RowVisibility::for_partition(
             &ungoverned_snapshot,
             &table,
-            &ReadVisibility::from(ReaderScope::scoped(LabelScope::default())),
+            &StatementScope::from(ScopeFilter::scoped(ScopeGrant::default())),
         );
         assert!(PageTest::for_visibility(&unres_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
         assert!(PageTest::for_visibility(&ungov_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
@@ -948,7 +948,7 @@ mod tests {
     #[test]
     fn a_page_skipped_for_its_labels_holds_no_row_that_the_reader_may_read() {
         use rtdb_fold_persisted::{live::LiveIndex, snapshot::Snapshot};
-        use rtdb_value::{id::TableRef, labels::{LabelScope, ReadVisibility, ReaderScope, RowAccess}};
+        use rtdb_value::{id::TableRef, scope::{ScopeGrant, StatementScope, ScopeFilter, RowAccess}};
         use std::collections::{BTreeMap, BTreeSet};
 
         let seed = rtdb_keys::memory::stats_seed();
@@ -974,8 +974,8 @@ mod tests {
                 rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, blooms, seed, &mut columns).unwrap();
                 let leaf = LeafColumns::new(columns);
                 for read in &allowed {
-                    let scope = ReaderScope::scoped(LabelScope { read: read.clone(), write: BTreeSet::new() });
-                    let visibility = RowVisibility::for_partition(&snapshot, &table, &ReadVisibility::from(scope));
+                    let scope = ScopeFilter::scoped(ScopeGrant { read: read.clone(), write: BTreeSet::new() });
+                    let visibility = RowVisibility::for_partition(&snapshot, &table, &StatementScope::from(scope));
                     let read_page = PageTest::for_visibility(&visibility, seed).matches(&leaf.statistics().unwrap()).unwrap();
                     let shows = page.iter().any(|label| RowAccess::Labels(read).admits(label.as_deref()));
                     assert!(read_page || !shows, "{page:?} {read:?} {blooms}");

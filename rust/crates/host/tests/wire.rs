@@ -2885,7 +2885,7 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
         ("reader".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))])),
         ("labelled".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::scoped(
             RightSet::only(Right::Read).with(Right::ReadProtected),
-            rtdb_value::labels::LabelScope { read: [b"private".to_vec()].into(), ..Default::default() },
+            rtdb_value::scope::ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() },
         ))])),
         ("outsider".to_owned(), BTreeMap::from([
             ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write))),

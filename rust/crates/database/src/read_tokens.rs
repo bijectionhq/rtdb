@@ -12,7 +12,7 @@ use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerOb
 use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
 use rtdb_unit_store::{crypt::tokens, crypt::tokens::TokenIssuer, ephemeral::EphemeralCustody};
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
-use rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, scope::{ScopeGrant, ScopeFilter}, timestamp::Timestamp};
 use uuid::Uuid;
 use rtdb_typed::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCensusPageToken};
 
@@ -164,7 +164,7 @@ impl ReadTokens {
     }
 
     pub async fn open_witness(
-        &self, token: &[u8], incarnation: u64, scope: &ReaderScope,
+        &self, token: &[u8], incarnation: u64, scope: &ScopeFilter,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
         let witness = tokens::open_derived_witness(self.database_id, self.keys.as_ref(), token).await?;
         witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;
@@ -172,7 +172,7 @@ impl ReadTokens {
     }
 
     pub async fn open_held_answer_witness(
-        &self, token: &[u8], recipe: Option<&[u8]>, head: &crate::serving::AdapterWitnessHead, scope: &ReaderScope,
+        &self, token: &[u8], recipe: Option<&[u8]>, head: &crate::serving::AdapterWitnessHead, scope: &ScopeFilter,
         charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<Filter>)> {
         let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), token).await?;
@@ -236,7 +236,7 @@ impl ReadTokens {
 
     /// Seals the footprint of a failed guard under the same reader authority that submitted it.
     pub async fn seal_reservation_conflict(
-        &self, evidence: DecidingConflict, guard: &Guard, scope: &ReaderScope,
+        &self, evidence: DecidingConflict, guard: &Guard, scope: &ScopeFilter,
         check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
     ) -> Result<Vec<u8>> {
         if evidence.database != *self.database_id.as_bytes() || evidence.scope != scope.read_fingerprint() {
@@ -268,7 +268,7 @@ impl ReadTokens {
     /// Opens a deciding conflict at a retained predecessor in this database's current incarnation.
     /// The caller obtains the range and incarnation from the same admitted head.
     pub async fn open_reservation_conflict(
-        &self, token: &[u8], principal: [u8; 32], scope: &ReaderScope, incarnation: u64,
+        &self, token: &[u8], principal: [u8; 32], scope: &ScopeFilter, incarnation: u64,
         retained: std::ops::RangeInclusive<u64>,
     ) -> Result<AfterConflict> {
         let payload = tokens::open_read_token::<ReservationConflictToken>(self.database_id, self.keys.as_ref(), token).await?;
@@ -312,7 +312,7 @@ impl ReadTokens {
         Ok(cursor)
     }
 
-    pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &LabelScope) -> Result<Claim> {
+    pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &ScopeGrant) -> Result<Claim> {
         tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?.seal_scoped_claim(basis, valid_at, scope, self.entropy.as_ref()).await
     }
 
@@ -321,7 +321,7 @@ impl ReadTokens {
     }
 
     pub async fn resume_page_in(
-        &self, token: &[u8], scope: Option<&LabelScope>, now: Timestamp,
+        &self, token: &[u8], scope: Option<&ScopeGrant>, now: Timestamp,
     ) -> Result<(PageToken, ReadTokenIssuer)> {
         tokens::resume_page_in(self.database_id, Arc::clone(&self.keys), token, scope, now)
             .await
@@ -342,7 +342,7 @@ impl ReadTokenIssuer {
     }
 
     pub async fn seal_page_in(
-        &self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp,
+        &self, page: &PageToken, scope: Option<&ScopeGrant>, expires_at: Timestamp,
     ) -> Result<Vec<u8>> {
         self.0.seal_page_in(page, scope, expires_at).await
     }
@@ -384,7 +384,7 @@ mod tests {
     async fn a_reservation_conflict_seals_the_deciding_footprint_and_binds_its_authority() {
         let id = Uuid::from_bytes([1; 16]);
         let tokens = memory_tokens(id);
-        let scope = ReaderScope::Unrestricted;
+        let scope = ScopeFilter::Unrestricted;
         let evidence = DecidingConflict { database: [1; 16], principal: [2; 32], scope: scope.read_fingerprint(),
             incarnation: 3, position: 4, attempt: [5; 32], guard: 0 };
         let predicate = Predicate { table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
@@ -411,7 +411,7 @@ mod tests {
         let literal = tokens.seal_reservation_conflict(evidence.clone(), &literal_union, &scope, |_, _| Ok(())).await.unwrap();
         let literal = super::tokens::open_read_token::<ReservationConflictToken>(id, &Key, &literal).await.unwrap();
         assert_eq!(literal, payload);
-        assert!(tokens.seal_reservation_conflict(evidence, &guard, &ReaderScope::PublicOnly, |_, _| Ok(())).await.is_err());
+        assert!(tokens.seal_reservation_conflict(evidence, &guard, &ScopeFilter::PublicOnly, |_, _| Ok(())).await.is_err());
     }
 
     #[tokio::test]
@@ -419,7 +419,7 @@ mod tests {
         use rtdb_typed::reservation::ConflictId;
 
         let tokens = memory_tokens(Uuid::from_bytes([1; 16]));
-        let scope = ReaderScope::Unrestricted;
+        let scope = ScopeFilter::Unrestricted;
         let evidence = DecidingConflict { database: [1; 16], principal: [2; 32], scope: scope.read_fingerprint(),
             incarnation: 3, position: 4, attempt: [5; 32], guard: 0 };
         let predicate = Predicate { table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(opened.footprint().unwrap()[0].predicate(), &predicate);
 
         assert!(tokens.open_reservation_conflict(&sealed, [6; 32], &scope, 3, 4..=5).await.is_err());
-        assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &ReaderScope::PublicOnly, 3, 4..=5).await.is_err());
+        assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &ScopeFilter::PublicOnly, 3, 4..=5).await.is_err());
         assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 2, 4..=5).await.is_err());
         assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 3, 5..=6).await.is_err());
         assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 3, 1..=3).await.is_err());

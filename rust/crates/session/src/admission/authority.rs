@@ -8,10 +8,10 @@
 use vstd::prelude::*;
 
 use rtdb_auth::{Authorized, DatabaseTarget};
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 
 pub(crate) enum DatabaseAdmission {
-    Configured(ReaderScope),
+    Configured(ScopeFilter),
     Capability(Authorized<DatabaseTarget>),
 }
 
@@ -22,7 +22,7 @@ impl DatabaseAdmission {
             *self matches Self::Configured(scope) ==> *out == scope,
             *self matches Self::Capability(permit) ==> *out == permit.scope(),
     ))]
-    pub(crate) fn reader_scope(&self) -> &ReaderScope {
+    pub(crate) fn reader_scope(&self) -> &ScopeFilter {
         match self {
             Self::Configured(scope) => scope,
             Self::Capability(permit) => permit.reader_scope(),

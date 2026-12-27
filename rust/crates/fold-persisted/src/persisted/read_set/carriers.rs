@@ -7,7 +7,7 @@
 //! ended, also after a restart.
 
 use rtdb_typed::{erase::row_ends::Ending, filter::ValidSelect, model::EXPIRES, submit::{RowEnds, VersionAt}};
-use rtdb_value::unit_digest::{UNITS, UnitDigest};
+use rtdb_value::key_id::{UNITS, KeyId};
 
 use super::{*, carried_step::{Listed, takes}, given_up::{GivenUp, is_over}, later::{Precedence, is_later}};
 
@@ -87,7 +87,7 @@ impl<'r> Gathered<'r> {
         })
     }
 
-    fn seeks(&self, unit: &[u8]) -> bool { self.read.units.contains(&UnitDigest::of(unit).0) }
+    fn seeks(&self, unit: &[u8]) -> bool { self.read.units.contains(&KeyId::of(unit).0) }
 
     fn listed(&self, event: &StoredEvent, units: &BTreeSet<Vec<u8>>) -> Listed {
         let sought = |unit: &Vec<u8>| self.seeks(unit);
@@ -283,7 +283,7 @@ mod tests {
     }
 
     fn read(units: &[&[u8]], told: Told, most: usize) -> CarrierRead {
-        let units = Arc::new(units.iter().map(|unit| UnitDigest::of(unit).0).collect());
+        let units = Arc::new(units.iter().map(|unit| KeyId::of(unit).0).collect());
         CarrierRead { table: TableRef::new("app", "rows"), iid: ROW, units, told, emptied: false, most }
     }
 

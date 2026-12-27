@@ -270,7 +270,7 @@ impl Schedule {
         let (table, row) = self.put(b"probe", b"probe", b"probe");
         let request = self.request(guards, condition.into_iter().chain([adapter::Mutation::Put { table, row }]).collect());
         let answer = self.writer.writes()
-            .adapter_submit_as(self.epoch, PRINCIPAL, Some(FENCE_ACTOR), request, DecisionVisibility::unrestricted()).await;
+            .adapter_submit_as(self.epoch, PRINCIPAL, Some(FENCE_ACTOR), request, DecisionScope::unrestricted()).await;
         let verdict = match answer {
             Ok(receipt) => match receipt.adapter {
                 Some(Evidence::Applied { .. }) => {

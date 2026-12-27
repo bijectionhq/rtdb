@@ -154,8 +154,8 @@ impl std::io::Write for Sha256Writer {
 
 impl instant::Sample {
     /// Each attachment independently closes the whole sample, including at historical cuts.
-    pub fn is_erased(&self, mut closed: impl FnMut(&rtdb_value::unit_digest::UnitDigest) -> bool) -> bool {
-        self.units.iter().any(|unit| closed(&rtdb_value::unit_digest::UnitDigest::of(unit)))
+    pub fn is_erased(&self, mut closed: impl FnMut(&rtdb_value::key_id::KeyId) -> bool) -> bool {
+        self.units.iter().any(|unit| closed(&rtdb_value::key_id::KeyId::of(unit)))
     }
 }
 

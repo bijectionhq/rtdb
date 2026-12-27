@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/evidence.rs",
     "rust/crates/value/src/order.rs",
-    "rust/crates/value/src/unit_digest.rs"
+    "rust/crates/value/src/key_id.rs"
   ],
   "flags": [
     "--edition",
@@ -15,8 +15,8 @@
   "required_functions": {
     "proof::zeros::list": "rust/crates/value/src/order/zeros.rs",
     "proof::zeros::by_zeros": "rust/crates/value/src/order/zeros.rs",
-    "proof::held_form::is_tagged": "rust/crates/value/src/unit_digest/held_form.rs",
-    "proof::held_form::is_anchored": "rust/crates/value/src/unit_digest/held_form.rs",
+    "proof::held_form::is_tagged": "rust/crates/value/src/key_id/held_form.rs",
+    "proof::held_form::is_anchored": "rust/crates/value/src/key_id/held_form.rs",
     "proof::evidence_step::admitted": "rust/crates/fold-persisted/src/history/evidence_step.rs",
     "proof::evidence_step::opened": "rust/crates/fold-persisted/src/history/evidence_step.rs",
     "proof::laws::a_failed_proof_never_reads_as_no_birth": "verification/verus/w28_c01_steps/laws.rs",
@@ -64,14 +64,14 @@
       "defect": "Takes a cut digest for a whole one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "file": "rust/crates/value/src/key_id/held_form.rs",
           "find": "digest.len() == 32",
           "replace": "digest.len() <= 32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "file": "rust/crates/value/src/key_id/held_form.rs",
           "function": "is_tagged",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "Looks for the tag in the anchor.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "file": "rust/crates/value/src/key_id/held_form.rs",
           "find": "is_tagged(tag, rest)",
           "replace": "is_tagged(tag, unit)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "file": "rust/crates/value/src/key_id/held_form.rs",
           "function": "is_anchored",
           "category": "postcondition not satisfied"
         }

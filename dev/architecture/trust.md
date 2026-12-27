@@ -450,6 +450,42 @@ Control opens it against the source and feed key of the recorded child.
 The hosting adapter relays both in `rtdb-cell`'s `CopyExportProof`, and `LifecycleDesk::copy_export` opens the consent against the requested publication before it admits the chain for the signing key.
 
 
+## Opaque scope isolation
+
+RTDB knows no information-flow policy.
+Labels as a policy, clearances, families of readers and what may be told to whom belong to the kernel of the caller, which decides them before it calls RTDB.
+RTDB holds two mechanical invariants over bytes that the caller chose, and it compares those bytes for equality and nothing else.
+
+**Rows by scope.**
+A table can declare a tag column (`ScopeTagColumn`), and the cell of a row in it is the row's `ScopeTag`.
+Every read takes a `ScopeFilter`, and there is no read without one: `Scoped` admits the rows whose tag is in its `ScopeSet`, `PublicOnly` admits only tables without a tag column, and `Unrestricted` admits every row.
+A row without a tag, or with an empty one, in a table with a tag column is admitted by `Unrestricted` alone.
+`RowAccess::admits` is the one membership test, and `scope::reach` proves it.
+A filter can only be narrowed (`ScopeFilter::narrow_to_read_labels`), and narrowing admits no row that the wider filter did not.
+
+A row outside the filter is not returned, and the reply does not depend on it.
+The operators of a request charge their `Workspace` only for admitted rows, so neither its refusal nor `Workspace::peak` tells of another row.
+Statistics, routers and counts that follow from every row of a place are opened only where the filter admits the whole place (`reader_reach`), and `ScopeAdmission` withholds from a plan receipt what follows from data in any other read.
+A write to state that has no tag, such as a fence or a global, needs every scope (`scope_ceiling`).
+A decision that would rest on rows outside its `DecisionScope` refuses before it reads one ([Protected row authority](#protected-row-authority)).
+
+**Keys by identity.**
+A row can carry erasure units, and `KeyId` is the opaque identity of one: the digest of the bytes that the caller chose.
+An erase closes `KeyId`s, and a single-compartment cold object seals under a keyring that is derived from its `KeyId` (`rtdb_keys::compartment`).
+RTDB does not ask what or whom a unit stands for.
+
+| Type in `rtdb-value` | Meaning |
+| --- | --- |
+| `scope::ScopeTag`, `scope::ScopeSet` | The bytes that a row carries, and a set of them |
+| `scope::ScopeGrant` | The scopes that a caller may read, and those that it may write |
+| `scope::ScopeFilter` | What a read admits |
+| `scope::DecisionScope` | What a transaction decision reads and writes under |
+| `scope::ScopeTagColumn` | The column of a table that holds the tag |
+| `key_id::KeyId` | The identity that an erase closes |
+
+`ScopeTag` and `ScopeSet` are aliases of byte vectors and their sets, so the compiler does not keep a tag apart from other bytes.
+The wire and the stored formats still say `visibility` for the tag column, `label` for a tag and `DISALLOWED_BY_DISCLOSURE` for a plan that the filter refuses.
+
 ## Protected row authority
 
 Read admits the database request.
@@ -462,13 +498,13 @@ The absence of a valid label in a governed row leaves it protected.
 Ungoverned tables require ordinary Read.
 A query filters rows outside the caller's effective visibility.
 A guard, OCC basis or conflict check, count condition, or read used to compute a write is a decision observation and never filters an unreadable version away.
-`DecisionVisibility::clear` (`rtdb-value` `labels.rs`) is its one clearance, taken before any row is read.
+`DecisionScope::clear` (`rtdb-value` `scope.rs`) is its one check, taken before any row is read.
 A table the decision scope admits wholesale is always cleared.
 A restricted governed table is cleared only for `DecisionSupport::Labels`, a closed set of places of a `_place`-labelled table that the scope reads, or `DecisionSupport::Written`, keys the same request writes in some arm with a label its own terms fix and the caller may write.
 `DecisionSupport::Open` refuses `ProtectedRowUnreadable` there, whatever the table holds, so the reply cannot depend on hidden content.
 The typed judge clears each `Absent` and `Unchanged` predicate and an indexed place set's registry (`AtCommit::clear`, `WrittenKeys`).
 The native decision clears `Version` conditions, count conditions and `Unchanged` claim regions against the rows the request puts (`WrittenRows`).
-SQL clears every partition read through `ReadVisibility::clear_table` in `bind_partition` and text-statistics admission, so a SQL decision read of a restricted governed table refuses at open.
+SQL clears every partition read through `StatementScope::admit_table` in `bind_partition` and text-statistics admission, so a SQL decision read of a restricted governed table refuses at open.
 A typed put is judged on the label of the row that it writes and of each live version that it replaces (`AtCommit::require_replaced_writes`), as the native `authorize_write` judges one.
 A typed definition, a prepared index and a typed drop need a caller that may write every label (`Written::EveryRow`), whether or not the table declares one, as native declarations do.
 An edit of a row deadline is judged on the versions that a delete of its row would end (`AtCommit::require_ended_writes`).

@@ -17,11 +17,11 @@ use rtdb_value::hash::Digest;
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, Overload},
-    labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
+    scope::{DecisionScope, ScopeFilter, RowAccess, ScopeTagColumn},
     order_time::OrderTime,
     time::EventOp,
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -375,7 +375,7 @@ enum MemoryReceipt {
         commitment: Digest,
         fingerprint: Digest,
         recorded: Recorded,
-        units: BTreeSet<UnitDigest>,
+        units: BTreeSet<KeyId>,
         /// A later erase reaching a folded table covers rows we cannot enumerate.
         folded: Folded,
         since: usize,
@@ -412,7 +412,7 @@ impl MemoryReceipt {
         }
     }
 
-    fn read(&self, closed: &BTreeSet<UnitDigest>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt<&Recorded> {
+    fn read(&self, closed: &BTreeSet<KeyId>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt<&Recorded> {
         if let Self::Comparable { fingerprint, recorded, units, folded, since, .. } = self
             && memory_step::receipt_stays_comparable(true, units.is_disjoint(closed), reached_since(folded, *since))
         {
@@ -434,7 +434,7 @@ struct HeldAnswer {
 #[derive(Clone, Debug)]
 struct Dropped {
     /// A later definition has it again.
-    visibility: Option<Visibility>,
+    visibility: Option<ScopeTagColumn>,
     /// Whether the keys of the table determined its placement. A later definition repeats it.
     placed: bool,
 }
@@ -776,7 +776,7 @@ impl<'a> IntoIterator for &'a RowMap {
 struct Table {
     def: Defined,
     defined_at: Version,
-    visibility: Option<Visibility>,
+    visibility: Option<ScopeTagColumn>,
     generation: u64,
     rows: RowMap,
     // Candidate rows by unit digest, in the same key order as the durable member index.
@@ -790,7 +790,7 @@ struct Table {
 }
 
 impl Table {
-    fn new(def: Defined, defined_at: Version, visibility: Option<Visibility>, generation: u64) -> Self {
+    fn new(def: Defined, defined_at: Version, visibility: Option<ScopeTagColumn>, generation: u64) -> Self {
         Self {
             def,
             defined_at,
@@ -804,7 +804,7 @@ impl Table {
         }
     }
 
-    fn holds_rows(&self, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn holds_rows(&self, erased: &BTreeSet<KeyId>) -> bool {
         self.rows.values().any(|events| events.iter().any(|event| event.row().is_some() && !event.erased(erased)))
     }
 
@@ -852,7 +852,7 @@ struct WitnessCase<'a> {
     predicate: &'a Predicate,
     /// The registry behind each section of a membership.
     registries: BTreeMap<&'a SectionKey, TableName>,
-    scope: &'a ReaderScope,
+    scope: &'a ScopeFilter,
     valid: ValidSelect,
     since: u64,
     /// The time of a total that no clock follows.
@@ -861,7 +861,7 @@ struct WitnessCase<'a> {
 
 impl<'a> WitnessCase<'a> {
     fn judged_case(
-        witness: &'a WitnessEvidence<WitnessSelection, SummaryWitness>, predicate: &'a Predicate, scope: &'a ReaderScope,
+        witness: &'a WitnessEvidence<WitnessSelection, SummaryWitness>, predicate: &'a Predicate, scope: &'a ScopeFilter,
         aggregate_page: bool, clocked: bool,
     ) -> Self {
         let registries = witness.footprint().memberships().filter_map(|index| {
@@ -975,14 +975,14 @@ impl Entry {
     }
 
     /// Whether the erase behind the marker `event` ends the feed of a reader who is not told its name.
-    fn ends_unnamed(&self, event: &StoredChange, scope: &ReaderScope, starts_empty: bool) -> bool {
+    fn ends_unnamed(&self, event: &StoredChange, scope: &ScopeFilter, starts_empty: bool) -> bool {
         let (reads, may_read) = self.erased.reads_row(&event.change.table, event.visibility.as_ref(), &event.change.place, scope);
         erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End
     }
 
     /// The place of each series that holds a sample under `units` here, or an edit that put one. A later edit of the same
     /// commit can have replaced it, and then no state holds it.
-    fn erased_series(&self, units: &BTreeSet<UnitDigest>) -> BTreeSet<(TableName, Vec<u8>)> {
+    fn erased_series(&self, units: &BTreeSet<KeyId>) -> BTreeSet<(TableName, Vec<u8>)> {
         let closed = |sample: &rtdb_typed::instant::Sample| sample.is_erased(|unit| units.contains(unit));
         let held = self.state.instant_series.iter().filter(|(_, samples)| samples.values().any(|(_, sample)| closed(sample)))
             .map(|((table, place, _), _)| (table.clone(), place.clone()));
@@ -1013,13 +1013,13 @@ struct ErasedAddresses {
 }
 
 impl ErasedAddresses {
-    fn record_series(&mut self, entry: &Entry, units: &BTreeSet<UnitDigest>) {
+    fn record_series(&mut self, entry: &Entry, units: &BTreeSet<KeyId>) {
         self.series.extend(entry.erased_series(units).into_iter().map(|(table, _)| table));
     }
 
     /// What the erased samples say of a reader of `rows`, one entry for each table that it follows.
     fn series_erases(
-        &self, at: u64, state: &State, rows: Option<&Selection>, scope: &ReaderScope,
+        &self, at: u64, state: &State, rows: Option<&Selection>, scope: &ScopeFilter,
     ) -> impl Iterator<Item = IntervalErase> {
         self.series.iter()
             .filter(move |table| rows.is_none_or(|rows| rows.table == **table))
@@ -1031,7 +1031,7 @@ impl ErasedAddresses {
     }
 
     /// What the removed rows say of a reader of `rows`, one entry for each address that it follows.
-    fn row_erases(&self, at: u64, state: &State, rows: Option<&Selection>, scope: &ReaderScope) -> Vec<IntervalErase> {
+    fn row_erases(&self, at: u64, state: &State, rows: Option<&Selection>, scope: &ScopeFilter) -> Vec<IntervalErase> {
         self.by_table.iter().filter(|(table, _)| rows.is_none_or(|rows| rows.table == **table)).flat_map(|(table, addresses)| {
             let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
             addresses.iter().filter_map(move |(key, _)| {
@@ -1048,7 +1048,7 @@ impl ErasedAddresses {
     }
 
     /// Records the address of each removed version of `key`, and the label its row carried.
-    fn record<'e>(&mut self, table: &TableName, key: &[u8], visibility: &Option<Visibility>, removed: impl Iterator<Item = &'e Event>) {
+    fn record<'e>(&mut self, table: &TableName, key: &[u8], visibility: &Option<ScopeTagColumn>, removed: impl Iterator<Item = &'e Event>) {
         for event in removed {
             self.by_table.entry(table.clone()).or_default().push((key.to_vec(), event.valid));
             let label = visibility.as_ref().and_then(|label| event.row()?.scope_label(&label.column));
@@ -1057,18 +1057,18 @@ impl ErasedAddresses {
     }
 
     /// Whether the reader reads an erased row of `table` at `place`, and whether it may have read it.
-    fn reads_row(&self, table: &TableName, visibility: Option<&Visibility>, place: &[u8], scope: &ReaderScope) -> (bool, bool) {
+    fn reads_row(&self, table: &TableName, visibility: Option<&ScopeTagColumn>, place: &[u8], scope: &ScopeFilter) -> (bool, bool) {
         rtdb_typed::changes::reads_erased_row(scope, visibility, place, Some(self.names(table, scope)))
     }
 
     /// Whether a label of the removed versions of `table` is one that the reader reads.
-    fn names(&self, table: &TableName, scope: &ReaderScope) -> bool {
-        matches!(scope, ReaderScope::Scoped { labels } if self.labels.get(table).is_some_and(|erased| !erased.is_disjoint(&labels.read)))
+    fn names(&self, table: &TableName, scope: &ScopeFilter) -> bool {
+        matches!(scope, ScopeFilter::Scoped { labels } if self.labels.get(table).is_some_and(|erased| !erased.is_disjoint(&labels.read)))
     }
 
     /// Whether an erase hid a row that the witness read and that its reader may have seen. It leaves no signed entry. It
     /// touches a witness at the places that the witness took rows from, and a membership at the place of its registry.
-    fn reach(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, state: &State, scope: &ReaderScope) -> bool {
+    fn reach(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, state: &State, scope: &ScopeFilter) -> bool {
         if self.by_table.is_empty() { return false; }
         let selection = witness.selection();
         let predicate = selection.predicate();
@@ -1087,7 +1087,7 @@ impl ErasedAddresses {
     }
 
     /// Whether a row of `table` was removed that its reader may have seen, at a place that `reads` takes.
-    fn hid_row(&self, table: &TableName, state: &State, scope: &ReaderScope, reads: impl Fn(&[u8]) -> bool) -> bool {
+    fn hid_row(&self, table: &TableName, state: &State, scope: &ScopeFilter, reads: impl Fn(&[u8]) -> bool) -> bool {
         let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
         self.of(table).any(|(key, _)| rtdb_value::place::split_key(key)
             .is_none_or(|(place, _)| reads(place) && may_hold_erased(scope, visibility, place, Some(self.names(table, scope)))))
@@ -1100,7 +1100,7 @@ struct StoredChange {
     series_ordinal: u64,
     change: RowChange,
     removal: Removal,
-    visibility: Option<Visibility>,
+    visibility: Option<ScopeTagColumn>,
     column_coordinates: BTreeMap<String, u32>,
 }
 
@@ -1108,7 +1108,7 @@ struct StoredChange {
 #[derive(Clone, Default)]
 struct Removal {
     /// The units the delete carries. A purge clears them once one is closed.
-    units: BTreeSet<UnitDigest>,
+    units: BTreeSet<KeyId>,
     /// Whether one of those units was closed.
     masked: bool,
     /// Whether a predecessor slice, or the image of a put that the purge took, was masked, including after purge.
@@ -1150,7 +1150,7 @@ impl<'a> CommitPuts<'a> {
 
     /// What is known of the samples under `edit`, the edit at `ordinal`, once the puts of its own commit before it are seen.
     fn cover(
-        &self, edit: &rtdb_typed::instant::Edit, ordinal: u64, erased: &BTreeSet<UnitDigest>, mut covered: Covered,
+        &self, edit: &rtdb_typed::instant::Edit, ordinal: u64, erased: &BTreeSet<KeyId>, mut covered: Covered,
     ) -> Covered {
         for (put, sample) in self.by_series.get(&(edit.place.as_slice(), edit.series_id.as_slice())).into_iter().flatten() {
             if engine_step::put_under(*put, ordinal, edit.op.covers(sample.at_micros)) {
@@ -1169,7 +1169,7 @@ enum Taken<'a> {
     /// The versions that the submission's own erases name.
     Own(&'a [Write]),
     /// The versions under the units of ancestors' erases that this commit resolves.
-    Inherited(&'a BTreeSet<UnitDigest>),
+    Inherited(&'a BTreeSet<KeyId>),
 }
 
 impl Taken<'_> {
@@ -1193,7 +1193,7 @@ struct KeyedHistory {
 impl KeyedHistory {
     fn capture(
         feed: &mut [StoredChange], before: &State, after: &State, registry: &ReactionRegistry, keys: &RowIidKey,
-        erased: &BTreeSet<UnitDigest>, taken: Taken<'_>,
+        erased: &BTreeSet<KeyId>, taken: Taken<'_>,
     ) -> Result<()> {
         let declared = Self::declared_keys(before, after, registry)?;
         if declared.is_empty() { return Ok(()); }
@@ -1224,7 +1224,7 @@ impl KeyedHistory {
     }
 
     /// The row whose columns name the lanes of `change`: the one it puts, or the newest readable one that it ended.
-    fn changed_row<'a>(change: &'a RowChange, before: &'a State, erased: &BTreeSet<UnitDigest>) -> Option<Cow<'a, Row>> {
+    fn changed_row<'a>(change: &'a RowChange, before: &'a State, erased: &BTreeSet<KeyId>) -> Option<Cow<'a, Row>> {
         if let ChangeAction::Put(row) = &change.action { return Some(Cow::Borrowed(row)); }
         if let Some(row) = change.before.first() { return Some(Cow::Borrowed(row)); }
         let table = before.tables.get(&change.table)?;
@@ -1362,7 +1362,7 @@ struct Effects {
     erased: ErasedAddresses,
     feed: Vec<StoredChange>,
     named_globals: BTreeSet<Vec<u8>>,
-    closed: BTreeSet<UnitDigest>,
+    closed: BTreeSet<KeyId>,
     held: u64,
     kept_totals: BTreeSet<KeptTotalIdentity>,
 }
@@ -1408,7 +1408,7 @@ impl EventOperation {
     }
 }
 
-fn erasure_fingerprint(erased: &BTreeSet<UnitDigest>) -> Digest {
+fn erasure_fingerprint(erased: &BTreeSet<KeyId>) -> Digest {
     static EMPTY: std::sync::OnceLock<Digest> = std::sync::OnceLock::new();
     if erased.is_empty() {
         return *EMPTY.get_or_init(|| Sha256::new().finalize().into());
@@ -1423,7 +1423,7 @@ impl MemoryDatabase {
         let held_ref = name.table_ref();
         let mut state = State::default();
         state.insert_table(name, Table::new(
-            Defined::fresh(held), Version(0), Visibility::builtin(&held_ref).cloned(), 0,
+            Defined::fresh(held), Version(0), ScopeTagColumn::builtin(&held_ref).cloned(), 0,
         ));
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
         for def in rtdb_typed::bound::ledger_tables() {
@@ -1498,11 +1498,11 @@ impl MemoryDatabase {
 
     /// Projects the global register from the same retained state that answers row reads.
     pub fn global_generations_at(
-        &self, cut: Cut, records: &[rtdb_typed::submit::GlobalRef], scope: &ReaderScope,
+        &self, cut: Cut, records: &[rtdb_typed::submit::GlobalRef], scope: &ScopeFilter,
     ) -> Result<rtdb_typed::submit::GlobalGenerationsAt> {
         use rtdb_typed::{fence::FenceIncarnation, submit::GlobalGenerationsAt};
         self.require_ordinary_history()?;
-        match memory_step::gate_global_generations(*scope == ReaderScope::Unrestricted, cut.database_id() == self.id) {
+        match memory_step::gate_global_generations(*scope == ScopeFilter::Unrestricted, cut.database_id() == self.id) {
             memory_step::GlobalGenGate::Allowed => {}
             memory_step::GlobalGenGate::Forbidden => {
                 let kind = Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
@@ -1526,7 +1526,7 @@ impl MemoryDatabase {
 
     /// Reads the next ordered named-global changes from the current embedded snapshot.
     pub fn named_global_changes(
-        &self, keys: &BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>, scope: &ReaderScope,
+        &self, keys: &BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>, scope: &ScopeFilter,
     ) -> Result<rtdb_typed::submit::global_changes::Page> {
         use rtdb_typed::{fence::FenceIncarnation, submit::global_changes::{Cursor, page, require_scope}};
         self.require_ordinary_history()?;
@@ -1759,7 +1759,7 @@ impl MemoryDatabase {
     }
 
     /// Purges what the lineage erased from a child that nobody read yet.
-    fn purge_inherited(&mut self, erased: &BTreeSet<UnitDigest>) {
+    fn purge_inherited(&mut self, erased: &BTreeSet<KeyId>) {
         if erased.is_empty() { return; }
         self.purge_payloads(erased);
         // No reader of the child has a cursor before its birth, so nothing there has to name an erased row.
@@ -1944,7 +1944,7 @@ impl MemoryDatabase {
 
     /// Selected images after the exclusive cursor, bounded even inside one commit.
     pub fn changes(
-        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ReaderScope,
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ScopeFilter,
     ) -> Result<Changes> {
         self.ordinary_changes(None, cursor, through, limits, selection, scope)
     }
@@ -1954,14 +1954,14 @@ impl MemoryDatabase {
     /// because each page is read after it and shows nothing that it took. An erase above it ends the feed. A reader who
     /// starts again and still holds rows of an earlier feed uses [`Self::changes`].
     pub fn changes_holding_nothing(
-        &self, opened: Version, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ReaderScope,
+        &self, opened: Version, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ScopeFilter,
     ) -> Result<Changes> {
         if opened.0 > self.head { return Err(basis_ahead()); }
         self.ordinary_changes(Some(opened.0), cursor, through, limits, selection, scope)
     }
 
     fn ordinary_changes(
-        &self, opened: Option<u64>, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ReaderScope,
+        &self, opened: Option<u64>, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ScopeFilter,
     ) -> Result<Changes> {
         let normalized = if selection.filter.as_ref().is_some_and(rtdb_typed::filter::Filter::contains_place_set) {
             Some(selection.literal_union().ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE,
@@ -1973,7 +1973,7 @@ impl MemoryDatabase {
 
     /// The original receipts in a key hash range of one logical place.
     pub fn keyed_changes(
-        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ReaderScope,
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ScopeFilter,
     ) -> Result<Changes> {
         self.require_keyed_coverage(selection, cursor)?;
         self.read_change_page(FeedOpening::Live { empty_at: None }, cursor, through, limits,
@@ -1982,7 +1982,7 @@ impl MemoryDatabase {
 
     /// A lane page seeks every constituent frontier of the guarded lane that will consume it.
     pub fn keyed_lane_changes(
-        &self, lane: &Lane<ChangeCursor>, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ReaderScope,
+        &self, lane: &Lane<ChangeCursor>, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ScopeFilter,
     ) -> Result<Changes> {
         if !memory_step::lane_within_selection(
             u64::from(lane.range().start()), lane.range().end(), u64::from(selection.range().start()), selection.range().end(),
@@ -2012,7 +2012,7 @@ impl MemoryDatabase {
 
     /// The latest whole-row updates in the covered interval, under the ordinary change feed's authority and mask.
     pub fn latest_rows(
-        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, rows: &PlaceFamilyRows, scope: &ReaderScope,
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, rows: &PlaceFamilyRows, scope: &ScopeFilter,
     ) -> Result<Changes> {
         self.require_ordinary_history()?;
         let selection = rows.selection();
@@ -2035,7 +2035,7 @@ impl MemoryDatabase {
     /// the feed that resumes after the marker never tells of it: the feed of a reader at the cap who may hold its row ends,
     /// and there is no marker. A feed that names no rows may depend on every table.
     fn past_restore(
-        &self, after: u64, (cap, at): (u64, u64), starts_empty: bool, opened: Option<u64>, rows: Option<&Selection>, scope: &ReaderScope,
+        &self, after: u64, (cap, at): (u64, u64), starts_empty: bool, opened: Option<u64>, rows: Option<&Selection>, scope: &ScopeFilter,
     ) -> Option<PastRestore> {
         PastRestore::inside(after, cap, at)
             .or_else(|| PastRestore::new(starts_empty, &self.interval_erases((cap, at), opened, rows, scope)))
@@ -2055,8 +2055,8 @@ impl MemoryDatabase {
     }
 
     /// The end of a feed at `cursor` for the reader of `scope`.
-    fn expired_feed(&self, cursor: ChangeCursor, scope: &ReaderScope, why: WhyEnded) -> ExpiredFeed {
-        let whole = *scope == ReaderScope::Unrestricted;
+    fn expired_feed(&self, cursor: ChangeCursor, scope: &ScopeFilter, why: WhyEnded) -> ExpiredFeed {
+        let whole = *scope == ScopeFilter::Unrestricted;
         let end = feed_end(whole, cursor.version().0, cursor.ordinal().is_some(), self.head, why);
         let time = |at: u64| self.history.get(&at).and_then(|entry| entry.state.time);
         let last_restore = self.restore_history().rev().find(|link| link.marker.0 <= end.at())
@@ -2066,7 +2066,7 @@ impl MemoryDatabase {
 
     /// Every erase of `(cap, at]` that removed a row of `rows`, or of any table without them. A reader who held nothing at
     /// `opened` is listed at an erase up to there as one who never read what it took.
-    fn interval_erases(&self, (cap, at): (u64, u64), opened: Option<u64>, rows: Option<&Selection>, scope: &ReaderScope) -> IntervalErases {
+    fn interval_erases(&self, (cap, at): (u64, u64), opened: Option<u64>, rows: Option<&Selection>, scope: &ScopeFilter) -> IntervalErases {
         let mut erases = Vec::new();
         for (&erased_at, entry) in self.history.range((Excluded(cap), Included(at))) {
             erases.extend(entry.erased.series_erases(erased_at, &entry.state, rows, scope));
@@ -2080,7 +2080,7 @@ impl MemoryDatabase {
 
     fn change_page(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
-        selection: Option<&Selection>, valid: ValidSelect, scope: &ReaderScope,
+        selection: Option<&Selection>, valid: ValidSelect, scope: &ScopeFilter,
     ) -> Result<Changes> {
         self.read_change_page(FeedOpening::Live { empty_at: None }, cursor, through, limits, selection.map(FeedSelection::Derived), valid, scope)
     }
@@ -2090,8 +2090,8 @@ impl MemoryDatabase {
     /// version of the erase. The event of the erase itself is that marker, and its puts follow it in the history.
     #[allow(clippy::too_many_arguments)]
     fn put_again_beside(
-        &self, at: u64, stored: &StoredChange, told: &RowChange, rows: &Selection, valid: ValidSelect, scope: &ReaderScope,
-        erased: &BTreeSet<UnitDigest>, time: Timestamp, def: Option<&rtdb_typed::model::TableDef>,
+        &self, at: u64, stored: &StoredChange, told: &RowChange, rows: &Selection, valid: ValidSelect, scope: &ScopeFilter,
+        erased: &BTreeSet<KeyId>, time: Timestamp, def: Option<&rtdb_typed::model::TableDef>,
     ) -> Result<Vec<Selected>> {
         if !matches!(told.action, ChangeAction::Erased) { return Ok(Vec::new()); }
         let RowChange { table, place, id, .. } = &stored.change;
@@ -2113,7 +2113,7 @@ impl MemoryDatabase {
     /// Whether the change `stored` of the commit `at` is told with its key. Only an edit of a series that shows no sample may
     /// not be.
     fn names_series<'a>(
-        &'a self, at: u64, stored: &StoredChange, erased: &BTreeSet<UnitDigest>, puts: &mut CommitPuts<'a>,
+        &'a self, at: u64, stored: &StoredChange, erased: &BTreeSet<KeyId>, puts: &mut CommitPuts<'a>,
     ) -> bool {
         let ChangeAction::InstantSeries(edit) = &stored.change.action else { return true };
         if shows_sample(edit, erased) { return true; }
@@ -2129,7 +2129,7 @@ impl MemoryDatabase {
     }
 
     /// What is known of the samples that `edit` covers in the state before the commit `at`.
-    fn covered_before(&self, at: u64, edit: &rtdb_typed::instant::Edit, erased: &BTreeSet<UnitDigest>) -> Covered {
+    fn covered_before(&self, at: u64, edit: &rtdb_typed::instant::Edit, erased: &BTreeSet<KeyId>) -> Covered {
         let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
         let before = self.history.range(..at).next_back().and_then(|(_, entry)| entry.state.instant_series.get(&key));
         let mut covered = Covered { stands: false, reached: false };
@@ -2159,7 +2159,7 @@ impl MemoryDatabase {
     /// Whether a later erase of the row that `stored` changed at `at` ends a feed of a declared column, because its marker is
     /// in another range. A row that was deleted and put again can have another value in the column.
     fn erased_off_the_range(
-        &self, keyed: &KeyedSelection, at: u64, stored: &StoredChange, scope: &ReaderScope, starts_empty: bool,
+        &self, keyed: &KeyedSelection, at: u64, stored: &StoredChange, scope: &ScopeFilter, starts_empty: bool,
     ) -> bool {
         let KeySelector::DeclaredColumn(column) = keyed.key() else { return false };
         if matches!(stored.change.action, ChangeAction::Schema) { return false; }
@@ -2210,7 +2210,7 @@ impl MemoryDatabase {
     /// before granting permission to resume after the marker.
     fn admit_feed_span(
         &self, opening: FeedOpening, cursor: ChangeCursor, through: Option<u64>, window: u64,
-        rows: Option<&Selection>, scope: &ReaderScope,
+        rows: Option<&Selection>, scope: &ScopeFilter,
     ) -> Result<FeedSpan<u64>> {
         self.check_fault("changes")?;
         self.admit_opening(opening, through)?;
@@ -2242,7 +2242,7 @@ impl MemoryDatabase {
     }
 
     /// The upper bound of the interval after `cursor`, before any restore cuts it, or the end of an expired feed.
-    fn feed_upper(&self, cursor: ChangeCursor, through: Option<u64>, window: u64, scope: &ReaderScope) -> Result<FeedSpan<u64>> {
+    fn feed_upper(&self, cursor: ChangeCursor, through: Option<u64>, window: u64, scope: &ScopeFilter) -> Result<FeedSpan<u64>> {
         let after = cursor.version().0;
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let upper = match memory_step::decide_feed_bounds(
@@ -2268,7 +2268,7 @@ impl MemoryDatabase {
 
     /// Where a reader goes on past `restore`, or its end where the restore undid something erased since.
     fn restored_span(
-        &self, restore: RestoreLink, opening: FeedOpening, cursor: ChangeCursor, rows: Option<&Selection>, scope: &ReaderScope,
+        &self, restore: RestoreLink, opening: FeedOpening, cursor: ChangeCursor, rows: Option<&Selection>, scope: &ScopeFilter,
     ) -> FeedSpan<u64> {
         let after = cursor.version().0;
         let starts_empty = memory_w29_step::starts_empty(after, cursor.ordinal().is_some());
@@ -2285,7 +2285,7 @@ impl MemoryDatabase {
     /// table. Both ask about the same interval before inspecting its catalog.
     /// Only readers starting empty may supply the head at which they opened.
     pub fn feed_span(
-        &self, after: Version, through: Option<Version>, opened_empty: Option<Version>, scope: &ReaderScope,
+        &self, after: Version, through: Option<Version>, opened_empty: Option<Version>, scope: &ScopeFilter,
     ) -> Result<FeedSpan<FeedCatalog<'_>>> {
         if opened_empty.is_some_and(|opened| opened.0 > self.head) { return Err(basis_ahead()); }
         let span = self.admit_feed_span(
@@ -2302,7 +2302,7 @@ impl MemoryDatabase {
     /// at a cap equal to the inclusive end is left for the live page.
     /// The returned first touch, if present, lies in `(basis, cursor]`.
     pub fn witness_gap(
-        &self, registration: &RegisteredWitness, basis: Version, cursor: Version, scope: &ReaderScope, now: Timestamp,
+        &self, registration: &RegisteredWitness, basis: Version, cursor: Version, scope: &ScopeFilter, now: Timestamp,
     ) -> Result<FeedSpan<Option<Version>>> {
         registration.0.evidence.check_context(self.id, self.state.incarnation, scope)?;
         if basis.0 < registration.0.evidence.cut().basis.position() { return Err(DerivedReadToken::invalid()); }
@@ -2316,7 +2316,7 @@ impl MemoryDatabase {
     }
 
     /// The span of the registration gap, read on past a cap inside it.
-    fn gap_boundary(&self, basis: u64, cursor: u64, scope: &ReaderScope) -> Result<FeedSpan<u64>> {
+    fn gap_boundary(&self, basis: u64, cursor: u64, scope: &ScopeFilter) -> Result<FeedSpan<u64>> {
         let span = |from| self.admit_feed_span(FeedOpening::Live { empty_at: None }, ChangeCursor::Commit(Version(from)), Some(cursor), u64::MAX, None, scope);
         match span(basis)? {
             FeedSpan::Covered(cap) if cap < cursor => span(cap),
@@ -2326,7 +2326,7 @@ impl MemoryDatabase {
 
     /// The first touch of the witness in the certified gap `(basis, cursor]`.
     fn touched_in_gap(
-        &self, registration: &RegisteredWitness, basis: Version, cursor: Version, scope: &ReaderScope, now: Timestamp,
+        &self, registration: &RegisteredWitness, basis: Version, cursor: Version, scope: &ScopeFilter, now: Timestamp,
     ) -> Result<Option<Version>> {
         let touch = self.witness_changes(registration, scope, now)?;
         match memory_w29_step::gap_touch(touch.map(|at| at.0), basis.0, cursor.0) {
@@ -2339,7 +2339,7 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     fn read_change_page(
         &self, opening: FeedOpening, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
-        selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ReaderScope,
+        selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ScopeFilter,
     ) -> Result<Changes> {
         let opened = opening.empty_at();
         let through = match self.admit_feed_span(opening, cursor, through, CHANGE_WINDOW, selection.map(FeedSelection::rows), scope)? {
@@ -2514,18 +2514,18 @@ impl MemoryDatabase {
             .collect())
     }
 
-    pub fn register_witness(&self, sealed: &[u8], scope: &ReaderScope) -> Result<RegisteredWitness> {
+    pub fn register_witness(&self, sealed: &[u8], scope: &ScopeFilter) -> Result<RegisteredWitness> {
         self.require_ordinary_history()?;
         self.admit_witness_interest(WitnessInterest::new(self.open_witness(sealed)?, None, false), scope)
     }
 
-    pub fn register_positioned_witness(&self, sealed: &[u8], scope: &ReaderScope) -> Result<RegisteredWitness> {
+    pub fn register_positioned_witness(&self, sealed: &[u8], scope: &ScopeFilter) -> Result<RegisteredWitness> {
         self.require_ordinary_history()?;
         self.admit_witness_interest(WitnessInterest::new(self.open_witness(sealed)?, None, true), scope)
     }
 
     pub async fn register_indexed_interest(
-        &self, selection: IndexedSelection, cursor: ChangeCursor, scope: &ReaderScope, budget: usize, now: Timestamp, positioned: bool,
+        &self, selection: IndexedSelection, cursor: ChangeCursor, scope: &ScopeFilter, budget: usize, now: Timestamp, positioned: bool,
     ) -> Result<RegisteredWitness> {
         self.require_ordinary_history()?;
         let at = cursor.version().0.checked_sub(u64::from(cursor.ordinal().is_some())).ok_or_else(DerivedReadToken::invalid)?;
@@ -2544,7 +2544,7 @@ impl MemoryDatabase {
     }
 
     pub fn register_held_witness(
-        &self, sealed: &[u8], recipe: Option<&[u8]>, scope: &ReaderScope, positioned: bool,
+        &self, sealed: &[u8], recipe: Option<&[u8]>, scope: &ScopeFilter, positioned: bool,
     ) -> Result<RegisteredWitness> {
         self.require_ordinary_history()?;
         let sealer = TokenSealer::new(self.id);
@@ -2562,7 +2562,7 @@ impl MemoryDatabase {
         self.admit_witness_interest(WitnessInterest::new(witness, filter, positioned), scope)
     }
 
-    fn admit_witness_interest(&self, interest: WitnessInterest, scope: &ReaderScope) -> Result<RegisteredWitness> {
+    fn admit_witness_interest(&self, interest: WitnessInterest, scope: &ScopeFilter) -> Result<RegisteredWitness> {
         let footprint = interest.evidence.footprint();
         if footprint.place_census_premise().is_some() || footprint.place_census_range_premise().is_some() {
             return Err(DerivedReadToken::invalid());
@@ -2572,7 +2572,7 @@ impl MemoryDatabase {
         Ok(RegisteredWitness(interest))
     }
 
-    fn open_recorded_answer(&self, sealed: &[u8], recipe: &[u8], erased: &BTreeSet<UnitDigest>) -> Result<RecordedAnswer> {
+    fn open_recorded_answer(&self, sealed: &[u8], recipe: &[u8], erased: &BTreeSet<KeyId>) -> Result<RecordedAnswer> {
         let sealer = TokenSealer::new(self.id);
         let address = sealer.open::<AnswerReadToken>(0, &self.key, sealed)?;
         let handle = AnswerHandle::from_bytes(&address)?;
@@ -2585,12 +2585,12 @@ impl MemoryDatabase {
     }
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
-    pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
+    pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ScopeFilter, now: Timestamp) -> Result<Option<Version>> {
         self.witness_verdict(registration, scope, now).map(WitnessVerdict::invalidated)
     }
 
     /// Judge an existing registration at `now` and, while it holds, name the first instant time alone can invalidate it.
-    pub fn witness_verdict(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<WitnessVerdict> {
+    pub fn witness_verdict(&self, registration: &RegisteredWitness, scope: &ScopeFilter, now: Timestamp) -> Result<WitnessVerdict> {
         self.require_ordinary_history()?;
         let witness = &registration.0.evidence;
         witness.check_context(self.id, self.state.incarnation, scope)?;
@@ -2599,7 +2599,7 @@ impl MemoryDatabase {
     }
 
     pub fn positioned_witness_changes(
-        &self, registration: &RegisteredWitness, cursor: ChangeCursor, limits: ChangeLimits, scope: &ReaderScope, now: Timestamp,
+        &self, registration: &RegisteredWitness, cursor: ChangeCursor, limits: ChangeLimits, scope: &ScopeFilter, now: Timestamp,
     ) -> Result<WitnessChanges> {
         let invalidated = self.witness_changes(registration, scope, now)?;
         let interest = &registration.0;
@@ -2619,15 +2619,15 @@ impl MemoryDatabase {
     }
 
     fn match_witness(
-        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp,
-        aggregate_page: bool, erased: &BTreeSet<UnitDigest>,
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ScopeFilter, now: Timestamp,
+        aggregate_page: bool, erased: &BTreeSet<KeyId>,
     ) -> Result<Option<Version>> {
         self.judge_witness(witness, use_as, scope, now, aggregate_page, erased).map(WitnessVerdict::invalidated)
     }
 
     fn judge_witness(
-        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp,
-        aggregate_page: bool, erased: &BTreeSet<UnitDigest>,
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ScopeFilter, now: Timestamp,
+        aggregate_page: bool, erased: &BTreeSet<KeyId>,
     ) -> Result<WitnessVerdict> {
         let since = witness.cut().basis.position();
         let basis = self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
@@ -2696,7 +2696,7 @@ impl MemoryDatabase {
 
     /// The verdict at the head for an answer that no clock follows: the first end of one of its rows decides.
     fn boundary_verdict(
-        &self, case: &WitnessCase<'_>, use_as: Use, now: Timestamp, erased: &BTreeSet<UnitDigest>,
+        &self, case: &WitnessCase<'_>, use_as: Use, now: Timestamp, erased: &BTreeSet<KeyId>,
         matcher: &mut DerivedMatcher<SummaryWitness>,
     ) -> WitnessVerdict {
         let footprint = case.witness.footprint();
@@ -2721,7 +2721,7 @@ impl MemoryDatabase {
     /// before every row that the read saw.
     fn first_expiry(
         &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, matcher: &mut DerivedMatcher<SummaryWitness>,
-        valid: ValidSelect, scope: &ReaderScope, until: Option<Timestamp>, erased: &BTreeSet<UnitDigest>,
+        valid: ValidSelect, scope: &ScopeFilter, until: Option<Timestamp>, erased: &BTreeSet<KeyId>,
     ) -> Option<Timestamp> {
         let selection = witness.selection();
         let table = self.state.tables.get(&selection.table)?;
@@ -2744,8 +2744,8 @@ impl MemoryDatabase {
     }
 
     fn summary_clock(
-        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, scope: &ReaderScope,
-        erased: &BTreeSet<UnitDigest>,
+        &self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, scope: &ScopeFilter,
+        erased: &BTreeSet<KeyId>,
     ) -> Option<SummaryClock> {
         let footprint = witness.footprint();
         let section = footprint.summary_section()?;
@@ -2765,7 +2765,7 @@ impl MemoryDatabase {
     fn clock_slices(
         witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, table: &Table,
         target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed::model::ColumnDef>, access: RowAccess<'_>,
-        (start, erased): (Timestamp, &BTreeSet<UnitDigest>), keys: BTreeSet<&Vec<u8>>,
+        (start, erased): (Timestamp, &BTreeSet<KeyId>), keys: BTreeSet<&Vec<u8>>,
     ) -> Vec<rtdb_index::section::SignedEntry> {
         let mut slices = Vec::new();
         for events in keys.into_iter().filter_map(|key| table.rows.get(key)) {
@@ -2894,18 +2894,18 @@ impl Event {
     }
 
     /// Whether a closed unit masks this version. A masked delete is still a delete.
-    fn erased(&self, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn erased(&self, erased: &BTreeSet<KeyId>) -> bool {
         self.units().is_some_and(|units| carries_any(units, erased))
     }
 
-    fn sight(&self, erased: &BTreeSet<UnitDigest>) -> PriorSight {
+    fn sight(&self, erased: &BTreeSet<KeyId>) -> PriorSight {
         engine_step::prior_sight(
             matches!(self.operation, EventOperation::Put(_)), self.erased(erased), matches!(self.operation, EventOperation::Delete(_)),
         )
     }
 
     /// The image that an edit over this version replaces. A delete left none.
-    fn prior_image(&self, erased: &BTreeSet<UnitDigest>) -> Option<PriorImage<&Self>> {
+    fn prior_image(&self, erased: &BTreeSet<KeyId>) -> Option<PriorImage<&Self>> {
         match self.sight(erased) {
             PriorSight::Readable => Some(PriorImage::Readable(self)),
             PriorSight::Masked => Some(PriorImage::Masked),
@@ -3019,7 +3019,7 @@ fn slices_under(events: &EventList, valid: ValidTime) -> Vec<Slice<'_>> {
 impl StoredChange {
     /// An erase of one key: the marker that clears it over all valid time, then every slice it still holds.
     /// The marker keeps the surviving images only to admit a reader of one, who otherwise would keep the erased slice.
-    fn erase(table: &TableName, key: &[u8], visibility: &Option<Visibility>, surviving: Vec<Row>) -> Vec<Self> {
+    fn erase(table: &TableName, key: &[u8], visibility: &Option<ScopeTagColumn>, surviving: Vec<Row>) -> Vec<Self> {
         let Some((place, id)) = rtdb_value::place::split_key(key) else { return Vec::new() };
         let change = |before, action| Self {
             series_ordinal: 0, removal: Default::default(), visibility: visibility.clone(), column_coordinates: Default::default(),
@@ -3046,7 +3046,7 @@ impl StoredChange {
     /// Whether this is an erase's marker that ends the feed of a label-scoped reader it cannot be shown to: the reader
     /// may hold the row. `ended` are the addresses the erase removed at this position and their labels. A place label is
     /// judged by the row's place instead.
-    fn ends_feed(&self, scope: &ReaderScope, ended: &ErasedAddresses, starts_empty: bool) -> bool {
+    fn ends_feed(&self, scope: &ScopeFilter, ended: &ErasedAddresses, starts_empty: bool) -> bool {
         let (_, may_read) = ended.reads_row(&self.change.table, self.visibility.as_ref(), &self.change.place, scope);
         matches!(self.change.action, ChangeAction::Erased)
             && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed::model::PLACE)
@@ -3063,7 +3063,7 @@ impl StoredChange {
 
     #[allow(clippy::too_many_arguments)]
     fn select(
-        &self, selection: &Selection, valid: ValidSelect, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>,
+        &self, selection: &Selection, valid: ValidSelect, scope: &ScopeFilter, erased: &BTreeSet<KeyId>,
         time: Timestamp, def: Option<&rtdb_typed::model::TableDef>, commit: (&Entry, u64), named: bool,
     ) -> Result<Option<Selected>> {
         let visibility = self.visibility.as_ref();
@@ -3083,7 +3083,7 @@ impl StoredChange {
 
     /// Whether the reader of `scope` hears of `change`, this change under the closed units. `ended` says whether it names a
     /// masked removal to a reader of an image that it ended.
-    fn is_visible(&self, change: &RowChange<&Row>, ended: bool, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn is_visible(&self, change: &RowChange<&Row>, ended: bool, scope: &ScopeFilter, erased: &BTreeSet<KeyId>) -> bool {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let kind = match &change.action {
@@ -3112,12 +3112,12 @@ impl StoredChange {
 
     /// Whether this is a put that an erase hides. It is told by the images that it ended alone, as a put of a label that the
     /// reader lacks. A selection that takes none of them hears nothing.
-    fn hides_put(&self, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn hides_put(&self, erased: &BTreeSet<KeyId>) -> bool {
         self.removal.masked_put || puts_erased(&self.change.action, erased)
     }
 
     /// Whether an erase hides an image that this change ended.
-    fn hides_image(&self, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn hides_image(&self, erased: &BTreeSet<KeyId>) -> bool {
         self.removal.masks_image || self.change.before.iter().any(|row| row_erased(row, erased))
     }
 
@@ -3127,7 +3127,7 @@ impl StoredChange {
 
     /// What made this put of the commit `at`. An erase puts a row again only beside its marker, and the row's newest version
     /// is then older than the commit. A commit that erases a row and also writes it does not say which made a put.
-    fn origin(&self, (entry, at): (&Entry, u64), erased: &BTreeSet<UnitDigest>) -> PutOrigin {
+    fn origin(&self, (entry, at): (&Entry, u64), erased: &BTreeSet<KeyId>) -> PutOrigin {
         let first = entry.feed.partition_point(|event| event.row() < self.row());
         let mut own = entry.feed.iter().skip(first).take_while(|event| event.row() == self.row());
         let has_erased = own.any(|event| matches!(event.change.action, ChangeAction::Erased));
@@ -3151,7 +3151,7 @@ impl StoredChange {
     /// of them as a delete that ended what the put replaced. The erase names the label of the masked image alone, so nothing
     /// later tells a reader of another label that the image he holds has ended.
     fn masked(
-        &self, erased: &BTreeSet<UnitDigest>, unrestricted: bool, admitted: impl Fn(&Row) -> bool,
+        &self, erased: &BTreeSet<KeyId>, unrestricted: bool, admitted: impl Fn(&Row) -> bool,
     ) -> (RowChange<&Row>, bool) {
         let mut change = self.change.as_ref();
         if let ChangeAction::InstantSeries(edit) = &mut change.action {
@@ -3196,7 +3196,7 @@ impl StoredChange {
 
     /// Drops what the closed units mask from the retained change and keeps how it is shown. A masked put stays as a delete that
     /// masks an image, which [`Self::masked`] shows in the same way.
-    fn purge(&mut self, erased: &BTreeSet<UnitDigest>, series: &purge::SeriesInstants<'_>, cut: &purge::EndedHere<'_>) {
+    fn purge(&mut self, erased: &BTreeSet<KeyId>, series: &purge::SeriesInstants<'_>, cut: &purge::EndedHere<'_>) {
         if let ChangeAction::InstantSeries(edit) = &mut self.change.action {
             series.forget(edit, self.series_ordinal, cut);
             self.change.place.clone_from(&edit.place);
@@ -3216,28 +3216,28 @@ impl StoredChange {
     }
 }
 
-fn carries_any(units: &BTreeSet<Vec<u8>>, erased: &BTreeSet<UnitDigest>) -> bool {
-    !erased.is_empty() && units.iter().any(|unit| erased.contains(&UnitDigest::of(unit)))
+fn carries_any(units: &BTreeSet<Vec<u8>>, erased: &BTreeSet<KeyId>) -> bool {
+    !erased.is_empty() && units.iter().any(|unit| erased.contains(&KeyId::of(unit)))
 }
 
 /// Whether a change puts a row that a closed unit hides.
-fn puts_erased(action: &ChangeAction, erased: &BTreeSet<UnitDigest>) -> bool {
+fn puts_erased(action: &ChangeAction, erased: &BTreeSet<KeyId>) -> bool {
     matches!(action, ChangeAction::Put(row) if row_erased(row, erased))
 }
 
 /// Whether an edit of a series puts a sample that no erase took.
-fn shows_sample(edit: &rtdb_typed::instant::Edit, erased: &BTreeSet<UnitDigest>) -> bool {
+fn shows_sample(edit: &rtdb_typed::instant::Edit, erased: &BTreeSet<KeyId>) -> bool {
     matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if !sample.is_erased(|unit| erased.contains(unit)))
 }
 
-fn row_erased(row: &Row, erased: &BTreeSet<UnitDigest>) -> bool {
+fn row_erased(row: &Row, erased: &BTreeSet<KeyId>) -> bool {
     carries_any(&row.units, erased)
 }
 
 impl Table {
     /// A stage over a zero vector never covers its table, because the build of the index stops at the row. This model gives no row
     /// an id of the store, so it cannot name the row as the reason.
-    fn coverage(&self, identity: &[u8; 32], time: i64, erased: &BTreeSet<UnitDigest>) -> SectionCoverage {
+    fn coverage(&self, identity: &[u8; 32], time: i64, erased: &BTreeSet<KeyId>) -> SectionCoverage {
         let stops = self.def.live_staged(time)
             .filter(|stage| staged_projections(&self.def.def, stage).any(|projection| projection.identity() == *identity))
             .any(|stage| self.rows.values().any(|events| self.row_versions(events, erased).iter()
@@ -3316,7 +3316,7 @@ impl Table {
 
     /// The versions port requires a contiguous slice. A single unmodified
     /// version already lives in one, even after unrelated schema changes.
-    fn row_versions<'e>(&self, events: &'e EventList, erased: &BTreeSet<UnitDigest>) -> Cow<'e, [Row]> {
+    fn row_versions<'e>(&self, events: &'e EventList, erased: &BTreeSet<KeyId>) -> Cow<'e, [Row]> {
         let mut rows = self.visible(events, |event| event.erased(erased)).map(|(row, _)| row).peekable();
         match rows.next() {
             None => Cow::Borrowed(&[]),
@@ -3327,7 +3327,7 @@ impl Table {
 
     /// Keep the full extent of intersecting slices for guard evidence and index retractions.
     fn overlapping<'e>(
-        &self, events: &'e EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>,
+        &self, events: &'e EventList, valid: ValidTime, erased: &BTreeSet<KeyId>,
     ) -> impl Iterator<Item = (Cow<'e, Row>, &'e Event)> {
         let (single, slices) = edited_slices(events, valid);
         single.into_iter().chain(slices).filter_map(move |(slice, event)| {
@@ -3336,7 +3336,7 @@ impl Table {
         })
     }
 
-    fn feed_before(&self, events: &EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> (Vec<Row>, bool) {
+    fn feed_before(&self, events: &EventList, valid: ValidTime, erased: &BTreeSet<KeyId>) -> (Vec<Row>, bool) {
         if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS {
             if !engine_step::slice_nonempty(valid.from, valid.to) { return (Vec::new(), false); }
             return match last.sight(erased) {
@@ -3360,7 +3360,7 @@ impl Table {
     }
 
     fn append(
-        &mut self, key: Vec<u8>, event: Event, erased: &BTreeSet<UnitDigest>, stamp: (u64, i64), delta: &mut IndexDelta,
+        &mut self, key: Vec<u8>, event: Event, erased: &BTreeSet<KeyId>, stamp: (u64, i64), delta: &mut IndexDelta,
         changed: &mut TableChanges,
     ) {
         let existing = self.rows.get(&key);
@@ -3377,7 +3377,7 @@ impl Table {
         if let Some(row) = event.row() {
             let table = &self.def.def.table;
             let posting = rtdb_index::occupancy::posting(&row.place, event.version, event.at, event.valid.from,
-                row.units.iter().map(|unit| UnitDigest::of(unit)));
+                row.units.iter().map(|unit| KeyId::of(unit)));
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
         self.unit_keys.extend(event.units().into_iter().flatten().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
@@ -3390,13 +3390,13 @@ impl Table {
     }
 
     /// What the statistics of the table do with `event`.
-    fn count_action(&self, event: &Event, existing: Option<&EventList>, erased: &BTreeSet<UnitDigest>) -> CountAction {
+    fn count_action(&self, event: &Event, existing: Option<&EventList>, erased: &BTreeSet<KeyId>) -> CountAction {
         let counted = stats::TableStats::is_eligible(&self.def.def, &self.visibility) && !self.stats.sketches_dropped;
         engine_step::count_action(counted, counted && self.erase_reached(event, existing, erased))
     }
 
     /// Whether an erase reached `event` or a version of `existing`, the row that it is written to.
-    fn erase_reached(&self, event: &Event, existing: Option<&EventList>, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn erase_reached(&self, event: &Event, existing: Option<&EventList>, erased: &BTreeSet<KeyId>) -> bool {
         event.erased(erased) || existing.is_some_and(|history| history.purged
             || engine_step::asks_versions(!erased.is_empty(), !self.unit_keys.is_empty())
                 && history.iter().any(|prior| prior.erased(erased)))

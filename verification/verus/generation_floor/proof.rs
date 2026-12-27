@@ -17,13 +17,13 @@ pub mod format_tag;
 mod lex;
 #[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/unit_digest/generation.rs"]
+#[path = "../../../rust/crates/value/src/key_id/generation.rs"]
 mod generation;
-#[path = "../../../rust/crates/value/src/unit_digest/generation_name.rs"]
+#[path = "../../../rust/crates/value/src/key_id/generation_name.rs"]
 mod generation_name;
 
 /// The module of `rtdb-value` that has both.
-pub mod unit_digest {
+pub mod key_id {
     pub use crate::generation::GenerationUnit;
     pub use crate::generation_name::{names, one_name};
 }

@@ -11,7 +11,7 @@ use rtdb_value::{
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Result},
     id::TableRef,
     index_key::KeyRange,
-    labels::{ReaderScope, RowAccess},
+    scope::{ScopeFilter, RowAccess},
     order_time::OrderTime,
     timestamp::Timestamp,
 };
@@ -118,7 +118,7 @@ pub struct Census<'a> {
     pub generation: u64,
     pub cut: TimedCut,
     pub incarnation: u64,
-    pub scope: &'a ReaderScope,
+    pub scope: &'a ScopeFilter,
     pub erasure: [u8; 32],
 }
 
@@ -354,7 +354,7 @@ mod tests {
 
     fn table() -> TableName { TableName::new("app", "parts").unwrap() }
 
-    fn census<'a>(table: &'a TableName, scope: &'a ReaderScope, position: u64) -> Census<'a> {
+    fn census<'a>(table: &'a TableName, scope: &'a ScopeFilter, position: u64) -> Census<'a> {
         let cut = TimedCut { basis: Cut::new([1; 16], position), system_time: Timestamp(10) };
         Census { table, generation: 1, cut, incarnation: 1, scope, erasure: [3; 32] }
     }
@@ -383,7 +383,7 @@ mod tests {
     /// enrollment or another table generation is never resumed.
     #[test]
     fn a_held_continuation_survives_a_changed_file_inventory_a_plain_one_does_not() {
-        let (table, scope, one) = (table(), ReaderScope::Unrestricted, NonZeroUsize::new(1).unwrap());
+        let (table, scope, one) = (table(), ScopeFilter::Unrestricted, NonZeroUsize::new(1).unwrap());
         let hold = hold();
         assert!(census(&table, &scope, 0).held_window(None, &hold, one).is_err());
         assert!(census(&table, &scope, 1).held_window(None, &hold, one).is_ok());
@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn a_held_page_always_witnesses_its_range_and_only_lookahead_keeps_the_cursor() {
-        let (table, scope, hold) = (table(), ReaderScope::Unrestricted, hold());
+        let (table, scope, hold) = (table(), ScopeFilter::Unrestricted, hold());
         let two = NonZeroUsize::new(2).unwrap();
         let held = census(&table, &scope, 5).held_window(None, &hold, two).unwrap();
         let plain = census(&table, &scope, 5).window(None, [0; 8], [1; 32], two).unwrap();
@@ -447,7 +447,7 @@ mod tests {
     /// live enrollment, and never judges a witness whose hold, window or table state changed.
     #[test]
     fn the_range_witness_conflicts_only_inside_its_passed_range_and_under_its_original_hold() {
-        let scope = ReaderScope::Unrestricted;
+        let scope = ScopeFilter::Unrestricted;
         let predecessor = Predecessor {
             version: Version(9), retained_generation: Some(1), generation: Some(1), erasure: [3; 32], access: scope.for_table(false),
         };

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, Kind, NotFoundKind, Result},
-    labels::ReaderScope,
+    scope::ScopeFilter,
 };
 
 use crate::fence::FenceIncarnation;
@@ -39,8 +39,8 @@ pub struct Page {
     pub changes: Vec<Change>,
 }
 
-pub fn require_scope(scope: &ReaderScope) -> Result<()> {
-    if *scope != ReaderScope::Unrestricted {
+pub fn require_scope(scope: &ScopeFilter) -> Result<()> {
+    if *scope != ScopeFilter::Unrestricted {
         return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Named global changes require unrestricted database read authority"));
     }

@@ -2069,7 +2069,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/query/window/window_step.rs",
-          "find": "    if !ordered_seek_allowed {\n        WindowSeekDecision::RejectDisclosure\n    } else if !has_lead_partition || has_any_of {",
+          "find": "    if !ordered_seek_allowed {\n        WindowSeekDecision::RejectScope\n    } else if !has_lead_partition || has_any_of {",
           "replace": "    let _ = ordered_seek_allowed; if !has_lead_partition || has_any_of {"
         }
       ],

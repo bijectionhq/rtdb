@@ -3,7 +3,7 @@
 use prost::Message;
 use rtdb_cell::head_access::{OwnerArchive, ServingEpoch};
 use rtdb_typed::owner_counter::Tenure;
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 
 use super::*;
 use super::owner_counters_step::{
@@ -45,7 +45,7 @@ impl BoundHeads {
         let id = uuid::Uuid::from_bytes(database.0);
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
         if !counter_reach(
-            self.principal.capability().is_some(), scope == ReaderScope::Unrestricted, in_pool(&pool, &request.pool),
+            self.principal.capability().is_some(), scope == ScopeFilter::Unrestricted, in_pool(&pool, &request.pool),
         ) {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -121,7 +121,7 @@ pub(super) async fn watch_wakes<'a>(
 ) -> proto::OwnerCounterWakes {
     let mut page = proto::OwnerCounterWakes::default();
     let capability = principal.capability();
-    if !counter_reader(capability.is_some(), capability.is_some_and(|cap| cap.reader_scope() == ReaderScope::Unrestricted)) {
+    if !counter_reader(capability.is_some(), capability.is_some_and(|cap| cap.reader_scope() == ScopeFilter::Unrestricted)) {
         return page.counted();
     }
     for (index, scope) in scopes.filter(|scope| in_pool(&scope.pool, pool)).enumerate() {

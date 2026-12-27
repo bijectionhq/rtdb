@@ -3,7 +3,7 @@
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
@@ -5027,7 +5027,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
-        }, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis
+        }, None, DecisionScope::unrestricted()).await.unwrap().0.basis
     }
 
     submit(writer.handle(), 1, vec![Mutation::Define(TableDef {
@@ -5148,7 +5148,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     let writer = seat.handle();
     let writer_epoch = writer.adapter_writer().await.unwrap().epoch;
     let table = TableName::new("app", "rows").unwrap();
-    let home = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes();
+    let home = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes();
     let unit = |id| [home.as_slice(), &[id]].concat();
     let define = Mutation::Define(TableDef {
         table: table.clone(),
@@ -5168,7 +5168,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
         fence_lineage: None, blinding: None,
         database_id: LogId::of(db_id).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(), guards: vec![],
         ops: std::iter::once(define).chain(rows).collect(), alternative: None, within: None,
-    }, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(seeded.adapter, Some(Evidence::Applied { .. })), "the three seeded rows apply");
     let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
     let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };

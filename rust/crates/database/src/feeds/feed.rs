@@ -3,7 +3,7 @@ mod change_step;
 pub use change_step::ChangeImages;
 use change_step::DropNotice;
 
-use rtdb_value::labels::{LabelScope, ReaderScope, RowAccess};
+use rtdb_value::scope::{ScopeGrant, ScopeFilter, RowAccess};
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -12,7 +12,7 @@ use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::{DatabaseFiles, StandingRows};
 use crate::ordered_reads::{EraseLine, RangeErasures};
-use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
+use super::adapter_changes::{generation_at, of_generation, scope_column_at_change};
 use super::batch_order::{Close, Span, close_plan, superseded};
 #[cfg(test)]
 use super::batch_order::closes;
@@ -380,8 +380,8 @@ pub struct ChangeSource<'a> {
 impl ChangeSource<'_> {
     /// Whether the scope reads every row of the table under the declaration of the change at `time`, which its position tells
     /// from another one of the same time.
-    pub(super) fn exposes_table(&self, scope: &ReaderScope, table: &TableRef, time: Timestamp, position: Option<u64>) -> bool {
-        let governed = visibility_at_change(self.head, table, time, position).is_some();
+    pub(super) fn exposes_table(&self, scope: &ScopeFilter, table: &TableRef, time: Timestamp, position: Option<u64>) -> bool {
+        let governed = scope_column_at_change(self.head, table, time, position).is_some();
         scope.for_table(governed) == RowAccess::All
     }
 
@@ -447,7 +447,7 @@ impl ChangeSource<'_> {
     /// could read is passed, so the page tells nothing of it. The feed's masks must hold every erase through `upper`, as
     /// `batches` requires.
     pub async fn erase_end(
-        &self, tables: &BTreeSet<TableRef>, scope: &ReaderScope, starts_empty: bool, after: u64, upper: u64,
+        &self, tables: &BTreeSet<TableRef>, scope: &ScopeFilter, starts_empty: bool, after: u64, upper: u64,
         shows: impl Fn(u64, &TableRef, Iid) -> bool,
     ) -> Result<Option<u64>> {
         if change_step::tells_no_erase(starts_empty, after, upper) { return Ok(None); }
@@ -466,15 +466,15 @@ impl ChangeSource<'_> {
     }
 
     /// Whether the erase at `at` took a row that the reader may hold and that the page does not show as erased.
-    async fn erase_ends(&self, head: &CapturedHead, scope: &ReaderScope, starts_empty: bool, at: u64, erased: ErasedRows) -> Result<bool> {
+    async fn erase_ends(&self, head: &CapturedHead, scope: &ScopeFilter, starts_empty: bool, at: u64, erased: ErasedRows) -> Result<bool> {
         let database_id = head.cut().basis.database_id();
         let mut named = None;
         for (table, shown, line) in erased {
-            let visibility = crate::visibility::visibility_at_cut(head, &table, Basis::new(database_id, at));
+            let visibility = crate::scope_filter::scope_column_at_cut(head, &table, Basis::new(database_id, at));
             let reader = erase_reader(scope, visibility.is_some());
             let remains = match (reader, scope) {
                 // No batch here recorded the labels of another database's erase.
-                (Reader::Labels, ReaderScope::Scoped { labels }) if line == EraseLine::Own => {
+                (Reader::Labels, ScopeFilter::Scoped { labels }) if line == EraseLine::Own => {
                     self.recorded_labels(&mut named, head, labels, at).await?
                 }
                 _ => Remains::Unknown,
@@ -490,7 +490,7 @@ impl ChangeSource<'_> {
     /// What the batch at `at` recorded of the labels that its erase took. `named` keeps the answer for the other rows of the
     /// erase, so the batch is read once.
     async fn recorded_labels(
-        &self, named: &mut Option<Option<bool>>, head: &CapturedHead, labels: &LabelScope, at: u64,
+        &self, named: &mut Option<Option<bool>>, head: &CapturedHead, labels: &ScopeGrant, at: u64,
     ) -> Result<Remains> {
         let names = match *named {
             Some(names) => names,
@@ -501,7 +501,7 @@ impl ChangeSource<'_> {
 
     /// The erase that ends the page of `request`, where the page's own batches do not report it.
     async fn page_erase(
-        &self, request: &Changes, scope: &ReaderScope, applied: &[AppliedBatch], starts_empty: bool, after: u64, upper: u64,
+        &self, request: &Changes, scope: &ScopeFilter, applied: &[AppliedBatch], starts_empty: bool, after: u64, upper: u64,
     ) -> Result<Option<u64>> {
         self.erase_end(&request.tables, scope, starts_empty, after, upper, |at, table, iid| {
             applied.iter().filter(|batch| batch.cut.basis.position() == at).flat_map(|batch| &batch.writes)
@@ -514,12 +514,12 @@ impl ChangeSource<'_> {
 
     /// The drop that ends the page of `request`.
     fn page_drop(
-        &self, request: &Changes, scope: &ReaderScope, applied: &[AppliedBatch], starts_empty: bool, after: u64, upper: u64,
+        &self, request: &Changes, scope: &ScopeFilter, applied: &[AppliedBatch], starts_empty: bool, after: u64, upper: u64,
     ) -> Option<(u64, TableRef)> {
         let database_id = self.head.cut().basis.database_id();
         self.drop_end(&request.tables, after, upper, |table, at| {
             // A reader who sees no row of the table is not told of its drop.
-            let governed = crate::visibility::visibility_at_cut(self.head, table, Basis::new(database_id, at)).is_some();
+            let governed = crate::scope_filter::scope_column_at_cut(self.head, table, Basis::new(database_id, at)).is_some();
             // One that starts empty holds only what this page gives it before the drop.
             match change_step::told_of_drop(scope.for_table(governed) == RowAccess::All, starts_empty) {
                 DropNotice::Hidden => false,
@@ -539,7 +539,7 @@ type ErasedRows = BTreeSet<(TableRef, bool, EraseLine)>;
 /// The erases of `(after, upper]` in `tables` by position, and the first one whose rows no record names yet and that ends the
 /// feed of a reader of `scope`.
 fn erases_within<'t>(
-    head: &CapturedHead, tables: impl Iterator<Item = &'t TableRef>, scope: &ReaderScope, starts_empty: bool,
+    head: &CapturedHead, tables: impl Iterator<Item = &'t TableRef>, scope: &ScopeFilter, starts_empty: bool,
     after: u64, upper: u64, shows: impl Fn(u64, &TableRef, Iid) -> bool,
 ) -> Result<(BTreeMap<u64, ErasedRows>, Option<u64>)> {
     let order = &head.fold().meta;
@@ -553,7 +553,7 @@ fn erases_within<'t>(
         }
         // No change of the page can say which rows such an erase hides, because no record names them yet.
         for at in erasures.closings(|at| within(at, after, upper, false)) {
-            let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(database_id, at));
+            let visibility = crate::scope_filter::scope_column_at_cut(head, table, Basis::new(database_id, at));
             let (reads, may_read) = reads_erased_sample(scope, visibility);
             if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
                 unnamed = Some(change_step::earliest(unnamed, at));
@@ -573,7 +573,7 @@ pub fn table_images<'e>(head: &CapturedHead, table: &TableRef, at: Basis, histor
     history.iter().take_while(move |event| of_generation(event, generation))
 }
 
-pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &ReaderScope) -> Result<ChangePage> {
+pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &ScopeFilter) -> Result<ChangePage> {
     let database_id = source.head.cut().basis.database_id();
     let position = |basis: Basis| require_database(database_id, basis).map(|()| basis.position());
     request.require_limit()?;
@@ -630,7 +630,7 @@ fn page_goes_on(end: PageEnd, dropped: Option<&(u64, TableRef)>) -> Result<bool>
 
 /// The groups of the page in the order of `request`, and the position of the first group that found no room.
 async fn page_groups(
-    source: &ChangeSource<'_>, request: &Changes, scope: &ReaderScope, applied: &[AppliedBatch], stop: Option<FeedStop>,
+    source: &ChangeSource<'_>, request: &Changes, scope: &ScopeFilter, applied: &[AppliedBatch], stop: Option<FeedStop>,
 ) -> Result<(Vec<ChangeGroup>, Option<u64>)> {
     let order: Box<dyn Iterator<Item = &AppliedBatch> + Send> = match request.order {
         ChangeOrder::Descending => Box::new(applied.iter().rev()),
@@ -643,7 +643,7 @@ async fn page_groups(
         let writes: Vec<_> = batch.writes.iter()
             .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time, Some(batch.cut.basis.position())))
             .collect();
-        match group_step(writes.len(), *scope == ReaderScope::Unrestricted, page.len(), request.limit) {
+        match group_step(writes.len(), *scope == ScopeFilter::Unrestricted, page.len(), request.limit) {
             GroupStep::Omit => continue,
             GroupStep::Resume => {
                 next = Some(batch.cut.basis.position());
@@ -661,7 +661,7 @@ async fn page_groups(
 
 /// The change rows of the `writes` of one batch at `cut`, against the rows that stood `before` it.
 fn group_rows(
-    head: &CapturedHead, cut: Cut, writes: &[&BatchWrite], before: &StandingRows, scope: &ReaderScope, images: ChangeImages,
+    head: &CapturedHead, cut: Cut, writes: &[&BatchWrite], before: &StandingRows, scope: &ScopeFilter, images: ChangeImages,
 ) -> Result<Vec<ChangeRow>> {
     let mut rows = Vec::new();
     let order = BatchOrder::of(writes.iter().copied());
@@ -670,7 +670,7 @@ fn group_rows(
         // The declaration of this commit judges the images that it replaces too, and it admitted the write.
         let previous: Vec<_> = table_images(head, &write.table, cut.basis, previous).cloned().collect();
         let mut written = write.event.clone();
-        crate::visibility::project_event_at_cut(head, &write.table, cut.basis, &mut written, scope);
+        crate::scope_filter::project_event_at_cut(head, &write.table, cut.basis, &mut written, scope);
         append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &previous, images)?;
     }
     Ok(rows)

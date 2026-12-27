@@ -102,7 +102,7 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
     use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
     use rtdb_tx::transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect, Window};
-    use rtdb_value::{id::{EntityId, TableRef}, labels::LabelScope, ordered::StructFields, value::Value};
+    use rtdb_value::{id::{EntityId, TableRef}, scope::ScopeGrant, ordered::StructFields, value::Value};
     use tokio_util::sync::CancellationToken;
 
     const PASSWORD: &str = "noninterference-fixture";
@@ -139,7 +139,7 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
         ]) }],
     }])).into(), &cancellation).await.unwrap();
 
-    let labels = LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() };
+    let labels = ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() };
     let auth = Authenticator::open(AuthConfig::UserList {
         users: [("reader".into(), LocalAccount::new(PasswordHash::BCrypt(PASSWORD_HASH.into()), AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],

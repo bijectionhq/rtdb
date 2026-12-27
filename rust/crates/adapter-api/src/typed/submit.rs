@@ -9,7 +9,7 @@ use rtdb_typed::{
 };
 use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::submit::reaction::{OwedWork, ReactionInterest, ReactionMutation, reaction_id};
-use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::GenerationUnit};
+use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::GenerationUnit};
 use rtdb_domain::{cell::KeyHashRange};
 use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::{Reach, limit_of, reach}, unit::{Unit, UnitForm, unit_form}};
 use tonic::Status;

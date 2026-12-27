@@ -13,7 +13,7 @@ use std::{collections::HashMap, sync::{Arc, Weak}};
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_database::{
-    DatabaseHandle, ReaderScope,
+    DatabaseHandle, ScopeFilter,
     replica::{
         AppliedHead, DEFAULT_PUSH_FEED_CAPACITY, PublishOutcome, PushBatchNotification, PushSubscription,
         ReplicaHandle, ReplicaPushFeed,
@@ -169,7 +169,7 @@ pub(crate) struct StandingScope {
 }
 
 #[async_trait::async_trait]
-impl rtdb_database::ReaderScope for StandingScope {
+impl rtdb_database::ScopeFilter for StandingScope {
     async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
         self.require_pool(pool)?;
         self.checked_head(writer_epoch).await.map(drop)

@@ -26,7 +26,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_session::serving::Attachment;
 use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect};
 use rtdb_value::{
-    error::{OutcomeEffect, Result}, id::{EntityId, TableRef}, labels::{DecisionVisibility, ReaderScope}, ordered::StructFields,
+    error::{OutcomeEffect, Result}, id::{EntityId, TableRef}, scope::{DecisionScope, ScopeFilter}, ordered::StructFields,
     retry_identity::RetryIdentity, timestamp::Timestamp, value::Value,
 };
 use rtdb_writer::WriterHandle;
@@ -209,7 +209,7 @@ impl Surface {
             Self::Attachment => attachment(writer, cell).write().transact(put(key).into(), cancellation).await.map(|receipt| receipt.replayed),
             Self::Adapter => {
                 let submit = submit(writer.database_id(), key);
-                writer.adapter_submit(epoch, [4; 32], submit, None, DecisionVisibility::unrestricted()).await.map(|(receipt, _)| receipt.replayed)
+                writer.adapter_submit(epoch, [4; 32], submit, None, DecisionScope::unrestricted()).await.map(|(receipt, _)| receipt.replayed)
             }
         }
     }
@@ -400,7 +400,7 @@ async fn ids(cell: &HostedCell, now: Timestamp) -> Vec<Value> {
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT _id FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), now, "UTC", ReaderScope::Unrestricted, QueryOptions::default(), &cancellation).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), now, "UTC", ScopeFilter::Unrestricted, QueryOptions::default(), &cancellation).unwrap();
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await.unwrap() {

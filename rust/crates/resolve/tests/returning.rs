@@ -25,7 +25,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
             execution_observer: None, tracer: None,
         };
         let resolver = Arc::new(SqlResolve::new(context.clone()));
-        let mut batch = resolver.open(over_bare_snapshot(state.value().snapshot()), Timestamp(100), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
+        let mut batch = resolver.open(over_bare_snapshot(state.value().snapshot()), Timestamp(100), SubmitOptions::default(), rtdb_value::scope::DecisionScope::unrestricted()).unwrap();
         let text = |value: &str| Value::Utf8(value.into());
         let cases = [
             ("INSERT INTO docs (_id,foo) VALUES (1,'bar') RETURNING * EXCLUDE foo",
@@ -56,7 +56,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
         let catalog = CatalogSnapshot::new(
             "xtdb",
             BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(&context.storage), rtdb_query::open_source))])).unwrap();
-        let query_context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(101), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &context.cancellation).unwrap();
+        let query_context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(101), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &context.cancellation).unwrap();
         let plan = rtdb_sql::prepare_in("SELECT _id,foo FROM docs ORDER BY _id", &query_context.catalog, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
         let prepared = PreparedQuery::from_prepared(plan, &memory).unwrap();
         let mut cursor = prepared.execute(Arc::clone(&query_context), vec![]).await.unwrap();
@@ -106,7 +106,7 @@ async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
         ("INSERT INTO copies (_id, foo) SELECT _id, foo FROM docs RETURNING _id", vec![vec![Value::I64(2)]]),
         ("INSERT INTO docs (_id, foo) VALUES (1, 'again') RETURNING foo", vec![vec![text("again")]]),
     ] {
-        let mut batch = Arc::clone(&resolver).open(base.clone(), Timestamp(200), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
+        let mut batch = Arc::clone(&resolver).open(base.clone(), Timestamp(200), SubmitOptions::default(), rtdb_value::scope::DecisionScope::unrestricted()).unwrap();
         assert_eq!(returned_values(&batch.apply_returning(sql, &rtdb_tx::SqlBinding::in_public(), None).await.unwrap()), expected, "{sql}");
     }
 }
@@ -140,7 +140,7 @@ async fn a_placed_row_removed_and_put_again_is_removed_at_its_place() {
     }));
     let removed = [PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }];
     for removal in ["DELETE FROM orders WHERE _id = 1", "ERASE FROM orders WHERE _id = 1"] {
-        let mut batch = Arc::clone(&resolver).open(base.clone(), Timestamp(200), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
+        let mut batch = Arc::clone(&resolver).open(base.clone(), Timestamp(200), SubmitOptions::default(), rtdb_value::scope::DecisionScope::unrestricted()).unwrap();
         for sql in [removal, "INSERT INTO orders (_id, customer) VALUES (1, 'acme')"] {
             batch.apply(TxOp::bound_sql(sql.into(), None, Arc::new(rtdb_tx::SqlBinding::in_public()))).await.unwrap();
         }

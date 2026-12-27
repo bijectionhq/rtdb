@@ -15,8 +15,8 @@ use rtdb_typed::{
     planning::{RelationStats, RelationStatsProbe, SnapshotStatsSource},
 };
 use rtdb_value::{
-    labels::{ReaderScope, RowAccess, Visibility},
-    unit_digest::UnitDigest,
+    scope::{ScopeFilter, RowAccess, ScopeTagColumn},
+    key_id::KeyId,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -151,7 +151,7 @@ pub(super) struct TableStats {
 }
 
 impl TableStats {
-    pub(super) fn is_eligible(def: &TableDef, visibility: &Option<Visibility>) -> bool {
+    pub(super) fn is_eligible(def: &TableDef, visibility: &Option<ScopeTagColumn>) -> bool {
         stats_step::tracked(def.valid_time(), def.expires, visibility.is_some())
     }
 
@@ -171,7 +171,7 @@ impl TableStats {
         self.composite_keys = imbl::OrdMap::new();
     }
 
-    pub(super) fn rebuild(table: &Table, erased: &BTreeSet<UnitDigest>) -> Self {
+    pub(super) fn rebuild(table: &Table, erased: &BTreeSet<KeyId>) -> Self {
         if !Self::is_eligible(&table.def.def, &table.visibility) {
             return Self::default();
         }
@@ -276,7 +276,7 @@ impl TableStats {
 }
 
 /// Whether an event is erased, by itself or by a unit that it depends on.
-fn erases(event: &super::Event, erased: &BTreeSet<UnitDigest>) -> bool {
+fn erases(event: &super::Event, erased: &BTreeSet<KeyId>) -> bool {
     matches!(event.operation, EventOperation::Erased) || event.erased(erased)
 }
 
@@ -422,8 +422,8 @@ fn hash_composite_key(row: &Row, columns: &[String]) -> Option<u128> {
 pub(super) struct MemorySnapshotStats<'a> {
     pub(super) cut: u64,
     pub(super) state: &'a State,
-    pub(super) scope: &'a ReaderScope,
-    pub(super) erased: &'a BTreeSet<UnitDigest>,
+    pub(super) scope: &'a ScopeFilter,
+    pub(super) erased: &'a BTreeSet<KeyId>,
 }
 
 impl SnapshotStatsSource for MemorySnapshotStats<'_> {
@@ -434,13 +434,13 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
     fn relation_stats(&self, probe: &RelationStatsProbe<'_>, access: RowAccess<'_>) -> RelationStats {
         // A reader without access to every row does not learn whether the table is there.
         if access != RowAccess::All {
-            return RelationStats::withheld_by_disclosure();
+            return RelationStats::withheld_by_scope();
         }
         let Some(table) = self.state.tables.get(probe.table) else {
             return RelationStats::UNAVAILABLE;
         };
         if !self.discloses(table, access) {
-            return RelationStats::withheld_by_disclosure();
+            return RelationStats::withheld_by_scope();
         }
         if !stats_step::tracked(table.def.def.valid_time(), table.def.def.expires, false) {
             return RelationStats::withheld_for_temporal_versions();

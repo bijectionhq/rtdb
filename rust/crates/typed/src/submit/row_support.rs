@@ -1,6 +1,6 @@
 //! What the answer to an arm tells of rows that its request does not give.
 //!
-//! An arm that tells of such a row needs the right to read. The Verus area is `arm_disclosure`.
+//! An arm that tells of such a row needs the right to read. The Verus area is `arm_row_support`.
 
 #![allow(unexpected_cfgs)]
 

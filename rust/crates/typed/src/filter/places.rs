@@ -1,7 +1,7 @@
 //! Which places a selection takes, by the ways in which it names them.
 //!
 //! A caller who may not read a whole table decides only over places and keys that its request names, so what the request
-//! says of the rows that it selects has to be true. The Verus area is `decision_clearance`.
+//! says of the rows that it selects has to be true. The Verus area is `decision_support`.
 //!
 //! A read plans ranges at the places that it knows. The area `footprint_touch` says that a row at any other place that the
 //! selection takes ends the answer.

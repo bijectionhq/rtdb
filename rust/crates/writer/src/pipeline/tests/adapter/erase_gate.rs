@@ -16,7 +16,7 @@ async fn subject(cell: &Cell) -> (WriterCore, u64, adapter::Submit) {
 }
 
 async fn attempt(writer: &mut WriterCore, epoch: u64, request: adapter::Submit) -> Result<Receipt> {
-    writer.writes().adapter_submit(epoch, PRINCIPAL, request, DecisionVisibility::unrestricted()).await
+    writer.writes().adapter_submit(epoch, PRINCIPAL, request, DecisionScope::unrestricted()).await
 }
 
 /// A write that applies only where the erased row is gone.

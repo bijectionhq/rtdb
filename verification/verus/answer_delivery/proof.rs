@@ -8,21 +8,21 @@ mod carried {
     use vstd::prelude::*;
 
     verus! {
-    pub struct ReaderScope(pub u64);
-    impl Clone for ReaderScope {
-        fn clone(&self) -> (out: Self) ensures out == *self { ReaderScope(self.0) }
+    pub struct ScopeFilter(pub u64);
+    impl Clone for ScopeFilter {
+        fn clone(&self) -> (out: Self) ensures out == *self { ScopeFilter(self.0) }
     }
-    pub struct DatabaseTarget(pub ReaderScope);
+    pub struct DatabaseTarget(pub ScopeFilter);
     pub struct Authorized<Target> { pub target: Target }
 
     impl Authorized<DatabaseTarget> {
-        pub open spec fn scope(self) -> ReaderScope { self.target.0 }
-        pub fn reader_scope(&self) -> (out: &ReaderScope) ensures *out == self.scope() { &self.target.0 }
+        pub open spec fn scope(self) -> ScopeFilter { self.target.0 }
+        pub fn reader_scope(&self) -> (out: &ScopeFilter) ensures *out == self.scope() { &self.target.0 }
     }
     }
 }
 pub use carried::{Authorized, DatabaseTarget};
-pub mod labels { pub use crate::carried::ReaderScope; }
+pub mod scope { pub use crate::carried::ScopeFilter; }
 
 #[path = "../../../rust/crates/session/src/admission/authority.rs"]
 mod authority;

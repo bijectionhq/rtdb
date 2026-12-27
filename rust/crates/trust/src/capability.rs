@@ -10,7 +10,7 @@ use rtdb_crypto::{
     KeyDigest, PublicKey, SignatureAlgorithm, Signer,
     signed::{Signable, Signed, SigningDomain},
 };
-use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, labels::{BoundAuthority, DecisionVisibility, LabelScope, ReaderScope, RowAnswers, WriteLabels}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, scope::{BoundAuthority, DecisionScope, ScopeGrant, ScopeFilter, RowAnswers, WriteLabels}, timestamp::Timestamp};
 use rtdb_domain::admission::{AuthorityPosition};
 use rtdb_domain::{
     names::{CellName, PoolName, RootId},
@@ -80,22 +80,22 @@ pub enum LabelCoverage {
     #[default]
     #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     All,
-    Only(LabelScope),
+    Only(ScopeGrant),
 }
 
 impl LabelCoverage {
     /// Effective visibility on an admitted database. Label coverage cannot substitute for ReadProtected.
-    pub fn reader_scope(&self, rights: RightSet) -> ReaderScope {
+    pub fn reader_scope(&self, rights: RightSet) -> ScopeFilter {
         if !rights.contains(Right::ReadProtected) {
-            return ReaderScope::PublicOnly;
+            return ScopeFilter::PublicOnly;
         }
         match self {
-            Self::All => ReaderScope::Unrestricted,
-            Self::Only(labels) => ReaderScope::scoped(labels.clone()),
+            Self::All => ScopeFilter::Unrestricted,
+            Self::Only(labels) => ScopeFilter::scoped(labels.clone()),
         }
     }
 
-    pub fn decision_visibility(&self, rights: RightSet) -> DecisionVisibility {
+    pub fn decision_visibility(&self, rights: RightSet) -> DecisionScope {
         let write = rights.contains(Right::Write);
         let writes = match (write, self) {
             (true, Self::All) => WriteLabels::All,
@@ -127,7 +127,7 @@ impl LabelCoverage {
         self.scope().map(|scope| LabelLists { read: in_order(&scope.read), write: in_order(&scope.write) })
     }
 
-    pub fn scope(&self) -> Option<&LabelScope> {
+    pub fn scope(&self) -> Option<&ScopeGrant> {
         match self {
             Self::All => None,
             Self::Only(scope) => Some(scope),
@@ -1818,7 +1818,7 @@ pub(crate) fn decode_label_coverage(decoder: &mut Reader<'_>) -> Option<LabelCov
         link_step::LabelCoverageKind::Only => {
             let read = decode_label_set(decoder)?;
             let write = decode_label_set(decoder)?;
-            let labels = LabelCoverage::Only(LabelScope { read, write });
+            let labels = LabelCoverage::Only(ScopeGrant { read, write });
             labels.valid().then_some(labels)
         }
     }

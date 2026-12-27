@@ -38,7 +38,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, TableDef, TableName, ValidMode, Value as CellValue},
 };
 use rtdb_unit_store::unit_store::PlaintextTier;
-use rtdb_value::{labels::{ReaderScope, Visibility, WriteLabels}, unit_digest::UnitDigest};
+use rtdb_value::{scope::{ScopeFilter, ScopeTagColumn, WriteLabels}, key_id::KeyId};
 
 use super::*;
 use crate::test_support::cell::RegionCopies;
@@ -125,8 +125,8 @@ impl Markers {
         needles.digest("unit digest", &Sha256::digest(self.unit()));
         needles.text("claim.unit", &self.claimed_unit());
         needles.digest("claim.unit digest", &Sha256::digest(claimed.bytes()));
-        needles.digest(STAYS[0], &UnitDigest::of(&self.unit()).0);
-        needles.digest(STAYS[1], &UnitDigest::of(&claimed.bytes()).0);
+        needles.digest(STAYS[0], &KeyId::of(&self.unit()).0);
+        needles.digest(STAYS[1], &KeyId::of(&claimed.bytes()).0);
         needles.number("row.lon", self.degrees("row.lon", 170.0).to_bits());
         needles.number("row.lat", self.degrees("row.lat", 80.0).to_bits());
         needles.number("row.amount", self.amount() as u64);
@@ -476,7 +476,7 @@ async fn write(schedule: Schedule) -> Written {
     let mut root = world.cell.writer(DATABASE, 1).await;
     root.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
     let epoch = root.writes().adapter_writer().await.unwrap().epoch;
-    let (unit, place) = (markers.unit(), Visibility { column: "_place".into() });
+    let (unit, place) = (markers.unit(), ScopeTagColumn { column: "_place".into() });
 
     world.cell.at(10 * DAY);
     let mut valid = indexed_by_value();
@@ -508,7 +508,7 @@ async fn write(schedule: Schedule) -> Written {
     let claimed = BoundUnit::new_dated(at, (10 * DAY / 1_000) as u64, markers.claimed_unit()).unwrap();
     let adapter::Mutation::Put { table, row } = put_value(b"carrier", &markers.bytes("claim.carrier")) else { unreachable!() };
     let bindings = vec![BindingRef { place: claim, subject, intent: BindingIntent::Propose(claimed) }];
-    let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
+    let blind = ScopeFilter::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
     let request = submission(&world.cell, &root, 3, vec![], vec![adapter::Mutation::PutBound { table, row, bindings }]);
     let bound = root.writes().adapter_submit(epoch, PRINCIPAL, request, blind).await.unwrap();
     assert!(matches!(bound.adapter, Some(Evidence::Applied { .. })), "{bound:?}");
@@ -811,7 +811,7 @@ async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
     let (mut root, epoch) = writer_with_history(&world.cell).await;
     let mut needles = Needles::default();
     needles.text("unit", NAME);
-    needles.digest(STAYS[0], &UnitDigest::of(NAME).0);
+    needles.digest(STAYS[0], &KeyId::of(NAME).0);
     applied(&world, &mut root, epoch, 1, vec![put_unit(b"row", b"value", NAME)]).await;
     root.forks().retained_root(None).await.unwrap();
     assert_eq!(Box::pin(world.open_to_all(&needles)).await, BTreeSet::new(), "a row that is stored lets nobody test a guess");
@@ -835,7 +835,7 @@ async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
     let mut owing = newest_root(world.cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     owing.owed.push(AppliedClosure {
         issuer: OTHER, position: 3,
-        erase: FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 5, units: [UnitDigest::of(NAME).0].into() },
+        erase: FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 5, units: [KeyId::of(NAME).0].into() },
     });
     let owing = ColdRoot::Root(owing).encode().unwrap();
 

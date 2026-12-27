@@ -1477,7 +1477,7 @@ rule FailSessionTransaction {
 -- A predicate naming no place and no family selects every place: it seeks the whole table, or the whole change index,
 -- as one range, and admission grants it only to the database's writer epoch.
 -- A governed guard seeks the pinned keys or selected places before evaluating any residual filter.
--- Neither a unit nor an expiry filter may narrow those candidates before decision visibility (trust.allium DecisionClearance).
+-- Neither a unit nor an expiry filter may narrow those candidates before decision visibility (trust.allium DecisionScopeSupport).
 -- An ungoverned guard or a read whose filter's top-level conjunction requires _units to contain a unit seeks that unit's entries of
 -- the units index, at every place at once, and reads by key the rows they name at its places.
 -- Each declared ordered index is a projection of the one index model (index DeriveAtApply, DerivedEntriesNeverLogged): its entries,
@@ -2041,7 +2041,7 @@ rule JudgeTypedGuards {
     -- changes a table as a whole.
     -- The competitor of a restored table is the first restore after since, however many restores followed it.
     -- A catalog generation uses a point Unchanged guard at its observed cut; a moved catalog row fails through the same assertion conflict.
-    -- Before either guard reads a row, trust.allium DecisionClearance clears its predicate: places it names, keys it pins and an indexed place set's registry.
+    -- Before either guard reads a row, trust.allium DecisionScopeSupport clears its predicate: places it names, keys it pins and an indexed place set's registry.
     -- A native Version condition, count condition and Unchanged claim are cleared the same way, against the rows the request puts.
     when: TypedSubmitJudged(submit)
     requires: submit.absent_match or submit.unchanged_conflict
@@ -2616,7 +2616,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- The service checks standing and delivery again after the final fetch before reporting success.
 -- A parallel read-only Flight SQL `GetFlightInfo` queries `AnalyticalEndpointRouter` dynamically on every call (reflecting live `AnalyticalReaderDirectory` registrations, drains, and withdrawals without restart) and emits N `FlightEndpoint` entries carrying distinct sealed `PartitionRun` tickets pinned to the same exact cut, caller reader-scope digest, erasure-mask digest, and optional `valid_at` timestamp.
 -- `GetFlightInfo` and `GetSchema` accept an exact `LogCut` via `x-rtdb-cut` (`<32-lower-hex-database-id>:<u64-position>`), an optional default valid-time timestamp via `x-rtdb-valid-at` or mutually exclusive half-open valid-time range via `x-rtdb-valid-from` / `x-rtdb-valid-to` (signed decimal `i64` epoch microseconds with `from <= to`), and an optional bounded comma-separated lowercase hex physical label `x-rtdb-member-scope` narrowing header.
--- Malformed values, duplicate headers, conflicting `x-rtdb-valid-at` and `x-rtdb-valid-from`/`x-rtdb-valid-to` combinations, inverted ranges, transaction/DML/control combinations, or database-id mismatches fail closed with typed `Invalid` errors, while any `x-rtdb-member-scope` requesting a place outside the principal's admitted `ReaderScope` fails closed with `PermissionDenied`.
+-- Malformed values, duplicate headers, conflicting `x-rtdb-valid-at` and `x-rtdb-valid-from`/`x-rtdb-valid-to` combinations, inverted ranges, transaction/DML/control combinations, or database-id mismatches fail closed with typed `Invalid` errors, while any `x-rtdb-member-scope` requesting a place outside the principal's admitted `ScopeFilter` fails closed with `PermissionDenied`.
 -- Narrowed `member_scope` and its effective `reader_scope_digest` plus `valid_range` are sealed inside `TicketBasis` and enforced on every `DoGet` redemption and per-page re-admission inside `StatelessAnalyticalReader` and `QueryAdmission`.
 -- Every `PartitionSlice` (`index`, `count`, optional inclusive `IidRange`, `erase_mask_digest`) is authenticated inside the AEAD-sealed ticket under the pool `SessionStateKeyring` with the caller's stable principal namespace bound into AAD.
 -- Cross-principal replay, tampered ciphertext, tag downgrade, key mismatch, non-exact cut, zero count, out-of-bounds index, or inverted IID bounds refuse with a typed invalid-ticket error before reading any row.

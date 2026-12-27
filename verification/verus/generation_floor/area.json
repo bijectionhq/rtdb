@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/generation_floors.rs",
     "rust/crates/typed/src/generation_floor.rs",
-    "rust/crates/value/src/unit_digest.rs"
+    "rust/crates/value/src/key_id.rs"
   ],
   "macros": [
     "codec-derive"
@@ -36,9 +36,9 @@
     "proof::held::close_named": "rust/crates/typed/src/generation_floor/held.rs",
     "proof::held::published": "rust/crates/typed/src/generation_floor/held.rs",
     "proof::held::admit": "rust/crates/typed/src/generation_floor/held.rs",
-    "proof::generation::GenerationUnit::to_unit": "rust/crates/value/src/unit_digest/generation_name.rs",
-    "proof::generation::GenerationUnit::from_unit": "rust/crates/value/src/unit_digest/generation_name.rs",
-    "proof::generation_name::one_name": "rust/crates/value/src/unit_digest/generation_name.rs",
+    "proof::generation::GenerationUnit::to_unit": "rust/crates/value/src/key_id/generation_name.rs",
+    "proof::generation::GenerationUnit::from_unit": "rust/crates/value/src/key_id/generation_name.rs",
+    "proof::generation_name::one_name": "rust/crates/value/src/key_id/generation_name.rs",
     "proof::laws::a_purged_generation_never_returns": "verification/verus/generation_floor/laws.rs",
     "proof::laws::the_family_closes_what_the_arm_purged": "verification/verus/generation_floor/laws.rs",
     "proof::laws::a_stored_floor_only_rises": "verification/verus/generation_floor/laws.rs",
@@ -340,14 +340,14 @@
       "defect": "The bytes of a generation do not begin with its tag.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_digest/generation_name.rs",
+          "file": "rust/crates/value/src/key_id/generation_name.rs",
           "find": "        unit.extend_from_slice(DOMAIN);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_digest/generation_name.rs",
+          "file": "rust/crates/value/src/key_id/generation_name.rs",
           "function": "to_unit",
           "category": "assertion failed"
         }
@@ -374,14 +374,14 @@
       "defect": "The unit of the first generation is taken for one that names none.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_digest/generation_name.rs",
+          "file": "rust/crates/value/src/key_id/generation_name.rs",
           "find": "            Ok(generation) => Some(generation),",
           "replace": "            Ok(generation) => if generation.generation == 0 { None } else { Some(generation) },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_digest/generation_name.rs",
+          "file": "rust/crates/value/src/key_id/generation_name.rs",
           "function": "from_unit",
           "category": "postcondition not satisfied"
         }

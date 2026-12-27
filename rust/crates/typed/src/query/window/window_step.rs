@@ -51,7 +51,7 @@ pub(crate) enum WindowFallbackKind {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WindowSeekDecision {
     StreamingIndex { null_phase_after: bool },
-    RejectDisclosure,
+    RejectScope,
     RejectShape,
     RejectFallible,
     RejectEagerBound,
@@ -247,7 +247,7 @@ pub(crate) fn window_fallback_kind(
 /// Declarative physical strategy decision for `plan_window_with_receipt`.
 #[cfg_attr(verus_keep_ghost, verus_spec(decision =>
     ensures
-        !ordered_seek_allowed ==> (decision is RejectDisclosure),
+        !ordered_seek_allowed ==> (decision is RejectScope),
         (ordered_seek_allowed && (!has_lead_partition || has_any_of)) ==> (decision is RejectShape),
         (ordered_seek_allowed && has_lead_partition && !has_any_of && has_fallible_eval)
             ==> (decision is RejectFallible),
@@ -274,7 +274,7 @@ pub(crate) fn window_seek_decision(
     lead_excludes_null: bool,
 ) -> WindowSeekDecision {
     if !ordered_seek_allowed {
-        WindowSeekDecision::RejectDisclosure
+        WindowSeekDecision::RejectScope
     } else if !has_lead_partition || has_any_of {
         WindowSeekDecision::RejectShape
     } else if has_fallible_eval {

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use rtdb_value::{
     error::{Anomaly, Kind, Result, UnsupportedKind}, index_key::split_ordered_place,
-    labels::RowAccess,
+    scope::RowAccess,
 };
 
 use rtdb_index::{

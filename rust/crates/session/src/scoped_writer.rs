@@ -41,7 +41,7 @@ impl NativeWrite {
 impl TransactionWriter<'_> {
     /// The writer looks the key up before it decides, so its refusal speaks for the key.
     pub async fn transact(
-        self, request: NativeWrite, visibility: rtdb_value::labels::DecisionVisibility, cancellation: &CancellationToken,
+        self, request: NativeWrite, visibility: rtdb_value::scope::DecisionScope, cancellation: &CancellationToken,
     ) -> std::result::Result<NativeReceipt, WriteEnd> {
         let request = request.0.with_visibility(visibility);
         let receipt = match self {

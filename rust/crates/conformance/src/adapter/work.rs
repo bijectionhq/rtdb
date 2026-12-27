@@ -186,7 +186,7 @@ impl Adapter {
     }
 
     fn work_row(table: &TableName, id: u8) -> PutRow {
-        let mut unit = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
+        let mut unit = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
         unit.extend_from_slice(table.name.as_bytes());
         PutRow {
             id: vec![id], place: PLACE.to_vec(), units: [unit].into(), valid_from: None, valid_to: None, expires: None,

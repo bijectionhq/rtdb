@@ -16,7 +16,7 @@
 //! reserved `xt` schema, which no transaction writes.
 
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
-use rtdb_value::unit_digest::{UnitDigest, attached};
+use rtdb_value::key_id::{KeyId, attached};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod posting;
@@ -31,8 +31,8 @@ pub(crate) fn is_marker_table(table: &TableRef) -> bool {
     marker_step::is_marker(table.schema.as_bytes(), table.table.as_bytes())
 }
 
-/// The marker row id of `unit`: its [`UnitDigest`].
-pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(UnitDigest::of(unit).0.to_vec()) }
+/// The marker row id of `unit`: its [`KeyId`].
+pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(KeyId::of(unit).0.to_vec()) }
 
 /// The units that the `_units` cell of a row in a record names. No record is appended with a cell of another form
 /// (`units_are_posted`), so a cell that lists no binaries names none here. A caller that decides by "no unit" asks
@@ -94,9 +94,9 @@ mod tests {
 
     #[test]
     fn a_digest_is_the_marker_id_of_its_unit() {
-        assert_eq!(marker_id(b"u"), EntityId::Binary(UnitDigest::of(b"u").0.to_vec()));
-        assert_eq!(UnitDigest::of_marker_id(&marker_id(b"u")), Some(UnitDigest::of(b"u")));
-        assert_eq!(UnitDigest::of_marker_id(&EntityId::Binary(vec![1, 2])), None);
+        assert_eq!(marker_id(b"u"), EntityId::Binary(KeyId::of(b"u").0.to_vec()));
+        assert_eq!(KeyId::of_marker_id(&marker_id(b"u")), Some(KeyId::of(b"u")));
+        assert_eq!(KeyId::of_marker_id(&EntityId::Binary(vec![1, 2])), None);
     }
 
     #[test]

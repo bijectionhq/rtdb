@@ -31,7 +31,7 @@ use crate::{
     scoped_hold::{ExpiresAt, HoldFloor, PublicationAddress, ScopedHold, WrittenAt},
     sections::{FlushCut, Punctured, RootPublish, catalog::head_wire, fields::{read_maybe, write_maybe}},
 };
-use rtdb_value::{labels::Visibility, needed::{counted, whole}};
+use rtdb_value::{scope::ScopeTagColumn, needed::{counted, whole}};
 
 use rtdb_history::history_pin::HistoryPinState;
 
@@ -891,7 +891,7 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         generation: SNAPSHOT.required(table.generation, "a table's generation")?,
         dropped: SNAPSHOT.required(table.dropped, "a table's dropped flag")?,
         visibility: match SNAPSHOT.required(table.visible_by, "whether a table names a label column")? {
-            proto::branch_table_entry::VisibleBy::VisibilityColumn(column) => Some(Visibility { column }),
+            proto::branch_table_entry::VisibleBy::VisibilityColumn(column) => Some(ScopeTagColumn { column }),
             proto::branch_table_entry::VisibleBy::NoneNamed(_) => None,
         },
         single_scope_per_tx: SNAPSHOT.required(table.single_scope_per_tx, "a table's label rule")?,
@@ -1561,7 +1561,7 @@ mod tests {
                 column: "tags".into(), prefix_bytes: Some(2), equals: [("kind".to_owned(), vec![9])].into(), valid_at: None, n: 4,
             })].into(),
             generation: 6,
-            visibility: Some(Visibility { column: "label".into() }),
+            visibility: Some(ScopeTagColumn { column: "label".into() }),
             single_scope_per_tx: true,
             erasable: true,
             history: HistoryAccess::Archive,

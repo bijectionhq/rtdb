@@ -12,7 +12,7 @@ use manifest::Image;
 use rtdb_crypto::symmetric::hkdf_sha256;
 
 use rtdb_typed::{purge::ErasureState, submit::Submit};
-use rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, scope::DecisionScope, timestamp::Timestamp};
 
 use super::invalid;
 use rtdb_effects::journal::{CommitError, Expectation, JournalDirectory, Settlement};
@@ -170,7 +170,7 @@ impl FamilyState<Standalone> {
     /// visibility and clock. Commit the returned settlement report with
     /// any installation metadata in the same transaction.
     pub fn submit(
-        &mut self, id: Id, request: &Submit, principal: Digest, visibility: &DecisionVisibility, clock: LocalClock,
+        &mut self, id: Id, request: &Submit, principal: Digest, visibility: &DecisionScope, clock: LocalClock,
     ) -> io::Result<(Result<SubmitOrder, StampRefusal>, SettlementReport)> {
         self.families.submit(id, &mut self.members, request, principal, visibility, clock).map_err(io::Error::other)
     }
@@ -1057,7 +1057,7 @@ mod tests {
             assert!(matches!(&seal.route, crate::memory::family::transition::TerminalRoute::Successor { child, .. } if *child == successor));
             assert_eq!(seal.retention(), Some(hold));
             assert!(parent.observe_terminal(Timestamp(29)).unwrap().forkable());
-            assert!(parent.feed_span(Version(0), None, None, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
+            assert!(parent.feed_span(Version(0), None, None, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
             assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::Open);
             assert!(state.fork(root, 0, copy(5), ForkShare::Branch(None)).is_err());
             state.prepare_fork(root, 0, copy(5), ForkShare::Branch(None), lower(29))?;
@@ -1073,7 +1073,7 @@ mod tests {
             assert!(!expired.readable());
             assert!(!expired.forkable());
             assert!(!expired.newly_expired());
-            assert!(parent.feed_span(Version(0), None, None, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
+            assert!(parent.feed_span(Version(0), None, None, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
             assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(30)).is_err());
             assert!(state.member([5; 16]).is_some());
             assert!(state.next_reservation().is_none());

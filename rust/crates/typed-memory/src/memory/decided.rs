@@ -84,7 +84,7 @@ pub struct DecidedSubmit {
     pub(super) writes: Vec<Write>,
     pub(super) arm: ArmEffects,
     /// The units its receipt depends on besides those of the rows it wrote.
-    pub(super) units: BTreeSet<UnitDigest>,
+    pub(super) units: BTreeSet<KeyId>,
     pub(super) folded: Folded,
     /// The receipt answers no retry: it is of an erase and tells more than that it was applied.
     pub(super) withheld: bool,
@@ -93,9 +93,9 @@ pub struct DecidedSubmit {
 impl DecidedSubmit {
     pub(super) fn of(
         predecessor: Ancestry, principal: Digest, request: &Submit, identity: Identity, cover: Option<u64>, head: Head,
-        prepared: PreparedBatch, mut units: BTreeSet<UnitDigest>, folded: Folded,
+        prepared: PreparedBatch, mut units: BTreeSet<KeyId>, folded: Folded,
     ) -> Result<Self, Refusal> {
-        units.extend(request.denied_units(prepared.outcome()).iter().map(|unit| UnitDigest::of(unit)));
+        units.extend(request.denied_units(prepared.outcome()).iter().map(|unit| KeyId::of(unit)));
         let fingerprint = *prepared.fingerprint();
         let reclaimed = prepared.reclaimed_bounds().to_vec();
         let (recorded, writes, arm) = match prepared.into_outcome() {
@@ -145,7 +145,7 @@ impl DecidedSubmit {
     fn receipt_key(&self) -> RetryIdentity { rtdb_typed::submit::receipt_key(&self.principal, &self.request.retry_key) }
 
     /// The digests of the units it closed, those no stored row carried included.
-    pub fn closed_units(&self) -> &BTreeSet<UnitDigest> { &self.arm.closed }
+    pub fn closed_units(&self) -> &BTreeSet<KeyId> { &self.arm.closed }
 
     /// What the live decision answered.
     pub fn answer(&self) -> SubmitOrder {
@@ -173,7 +173,7 @@ impl DecidedSubmit {
     }
 
     /// The units that its receipt depends on, without those that it closed itself.
-    fn receipt_units(&self, own_closed: &BTreeSet<UnitDigest>) -> BTreeSet<UnitDigest> {
+    fn receipt_units(&self, own_closed: &BTreeSet<KeyId>) -> BTreeSet<KeyId> {
         let mut units = self.units.clone();
         units.extend(self.applied_writes().iter().filter_map(written_units).flatten());
         units.retain(|unit| !own_closed.contains(unit));
@@ -212,7 +212,7 @@ impl DecidedSubmit {
         let (predecessor, principal, database_id, retry_key, window, fence_lineage, parts, cover, fingerprint):
             (Digest, Digest, [u8; 32], Vec<u8>, Option<Window>, _, Commitments, Option<u64>, Digest) = snapshot_read!(input);
         let (recorded, writes, arm, units, tables, any, withheld):
-            (Vec<u8>, Vec<Write>, ArmEffects, BTreeSet<UnitDigest>, BTreeSet<[u8; 16]>, bool, bool) = snapshot_read!(input);
+            (Vec<u8>, Vec<Write>, ArmEffects, BTreeSet<KeyId>, BTreeSet<[u8; 16]>, bool, bool) = snapshot_read!(input);
         if !input.is_empty() { return Err(invalid()); }
         let within = window.map(window_of).transpose()?;
         let decided = Self {
@@ -307,7 +307,7 @@ impl MemoryDatabase {
 
     /// The state `decided` leaves over this head, with nothing published.
     pub(super) fn stage(
-        &self, decided: &DecidedSubmit, advance: &StructuralMask, carries: Cow<'_, CarryBook>, erased: &BTreeSet<UnitDigest>,
+        &self, decided: &DecidedSubmit, advance: &StructuralMask, carries: Cow<'_, CarryBook>, erased: &BTreeSet<KeyId>,
     ) -> Result<(State, Effects), Refusal> {
         let mut state = self.state.as_ref().clone();
         if let Cow::Owned(carries) = carries {
@@ -323,7 +323,7 @@ impl MemoryDatabase {
 
     /// Decides the reactions of `state` over the writes of `decided` and over the samples that its erase takes.
     fn react(
-        &self, decided: &DecidedSubmit, state: &mut State, effects: &mut Effects, erased: &BTreeSet<UnitDigest>,
+        &self, decided: &DecidedSubmit, state: &mut State, effects: &mut Effects, erased: &BTreeSet<KeyId>,
     ) -> Result<(), Refusal> {
         let position = decided.head().cut.through;
         let edits: Vec<_> = decided.arm.reactions.iter().cloned().map(Mutation::Reaction).collect();
@@ -342,7 +342,7 @@ impl MemoryDatabase {
     /// Records the erase of `decided` in the ledger of the family. Answers the units that it closed.
     fn record_erase(
         &mut self, decided: &DecidedSubmit, state: &State, effects: &mut Effects, family: &mut purge::Family, erasures: &[[u8; 16]],
-    ) -> Result<BTreeSet<UnitDigest>, Refusal> {
+    ) -> Result<BTreeSet<KeyId>, Refusal> {
         let position = decided.head().cut.through;
         self.reflect_history(family).map_err(|_| Refusal::EvidenceUnavailable)?;
         effects.closed.extend(decided.arm.closed.iter().copied());
@@ -364,7 +364,7 @@ impl MemoryDatabase {
     /// Publishes a staged decision with its receipt. Only the reaction edits can still refuse, before anything changes.
     pub(super) fn commit(
         &mut self, decided: &DecidedSubmit, mut state: State, mut effects: Effects, family: &mut purge::Family,
-        erased: &BTreeSet<UnitDigest>,
+        erased: &BTreeSet<KeyId>,
     ) -> Result<(), Refusal> {
         let head = decided.head();
         let position = head.cut.through;
@@ -401,12 +401,12 @@ impl MemoryDatabase {
 }
 
 /// The units of the row or the sample that `write` stores or removes.
-fn written_units(write: &Write) -> Option<Vec<UnitDigest>> {
+fn written_units(write: &Write) -> Option<Vec<KeyId>> {
     match write {
-        Write::Put { row, .. } => Some(row.units.iter().map(|unit| UnitDigest::of(unit)).collect()),
-        Write::Delete { units, .. } => Some(units.iter().map(|unit| UnitDigest::of(unit)).collect()),
+        Write::Put { row, .. } => Some(row.units.iter().map(|unit| KeyId::of(unit)).collect()),
+        Write::Delete { units, .. } => Some(units.iter().map(|unit| KeyId::of(unit)).collect()),
         Write::InstantSeries(edit) => match &edit.op {
-            rtdb_typed::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| UnitDigest::of(unit)).collect()),
+            rtdb_typed::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| KeyId::of(unit)).collect()),
             _ => None,
         },
         _ => None,
@@ -414,7 +414,7 @@ fn written_units(write: &Write) -> Option<Vec<UnitDigest>> {
 }
 
 /// Adds each table whose feed in `entry` holds a sample that `closed` erases.
-fn add_fed_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, closed: &BTreeSet<UnitDigest>) {
+fn add_fed_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, closed: &BTreeSet<KeyId>) {
     for event in entry.feed.iter() {
         if let ChangeAction::InstantSeries(edit) = &event.change.action
             && let rtdb_typed::instant::Op::Put(sample) = &edit.op
@@ -426,7 +426,7 @@ fn add_fed_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, close
 }
 
 /// Adds each table whose series in the state of `entry` holds a sample that `closed` erases.
-fn add_held_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, closed: &BTreeSet<UnitDigest>) {
+fn add_held_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, closed: &BTreeSet<KeyId>) {
     for ((name, _, _), series) in &entry.state.instant_series {
         if series.values().any(|(_, sample)| sample.is_erased(|unit| closed.contains(unit))) {
             reached.insert(name.clone());

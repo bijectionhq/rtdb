@@ -3,7 +3,7 @@ use rtdb_catalog::PublishRecord;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}, unit_digest::UnitDigest, unit_evidence::Evidence};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}, key_id::KeyId, unit_evidence::Evidence};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -509,9 +509,9 @@ pub struct MissedUnits {
     pub rows: u64,
     pub by: EvidenceRewrite,
     /// Every such unit that an erase on record closes, whose content a merge leaves out. For a patch, those that its own erase closes.
-    pub closed: BTreeSet<UnitDigest>,
+    pub closed: BTreeSet<KeyId>,
     /// The others, at most [`Self::MOST_OPEN`] of them.
-    pub open: BTreeSet<UnitDigest>,
+    pub open: BTreeSet<KeyId>,
 }
 
 impl MissedUnits {
@@ -521,7 +521,7 @@ impl MissedUnits {
 /// What an operator reads: the units by digest, which receipts may be false and what the rewrite does.
 impl std::fmt::Display for MissedUnits {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let named = |units: &BTreeSet<UnitDigest>| {
+        let named = |units: &BTreeSet<KeyId>| {
             units.iter().map(|unit| rtdb_value::ordered_hex::hex_bytes(&unit.0)).collect::<Vec<_>>().join(", ")
         };
         write!(formatter, "The unit filter or the unit set of {} of table {} leaves out units of {} rows. An erase of such a unit may \

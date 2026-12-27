@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use bincode::Options;
 use rtdb_history::archive::{Digest, Refusal, RowKey, Relation, SourceTip};
-use rtdb_value::{coord::TimedCut, labels::{LabelScope, ReaderScope}, unit_digest::UnitDigest};
+use rtdb_value::{coord::TimedCut, scope::{ScopeGrant, ScopeFilter}, key_id::KeyId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use crate::{
@@ -37,7 +37,7 @@ pub trait Capture: Sync {
     fn ancestry(&self, position: u64) -> impl Future<Output = Result<Option<Digest>, Refusal>> + Send;
     fn stamp(&self, position: u64) -> impl Future<Output = Result<TimedCut, Refusal>> + Send;
     fn describe(&self, table: &TableName, position: u64) -> impl Future<Output = Result<TableDef, Refusal>> + Send;
-    fn read(&self, position: u64, query: Query, scope: &ReaderScope)
+    fn read(&self, position: u64, query: Query, scope: &ScopeFilter)
         -> impl Future<Output = Result<(Vec<TypedRow>, Option<Keyset>), Refusal>> + Send;
     fn changed_addresses(&self, _table: &TableName, _place: &[u8], _position: u64)
         -> Option<BTreeSet<Vec<u8>>> { None }
@@ -47,7 +47,7 @@ pub fn relation(table: &TableName, place: &[u8]) -> Relation {
     Relation { table: table.to_string(), place: place.to_vec() }
 }
 
-pub fn unit_id(unit: &[u8]) -> [u8; 32] { UnitDigest::of(unit).0 }
+pub fn unit_id(unit: &[u8]) -> [u8; 32] { KeyId::of(unit).0 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Record {
@@ -177,7 +177,7 @@ async fn selected(
 ) -> Result<Rows, Refusal> {
     let table = name(relation)?;
     let predicate = population(&table, &relation.place, ids);
-    let scope = ReaderScope::scoped(LabelScope { read: predicate.places.clone(), write: BTreeSet::new() });
+    let scope = ScopeFilter::scoped(ScopeGrant { read: predicate.places.clone(), write: BTreeSet::new() });
     let mut rows = Rows::new();
     let mut after: Option<Keyset> = None;
     loop {

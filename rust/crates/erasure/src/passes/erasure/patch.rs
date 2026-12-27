@@ -15,7 +15,7 @@ use rtdb_blob::{ExpectedObject, key::ObjectKey};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::page_view::PatchPage;
 use rtdb_unit_store::{keyrings::Successor, unit::UnitHeader};
-use {rtdb_value::{error::Result, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, unit_digest::UnitDigest, value::Value}, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::Result, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, key_id::KeyId, value::Value}, rtdb_keys::names::UnitSeal};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -307,7 +307,7 @@ impl<'a> Patcher<'a> {
         let basis = patch_basis(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)
             .map_err(|error| error.with_context("key", site.metadata.to_string().into()))?;
         let mut units = HeldUnits::of(RecordedUnits::filter_of(site.table, site.trie, memory)?);
-        let closes = |unit: &UnitDigest| closed.contains(&unit.0);
+        let closes = |unit: &KeyId| closed.contains(&unit.0);
         let mut pages = Vec::new();
         let mut data = None;
         let mut next_overlay = site.overlay.clone();

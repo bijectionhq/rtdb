@@ -225,7 +225,7 @@ fn schema_declaration(message: &[u8], memory: &Arc<MemoryBudget>) -> Result<Decl
         .fields()
         .iter()
         .map(|field| {
-            rtdb_value::unit_digest::require_application_column(field.name()).map_err(rtdb_wire::grpc::anomaly)?;
+            rtdb_value::key_id::require_application_column(field.name()).map_err(rtdb_wire::grpc::anomaly)?;
             Ok((
                 field.name().clone(),
                 rtdb_columnar::from_field(field).map_err(rtdb_wire::grpc::anomaly)?,
@@ -335,7 +335,7 @@ fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status
         .into_iter()
         .map(|(name, field)| {
             // An erase by unit finds rows through the unit index, which only a typed submission writes.
-            rtdb_value::unit_digest::require_application_column(&name).map_err(rtdb_wire::grpc::anomaly)?;
+            rtdb_value::key_id::require_application_column(&name).map_err(rtdb_wire::grpc::anomaly)?;
             Ok((name, cell(field, memory)?))
         })
         .collect::<Result<_, Status>>()?;
@@ -624,10 +624,10 @@ mod tests {
         use arrow_schema::{DataType, Field, Schema};
         use rtdb_value::error::{IncorrectKind, Kind};
 
-        let reserved = rtdb_value::unit_digest::require_application_column(rtdb_value::unit_digest::UNITS).unwrap_err();
+        let reserved = rtdb_value::key_id::require_application_column(rtdb_value::key_id::UNITS).unwrap_err();
         assert_eq!(reserved.kind, Kind::Incorrect(IncorrectKind::ReservedColumn));
         let expected = rtdb_wire::grpc::anomaly(reserved);
-        let refused = row([(rtdb_value::unit_digest::UNITS, Arc::new(Int64Array::from(vec![1])) as ArrayRef)]).unwrap_err();
+        let refused = row([(rtdb_value::key_id::UNITS, Arc::new(Int64Array::from(vec![1])) as ArrayRef)]).unwrap_err();
         assert_eq!((refused.code(), refused.message(), refused.details()), (expected.code(), expected.message(), expected.details()));
 
         let memory = MemoryBudget::new(1 << 20);
@@ -637,7 +637,7 @@ mod tests {
             declaration(&TableRef::new("public", "docs"),
                 Some(proto::declare::Change::Schema(proto::Schema { arrow_schema_ipc })), &memory, &|_, _, _, _, _, _| Ok(Vec::new())).map(drop)
         };
-        assert_eq!(declared(rtdb_value::unit_digest::UNITS).unwrap_err().details(), expected.details());
+        assert_eq!(declared(rtdb_value::key_id::UNITS).unwrap_err().details(), expected.details());
         declared("units").unwrap();
     }
 

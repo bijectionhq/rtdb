@@ -85,7 +85,7 @@ use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use bijection_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
-use rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
+use rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly, scope::{DecisionScope, ScopeFilter}};
 use rtdb_value::cell::Cell;
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
 use tonic::{
@@ -577,7 +577,7 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, whole: bool, pool: 
         capability.is_some(),
         pool.is_some_and(|p| capability.is_some_and(|c| c.pool().as_str() == p)),
     );
-    let every_row = principal.reader_scope(name) == ReaderScope::Unrestricted;
+    let every_row = principal.reader_scope(name) == ScopeFilter::Unrestricted;
     match enter(holds, whole, every_row, pool.map(|_| !name.is_empty()), of_pool) {
         Entry::Admitted => Ok(()),
         Entry::HidesRows => Err(pre(rtdb_auth::hides_rows())),
@@ -1388,7 +1388,7 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
-        if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {
+        if admitted.principal().reader_scope(&request.get_ref().database) != ScopeFilter::Unrestricted {
             return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
         }
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
@@ -2294,7 +2294,7 @@ impl DataService {
 }
 
 /// Whether `key` is the address of a unit binding under a label that the caller may write. Its place mints the binding.
-fn binds_unit(table: &rtdb_typed::model::TableName, key: &[u8], visibility: &DecisionVisibility) -> bool {
+fn binds_unit(table: &rtdb_typed::model::TableName, key: &[u8], visibility: &DecisionScope) -> bool {
     let Some((place, subject)) = rtdb_value::place::split_key(key) else { return false };
     *table == rtdb_typed::erase::binding::table()
         && (1..=rtdb_typed::model::MAX_KEY_BYTES).contains(&place.len())
@@ -2378,7 +2378,7 @@ fn placed_to_read_placed(placed: Placed<ReadCall>) -> ReadPlaced {
 }
 
 fn require_unrestricted_plan_visibility(principal: &rtdb_auth::Principal, database: &str) -> Result<(), Status> {
-    if !service_step::read_visibility_unrestricted(principal.reader_scope(database) == ReaderScope::Unrestricted) {
+    if !service_step::read_visibility_unrestricted(principal.reader_scope(database) == ScopeFilter::Unrestricted) {
         return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed join planning requires unrestricted row visibility"));
     }
     Ok(())
@@ -3188,13 +3188,13 @@ mod tests {
 
     #[test]
     fn a_binding_minter_opens_its_exact_address_under_its_write_label() {
-        use rtdb_value::{labels::{ReaderScope, WriteLabels}, place::row_key};
+        use rtdb_value::{scope::{ScopeFilter, WriteLabels}, place::row_key};
 
         let binding = rtdb_typed::erase::binding::table();
         let other = rtdb_typed::model::TableName::new("app", "rows").unwrap();
-        let write_scope = ReaderScope::PublicOnly.for_decision()
+        let write_scope = ScopeFilter::PublicOnly.for_decision()
             .with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
-        let read_scope = ReaderScope::Unrestricted.for_decision()
+        let read_scope = ScopeFilter::Unrestricted.for_decision()
             .with_write_labels(WriteLabels::Only(Default::default()));
         let key = row_key(b"singleton", &[7; 32]);
         assert!(binds_unit(&binding, &key, &write_scope));
@@ -3206,7 +3206,7 @@ mod tests {
 
     #[test]
     fn place_reply_unit_prefix_is_the_cell_or_the_home_prefix() {
-        use rtdb_value::unit_digest::HOME_UNIT_PREFIX;
+        use rtdb_value::key_id::HOME_UNIT_PREFIX;
 
         for (cell, expected_cell, expected_prefix) in [
             (Cell::Home, None, HOME_UNIT_PREFIX),
@@ -3266,7 +3266,7 @@ mod tests {
 
     #[test]
     fn capabilities_publish_the_home_unit_prefix() {
-        use rtdb_value::unit_digest::HOME_UNIT_PREFIX;
+        use rtdb_value::key_id::HOME_UNIT_PREFIX;
 
         let reply = verbs::capabilities();
         let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
@@ -3685,7 +3685,7 @@ mod tests {
         let overtaken = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
             .with_attachment_access(AttachmentAccess::Open)
             .adapter_read_columnar(
-                Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted,
+                Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted,
                 &CancellationToken::new(), false,
             ).await.unwrap();
         assert_eq!(overtaken.rows.cut.basis.position(), answered);
@@ -3950,7 +3950,7 @@ mod tests {
             vec![real_query.clone()],
             None,
             rtdb_database::feeds::AdapterReadEvidence::None,
-            &rtdb_value::labels::ReaderScope::Unrestricted,
+            &rtdb_value::scope::ScopeFilter::Unrestricted,
             &CancellationToken::new(),
             mismatch_report.clone(),
             None,
@@ -4299,7 +4299,7 @@ mod tests {
     fn peer_plan_read_index_enforces_selector_database_and_no_signed_cut() {
         use rtdb_adapter_api::typed::planning::plan_join_order_request_to_wire;
         use rtdb_typed::{
-            algebra::{Disclosure, ValidTime as AlgebraValidTime},
+            algebra::{ScopeAdmission, ValidTime as AlgebraValidTime},
             model::TableName,
             planning::{IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget},
             query::equijoin::Mode,
@@ -4309,7 +4309,7 @@ mod tests {
         let other = DatabaseId([3; 16]);
         let req = JoinOrderPlanRequest {
             base_table: Some(TableName::new("app", "orders").unwrap()),
-            base_disclosure: Disclosure::PUBLIC,
+            base_admission: ScopeAdmission::PUBLIC,
             base_valid_time: AlgebraValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,
@@ -4320,7 +4320,7 @@ mod tests {
                 commutes: true,
                 mode: Mode::Inner,
                 unique: true,
-                right_disclosure: Disclosure::PUBLIC,
+                right_admission: ScopeAdmission::PUBLIC,
                 right_valid_time: AlgebraValidTime::Atemporal,
                 staged: false,
                 base_key_column: Some("_id".into()),
@@ -4400,7 +4400,7 @@ mod tests {
         };
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed::{
-            algebra::{Disclosure, ValidTime as AlgebraValidTime},
+            algebra::{ScopeAdmission, ValidTime as AlgebraValidTime},
             model::{TableDef, TableName},
             planning::{
                 IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget,
@@ -4409,7 +4409,7 @@ mod tests {
             query::equijoin::Mode,
             submit::{EraseUnits, Mutation, PutRow, Submit},
         };
-        use rtdb_value::{coord::LogId, labels::Visibility, timestamp::Timestamp};
+        use rtdb_value::{coord::LogId, scope::ScopeTagColumn, timestamp::Timestamp};
         use tokio_util::sync::CancellationToken;
         use tonic::body::Body;
         use tower::Service;
@@ -4580,7 +4580,7 @@ mod tests {
             applied_cut.expect("submit should apply")
         }
 
-        let mut unit = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
+        let mut unit = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
         unit.extend_from_slice(b"erased-subject-unit");
         let mut init_ops = vec![
             Mutation::Define(def_of(&t_orders)),
@@ -4588,7 +4588,7 @@ mod tests {
             Mutation::Define(def_of(&t_small)),
             Mutation::DefineGoverned {
                 def: def_of(&t_gov),
-                visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+                visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
             },
         ];
         for i in 0..40u32 {
@@ -4605,7 +4605,7 @@ mod tests {
             commutes: true,
             mode: Mode::Inner,
             unique: true,
-            right_disclosure: Disclosure::PUBLIC,
+            right_admission: ScopeAdmission::PUBLIC,
             right_valid_time: AlgebraValidTime::Atemporal,
             staged: false,
             base_key_column: Some("_id".into()),
@@ -4620,7 +4620,7 @@ mod tests {
         };
         let req = JoinOrderPlanRequest {
             base_table: Some(t_orders.clone()),
-            base_disclosure: Disclosure::PUBLIC,
+            base_admission: ScopeAdmission::PUBLIC,
             base_valid_time: AlgebraValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,
@@ -4683,7 +4683,7 @@ mod tests {
         assert_eq!(decoded.choice.plan, vec![0, 1]);
 
         // 3. Advance head with an erasure of `unit`; historical cut fails closed with StatisticsStale,
-        //    governed right table at historical cut preserves DisallowedByDisclosure precedence (F07-02),
+        //    governed right table at historical cut preserves DisallowedByScope precedence (F07-02),
         //    and erased head fails closed on active erasure mask.
         cell.pass_writes();
         let cut2 = apply(
@@ -4739,7 +4739,7 @@ mod tests {
         assert_eq!(gov_hist.choice.plan, vec![0, 1]);
         assert!(gov_hist.choice.receipt.rejected.contains(&RejectedCandidate {
             strategy: PhysicalStrategy::JoinOrderCosted,
-            reason: RejectionReason::DisallowedByDisclosure,
+            reason: RejectionReason::DisallowedByScope,
         }));
 
         let erased_reply = client

@@ -27,8 +27,8 @@ pub mod coord { pub use crate::{cut::DatabaseId, line::Version}; }
 #[path = "../../../rust/crates/value/src/id/table.rs"]
 mod table;
 pub mod id { pub use crate::table::TableRef; }
-#[path = "../../../rust/crates/value/src/unit_digest/stored.rs"]
-pub mod unit_digest;
+#[path = "../../../rust/crates/value/src/key_id/stored.rs"]
+pub mod key_id;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
 pub mod lawful_keys;
 pub mod hash { pub type Digest = [u8; 32]; }

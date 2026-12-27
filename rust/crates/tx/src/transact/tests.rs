@@ -700,7 +700,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, generation_lease: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, generation_lease: None, visibility: rtdb_value::scope::DecisionScope::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
             work: None,
             append: Default::default(),
@@ -859,7 +859,7 @@ fn an_attempt_has_one_receipt_key_inline_and_staged_and_a_publication_binds_the_
     let adapter = request_value(vec![4; 16]).adapter.unwrap();
     let ordinary = GuardedWrite::adapter(adapter.principal, adapter.submit.clone());
     let make = |manifest| GuardedWrite::publication_admitted(
-        adapter.principal, adapter.submit.clone(), manifest, None, DecisionVisibility::unrestricted(),
+        adapter.principal, adapter.submit.clone(), manifest, None, DecisionScope::unrestricted(),
     );
     let first = make([1; 32]);
     let changed = make([2; 32]);
@@ -886,7 +886,7 @@ fn an_attempt_has_one_receipt_key_inline_and_staged_and_a_publication_binds_the_
 
 #[test]
 fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
-    use rtdb_value::labels::{LabelScope, ReaderScope};
+    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
 
     let adapter = request_value(vec![4; 16]).adapter.unwrap();
     let part = crate::publication::Part::new(Vec::new(), Vec::new(), None).unwrap();
@@ -895,8 +895,8 @@ fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
     assert_eq!(crate::publication::Part::decode(&retired), Err(crate::publication::PartError::InvalidEncoding));
 
     let request = |visibility| GuardedWrite::publication_admitted(adapter.principal, adapter.submit.clone(), [4; 32], Some(&part), visibility);
-    let scoped = request(ReaderScope::scoped(LabelScope { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision());
-    let unrestricted = request(DecisionVisibility::unrestricted());
+    let scoped = request(ScopeFilter::scoped(ScopeGrant { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision());
+    let unrestricted = request(DecisionScope::unrestricted());
     let canonical = scoped.canonical_request().unwrap();
     assert_eq!(canonical, unrestricted.canonical_request().unwrap());
     let fingerprint = |request: &GuardedWrite| {
@@ -1018,12 +1018,12 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     };
     for (iid, standing) in iids.into_iter().flat_map(|iid| [(iid, true), (iid, false)]) {
         let claim = |version| row_claim(iid, standing, version);
-        let visibility = DecisionVisibility::unrestricted();
+        let visibility = DecisionScope::unrestricted();
         assert!(!decide::claim_unchanged(&view, &claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
         assert!(decide::claim_unchanged(&view, &claim(2), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     }
     for (standing, holds) in [(true, true), (false, false)] {
-        assert_eq!(decide::claim_unchanged(&view, &row_claim(covered, standing, 2), Timestamp(12), &DecisionVisibility::unrestricted(),
+        assert_eq!(decide::claim_unchanged(&view, &row_claim(covered, standing, 2), Timestamp(12), &DecisionScope::unrestricted(),
             &decide::WrittenRows::default())?, holds, "a version that ended before the claim begins to be valid at 12");
     }
     assert!(head.meta.table(&table).is_none());
@@ -1031,7 +1031,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     let database_claim = |version| ClaimEvidence {
         basis: cut(version).basis, footprint: ClaimFootprint::default(), binding: Default::default(), live_at: None, valid_at: None,
     };
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     assert!(!decide::claim_unchanged(&view, &database_claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     assert!(decide::claim_unchanged(&view, &database_claim(2), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     let table_claim = ClaimEvidence {
@@ -1100,7 +1100,7 @@ async fn a_row_claim_fails_after_any_later_write_of_the_row_and_holds_after_one_
                 basis: at(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid, standing }]),
                 binding: Default::default(), live_at: None, valid_at: None,
             };
-            assert_eq!(decide::claim_unchanged(&view, &claim, at(last).system_time, &DecisionVisibility::unrestricted(),
+            assert_eq!(decide::claim_unchanged(&view, &claim, at(last).system_time, &DecisionScope::unrestricted(),
                 &decide::WrittenRows::default())?, holds, "{name}, standing: {standing}");
         }
     }
@@ -1153,7 +1153,7 @@ async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases
                 basis: at.basis, footprint: footprint.clone(), binding: Default::default(),
                 live_at: live_at.map(Timestamp), valid_at: valid_at.map(Timestamp),
             };
-            let unchanged = decide::claim_unchanged(&view, &claim, Timestamp(now), &DecisionVisibility::unrestricted(), &decide::WrittenRows::default())?;
+            let unchanged = decide::claim_unchanged(&view, &claim, Timestamp(now), &DecisionScope::unrestricted(), &decide::WrittenRows::default())?;
             assert_eq!(unchanged, holds, "lifetime judged at {live_at:?}, valid time at {valid_at:?}, decided at {now}");
         }
     }
@@ -1276,7 +1276,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
 #[test]
 fn replay_requires_exact_arm_floors_even_when_the_predecessor_dominates() -> Result<()> {
     use rtdb_typed::{generation_floor::GenerationFloors, submit::{EraseUnits, Mutation}};
-    use rtdb_value::unit_digest::GenerationUnit;
+    use rtdb_value::key_id::GenerationUnit;
 
     let unit = |generation| GenerationUnit { protection: [8; 32], generation };
     let erase = |units| Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
@@ -1624,7 +1624,7 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
     let mut author = grouped.transactions.clone();
     let mut decided = Vec::new();
     for (position, op) in (3..).zip([define(vec![column("body")]), put, define(vec![column("body"), column("extra")])]) {
-        let request = BoundedSeats::request(position as u8, vec![op], DecisionVisibility::unrestricted());
+        let request = BoundedSeats::request(position as u8, vec![op], DecisionScope::unrestricted());
         let append = prepare_typed(&author, &buffers, &request, position, None).await?;
         assert_eq!(author.adopt_prepared(&append)?.outcome, Outcome::Then);
         let meta = Arc::clone(append.meta());
@@ -1993,17 +1993,17 @@ fn a_reservation_turn_is_outside_the_canonical_request() {
     assert_eq!(turned.canonical_request().unwrap(), request.canonical_request().unwrap());
 }
 
-/// trust.allium `DecisionClearance`: a restricted condition may inspect only the rows the request puts, in either arm, with a
+/// trust.allium `DecisionScopeSupport`: a restricted condition may inspect only the rows the request puts, in either arm, with a
 /// label of its own cells the caller may write; every other row it names is refused before any version is read. (Unrun.)
 #[test]
 fn a_restricted_condition_is_cleared_only_at_rows_put_with_a_writable_label() {
     use rtdb_fold_persisted::meta::BranchTable;
-    use rtdb_value::labels::{LabelScope, ReaderScope, Visibility};
+    use rtdb_value::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
     let docs = TableRef::new("public", "docs");
     let cut = rtdb_value::coord::TimedCut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1) };
-    let definition = BranchTable { visibility: Some(Visibility { column: "label".into() }), ..BranchTable::default() };
+    let definition = BranchTable { visibility: Some(ScopeTagColumn { column: "label".into() }), ..BranchTable::default() };
     let meta = DbHead::genesis([7; 16]).advance(cut).unwrap().define(docs.clone(), definition, Timestamp::MIN).unwrap();
-    let write_only = ReaderScope::scoped(LabelScope { read: [b"elsewhere".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
+    let write_only = ScopeFilter::scoped(ScopeGrant { read: [b"elsewhere".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
     let putting = |otherwise: bool, label: &[u8]| {
         let mut request = request_value(vec![7; 16]);
         let rows = vec![RowEffect::Put { table: docs.clone(), rows: vec![Row {
@@ -2362,7 +2362,7 @@ impl BoundedSeats {
             valid_mode: period.into(), expires: false, place_by: None,
             domain: None,
         });
-        let append = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionVisibility::unrestricted()), 1, None).await?;
+        let append = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionScope::unrestricted()), 1, None).await?;
         assert_eq!(author.adopt_prepared(&append)?.outcome, Outcome::Then);
         let follower = TransactState::new(author.head().clone(), memory);
         Ok(Self { author, follower, buffers })
@@ -2397,7 +2397,7 @@ impl BoundedSeats {
         Mutation::Put { table, row }
     }
 
-    fn request(key: u8, ops: Vec<rtdb_typed::submit::Mutation>, visibility: DecisionVisibility) -> GuardedWrite {
+    fn request(key: u8, ops: Vec<rtdb_typed::submit::Mutation>, visibility: DecisionScope) -> GuardedWrite {
         GuardedWrite::adapter_admitted([8; 32], rtdb_typed::submit::Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(Self::DATABASE).bytes(), retry_key: test_key(&[key.max(1); 16]), guards: Vec::new(),
@@ -2484,7 +2484,7 @@ async fn an_add_to_a_counter_reads_the_version_that_stands_and_not_its_history()
     use rtdb_typed::submit::{BoundedAdd, Mutation};
 
     let mut seats = BoundedSeats::new().await?;
-    let unrestricted = DecisionVisibility::unrestricted;
+    let unrestricted = DecisionScope::unrestricted;
     let add = |key| BoundedSeats::request(key, vec![Mutation::Add(BoundedAdd {
         table: BoundedSeats::table(), place: b"home".to_vec(), id: vec![1], column: "note".into(), delta: 1, min: 0, max: i64::MAX,
         overflow: rtdb_index::total::Overflow::Refuse, expires: None, units_on_create: Default::default(), bindings: Vec::new(),
@@ -2524,7 +2524,7 @@ async fn a_replay_waits_for_its_turn_beyond_the_memory_of_the_node_and_gives_it_
     use std::{future::Future, task::{Context, Poll, Waker}};
 
     let seats = BoundedSeats::new().await?;
-    let put = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 0)], DecisionVisibility::unrestricted());
+    let put = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 0)], DecisionScope::unrestricted());
     let append = prepare_typed(&seats.author, &seats.buffers, &put, 2, None).await?;
     let node = rtdb_budget::memory::MemoryBudget::new(0);
     let replay = TransactState::new(seats.follower.head().clone(), Arc::clone(&node));
@@ -2551,7 +2551,7 @@ async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() ->
     use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{Evidence, Guard, Refusal}};
 
     let guarded = |key: u8, since| {
-        let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
+        let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());
         request.adapter.as_mut().unwrap().submit.guards = vec![Guard::Unchanged { since, predicate: Predicate {
             table: BoundedSeats::table(), places: [b"elsewhere".to_vec()].into(), families: Default::default(),
             valid: ValidSelect::All, filter: None,
@@ -2560,7 +2560,7 @@ async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() ->
     };
     let mut seats = BoundedSeats::new().await?;
     for key in 2..=3 {
-        let put = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
+        let put = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());
         seats.adopt_and_replay(&put, u64::from(key)).await?;
     }
     seats.follower = BoundedSeats::retired(&seats.follower, 3);
@@ -2607,18 +2607,18 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
     let recorded = |owner: &TransactState| {
         let cut = owner.cut();
         RecordedAnswer::observed(
-            cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_value::labels::ReaderScope::Unrestricted, &count, &none,
+            cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_value::scope::ScopeFilter::Unrestricted, &count, &none,
         ).unwrap().expect("a count is recorded")
     };
     let guarded = |key: u8, answer: &RecordedAnswer| {
         let (sealed, recipe) = (vec![7; 24], vec![2; 48]);
-        let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
+        let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());
         let adapter = request.adapter.as_mut().unwrap();
         adapter.answers.insert((sealed.clone(), recipe_digest(&recipe)), Ok(answer.clone()));
         adapter.submit.guards = vec![Guard::Answer { sealed, recipe }];
         request
     };
-    let put = |key: u8| BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
+    let put = |key: u8| BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());
 
     let mut seats = BoundedSeats::new().await?;
     seats.adopt_and_replay(&put(2), 2).await?;
@@ -2639,10 +2639,10 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
 #[tokio::test]
 async fn a_family_erase_resolution_refuses_a_grant_from_before_its_head() -> Result<()> {
     let mut seats = BoundedSeats::new().await?;
-    let put = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 0)], DecisionVisibility::unrestricted());
+    let put = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 0)], DecisionScope::unrestricted());
     seats.adopt_and_replay(&put, 2).await?;
     let erase = rtdb_fold_core::erasure::FamilyErase {
-        issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(b"unit/subject").0].into(),
+        issuer: [1; 16], position: 9, units: [rtdb_value::key_id::KeyId::of(b"unit/subject").0].into(),
     };
     let last = seats.author.cut().predecessor_time().unwrap();
 
@@ -2657,7 +2657,7 @@ async fn a_family_erase_resolution_refuses_a_grant_from_before_its_head() -> Res
 async fn a_record_of_held_copies_puts_them_under_their_byte_ids() -> Result<()> {
     use crate::{decide::Dispatched, request::{HeldCopies, HeldCopiesWork, Request}};
     use rtdb_typed::{model::{Row, ValidTime, Value, legal_hold_definition}, submit::{HeldUnit, Hold, HoldAt, UnitVersion, VersionAt}};
-    use rtdb_value::unit_digest::{UnitDigest, held_preparation};
+    use rtdb_value::key_id::{KeyId, held_preparation};
 
     let mut seats = BoundedSeats::new().await?;
     let closed = b"unit/subject".to_vec();
@@ -2671,7 +2671,7 @@ async fn a_record_of_held_copies_puts_them_under_their_byte_ids() -> Result<()> 
     };
     let hold = Hold { id: b"hold".to_vec(), at: HoldAt::Source, on: [(closed.clone(), HeldUnit::MayBeGone)].into(), rows: [].into() };
     let mark = held_preparation(&[3; 32]);
-    let unit = UnitDigest::of(&mark).0;
+    let unit = KeyId::of(&mark).0;
     let mut copy = rtdb_typed::judge::held_copy(&hold, &source, &image, &[closed].into(), Some(BoundedSeats::DATABASE));
     copy.units.insert(mark);
     let key = copy.key();
@@ -2705,11 +2705,11 @@ async fn a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once() 
     let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(3), 0) else { unreachable!("a put") };
     row.units = [unit.clone()].into();
     let held = vec![Mutation::Put { table, row }, BoundedSeats::put(2, Some(2), 0)];
-    let unrestricted = DecisionVisibility::unrestricted;
+    let unrestricted = DecisionScope::unrestricted;
     assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(2, held, unrestricted()), 2).await?.outcome, Outcome::Then);
 
     let erase = rtdb_fold_core::erasure::FamilyErase {
-        issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(&unit).0].into(),
+        issuer: [1; 16], position: 9, units: [rtdb_value::key_id::KeyId::of(&unit).0].into(),
     };
     let Dispatched::Decided(append) = seats.resolve(&erase, 3).await? else { panic!("a first resolution appends") };
     seats.adopt_and_replay_prepared(append, 3).await?;
@@ -2740,7 +2740,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
         let batch = append.entry().unwrap().decode_section::<TxBatch>().unwrap().unwrap();
         batch.payload.windows(content.len()).any(|window| window == content)
     }
-    let unrestricted = DecisionVisibility::unrestricted;
+    let unrestricted = DecisionScope::unrestricted;
     let mut seats = BoundedSeats::new().await?;
     let named = |id| {
         let Mutation::Put { table, mut row } = BoundedSeats::put(id, Some(1), 0) else { unreachable!("a put") };
@@ -2773,7 +2773,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
         let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
         for version in versions { masks.erase_version(table, *iid, *version, (at, 3)); }
     }
-    assert!(masks.closes_in_memory(&rtdb_value::unit_digest::UnitDigest::of(UNIT).0));
+    assert!(masks.closes_in_memory(&rtdb_value::key_id::KeyId::of(UNIT).0));
     assert_eq!(seats.adopt_and_replay_prepared(erased, 3).await?.outcome, Outcome::Then);
     let masks = Arc::new(masks);
     for owner in [&mut seats.author, &mut seats.follower] {
@@ -2830,7 +2830,7 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
     let over = |key| {
         let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(6), 0) else { unreachable!("a put") };
         row.units = [b"unit/over".to_vec()].into();
-        BoundedSeats::request(key, vec![Mutation::Put { table, row }], DecisionVisibility::unrestricted())
+        BoundedSeats::request(key, vec![Mutation::Put { table, row }], DecisionScope::unrestricted())
     };
     let append = prepare_typed(&seats.author, &seats.buffers, &over(2), 2, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
@@ -2842,7 +2842,7 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
     seats.adopt_and_replay_prepared(append, 2).await?;
 
     let erase = Mutation::Erase(EraseUnits { units: [b"unit/over".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
-    seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionVisibility::unrestricted()), 3).await?;
+    seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3).await?;
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     let mut budget = rtdb_fold_persisted::persisted::read_admission(4 << 20)?;
     let mut reads = rtdb_fold_persisted::persisted::ReadSet::empty(seats.author.cut());
@@ -2872,7 +2872,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     let over = || {
         let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(6), 0) else { unreachable!("a put") };
         row.units = [UNIT.to_vec()].into();
-        BoundedSeats::request(2, vec![Mutation::Put { table, row }], DecisionVisibility::unrestricted())
+        BoundedSeats::request(2, vec![Mutation::Put { table, row }], DecisionScope::unrestricted())
     };
     let mut fit = over();
     fit.adapter.as_mut().unwrap().submit.alternative = Some(Alternative {
@@ -2906,12 +2906,12 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
 
         let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
         let erased = prepare_typed(&seats.author, &seats.buffers,
-            &BoundedSeats::request(3, vec![erase], DecisionVisibility::unrestricted()), 3, None).await?;
+            &BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3, None).await?;
         // The ledger entry of the erase hides the body, so each head takes its mask, as a writer does before it answers again.
         let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
         let TransactionRecord::Tx(tx) = erased.record();
         masks.close_units(crate::record_effect::closed_by(tx.effects()).into_iter().map(|unit| unit.0), tx.receipt.system_time);
-        assert!(masks.closes_in_memory(&rtdb_value::unit_digest::UnitDigest::of(UNIT).0));
+        assert!(masks.closes_in_memory(&rtdb_value::key_id::KeyId::of(UNIT).0));
         seats.adopt_and_replay_prepared(erased, 3).await?;
         let masks = Arc::new(masks);
         for owner in [&mut seats.author, &mut seats.follower] {
@@ -2931,10 +2931,10 @@ async fn a_bound_is_charged_any_number_of_times() -> Result<()> {
         let mut seats = BoundedSeats::over(period).await?;
         let put = |id| if period { BoundedSeats::put_over(id, 1, 1_000..2_000, &[]) } else { BoundedSeats::put(id, Some(1), 0) };
         for key in 2..=6 {
-            let charge = BoundedSeats::request(key, vec![put(key)], DecisionVisibility::unrestricted());
+            let charge = BoundedSeats::request(key, vec![put(key)], DecisionScope::unrestricted());
             assert_eq!(seats.adopt_and_replay(&charge, u64::from(key)).await?.outcome, Outcome::Then, "charge {key}");
         }
-        let over = BoundedSeats::request(7, vec![put(7)], DecisionVisibility::unrestricted());
+        let over = BoundedSeats::request(7, vec![put(7)], DecisionScope::unrestricted());
         assert!(matches!(seats.adopt_and_replay(&over, 7).await?.outcome, Outcome::Refused { .. }));
     }
     Ok(())
@@ -2948,7 +2948,7 @@ async fn a_family_erase_resolution_refunds_a_period_bound_over_each_erased_slice
 
     let mut seats = BoundedSeats::over(true).await?;
     let unit = b"unit/subject".to_vec();
-    let unrestricted = DecisionVisibility::unrestricted;
+    let unrestricted = DecisionScope::unrestricted;
     let put = |id, amount, valid| BoundedSeats::put_over(id, amount, valid, &[]);
     let held = vec![
         BoundedSeats::put_over(1, 3, 1..5, &[&unit]), BoundedSeats::put_over(1, 3, 1_000..2_000, &[&unit]), put(2, 2, 1..9_000),
@@ -2958,7 +2958,7 @@ async fn a_family_erase_resolution_refunds_a_period_bound_over_each_erased_slice
     assert_eq!(seats.adopt_and_replay(&cut, 3).await?.outcome, Outcome::Then);
 
     let erase = rtdb_fold_core::erasure::FamilyErase {
-        issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(&unit).0].into(),
+        issuer: [1; 16], position: 9, units: [rtdb_value::key_id::KeyId::of(&unit).0].into(),
     };
     let Dispatched::Decided(append) = seats.resolve(&erase, 4).await? else { panic!("a first resolution appends") };
     seats.adopt_and_replay_prepared(append, 4).await?;
@@ -2980,7 +2980,7 @@ async fn adoption_rejects_a_time_or_metadata_from_a_competing_grant() -> Result<
     use crate::replay::StagedBatch;
 
     let mut seats = BoundedSeats::new().await?;
-    let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 7)], DecisionVisibility::unrestricted());
+    let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 7)], DecisionScope::unrestricted());
     let predecessor = seats.author.cut();
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let rival = prepare_typed(&seats.author, &seats.buffers, &request, 3, None).await?;
@@ -3003,7 +3003,7 @@ async fn adoption_rejects_a_time_or_metadata_from_a_competing_grant() -> Result<
 async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase() -> Result<()> {
     use rtdb_fold_persisted::history::GenerationFloorSection;
     use rtdb_typed::{generation_floor::GenerationFloor, submit::{EraseUnits, Mutation}};
-    use rtdb_value::{schema::{Framed, Schema}, unit_digest::GenerationUnit};
+    use rtdb_value::{schema::{Framed, Schema}, key_id::GenerationUnit};
 
     let mut seats = BoundedSeats::new().await?;
     let unit = |p, generation| GenerationUnit { protection: [p; 32], generation }.to_unit();
@@ -3011,7 +3011,7 @@ async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase()
         units: [unit(7, 0), unit(7, 4), unit(8, u64::MAX)].into(), permit: [7; 32], hold: None,
         requested_at: None,
     });
-    let request = BoundedSeats::request(2, vec![erase], DecisionVisibility::unrestricted());
+    let request = BoundedSeats::request(2, vec![erase], DecisionScope::unrestricted());
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let entry = append.entry()?;
     assert!(entry.section(GenerationFloorSection::NAME).is_none());
@@ -3038,7 +3038,7 @@ async fn one_selected_write_at_five_survives_replay_and_a_rival_at_seven() -> Re
     use rtdb_typed::submit::{Evidence, Refusal};
 
     let mut seats = BoundedSeats::new().await?;
-    let put = |key, note| BoundedSeats::request(key, vec![BoundedSeats::put(key, None, note)], DecisionVisibility::unrestricted());
+    let put = |key, note| BoundedSeats::request(key, vec![BoundedSeats::put(key, None, note)], DecisionScope::unrestricted());
     for key in 2..=4 {
         seats.adopt_and_replay(&put(key, 0), u64::from(key)).await?;
     }
@@ -3086,7 +3086,7 @@ async fn lost_debit_and_refund_replies_cannot_move_the_replayed_balance_again() 
     use rtdb_typed::submit::{Evidence, Refusal};
 
     let mut seats = BoundedSeats::new().await?;
-    let put = |key, id, amount| BoundedSeats::request(key, vec![BoundedSeats::put(id, Some(amount), 0)], DecisionVisibility::unrestricted());
+    let put = |key, id, amount| BoundedSeats::request(key, vec![BoundedSeats::put(id, Some(amount), 0)], DecisionScope::unrestricted());
     let debit = put(2, 1, 5);
     let refund = put(3, 1, 0);
     let paid = seats.adopt_and_replay(&debit, 2).await?;
@@ -3121,7 +3121,7 @@ async fn an_account_that_an_erase_emptied_is_charged_afresh_by_author_and_replay
     use rtdb_typed::submit::{EraseUnits, Mutation};
 
     let mut seats = BoundedSeats::new().await?;
-    let unrestricted = DecisionVisibility::unrestricted;
+    let unrestricted = DecisionScope::unrestricted;
     let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(3), 0) else { unreachable!("a put") };
     row.units = [b"unit/subject".to_vec()].into();
     let named = BoundedSeats::request(2, vec![Mutation::Put { table, row }], unrestricted());
@@ -3146,7 +3146,7 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     };
 
     let mut seats = BoundedSeats::new().await?;
-    let initial = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], DecisionVisibility::unrestricted());
+    let initial = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], DecisionScope::unrestricted());
     assert_eq!(seats.adopt_and_replay(&initial, 2).await?.outcome, Outcome::Then);
 
     let tag = ClientAdmissionTag::from_versioned(1, &[7])?;
@@ -3159,7 +3159,7 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
         provenance: provenance.clone(), client_tag: Some(tag.clone()),
     }))?;
     let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None };
-    let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionVisibility::unrestricted())
+    let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionScope::unrestricted())
         .with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance))?;
     assert_eq!(denied.write_admission.as_ref(), Some(&admission));
     let append = prepare_typed(&seats.author, &seats.buffers, &denied, 3, Some(authority)).await?;
@@ -3193,10 +3193,10 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
 
 #[tokio::test]
 async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() -> Result<()> {
-    use rtdb_value::labels::{LabelScope, ReaderScope};
+    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
 
     let mut seats = BoundedSeats::new().await?;
-    let scoped = ReaderScope::scoped(LabelScope { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
+    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
     let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], scoped);
     assert_eq!(seats.adopt_and_replay(&request, 2).await?.outcome, Outcome::Then);
     Ok(())
@@ -3207,7 +3207,7 @@ async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() ->
 #[tokio::test]
 async fn a_unit_that_no_index_holds_is_refused_before_the_append_and_replays_from_the_log() -> Result<()> {
     let seats = BoundedSeats::new().await?;
-    let mut native = BoundedSeats::request(2, vec![], DecisionVisibility::unrestricted());
+    let mut native = BoundedSeats::request(2, vec![], DecisionScope::unrestricted());
     native.adapter = None;
     native.then = Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), if_absent: false, rows: vec![Row {
         id: EntityId::Integer(1), valid: None,
@@ -3264,7 +3264,7 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
     use rtdb_typed::judge::BatchOutcome;
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as Cell};
     use rtdb_typed::submit::{Evidence, Mutation, Refusal, Term, Write, batch_digest};
-    use rtdb_value::labels::Visibility;
+    use rtdb_value::scope::ScopeTagColumn;
 
     fn recorded(tx: &ResolvedTransact, writes: &[Write], effects: Vec<Effect>) -> ResolvedTransact {
         use crate::family::{proto, typed};
@@ -3294,9 +3294,9 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
             columns: vec![column("label", ColumnType::Binary), column("note", ColumnType::Int64), column("amount", ColumnType::Int64)],
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
         },
-        visibility: Visibility { column: "label".into() },
+        visibility: ScopeTagColumn { column: "label".into() },
     };
-    let typed = |key, ops| BoundedSeats::request(key, ops, DecisionVisibility::unrestricted());
+    let typed = |key, ops| BoundedSeats::request(key, ops, DecisionScope::unrestricted());
     assert_eq!(seats.adopt_and_replay(&typed(2, vec![governed]), 2).await?.outcome, Outcome::Then);
     let put = |label: &[u8]| {
         let Mutation::Put { mut row, .. } = BoundedSeats::put(1, None, 1) else { unreachable!() };
@@ -3371,7 +3371,7 @@ async fn whole_typed_replay_consumes_the_inherited_ttl_tail_even_without_a_live_
         }).collect(),
         indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
     });
-    let typed = |key, ops| BoundedSeats::request(key, ops, DecisionVisibility::unrestricted());
+    let typed = |key, ops| BoundedSeats::request(key, ops, DecisionScope::unrestricted());
     assert_eq!(seats.adopt_and_replay(&typed(2, vec![define]), 2).await?.outcome, Outcome::Then);
     let put = |id, start| {
         let Mutation::Put { mut row, .. } = BoundedSeats::put(id, None, 1) else { unreachable!() };
@@ -3417,7 +3417,7 @@ async fn whole_typed_replay_requires_each_lowered_put_in_order_with_its_payload(
     let mut seats = BoundedSeats::new().await?;
     let request = BoundedSeats::request(2, vec![
         BoundedSeats::put(1, None, 1), BoundedSeats::put(2, None, 2),
-    ], DecisionVisibility::unrestricted());
+    ], DecisionScope::unrestricted());
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
     let rows = tx.effects.iter().enumerate().filter_map(|(i, effect)| match effect {
@@ -3452,8 +3452,8 @@ async fn whole_typed_replay_requires_each_lowered_put_in_order_with_its_payload(
 #[tokio::test]
 async fn an_ordinary_typed_record_whose_request_does_not_match_its_fingerprint_is_refused() -> Result<()> {
     let mut seats = BoundedSeats::new().await?;
-    let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 1)], DecisionVisibility::unrestricted());
-    let changed = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 2)], DecisionVisibility::unrestricted());
+    let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 1)], DecisionScope::unrestricted());
+    let changed = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 2)], DecisionScope::unrestricted());
     assert_eq!(request.key, changed.key);
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
@@ -3903,7 +3903,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
 
 #[test]
 fn ordered_comparison_uses_current_submit_and_session_tag() -> Result<()> {
-    let mut write = BoundedSeats::request(5, vec![BoundedSeats::put(1, None, 1)], DecisionVisibility::unrestricted());
+    let mut write = BoundedSeats::request(5, vec![BoundedSeats::put(1, None, 1)], DecisionScope::unrestricted());
     let adapter = write.adapter.as_mut().unwrap();
     let before = crate::adapter::ordered_fingerprint(adapter, &adapter.submit, None).unwrap();
     adapter.submit.ops = vec![BoundedSeats::put(1, None, 2)];
@@ -3922,7 +3922,7 @@ fn ordered_comparison_uses_current_submit_and_session_tag() -> Result<()> {
 #[tokio::test]
 async fn frameless_refusal_replays_only_with_the_ordered_request() -> Result<()> {
     let seats = BoundedSeats::new().await?;
-    let request = BoundedSeats::request(5, vec![BoundedSeats::put(1, None, 1)], DecisionVisibility::unrestricted());
+    let request = BoundedSeats::request(5, vec![BoundedSeats::put(1, None, 1)], DecisionScope::unrestricted());
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let TransactionRecord::Tx(applied) = append.record();
     let mut refused = applied.clone();
@@ -3965,7 +3965,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
         at_micros, value: vec![byte], label: key.place.clone(), units: [vec![byte; 8]].into(),
         expires_micros: None, expires_after_micros: None, accepted_micros: None,
     }));
-    let request = |tag, ops| BoundedSeats::request(tag, ops, DecisionVisibility::unrestricted());
+    let request = |tag, ops| BoundedSeats::request(tag, ops, DecisionScope::unrestricted());
     let first = request(2, vec![define, BoundedSeats::put(2, None, 10), put(4, 1), put(5, 2)]);
     let receipt = seats.adopt_and_replay(&first, 2).await?;
     assert_eq!(receipt.outcome, Outcome::Then);
@@ -4023,7 +4023,7 @@ async fn registered_add_reselects_after_an_intervening_commit() -> Result<()> {
     };
 
     let mut seats = BoundedSeats::new().await?;
-    let put = |tag, id| BoundedSeats::request(tag, vec![BoundedSeats::put(id, None, 2)], DecisionVisibility::unrestricted());
+    let put = |tag, id| BoundedSeats::request(tag, vec![BoundedSeats::put(id, None, 2)], DecisionScope::unrestricted());
     seats.adopt_and_replay(&put(2, 1), 2).await?;
     let mut registry = Registry::default();
     let digest = registry.register(vec![BoundedAdd {
@@ -4036,7 +4036,7 @@ async fn registered_add_reselects_after_an_intervening_commit() -> Result<()> {
         retry_key: test_key(&[tag; 16]), epoch: 1, within: None,
     });
     assert!(matches!(bind(5, 0), Err(Rejected::InvalidArgs)));
-    let reserve = |tag| GuardedWrite::adapter_admitted([8; 32], bind(tag, 1).unwrap(), DecisionVisibility::unrestricted());
+    let reserve = |tag| GuardedWrite::adapter_admitted([8; 32], bind(tag, 1).unwrap(), DecisionScope::unrestricted());
     let pending = reserve(5);
     for position in [3, 4] {
         let candidate = prepare_typed(&seats.author, &seats.buffers, &pending, position, None).await?;
@@ -4065,7 +4065,7 @@ async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> 
     };
 
     let mut seats = BoundedSeats::new().await?;
-    let put = |key, stock| BoundedSeats::request(key, vec![BoundedSeats::put(1, None, stock)], DecisionVisibility::unrestricted());
+    let put = |key, stock| BoundedSeats::request(key, vec![BoundedSeats::put(1, None, stock)], DecisionScope::unrestricted());
     seats.adopt_and_replay(&put(2, 1), 2).await?;
     let mut registry = Registry::default();
     let mut install = |reserve| {
@@ -4081,7 +4081,7 @@ async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> 
     let call = |digest, tag| GuardedWrite::adapter_admitted([8; 32], registry.bind(ExecProcedure {
         digest, canonical_args: 1_i64.to_be_bytes(), database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
         retry_key: test_key(&[tag; 16]), epoch: 1, within: None,
-    }).unwrap(), DecisionVisibility::unrestricted());
+    }).unwrap(), DecisionScope::unrestricted());
     let request = call(reserve, 3);
     let receipt = seats.adopt_and_replay(&request, 3).await?;
     assert!(matches!(&receipt.adapter, Some(Evidence::Applied { branch: Branch::Alternative, condition_adds, .. })

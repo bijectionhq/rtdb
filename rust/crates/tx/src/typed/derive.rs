@@ -35,10 +35,10 @@ use rtdb_value::{
     coord::TimedCut,
     error::{Anomaly, Result},
     id::{Iid, TableRef},
-    labels::{RowAccess, Visibility},
+    scope::{RowAccess, ScopeTagColumn},
     time::EventOp,
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
     value::Value as Stored,
 };
 
@@ -460,7 +460,7 @@ pub(crate) fn begun_text_tables(
 
 fn collect_uncounted_history(
     defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent],
-    targets: &[IndexTarget<'_, ColumnDef>], visibility: Option<&Visibility>, snapshot: &Snapshot,
+    targets: &[IndexTarget<'_, ColumnDef>], visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot,
     meta: &rtdb_fold_persisted::history::DbHead, at: TimedCut,
     uncounted: &mut crate::index_derive::UncountedRows, room: &mut rtdb_log::segment_log::RecordRoom,
 ) -> Result<()> {
@@ -508,7 +508,7 @@ pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_value::index_key::KeyRange
 fn place_corpus(
     defined: &Defined, target: &IndexTarget<'_, ColumnDef>, place: &[u8], at: TimedCut,
     histories: impl IntoIterator<Item = impl AsRef<[StoredEvent]>>, erasures: &LineageErasures, snapshot: &Snapshot,
-    visibility: Option<&Visibility>,
+    visibility: Option<&ScopeTagColumn>,
 ) -> Result<PlaceEpochs> {
     let sources = place_sources(defined, target, place, at, histories, erasures, snapshot, visibility)?;
     PlaceEpochs::from_sources(at, visibility.map(|held| held.column.as_str()), sources)
@@ -517,7 +517,7 @@ fn place_corpus(
 fn place_sources(
     defined: &Defined, target: &IndexTarget<'_, ColumnDef>, place: &[u8], at: TimedCut,
     histories: impl IntoIterator<Item = impl AsRef<[StoredEvent]>>, erasures: &LineageErasures, snapshot: &Snapshot,
-    visibility: Option<&Visibility>,
+    visibility: Option<&ScopeTagColumn>,
 ) -> Result<SourceDeltas> {
     let position = at.basis.position();
     let mut sources = SourceDeltas::new();
@@ -537,7 +537,7 @@ fn place_sources(
     Ok(sources)
 }
 
-pub(crate) fn statistics_label(event: &StoredEvent, visibility: Option<&Visibility>, snapshot: &Snapshot) -> Option<(VersionId, TextLabel)> {
+pub(crate) fn statistics_label(event: &StoredEvent, visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot) -> Option<(VersionId, TextLabel)> {
     let StoredOperation::Put(cells) = &event.operation else { return None };
     let label = visibility.and_then(|visibility| visibility.label(cells))
         .map(|label| snapshot.lineage_keys().text_statistics_label(label));
@@ -627,7 +627,7 @@ fn table_index_targets<'d>(
 fn derive_table_batch(
     defined: &Defined, table: &TableRef, generation: u64, at: u64, time: i64,
     batch: &rtdb_fold_persisted::live::IndexBatch, histories: &dyn RowHistories,
-    snapshot: &Snapshot, visibility: Option<&Visibility>, epoch_eligible: bool, track_expiry: bool,
+    snapshot: &Snapshot, visibility: Option<&ScopeTagColumn>, epoch_eligible: bool, track_expiry: bool,
     indexes: &[IndexTarget<'_, ColumnDef>], delta: &mut IndexDelta,
     automatic_expiries: &mut Option<ExpiryChanges<'_>>,
 ) -> Result<BTreeMap<VersionId, TextLabel>> {
@@ -664,7 +664,7 @@ fn derive_table_batch(
 fn load_row_held<'r>(
     rows: &'r mut BTreeMap<Iid, Vec<Asserted<Image>>>, stood: &mut BTreeMap<Iid, RowEnds>,
     labels: &mut BTreeMap<VersionId, TextLabel>, defined: &Defined, table: &TableRef, generation: u64,
-    iid: Iid, histories: &dyn RowHistories, snapshot: &Snapshot, visibility: Option<&Visibility>,
+    iid: Iid, histories: &dyn RowHistories, snapshot: &Snapshot, visibility: Option<&ScopeTagColumn>,
     epoch_eligible: bool, track_expiry: bool, erasures: &LineageErasures,
 ) -> Result<&'r mut Vec<Asserted<Image>>> {
     match rows.entry(iid) {
@@ -682,7 +682,7 @@ fn load_row_held<'r>(
 }
 
 fn derive_put_image(
-    defined: &Defined, event: &EventRef<'_>, epoch_eligible: bool, visibility: Option<&Visibility>,
+    defined: &Defined, event: &EventRef<'_>, epoch_eligible: bool, visibility: Option<&ScopeTagColumn>,
     snapshot: &Snapshot, labels: &mut BTreeMap<VersionId, TextLabel>,
 ) -> Result<Option<Image>> {
     if event.header().op != EventOp::Put { return Ok(None); }
@@ -747,7 +747,7 @@ fn replay_publishable_places<'p>(
 fn seed_text_edit(
     defined: &Defined, table: &TableRef, target: &IndexTarget<'_, ColumnDef>, place: &[u8],
     changes: SourceDeltas, histories: &dyn RowHistories, base: &HeadState,
-    visibility: Option<&Visibility>,
+    visibility: Option<&ScopeTagColumn>,
 ) -> Result<TextWriteEdit> {
     let snapshot = base.snapshot();
     let previous = if snapshot.contains_table(table) { histories.place_rows(table, place)? } else { Vec::new() };
@@ -781,7 +781,7 @@ fn record_author_text_write(
 fn derive_table_text_epochs(
     defined: &Defined, table: &TableRef, indexes: &[IndexTarget<'_, ColumnDef>], at: u64, time: i64,
     delta: &IndexDelta, labels: &BTreeMap<VersionId, TextLabel>, base: &HeadState,
-    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&ScopeTagColumn>,
     retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
     replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
@@ -801,7 +801,7 @@ fn derive_table_text_epochs(
 
 fn derive_replay_text_epochs(
     text_targets: &[&IndexTarget<'_, ColumnDef>],
-    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&ScopeTagColumn>,
     replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
     consumed: &mut BTreeSet<SectionKey>, unnamed: &mut BTreeSet<(TableRef, u64)>,
@@ -830,7 +830,7 @@ fn derive_replay_text_epochs(
 fn derive_author_text_epochs(
     defined: &Defined, table: &TableRef, indexes: &[IndexTarget<'_, ColumnDef>], at: u64, time: i64,
     delta: &IndexDelta, labels: &BTreeMap<VersionId, TextLabel>, base: &HeadState,
-    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&ScopeTagColumn>,
     retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
     text_publication: &mut TextPublication<'_>, histories: &dyn RowHistories,
@@ -848,7 +848,7 @@ fn derive_author_text_epochs(
 fn author_text_non_join_edit(
     step: PlaceStep, defined: &Defined, table: &TableRef, target: &IndexTarget<'_, ColumnDef>,
     at: u64, place: &[u8], changes: SourceDeltas, histories: &dyn RowHistories,
-    base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&ScopeTagColumn>,
 ) -> Result<Option<TextWriteEdit>> {
     match step {
         PlaceStep::Partial => { meta.fold_text_partial(&target.key, place, rtdb_value::coord::Version(at), &changes)?; Ok(None) }
@@ -871,7 +871,7 @@ fn keep_authored_text_name(
 fn author_text_target(
     defined: &Defined, table: &TableRef, target: &IndexTarget<'_, ColumnDef>, at: u64, time: i64,
     delta: &IndexDelta, labels: &BTreeMap<VersionId, TextLabel>, base: &HeadState,
-    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&ScopeTagColumn>,
     retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
     mut text_publication: &mut TextPublication<'_>, histories: &dyn RowHistories,
@@ -1343,7 +1343,7 @@ fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Opt
     let units = match stored.get(UNITS) {
         None => Vec::new(),
         Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
-            Stored::Binary(unit) => Ok(UnitDigest::of(unit)),
+            Stored::Binary(unit) => Ok(KeyId::of(unit)),
             _ => Err(invalid()),
         }).collect::<Result<Vec<_>>>()?,
         Some(_) => return Err(invalid()),
@@ -1374,7 +1374,7 @@ fn columnar_occupancy(defined: &Defined, event: &EventRef<'_>, at: Option<u64>) 
     let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
     let header = event.header();
     let place = cells::event_binary(event, rtdb_typed::model::PLACE).ok_or_else(invalid)?;
-    let units = cells::event_units(event, &defined.def.table)?.map(|unit| unit.map(UnitDigest::of)).collect::<Result<Vec<_>>>()?;
+    let units = cells::event_units(event, &defined.def.table)?.map(|unit| unit.map(KeyId::of)).collect::<Result<Vec<_>>>()?;
     let at = at.or_else(|| cells::event_written_position(event))
         .or_else(|| header.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
         .ok_or_else(invalid)?;

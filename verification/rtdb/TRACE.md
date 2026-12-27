@@ -842,7 +842,7 @@ The table says what is registered. A run record says what passed.
 | [`apply_shapes`](../verus/apply_shapes/area.json) | 8 | 13 | `rust/crates/plan/src/apply_shapes.rs` |
 | [`arc_signs`](../verus/arc_signs/area.json) | 19 | 17 | `rust/crates/geometry/src/arcs/signs.rs` |
 | [`archive_spans`](../verus/archive_spans/area.json) | 4 | 6 | `rust/crates/maintenance/src/compact/archive_step.rs` |
-| [`arm_disclosure`](../verus/arm_disclosure/area.json) | 3 | 2 | `rust/crates/typed/src/submit/disclosure.rs` |
+| [`arm_row_support`](../verus/arm_row_support/area.json) | 3 | 2 | `rust/crates/typed/src/submit/row_support.rs` |
 | [`arrow_allocation`](../verus/arrow_allocation/area.json) | 32 | 27 | `rust/crates/format/src/ipc/allocation.rs`, `rust/crates/format/src/ipc/validity.rs` |
 | [`arrow_page_cut`](../verus/arrow_page_cut/area.json) | 6 | 8 | `rust/crates/format/src/ipc/page_cut.rs` |
 | [`arrow_slice_rules`](../verus/arrow_slice_rules/area.json) | 6 | 10 | `rust/crates/format/src/ipc/slice_rules.rs` |
@@ -1031,7 +1031,7 @@ The table says what is registered. A run record says what passed.
 | [`decimal_shape`](../verus/decimal_shape/area.json) | 3 | 11 | `rust/crates/lang/src/decimal_shape.rs` |
 | [`decimal_sum`](../verus/decimal_sum/area.json) | 26 | 13 | `rust/crates/typed/src/maintained/decimal_sum.rs` |
 | [`decimal_total`](../verus/decimal_total/area.json) | 12 | 8 | `rust/crates/value/src/exact_sum/coefficients.rs`, `rust/crates/value/src/exact_sum/state.rs` |
-| [`decision_clearance`](../verus/decision_clearance/area.json) | 9 | 8 | `rust/crates/typed/src/filter/places.rs`, `rust/crates/value/src/labels/clearance.rs` |
+| [`decision_support`](../verus/decision_support/area.json) | 9 | 8 | `rust/crates/typed/src/filter/places.rs`, `rust/crates/value/src/scope/support.rs` |
 | [`decision_encoding`](../verus/decision_encoding/area.json) | 45 | 33 | `rust/crates/typed/src/submit/decision/layout.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/framing.rs` |
 | [`declared_line`](../verus/declared_line/area.json) | 13 | 9 | `rust/crates/fold-persisted/src/history/declared_line.rs` |
 | [`declared_loss_read`](../verus/declared_loss_read/area.json) | 6 | 6 | `rust/crates/deploy/src/providers/recovery/read_step.rs` |
@@ -1220,7 +1220,7 @@ The table says what is registered. A run record says what passed.
 | [`fresh_cut`](../verus/fresh_cut/area.json) | 14 | 18 | `rust/crates/database/src/view_cache/turns.rs`, `rust/crates/log/src/fresh/joining.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs` |
 | [`fresh_observation`](../verus/fresh_observation/area.json) | 6 | 6 | `rust/crates/adapter-api/src/evidence/observation.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`gathered_parts`](../verus/gathered_parts/area.json) | 3 | 2 | `rust/crates/tx/src/publication/gathered.rs` |
-| [`generation_floor`](../verus/generation_floor/area.json) | 26 | 19 | `rust/crates/typed/src/generation_floor/floor.rs`, `rust/crates/typed/src/generation_floor/held.rs`, `rust/crates/value/src/unit_digest/generation_name.rs` |
+| [`generation_floor`](../verus/generation_floor/area.json) | 26 | 19 | `rust/crates/typed/src/generation_floor/floor.rs`, `rust/crates/typed/src/generation_floor/held.rs`, `rust/crates/value/src/key_id/generation_name.rs` |
 | [`generation_gaps`](../verus/generation_gaps/area.json) | 26 | 18 | `rust/crates/erasure/src/passes/collection/coverage/certified.rs`, `rust/crates/erasure/src/passes/collection/coverage/gaps.rs`, `rust/crates/erasure/src/passes/collection/coverage/leftover.rs` |
 | [`give_up_run`](../verus/give_up_run/area.json) | 4 | 6 | `rust/crates/writer/src/pipeline/restore/give_up_run.rs` |
 | [`given_back`](../verus/given_back/area.json) | 13 | 9 | `rust/crates/cell/src/lifecycle/started_step.rs`, `rust/crates/cell/src/residency/left_step.rs`, `rust/crates/keys/src/keyrings/slot_users.rs` |
@@ -1330,7 +1330,7 @@ The table says what is registered. A run record says what passed.
 | [`keyring_edit`](../verus/keyring_edit/area.json) | 8 | 8 | `rust/crates/keys/src/keyrings/edit_step.rs` |
 | [`keyset_order`](../verus/keyset_order/area.json) | 8 | 4 | `rust/crates/typed/src/ordered_merge/keyset.rs` |
 | [`kind_summary`](../verus/kind_summary/area.json) | 7 | 4 | `rust/crates/format/src/kind_summary.rs` |
-| [`label_ceiling`](../verus/label_ceiling/area.json) | 4 | 2 | `rust/crates/typed/src/submit/label_ceiling.rs` |
+| [`scope_ceiling`](../verus/scope_ceiling/area.json) | 4 | 2 | `rust/crates/typed/src/submit/scope_ceiling.rs` |
 | [`label_lattice`](../verus/label_lattice/area.json) | 10 | 7 | `rust/crates/format/src/zone_map/lattice.rs` |
 | [`label_projection`](../verus/label_projection/area.json) | 1 | 1 | `rust/crates/fold-core/src/temporal/label_project.rs` |
 | [`label_slots`](../verus/label_slots/area.json) | 29 | 18 | `rust/crates/format/src/label_slots.rs` |
@@ -1514,7 +1514,7 @@ The table says what is registered. A run record says what passed.
 | [`places`](../verus/places/area.json) | 6 | 7 | `rust/crates/lang/src/places.rs` |
 | [`plaintext_hold`](../verus/plaintext_hold/area.json) | 4 | 5 | `rust/crates/effects/src/plaintext_hold.rs` |
 | [`plan_driver`](../verus/plan_driver/area.json) | 6 | 7 | `rust/crates/effects/src/plan/driver.rs`, `rust/crates/effects/src/plan/lent.rs` |
-| [`plan_properties`](../verus/plan_properties/area.json) | 75 | 67 | `rust/crates/typed/src/algebra/evidence.rs`, `rust/crates/typed/src/algebra/properties.rs`, `rust/crates/typed/src/planning/checked.rs`, `rust/crates/typed/src/planning/disclosed.rs` |
+| [`plan_properties`](../verus/plan_properties/area.json) | 75 | 67 | `rust/crates/typed/src/algebra/evidence.rs`, `rust/crates/typed/src/algebra/properties.rs`, `rust/crates/typed/src/planning/checked.rs`, `rust/crates/typed/src/planning/scope_admitted.rs` |
 | [`point_announcement`](../verus/point_announcement/area.json) | 4 | 3 | `rust/crates/erasure/src/passes/collection/announcement.rs` |
 | [`point_cell`](../verus/point_cell/area.json) | 6 | 10 | `rust/crates/fold-core/src/temporal/repr/cell_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs` |
 | [`point_evidence`](../verus/point_evidence/area.json) | 6 | 6 | `rust/crates/fold-persisted/src/persisted/point_evidence.rs` |
@@ -2043,7 +2043,7 @@ The specs, coverage and status below are written by hand. `proof_index.py --chec
 | `ExactLineage` | history, control-plane, log | `Erase/Forks` (`fork_domain_exact`, `fork_retarget_exact`), `Recovery/Successor` (`successor_exact`), `Serve/RestoreChain` (`a_verified_page_is_linked`), `Serve/ForkBirthRetention` (`a_disposed_forked_database_still_finds_its_birth`), `Log/FrameCommitment` (`a_verified_filter_opens_the_signed_salted_digest`); shells `fork-filter-opening`, `restore-chain`, `r79-restore-certificate`, `birth-compose` | partial (census moments and lineage across declared-loss successors are unmodelled) |
 | `LocationTransparency` | control-plane, read | `Serve/Placement` (`placed_chain`, `fresh_head_refuses_an_earlier_placement`), `Serve/ForkBirthRetention` (`a_pool_move_keeps_the_birth_slot`), `Writer/Handoff` (`moved_head_refuses`), `System/Execution/Sessions` (`restart_separates_running_sessions`); shells `pool-due-move`, `owner-feed-routed`, `route-journal`, `sharded-serving` | partial (cut semantics, continuation validity and census continuity across pool moves and follower attachment have no theorem) <br>For a deployment with several groups in flight, the cited theorems over `Run (machine backend)`: proof written, not yet checked ([Several groups in flight](#several-groups-in-flight)) |
 | `VerifiableHistory` | log, history, trust | `Log/FrameCommitment` (`an_honest_frame_reopens_under_its_original_signed_commitment`), `Serve/SealEvidence` (`custody_evidence_is_self_contained_and_authenticates_the_cut`), `Multi/RootChain` (`every_root_s_chain_is_the_log_s_chain_at_its_beacon`), `Serve/RestoreChain` (`a_verified_page_is_linked`), `System/Execution/HeldEvidence` (`held_raw_overlap_matches_stored_digest`), `System/Assumptions` (`CryptoModel.digest_injective`); shells `seal-evidence`, `root-chain`, `cut-verifier`, `cut-certificate`, `frame-commitment` | partial (digests and signatures are an assumed `CryptoModel`; no single verifier theorem from the public root) |
-| `CapabilityIsolation` | trust, transaction | `Trust/ReceiptScope` (`another_actor_cannot_change_lookup`), `Trust/RootStaleness` (`no_write_is_decided_after_the_window`, `nothing_is_admitted_after_the_window`), `Read/Visibility` (`label_noninterference`, `hidden_decision_refuses_before_filter`, `filter_first_discloses_hidden_bit`); Verus `capability_admission`, `receipt_f2`; shells `capability-use`, `decisions-refuse` (DecisionClearance) and the 24 `authz-*.json` rules | partial (credential validation and scoped rights per database, pool, label scope and action are checked statically, not proved; decision noninterference outside cleared support has no theorem, see PROOF-TASKS "Decision clearance noninterference") |
+| `CapabilityIsolation` | trust, transaction | `Trust/ReceiptScope` (`another_actor_cannot_change_lookup`), `Trust/RootStaleness` (`no_write_is_decided_after_the_window`, `nothing_is_admitted_after_the_window`), `Read/Visibility` (`label_noninterference`, `hidden_decision_refuses_before_filter`, `filter_first_discloses_hidden_bit`); Verus `capability_admission`, `receipt_f2`; shells `capability-use`, `decisions-refuse` (DecisionScopeSupport) and the 24 `authz-*.json` rules | partial (credential validation and scoped rights per database, pool, label scope and action are checked statically, not proved; decision noninterference outside cleared support has no theorem, see PROOF-TASKS "Decision clearance noninterference") |
 | `BoundedResources` | read, sql, writer, control-plane | `Query/MemoryAdmission` (rounded grants via `admitted_charge_stays_within_its_limits`, ordinary parent-first `ordinary_charge`, `single_sample`, `residual_polls`), `Query/Controls` (`page_exact_iff`, `funded_cover` for one candidate reservation and one measured window); Verus `limit_bounds`; shells `capacity-refusal`, `quota-backstop`, `head-annex-budget`, `escrow-bounds`, `shard-capacity`, `total-bound` | partial (spill, derivation concurrency, fork-filter ranges and census register entries have no bound theorem) |
 
 ForkStaging::drain reserves one of at most 64 ids before ForkSpace::settle_attached races cancellation against an exact lookup.

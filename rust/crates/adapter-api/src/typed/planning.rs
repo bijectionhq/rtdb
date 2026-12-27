@@ -2,11 +2,11 @@
 //!
 //! Both `rtdb-adapter-server` and remote clients (`crates/rtdb`) share these
 //! encoders, decoders, and structural/receipt checks so bounded request size,
-//! closed enum validation, permutation legality, and disclosure safety match
+//! closed enum validation, permutation legality, and scope safety match
 //! identically across embedded and remote paths.
 
 use rtdb_typed::{
-    algebra::{Disclosure, ValidTime},
+    algebra::{ScopeAdmission, ValidTime},
     model::TableName,
     planning::{
         IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget, PlanChoice,
@@ -125,20 +125,20 @@ fn ordinals_to_wire(places: &[usize], label: &'static str) -> Result<Vec<u32>, S
     planning_step::ordinals(places).ok_or_else(|| invalid(label))
 }
 
-fn disclosure_to_wire(disclosure: Disclosure) -> proto::JoinOrderDisclosure {
+fn admission_to_wire(admission: ScopeAdmission) -> proto::JoinOrderDisclosure {
     proto::JoinOrderDisclosure {
-        per_row_admitted: Some(disclosure.per_row_admitted),
-        clear_fields_only: Some(disclosure.clear_fields_only),
-        erasure_unit_sensitive: Some(disclosure.erasure_unit_sensitive),
-        expiry_enforced: Some(disclosure.expiry_enforced),
+        per_row_admitted: Some(admission.per_row_admitted),
+        clear_fields_only: Some(admission.clear_fields_only),
+        erasure_unit_sensitive: Some(admission.erasure_unit_sensitive),
+        expiry_enforced: Some(admission.expiry_enforced),
     }
 }
 
-fn disclosure_from_wire(wire: Option<&proto::JoinOrderDisclosure>) -> Result<Disclosure, Status> {
-    let lost = || invalid("missing join order disclosure");
+fn admission_from_wire(wire: Option<&proto::JoinOrderDisclosure>) -> Result<ScopeAdmission, Status> {
+    let lost = || invalid("missing join order scope admission");
     let wire = wire.ok_or_else(lost)?;
     planning_step::all_said(wire.per_row_admitted, wire.clear_fields_only, wire.erasure_unit_sensitive, wire.expiry_enforced)
-        .map(|(per_row_admitted, clear_fields_only, erasure_unit_sensitive, expiry_enforced)| Disclosure {
+        .map(|(per_row_admitted, clear_fields_only, erasure_unit_sensitive, expiry_enforced)| ScopeAdmission {
             per_row_admitted,
             clear_fields_only,
             erasure_unit_sensitive,
@@ -264,7 +264,7 @@ fn step_to_wire(step: &JoinOrderStepSpec) -> Result<proto::JoinOrderStepSpec, St
         commutes: step.commutes,
         mode: mode_to_wire(step.mode) as i32,
         unique: step.unique,
-        right_disclosure: Some(disclosure_to_wire(step.right_disclosure)),
+        right_disclosure: Some(admission_to_wire(step.right_admission)),
         right_valid_time: valid_time_to_wire(step.right_valid_time) as i32,
         staged: Some(step.staged),
         base_key_column: step.base_key_column.clone(),
@@ -293,7 +293,7 @@ pub fn plan_join_order_request_to_wire(
         selector: selector.to_wire(),
         wait_millis,
         base_table,
-        base_disclosure: Some(disclosure_to_wire(request.base_disclosure)),
+        base_disclosure: Some(admission_to_wire(request.base_admission)),
         base_valid_time: valid_time_to_wire(request.base_valid_time) as i32,
         base_staged: Some(request.base_staged),
         protected_order_fixed: Some(request.protected_order_fixed),
@@ -342,7 +342,7 @@ fn target_from_wire(wire: Option<&proto::join_order_step_spec::Target>) -> Resul
 fn step_from_wire(wire: &proto::JoinOrderStepSpec) -> Result<JoinOrderStepSpec, Status> {
     check_dependencies(wire.parents.len(), wire.must_precede_by.len())?;
     let mode = mode_from_wire(wire.mode)?;
-    let right_disclosure = disclosure_from_wire(wire.right_disclosure.as_ref())?;
+    let right_admission = admission_from_wire(wire.right_disclosure.as_ref())?;
     let right_valid_time = valid_time_from_wire(wire.right_valid_time)?;
     check_optional_identifier(wire.base_key_column.as_ref(), "invalid join plan base key column")?;
     let target = target_from_wire(wire.target.as_ref())?;
@@ -352,7 +352,7 @@ fn step_from_wire(wire: &proto::JoinOrderStepSpec) -> Result<JoinOrderStepSpec, 
         commutes: wire.commutes,
         mode,
         unique: wire.unique,
-        right_disclosure,
+        right_admission,
         right_valid_time,
         staged: wire.staged.ok_or_else(|| invalid("a join plan step must say whether it reads staged rows"))?,
         base_key_column: wire.base_key_column.clone(),
@@ -369,12 +369,12 @@ pub fn plan_join_order_request_from_wire(
         return Err(invalid("join plan names 1 to 7 relationships"));
     }
     let base_table = wire.base_table.as_ref().map(checked_table_from_wire).transpose()?;
-    let base_disclosure = disclosure_from_wire(wire.base_disclosure.as_ref())?;
+    let base_admission = admission_from_wire(wire.base_disclosure.as_ref())?;
     let base_valid_time = valid_time_from_wire(wire.base_valid_time)?;
     let steps = wire.steps.iter().map(step_from_wire).collect::<Result<Vec<_>, _>>()?;
     let request = JoinOrderPlanRequest {
         base_table,
-        base_disclosure,
+        base_admission,
         base_valid_time,
         base_staged: wire.base_staged.ok_or_else(|| invalid("a join plan must say whether its base reads staged rows"))?,
         protected_order_fixed: wire.protected_order_fixed.ok_or_else(|| invalid("a join plan must say whether its protected order is fixed"))?,
@@ -444,7 +444,7 @@ mod tests {
     use bytes::Bytes;
     use prost::Message as _;
     use rtdb_typed::{
-        algebra::{Disclosure, ValidTime},
+        algebra::{ScopeAdmission, ValidTime},
         model::TableName,
         planning::{
             IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget,
@@ -459,7 +459,7 @@ mod tests {
     fn sample_request() -> JoinOrderPlanRequest {
         JoinOrderPlanRequest {
             base_table: Some(TableName::new("app", "orders").unwrap()),
-            base_disclosure: Disclosure::PUBLIC,
+            base_admission: ScopeAdmission::PUBLIC,
             base_valid_time: ValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,
@@ -471,7 +471,7 @@ mod tests {
                     commutes: true,
                     mode: Mode::Inner,
                     unique: false,
-                    right_disclosure: Disclosure::PUBLIC,
+                    right_admission: ScopeAdmission::PUBLIC,
                     right_valid_time: ValidTime::Atemporal,
                     staged: false,
                     base_key_column: Some("customer_id".into()),
@@ -490,7 +490,7 @@ mod tests {
                     commutes: true,
                     mode: Mode::Left,
                     unique: true,
-                    right_disclosure: Disclosure::PUBLIC,
+                    right_admission: ScopeAdmission::PUBLIC,
                     right_valid_time: ValidTime::Atemporal,
                     staged: false,
                     base_key_column: Some("sku".into()),

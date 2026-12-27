@@ -1,4 +1,4 @@
-//! The labels that a write to state without a label needs. Verus area `label_ceiling`.
+//! The labels that a write to state without a label needs. Verus area `scope_ceiling`.
 
 #![allow(unexpected_cfgs)]
 

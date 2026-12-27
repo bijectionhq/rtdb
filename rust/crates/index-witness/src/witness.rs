@@ -7,7 +7,7 @@ use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
 use rtdb_value::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, scope::ScopeFilter, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_index::total::{Overflow, TotalFrame};
@@ -43,7 +43,7 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x05";
 
     pub fn new(
-        cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: S,
+        cut: TimedCut, incarnation: u64, scope: &ScopeFilter, selection: S,
         footprint: DerivedFootprint<A>, seal_stamp: Timestamp,
     ) -> Self {
         Self {
@@ -63,7 +63,7 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
 
     /// Validate against the same captured incarnation and effective read authority
     /// the evaluator uses. The evaluator also checks that the cut is retained.
-    pub fn check_context(&self, database: [u8; 16], incarnation: u64, scope: &ReaderScope) -> Result<()> {
+    pub fn check_context(&self, database: [u8; 16], incarnation: u64, scope: &ScopeFilter) -> Result<()> {
         if !witness_step::witness_context_matches(
             self.cut.basis.database_id() == database,
             self.incarnation == incarnation,
@@ -1272,8 +1272,8 @@ mod tests {
 
     #[test]
     fn a_witness_is_bounded_and_checks_the_read_scope_and_incarnation() {
-        use rtdb_value::{coord::Cut, labels::LabelScope};
-        let scope = |read, write| ReaderScope::scoped(LabelScope {
+        use rtdb_value::{coord::Cut, scope::ScopeGrant};
+        let scope = |read, write| ScopeFilter::scoped(ScopeGrant {
             read: BTreeSet::from([vec![read]]), write: BTreeSet::from([vec![write]]),
         });
         let table = TableRef::new("app", "docs");
@@ -1292,7 +1292,7 @@ mod tests {
             ([2; 16], 41, scope(9, 8)),
             ([1; 16], 42, scope(9, 8)),
             ([1; 16], 41, scope(8, 8)),
-            ([1; 16], 41, ReaderScope::Unrestricted),
+            ([1; 16], 41, ScopeFilter::Unrestricted),
         ] {
             assert_eq!(decoded.check_context(database, incarnation, &reader).unwrap_err().kind,
                 DerivedReadToken::invalid().kind);
@@ -1308,7 +1308,7 @@ mod tests {
         let ranges = (0..440).map(|member| prefix_range(ordered_place(format!("member{member:04}").as_bytes()))).collect();
         let total = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
-        let witness = WitnessEvidence::new(cut, 41, &ReaderScope::Unrestricted, (),
+        let witness = WitnessEvidence::new(cut, 41, &ScopeFilter::Unrestricted, (),
             DerivedFootprint::summary(section, ranges, total), Timestamp(50));
         assert!(witness.try_encode_as(WitnessEvidence::<(), TotalWitness>::ENCODING, witness_encoding).unwrap().is_none());
         let compact = witness.encode().unwrap().unwrap();
@@ -1325,7 +1325,7 @@ mod tests {
         let key = |number: u16| [ordered_place(b"home"), vec![b'x'; 84], number.to_be_bytes().to_vec()].concat();
         let ranges: Vec<_> = (0..120).map(|number| prefix_range(key(number * 4))).collect();
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
-        let witness = WitnessEvidence::new(cut, 41, &ReaderScope::Unrestricted, selection.clone(),
+        let witness = WitnessEvidence::new(cut, 41, &ScopeFilter::Unrestricted, selection.clone(),
             DerivedFootprint::<TotalWitness>::ranges(section.clone(), ranges.clone()), Timestamp(50));
         assert!(witness.try_encode().unwrap().is_none());
 
@@ -1378,7 +1378,7 @@ mod tests {
         assert_eq!(exact.parts_at(b"away"), [Part::Entries(false)]);
 
         let cut = TimedCut { basis: Cut::new([1; 16], 10), system_time: Timestamp(20) };
-        let witness = WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, b"home".to_vec(), exact, Timestamp(20));
+        let witness = WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, b"home".to_vec(), exact, Timestamp(20));
         let encoded = witness.encode().unwrap().unwrap();
         let decoded: WitnessEvidence<Vec<u8>, TotalWitness> = WitnessEvidence::decode(&encoded).unwrap();
         assert_eq!(decoded, witness);

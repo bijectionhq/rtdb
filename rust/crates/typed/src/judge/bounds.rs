@@ -79,7 +79,7 @@ use shifts::Shifts;
 use verdict::{Netted, earliest, gathered, netted};
 
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
-use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority, rows::gather, tighter_limit::tighter_limit};
+use rtdb_value::{coord::{HOME_OWNER, Version}, scope::BoundAuthority, rows::gather, tighter_limit::tighter_limit};
 
 use super::{AtCommit, Overlay, own_write::{Ended, OwnTable}};
 use crate::{

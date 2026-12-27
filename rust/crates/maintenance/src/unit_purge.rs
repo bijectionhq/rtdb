@@ -31,7 +31,7 @@ use rtdb_catalog::{
     unit_fingerprint,
 };
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::{SpaceId, Version}, error::{Anomaly, Result}, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::{SpaceId, Version}, error::{Anomaly, Result}, id::TableRef, object::ObjectName, timestamp::Timestamp, key_id::KeyId};
 
 use crate::{held_step::{Due, earliest_due}, jobs::standing_step::{Owed, all_in_time}, walk::{each, unless_failed}};
 
@@ -203,7 +203,7 @@ impl TableSegments {
 
 /// The earliest deadline of the `due` units that the fail-safe `evidence` of a file does not rule out.
 fn admitted_due(evidence: &FailSafe, due: &[Due]) -> Option<i64> {
-    earliest_due(due, |unit: &[u8; 32]| unit_purge_step::may_hold(evidence.may_hold([UnitDigest(*unit)]).ok()))
+    earliest_due(due, |unit: &[u8; 32]| unit_purge_step::may_hold(evidence.may_hold([KeyId(*unit)]).ok()))
 }
 
 fn bring_forward(earliest: &mut BTreeMap<ObjectName, i64>, file: ObjectName, erase_by: i64) {
@@ -362,7 +362,7 @@ fn closed_units(closed: &LineageErasures) -> impl Iterator<Item = Due> + '_ {
 }
 
 /// Whether the Bloom filter of `file` does not rule `unit` out. It rules out nothing if there is none, or if it cannot be read.
-fn admitted_by_filter(file: &publication::File, unit: &[u8; 32]) -> bool { file.may_contain_units([UnitDigest(*unit)]).unwrap_or(true) }
+fn admitted_by_filter(file: &publication::File, unit: &[u8; 32]) -> bool { file.may_contain_units([KeyId(*unit)]).unwrap_or(true) }
 
 /// The earliest deadline of the `due` units that `file` holds, by its Bloom filter and its exact `set`. A file with no set may
 /// hold every unit that the filter does not rule out.
@@ -407,7 +407,7 @@ mod tests {
         ).unwrap()
     }
 
-    fn unit(seed: u8) -> UnitDigest { UnitDigest::of(&[seed]) }
+    fn unit(seed: u8) -> KeyId { KeyId::of(&[seed]) }
 
     fn due(seed: u8, days: i64) -> Due { Due { unit: unit(seed).0, erase_by: days * DAY } }
 

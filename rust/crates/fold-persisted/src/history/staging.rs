@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, num::NonZeroU64};
 
 use prost::Message as _;
 use rtdb_format::cow_page::RootRef;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, SchemaId}, timestamp::Timestamp, unit_digest::{ProtectedUnits, UnitDigest}};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, SchemaId}, timestamp::Timestamp, key_id::{ProtectedUnits, KeyId}};
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
@@ -73,8 +73,8 @@ impl StagingPartRef {
     }
 
     /// A clear tree never carries protected units.
-    pub fn units(&self) -> &BTreeSet<UnitDigest> {
-        static EMPTY: BTreeSet<UnitDigest> = BTreeSet::new();
+    pub fn units(&self) -> &BTreeSet<KeyId> {
+        static EMPTY: BTreeSet<KeyId> = BTreeSet::new();
         match &self.body {
             PartBody::Tree(_) => &EMPTY,
             PartBody::Protected { units, .. } => units.units(),
@@ -150,7 +150,7 @@ impl StagingPartRef {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let wire = part_proto::PublicationPartRef::decode(bytes).map_err(|_| invalid())?;
-        let units: BTreeSet<_> = wire.units.into_iter().map(|unit| unit.try_into().map(UnitDigest).map_err(|_| invalid())).collect::<Result<_>>()?;
+        let units: BTreeSet<_> = wire.units.into_iter().map(|unit| unit.try_into().map(KeyId).map_err(|_| invalid())).collect::<Result<_>>()?;
         let body_bytes = wire.body_bytes.ok_or_else(invalid)?;
         let body = match (wire.root, ProtectedUnits::new(units)) {
             (Some(root), None) if wire.protected_pages.is_empty() => PartBody::Tree(RootRef::decode(&root)?),

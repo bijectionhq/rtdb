@@ -12,7 +12,7 @@ use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_typed::generation_floor::GenerationLease;
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind}, hash::Digest, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp};
+use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind}, hash::Digest, scope::DecisionScope, retry_identity::RetryIdentity, timestamp::Timestamp};
 use rtdb_domain::{admission::WriteAdmission, cell::CellRange};
 use sha2::{Digest as _, Sha256};
 use tonic::Status;
@@ -112,7 +112,7 @@ struct PublishOrder {
     change: Change,
     writer: WriterBinding,
     id: PublicationId,
-    visibility: DecisionVisibility,
+    visibility: DecisionScope,
     write_admission: Option<WriteAdmission>,
 }
 

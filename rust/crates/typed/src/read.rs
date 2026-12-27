@@ -30,7 +30,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
     index_key::{KeyRange, KeyRanges, split_ordered_place_cow},
-    labels::{ReaderScope, RowAccess},
+    scope::{ScopeFilter, RowAccess},
     place::{family_of, row_key, split_key},
 };
 use rtdb_domain::{
@@ -133,7 +133,7 @@ pub(crate) use held::Reach;
 use minimum::{minimum_answer, ordered_minimum};
 use page_bytes::{PageBytes, Room};
 use point_ids::point_ids;
-use reader_reach::{Opens, Sight, opens, serves_in_order};
+use reader_reach::{Opens, ScopeReach, opens, serves_in_order};
 
 /// The caller's managed writer scope, when the request names an epoch.
 pub struct ReadIndexScope {
@@ -772,7 +772,7 @@ fn held_entries(
 }
 
 async fn indexed_members<S: SectionSource>(
-    captured: &S, defined: &Defined, membership: MembershipOperand<'_>, family: &[u8], scope: &ReaderScope,
+    captured: &S, defined: &Defined, membership: MembershipOperand<'_>, family: &[u8], scope: &ScopeFilter,
     cut: Cut, budget: &mut S::Budget, mut observation: Option<&mut Sha256>,
 ) -> Result<(BTreeSet<Vec<u8>>, MembershipRange)> {
     let table = defined.def.table.table_ref();
@@ -806,7 +806,7 @@ async fn indexed_members<S: SectionSource>(
 
 /// Resolve one admitted place set, retaining every registry interval and deduplicating the destinations.
 pub(crate) async fn resolve_place_set<S: SectionSource>(
-    source: &S, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut, scope: &ReaderScope,
+    source: &S, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut, scope: &ScopeFilter,
     budget: &mut S::Budget, mut registry: Option<&mut Sha256>,
 ) -> Result<(BTreeSet<Vec<u8>>, Vec<MembershipRange>)> {
     let mut members = BTreeSet::new();
@@ -1053,7 +1053,7 @@ impl<'q> TypedPages<'q> {
     /// Answers the plan at the section source's pinned cut.
     pub async fn evaluate<S: SectionSource>(
         self, captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>,
-        cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+        cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     ) -> Result<ReadResult> {
         self.check()?;
         let result = evaluate_pages(
@@ -1111,7 +1111,7 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
 #[allow(clippy::too_many_arguments)]
 async fn evaluate_pages<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
     if queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. } | Shape::NearestJoin { .. })) {
@@ -1245,7 +1245,7 @@ fn record_refused(clocked: bool, mut parts: Vec<QueryWork>, refused: &ReadReport
 /// The digest that a cursor of the spatial join `query` belongs to, over the request, its reader and the two projections it
 /// reads. Checks the join and the cut of the cursor it resumes from.
 fn spatial_binding<S: SectionSource>(
-    captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ReaderScope,
+    captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ScopeFilter,
     erasures: [u8; 32], incarnation: u64,
 ) -> Result<Sha256> {
     let Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
@@ -1369,7 +1369,7 @@ fn spatial_right_page(side: Option<TypedAnswer>, probe: &Query, cut: Cut, remain
 #[allow(clippy::too_many_arguments)]
 async fn join_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
     let Shape::SpatialJoin { index, right, project, limit, after, .. } = &query.shape else { return Err(crate::query::other_shape()) };
@@ -1427,7 +1427,7 @@ async fn join_answer<S: SectionSource>(
 /// The digest that a cursor of the nearest join `query` belongs to, over the request, its reader and the two projections it
 /// ranks by. Checks the join and the cursor it resumes from.
 fn nearest_binding<S: SectionSource>(
-    captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ReaderScope,
+    captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ScopeFilter,
     erasures: [u8; 32], incarnation: u64,
 ) -> Result<Sha256> {
     let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &query.shape else { return Err(crate::query::other_shape()) };
@@ -1468,7 +1468,7 @@ fn nearest_resume(binding: &Sha256, cut: Cut, left: Option<crate::query::RankedC
 #[allow(clippy::too_many_arguments)]
 async fn join_side<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>, parts: &mut Vec<QueryWork>,
 ) -> Result<Option<TypedAnswer>> {
     let sub_report = ReadReport::from(clock.is_some());
@@ -1518,7 +1518,7 @@ fn project_nearest_left(left: &Shape, page: &mut RankedPage<AdapterRow>) -> Resu
 #[allow(clippy::too_many_arguments)]
 async fn nearest_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
     let Shape::NearestJoin { left, origin, right, per, .. } = &query.shape else { return Err(crate::query::other_shape()) };
@@ -1564,10 +1564,10 @@ async fn nearest_answer<S: SectionSource>(
 #[allow(clippy::too_many_arguments)]
 async fn answer_at<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
     page_limit: impl Fn(usize) -> Option<u64> + Sync,
 ) -> Result<Vec<TypedAnswer>> {
-    if !read_step::admits_describe_scope(queries.iter().any(Query::is_describe), scope == &ReaderScope::Unrestricted) {
+    if !read_step::admits_describe_scope(queries.iter().any(Query::is_describe), scope == &ScopeFilter::Unrestricted) {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
     }
@@ -1819,7 +1819,7 @@ async fn answer_at<S: SectionSource>(
                         &defined.def,
                         visibility.is_some(),
                         access,
-                    ) && scope == &ReaderScope::Unrestricted;
+                    ) && scope == &ScopeFilter::Unrestricted;
                     let props = table_scan_properties(&defined.def, access, false);
                     let scan = plan_scan(ScanPlanInputs {
                         properties: &props,
@@ -1856,7 +1856,7 @@ async fn answer_at<S: SectionSource>(
                             &defined.def,
                             visibility.is_some(),
                             access,
-                        ) && scope == &ReaderScope::Unrestricted;
+                        ) && scope == &ScopeFilter::Unrestricted;
                         let props = table_scan_properties(&defined.def, access, false);
                         let scan = plan_scan(ScanPlanInputs {
                             properties: &props,
@@ -1897,7 +1897,7 @@ async fn answer_at<S: SectionSource>(
                         &defined.def,
                         visibility.is_some(),
                         access,
-                    ) && scope == &ReaderScope::Unrestricted;
+                    ) && scope == &ScopeFilter::Unrestricted;
                     let props = table_scan_properties(&defined.def, access, false);
                     let scan = plan_scan(ScanPlanInputs {
                         properties: &props,
@@ -1942,7 +1942,7 @@ async fn answer_at<S: SectionSource>(
                                     &defined.def,
                                     visibility.is_some(),
                                     access,
-                                ) && scope == &ReaderScope::Unrestricted;
+                                ) && scope == &ScopeFilter::Unrestricted;
                                 let props = table_scan_properties(&defined.def, access, false);
                                 let scan = plan_scan(ScanPlanInputs {
                                     properties: &props,
@@ -1976,7 +1976,7 @@ async fn answer_at<S: SectionSource>(
                                     &defined.def,
                                     visibility.is_some(),
                                     access,
-                                ) && scope == &ReaderScope::Unrestricted;
+                                ) && scope == &ScopeFilter::Unrestricted;
                                 let props = table_scan_properties(&defined.def, access, false);
                                 let scan = plan_scan(ScanPlanInputs {
                                     properties: &props,
@@ -2083,16 +2083,16 @@ async fn answer_at<S: SectionSource>(
                     let at: BTreeSet<_> = at.collect();
                     let (key, entries, choice) = costed_seek(captured, seek, &at, cut.system_time.0, admission).await?;
                     if let Some(report) = work.get_mut(number) {
-                        let disclosure = table_disclosure(&defined.def, access);
+                        let scope_admission = table_admission(&defined.def, access);
                         let allow_cost = table_allow_cost_alternatives(
                             &defined.def,
                             visibility.is_some(),
                             access,
-                        ) && scope == &ReaderScope::Unrestricted;
-                        if scope == &ReaderScope::Unrestricted {
+                        ) && scope == &ScopeFilter::Unrestricted;
+                        if scope == &ScopeFilter::Unrestricted {
                             report.choice = Some(choice);
                         }
-                        report.set_plan(scan_receipt_from_choice(&choice, &disclosure, allow_cost, false));
+                        report.set_plan(scan_receipt_from_choice(&choice, &scope_admission, allow_cost, false));
                     }
                     probed.push((key.arity, entries));
                     chosen.insert(number, key);
@@ -2148,10 +2148,10 @@ async fn answer_at<S: SectionSource>(
                     &defined.def,
                     visibility.is_some(),
                     access,
-                ) && scope == &ReaderScope::Unrestricted;
+                ) && scope == &ScopeFilter::Unrestricted;
                 if every && has_seek {
-                    let disclosure = table_disclosure(&defined.def, access);
-                    work[number].set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &disclosure, allow_cost, true));
+                    let scope_admission = table_admission(&defined.def, access);
+                    work[number].set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &scope_admission, allow_cost, true));
                 } else if work[number].plan.is_none() {
                     let props = table_scan_properties(&defined.def, access, false);
                     let scan = plan_scan(ScanPlanInputs {
@@ -2284,8 +2284,8 @@ fn table_allow_cost_alternatives(def: &TableDef, has_visibility: bool, access: R
     access == RowAccess::All && !has_visibility && def.place_by.is_none() && !def.expires
 }
 
-fn table_disclosure(def: &TableDef, access: RowAccess<'_>) -> crate::algebra::Disclosure {
-    crate::algebra::Disclosure {
+fn table_admission(def: &TableDef, access: RowAccess<'_>) -> crate::algebra::ScopeAdmission {
+    crate::algebra::ScopeAdmission {
         per_row_admitted: access != RowAccess::All,
         clear_fields_only: access != RowAccess::Hidden,
         erasure_unit_sensitive: false,
@@ -2298,7 +2298,7 @@ fn table_scan_properties(def: &TableDef, access: RowAccess<'_>, paged: bool) -> 
         Vec::new(),
         false,
         if def.valid_time() { crate::algebra::ValidTime::FixedInstant } else { crate::algebra::ValidTime::Atemporal },
-        table_disclosure(def, access),
+        table_admission(def, access),
         paged,
         None,
     )
@@ -2443,7 +2443,7 @@ pub struct SubjectCandidates {
 #[allow(clippy::too_many_arguments)]
 pub async fn read_subject_candidates<S: SectionSource>(
     source: &S, budget: &mut S::Budget, defined: &Defined, query: &Query,
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64,
     after: Option<SubjectCandidatePosition>, limit: std::num::NonZeroU32,
 ) -> Result<SubjectCandidates> {
     let Shape::Rows { order, after: None, .. } = &query.shape else {
@@ -2481,14 +2481,14 @@ pub async fn read_subject_candidates<S: SectionSource>(
 pub fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
     let places = predicate.closed_places();
     let all_labelled = places.is_some_and(|places| places.iter().all(|place| !place.is_empty() && access.admits(Some(place))));
-    serves_in_order(sight(access), visibility == Some(crate::model::PLACE), places.is_some(), all_labelled)
+    serves_in_order(scope_reach(access), visibility == Some(crate::model::PLACE), places.is_some(), all_labelled)
 }
 
-fn sight(access: RowAccess<'_>) -> Sight {
+fn scope_reach(access: RowAccess<'_>) -> ScopeReach {
     match access {
-        RowAccess::All => Sight::Every,
-        RowAccess::Labels(_) => Sight::Labelled,
-        RowAccess::Hidden => Sight::Nothing,
+        RowAccess::All => ScopeReach::Every,
+        RowAccess::Labels(_) => ScopeReach::Labelled,
+        RowAccess::Hidden => ScopeReach::Nothing,
     }
 }
 
@@ -2517,7 +2517,7 @@ impl<'a> RankedAccess<'a> {
     pub(crate) fn scope(
         places: BTreeSet<Vec<u8>>, visibility: Option<&str>, access: RowAccess<'a>,
     ) -> (BTreeSet<Vec<u8>>, Self) {
-        match (opens(sight(access), visibility == Some(crate::model::PLACE)), access) {
+        match (opens(scope_reach(access), visibility == Some(crate::model::PLACE)), access) {
             (Opens::Every, _) => (places, Self::Unrestricted),
             (Opens::AdmittedPlaces, _) =>
                 (places.into_iter().filter(|place| access.admits(Some(place))).collect(), Self::AdmittedPlaces),
@@ -3898,7 +3898,7 @@ async fn total_answer<S: SectionSource>(
     access: RowAccess<'_>, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     if let Some(work) = &mut work {
-        let disclosure = table_disclosure(&defined.def, access);
+        let scope_admission = table_admission(&defined.def, access);
         let allow_cost = table_allow_cost_alternatives(&defined.def, label_column.is_some(), access);
         work.path(AccessPath::Total, Some(name));
         work.set_plan(
@@ -3907,7 +3907,7 @@ async fn total_answer<S: SectionSource>(
                 PhysicalStrategy::GroupIndexOnly,
                 SelectionBasis::DeclarativePreference,
             )
-            .sanitize_for_disclosure(&disclosure, allow_cost),
+            .sanitize_for_scope(&scope_admission, allow_cost),
         );
     }
     let Some(kind @ IndexKind::Total { group_by, sums, overflow, .. }) = defined.def.index(name).map(|index| &index.kind) else {

@@ -44,7 +44,7 @@ enum Fresh<'s> {
         decided: Box<DecidedSubmit>,
         advance: rtdb_value::epochs::StructuralMask,
         reflected: Cow<'s, CarryBook>,
-        erased: BTreeSet<UnitDigest>,
+        erased: BTreeSet<KeyId>,
     },
 }
 
@@ -52,13 +52,13 @@ enum Fresh<'s> {
 struct Verdict {
     resolution: Resolution,
     identity: Option<decided::Identity>,
-    read_units: BTreeSet<UnitDigest>,
+    read_units: BTreeSet<KeyId>,
     folded: Folded,
 }
 
 /// Reads into `view` what the judge names as unread, or gives its answer.
 fn read_unread<'a>(
-    verdict: Result<Resolution, Refusal>, view: &mut PredecessorView<'a>, request: &'a Submit, visibility: &DecisionVisibility,
+    verdict: Result<Resolution, Refusal>, view: &mut PredecessorView<'a>, request: &'a Submit, visibility: &DecisionScope,
 ) -> Result<Option<Resolution>, Refusal> {
     match verdict {
         Err(Refusal::ArmObservationsUnread(branch)) => view.observe_arm(request, branch),
@@ -78,7 +78,7 @@ impl MemoryDatabase {
         self
     }
 
-    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
+    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp) -> Result<Evidence, Refusal> {
         self.submit_ordered(request, principal, visibility, time, &reservation::Order::default()).unticketed()
     }
 
@@ -128,7 +128,7 @@ impl MemoryDatabase {
         self.reservations.reserve(self.id, self.state.incarnation, previous, now, deadline, limits)
     }
 
-    fn reservation_footprint(&self, submit: &Submit, failed: usize, scope: &ReaderScope) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
+    fn reservation_footprint(&self, submit: &Submit, failed: usize, scope: &ScopeFilter) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
         use reservation::{Footprint, Refusal::InvalidFootprint};
         let invalid = |_| InvalidFootprint;
         if !submissions_step::guard_count_within_envelope(
@@ -160,7 +160,7 @@ impl MemoryDatabase {
 
     /// A deferred decision has no effects. The owner may order it again after the earlier turn ends or lapses.
     pub fn submit_ordered(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
         order: &reservation::Order<'_>,
     ) -> SubmitOrder {
         self.submit_ordered_with_erasure(request, principal, visibility, time, order, None, None)
@@ -169,7 +169,7 @@ impl MemoryDatabase {
     /// Order the submit with erasure-family evidence bound to its retained receipt.
     /// A generation lease admits new nonheld generation units at the ordered time.
     pub fn submit_ordered_with_erasure(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> SubmitOrder {
         self.submit_ordered_with_epochs(request, principal, visibility, time, order, cover, lease, None)
@@ -190,7 +190,7 @@ impl MemoryDatabase {
 
     /// The exclusive ordering owner checks a fresh decision before spending a reservation or judging any guard.
     pub fn submit_ordered_with_epochs(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
         epochs: Option<&rtdb_value::epochs::EpochExpectation>,
     ) -> Result<SubmitOrder, rtdb_value::epochs::EpochRefusal> {
@@ -212,7 +212,7 @@ impl MemoryDatabase {
     /// On a volatile path ordering installs the decision in the shared family.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn submit_ordered_recording(
-        &mut self, prepared: &PreparedSubmission<'_>, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
+        &mut self, prepared: &PreparedSubmission<'_>, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
         epochs: Option<&rtdb_value::epochs::EpochExpectation>,
     ) -> Result<(SubmitOrder, Option<DecidedSubmit>), rtdb_value::epochs::EpochRefusal> {
@@ -294,7 +294,7 @@ impl MemoryDatabase {
 
     fn retained_receipt(
         &self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity,
-        family: &purge::Family, erased: &BTreeSet<UnitDigest>,
+        family: &purge::Family, erased: &BTreeSet<KeyId>,
     ) -> Option<RetainedReceipt<&Recorded>> {
         self.receipts.get(&rtdb_typed::submit::receipt_key(principal, key)).map(|receipt| {
             receipt.read(erased, |folded, since| family.reached_since(DatabaseId(self.id), folded, since))
@@ -337,7 +337,7 @@ impl MemoryDatabase {
     }
 
     fn decide_ordered(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
         turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
         if !self.retention.has_settlements() {
@@ -356,7 +356,7 @@ impl MemoryDatabase {
 
     #[allow(clippy::too_many_arguments)]
     fn decide_unsettled(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
         turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
         self.require_admission(request, visibility)?;
@@ -384,7 +384,7 @@ impl MemoryDatabase {
     }
 
     /// Refuses a request that this engine takes from nobody, or not from this caller. No row is read before that.
-    fn require_admission(&self, request: &Submit, visibility: &DecisionVisibility) -> Result<(), Refusal> {
+    fn require_admission(&self, request: &Submit, visibility: &DecisionScope) -> Result<(), Refusal> {
         self.require_submit_scope(request)?;
         request.require_reaction_admission(false).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         // The right comes before any row is read, so a refusal for it tells nothing of one.
@@ -398,7 +398,7 @@ impl MemoryDatabase {
     /// Judges an admitted request over the erases that `family` holds now. Nothing of this member changes.
     #[allow(clippy::too_many_arguments)]
     fn judge_fresh(
-        &self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
+        &self, request: &Submit, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
         cover: Option<u64>, lease: Option<&GenerationLease>, family: &purge::Family,
     ) -> Result<Fresh<'_>, Refusal> {
         let id = DatabaseId(self.id);
@@ -432,9 +432,9 @@ impl MemoryDatabase {
     /// Asks the judge until it has read what its answer needs.
     #[allow(clippy::too_many_arguments)]
     fn judge_over(
-        &self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, at: SubmissionTime,
+        &self, request: &Submit, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
         cover: Option<u64>, lease: Option<&GenerationLease>,
-        (family, erased, reflected): (&purge::Family, &BTreeSet<UnitDigest>, &CarryBook),
+        (family, erased, reflected): (&purge::Family, &BTreeSet<KeyId>, &CarryBook),
     ) -> Result<Verdict, Refusal> {
         let time = at.stamp;
         let binding_time = rtdb_typed::erase::binding::BindingTime::new(
@@ -467,7 +467,7 @@ impl MemoryDatabase {
 
     /// Admits the lanes and the definitions of a decision, and says which epochs it advances.
     fn admitted_advance(
-        &self, request: &Submit, decided: &DecidedSubmit, erased: &BTreeSet<UnitDigest>,
+        &self, request: &Submit, decided: &DecidedSubmit, erased: &BTreeSet<KeyId>,
     ) -> Result<rtdb_value::epochs::StructuralMask, Refusal> {
         let incompatible = |table: TableName| {
             decided.branch().and_then(|branch| request.incompatible_definition(branch, &table)).expect("a refused definition was submitted")
@@ -535,7 +535,7 @@ impl MemoryDatabase {
 
     pub fn exec_procedure(
         &mut self, registry: &rtdb_typed::procedure::Registry, call: rtdb_typed::procedure::ExecProcedure,
-        principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        principal: Digest, visibility: &DecisionScope, time: Timestamp,
     ) -> Result<Result<Evidence, Refusal>, rtdb_typed::procedure::Refusal> {
         if !submissions_step::procedure_epoch_matches(call.epoch, self.procedure_epoch()) {
             return Err(rtdb_typed::procedure::Refusal::Epoch);

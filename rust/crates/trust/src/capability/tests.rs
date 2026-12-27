@@ -95,7 +95,7 @@ fn admits_a_canonical_cose_chain_and_checks_pure_birth_key_and_label_coverage() 
     let root_signer = signer(1);
     let delegate_signer = signer(2);
     let roots = register_root(single(&root_signer), Coverage::Cell, RightSet::ALL);
-    let labels = LabelCoverage::Only(LabelScope {
+    let labels = LabelCoverage::Only(ScopeGrant {
         read: BTreeSet::from([b"a".to_vec(), b"b".to_vec()]),
         write: BTreeSet::from([b"a".to_vec()]),
     });
@@ -118,7 +118,7 @@ fn admits_a_canonical_cose_chain_and_checks_pure_birth_key_and_label_coverage() 
     assert!(leaf.coverage.admits(AccessTarget::Database {
         id: DB,
         birth_key: &[10],
-        labels: &LabelCoverage::Only(LabelScope {
+        labels: &LabelCoverage::Only(ScopeGrant {
             read: BTreeSet::from([b"a".to_vec()]),
             write: BTreeSet::new(),
         }),
@@ -1000,7 +1000,7 @@ fn only_whole_cell_coverage_admits_the_cell_wide_route_read() {
 #[test]
 fn a_grant_reaches_a_target_and_covers_a_grant_by_one_rule() {
     let range = |start: &[u8], end: Option<&[u8]>| KeyRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap();
-    let labels = |names: &[&[u8]]| LabelCoverage::Only(LabelScope {
+    let labels = |names: &[&[u8]]| LabelCoverage::Only(ScopeGrant {
         read: names.iter().map(|name| name.to_vec()).collect(), write: Default::default(),
     });
     let database = |id: u8, key: &[u8], labels: LabelCoverage| Coverage::Database { id: [id; 16], birth_key: key.to_vec(), labels };
@@ -1037,7 +1037,7 @@ fn a_last_link_that_names_more_than_its_delegate_has_is_refused() {
     let (root_signer, delegate_signer) = (signer(1), signer(2));
     let read = RightSet::only(Right::Read);
     let roots = register_root(single(&root_signer), Coverage::Cell, read);
-    let labels = |read: &[&[u8]], write: &[&[u8]]| LabelCoverage::Only(LabelScope {
+    let labels = |read: &[&[u8]], write: &[&[u8]]| LabelCoverage::Only(ScopeGrant {
         read: read.iter().map(|label| label.to_vec()).collect(), write: write.iter().map(|label| label.to_vec()).collect(),
     });
     let held = db_coverage(DB, &[10], labels(&[b"a", b"c"], &[b"a"]));
@@ -1078,7 +1078,7 @@ fn a_ceiling_that_restricts_a_whole_kind_is_refused() {
 
     let labels = |text: &str| serde_json::from_str::<LabelCoverage>(text);
     assert_eq!(labels(r#"{"kind":"all"}"#).unwrap(), LabelCoverage::All);
-    assert_eq!(labels(r#"{"kind":"only","read":[],"write":[]}"#).unwrap(), LabelCoverage::Only(LabelScope::default()));
+    assert_eq!(labels(r#"{"kind":"only","read":[],"write":[]}"#).unwrap(), LabelCoverage::Only(ScopeGrant::default()));
     for refused in [r#"{"kind":"all","read":[],"write":[]}"#, r#"{"kind":"only","read":[],"write":[],"except":[]}"#] {
         assert!(labels(refused).is_err(), "{refused}");
     }

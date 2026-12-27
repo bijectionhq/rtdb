@@ -21,7 +21,7 @@
         "rust/crates/typed/src/seek.rs"
       ],
       "require": {
-        "unit posting membership uses the same held selection": "units\\.iter\\(\\)\\.map\\(\\|unit\\| \\(Index::Units\\.of\\(table\\), UnitDigest::of\\(unit\\)\\.0\\)\\)\\.collect\\(\\)[\\s\\S]*?row_postings::put_postings\\(unit_digests\\(table, &row\\.units\\), expires,"
+        "unit posting membership uses the same held selection": "units\\.iter\\(\\)\\.map\\(\\|unit\\| \\(Index::Units\\.of\\(table\\), KeyId::of\\(unit\\)\\.0\\)\\)\\.collect\\(\\)[\\s\\S]*?row_postings::put_postings\\(unit_digests\\(table, &row\\.units\\), expires,"
       }
     },
     {
@@ -39,7 +39,7 @@
         "rust/crates/typed-memory/src/memory/purge.rs"
       ],
       "require": {
-        "embedded retained hold capture seeks only the selected unit posting prefixes": "for\\s*\\(position,\\s*state,\\s*feed\\)\\s*in\\s*member\\.newest_first\\(\\)\\?\\s*\\{[\\s\\S]*?\\(digests, closed\\) = Self::hold_state_tables\\(&state, digests, units, closed, &mut incarnations, &mut seen, &mut copies\\);[\\s\\S]*?fn hold_state_tables\\([\\s\\S]*?let holds = \\|event: &Event\\| Self::event_holds_units\\(event, units\\);\\s*for \\(name, table\\) in &state\\.tables \\{\\s*if name\\.is_legal_hold\\(\\) \\|\\| !incarnations\\.insert\\(\\(state\\.incarnation, name\\.clone\\(\\), table\\.generation\\)\\) \\{ continue; \\}\\s*for\\s*event\\s*in\\s*table\\.unit_events\\(&digests\\)\\s*\\.filter\\(\\|event\\|\\s*holds\\(event\\)\\s*&&\\s*!event\\.erased\\(&closed\\)\\s*&&\\s*seen\\.insert\\(event\\.version\\)\\)[\\s\\S]*?pub\\(super\\) fn unit_row_keys\\(&self, units: &BTreeSet<UnitDigest>\\) -> BTreeSet<Vec<u8>> \\{\\s*units\\.iter\\(\\)\\.flat_map\\(\\|unit\\|\\s*\\{\\s*self\\.unit_keys\\.range\\(unit\\.0\\.to_vec\\(\\)\\.\\.\\)\\.take_while\\(move\\s*\\|key\\|\\s*key\\.starts_with\\(&unit\\.0\\)\\)\\s*\\.filter_map\\(\\|key\\|\\s*rtdb_typed::seek::unit_row\\(key\\)\\)\\s*\\}\\)\\.collect\\(\\)\\s*\\}\\s*fn unit_events<'a>\\(&'a self, units: &BTreeSet<UnitDigest>\\) -> impl Iterator<Item = &'a Event> \\{\\s*self\\.unit_row_keys\\(units\\)\\.into_iter\\(\\)\\.filter_map\\(move\\s*\\|key\\|\\s*self\\.rows\\.get\\(&key\\)\\)\\.flat_map\\(EventList::iter\\)"
+        "embedded retained hold capture seeks only the selected unit posting prefixes": "for\\s*\\(position,\\s*state,\\s*feed\\)\\s*in\\s*member\\.newest_first\\(\\)\\?\\s*\\{[\\s\\S]*?\\(digests, closed\\) = Self::hold_state_tables\\(&state, digests, units, closed, &mut incarnations, &mut seen, &mut copies\\);[\\s\\S]*?fn hold_state_tables\\([\\s\\S]*?let holds = \\|event: &Event\\| Self::event_holds_units\\(event, units\\);\\s*for \\(name, table\\) in &state\\.tables \\{\\s*if name\\.is_legal_hold\\(\\) \\|\\| !incarnations\\.insert\\(\\(state\\.incarnation, name\\.clone\\(\\), table\\.generation\\)\\) \\{ continue; \\}\\s*for\\s*event\\s*in\\s*table\\.unit_events\\(&digests\\)\\s*\\.filter\\(\\|event\\|\\s*holds\\(event\\)\\s*&&\\s*!event\\.erased\\(&closed\\)\\s*&&\\s*seen\\.insert\\(event\\.version\\)\\)[\\s\\S]*?pub\\(super\\) fn unit_row_keys\\(&self, units: &BTreeSet<KeyId>\\) -> BTreeSet<Vec<u8>> \\{\\s*units\\.iter\\(\\)\\.flat_map\\(\\|unit\\|\\s*\\{\\s*self\\.unit_keys\\.range\\(unit\\.0\\.to_vec\\(\\)\\.\\.\\)\\.take_while\\(move\\s*\\|key\\|\\s*key\\.starts_with\\(&unit\\.0\\)\\)\\s*\\.filter_map\\(\\|key\\|\\s*rtdb_typed::seek::unit_row\\(key\\)\\)\\s*\\}\\)\\.collect\\(\\)\\s*\\}\\s*fn unit_events<'a>\\(&'a self, units: &BTreeSet<KeyId>\\) -> impl Iterator<Item = &'a Event> \\{\\s*self\\.unit_row_keys\\(units\\)\\.into_iter\\(\\)\\.filter_map\\(move\\s*\\|key\\|\\s*self\\.rows\\.get\\(&key\\)\\)\\.flat_map\\(EventList::iter\\)"
       }
     },
     {
@@ -59,7 +59,7 @@
         "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
-        "a version's stored attachment digest is taken from its attachment cell": "attached\\(first, \\|digest\\| <\\[u8; 32\\]>::try_from\\(digest\\)\\.map\\(UnitDigest\\)[\\s\\S]*?\\n    attached\\(first, UnitDigest::of\\)\\.ok_or_else\\(unlisted_units\\)"
+        "a version's stored attachment digest is taken from its attachment cell": "attached\\(first, \\|digest\\| <\\[u8; 32\\]>::try_from\\(digest\\)\\.map\\(KeyId\\)[\\s\\S]*?\\n    attached\\(first, KeyId::of\\)\\.ok_or_else\\(unlisted_units\\)"
       }
     },
     {
@@ -96,7 +96,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/unit_digest/generation_name.rs"
+        "rust/crates/value/src/key_id/generation_name.rs"
       ],
       "require": {
         "generation selection binds both the protection and the exact generation": "unit\\.extend_from_slice\\(DOMAIN\\);\\s*let named = image\\(&self\\);\\s*unit\\.extend_from_slice\\(&named\\);"
@@ -112,10 +112,10 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/labels.rs"
+        "rust/crates/value/src/scope.rs"
       ],
       "require": {
-        "held reads are governed by hold ID": "pub fn builtin\\(table: &crate::id::TableRef\\) -> Option<&'static Self> \\{\\s*static HELD:[^\\n]*?Visibility \\{ column: \"hold\"\\.into\\(\\) \\}\\);\\s*table\\.is_legal_hold\\(\\)\\.then\\(\\|\\| &\\*HELD\\)"
+        "held reads are governed by hold ID": "pub fn builtin\\(table: &crate::id::TableRef\\) -> Option<&'static Self> \\{\\s*static HELD:[^\\n]*?ScopeTagColumn \\{ column: \"hold\"\\.into\\(\\) \\}\\);\\s*table\\.is_legal_hold\\(\\)\\.then\\(\\|\\| &\\*HELD\\)"
       }
     },
     {
@@ -147,7 +147,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "an untyped write is applied only from an arm that was cleared whole": "pub\\(super\\) fn execute\\(&mut self, arm: &ClearedArm<'_>, visibility: &DecisionVisibility\\) -> Result<\\(\\)> \\{\\s*let effects = arm\\.effects\\(\\);\\s*self\\.author = arm\\.author\\(\\);"
+        "an untyped write is applied only from an arm that was cleared whole": "pub\\(super\\) fn execute\\(&mut self, arm: &ClearedArm<'_>, visibility: &DecisionScope\\) -> Result<\\(\\)> \\{\\s*let effects = arm\\.effects\\(\\);\\s*self\\.author = arm\\.author\\(\\);"
       }
     },
     {

@@ -6,7 +6,7 @@ use rtdb_adapter_api::typed::planning::{
     plan_join_order_answer_from_wire, plan_join_order_request_to_wire,
 };
 use rtdb_typed::{
-    algebra::{Disclosure, ValidTime as AlgebraValidTime},
+    algebra::{ScopeAdmission, ValidTime as AlgebraValidTime},
     model::{TableDef, TableName},
     planning::{
         IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget, PhysicalStrategy,
@@ -15,7 +15,7 @@ use rtdb_typed::{
     query::equijoin::Mode,
     submit::{Mutation, PutRow},
 };
-use rtdb_value::labels::Visibility;
+use rtdb_value::scope::ScopeTagColumn;
 
 use super::{Adapter, Result, now, wire};
 use crate::{Batch, Decision};
@@ -67,7 +67,7 @@ impl Adapter {
             Mutation::Define(def_of(&narrow)),
             Mutation::DefineGoverned {
                 def: def_of(&governed),
-                visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+                visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
             },
         ];
         for i in 0..32u32 {
@@ -99,7 +99,7 @@ impl Adapter {
             commutes: true,
             mode: Mode::Inner,
             unique: true,
-            right_disclosure: Disclosure::PUBLIC,
+            right_admission: ScopeAdmission::PUBLIC,
             right_valid_time: AlgebraValidTime::Atemporal,
             staged: false,
             base_key_column: Some("_id".into()),
@@ -114,7 +114,7 @@ impl Adapter {
         };
         let req = JoinOrderPlanRequest {
             base_table: Some(orders.clone()),
-            base_disclosure: Disclosure::PUBLIC,
+            base_admission: ScopeAdmission::PUBLIC,
             base_valid_time: AlgebraValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,
@@ -146,7 +146,7 @@ impl Adapter {
         assert_eq!(dep.choice.plan, vec![0, 1]);
 
         // 3. Advance head; historical Exact(cut1) fails closed with StatisticsStale,
-        //    governed right table at Exact(cut1) reports DisallowedByDisclosure,
+        //    governed right table at Exact(cut1) reports DisallowedByScope,
         //    and AtLeast(cut2) succeeds at >= cut2.
         let cut2 = match self
             .submit_batch(&Batch {
@@ -182,7 +182,7 @@ impl Adapter {
         assert_eq!(gov_hist.choice.plan, vec![0, 1]);
         assert!(gov_hist.choice.receipt.rejected.contains(&RejectedCandidate {
             strategy: PhysicalStrategy::JoinOrderCosted,
-            reason: RejectionReason::DisallowedByDisclosure,
+            reason: RejectionReason::DisallowedByScope,
         }));
 
         let at_least = self.call_plan_join_order(PlanSelector::AtLeast(cut2), 5_000, &req).await?;

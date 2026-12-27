@@ -24,8 +24,8 @@ mod iid;
 pub mod id { pub use crate::{iid::Iid, table::TableRef}; }
 #[path = "../../../rust/crates/value/src/iid_order.rs"]
 pub mod iid_order;
-#[path = "../../../rust/crates/value/src/unit_digest/stored.rs"]
-pub mod unit_digest;
+#[path = "../../../rust/crates/value/src/key_id/stored.rs"]
+pub mod key_id;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
 pub mod lawful_keys;
 #[path = "../../../rust/crates/value/src/timestamp_order.rs"]

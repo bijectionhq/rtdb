@@ -679,13 +679,13 @@ impl InstantSeriesManifest {
 
     pub fn select_samples(
         &self, query: &rtdb_typed::query::Query, at: Version, time: Timestamp,
-        access: rtdb_value::labels::RowAccess<'_>, visibility: Option<&str>,
-        closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool, budget: &mut impl rtdb_typed::read::Admission,
+        access: rtdb_value::scope::RowAccess<'_>, visibility: Option<&str>,
+        closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_typed::read::Admission,
         purpose: rtdb_typed::read::series::Purpose,
     ) -> Result<rtdb_typed::read::series::Selection> {
         let at = self.check_retained_version(at)?;
         let mut zones = ZoneMapQuery::unrestricted();
-        if visibility == Some("label") && let rtdb_value::labels::RowAccess::Labels(labels) = access {
+        if visibility == Some("label") && let rtdb_value::scope::RowAccess::Labels(labels) = access {
             zones = zones.with_labels(rtdb_format::zone_map::ScopeDomain::Any, labels.iter().cloned());
         }
         use rtdb_typed::read::series;
@@ -1340,7 +1340,7 @@ impl PersistedTimeSeriesBlock {
         let zone_map_salt = derive_zone_map_salt(&block_id);
         // A mixed page with unbound rows must never acquire an all-rows-bound certificate.
         let units = if samples.iter().any(|row| row.units.is_empty()) { Vec::new() } else {
-            samples.iter().flat_map(|row| &row.units).map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect()
+            samples.iter().flat_map(|row| &row.units).map(|unit| rtdb_value::key_id::KeyId::of(unit).0).collect()
         };
         Self {
             block_id, created_at, encoded_bytes: bytes.len() as u64, row_count: samples.len(), bytes, zone_map_salt,

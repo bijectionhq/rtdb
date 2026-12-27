@@ -3,10 +3,10 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_format::event::StoredEvent;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_value::labels::Visibility;
+use rtdb_value::scope::ScopeTagColumn;
 use crate::snapshot::ReadBasis;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
 
 use crate::HeadState;
 use super::{ReadKey, ReadSet, prefetch, projected_basis, surviving_data_time};
@@ -34,7 +34,7 @@ pub async fn read_with_limit(
 
 /// The projected basis `scope` sees at `cut`.
 pub async fn projected(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, cut: Cut,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &ScopeGrant, cut: Cut,
 ) -> Result<Basis> {
     Ok(Basis::new(cut.basis.database_id(), projected_basis(head, storage, memory, cut, scope).await?))
 }
@@ -51,7 +51,7 @@ pub enum ScopedCut {
 /// The cut that `projected` names, for a read. Refuses a number whose batch a restore undid as a read at that batch's own
 /// position is refused.
 pub async fn source_cut(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &ScopeGrant, projected: Basis,
 ) -> Result<Cut> {
     match scoped_cut(head, storage, memory, scope, projected).await? {
         ScopedCut::At(cut) => Ok(cut),
@@ -69,7 +69,7 @@ fn unknown_number() -> Anomaly {
 /// except at the record of a restore: a number between the last one before the record and the record itself is one that the
 /// restore took back.
 pub async fn scoped_cut(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &ScopeGrant, projected: Basis,
 ) -> Result<ScopedCut> {
     let current = head.cut();
     if !search::same_scope(u128::from_be_bytes(projected.database_id()), u128::from_be_bytes(current.basis.database_id())) {
@@ -100,7 +100,7 @@ pub fn basis_ahead() -> Anomaly {
     Anomaly::from_code(crate::errors::BASIS_AHEAD, "The requested basis has not applied")
 }
 
-pub fn visible_to_labels(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope) -> bool {
+pub fn visible_to_labels(visibility: Option<&ScopeTagColumn>, event: &StoredEvent, labels: &ScopeGrant) -> bool {
     let membership = event.operation.document().zip(visibility)
         .and_then(|(cells, column)| column.label(cells))
         .map(|label| labels.read.contains(label));

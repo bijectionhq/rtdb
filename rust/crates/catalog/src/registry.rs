@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_format::derived::IndexDeclaration;
-use rtdb_value::{built_in_schema::BuiltInSchema, error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, unit_digest::UNITS};
+use rtdb_value::{built_in_schema::BuiltInSchema, error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, key_id::UNITS};
 use rtdb_typed::{client_write::untyped_may_write, seek::is_units};
 use serde::{Deserialize, Serialize};
 use id_rule::Adoption;

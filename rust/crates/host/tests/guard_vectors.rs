@@ -5,7 +5,7 @@
 
 mod fixtures;
 
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
@@ -99,7 +99,7 @@ fn predicate(json: &Json) -> Predicate {
 }
 
 fn units(json: &Json) -> BTreeSet<Vec<u8>> {
-    let home = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes();
+    let home = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes();
     json.as_array().map(|units| units.iter().map(|unit| {
         let name = unit.as_str().expect("a vector unit name");
         [home.as_slice(), name.as_bytes()].concat()
@@ -166,12 +166,12 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         };
         advance(1);
         let defined = writer.adapter_submit(epoch, [4; 32], submit(1, Vec::new(), vec![adapter::Mutation::Define(definition(None))]),
-            None, DecisionVisibility::unrestricted()).await.unwrap().0;
+            None, DecisionScope::unrestricted()).await.unwrap().0;
         let mut positions = vec![defined.basis.position()];
         for (index, json) in case["steps"].as_array().expect("steps").iter().enumerate() {
             advance(10 * (index as i64 + 1));
             let receipt = writer.adapter_submit(epoch, [4; 32], submit(2 + index as u8, Vec::new(), vec![step(json)]),
-                None, DecisionVisibility::unrestricted()).await.unwrap().0;
+                None, DecisionScope::unrestricted()).await.unwrap().0;
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{name}: step {index} applies: {:?}", receipt.adapter);
             positions.push(receipt.basis.position());
         }
@@ -182,7 +182,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
             _ => panic!("{name}: a guard is unchanged or absent"),
         };
         advance(case["time"].as_i64().expect("a guard time"));
-        let judged = writer.adapter_submit(epoch, [4; 32], submit(200, vec![guard], Vec::new()), None, DecisionVisibility::unrestricted())
+        let judged = writer.adapter_submit(epoch, [4; 32], submit(200, vec![guard], Vec::new()), None, DecisionScope::unrestricted())
             .await.unwrap().0;
         let holds = match judged.adapter {
             Some(Evidence::Validated { branch: adapter::Branch::Primary, fences: None, .. }) => true,
@@ -217,7 +217,7 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
             guards, ops: vec![op], alternative: None, within: None,
         };
         let receipt = writer.adapter_submit(epoch, [4; 32], request,
-            None, DecisionVisibility::unrestricted()).await.unwrap().0;
+            None, DecisionScope::unrestricted()).await.unwrap().0;
         (receipt.basis.position(), receipt.adapter.unwrap())
     };
     let unchanged = |since, filter: Json| Guard::Unchanged {

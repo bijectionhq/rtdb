@@ -55,7 +55,7 @@ impl Docs {
         let at = self.position + 1;
         let key = u8::try_from(at).unwrap();
         let request = if self.typed {
-            BoundedSeats::request(key, typed, DecisionVisibility::unrestricted())
+            BoundedSeats::request(key, typed, DecisionScope::unrestricted())
         } else {
             GuardedWrite { then: sql, ..native_request(&[key; 16]) }
         };

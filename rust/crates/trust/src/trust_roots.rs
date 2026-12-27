@@ -394,7 +394,7 @@ impl AdmittedCapability {
         }
     }
 
-    pub fn reader_scope(&self) -> rtdb_value::labels::ReaderScope {
+    pub fn reader_scope(&self) -> rtdb_value::scope::ScopeFilter {
         self.label_coverage().reader_scope(self.rights())
     }
 
@@ -418,7 +418,7 @@ impl AdmittedCapability {
         use crate::rights::Right;
         Ok(self.admits_lifecycle(AccessVerb::RaiseFloor, now)?
             && self.may_cover_database(database)
-            && self.reader_scope() == rtdb_value::labels::ReaderScope::Unrestricted
+            && self.reader_scope() == rtdb_value::scope::ScopeFilter::Unrestricted
             && self.rights().contains(Right::Read)
             && self.rights().contains(Right::Write))
     }
@@ -655,7 +655,7 @@ mod tests {
     #[test]
     fn a_write_permit_keeps_the_raw_write_labels_when_protected_reads_are_absent() {
         use rtdb_domain::{admission::PermitOrigin, tenant::TenantSelector};
-        use rtdb_value::labels::{BoundAuthority, LabelScope, ReaderScope};
+        use rtdb_value::scope::{BoundAuthority, ScopeGrant, ScopeFilter};
 
         let det = DeterministicEffects::new(Seed(39), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
@@ -667,7 +667,7 @@ mod tests {
         let leaf = Leaf {
             cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
             root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
-            coverage: Coverage::Database { id: [4; 16], birth_key: vec![8], labels: LabelCoverage::Only(LabelScope {
+            coverage: Coverage::Database { id: [4; 16], birth_key: vec![8], labels: LabelCoverage::Only(ScopeGrant {
                 read: [b"readable".to_vec()].into(), write: [b"writable".to_vec()].into(),
             }) },
             rights: RightSet::only(Right::Read).with(Right::Write), expires_at: Timestamp(10_000_000), access: None,
@@ -687,7 +687,7 @@ mod tests {
         let (scope, provenance) = write.into_write_admission(actor.clone()).unwrap();
         assert_eq!(provenance.position(), stream.position(1).unwrap());
         assert_eq!(provenance.origin(), &PermitOrigin::Capability { actor, member: capability.chain_digest() });
-        assert_eq!(scope.read_scope(), &ReaderScope::PublicOnly);
+        assert_eq!(scope.read_scope(), &ScopeFilter::PublicOnly);
         assert_eq!(scope.bound_authority(), BoundAuthority::Write);
         assert!(scope.admits_write_label(b"writable"));
         assert!(!scope.admits_write_label(b"readable"));
@@ -1108,7 +1108,7 @@ mod tests {
         assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, wrong_realm, now).is_err());
         let no_export = RightSet::only(Right::Read).with(Right::ReadProtected);
         let no_protected = RightSet::only(Right::Read).with(Right::Export);
-        let scoped = LabelCoverage::Only(rtdb_value::labels::LabelScope { read: [b"one".to_vec()].into(), write: Default::default() });
+        let scoped = LabelCoverage::Only(rtdb_value::scope::ScopeGrant { read: [b"one".to_vec()].into(), write: Default::default() });
         for refused in [
             admit(LabelCoverage::All, no_export, access),
             admit(LabelCoverage::All, no_protected, access),

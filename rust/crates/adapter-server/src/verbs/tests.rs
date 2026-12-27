@@ -1,7 +1,7 @@
 use proto::handoff_request::Predecessor;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode};
 use crate::protocol::interests::SealedInterests;
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 use std::sync::{
     Mutex,
     atomic::{AtomicU64, Ordering},
@@ -1304,7 +1304,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         let unauthorized = || proto::refusal::Reason::Unauthorized(Default::default());
         let chain = authority.capability_chain.to_vec();
         let grant = if chain.is_empty() { Grant::default() } else { *self.grants.lock().unwrap().get(&chain).ok_or_else(unauthorized)? };
-        Ok(Admission { authority: chain, scope: ReaderScope::Unrestricted, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
+        Ok(Admission { authority: chain, scope: ScopeFilter::Unrestricted, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
     }
 
     fn same_authority(&self, previous: &Vec<u8>, next: &Vec<u8>) -> bool {
@@ -1341,7 +1341,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         };
         let cut = TimedCut { basis: Cut::new(DATABASE, 1), system_time: Timestamp(10) };
         let evidence = WitnessEvidence::new(
-            cut, 0, &ReaderScope::Unrestricted, selection, DerivedFootprint::place_selection(), Timestamp(10),
+            cut, 0, &ScopeFilter::Unrestricted, selection, DerivedFootprint::place_selection(), Timestamp(10),
         );
         let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
         Ok(WatchedWitness::new(WitnessInterest::new(evidence, None, positioned), &keys))
@@ -1604,7 +1604,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     };
     let mut interests = InterestIndex::default();
     for id in [1, 2] {
-        let admission = crate::protocol::interests::Admission::request(ReaderScope::Unrestricted);
+        let admission = crate::protocol::interests::Admission::request(ScopeFilter::Unrestricted);
         assert!(interests.register_authority(id, admission, None));
         interests.register(id, selection.clone(), id, None).unwrap();
     }
@@ -2342,7 +2342,7 @@ async fn a_hold_arming_an_invalid_settlement_is_refused_before_dispatch() {
 #[test]
 fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let open = DecodedChangesOpen::try_from(&feed_open(4)).unwrap();
-    let interests = SealedInterests::decode(&[proto::Interest { id: Some(7), target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
+    let interests = SealedInterests::decode(&[proto::Interest { id: Some(7), target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ScopeFilter::Unrestricted).0;
     let mut page = proto::RowChangePage {
         edep_evidence: None,
         certificate: None, frame: None, owner_complete_through: None,
@@ -4088,7 +4088,7 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
     };
     let decoded = DecodedSealedChanges::try_from(request.clone()).unwrap();
     let range = decoded.range;
-    let (interests, _) = decoded.interests.admit(ReaderScope::Unrestricted);
+    let (interests, _) = decoded.interests.admit(ScopeFilter::Unrestricted);
     assert_eq!(decoded.owner_scope.unwrap().cells.end, None);
     assert!(DecodedSealedChanges::try_from(proto::SealedChangesRequest {
         writer_epoch: Some(8), ..request
@@ -4123,7 +4123,7 @@ fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
     let (sealed, frame) = sealed_frame(signer, genesis, 1, 4, 3, offset);
     let interests = SealedInterests::decode(&[proto::Interest { id: Some(9), target: Some(proto::interest::Target::Selection(proto::Selection {
         table: Some(proto::Table { schema: "app".into(), name: "bytes".into() }), ..Default::default()
-    })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
+    })) }]).unwrap().admit(ScopeFilter::Unrestricted).0;
     let range = SealedChangeRange {
         database: BOUND, after: 101, through: None, limit_groups: 0, indexed: true, owner_scoped: false, pin_id: None,
     };
@@ -4173,7 +4173,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         interests: vec![proto::Interest { id: Some(9), target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })) }],
         ..Default::default()
     };
-    let interests = || SealedInterests::decode(&request.interests).unwrap().admit(ReaderScope::Unrestricted).0;
+    let interests = || SealedInterests::decode(&request.interests).unwrap().admit(ScopeFilter::Unrestricted).0;
     let range = DecodedSealedChanges::try_from(request.clone()).unwrap().range;
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
     assert!(DecodedSealedChanges::try_from(bad_bounds).is_err());

@@ -1,4 +1,4 @@
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 use rtdb_trust::rights::{Right, RightSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
@@ -116,7 +116,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
     let fixture = Fixture::new();
     let database = DatabaseId::from(fixture.bind("orders", 1).await.0);
     let read = RightSet::only(Right::Read);
-    let labels = rtdb_value::labels::LabelScope { read: [b"private".to_vec()].into(), ..Default::default() };
+    let labels = rtdb_value::scope::ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() };
     for grant in [
         rtdb_auth::PolicyGrant::rights(read),
         rtdb_auth::PolicyGrant::scoped(read.with(Right::ReadProtected), labels),
@@ -124,7 +124,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
         let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
         assert_eq!(bound.database_route(database).await.map(|(page, _)| page).unwrap_err(),
             Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
-        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_value::labels::ReaderScope::Unrestricted);
+        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_value::scope::ScopeFilter::Unrestricted);
     }
 }
 
@@ -206,7 +206,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         ],
         alternative: None,
         within: None,
-    }, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, DecisionScope::unrestricted()).await.unwrap();
     let cut = Cut { basis: submitted.basis, system_time: submitted.system_time };
     let parked = database.park_cold().await.unwrap();
     database.seal_parked(parked).await.unwrap();
@@ -488,7 +488,7 @@ async fn private_restore_retry() {
         domain: None,
     });
     let (retained, _) = database.adapter_submit(scope_epoch, [1; 32], order(1, define),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(retained.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
     let (covered, _) = database.retained_root(None).await.unwrap();
     assert!(covered >= retained.basis.position());
@@ -502,7 +502,7 @@ async fn private_restore_retry() {
         },
     };
     let (undone, _) = database.adapter_submit(scope_epoch, [1; 32], order(2, put),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(undone.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
     assert!(undone.basis.position() > retained.basis.position());
     let to = TerminalCut { position: retained.basis.position(), time_micros: Some(retained.system_time.0) };
@@ -2344,7 +2344,7 @@ async fn capable_head(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db
 async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id() {
     use rtdb_database::attached::TenantAccess;
     use rtdb_trust::capability::{Coverage, DUE_TICKET_MICROS, LabelCoverage};
-    use rtdb_value::labels::LabelScope;
+    use rtdb_value::scope::ScopeGrant;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
@@ -2358,7 +2358,7 @@ async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id(
     };
     let (known, unknown) = (DatabaseId(orders.0.into_bytes()), DatabaseId([0x77; 16]));
     let unauthorized = [(); 3].map(|()| Reason::Unauthorized(Default::default()));
-    let part = LabelCoverage::Only(LabelScope { read: [b"private".to_vec()].into(), ..Default::default() });
+    let part = LabelCoverage::Only(ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() });
     for (coverage, rights) in [
         (over(other, LabelCoverage::All), read),
         (over(orders, part), read.with(Right::ReadProtected)),
@@ -2446,7 +2446,7 @@ async fn a_grant_opens_a_fence_ledger_for_a_swap_only_with_write_on_that_databas
     }, rights), None);
     let asked = DatabaseId(ledger.0.into_bytes());
     assert_eq!(over(ledger, LabelCoverage::All, write).fence_ledger_name(asked).await, Ok("ledger".to_owned()));
-    let part = LabelCoverage::Only(rtdb_value::labels::LabelScope {
+    let part = LabelCoverage::Only(rtdb_value::scope::ScopeGrant {
         read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into(),
     });
     for refused in [

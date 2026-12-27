@@ -15,7 +15,7 @@ use rtdb_typed::{
 use rtdb_value::{
     coord::TimedCut as Cut,
     error::{Anomaly, BusyKind, ForbiddenKind, IncorrectKind, Kind, Result},
-    labels::ReaderScope,
+    scope::ScopeFilter,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -35,7 +35,7 @@ struct ObservationCapture<'a> {
 type Observed<T> = std::result::Result<T, Refusal>;
 
 impl ObservationCapture<'_> {
-    async fn page(&self, position: u64, query: Query, scope: &ReaderScope) -> Observed<TypedAnswer> {
+    async fn page(&self, position: u64, query: Query, scope: &ScopeFilter) -> Observed<TypedAnswer> {
         if !observations_step::page_is_free(self.pages.fetch_add(1, Ordering::Relaxed)) { return Err(Refusal::TooLarge); }
         let cut = self.stamp(position).await?;
         let options = crate::feeds::TypedReadOptions { max_page_bytes: Some(2 << 20), ..Default::default() };
@@ -103,12 +103,12 @@ impl Capture for ObservationCapture<'_> {
 
     async fn describe(&self, table: &TableName, position: u64) -> Observed<TableDef> {
         let request = Read::Describe { table: table.clone() };
-        let answer = self.page(position, request.into(), &ReaderScope::Unrestricted).await?;
+        let answer = self.page(position, request.into(), &ScopeFilter::Unrestricted).await?;
         if !matches!(answer.answer, Answer::Described(_)) { return Err(Refusal::InvalidHistory); }
         Ok((*answer.def).clone())
     }
 
-    async fn read(&self, position: u64, query: Query, scope: &ReaderScope)
+    async fn read(&self, position: u64, query: Query, scope: &ScopeFilter)
         -> Observed<(Vec<Row>, Option<Keyset>)> {
         let answer = self.page(position, query, scope).await?;
         let Answer::Rows { rows, resume } = answer.answer else { return Err(Refusal::InvalidHistory) };
@@ -142,12 +142,12 @@ impl HostedDatabase {
     /// Private custody only. The caller must additionally admit Export for
     /// this exact birth and retain delivery authority through serialization.
     pub async fn observe_transitions(
-        &self, request: &Request, scope: &ReaderScope, cancellation: &CancellationToken,
+        &self, request: &Request, scope: &ScopeFilter, cancellation: &CancellationToken,
     ) -> Result<crate::delivery::cleared::Answer<HostedCapture>> {
         let denied = || Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Transition export requires an unrestricted database birth");
         let bound = self.capability_scope();
-        if !observations_step::may_export(*scope == ReaderScope::Unrestricted, bound.map(|(_, key)| key.len())) {
+        if !observations_step::may_export(*scope == ScopeFilter::Unrestricted, bound.map(|(_, key)| key.len())) {
             return Err(denied());
         }
         let (pool, birth) = bound.ok_or_else(denied)?;

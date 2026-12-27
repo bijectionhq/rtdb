@@ -10,7 +10,7 @@ use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_sto
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
 use rtdb_domain::admission::WriteAdmission;
 use rtdb_effects::plan::{Outcome, drive, lent};
-use rtdb_value::{admission::ClientAdmissionTag, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
+use rtdb_value::{admission::ClientAdmissionTag, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, key_id::ProtectedUnits};
 use uuid::Uuid;
 
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
@@ -21,7 +21,7 @@ use super::publication_flow_step;
 use super::publication_step::{KeyAnswer, Lapse, Released, closed_for, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
 use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
-use super::{Anomaly, ConflictKind, DecisionVisibility, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
+use super::{Anomaly, ConflictKind, DecisionScope, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
 /// Passive page allocation during one ordered edit of the staging root.
 pub(super) struct PublicationPages {
@@ -209,7 +209,7 @@ struct PublishCall<'a> {
 
 /// Passive: what goes into the decision of one Publish.
 struct PublishTerms {
-    visibility: DecisionVisibility,
+    visibility: DecisionScope,
     turn: rtdb_typed::reservation::Turn,
     write_admission: Option<WriteAdmission>,
     generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
@@ -243,7 +243,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn stage_stored_part(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
-        staging_limit: u64, visibility: &DecisionVisibility,
+        staging_limit: u64, visibility: &DecisionScope,
     ) -> Result<crate::publication::StagedPart> {
         let staged = self.stage_within_room(admission, id, key.clone(), expected, body.clone(), staging_limit, visibility).await;
         match staged {
@@ -295,7 +295,7 @@ impl WriterCore {
     async fn stage_within_room(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
-        staging_limit: u64, visibility: &DecisionVisibility,
+        staging_limit: u64, visibility: &DecisionScope,
     ) -> Result<crate::publication::StagedPart> {
         use rtdb_tx::publication::StageLease;
 
@@ -319,7 +319,7 @@ impl WriterCore {
             use rtdb_tx::publication::PartError;
             match error {
                 PartError::WriterControl => Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure"),
-                PartError::UnitIdTooShort => rtdb_value::unit_digest::unit_id_too_short(),
+                PartError::UnitIdTooShort => rtdb_value::key_id::unit_id_too_short(),
                 PartError::MissingIncarnation => Anomaly::from_code(
                     Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                     "A global expectation needs the database incarnation",
@@ -385,7 +385,7 @@ impl WriterCore {
             part.with_stage_lease(Some(rtdb_tx::publication::StageLease::Requested { until }))
         };
         self.stage_stored_part(admission, id, key, expected, crate::publication::stored_body(part)?, staging_limit,
-            &DecisionVisibility::unrestricted()).await
+            &DecisionScope::unrestricted()).await
     }
 
     /// Uploads a prepared Stage and installs its root.
@@ -535,7 +535,7 @@ impl WriterCore {
 
     /// The rights to the rows whose units a part names come before any answer about those units.
     async fn require_stage_rights(
-        &mut self, part: &rtdb_tx::publication::Part, units: &rtdb_tx::publication::StageUnits, visibility: &DecisionVisibility,
+        &mut self, part: &rtdb_tx::publication::Part, units: &rtdb_tx::publication::StageUnits, visibility: &DecisionScope,
     ) -> Result<()> {
         if units.is_empty() || visibility.writes_every_label() { return Ok(()); }
         let read = self.erasure_reader.require_reading()?;
@@ -566,7 +566,7 @@ impl WriterCore {
     pub(super) async fn publish_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
-        visibility: DecisionVisibility,
+        visibility: DecisionScope,
     ) -> Result<Receipt> {
         self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None, None, Default::default(), None).await
     }
@@ -575,7 +575,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
-        visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
+        visibility: DecisionScope, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,

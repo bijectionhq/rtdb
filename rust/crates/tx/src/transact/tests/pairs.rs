@@ -111,7 +111,7 @@ impl Pairs {
             database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(), retry_key: test_key(&[self.requests; 16]),
             guards: Vec::new(), ops, alternative, within: None,
         };
-        let request = GuardedWrite::adapter_admitted([8; 32], submit, DecisionVisibility::unrestricted()).with_fence_actor(Some(ACTOR));
+        let request = GuardedWrite::adapter_admitted([8; 32], submit, DecisionScope::unrestricted()).with_fence_actor(Some(ACTOR));
         // The writer captures the versions of the whole family, and this family has one member.
         if holds { request.with_hold_family(Vec::new()) } else { request }
     }
@@ -119,7 +119,7 @@ impl Pairs {
     fn page(&mut self, page: impl FnOnce([u8; 32], RetryIdentity) -> Submit) -> GuardedWrite {
         self.requests += 1;
         let submit = page(rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(), test_key(&[self.requests; 16]));
-        GuardedWrite::adapter_admitted(SWEEP_PRINCIPAL, submit, DecisionVisibility::unrestricted())
+        GuardedWrite::adapter_admitted(SWEEP_PRINCIPAL, submit, DecisionScope::unrestricted())
     }
 
     /// The cause of the last refusal, where the last request that wrote nothing was refused.
@@ -276,7 +276,7 @@ impl Pairs {
         let cut = head.cut();
         let counted = |identity| rtdb_fold_persisted::read::published_text_statistics_at_clock(
             head, head.snapshot().lineage_erasures(), &SectionKey { table: table.clone(), identity, generation }, PLACE, &[],
-            rtdb_value::labels::RowAccess::All, cut.basis.version(), cut.system_time, cut.system_time, 64,
+            rtdb_value::scope::RowAccess::All, cut.basis.version(), cut.system_time, cut.system_time, 64,
         ).expect("one place").is_some();
         def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[]))
             .filter_map(|projection| Some([projection.identity(), *projection.other_identities().first()?].map(counted))).collect()
@@ -464,7 +464,7 @@ async fn each_part_of_an_inherited_erase_folds_the_expired_rows_that_it_ends() -
     ] {
         let mut pairs = Pairs::opened("an inherited erase".into(), BTreeSet::from([Feature::Units, Feature::Folds])).await?;
         let erase = rtdb_fold_core::erasure::FamilyErase {
-            issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(batches::UNIT).0].into(),
+            issuer: [1; 16], position: 9, units: [rtdb_value::key_id::KeyId::of(batches::UNIT).0].into(),
         };
         let first = pairs.position + 1;
         let mut folded = Vec::new();

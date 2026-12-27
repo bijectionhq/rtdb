@@ -25,7 +25,7 @@ use rtdb_value::{
     domain::{DomainDecl, DomainName},
     epochs::{DomainExpectation, EpochExpectation, EpochRefusal, ObservedEpochs},
     error::{ForbiddenKind, Kind, Result},
-    labels::{DecisionVisibility, ReaderScope},
+    scope::{DecisionScope, ScopeFilter},
     retry_identity::RetryIdentity,
 };
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, WriterHandle};
@@ -93,18 +93,18 @@ pub trait Reference {
     fn observe(&self, request: rtdb_typed::replication::observation::Request)
         -> impl Future<Output = rtdb_typed::replication::observation::Observation>;
     fn control(&mut self, cut: TimedCut);
-    fn submit(&mut self, request: &Submit, visibility: &DecisionVisibility, time: Timestamp) -> Evidence;
+    fn submit(&mut self, request: &Submit, visibility: &DecisionScope, time: Timestamp) -> Evidence;
     fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal>;
-    fn read(&self, query: &Query, at: Option<u64>, scope: &ReaderScope, record: bool, max_bytes: Option<u64>)
+    fn read(&self, query: &Query, at: Option<u64>, scope: &ScopeFilter, record: bool, max_bytes: Option<u64>)
         -> impl Future<Output = Result<Page>>;
     /// Restores the database to the commit `cap` by a commit at `time`.
     fn restore(&mut self, cap: u64, time: Timestamp);
     /// The next page of the feed after the commit `after`, as `scope` is given it.
-    fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Followed;
+    fn changes(&self, after: u64, selection: &Selection, scope: &ScopeFilter) -> Followed;
     /// Watches the recorded answer that `held` guards.
-    fn watch(&self, held: &Guard, scope: &ReaderScope) -> Self::Watch;
+    fn watch(&self, held: &Guard, scope: &ScopeFilter) -> Self::Watch;
     /// The commit that ended a watched answer by `now`, or the first instant at which time alone can end it.
-    fn verdict(&self, watch: &Self::Watch, scope: &ReaderScope, now: Timestamp) -> std::result::Result<Option<Timestamp>, u64>;
+    fn verdict(&self, watch: &Self::Watch, scope: &ScopeFilter, now: Timestamp) -> std::result::Result<Option<Timestamp>, u64>;
 }
 
 pub struct Page {
@@ -209,7 +209,7 @@ fn seated_writer_refuses_a_read_ahead_of_genesis() {
         let head = pair.hosted.applied_head().await.unwrap().unmasked();
         assert_eq!(head.cut().basis.database_id(), *ID.as_bytes());
         let Err(error) = pair.hosted.adapter_read_columnar_bounded(
-            vec![scan(1, None, false)], Some(u64::MAX), AdapterReadEvidence::None, &ReaderScope::Unrestricted,
+            vec![scan(1, None, false)], Some(u64::MAX), AdapterReadEvidence::None, &ScopeFilter::Unrestricted,
             &CancellationToken::new(), false, None, None, false,
         ).await else { panic!("read admitted ahead of genesis") };
         assert_eq!(error, rtdb_history::basis::basis_ahead());
@@ -238,7 +238,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
                 ops, guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
             };
             let (receipt, _) = pair.hosted.handle().adapter_submit(
-                seat.epoch, [4; 32], request, None, DecisionVisibility::unrestricted(),
+                seat.epoch, [4; 32], request, None, DecisionScope::unrestricted(),
             ).await.unwrap();
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{:?}", receipt.adapter);
             receipt.basis.position()
@@ -266,7 +266,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
         })]).await;
         assert!(closed > before + 2, "copies lie in records of their own before the erase");
 
-        let copies = async |scope: &ReaderScope, at: u64| {
+        let copies = async |scope: &ScopeFilter, at: u64| {
             let query = Query {
                 predicate: Predicate {
                     table: rtdb_typed::model::legal_hold_definition().table, places: [PLACE.to_vec()].into(), families: BTreeSet::new(),
@@ -283,7 +283,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
             take_answer(&mut read.rows)
         };
         let count = |answer: &Answer<AdapterRow>| match answer { Answer::Rows { rows, .. } => rows.len(), other => panic!("rows, not {other:?}") };
-        for (scope, kept) in [(ReaderScope::Unrestricted, ROWS), (reader(&[b"hold"]), ROWS), (reader(&[b"other"]), 0)] {
+        for (scope, kept) in [(ScopeFilter::Unrestricted, ROWS), (reader(&[b"hold"]), ROWS), (reader(&[b"other"]), 0)] {
             let earlier = copies(&scope, before).await;
             assert_eq!(count(&earlier), 0);
             for between in before + 1..closed { assert_eq!(copies(&scope, between).await, earlier, "at {between}"); }
@@ -294,17 +294,17 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
 
 impl<R: Reference> InMemoryHostedHarness<R> {
     async fn submit(&mut self, ops: Vec<Mutation>, guards: Vec<Guard>) -> Evidence {
-        self.submit_as(&DecisionVisibility::unrestricted(), ops, guards, None).await
+        self.submit_as(&DecisionScope::unrestricted(), ops, guards, None).await
     }
 
     async fn submit_as(
-        &mut self, visibility: &DecisionVisibility, ops: Vec<Mutation>, guards: Vec<Guard>, alternative: Option<Alternative>,
+        &mut self, visibility: &DecisionScope, ops: Vec<Mutation>, guards: Vec<Guard>, alternative: Option<Alternative>,
     ) -> Evidence {
         self.decide(visibility, ops, guards.clone(), guards, alternative).await
     }
 
     /// Whether the answer that `scope` holds still stands at the head.
-    async fn stands(&mut self, scope: &ReaderScope, held: &HeldAnswer) -> bool {
+    async fn stands(&mut self, scope: &ScopeFilter, held: &HeldAnswer) -> bool {
         let decided = self.decide(
             &scope.clone().for_decision(), vec![], vec![held.hosted.clone()], vec![held.embedded.clone()], None,
         ).await;
@@ -325,7 +325,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// Decides one submission of one caller on both engines, which must answer alike.
     async fn decide(
-        &mut self, visibility: &DecisionVisibility, ops: Vec<Mutation>, guards: Vec<Guard>, embedded: Vec<Guard>,
+        &mut self, visibility: &DecisionScope, ops: Vec<Mutation>, guards: Vec<Guard>, embedded: Vec<Guard>,
         alternative: Option<Alternative>,
     ) -> Evidence {
         let Timestamp(time) = self.tick();
@@ -374,17 +374,17 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     }
 
     async fn page(&self, query: Query, at: Option<u64>, record: bool) -> Result<Answer<AdapterRow>> {
-        self.page_as(&ReaderScope::Unrestricted, query, at, record).await.map(|(answer, _)| answer)
+        self.page_as(&ScopeFilter::Unrestricted, query, at, record).await.map(|(answer, _)| answer)
     }
 
     /// The answer at the head that `scope` reads, and a guard over it.
-    async fn held(&self, scope: &ReaderScope, query: &Query) -> (Answer<AdapterRow>, HeldAnswer) {
+    async fn held(&self, scope: &ScopeFilter, query: &Query) -> (Answer<AdapterRow>, HeldAnswer) {
         let (answer, held) = self.page_as(scope, query.clone(), None, true).await.unwrap();
         (answer, held.expect("a recorded answer"))
     }
 
     /// The answer at the head that `scope` reads, watched from there on.
-    async fn watched(&self, scope: &ReaderScope, query: &Query) -> (Answer<AdapterRow>, Watched<R::Watch>) {
+    async fn watched(&self, scope: &ScopeFilter, query: &Query) -> (Answer<AdapterRow>, Watched<R::Watch>) {
         let (answer, held) = self.held(scope, query).await;
         let Guard::Answer { sealed, recipe } = &held.hosted else { panic!("a guard over an answer") };
         let head = self.hosted.adapter_witness_head().await.unwrap();
@@ -396,7 +396,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     }
 
     /// The commit that ended a watched answer, which both engines must name alike.
-    async fn ended(&self, scope: &ReaderScope, watched: &Watched<R::Watch>) -> Option<u64> {
+    async fn ended(&self, scope: &ScopeFilter, watched: &Watched<R::Watch>) -> Option<u64> {
         let [hosted, embedded] = self.verdicts(scope, watched, Timestamp(i64::from(self.serial) * 1_000_000)).await;
         assert_eq!(hosted.err(), embedded.err());
         hosted.err()
@@ -404,7 +404,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// What each engine says at `now` of a watched answer.
     async fn verdicts(
-        &self, scope: &ReaderScope, watched: &Watched<R::Watch>, now: Timestamp,
+        &self, scope: &ScopeFilter, watched: &Watched<R::Watch>, now: Timestamp,
     ) -> [std::result::Result<Option<Timestamp>, u64>; 2] {
         use rtdb_tx::transact::LiveWitness;
 
@@ -418,7 +418,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     }
 
     /// The hits of a text or a vector read and what the page says of them, which both engines must give `scope` alike.
-    async fn ranked(&self, scope: &ReaderScope, query: &Query) -> Ranking {
+    async fn ranked(&self, scope: &ScopeFilter, query: &Query) -> Ranking {
         let embedded = ranking(self.embedded.read(query, None, scope, false, None).await.unwrap().answer);
         let CommittedReadOutcome::Read(mut read) = self.hosted.adapter_read_columnar_bounded(
             vec![query.clone()], None, AdapterReadEvidence::None, scope, &CancellationToken::new(), false, None, None, false,
@@ -431,7 +431,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     async fn at_least(&self, position: u64) -> Result<u64> {
         let min_cut = crate::MinCut { position, until: bijection_effects::Tick::from_std(std::time::Instant::now()) };
         let outcome = self.hosted.adapter_read_at_least_columnar_bounded(
-            vec![scan(9, None, false)], min_cut, AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(),
+            vec![scan(9, None, false)], min_cut, AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &CancellationToken::new(),
             false, None, None, false,
         ).await?;
         let CommittedReadOutcome::Read(read) = outcome else { panic!("unconditional read") };
@@ -440,7 +440,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// Reads one page of one reader on both engines, which must answer alike.
     async fn page_as(
-        &self, scope: &ReaderScope, query: Query, at: Option<u64>, record: bool,
+        &self, scope: &ScopeFilter, query: Query, at: Option<u64>, record: bool,
     ) -> Result<(Answer<AdapterRow>, Option<HeldAnswer>)> {
         let memory = self.embedded.read(&query, at, scope, record, None).await;
         let hosted = self.hosted.adapter_read_columnar_bounded(
@@ -476,7 +476,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     }
 
     /// The changes of the place [`PLACE`] of `def` after `after`, which both engines must give `scope` alike.
-    async fn followed(&self, def: &TableDef, after: u64, scope: &ReaderScope) -> Vec<(u64, Selected)> {
+    async fn followed(&self, def: &TableDef, after: u64, scope: &ScopeFilter) -> Vec<(u64, Selected)> {
         let defined = Definitions::from([(0, Some(def.clone()))]);
         let Followed::Page { changes: hosted, .. } = self.hosted_changes(&defined, after, scope).await else { panic!("an open feed") };
         let Followed::Page { changes: embedded, .. } = self.embedded.changes(after, &followed_place(), scope) else { panic!("an open feed") };
@@ -485,7 +485,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     }
 
     /// The next page of the hosted feed after `after`, as the adapter turns it into changes for its client.
-    async fn hosted_changes(&self, defined: &Definitions, after: u64, scope: &ReaderScope) -> Followed {
+    async fn hosted_changes(&self, defined: &Definitions, after: u64, scope: &ScopeFilter) -> Followed {
         use rtdb_value::{ordered::StructFields, place::{place_key_range, split_key}, time::Interval, value::Value as Cell};
 
         let selection = followed_place();
@@ -564,7 +564,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     }
 
     /// What a read of `engine` at `at` shows `scope` of the followed place.
-    async fn held_at(&self, engine: Engine, defined: &Definitions, at: u64, scope: &ReaderScope) -> Held {
+    async fn held_at(&self, engine: Engine, defined: &Definitions, at: u64, scope: &ScopeFilter) -> Held {
         let Some(def) = definition(defined, at) else { return Held::new() };
         let mut query = scan(100, None, false);
         if def.instant_series() {
@@ -618,11 +618,11 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// Runs `script` on both engines. A reader of each scope starts at each of its commits on each engine, and one more follows
     /// from the start and reads after every commit. At the end each must hold what a read of either engine shows him.
-    async fn follow_script(&mut self, scopes: &[ReaderScope], flushed: bool, script: Vec<Step>) -> (Vec<u64>, Vec<Follower>) {
+    async fn follow_script(&mut self, scopes: &[ScopeFilter], flushed: bool, script: Vec<Step>) -> (Vec<u64>, Vec<Follower>) {
         let mut defined = Definitions::from([(0, None)]);
         let mut cuts: Vec<u64> = Vec::new();
         let mut readers: Vec<Follower> = Vec::new();
-        let born = |since, engine, scope: &ReaderScope, held| Follower {
+        let born = |since, engine, scope: &ScopeFilter, held| Follower {
             engine, scope: scope.clone(), since, cursor: since, held, read_again: 0,
         };
         let mut live: Vec<_> = scopes.iter().flat_map(|scope| Engine::BOTH.map(|engine| born(0, engine, scope, Held::new()))).collect();
@@ -701,7 +701,7 @@ type Held = BTreeMap<i64, i64>;
 #[derive(Debug)]
 struct Follower {
     engine: Engine,
-    scope: ReaderScope,
+    scope: ScopeFilter,
     /// The version of the read that he started from.
     since: u64,
     cursor: u64,
@@ -775,9 +775,9 @@ fn ranking(answer: Answer<AdapterRow>) -> Ranking {
     }
 }
 
-fn reader(labels: &[&[u8]]) -> ReaderScope {
+fn reader(labels: &[&[u8]]) -> ScopeFilter {
     let labels: BTreeSet<Vec<u8>> = labels.iter().map(|label| label.to_vec()).collect();
-    ReaderScope::scoped(rtdb_value::labels::LabelScope { read: labels.clone(), write: labels })
+    ScopeFilter::scoped(rtdb_value::scope::ScopeGrant { read: labels.clone(), write: labels })
 }
 
 /// [`define`] with a label in each row, which decides who may read it.
@@ -788,7 +788,7 @@ fn labelled() -> TableDef {
 }
 
 fn governed(def: TableDef, column: &str) -> Mutation {
-    Mutation::DefineGoverned { def, visibility: rtdb_value::labels::Visibility { column: column.into() } }
+    Mutation::DefineGoverned { def, visibility: rtdb_value::scope::ScopeTagColumn { column: column.into() } }
 }
 
 fn put_labelled(id: u32, seq: i64, label: &[u8]) -> Mutation {
@@ -873,7 +873,7 @@ pub fn transition_observations<R: Reference>() {
         let cancel = CancellationToken::new();
         let body = observation::encode(&request).unwrap();
         let request = observation::from_wire(&body).unwrap();
-        let reading = db.observe_transitions(&request, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let reading = db.observe_transitions(&request, &ScopeFilter::Unrestricted, &cancel).await.unwrap();
         let encoded = reading.render(|answer| observation::encode(&answer)).unwrap();
         let (bytes, _grants) = encoded.clear(&cancel).await.unwrap().into_parts();
         let captured = observation::from_wire::<observation::HostedCapture>(&bytes).unwrap();
@@ -905,7 +905,7 @@ pub fn transition_observations<R: Reference>() {
         let mut malformed = remote.clone();
         malformed.digest[0] ^= 1;
         assert!(pair.hosted.observe_transitions(
-            &resume(malformed), &ReaderScope::Unrestricted, &CancellationToken::new(),
+            &resume(malformed), &ScopeFilter::Unrestricted, &CancellationToken::new(),
         ).await.is_err());
         assert!(matches!(hosted(&pair.hosted, resume(remote.clone())).await, Observation::Resumed(Continuation::Current(_))));
         assert!(matches!(pair.embedded.observe(resume(local.clone())).await, Observation::Resumed(Continuation::Current(_))));
@@ -951,7 +951,7 @@ pub fn primary_pages_and_invalid_cursors<R: Reference>() {
         let cut = pair.apply((1..=7).map(|id| put(id, id.into(), None)).collect()).await;
         for max_page_bytes in [0, 1] {
             let query = scan(2, None, false);
-            let scope = ReaderScope::Unrestricted;
+            let scope = ScopeFilter::Unrestricted;
             let Err(memory) = pair.embedded.read(&query, None, &scope, true, Some(max_page_bytes)).await
                 else { panic!("embedded read exceeded its page ceiling") };
             let Err(hosted) = pair.hosted.adapter_read_columnar_bounded(
@@ -992,7 +992,7 @@ pub fn flushed_multi_page_points_with_and_without_recording<R: Reference>() {
         assert!(pair.writer.flush().await.unwrap().is_some());
         let head = pair.hosted.applied_head().await.unwrap().unmasked();
         let (_, stats) = super::read_typed_columnar_with_zone_map_stats(
-            &head, pair.hosted.files(), &[scan(2560, None, false)], Some(cut), &ReaderScope::Unrestricted, false, false,
+            &head, pair.hosted.files(), &[scan(2560, None, false)], Some(cut), &ScopeFilter::Unrestricted, false, false,
         ).await.unwrap();
         assert!(stats.pages_decoded > 1, "the fixture must span persisted leaves");
         for id in [0, 1, 255, 512, 1023, 1024, 1793, 2048, 2559, 2560] {
@@ -1107,7 +1107,7 @@ pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Refer
                     let Answer::Rows { rows, resume } = pair.page(query.clone(), Some(cut), false).await.unwrap() else { panic!("rows") };
                     assert_eq!((ids(&rows), resume), (wanted, None), "{query:?} at {cut}");
                     let (mut by_row, _) = pair.hosted.adapter_read(
-                        vec![query], Some(cut), AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(), false,
+                        vec![query], Some(cut), AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &CancellationToken::new(), false,
                     ).await.unwrap();
                     assert_eq!(by_row.answers.pop().unwrap().answer, Answer::Rows { rows, resume: None }, "the row path at {cut}");
                 }
@@ -1165,7 +1165,7 @@ pub fn epochs_are_checked_at_the_requested_cut_before_scanning<R: Reference>() {
             let invalid = Keyset(vec![Value::Id(vec![])]);
             let query = scan(1, memory.is_err().then_some(invalid), false);
             let hosted = pair.hosted.adapter_read_columnar_bounded(
-                vec![query], at, AdapterReadEvidence::None, &ReaderScope::Unrestricted,
+                vec![query], at, AdapterReadEvidence::None, &ScopeFilter::Unrestricted,
                 &CancellationToken::new(), false, None, Some(&expected), false,
             ).await;
             let (cut, actual) = match hosted {
@@ -1202,19 +1202,19 @@ pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>
 /// Each engine reads the predecessor by its own means, and one judge decides over what they answer.
 pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
     use rtdb_typed::{instant::{Edit, Op, Sample}, model::{IndexDef, IndexKind, PLACE as BY_PLACE, ValidMode}, submit::UniqueCondition};
-    use rtdb_value::labels::{LabelScope, Visibility, WriteLabels};
+    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn, WriteLabels};
 
     const FOREVER: i64 = 1 << 50;
     const OTHER: &[u8] = b"two";
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let caller = |labels: &[&[u8]]| {
             let labels: BTreeSet<Vec<u8>> = labels.iter().map(|label| label.to_vec()).collect();
-            ReaderScope::scoped(LabelScope { read: labels.clone(), write: labels }).for_decision()
+            ScopeFilter::scoped(ScopeGrant { read: labels.clone(), write: labels }).for_decision()
         };
         let (one, two, both) = (caller(&[PLACE]), caller(&[OTHER]), caller(&[PLACE, OTHER]));
-        let every = DecisionVisibility::unrestricted();
+        let every = DecisionScope::unrestricted();
         let reads_every = every.clone().with_write_labels(WriteLabels::Only([PLACE.to_vec()].into()));
-        let governed = |def: TableDef, column: &str| Mutation::DefineGoverned { def, visibility: Visibility { column: column.into() } };
+        let governed = |def: TableDef, column: &str| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: column.into() } };
         let Mutation::Define(mut records) = define(true) else { unreachable!() };
         records.indexes = vec![IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } }];
         let samples = TableName::new("app", "samples").unwrap();
@@ -1246,7 +1246,7 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
 
         let protected = || Refusal::ProtectedRowUnreadable;
         let duplicate = Refusal::Duplicate { table: table(), index: "by_seq".into(), mutation: Some(0) };
-        let steps: Vec<(&DecisionVisibility, Vec<Mutation>, Option<Refusal>)> = vec![
+        let steps: Vec<(&DecisionScope, Vec<Mutation>, Option<Refusal>)> = vec![
             // A missing row and a stored one answer alike.
             (&two, vec![retract(1)], Some(protected())),
             (&two, vec![retract(2)], Some(protected())),
@@ -1320,7 +1320,7 @@ pub fn a_folding_total_tells_a_reader_of_labels_nothing_of_another_place<R: Refe
         pair.apply(vec![event(6, OTHER, SOON)]).await;
         assert!(pair.stands(&one, &held).await, "the total keeps what expires");
         pair.apply(vec![event(7, OTHER, 10 * SOON)]).await;
-        let (every, _) = pair.held(&ReaderScope::Unrestricted, &query).await;
+        let (every, _) = pair.held(&ScopeFilter::Unrestricted, &query).await;
         assert_eq!((pair.held(&one, &query).await.0, every), (total(3), total(7)));
     });
 }
@@ -1406,8 +1406,8 @@ pub fn a_feed_follows_a_row_through_a_change_of_its_label<R: Reference>() {
                 ]),
                 (reader(&[PLACE, OTHER]), whole.clone()),
                 (reader(&[b"three"]), vec![]),
-                (ReaderScope::PublicOnly, vec![]),
-                (ReaderScope::Unrestricted, whole.clone()),
+                (ScopeFilter::PublicOnly, vec![]),
+                (ScopeFilter::Unrestricted, whole.clone()),
             ] {
                 let followed = pair.followed(&def, start, &scope).await;
                 let shown = followed.iter().map(|(at, Selected { change, .. })| {
@@ -1416,7 +1416,7 @@ pub fn a_feed_follows_a_row_through_a_change_of_its_label<R: Reference>() {
                     (*at, change.before.first().map(seq), put)
                 }).collect::<Vec<_>>();
                 assert_eq!(shown, expected, "{scope:?}, flushed {flushed}");
-                assert!(scope == ReaderScope::Unrestricted || followed.iter().all(|(_, change)| change.replaced == Replaced::NotStated),
+                assert!(scope == ScopeFilter::Unrestricted || followed.iter().all(|(_, change)| change.replaced == Replaced::NotStated),
                     "a reader of labels is not told whether it sees every image");
             }
         }
@@ -1438,7 +1438,7 @@ pub fn a_follower_keeps_an_exact_copy_through_changes_of_labels<R: Reference>() 
                 write(put_labelled(1, 11, OTHER)), write(put_labelled(2, 21, PLACE)), write(put_labelled(1, 12, PLACE)), write(delete(2)),
                 write(put_labelled(2, 22, OTHER)), write(put_labelled(1, 13, OTHER)),
             ];
-            let scopes = [reader(&[PLACE]), reader(&[OTHER]), reader(&[PLACE, OTHER]), reader(&[b"three"]), ReaderScope::Unrestricted];
+            let scopes = [reader(&[PLACE]), reader(&[OTHER]), reader(&[PLACE, OTHER]), reader(&[b"three"]), ScopeFilter::Unrestricted];
             let (cuts, readers) = pair.follow_script(&scopes, flushed, script).await;
             for reader in readers.iter().filter(|reader| reader.since >= cuts[0]) { assert_eq!(reader.read_again, 0, "{reader:?}"); }
         });
@@ -1463,7 +1463,7 @@ pub fn a_follower_keeps_an_exact_copy_through_an_erase<R: Reference>() {
                 Step::Write(vec![held(1, 11, PLACE), held(2, 20, OTHER)]), Step::Write(vec![put_labelled(4, 40, PLACE)]),
                 Step::Write(vec![erase]), Step::Write(vec![put_labelled(2, 21, PLACE)]),
             ];
-            let scopes = [reader(&[PLACE]), reader(&[OTHER]), reader(&[PLACE, OTHER]), ReaderScope::Unrestricted];
+            let scopes = [reader(&[PLACE]), reader(&[OTHER]), reader(&[PLACE, OTHER]), ScopeFilter::Unrestricted];
             pair.follow_script(&scopes, flushed, script).await;
         });
     }
@@ -1479,7 +1479,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_drop<R: Reference>() {
                 Step::Write(vec![define(false)]), Step::Write(vec![put(1, 11, None)]),
                 Step::Write(vec![drop(), define(false), put(3, 30, None)]), Step::Write(vec![put(4, 40, None)]),
             ];
-            pair.follow_script(&[ReaderScope::Unrestricted], flushed, script).await;
+            pair.follow_script(&[ScopeFilter::Unrestricted], flushed, script).await;
         });
     }
 }
@@ -1503,7 +1503,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
                 Step::Write(vec![put(3, 30, None)]), Step::Write(vec![put(1, 11, None), put(4, 40, None)]), Step::Write(vec![undone]),
                 Step::RestoreTo(2), Step::Write(vec![put(5, 50, None)]),
             ];
-            let (cuts, readers) = pair.follow_script(&[ReaderScope::Unrestricted], flushed, script).await;
+            let (cuts, readers) = pair.follow_script(&[ScopeFilter::Unrestricted], flushed, script).await;
             for reader in readers.iter().filter(|reader| reader.since == cuts[2]) {
                 assert_eq!(reader.read_again > 0, erased, "{reader:?}");
             }
@@ -1541,7 +1541,7 @@ pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>
                 Step::Write(vec![erase]), Step::Write(vec![put(20, 6, b"unit/kept"), edit(Op::Span { from: 45, to: None })]),
             ];
             if restored { script.extend([Step::RestoreTo(3), Step::Write(vec![put(60, 7, b"unit/kept")])]); }
-            let (cuts, readers) = pair.follow_script(&[ReaderScope::Unrestricted], flushed, script).await;
+            let (cuts, readers) = pair.follow_script(&[ScopeFilter::Unrestricted], flushed, script).await;
             // The mark of an erase that a restore undid stays, so a reader of an undone commit reads again.
             for reader in readers.iter().filter(|reader| !restored && reader.since >= cuts[4]) {
                 assert_eq!(reader.read_again, 0, "{reader:?}");
@@ -1661,7 +1661,7 @@ pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
         query.predicate.families.insert(b"team".to_vec());
         query.predicate.valid = ValidSelect::At(15);
         query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
-        let scope = ReaderScope::Unrestricted;
+        let scope = ScopeFilter::Unrestricted;
         let (answer, watched) = pair.watched(&scope, &query).await;
         assert_eq!(answer, Answer::Total { count: 1, sums: vec![] });
         pair.apply(vec![event(2, b"team\0b", (30, 40))]).await;
@@ -1762,7 +1762,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
         ordered.shape = Shape::Rows {
             project: Projection::All, order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }], limit: 10, after: None,
         };
-        let all = ReaderScope::Unrestricted;
+        let all = ScopeFilter::Unrestricted;
         let (answer, counted) = pair.watched(&all, &count).await;
         assert_eq!(answer, Answer::Count(2));
         let (_, listed) = pair.watched(&all, &ordered).await;
@@ -1863,7 +1863,7 @@ pub fn scoped_uniqueness_gets_one_decision<R: Reference>() {
         model::{IndexDef, IndexKind, PLACE as BY_PLACE},
         submit::{Branch, Condition, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, SubmitSite},
     };
-    use rtdb_value::{coord::{DatabaseId, LogCut, LogId}, labels::{LabelScope, Visibility}};
+    use rtdb_value::{coord::{DatabaseId, LogCut, LogId}, scope::{ScopeGrant, ScopeTagColumn}};
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let claims = TableName::new("sys", "family_claim_registry").unwrap();
@@ -1874,7 +1874,7 @@ pub fn scoped_uniqueness_gets_one_decision<R: Reference>() {
             let Mutation::Put { row, .. } = put(id, seq, None) else { unreachable!() };
             Mutation::Put { table: claims.clone(), row }
         };
-        pair.apply(vec![Mutation::DefineGoverned { def, visibility: Visibility { column: BY_PLACE.into() } }]).await;
+        pair.apply(vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: BY_PLACE.into() } }]).await;
         let first = pair.apply(vec![claim(1, 10)]).await;
         let current = pair.apply(vec![claim(1, 10)]).await;
 
@@ -1892,8 +1892,8 @@ pub fn scoped_uniqueness_gets_one_decision<R: Reference>() {
             }],
         ).unwrap());
         let awaiting = Condition::ScopedUnique(ScopedUnique::awaiting(claims.clone(), "by_seq".into(), PLACE.to_vec()).unwrap());
-        let stranger = ReaderScope::scoped(LabelScope { read: [b"two".to_vec()].into(), write: [PLACE.to_vec()].into() }).for_decision();
-        let every = DecisionVisibility::unrestricted();
+        let stranger = ScopeFilter::scoped(ScopeGrant { read: [b"two".to_vec()].into(), write: [PLACE.to_vec()].into() }).for_decision();
+        let every = DecisionScope::unrestricted();
         let moved = || Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));
         for (caller, condition, seq, expected) in [
             (&every, awaiting, 20, moved()),
@@ -1959,7 +1959,7 @@ const LATER: i64 = 60_000_000;
 async fn stands_past_the_expiry_it_was_told_of<R: Reference>(
     pair: &InMemoryHostedHarness<R>, head: u64, query: &Query,
 ) -> [Watched<R::Watch>; 2] {
-    let all = ReaderScope::Unrestricted;
+    let all = ScopeFilter::Unrestricted;
     let live = |at| {
         let mut query = query.clone();
         if let Some(Filter::PlaceSet { residual, .. }) = &mut query.predicate.filter {
@@ -2047,7 +2047,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
         }
         pair.apply(vec![row(5, GRANTED, None)]).await;
         for watched in &standing {
-            assert!(pair.ended(&ReaderScope::Unrestricted, watched).await.is_some(), "a row that both readers see is put");
+            assert!(pair.ended(&ScopeFilter::Unrestricted, watched).await.is_some(), "a row that both readers see is put");
         }
     });
 }
@@ -2078,7 +2078,7 @@ pub fn a_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
         pair.apply(vec![Mutation::Define(def)]).await;
         let head = pair.apply(vec![row(1, None), row(2, Some(END)), row(3, Some(LATER))]).await;
 
-        let all = ReaderScope::Unrestricted;
+        let all = ScopeFilter::Unrestricted;
         let shapes = [
             scan(10, None, false).shape,
             Shape::Rows {
@@ -2126,7 +2126,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
         let head = pair.hosted.applied_head().await.unwrap().unmasked();
         let published = |live_at| crate::ordered_reads::text_statistics(
             head.fold(), head.fold().snapshot().lineage_erasures(), head.cut(), &key, PLACE, &[b"fox".as_slice()],
-            rtdb_value::labels::RowAccess::All, live_at, 16,
+            rtdb_value::scope::RowAccess::All, live_at, 16,
         ).unwrap().is_some();
         assert!(published(Timestamp(expiry.0 - 1)));
         assert!(!published(expiry));
@@ -2140,9 +2140,9 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
                 let Answer::Ranked(page) = answer else { panic!("ranked page") };
                 page.rows.into_iter().map(|((row, _), score)| (row.id, score)).collect::<Vec<_>>()
             };
-            let embedded = ranked(pair.embedded.read(&query, None, &ReaderScope::Unrestricted, false, None).await.unwrap().answer);
+            let embedded = ranked(pair.embedded.read(&query, None, &ScopeFilter::Unrestricted, false, None).await.unwrap().answer);
             let CommittedReadOutcome::Read(mut read) = pair.hosted.adapter_read_columnar_bounded(
-                vec![query], None, AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(), false, None, None, false,
+                vec![query], None, AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &CancellationToken::new(), false, None, None, false,
             ).await.unwrap() else { panic!("unconditional read") };
             assert_eq!(ranked(read.rows.answers.pop().unwrap().answer), embedded);
             scores.push(embedded);
@@ -2188,7 +2188,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
                 ops, guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
             };
             let (receipt, _) = pair.hosted.handle().adapter_submit(
-                seat.epoch, [4; 32], request, None, DecisionVisibility::unrestricted(),
+                seat.epoch, [4; 32], request, None, DecisionScope::unrestricted(),
             ).await.unwrap();
             assert!(receipt.adapter.as_ref().unwrap().applied_primary(), "{:?}", receipt.adapter);
             cuts.push(receipt.basis.version());
@@ -2205,13 +2205,13 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
                 staged: Default::default(), section_after: None,
             };
             let page = pair.hosted.adapter_read_columnar(vec![query], Some(cut.0), AdapterReadEvidence::None,
-                &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+                &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
             let rows = decode_wire_batch_to_rows(&page.rows.answers[0].def, &page.rows.columnar_answers[&0].batch).unwrap();
             assert_eq!(rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), expected);
         }
         use rtdb_fold_persisted::history::InstantSeriesManifest;
         use rtdb_typed::{read::series::Purpose, workspace::Workspace};
-        use rtdb_value::labels::RowAccess;
+        use rtdb_value::scope::RowAccess;
         let basis = cuts[2];
         let source = head.fold().meta.instant_series();
         let mut packed = source.clone();
@@ -2226,7 +2226,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
                 staged: Default::default(), section_after: None,
             };
             let page = pair.hosted.adapter_read_columnar(vec![query.clone()], Some(basis.0), AdapterReadEvidence::None,
-                &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+                &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
             let delivered = &page.rows.columnar_answers[&0];
             let rows = decode_wire_batch_to_rows(&page.rows.answers[0].def, &delivered.batch).unwrap();
             assert_eq!(rows.len(), 1);
@@ -2378,7 +2378,7 @@ pub fn ordered_pages_over_rewritten_rows<R: Reference>(valid_time: bool) {
         };
         for cut in &cuts { walk(&pair, *cut).await; }
 
-        let scope = ReaderScope::Unrestricted;
+        let scope = ScopeFilter::Unrestricted;
         for descending in [false, true] {
             let (answer, held) = pair.held(&scope, &page(descending, 110, Projection::All, false)).await;
             assert!(pair.stands(&scope, &held).await, "the judge reads the page that was served");
@@ -2439,7 +2439,7 @@ pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
         let mut seen_sf = Vec::new();
         loop {
             let query = make_query(after.take());
-            let scope = ReaderScope::Unrestricted;
+            let scope = ScopeFilter::Unrestricted;
             let memory = pair.embedded.read(&query, Some(cut), &scope, false, None).await.unwrap();
             let CommittedReadOutcome::Read(hosted) = pair.hosted.adapter_read_columnar_bounded(
                 vec![query],

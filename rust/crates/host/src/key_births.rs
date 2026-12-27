@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_auth::{Principal, Right, RightSet};
 use rtdb_tx::transaction_api::request::Anchor;
-use rtdb_value::{coord::DatabaseId, labels::ReaderScope, retry_identity::RetryIdentity, error::{Kind, UnavailableKind}};
+use rtdb_value::{coord::DatabaseId, scope::ScopeFilter, retry_identity::RetryIdentity, error::{Kind, UnavailableKind}};
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::{lifecycle::key_holder::KeyCaller, peer::control_client::{ControlLifecycleClient, Unserved}};
 use rtdb_domain::names::CellName;
@@ -85,7 +85,7 @@ impl ControlKeyBirths {
         Ok(birth)
     }
 
-    async fn disclosure(&self, principal: &Principal, birth: &ReceiptBirth) -> Result<ReaderScope> {
+    async fn disclosure(&self, principal: &Principal, birth: &ReceiptBirth) -> Result<ScopeFilter> {
         let db = birth.database();
         let binding = self.records.binding(&self.cell, db).await?.ok_or_else(unknown)?;
         let feed = rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0);
@@ -106,7 +106,7 @@ impl ControlKeyBirths {
 impl ControlKeyBirths {
     /// A receipt of the lost birth is served by the database that continues it, so the principal must still be admitted
     /// there, and under the same reader scope.
-    async fn require_successor_access(&self, principal: &Principal, successor: Db, scope: &ReaderScope) -> Result<()> {
+    async fn require_successor_access(&self, principal: &Principal, successor: Db, scope: &ScopeFilter) -> Result<()> {
         let binding = self.records.binding(&self.cell, successor).await?.ok_or_else(unknown)?;
         if !binding.access.admits(principal.tenant_member()) { return Err(unknown()); }
         if let Some(capability) = principal.capability() {
@@ -123,7 +123,7 @@ impl ControlKeyBirths {
     /// A receipt is told only where the key still has the binding that it was read under, and the principal the same scope,
     /// also at the `successor` of a lost birth.
     async fn require_unchanged(
-        &self, principal: &Principal, key: &RetryIdentity, birth: &ReceiptBirth, successor: Option<Db>, scope: &ReaderScope,
+        &self, principal: &Principal, key: &RetryIdentity, birth: &ReceiptBirth, successor: Option<Db>, scope: &ScopeFilter,
     ) -> Result<()> {
         let again = self.control.original_receipt_birth(self.caller(principal)?, key).await?;
         if !births_step::is_confirmed(again.map(|again| again == *birth)) { return Err(unknown()); }
@@ -135,12 +135,12 @@ impl ControlKeyBirths {
 
 /// The labels that a receipt lookup is held to under `scope`, or `None` where it sees every row.
 fn shown_labels<'a>(
-    scope: &'a ReaderScope, public: &'a rtdb_value::labels::LabelScope,
-) -> Option<&'a rtdb_value::labels::LabelScope> {
+    scope: &'a ScopeFilter, public: &'a rtdb_value::scope::ScopeGrant,
+) -> Option<&'a rtdb_value::scope::ScopeGrant> {
     match scope {
-        ReaderScope::Unrestricted => None,
-        ReaderScope::Scoped { labels } => Some(labels),
-        ReaderScope::PublicOnly => Some(public),
+        ScopeFilter::Unrestricted => None,
+        ScopeFilter::Scoped { labels } => Some(labels),
+        ScopeFilter::PublicOnly => Some(public),
     }
 }
 
@@ -255,7 +255,7 @@ impl KeyBirths for ControlKeyBirths {
         if birth.database().0 != original.uuid() { return Err(unknown()); }
         let scope = self.disclosure(principal, &birth).await?;
         let lost = self.log.loss_chain(birth.database().0).await?;
-        let public = rtdb_value::labels::LabelScope::default();
+        let public = rtdb_value::scope::ScopeGrant::default();
         let labels = shown_labels(&scope, &public);
         // The directory judges the key against its witnessed time before it reads the row, so an expired key is refused
         // here and a miss is never a collected receipt.

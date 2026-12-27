@@ -575,7 +575,7 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- A labelled authority, including empty label coverage, or an effective public-only authority receives Unsupported(row-visibility) with NotApplied before any selector or token opens.
 -- A guard, OCC basis or conflict check, count condition, or read used to compute a write is a decision observation.
 -- A decision observation never filters an unreadable version away, so an invisible conflict never authorizes a write.
--- Over a governed table its decision scope does not admit wholesale, it is cleared before any row is read (DecisionClearance).
+-- Over a governed table its decision scope does not admit wholesale, it is cleared before any row is read (DecisionScopeSupport).
 -- Cleared support is either readable by construction or written by the same request with a label the request itself carries.
 -- Uncleared support refuses the whole request with ProtectedRowUnreadable before any row is read, whatever the table holds.
 -- Inside cleared support, an unreadable version it encounters refuses the request with ProtectedRowUnreadable.
@@ -589,7 +589,7 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- Witnessed and answer guards are judged in the caller's projected view and are not decision observations over rows.
 -- Their sealed witness is minted only by a scope-admitted read and binds that read scope's fingerprint, which the judge checks against the submitting scope before comparing.
 
-rule DecisionClearance {
+rule DecisionScopeSupport {
     -- Readable support: the table is labelled by _place and the observation names a closed set of places, each admitted by the read scope.
     -- That support is closed by construction: a typed row's storage key is (place, id), its _place label is its place, and a table cannot change how it is placed, so no version can enter or leave a named place's label.
     -- Written support: the observation names a closed set of keys, and the same request writes each of them in some arm with a label its own terms fix and the caller may write.

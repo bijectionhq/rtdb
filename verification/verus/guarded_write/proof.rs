@@ -21,7 +21,7 @@ pub mod id {
     pub type Place = crate::Payload<3>;
     pub type TableRef = crate::Payload<4>;
 }
-pub mod labels { pub type DecisionVisibility = crate::Payload<5>; }
+pub mod scope { pub type DecisionScope = crate::Payload<5>; }
 pub mod retry_identity { pub type RetryIdentity = crate::Payload<6>; }
 pub mod submit {
     pub type Submit = crate::Payload<7>;

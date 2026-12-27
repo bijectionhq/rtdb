@@ -903,7 +903,7 @@ fn census_index_of(census: proto::effect::CensusIndex) -> Result<Effect> {
 #[cfg(test)]
 mod tests {
     use rtdb_index::lifecycle::SectionCoverage;
-    use rtdb_value::{coord::{DatabaseId, Version as LogVersion}, id::PlacementClass, unit_digest::UnitDigest};
+    use rtdb_value::{coord::{DatabaseId, Version as LogVersion}, id::PlacementClass, key_id::KeyId};
 
     use super::*;
     use rtdb_typed::submit::{AddResult, Branch, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited, SubmitSite};
@@ -1090,7 +1090,7 @@ mod tests {
     }
 
     fn first_mint(
-        unit: UnitDigest, founder: DatabaseId, window: std::num::NonZeroU64,
+        unit: KeyId, founder: DatabaseId, window: std::num::NonZeroU64,
     ) -> rtdb_typed::erase::dated_work::OpenedDatedWork<'static> {
         use rtdb_typed::erase::dated_work::{OpenedDatedWork, RequestExpiry, RequestIdentity, UnitEvidence};
 
@@ -1126,7 +1126,7 @@ mod tests {
             valid: Interval::ALL,
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Value::List(units))]),
         };
-        let unit = UnitDigest::of(&unit_bytes);
+        let unit = KeyId::of(&unit_bytes);
         let mut tx = record(vec![effect], Metadata::default());
         let founder = DatabaseId([6; 16]);
         tx.admitted_at = Timestamp(17);
@@ -1198,7 +1198,7 @@ mod tests {
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Value::List(units))]),
         }], Metadata::default());
         let founder = DatabaseId([6; 16]);
-        tx.admit_dated_work(founder, first_mint(UnitDigest::of(&unit), founder, NonZeroU64::MIN)).unwrap();
+        tx.admit_dated_work(founder, first_mint(KeyId::of(&unit), founder, NonZeroU64::MIN)).unwrap();
         let batch = TransactionRecord::Tx(tx).entry(&MetadataSections::default()).unwrap();
         let restore = Framed::encode(&Restored {
             cap: 10, marker_commit_micros: 30, position: LogVersion(1), at: rtdb_value::coord::Lsn(2),
@@ -1596,12 +1596,12 @@ mod tests {
 
     #[test]
     fn an_erase_by_unit_names_its_units_by_digest() {
-        use {rtdb_value::unit_digest::UnitDigest, crate::{erased_units::{marker_id, marker_table}, record_effect::closed_by}};
+        use {rtdb_value::key_id::KeyId, crate::{erased_units::{marker_id, marker_table}, record_effect::closed_by}};
         let marker = |unit: &[u8]| Effect::Put {
             table: marker_table(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), marker_id(unit).as_value())]),
         };
         let erase = record(vec![marker(b"a"), marker(b"b")], Metadata::default());
-        assert_eq!(closed_by(erase.effects()), vec![UnitDigest::of(b"a"), UnitDigest::of(b"b")]);
+        assert_eq!(closed_by(erase.effects()), vec![KeyId::of(b"a"), KeyId::of(b"b")]);
 
         let docs = Effect::Put {
             table: TableRef::new("public", "docs"), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), Value::I64(1))]),

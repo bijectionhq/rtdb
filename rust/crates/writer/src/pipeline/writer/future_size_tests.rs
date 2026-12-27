@@ -15,7 +15,7 @@ use super::{
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_log::append_capacity::AppendKind;
 use rtdb_typed::submit::{Submit, SubmitGrant};
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 use tokio::sync::mpsc;
 
 fn check_future_budget<A, F: Future>(
@@ -49,7 +49,7 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
             [u8; 32],
             Submit,
             Option<SubmitGrant>,
-            DecisionVisibility,
+            DecisionScope,
         )| handle.adapter_submit(epoch, principal, submit, grant, visibility),
         "writer::WriterHandle::adapter_submit",
         18_432,

@@ -9,7 +9,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings, Unguarded};
 use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles, read_selector::ReadSelector};
-use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, scope::ScopeFilter, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ReadCpuAllowance, StatementAdmission, connection::SessionPlacement, session::Session};
@@ -255,7 +255,7 @@ impl Node {
     /// A query context over `snapshot` reading under `settings`, with the node's configured runtime and query options,
     /// for `principal`, observed through the node's configured observation; a session's statement also carries its `application_name`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_query_admission(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, principal: &Principal, system_reader: Option<&Arc<Principal>>,
+    pub(crate) fn build_query_admission(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_value::scope::StatementScope>>, principal: &Principal, system_reader: Option<&Arc<Principal>>,
         application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
@@ -274,7 +274,7 @@ impl Node {
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_cell_statement(
         &self, database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>,
-        clock: Timestamp, principal: &Principal, reader_scope: ReaderScope, cpu: Option<&ReadCpuAllowance>,
+        clock: Timestamp, principal: &Principal, reader_scope: ScopeFilter, cpu: Option<&ReadCpuAllowance>,
         cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
         let snapshot = crate::admitted_snapshot(read, storage).await?;
@@ -288,7 +288,7 @@ impl Node {
 
     /// Admits a cut-pinned read-only analytical statement over a [`rtdb_database::read_capture::StatelessAnalyticalReader`]
     /// with full statement settings (timezone, `SNAPSHOT_TIME`, `default_valid_time`, `scan_iid_range`), binding its
-    /// isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit `ReaderScope`. `delivery` judges
+    /// isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit `ScopeFilter`. `delivery` judges
     /// every batch before it leaves, and `principal` is the one that the read was opened for.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_analytical_statement(
@@ -391,7 +391,7 @@ impl Node {
         let mut host = self.query_host();
         host.side_indexes = Arc::new(host.side_indexes.without_acceleration());
         // A fragment is part of a statement its origin node observes.
-        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), rtdb_query::Asker::nobody(), ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Fragment)), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), rtdb_query::Asker::nobody(), ScopeFilter::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Fragment)), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment(context, fragment).await
     }
 

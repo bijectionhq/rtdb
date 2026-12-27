@@ -34,7 +34,7 @@ pub struct ErasedRows {
     erased: Vec<(TableRef, Iid, u64)>,
     /// The versions an erase by unit erased exactly, each by its system time and event ordinal.
     versions: Vec<(TableRef, Iid, EraseMark)>,
-    /// The units an erase by unit closed, each by its digest (`rtdb_value::unit_digest::UnitDigest`): what every database
+    /// The units an erase by unit closed, each by its digest (`rtdb_value::key_id::KeyId`): what every database
     /// of its fork family refuses a later write of.
     units: Vec<[u8; 32]>,
     /// The family erases a fork family member's resolution resolves, each by its issuer and position.
@@ -57,7 +57,7 @@ pub struct OwedNotice {
     /// The erase by unit whose rows it names in part, by its issuer and position.
     part_of: Option<([u8; 16], u64)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
-    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    purged_generations: rtdb_value::key_id::PurgedGenerations,
     custody_edep: Option<u64>,
     erase_ordinals: BTreeSet<u32>,
     /// What each of the record's erases took from the holds, by its operation.
@@ -164,9 +164,9 @@ impl OwedNotice {
 
     pub fn kept_totals(&self) -> &BTreeSet<KeptTotalIdentity> { &self.kept_totals }
 
-    pub fn purged_generations(&self) -> &rtdb_value::unit_digest::PurgedGenerations { &self.purged_generations }
+    pub fn purged_generations(&self) -> &rtdb_value::key_id::PurgedGenerations { &self.purged_generations }
 
-    pub fn with_purged_generations(mut self, purged: rtdb_value::unit_digest::PurgedGenerations) -> Self {
+    pub fn with_purged_generations(mut self, purged: rtdb_value::key_id::PurgedGenerations) -> Self {
         self.purged_generations = purged;
         self
     }

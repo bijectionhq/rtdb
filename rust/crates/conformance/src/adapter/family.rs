@@ -7,7 +7,7 @@ use rtdb_typed::{
     erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
     submit::{Mutation, Refusal},
 };
-use rtdb_value::{coord::DatabaseId, labels::Visibility, place::row_key};
+use rtdb_value::{coord::DatabaseId, scope::ScopeTagColumn, place::row_key};
 use rtdb_wire::grpc::pool;
 use tonic::Request;
 
@@ -56,7 +56,7 @@ impl Adapter {
             let mut adapter = Self::new(channel.clone(), target, metadata.clone(), &features)?;
             adapter.route = route;
             let governed = |def| Mutation::DefineGoverned {
-                def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+                def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
             };
             let setup = fixture().batch(0, vec![
                 Mutation::Define(fixture().def("unit_bindings")),

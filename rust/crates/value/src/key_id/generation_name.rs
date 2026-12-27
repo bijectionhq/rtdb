@@ -6,7 +6,7 @@
 use rtdb_value::codec::{Image, Pair, image_exact, image_spec};
 use rtdb_value::codec::{image, read_image};
 use rtdb_value::format_tag::body;
-use rtdb_value::unit_digest::GenerationUnit;
+use rtdb_value::key_id::GenerationUnit;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

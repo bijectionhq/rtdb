@@ -49,7 +49,7 @@ fn decide(db: &mut MemoryDatabase, request: &Submit) -> (SubmitOrder, Option<Dec
 
 fn decide_at(db: &mut MemoryDatabase, request: &Submit, time: i64) -> (SubmitOrder, Option<DecidedSubmit>) {
     let prepared = request.prepare_local(false, false).unwrap();
-    db.submit_ordered_recording(&prepared, PRINCIPAL, &DecisionVisibility::unrestricted(), db.submission_time(Timestamp(time), None),
+    db.submit_ordered_recording(&prepared, PRINCIPAL, &DecisionScope::unrestricted(), db.submission_time(Timestamp(time), None),
         &reservation::Order { attempt: None }, Some(7), None, None).expect("no epoch was asked for")
 }
 
@@ -126,7 +126,7 @@ fn decisions() -> Vec<(&'static str, Submit)> {
 fn a_batch_that_the_judge_refuses_since_still_installs() {
     let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
     def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
-    let governed = |column: &str| Mutation::DefineGoverned { def: def.clone(), visibility: Visibility { column: column.into() } };
+    let governed = |column: &str| Mutation::DefineGoverned { def: def.clone(), visibility: ScopeTagColumn { column: column.into() } };
     let labelled = |id| {
         let Mutation::Put { table, mut row } = put(id, "fox", b"unit/one") else { panic!("a put") };
         row.columns.insert("label".into(), Term::Value(Value::Binary(b"team".to_vec())));
@@ -169,7 +169,7 @@ fn a_batch_that_the_judge_refuses_since_still_installs() {
         (request(5, vec![dropped(), governed(place)]), Refusal::IncompatibleDefinition { mutation: 1, table: table() }),
     ];
     for (submit, refusal) in &refusals {
-        assert_eq!(reopened.submit(submit, PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(5)), Err(refusal.clone()));
+        assert_eq!(reopened.submit(submit, PRINCIPAL, &DecisionScope::unrestricted(), Timestamp(5)), Err(refusal.clone()));
     }
     for record in &journal { reopened.install_decided(record).unwrap(); }
     assert_eq!(whole(&reopened), whole(&db));
@@ -276,7 +276,7 @@ fn an_erase_of_a_unit_only_the_denied_arm_had_redacts_the_receipt() {
     for request in [denied_by_capacity(), denied_by_fit()] {
         let mut db = seated();
         let decided = record(&mut db, &request);
-        assert!(decided.units.contains(&UnitDigest::of(b"unit/denied")));
+        assert!(decided.units.contains(&KeyId::of(b"unit/denied")));
         let first = again(&mut db, &request);
         apply(&mut db, 4, vec![erase_unit(b"unit/of-no-row")]);
         assert_eq!(again(&mut db, &request), first, "another unit leaves the receipt");
@@ -493,6 +493,6 @@ fn a_batch_with_a_guard_that_admission_refuses_since_still_installs_and_answers_
     db.install_decided(&DecidedSubmit::decode(&record.encode().unwrap()).unwrap()).unwrap();
 
     assert!(matches!(decide_at(&mut db, &mistyped, 3).0, SubmitOrder::Settled(Evidence::Applied { .. })));
-    let fresh = db.submit(&guarded(4, Value::Int64(1)), PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(4));
+    let fresh = db.submit(&guarded(4, Value::Int64(1)), PRINCIPAL, &DecisionScope::unrestricted(), Timestamp(4));
     assert_eq!(fresh, Err(Refusal::InvalidPredicate { detail: "Guard 0: The operand for column body must be Utf8, and it is Int64".into() }));
 }

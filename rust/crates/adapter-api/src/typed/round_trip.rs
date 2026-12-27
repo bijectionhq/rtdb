@@ -506,7 +506,7 @@ fn codec_round_trips_governed_definition_and_all_guards() {
         definition(&wire).unwrap(),
         DecodedDefinition {
             def,
-            visibility: Some(Visibility {
+            visibility: Some(ScopeTagColumn {
                 column: "label".into()
             }),
             uncovered_fields: Default::default(),

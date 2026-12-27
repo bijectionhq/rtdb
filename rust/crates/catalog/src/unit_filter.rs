@@ -8,7 +8,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn, encoded_units}};
 use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::{is_held_units, is_units}, model::{ID, TableName, UNITS}};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::{UnitDigest, attached}, unit_evidence::{Evidence, Met, evidence, settles}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, key_id::{KeyId, attached}, unit_evidence::{Evidence, Met, evidence, settles}, value::Value};
 use rtdb_unit_store::unit_store::UnitStore;
 
 use super::{CatalogTrie, proto::publication, unit_set::{UnitSet, fingerprint, read_unit_set}};
@@ -69,7 +69,7 @@ impl SegmentUnits {
     }
 
     /// Records the unit whose digest is `digest` in the filter and the exact set, as if a row attached to it were observed.
-    pub fn observe_unit(&mut self, digest: UnitDigest, memory: &Arc<MemoryBudget>) -> Result<()> {
+    pub fn observe_unit(&mut self, digest: KeyId, memory: &Arc<MemoryBudget>) -> Result<()> {
         if self.fingerprints.insert(fingerprint(&digest.0)) {
             let bytes = (self.fingerprints.len() * FINGERPRINT_CHARGE).next_power_of_two();
             cover(&mut self.set_charge, bytes, memory)?;
@@ -77,7 +77,7 @@ impl SegmentUnits {
         self.insert_filter(digest, memory)
     }
 
-    fn insert_filter(&mut self, digest: UnitDigest, memory: &Arc<MemoryBudget>) -> Result<()> {
+    fn insert_filter(&mut self, digest: KeyId, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (first, step) = digest_hashes(digest);
         // Charge the sparse words and their containers before insertion, rounding upward to amortize growth.
         // A dense bitmap of 2^22 bits and its serialization fit below the ceiling.
@@ -109,7 +109,7 @@ fn cover(charge: &mut Option<Arc<MemoryReservation>>, bytes: usize, memory: &Arc
 }
 
 /// The units in a put's own attachment cell, for registration before a file's table is available.
-pub fn event_units(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
+pub fn event_units(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<KeyId>> {
     encoded_unit_digests(event, &[UNITS], memory)
 }
 
@@ -128,19 +128,19 @@ pub fn readable<T>(read: Result<T>) -> Result<Option<T>> {
 }
 
 /// The digests of the units an event depends on: a put's admitted attachments, including held selection, or a delete's units.
-pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
+pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<KeyId>> {
     encoded_unit_digests(event, unit_columns(table), memory)
 }
 
 /// The unit that a put of a typed table's `units` index names: the digest its storage key starts with. `None` for a put of any
 /// other table and for a held posting, whose attachments [`erasure_units_of`] reads. A posting whose key starts with no digest is
 /// refused, since an erase of its unit would pass it over.
-pub fn posting_unit_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<UnitDigest>> {
+pub fn posting_unit_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<KeyId>> {
     if !unit_filter_step::ordinary_posting(is_units(table), is_held_units(table), event.header().op == EventOp::Put) {
         return Ok(None);
     }
     match read_put_column(event, ID, memory)? {
-        Some((Value::Binary(key), _charge)) => key.first_chunk().map(|digest| Some(UnitDigest(*digest))),
+        Some((Value::Binary(key), _charge)) => key.first_chunk().map(|digest| Some(KeyId(*digest))),
         _ => None,
     }.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_ROW, "A posting of a unit has a key that starts with no unit digest"))
 }
@@ -149,8 +149,8 @@ pub fn posting_unit_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc
 /// A held copy registers its stored attachments, while its postings register nothing of their own.
 pub fn unit_anchor_keys_of(
     table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>,
-) -> Result<Vec<rtdb_value::unit_digest::UnitAnchorKey>> {
-    use rtdb_value::unit_digest::UnitAnchorKey;
+) -> Result<Vec<rtdb_value::key_id::UnitAnchorKey>> {
+    use rtdb_value::key_id::UnitAnchorKey;
 
     if let Some(units) = event.delete_units() {
         return encoded_units(units).map(UnitAnchorKey::of).collect();
@@ -165,8 +165,8 @@ pub fn unit_anchor_keys_of(
 
 pub(crate) fn encoded_unit_digests(
     event: &impl EncodedEvent, columns: &[&str], memory: &Arc<MemoryBudget>,
-) -> Result<Vec<UnitDigest>> {
-    if let Some(units) = event.delete_units() { return Ok(encoded_units(units).map(UnitDigest::of).collect()); }
+) -> Result<Vec<KeyId>> {
+    if let Some(units) = event.delete_units() { return Ok(encoded_units(units).map(KeyId::of).collect()); }
     if !unit_filter_step::read_attachment(event.header().op == EventOp::Put, columns.len()) { return Ok(Vec::new()); }
     let Some(column) = columns.first() else { return Ok(Vec::new()) };
     let cell = read_put_column(event, column, memory)?;
@@ -215,7 +215,7 @@ pub fn require_hold_selected(table: &TableRef, event: &impl EncodedEvent, memory
             Some((Value::Binary(hold) | Value::FixedSizeBinary(hold), _)) => hold,
             _ => return Err(pre_cutover("A held copy names no hold")),
         };
-        encoded_unit_digests(event, &[UNITS], memory)?.contains(&UnitDigest::of(&hold_unit(&hold)))
+        encoded_unit_digests(event, &[UNITS], memory)?.contains(&KeyId::of(&hold_unit(&hold)))
     } else if is_held_units(table) {
         !encoded_unit_digests(event, &[HELD_POSTING_UNITS], memory)?.is_empty()
     } else {
@@ -232,17 +232,17 @@ fn unlisted_units() -> Anomaly {
 
 /// The digests of the units that a put's attachment cell lists. A cell that is there and lists none is refused: a reader that
 /// took it for a row without units would show the row after an erase of its unit.
-pub fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec<UnitDigest>> {
+pub fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec<KeyId>> {
     if columns == [HELD_POSTING_UNITS] {
         let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A held posting has an invalid erasure-unit digest");
-        return attached(first, |digest| <[u8; 32]>::try_from(digest).map(UnitDigest).map_err(|_| invalid()))
+        return attached(first, |digest| <[u8; 32]>::try_from(digest).map(KeyId).map_err(|_| invalid()))
             .ok_or_else(invalid)?.into_iter().collect();
     }
-    attached(first, UnitDigest::of).ok_or_else(unlisted_units)
+    attached(first, KeyId::of).ok_or_else(unlisted_units)
 }
 
 // The input is already a domain-separated SHA-256 digest. An odd step gives distinct positions for the five probes.
-fn digest_hashes(digest: UnitDigest) -> (i32, i32) {
+fn digest_hashes(digest: KeyId) -> (i32, i32) {
     let [a, b, c, d, e, f, g, h, ..] = digest.0;
     (i32::from_le_bytes([a, b, c, d]), unit_filter_step::probe_stride(i32::from_le_bytes([e, f, g, h])))
 }
@@ -281,7 +281,7 @@ impl RecordedUnits {
     pub fn is_empty(&self) -> bool { unit_filter_step::no_evidence(self.filter.is_some(), self.set.is_some()) }
 
     /// Whether a search for `unit` passes the file over. For a unit of one of the file's rows this is a false negative.
-    pub fn misses(&self, unit: UnitDigest) -> bool {
+    pub fn misses(&self, unit: KeyId) -> bool {
         let (first, step) = digest_hashes(unit);
         let bloom = self.filter.as_ref().map(|filter| filter.contains_hashes(first, step));
         unit_filter_step::definitely_absent(bloom)
@@ -301,7 +301,7 @@ impl publication::File {
     }
 
     /// False only when this segment's authenticated descriptor supplies negative evidence for every requested unit.
-    pub fn may_contain_units(&self, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
+    pub fn may_contain_units(&self, units: impl IntoIterator<Item = KeyId>) -> Result<bool> {
         may_contain_units(self.unit_filter.as_deref(), units)
     }
 }
@@ -321,7 +321,7 @@ pub(super) fn holds_no_unit(filter: &[u8]) -> Result<bool> {
     Ok(unit_filter_step::empty_filter(filter.cardinality()))
 }
 
-pub(super) fn may_contain_units(filter: Option<&[u8]>, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
+pub(super) fn may_contain_units(filter: Option<&[u8]>, units: impl IntoIterator<Item = KeyId>) -> Result<bool> {
     let mut units = units.into_iter();
     let Some(first) = units.next() else { return Ok(false) };
     let Some(filter) = filter else { return Ok(true) };
@@ -364,9 +364,9 @@ mod tests {
         builder.observe_page(&batch, &MemoryBudget::new(1 << 20)).unwrap();
         let file = publication::File { unit_filter: Some(builder.finish().unwrap().filter), ..Default::default() };
         for unit in [b"recent".as_slice(), b"old".as_slice(), b"shared".as_slice(), b"removal".as_slice()] {
-            assert!(file.may_contain_units([UnitDigest::of(unit)]).unwrap());
+            assert!(file.may_contain_units([KeyId::of(unit)]).unwrap());
         }
-        assert!(!file.may_contain_units([UnitDigest::of(b"unrelated")]).unwrap());
+        assert!(!file.may_contain_units([KeyId::of(b"unrelated")]).unwrap());
     }
 
     #[test]
@@ -375,7 +375,7 @@ mod tests {
         use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp};
 
         use rtdb_typed::erase::{HELD_IMAGE, HOLD_ID, hold_unit};
-        use rtdb_value::unit_digest::GenerationUnit;
+        use rtdb_value::key_id::GenerationUnit;
 
         let table = TableRef::new("sys", "held");
         let old = GenerationUnit { protection: [8; 32], generation: 1 };
@@ -405,19 +405,19 @@ mod tests {
         let file = publication::File { unit_filter: Some(images.filter), ..Default::default() };
         assert!(legacy.require_held_unit_evidence(&table).is_err());
         assert!(file.require_held_unit_evidence(&table).is_ok());
-        for unit in [hold_unit(b"standing"), next.to_unit()].iter().map(|unit| UnitDigest::of(unit)) {
+        for unit in [hold_unit(b"standing"), next.to_unit()].iter().map(|unit| KeyId::of(unit)) {
             assert!(file.may_contain_units([unit]).unwrap());
             assert!(images.set.contains(fingerprint(&unit.0)));
         }
-        for unit in [b"u".to_vec(), old.to_unit()].iter().map(|unit| UnitDigest::of(unit)) {
+        for unit in [b"u".to_vec(), old.to_unit()].iter().map(|unit| KeyId::of(unit)) {
             assert!(!images.set.contains(fingerprint(&unit.0)));
         }
         let events = rtdb_format::batch::EventBatch::new(batch).unwrap();
         let held = events.borrow_event(0).unwrap();
         let keys = unit_anchor_keys_of(&table, &held, &memory).unwrap();
         assert_eq!(keys, [
-            rtdb_value::unit_digest::UnitAnchorKey::of(&hold_unit(b"standing")).unwrap(),
-            rtdb_value::unit_digest::UnitAnchorKey::of(&next.to_unit()).unwrap(),
+            rtdb_value::key_id::UnitAnchorKey::of(&hold_unit(b"standing")).unwrap(),
+            rtdb_value::key_id::UnitAnchorKey::of(&next.to_unit()).unwrap(),
         ]);
     }
 
@@ -454,19 +454,19 @@ mod tests {
         assert_eq!(unit_anchor_keys_of(&docs, &event, &memory).unwrap_err().code, crate::errors::INVALID_ROW);
         for table in [docs, TableRef::new("sys", "held")] {
             let mut units = SegmentUnits::for_table(&table);
-            units.observe_unit(UnitDigest::of(b"other"), &memory).unwrap();
+            units.observe_unit(KeyId::of(b"other"), &memory).unwrap();
             assert_eq!(units.observe_page(&damaged, &memory).unwrap(), [0]);
             let evidence = units.finish().unwrap();
             assert!(evidence.set.is_empty() && evidence.filter.len() < 1024);
             let file = publication::File { unit_filter: Some(evidence.filter), ..Default::default() };
-            for unit in [b"unit-of-a-subject".as_slice(), b"any"] { assert!(file.may_contain_units([UnitDigest::of(unit)]).unwrap()); }
+            for unit in [b"unit-of-a-subject".as_slice(), b"any"] { assert!(file.may_contain_units([KeyId::of(unit)]).unwrap()); }
             // The state is of this segment alone. Its rewrite without the damaged row has evidence of its own again.
             let mut rewritten = SegmentUnits::for_table(&table);
-            rewritten.observe_unit(UnitDigest::of(b"other"), &memory).unwrap();
+            rewritten.observe_unit(KeyId::of(b"other"), &memory).unwrap();
             let evidence = rewritten.finish().unwrap();
             assert!(!evidence.set.is_empty());
             let file = publication::File { unit_filter: Some(evidence.filter), ..Default::default() };
-            assert!(file.may_contain_units([UnitDigest::of(b"other")]).unwrap() && !file.may_contain_units([UnitDigest::of(b"any")]).unwrap());
+            assert!(file.may_contain_units([KeyId::of(b"other")]).unwrap() && !file.may_contain_units([KeyId::of(b"any")]).unwrap());
         }
         let postings = EventBatch::new(page(ID, Value::Binary(b"short".to_vec()))).unwrap();
         assert_eq!(posting_unit_of(&TableRef::new("app", "docs$units"), &postings.borrow_event(0).unwrap(), &memory).unwrap_err().code,
@@ -476,7 +476,7 @@ mod tests {
     #[test]
     fn the_segment_unit_filter_preserves_membership_through_the_descriptor() {
         let memory = MemoryBudget::new(1 << 20);
-        let unit = |index: u32| UnitDigest::of(&index.to_le_bytes());
+        let unit = |index: u32| KeyId::of(&index.to_le_bytes());
         let mut builder = SegmentUnits::default();
         for i in 0..500 { builder.observe_unit(unit(i), &memory).unwrap(); }
         let file = publication::File { unit_filter: Some(builder.finish().unwrap().filter), ..Default::default() };

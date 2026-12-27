@@ -27,13 +27,13 @@ use super::{
 /// 1. A `through` that the reader chooses finds the page at which the feed ends.
 /// 2. An opening with `holds_nothing` passes an erase and passes no lost history, so the two causes come apart.
 /// 3. An end at an erase takes a read, and an end at the floor takes none, so their times differ.
-pub fn require_feed_visibility(scope: &rtdb_value::labels::ReaderScope) -> Outcome<()> {
+pub fn require_feed_visibility(scope: &rtdb_value::scope::ScopeFilter) -> Outcome<()> {
     use change_feed_step::Audience;
-    use rtdb_value::labels::ReaderScope;
+    use rtdb_value::scope::ScopeFilter;
     let audience = match scope {
-        ReaderScope::PublicOnly => Audience::PublicOnly,
-        ReaderScope::Unrestricted => Audience::Unrestricted,
-        ReaderScope::Scoped { .. } => Audience::Scoped,
+        ScopeFilter::PublicOnly => Audience::PublicOnly,
+        ScopeFilter::Unrestricted => Audience::Unrestricted,
+        ScopeFilter::Scoped { .. } => Audience::Scoped,
     };
     if !change_feed_step::raw_feed(audience) {
         return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
@@ -277,12 +277,12 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 mod tests {
     use super::*;
     use proto::changes_reply::Outcome;
-    use rtdb_value::labels::ReaderScope;
+    use rtdb_value::scope::ScopeFilter;
 
     #[test]
     fn only_a_database_wide_reader_can_observe_feed_positions() {
-        assert!(require_feed_visibility(&ReaderScope::Unrestricted).is_ok());
-        for scope in [ReaderScope::PublicOnly, ReaderScope::Scoped { labels: Default::default() }] {
+        assert!(require_feed_visibility(&ScopeFilter::Unrestricted).is_ok());
+        for scope in [ScopeFilter::PublicOnly, ScopeFilter::Scoped { labels: Default::default() }] {
             assert!(matches!(require_feed_visibility(&scope), Err(proto::refusal::Reason::Unsupported(_))));
         }
     }

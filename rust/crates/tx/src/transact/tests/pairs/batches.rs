@@ -19,7 +19,7 @@ use rtdb_typed::{
     },
 };
 use rtdb_value::{
-    coord::{DatabaseId, HOME_OWNER}, labels::Visibility, place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit,
+    coord::{DatabaseId, HOME_OWNER}, scope::ScopeTagColumn, place::row_key, timestamp::Timestamp, key_id::GenerationUnit,
 };
 
 pub(super) const PLACE: &[u8] = b"home";
@@ -253,7 +253,7 @@ impl Batches {
             expires: true, place_by: None, domain: None,
         });
         [binding::definition(), binding::attachment_definition()].into_iter()
-            .map(|def| Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } })
+            .map(|def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } })
             .chain([series]).collect()
     }
 

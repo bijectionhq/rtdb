@@ -23,7 +23,7 @@ async fn page_from_the_cap(until: u64) -> rtdb_database::feeds::ChangePage {
         after: Some(Basis::new([1; 16], 2)), until: Some(Basis::new([1; 16], until)),
         order: ChangeOrder::Ascending, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
     };
-    change_page(source, &request, &rtdb_value::labels::ReaderScope::Unrestricted).await.unwrap()
+    change_page(source, &request, &rtdb_value::scope::ScopeFilter::Unrestricted).await.unwrap()
 }
 
 #[tokio::test]
@@ -43,7 +43,7 @@ async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advance
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.restored(None), database.storage());
     let memory = MemoryBudget::new(1 << 20);
-    let labels = rtdb_value::labels::LabelScope::default();
+    let labels = rtdb_value::scope::ScopeGrant::default();
     let database_id = head.cut().basis.database_id();
     let cap = storage.projected(&head, &memory, &labels,
         Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
@@ -64,7 +64,7 @@ async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.restored(None), database.storage());
     let memory = MemoryBudget::new(1 << 20);
-    let labels = rtdb_value::labels::LabelScope::default();
+    let labels = rtdb_value::scope::ScopeGrant::default();
     let tip = head.cut();
     let cap = storage.projected(&head, &memory, &labels,
         Cut { basis: Basis::new(tip.basis.database_id(), 2), system_time: Timestamp(20) }).await.unwrap();
@@ -87,7 +87,7 @@ async fn page_over_the_restore(after: u64, until: Option<u64>, order: ChangeOrde
         after: Some(Basis::new([1; 16], after)), until: until.map(|until| Basis::new([1; 16], until)),
         order, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
     };
-    change_page(source, &request, &rtdb_value::labels::ReaderScope::Unrestricted).await
+    change_page(source, &request, &rtdb_value::scope::ScopeFilter::Unrestricted).await
 }
 
 #[tokio::test]
@@ -128,7 +128,7 @@ async fn a_scoped_cursor_that_a_restore_undid_is_refused_and_no_number_is_given_
     let database = FlushedDocs::without_the_later_file().await;
     let head = database.restored(Some(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }));
     let (storage, memory) = (database.storage(), MemoryBudget::new(1 << 20));
-    let labels = rtdb_value::labels::LabelScope::default();
+    let labels = rtdb_value::scope::ScopeGrant::default();
     let number = |position| Basis::new([1; 16], position);
     assert_eq!(storage.projected(&head, &memory, &labels, head.cut()).await.unwrap(), number(10));
     let refused = storage.source_cut(&head, &memory, &labels, number(1)).await.err().unwrap();

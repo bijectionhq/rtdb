@@ -88,7 +88,7 @@ impl Family {
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*self.parent.as_bytes())).bytes(),
             within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), guards: vec![],
             alternative: None, ops,
-        }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        }, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {key}: {receipt:?}");
     }
 

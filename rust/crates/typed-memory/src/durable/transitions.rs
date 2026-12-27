@@ -1,6 +1,6 @@
 //! Exact owner-side export under a local keeper generation.
 use std::{collections::BTreeSet, io};
-use rtdb_value::{coord::TimedCut, labels::ReaderScope};
+use rtdb_value::{coord::TimedCut, scope::ScopeFilter};
 use rtdb_typed::{filter::Keyset, query::{Answer, Query}, replication::{Frontier, observation::{self, Capture}}};
 pub use rtdb_typed::replication::observation::{
     Advancement, Baseline, Captured, Edit, Observation, PublicationSource, Record, Request, Turn,
@@ -183,7 +183,7 @@ impl Capture for LocalCapture<'_> {
     fn changed_addresses(&self, table: &TableName, place: &[u8], position: u64) -> Option<BTreeSet<Vec<u8>>> {
         self.db.changed_addresses(table, place, position)
     }
-    async fn read(&self, position: u64, request: Query, scope: &ReaderScope)
+    async fn read(&self, position: u64, request: Query, scope: &ScopeFilter)
         -> Result<(Vec<TypedRow>, Option<Keyset>), Refusal> {
         let at = self.stamp(position).await?;
         let db = self.db;

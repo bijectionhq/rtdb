@@ -100,12 +100,12 @@ struct Lineage {
     row_iids: Arc<RowIidKey>,
     family: Arc<Mutex<purge::Family>>,
     member: Arc<purge::MemberHistory>,
-    closed: BTreeSet<UnitDigest>,
+    closed: BTreeSet<KeyId>,
     mode: SnapshotMode,
 }
 
 /// The defining version, visibility, generation, dropped sketches and row count of a table.
-type TableHead = (Version, Option<Visibility>, u64, bool, usize);
+type TableHead = (Version, Option<ScopeTagColumn>, u64, bool, usize);
 
 type Receipts = imbl::OrdMap<RetryIdentity, MemoryReceipt>;
 
@@ -817,7 +817,7 @@ fn materialized_events(events: &EventList) -> Vec<&Event> {
 }
 
 fn decode_entry_with_mode(
-    input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch: usize, mode: SnapshotMode,
+    input: &mut &[u8], at: u64, closed: &BTreeSet<KeyId>, epoch: usize, mode: SnapshotMode,
 ) -> Result<Entry> {
     let (mut state, definitions) = decode_state(input, at)?;
     state.epochs = Arc::new(decode_epochs(input)?);
@@ -835,7 +835,7 @@ fn decode_entry_with_mode(
 /// The state that a cut opens with, and the definitions whose tables follow it.
 fn decode_state(input: &mut &[u8], at: u64) -> Result<(State, Vec<Defined>)> {
     let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, reaction_lane_origin, deadlines, expiries, dropped):
-        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, Vec<(TableName, Option<Visibility>, bool)>) =
+        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, Vec<(TableName, Option<ScopeTagColumn>, bool)>) =
         snapshot_read!(input);
     let dropped: imbl::OrdMap<TableName, Dropped> = dropped
         .into_iter()
@@ -884,7 +884,7 @@ fn decode_carries(input: &mut &[u8], epoch: usize) -> Result<CarryBook> {
     Ok(carries)
 }
 
-fn decode_instant_series(input: &mut &[u8], state: &mut State, at: u64, closed: &BTreeSet<UnitDigest>) -> Result<()> {
+fn decode_instant_series(input: &mut &[u8], state: &mut State, at: u64, closed: &BTreeSet<KeyId>) -> Result<()> {
     let count: usize = snapshot_read!(input);
     for _ in 0..count {
         let (key, samples): (_, Vec<(Version, Sample)>) = snapshot_read!(input);
@@ -902,7 +902,7 @@ fn decode_instant_series(input: &mut &[u8], state: &mut State, at: u64, closed: 
 }
 
 fn decode_defined(
-    input: &mut &[u8], state: &mut State, def: Defined, at: u64, closed: &BTreeSet<UnitDigest>, mode: SnapshotMode,
+    input: &mut &[u8], state: &mut State, def: Defined, at: u64, closed: &BTreeSet<KeyId>, mode: SnapshotMode,
 ) -> Result<()> {
     let name = def.def.table.clone();
     def.def.validate().map_err(|_| invalid())?;
@@ -940,7 +940,7 @@ fn decode_changes(input: &mut &[u8], state: State) -> Result<Entry> {
 }
 
 fn decode_table_with_mode(
-    input: &mut &[u8], def: Defined, cut: u64, closed: &BTreeSet<UnitDigest>, mode: SnapshotMode,
+    input: &mut &[u8], def: Defined, cut: u64, closed: &BTreeSet<KeyId>, mode: SnapshotMode,
 ) -> Result<Table> {
     let (defined_at, visibility, generation, dropped, count) = decode_table_head(input, mode)?;
     if !snapshot_step::known_at(defined_at.0, cut) { return Err(invalid()); }
@@ -960,11 +960,11 @@ fn decode_table_with_mode(
 /// A full snapshot carries the statistics themselves, so its head does not say whether their sketches were dropped.
 fn decode_table_head(input: &mut &[u8], mode: SnapshotMode) -> Result<TableHead> {
     if mode == SnapshotMode::Materialized { return Ok(snapshot_read!(input)); }
-    let (defined_at, visibility, generation, count): (Version, Option<Visibility>, u64, usize) = snapshot_read!(input);
+    let (defined_at, visibility, generation, count): (Version, Option<ScopeTagColumn>, u64, usize) = snapshot_read!(input);
     Ok((defined_at, visibility, generation, false, count))
 }
 
-fn decode_row(input: &mut &[u8], table: &mut Table, cut: u64, closed: &BTreeSet<UnitDigest>) -> Result<()> {
+fn decode_row(input: &mut &[u8], table: &mut Table, cut: u64, closed: &BTreeSet<KeyId>) -> Result<()> {
     let (key, purged, len): (Vec<u8>, bool, usize) = snapshot_read!(input);
     let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid)?;
     if !snapshot_step::row_new(len, table.rows.contains_key(&key)) { return Err(invalid()); }

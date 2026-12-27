@@ -1,6 +1,6 @@
 use rtdb_adapter_api::evidence::edep;
 use rtdb_auth::{AnswerRelease, ConfiguredRead};
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
 use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, applied_position, end_below_floor, read_adapter_changes_from_floor, read_adapter_owner_changes,
     read_feed_definition, read_sealed_registry_window};
@@ -24,7 +24,7 @@ mod range_step;
 use super::{page_step::beyond_terminal, told_step::{ArchiveTold, Unopened, archive_told}, *};
 
 impl BoundHeads {
-    pub(super) async fn sealed_read_scope(&self, id: uuid::Uuid) -> Reply<(AdmittedDatabase, String, ReaderScope)> {
+    pub(super) async fn sealed_read_scope(&self, id: uuid::Uuid) -> Reply<(AdmittedDatabase, String, ScopeFilter)> {
         if !stands_without_epoch(self.writer_epoch) {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -42,7 +42,7 @@ impl BoundHeads {
 
     /// Reopen the original question after a read, before minting the release or reporting a stale cursor.
     pub(super) async fn confirm_reader(
-        &self, id: uuid::Uuid, admitted: AdmittedDatabase, pool: &str, scope: &ReaderScope,
+        &self, id: uuid::Uuid, admitted: AdmittedDatabase, pool: &str, scope: &ScopeFilter,
     ) -> Reply<()> {
         let (current, current_pool, current_scope) = self.sealed_read_scope(id).await?;
         if !page_step::same_reader(current == admitted, in_pool(&current_pool, pool), &current_scope == scope) {
@@ -203,7 +203,7 @@ impl BoundHeads {
 
     async fn sealed_owner_changes(
         &self, reader: &SealedChangesReader, request: crate::protocol::decode::data::SealedChangeRange, (admitted, pool): (AdmittedDatabase, &str),
-        scope: &ReaderScope, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
+        scope: &ScopeFilter, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
         report: &rtdb_typed::read::ReadReport,
     ) -> Reply<(Cleared<SealedChangeResponse>, AnswerRelease)> {
         if !range_step::reads_owner(stands_without_epoch(self.writer_epoch), interests.tables().eq(std::iter::once(&owner.table))) {

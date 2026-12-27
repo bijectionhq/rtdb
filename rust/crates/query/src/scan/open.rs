@@ -58,7 +58,7 @@ impl ScanCursor {
         let visibility = execution.context.visibility();
         let governed = |snapshot: &Snapshot| snapshot.label_column(&scan.table.name.table).is_some();
         // A decision read refuses a table its scope restricts before any row is read, in every partition alike.
-        for snapshot in database.snapshots() { visibility.clear_table(governed(snapshot))?; }
+        for snapshot in database.snapshots() { visibility.admit_table(governed(snapshot))?; }
         let restricted = database.snapshots().any(|snapshot| visibility.restricts_table(governed(snapshot)));
         // A read across shards keeps each partition's scan to the rows its shard owns.
         let may_expire = !scan.includes_expired && database.snapshots().any(|snapshot| snapshot.may_expire(&scan.table.name.table));

@@ -18,7 +18,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::segment_bitmap::UnitSegmentBitmap;
-use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::{ObjectName, ObjectSpace}, stated::Stated, unit_digest::UnitDigest, varint};
+use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::{ObjectName, ObjectSpace}, stated::Stated, key_id::KeyId, varint};
 
 use super::{PublishedUnitSet, proto::publication, unit_set::UnitSet};
 
@@ -222,7 +222,7 @@ pub enum FailSafe {
 
 impl FailSafe {
     /// Whether the file may hold one of `units`.
-    pub fn may_hold(&self, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
+    pub fn may_hold(&self, units: impl IntoIterator<Item = KeyId>) -> Result<bool> {
         let (passes, asked) = match self {
             Self::Filter(filter) => (Some(super::unit_filter::may_contain_units(Some(filter.as_ref()), units)?), false),
             Self::Unbounded => (None, units.into_iter().next().is_some()),
@@ -275,7 +275,7 @@ mod tests {
 
     fn segment(space: u8, seq: u64) -> ObjectName { ObjectName { space: ObjectSpace::from_bytes([space; 32]), seq } }
 
-    fn unit(seed: u32) -> UnitDigest { UnitDigest::of(&seed.to_le_bytes()) }
+    fn unit(seed: u32) -> KeyId { KeyId::of(&seed.to_le_bytes()) }
 
     fn fingerprint(seed: u32) -> u64 { unit_fingerprint(&unit(seed).0) }
 

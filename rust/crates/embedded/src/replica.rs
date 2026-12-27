@@ -14,7 +14,7 @@ use rtdb_typed::{
     submit::{GlobalRef, Mutation, PutRow, Submit, Term},
 };
 use rtdb_typed_memory::memory::MemoryDatabase;
-use rtdb_value::{error::Anomaly, hash::Digest, labels::{DecisionVisibility, ReaderScope}};
+use rtdb_value::{error::Anomaly, hash::Digest, scope::{DecisionScope, ScopeFilter}};
 
 use crate::{Decided, EmbeddedDatabase, SubmitError};
 
@@ -97,7 +97,7 @@ fn put(position: &Position) -> Mutation {
 async fn stored(database: &MemoryDatabase) -> Result<Option<Option<Position>>, InstallError> {
     let cut = database.cut();
     let definition = GlobalRef::Definition(table());
-    let known = database.global_generations_at(cut.basis, std::slice::from_ref(&definition), &ReaderScope::Unrestricted)
+    let known = database.global_generations_at(cut.basis, std::slice::from_ref(&definition), &ScopeFilter::Unrestricted)
         .map_err(InstallError::Read)?;
     if known.entries.iter().all(|(_, version)| version.is_none()) { return Ok(None); }
     let query = Query {
@@ -108,7 +108,7 @@ async fn stored(database: &MemoryDatabase) -> Result<Option<Option<Position>>, I
         staged: Default::default(), section_after: None,
     };
     let read = database.read(
-        &[query], Some(cut.basis.position()), &ReaderScope::Unrestricted, usize::MAX, cut.system_time, None,
+        &[query], Some(cut.basis.position()), &ScopeFilter::Unrestricted, usize::MAX, cut.system_time, None,
     ).await.map_err(|refusal| InstallError::Read(refusal.reason))?;
     let Some(Answer::Rows { rows, .. }) = read.result.answers.into_iter().next().map(|answer| answer.answer) else {
         return Err(InstallError::Malformed);
@@ -160,6 +160,6 @@ impl EmbeddedDatabase {
         // Behind the rows, so that a refusal counts the operations as the page has them.
         if defines { rows.ops.push(definition()); }
         rows.ops.push(put(&position));
-        self.decide(&rows, principal, &DecisionVisibility::unrestricted()).map_err(InstallError::Submit)
+        self.decide(&rows, principal, &DecisionScope::unrestricted()).map_err(InstallError::Submit)
     }
 }

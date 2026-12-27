@@ -6,7 +6,7 @@ pub mod columnar;
 pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod disclosure;
+mod row_support;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod edit_time;
 mod envelope;
@@ -24,7 +24,7 @@ mod guard_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod label_ceiling;
+mod scope_ceiling;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page;
@@ -43,9 +43,9 @@ mod submit_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 
-use disclosure::{RestsOn, tells_of_rows};
+use row_support::{RestsOn, tells_of_rows};
 use guard_order::{Part as GuardPart, part_of};
-use label_ceiling::Unlabelled;
+use scope_ceiling::Unlabelled;
 use sorts::{Ask, Sort};
 use submit_w29_step::{BindingTables, binding_tables};
 pub use branch::Branch;
@@ -69,7 +69,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::row_deadline::{Refusal as SlotRefusal, Slots};
 use rtdb_index::total::Overflow;
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
-use rtdb_value::{counter::count, id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
+use rtdb_value::{counter::count, id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, scope::ScopeFilter};
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use crate::{bound::BoundKey, filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
@@ -316,7 +316,7 @@ pub struct IndexedGuardBasis {
 impl IndexedGuardBasis {
     /// The caller supplies admitted registry entries from the same cut, including the table's own visibility and mask.
     pub fn capture(
-        predicate: &Predicate, cut: TimedCut, incarnation: u64, scope: &ReaderScope,
+        predicate: &Predicate, cut: TimedCut, incarnation: u64, scope: &ScopeFilter,
         mut members: impl FnMut(&[u8], MembershipOperand<'_>) -> AnomalyResult<(BTreeSet<Vec<u8>>, MembershipRange)>,
     ) -> AnomalyResult<Self> {
         let mut places: BTreeSet<_> = predicate.exact_destinations().cloned().collect();
@@ -506,7 +506,7 @@ pub enum Mutation {
     InstantSeries(crate::instant::Edit),
     /// Create a table or evolve its definition while keeping its rows. The accepted definition ends its stages.
     Define(TableDef),
-    DefineGoverned { def: TableDef, visibility: rtdb_value::labels::Visibility },
+    DefineGoverned { def: TableDef, visibility: rtdb_value::scope::ScopeTagColumn },
     /// Prepare new projections or withdraw only this owner's stages by supplying the active definition.
     PrepareIndex { def: TableDef, lease: StageLease },
     ExpireIndexStage(crate::model::IndexStageExpiry),
@@ -531,7 +531,7 @@ pub enum Mutation {
     /// Require at most one live row for the indexed tuple after the selected arm's writes.
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
-    DefineWithCoverage { def: TableDef, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
+    DefineWithCoverage { def: TableDef, visibility: Option<rtdb_value::scope::ScopeTagColumn>, uncovered_fields: BTreeSet<String> },
     Fence(crate::fence::FenceWrite),
     SetGlobal { key: Vec<u8>, value_digest: Digest },
     AddOwnerCounter(crate::owner_counter::Add),
@@ -710,10 +710,10 @@ impl ScopedHolder {
     }
 
     pub fn custody_with_provenance<'a>(units: impl IntoIterator<Item = &'a [u8]>, provenance: Option<&[u8]>) -> Digest {
-        use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
+        use rtdb_value::key_id::{GenerationUnit, KeyId};
 
         let units: BTreeSet<_> = units.into_iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())
-            .map(|unit| UnitDigest::of(unit).0).collect();
+            .map(|unit| KeyId::of(unit).0).collect();
         let mut hash = Sha256::new_with_prefix(b"rtdb.typed/scoped-holder/custody/v2\0");
         hash.update((units.len() as u64).to_be_bytes());
         for unit in units { hash.update(unit); }
@@ -1212,12 +1212,12 @@ pub fn validate_unit_ids<'a>(
     ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &'a [BoundedAdd],
 ) -> rtdb_value::error::Result<()> {
     for op in ops {
-        for unit in supplied_units(op).into_iter().flatten() { rtdb_value::unit_digest::unit_anchor_cell(unit)?; }
+        for unit in supplied_units(op).into_iter().flatten() { rtdb_value::key_id::unit_anchor_cell(unit)?; }
         if let Mutation::Erase(EraseUnits { hold: Some(hold), .. }) = op {
-            for unit in hold.on.keys() { rtdb_value::unit_digest::unit_anchor_cell(unit)?; }
+            for unit in hold.on.keys() { rtdb_value::key_id::unit_anchor_cell(unit)?; }
         }
     }
-    for unit in condition_adds.iter().flat_map(|add| &add.units_on_create) { rtdb_value::unit_digest::unit_anchor_cell(unit)?; }
+    for unit in condition_adds.iter().flat_map(|add| &add.units_on_create) { rtdb_value::key_id::unit_anchor_cell(unit)?; }
     Ok(())
 }
 
@@ -1443,7 +1443,7 @@ impl Submit {
 
     /// Whether the caller may set the named globals and settle the owner counters of the submission. Neither has a label, so
     /// both take Read and Write over every label.
-    pub fn admits_unlabelled_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
+    pub fn admits_unlabelled_writes(&self, visibility: &rtdb_value::scope::DecisionScope) -> bool {
         Self::admits_writes_to(Unlabelled::GlobalOrCounter, self.asks(Ask::Unlabelled), visibility)
     }
 
@@ -1451,12 +1451,12 @@ impl Submit {
 
     /// Whether the caller may make the fence writes of the submission. A fence holds back the writes of others under every
     /// label, so it takes Write over every label.
-    pub fn admits_fence_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
+    pub fn admits_fence_writes(&self, visibility: &rtdb_value::scope::DecisionScope) -> bool {
         Self::admits_writes_to(Unlabelled::Fence, self.has_fence_writes(), visibility)
     }
 
-    fn admits_writes_to(state: Unlabelled, writes: bool, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
-        label_ceiling::admits(state, writes, visibility.is_unrestricted(), visibility.writes_every_label())
+    fn admits_writes_to(state: Unlabelled, writes: bool, visibility: &rtdb_value::scope::DecisionScope) -> bool {
+        scope_ceiling::admits(state, writes, visibility.is_unrestricted(), visibility.writes_every_label())
     }
 
     pub fn adds_owner_counters(&self) -> bool { self.asks(Ask::OwnCounter) }
@@ -2266,7 +2266,7 @@ pub enum Write {
         def: TableDef,
         #[serde(with = "crate::checkpoint::self_describing")]
         lineage: Lineage,
-        visibility: Option<rtdb_value::labels::Visibility>,
+        visibility: Option<rtdb_value::scope::ScopeTagColumn>,
         uncovered_fields: BTreeSet<String>,
     },
     Drop(TableName),
@@ -2465,7 +2465,7 @@ mod tests {
 
     #[test]
     fn exact_generation_selectors_keep_distinct_closure_digests_and_raise_the_floor() {
-        use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
+        use rtdb_value::key_id::{GenerationUnit, KeyId};
 
         let previous = GenerationUnit { protection: [8; 32], generation: 1 };
         let next = GenerationUnit { generation: 2, ..previous };
@@ -2477,7 +2477,7 @@ mod tests {
                 requested_at: None,
             })],
         };
-        let digests: BTreeSet<_> = submit.erased_units().iter().map(|unit| UnitDigest::of(unit)).collect();
+        let digests: BTreeSet<_> = submit.erased_units().iter().map(|unit| KeyId::of(unit)).collect();
         assert_eq!(digests.len(), 2);
         let floors = crate::generation_floor::GenerationFloors::of_arm(&submit.ops).purged();
         assert_eq!(floors.get(&previous.protection), Some(next.generation));
@@ -2514,7 +2514,7 @@ mod tests {
             }),
         };
         let part = |destinations: &[&[u8]]| IndexedGuardBasis::capture(
-            &guard(destinations), cut, 1, &ReaderScope::Unrestricted,
+            &guard(destinations), cut, 1, &ScopeFilter::Unrestricted,
             |_, _| unreachable!("an exact destination reads no registry"),
         ).unwrap();
         let mut deciding = part(&[b"a", b"b"]);

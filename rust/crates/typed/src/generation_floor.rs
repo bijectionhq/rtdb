@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_value::codec::{CanonicalCodec, Committed, read_image};
 use rtdb_value::framing::Framing;
 use rtdb_value::timestamp::Timestamp;
-use rtdb_value::unit_digest::{GenerationUnit, PurgedGenerations};
+use rtdb_value::key_id::{GenerationUnit, PurgedGenerations};
 
 use crate::submit::{Mutation, Refusal};
 

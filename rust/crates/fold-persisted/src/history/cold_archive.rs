@@ -20,7 +20,7 @@ use rtdb_value::{
     id::TableRef,
     schema::{Schema, SchemaId},
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 
 use super::cold_summary_fields::{summary as summary_fields, summary_message, SummaryFields, SummaryRow};
@@ -195,7 +195,7 @@ fn decode_summary(summary: wire::Summary) -> Result<ColdManifestSummary> {
     let compartment = compartment
         .map(|bytes| {
             <[u8; 32]>::try_from(bytes.as_slice())
-                .map(UnitDigest)
+                .map(KeyId)
                 .map_err(|_| invalid("A cold manifest compartment digest must be 32 bytes"))
         })
         .transpose()?;
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn cold_archive_index_round_trips_through_framed_snapshot() -> Result<()> {
         let table = TableRef::new("public", "ledger");
-        let tenant = UnitDigest::of(b"tenant-01");
+        let tenant = KeyId::of(b"tenant-01");
         let summary = ColdManifestSummary {
             manifest_sha256: [7; 32],
             manifest_key: ObjectKey::new("tables/1/cold/m0001.rcm").unwrap(),

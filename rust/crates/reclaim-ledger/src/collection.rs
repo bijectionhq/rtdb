@@ -3626,7 +3626,7 @@ mod tests {
     #[tokio::test]
     async fn terminal_root_removal_punctures_staged_custody_after_the_tombstone() {
         use rtdb_keys::keyrings::{Leaf, PublicationKeys};
-        use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
+        use rtdb_value::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
 
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);
@@ -3641,7 +3641,7 @@ mod tests {
         let records = CollectionRecords::new(&store);
         records.claim_staged_payload(db, StagedPayloadKey {
             address, epoch: 1, seal,
-            units: ProtectedUnits::new(BTreeSet::from([UnitDigest([4; 32])])).unwrap(),
+            units: ProtectedUnits::new(BTreeSet::from([KeyId([4; 32])])).unwrap(),
         }).await.unwrap();
 
         use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope};
@@ -3673,7 +3673,7 @@ mod tests {
         let undecided_seal = publication.assign(&undecided_key).await.unwrap().seal;
         records.claim_staged_payload(lost, StagedPayloadKey {
             address: undecided, epoch: 1, seal: undecided_seal,
-            units: ProtectedUnits::new(BTreeSet::from([UnitDigest([4; 32])])).unwrap(),
+            units: ProtectedUnits::new(BTreeSet::from([KeyId([4; 32])])).unwrap(),
         }).await.unwrap();
         records.write_tombstone(lost, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
         let loss = records.stored_ending(lost).await.unwrap().unwrap();

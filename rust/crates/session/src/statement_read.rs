@@ -331,7 +331,7 @@ impl Session {
     }
 
     /// Captures a statement read pinned to an optional exact `LogCut` (admitting scoped and
-    /// unrestricted readers alike while enforcing `ReaderScope` and live erasure masks), an
+    /// unrestricted readers alike while enforcing `ScopeFilter` and live erasure masks), an
     /// optional default valid-time `AS OF` timestamp or half-open valid-time range, and an
     /// optional fail-closed member-scope narrowing set.
     pub async fn capture_statement_read_at(
@@ -396,7 +396,7 @@ impl StatementRead {
     /// A read over a database with no partition under its admitted scope.
     pub fn without_partitions(
         database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp,
-        reader_scope: rtdb_value::labels::ReaderScope, delivery_guard: Arc<dyn QueryDeliveryGuard>, observation: Observation,
+        reader_scope: rtdb_value::scope::ScopeFilter, delivery_guard: Arc<dyn QueryDeliveryGuard>, observation: Observation,
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
@@ -460,8 +460,8 @@ impl StatementRead {
 
     pub fn reader_scope_fingerprint(&self) -> [u8; 32] {
         match self.0.visibility() {
-            rtdb_value::labels::ReadVisibility::Query(scope) => scope.read_fingerprint(),
-            rtdb_value::labels::ReadVisibility::Decision(decision) => decision.read_scope().read_fingerprint(),
+            rtdb_value::scope::StatementScope::Query(scope) => scope.read_fingerprint(),
+            rtdb_value::scope::StatementScope::Decision(decision) => decision.read_scope().read_fingerprint(),
         }
     }
 

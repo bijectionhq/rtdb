@@ -601,7 +601,7 @@ mod tenant_admission_tests {
         trust_roots::TrustRootFreshness,
     };
     use rtdb_value::{
-        labels::LabelScope,
+        scope::ScopeGrant,
     };
     use rtdb_domain::{
         names::{CellName, PoolName, RootId},
@@ -681,7 +681,7 @@ mod tenant_admission_tests {
         let root_id = RootId::try_from("operator".to_owned()).unwrap();
         let root = RootRef::Operator(root_id.clone());
         let rights = rtdb_auth::RightSet::only(Right::Read).with(Right::ReadProtected);
-        let scope = LabelScope { read: [b"orders".to_vec()].into(), write: Default::default() };
+        let scope = ScopeGrant { read: [b"orders".to_vec()].into(), write: Default::default() };
         let expires_at = Timestamp(now.as_micros() + 10_000_000);
         let first = Delegation {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
@@ -713,7 +713,7 @@ mod tenant_admission_tests {
         let principal = chains.admit(&chain, proof, ChainBearer::KeyOnly, now).await.unwrap();
         assert!(principal.user_id().is_none());
         let scoped_principal = chains.admit(&scoped, proof, ChainBearer::KeyOnly, now).await.unwrap();
-        assert_eq!(scoped_principal.reader_scope("orders"), ReaderScope::scoped(scope));
+        assert_eq!(scoped_principal.reader_scope("orders"), ScopeFilter::scoped(scope));
 
         let port = |access, proof, birth_key| {
             let attachment = Arc::new(HostedDatabase::new(Arc::clone(&handle), Arc::clone(&media.memory))
@@ -735,7 +735,7 @@ mod tenant_admission_tests {
         let granted = restricted(member.slot().key().digest());
         let opened = port(granted.clone(), proof, birth_key.clone()).unwrap();
         let admitted = opened.admit_authority(&interest).await.unwrap();
-        assert_eq!(admitted.scope, ReaderScope::Unrestricted);
+        assert_eq!(admitted.scope, ScopeFilter::Unrestricted);
         let scoped = proto::InterestAuthority { capability_chain: scoped.into(), writer_epoch: None };
         assert!(matches!(opened.admit_authority(&scoped).await, Err(Reason::Unsupported(unsupported))
             if unsupported.feature == rtdb_auth::ROW_VISIBILITY));

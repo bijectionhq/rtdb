@@ -1,7 +1,7 @@
 //! One passive selection for delivery and validation. Every recorded page witnesses the
 //! entire answer, including an unseen successor and currently vacant ids.
 use std::{cmp::Ordering, collections::BTreeMap};
-use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::Version, error::Result, scope::RowAccess, timestamp::Timestamp, key_id::KeyId};
 use sha2::{Digest, Sha256};
 use crate::{
     filter::{Keyset, ValidSelect},
@@ -147,7 +147,7 @@ fn candidate<'a, S: Seek>(
 }
 
 fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
-    place: &[u8], closed: impl Fn(&UnitDigest) -> bool) -> bool {
+    place: &[u8], closed: impl Fn(&KeyId) -> bool) -> bool {
     let label = visibility.map(|column| series_step::label(column == PLACE, place, sample.label.as_slice()));
     let admitted = access.admits(label);
     verdict::sees(verdict::Held {
@@ -163,7 +163,7 @@ fn named((place, id): &Address) -> Named<'_> { (place, id) }
 pub fn select<S: Seek>(
     query: &Query, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
     time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
-    closed: impl Fn(&UnitDigest) -> bool, budget: &mut impl Admission, purpose: Purpose,
+    closed: impl Fn(&KeyId) -> bool, budget: &mut impl Admission, purpose: Purpose,
 ) -> Result<Selection> {
     let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     // The capture and every replay share this instant, so a sample expired there is in neither. One that expires later
@@ -381,7 +381,7 @@ mod tests {
     type Series = BTreeMap<Address, Timeline>;
 
     fn select_fixture(query: &Query, series: Series, time: Timestamp, access: RowAccess<'_>, label: Option<&str>,
-        closed: impl Fn(&UnitDigest) -> bool, budget: &mut impl Admission) -> Result<Selection> {
+        closed: impl Fn(&KeyId) -> bool, budget: &mut impl Admission) -> Result<Selection> {
         select(query, |lower| series.range(lower.clone()..).next().map(|(key, live)| (key.clone(), live)),
             time, access, label, closed, budget, Purpose::Record)
     }
@@ -480,7 +480,7 @@ mod tests {
         replacement.units.insert(b"unit/closed".to_vec());
         let mut edit = Edit { table: query.predicate.table.clone(), place: vec![1], series_id: vec![3],
             op: Op::Put(replacement), key_payload: vec![1], label: vec![1] };
-        crate::changes::purge_series_event(&mut edit, |unit| *unit == UnitDigest::of(b"unit/closed"));
+        crate::changes::purge_series_event(&mut edit, |unit| *unit == KeyId::of(b"unit/closed"));
         assert_eq!(edit.op, Op::Point(20));
         assert!(answer.intersects(&query, &edit, true));
         edit.op = Op::Span { from: -10, to: Some(5) };
@@ -574,7 +574,7 @@ mod tests {
             Ok::<_, rtdb_value::error::Anomaly>(selected)
         };
         let recorded = read(&query, Purpose::Record)?;
-        assert!(recorded.erasure.intersects(|u| *u == UnitDigest::of(&[7]), |_, _| false));
+        assert!(recorded.erasure.intersects(|u| *u == KeyId::of(&[7]), |_, _| false));
         assert_eq!(recorded.rows.len(), 1);
         let page = read(&query, Purpose::Page)?;
         assert!(page.digest.is_none());
@@ -689,7 +689,7 @@ mod tests {
         assert_eq!(visits.get(), (3, 3 * 64));
         assert_eq!(page.rows[0].0.valid.from, 900);
         assert_ne!(page.digest, indexed.digest);
-        assert!(page.erasure.intersects(|u| *u == UnitDigest::of(&[8; 8]), |_, _| false));
+        assert!(page.erasure.intersects(|u| *u == KeyId::of(&[8; 8]), |_, _| false));
         let replay = read(&q, Purpose::Replay, &mut Workspace::default())?;
         assert_eq!(visits.get(), (0, 0));
         assert_eq!(page.digest, replay.digest);
@@ -778,7 +778,7 @@ mod tests {
             }
         }
         assert!(select(&q, |lower| (lower <= &key).then(|| (key.clone(), &live)),
-            Timestamp(0), RowAccess::All, None, |u| *u == UnitDigest::of(&[42; 8]),
+            Timestamp(0), RowAccess::All, None, |u| *u == KeyId::of(&[42; 8]),
             &mut Workspace::default(), Purpose::Replay).is_err());
         Ok(())
     }
@@ -795,7 +795,7 @@ mod tests {
             let labels = [vec![1]].into();
             select(&q, |lower| (lower <= &key).then(|| (key.clone(), live)),
                 Timestamp(time), RowAccess::Labels(&labels), Some("label"),
-                |unit| closed && *unit == UnitDigest::of(&[9]), &mut Workspace::default(), Purpose::Record)
+                |unit| closed && *unit == KeyId::of(&[9]), &mut Workspace::default(), Purpose::Record)
         };
         let initial = read(&live, 0, false)?;
         let mut replace = Reduction::default();
@@ -820,7 +820,7 @@ mod tests {
         assert_ne!(open.digest, closed.digest);
         assert_eq!(expired.digest, closed.digest);
         assert_eq!(closed.digest, select_at(&q, &[1]).digest);
-        assert!(open.erasure.intersects(|u| *u == UnitDigest::of(&[9]), |_, _| false));
+        assert!(open.erasure.intersects(|u| *u == KeyId::of(&[9]), |_, _| false));
         assert_eq!(closed.erasure, AnswerErasure::default());
         Ok(())
     }
@@ -855,7 +855,7 @@ mod tests {
         assert_eq!(third.rows[0].0.id, vec![3, 2]);
         assert_eq!(third.digest, digest);
         for n in 0..5u8 {
-            assert!(third.erasure.intersects(|u| *u == UnitDigest::of(&[n]), |_, _| false));
+            assert!(third.erasure.intersects(|u| *u == KeyId::of(&[n]), |_, _| false));
         }
         Ok(())
     }
@@ -868,15 +868,15 @@ mod tests {
             last.units.insert(b"tail".to_vec());
             let live = Timeline::from([(1, (Version(1), sample(1))), (2, (Version(2), sample(2))), (3, (Version(3), last))]);
             select_fixture(&q, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
-                RowAccess::All, None, |unit| closed && *unit == UnitDigest::of(b"tail"), &mut Workspace::default()).unwrap()
+                RowAccess::All, None, |unit| closed && *unit == KeyId::of(b"tail"), &mut Workspace::default()).unwrap()
         };
         let open = read(false);
         let closed = read(true);
         assert_eq!(open.rows, closed.rows);
         assert!(open.more && closed.more);
         assert_ne!(open.digest, closed.digest);
-        assert!(open.erasure.intersects(|u| *u == UnitDigest::of(b"tail"), |_, _| false));
-        assert!(!closed.erasure.intersects(|u| *u == UnitDigest::of(b"tail"), |_, _| false));
+        assert!(open.erasure.intersects(|u| *u == KeyId::of(b"tail"), |_, _| false));
+        assert!(!closed.erasure.intersects(|u| *u == KeyId::of(b"tail"), |_, _| false));
     }
 
     #[test]

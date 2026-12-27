@@ -22,7 +22,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     error::{Kind, NotFoundKind, UnavailableKind},
-    labels::{ProtectedRowUnreadable, ReaderScope},
+    scope::{ProtectedRowUnreadable, ScopeFilter},
 };
 use rtdb_domain::{
     names::PoolName,
@@ -266,7 +266,7 @@ impl OwnerGrant<'_> {
 
 #[async_trait::async_trait]
 impl FamilySubjectGrant for OwnerGrant<'_> {
-    fn reader_scope(&self) -> ReaderScope {
+    fn reader_scope(&self) -> ScopeFilter {
         self.authority.capability().reader_scope()
     }
 

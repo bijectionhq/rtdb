@@ -1,4 +1,4 @@
-use rtdb_value::labels::Visibility;
+use rtdb_value::scope::ScopeTagColumn;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -162,7 +162,7 @@ pub struct BranchTable {
     pub grouped_constraints: BTreeMap<String, GroupedCount>,
     pub generation: u64,
     pub dropped: bool,
-    pub visibility: Option<Visibility>,
+    pub visibility: Option<ScopeTagColumn>,
     pub single_scope_per_tx: bool,
     /// Declared erasable: the adapter's erase action may name the table.
     pub erasable: bool,
@@ -954,17 +954,17 @@ impl DbHead {
         self.index.group_count_epoch(table, constraint)
     }
 
-    pub fn visibility(&self, table: &TableRef) -> Option<&Visibility> {
-        Visibility::builtin(table).or_else(|| self.table(table)?.visibility.as_ref())
+    pub fn visibility(&self, table: &TableRef) -> Option<&ScopeTagColumn> {
+        ScopeTagColumn::builtin(table).or_else(|| self.table(table)?.visibility.as_ref())
     }
 
-    pub fn visibility_at(&self, table: &TableRef, time: Timestamp) -> Option<&Visibility> {
-        Visibility::builtin(table).or_else(|| self.definition_at(table, time)?.visibility.as_ref())
+    pub fn scope_column_at(&self, table: &TableRef, time: Timestamp) -> Option<&ScopeTagColumn> {
+        ScopeTagColumn::builtin(table).or_else(|| self.definition_at(table, time)?.visibility.as_ref())
     }
 
     /// A predecessor or repair may be read under any retained definition, including an inherited one.
     pub fn visibility_columns(&self, table: &TableRef) -> impl Iterator<Item = &str> {
-        Visibility::builtin(table).into_iter().chain(
+        ScopeTagColumn::builtin(table).into_iter().chain(
             self.index.definitions.tables.get(table).into_iter().flat_map(|history| history.iter())
                 .filter_map(|defined| defined.definition.visibility.as_ref()),
         ).map(|visibility| visibility.column.as_str())

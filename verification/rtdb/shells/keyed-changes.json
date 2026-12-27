@@ -312,7 +312,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a sealed layout guard compares authenticated predecessor layout and authority (R74)": "(?s)OpenedWitness::ReactionLayout\\(witness\\).*?witness\\.principal != request\\.principal.*?ReaderScope::Unrestricted.*?witness\\.observed > at.*?view\\.meta\\(\\)\\.incarnation_at\\(at\\.0\\) == witness\\.incarnation\\s*&& view\\.reads\\.reaction_layout\\(witness\\.id\\) == Some\\(\\(witness\\.principal, witness\\.layout\\)\\);\\s*WitnessCheck::Checked \\{ first: \\(!unchanged\\)\\.then_some\\(at\\), expiry: None \\}"
+        "a sealed layout guard compares authenticated predecessor layout and authority (R74)": "(?s)OpenedWitness::ReactionLayout\\(witness\\).*?witness\\.principal != request\\.principal.*?ScopeFilter::Unrestricted.*?witness\\.observed > at.*?view\\.meta\\(\\)\\.incarnation_at\\(at\\.0\\) == witness\\.incarnation\\s*&& view\\.reads\\.reaction_layout\\(witness\\.id\\) == Some\\(\\(witness\\.principal, witness\\.layout\\)\\);\\s*WitnessCheck::Checked \\{ first: \\(!unchanged\\)\\.then_some\\(at\\), expiry: None \\}"
       }
     },
     {

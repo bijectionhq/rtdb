@@ -161,11 +161,11 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/unit_digest.rs"
+        "rust/crates/value/src/key_id.rs"
       ],
       "require": {
         "R97 reads the raw big-endian prefix from a unit id and rejects missing bytes": "fn unit_prefix_number\\(unit: &\\[u8\\]\\) -> Result<u64> \\{\\s*let prefix = unit\\.first_chunk::<8>\\(\\)\\.ok_or_else\\(unit_id_too_short\\)\\?;\\s*Ok\\(u64::from_be_bytes\\(\\*prefix\\)\\)",
-        "R97 binds the raw prefix to the complete closure digest of the same unit": "Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, UnitDigest::of\\(unit\\)\\)\\)",
+        "R97 binds the raw prefix to the complete closure digest of the same unit": "Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, KeyId::of\\(unit\\)\\)\\)",
         "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
       }
     },
@@ -182,7 +182,7 @@
         "rust/crates/typed/src/submit.rs"
       ],
       "require": {
-        "R97 admission checks attachments and erase selectors in both arms and counter creations in the condition": "(?s)fn supplied_units\\(op: &Mutation\\).*?Mutation::Put \\{ row, \\.\\. \\} \\| Mutation::PutBound \\{ row, \\.\\. \\} => Some\\(&row\\.units\\),.*?Mutation::Add\\(add\\) => Some\\(&add\\.units_on_create\\),.*?Mutation::Erase\\(erase\\) => Some\\(&erase\\.units\\),.*?pub fn validate_unit_ids<'a>.*?for\\s*unit\\s*in\\s*supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\s*\\{\\s*rtdb_value::unit_digest::unit_anchor_cell\\(unit\\)\\?;\\s*\\}\\s*if\\s*let\\s*Mutation::Erase\\(EraseUnits\\s*\\{\\s*hold:\\s*Some\\(hold\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*op\\s*\\{\\s*for\\s*unit\\s*in\\s*hold\\.on\\.keys\\(\\)\\s*\\{\\s*rtdb_value::unit_digest::unit_anchor_cell\\(unit\\)\\?;\\s*\\}\\s*\\}\\s*\\}\\s*for\\s*unit\\s*in\\s*condition_adds\\.iter\\(\\)\\.flat_map\\(\\|add\\|\\s*\\&add\\.units_on_create\\)\\s*\\{\\s*rtdb_value::unit_digest::unit_anchor_cell\\(unit\\)\\?;\\s*\\}.*?validate_unit_ids\\(self\\.all_ops\\(\\), self\\.selected_adds\\(Branch::Primary\\)\\)"
+        "R97 admission checks attachments and erase selectors in both arms and counter creations in the condition": "(?s)fn supplied_units\\(op: &Mutation\\).*?Mutation::Put \\{ row, \\.\\. \\} \\| Mutation::PutBound \\{ row, \\.\\. \\} => Some\\(&row\\.units\\),.*?Mutation::Add\\(add\\) => Some\\(&add\\.units_on_create\\),.*?Mutation::Erase\\(erase\\) => Some\\(&erase\\.units\\),.*?pub fn validate_unit_ids<'a>.*?for\\s*unit\\s*in\\s*supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\s*\\{\\s*rtdb_value::key_id::unit_anchor_cell\\(unit\\)\\?;\\s*\\}\\s*if\\s*let\\s*Mutation::Erase\\(EraseUnits\\s*\\{\\s*hold:\\s*Some\\(hold\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*op\\s*\\{\\s*for\\s*unit\\s*in\\s*hold\\.on\\.keys\\(\\)\\s*\\{\\s*rtdb_value::key_id::unit_anchor_cell\\(unit\\)\\?;\\s*\\}\\s*\\}\\s*\\}\\s*for\\s*unit\\s*in\\s*condition_adds\\.iter\\(\\)\\.flat_map\\(\\|add\\|\\s*\\&add\\.units_on_create\\)\\s*\\{\\s*rtdb_value::key_id::unit_anchor_cell\\(unit\\)\\?;\\s*\\}.*?validate_unit_ids\\(self\\.all_ops\\(\\), self\\.selected_adds\\(Branch::Primary\\)\\)"
       }
     },
     {
@@ -199,7 +199,7 @@
       ],
       "require": {
         "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
-        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*self\\.view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if\\s+matches!\\(in_family,\\s*Ok\\(true\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?is_closed\\(in_family, marked\\)",
+        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::key_id::KeyId::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*self\\.view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if\\s+matches!\\(in_family,\\s*Ok\\(true\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?is_closed\\(in_family, marked\\)",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(&unit\\)\\?;\\s*\\}\\s*\\}"
       }
     },
@@ -252,7 +252,7 @@
         "rust/crates/tx/src/erased_units.rs"
       ],
       "require": {
-        "an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger": "pub\\s+fn\\s+marker_id\\(unit:\\s*&\\[u8\\]\\)\\s*->\\s*EntityId\\s*\\{\\s*EntityId::Binary\\(UnitDigest::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}"
+        "an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger": "pub\\s+fn\\s+marker_id\\(unit:\\s*&\\[u8\\]\\)\\s*->\\s*EntityId\\s*\\{\\s*EntityId::Binary\\(KeyId::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}"
       }
     },
     {
@@ -260,7 +260,7 @@
         "rust/crates/tx/src/record_effect.rs"
       ],
       "require": {
-        "a record closes the units whose marker rows it puts into the marker table": "\\(LedgerPart::Closes,\\s*Self::Put\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*LedgerChange::Closes\\(self\\.row_key\\(\\)\\.and_then\\(\\|\\(_,\\s*id\\)\\|\\s*UnitDigest::of_marker_id\\(&id\\)\\)"
+        "a record closes the units whose marker rows it puts into the marker table": "\\(LedgerPart::Closes,\\s*Self::Put\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*LedgerChange::Closes\\(self\\.row_key\\(\\)\\.and_then\\(\\|\\(_,\\s*id\\)\\|\\s*KeyId::of_marker_id\\(&id\\)\\)"
       }
     },
     {
@@ -402,7 +402,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/unit_digest.rs"
+        "rust/crates/value/src/key_id.rs"
       ],
       "require": {
         "the entries that only a receipt carries have one prefix, and a unit that starts with it is one of them": "pub const RECEIPT_DEPENDENCY: &\\[u8\\] = b\"rtdb\\.receipt-dependency\\.v1\\\\0\";[\\s\\S]*?pub fn names_receipt_dependency\\(unit: &\\[u8\\]\\) -> bool \\{ unit\\.starts_with\\(RECEIPT_DEPENDENCY\\) \\}"
@@ -509,7 +509,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "no record is appended with a unit in a table that posts none, and a record of the log is not asked": "fn after\\(before: &HeadState, tx: &ResolvedTransact\\) -> Result<Self> \\{\\s*let refused = \\|cause\\| unrecordable\\(before, cause\\);\\s*units_are_posted\\(&tx\\.effects\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?let receipts = rtdb_fold_core::temporal::time_map::receipts_table\\(\\);\\s*let is_posted = \\|effect: &Effect\\| match effect \\{\\s*Effect::Put \\{ table, cells, \\.\\. \\} => posting::put_units\\(\\s*rtdb_value::unit_digest::attached\\(cells\\.get\\(rtdb_typed::model::UNITS\\), \\|_\\| \\(\\)\\)\\.map\\(\\|listed\\| listed\\.len\\(\\)\\),\\s*\\*table == receipts, posts_units\\(table\\),\\s*\\),\\s*Effect::Delete \\{ table, units, \\.\\. \\} \\| Effect::DeletePlaced \\{ table, units, \\.\\. \\} =>\\s*posting::delete_units\\(units\\.len\\(\\), posts_units\\(table\\)\\),\\s*_ => true,\\s*\\};\\s*if effects\\.iter\\(\\)\\.all\\(is_posted\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(invalid_record\\(\\)\\) \\}[\\s\\S]*?fn after\\(before: &HeadState, position: u64, tx: &'a ResolvedTransact\\) -> Result<Self> \\{\\s*let records = check\\("
+        "no record is appended with a unit in a table that posts none, and a record of the log is not asked": "fn after\\(before: &HeadState, tx: &ResolvedTransact\\) -> Result<Self> \\{\\s*let refused = \\|cause\\| unrecordable\\(before, cause\\);\\s*units_are_posted\\(&tx\\.effects\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?let receipts = rtdb_fold_core::temporal::time_map::receipts_table\\(\\);\\s*let is_posted = \\|effect: &Effect\\| match effect \\{\\s*Effect::Put \\{ table, cells, \\.\\. \\} => posting::put_units\\(\\s*rtdb_value::key_id::attached\\(cells\\.get\\(rtdb_typed::model::UNITS\\), \\|_\\| \\(\\)\\)\\.map\\(\\|listed\\| listed\\.len\\(\\)\\),\\s*\\*table == receipts, posts_units\\(table\\),\\s*\\),\\s*Effect::Delete \\{ table, units, \\.\\. \\} \\| Effect::DeletePlaced \\{ table, units, \\.\\. \\} =>\\s*posting::delete_units\\(units\\.len\\(\\), posts_units\\(table\\)\\),\\s*_ => true,\\s*\\};\\s*if effects\\.iter\\(\\)\\.all\\(is_posted\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(invalid_record\\(\\)\\) \\}[\\s\\S]*?fn after\\(before: &HeadState, position: u64, tx: &'a ResolvedTransact\\) -> Result<Self> \\{\\s*let records = check\\("
       }
     },
     {
@@ -518,7 +518,7 @@
       ],
       "require": {
         "the marker check uses the exact schema and table bytes": "fn is_marker_table\\(table: &TableRef\\) -> bool \\{\\s*marker_step::is_marker\\(table\\.schema\\.as_bytes\\(\\), table\\.table\\.as_bytes\\(\\)\\)\\s*\\}",
-        "the marker row names the digest of the supplied unit": "fn marker_id\\(unit: &\\[u8\\]\\) -> EntityId \\{\\s*EntityId::Binary\\(UnitDigest::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}",
+        "the marker row names the digest of the supplied unit": "fn marker_id\\(unit: &\\[u8\\]\\) -> EntityId \\{\\s*EntityId::Binary\\(KeyId::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}",
         "recorded row units come from the supplied attachment cell": "fn row_units\\(units: Option<&Value>\\) -> Vec<Vec<u8>> \\{\\s*marker_step::listed_units\\(attached\\(units, <\\[u8\\]>::to_vec\\)\\)\\s*\\}",
         "untyped authoring preserves unreadable attachment evidence": "fn names_no_unit\\(units: Option<&Value>\\) -> bool \\{\\s*posting::no_units\\(attached\\(units, \\|_\\| \\(\\)\\)\\.map\\(\\|listed\\| listed\\.len\\(\\)\\)\\)\\s*\\}"
       }

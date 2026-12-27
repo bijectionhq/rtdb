@@ -6,9 +6,9 @@ use rtdb_value::{
     error::{Anomaly, BusyKind, Kind, NotFoundKind, Result},
     id::TableRef,
     index_key::{KeyRange, KeyRanges, KeySpan},
-    labels::{ReaderScope, RowAccess},
+    scope::{ScopeFilter, RowAccess},
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
@@ -20,10 +20,10 @@ pub(super) struct MemorySections<'a> {
     pub(super) series_purpose: rtdb_typed::read::series::Purpose,
     database: &'a MemoryDatabase,
     cut: TimedCut,
-    scope: &'a ReaderScope,
+    scope: &'a ScopeFilter,
     state: &'a State,
     carries: &'a CarryBook,
-    erased: &'a BTreeSet<UnitDigest>,
+    erased: &'a BTreeSet<KeyId>,
     section_mask: OnceLock<BTreeSet<VersionId>>,
     #[cfg(test)]
     pub(super) in_steps: Option<InSteps>,
@@ -38,8 +38,8 @@ pub(super) struct InSteps {
 
 impl<'a> MemorySections<'a> {
     pub(super) fn new(
-        database: &'a MemoryDatabase, cut: TimedCut, scope: &'a ReaderScope, state: &'a State, carries: &'a CarryBook,
-        erased: &'a BTreeSet<UnitDigest>,
+        database: &'a MemoryDatabase, cut: TimedCut, scope: &'a ScopeFilter, state: &'a State, carries: &'a CarryBook,
+        erased: &'a BTreeSet<KeyId>,
     ) -> Self {
         Self { series_purpose: rtdb_typed::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new(), #[cfg(test)] in_steps: None }
     }
@@ -194,8 +194,8 @@ impl OwnerSectionSource for MemorySections<'_> {
 }
 
 pub(super) fn select_samples(
-    state: &State, query: &rtdb_typed::query::Query, time: Timestamp, access: rtdb_value::labels::RowAccess<'_>,
-    label: Option<&str>, erased: &BTreeSet<UnitDigest>, budget: &mut impl Admission,
+    state: &State, query: &rtdb_typed::query::Query, time: Timestamp, access: rtdb_value::scope::RowAccess<'_>,
+    label: Option<&str>, erased: &BTreeSet<KeyId>, budget: &mut impl Admission,
     purpose: rtdb_typed::read::series::Purpose,
 ) -> Result<rtdb_typed::read::series::Selection> {
     use rtdb_typed::read::series;

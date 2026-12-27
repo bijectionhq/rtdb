@@ -115,7 +115,7 @@ impl ServingAttachment for Database {
 /// SQL resolution of a session's write on this database (`crate::connection::placed_write`).
 impl Database {
     /// A batch resolving against the admitted read.
-    pub(crate) fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions, visibility: rtdb_value::labels::DecisionVisibility) -> Result<Box<dyn ResolutionBatch>> {
+    pub(crate) fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions, visibility: rtdb_value::scope::DecisionScope) -> Result<Box<dyn ResolutionBatch>> {
         Arc::clone(&self.resolve).open(read.into_engine_read(), now, options, visibility)
     }
 

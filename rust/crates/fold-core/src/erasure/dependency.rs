@@ -1,16 +1,16 @@
 //! What a retained receipt depends on (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
 //!
 //! A dependency is an entry of the receipt row's `_units` attachment. A raw unit stands for itself. Reserved entries name
-//! what no unit can. Every carrier of an attachment names an entry by its [`UnitDigest`], so the unit filters, zone maps and
+//! what no unit can. Every carrier of an attachment names an entry by its [`KeyId`], so the unit filters, zone maps and
 //! purge search cover the reserved entries unchanged.
 //!
 //! A closed unit stays closed, so it redacts a receipt whatever their order. Any other entry is closed only for receipts
 //! ordered before the erase ([`super::LineageErasures::closes_dependency`]): a receipt decided after it read masked rows.
-//! So no request may name a reserved entry as a unit ([`rtdb_value::unit_digest::names_receipt_dependency`]).
+//! So no request may name a reserved entry as a unit ([`rtdb_value::key_id::names_receipt_dependency`]).
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::LazyLock};
 
-use rtdb_value::{id::{Iid, TableRef}, unit_digest::{RECEIPT_DEPENDENCY as DOMAIN, UnitDigest}};
+use rtdb_value::{id::{Iid, TableRef}, key_id::{RECEIPT_DEPENDENCY as DOMAIN, KeyId}};
 use sha2::{Digest, Sha256};
 
 use super::{attachment_step::{self as attachment, Marker, marker_tag}, dependency_step::{self, Dependency}};
@@ -19,9 +19,9 @@ use super::{attachment_step::{self as attachment, Marker, marker_tag}, dependenc
 /// bounds the receipt row and its record.
 pub const MAX_NAMED: usize = 256;
 
-static ANY_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&reserved(marker_tag(Marker::Lineage))).0);
-static UNRESOLVED_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&reserved(marker_tag(Marker::Unresolved))).0);
-static WITHHELD_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&withheld()).0);
+static ANY_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| KeyId::of(&reserved(marker_tag(Marker::Lineage))).0);
+static UNRESOLVED_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| KeyId::of(&reserved(marker_tag(Marker::Unresolved))).0);
+static WITHHELD_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| KeyId::of(&withheld()).0);
 
 fn reserved(kind: u8) -> Vec<u8> { [DOMAIN, &[kind]].concat() }
 
@@ -50,9 +50,9 @@ pub(super) fn entry_of(digest: &[u8; 32]) -> Dependency {
     dependency_step::classify(digest, &WITHHELD_DIGEST, &UNRESOLVED_DIGEST, &ANY_DIGEST)
 }
 
-pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { UnitDigest::of(&named(table, Some(iid))).0 }
+pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { KeyId::of(&named(table, Some(iid))).0 }
 
-pub fn aggregate_digest(table: &TableRef) -> [u8; 32] { UnitDigest::of(&named(table, None)).0 }
+pub fn aggregate_digest(table: &TableRef) -> [u8; 32] { KeyId::of(&named(table, None)).0 }
 
 /// What one decision depends on, as it is collected.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

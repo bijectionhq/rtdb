@@ -5214,9 +5214,9 @@ class ControlPlaneShellTests(ShellCase):
              "pub table: TableRef,\n}",
              ("pub table: TableRef,\n    pub receipt_payload: Vec<u8>,\n}",)),
             ("a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event",
-             "super::changes_step::marker_visible(access.governed, matches!(reader, ReaderScope::Unrestricted))",
-             ("super::changes_step::marker_visible(access.governed, !matches!(reader, ReaderScope::PublicOnly))",
-              "super::changes_step::marker_visible(access.governed, matches!(reader, ReaderScope::Unrestricted | ReaderScope::Scoped { .. }))", "true")),
+             "super::changes_step::marker_visible(access.governed, matches!(reader, ScopeFilter::Unrestricted))",
+             ("super::changes_step::marker_visible(access.governed, !matches!(reader, ScopeFilter::PublicOnly))",
+              "super::changes_step::marker_visible(access.governed, matches!(reader, ScopeFilter::Unrestricted | ScopeFilter::Scoped { .. }))", "true")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -7026,7 +7026,7 @@ class ControlPlaneShellTests(ShellCase):
              ('&database, MemberRead::Writer, &authority, selection,',)),
             ('MR derives the reader scope from the verified member authority',
              'self.authority.capability().reader_scope()',
-             ('ReaderScope::Unrestricted',)),
+             ('ScopeFilter::Unrestricted',)),
             ('MR rechecks the delegated grant and member audience at owner admission',
              'delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;',
              ('',)),

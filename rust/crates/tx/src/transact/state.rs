@@ -1871,7 +1871,7 @@ impl TransactState {
         if defined.def.valid_time() || !self.head.snapshot().contains_table(table) { return None; }
         let definition = tx.metadata.defines().iter().find(|(n, _)| n == table).map(|(_, def)| def).or_else(|| self.head.meta.table(table));
         let generation = definition.map_or(0, |definition| definition.generation);
-        let visibility = rtdb_value::labels::Visibility::builtin(table)
+        let visibility = rtdb_value::scope::ScopeTagColumn::builtin(table)
             .or_else(|| definition.and_then(|definition| definition.visibility.as_ref())).map(|v| v.column.as_str());
         let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
             derive::begun_text_sections(previous.as_ref(), defined, generation, tx.receipt.system_time.0)
@@ -2038,7 +2038,7 @@ impl TransactState {
         &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: Option<WriteAuthority<'_>>,
     ) -> Result<Resolved> {
-        let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision());
+        let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_value::scope::ScopeFilter::scoped(labels.clone()).for_decision());
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
         // here is stamped at, and its lower bound admits the binding of a new unit.
         let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: Some(rtdb_value::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), firing: None };
@@ -2377,7 +2377,7 @@ pub(crate) struct Input<'a> {
     pub(crate) features: &'a [&'a str],
     pub(crate) claims: &'a dyn ClaimVerifier,
     pub(crate) authority: Option<WriteAuthority<'a>>,
-    pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
+    pub(crate) visibility: Option<&'a rtdb_value::scope::DecisionScope>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(crate) committed_fence_head: Option<&'a DbHead>,
     pub(crate) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,

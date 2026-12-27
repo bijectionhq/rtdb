@@ -1,9 +1,9 @@
-// What a cleared decision can tell its caller (spec/trust.allium `DecisionClearance`).
+// What a cleared decision can tell its caller (spec/trust.allium `DecisionScopeSupport`).
 
-use crate::clearance::*;
-use crate::labels_step::named as label_named;
+use crate::support::*;
+use crate::tag_step::named as label_named;
 use crate::places::*;
-use crate::sight::{Reader, admits, narrowed, sight};
+use crate::reach::{Reader, admits, narrowed, reach};
 use vstd::prelude::*;
 
 verus! {
@@ -18,8 +18,8 @@ pub fn narrowing_reveals_no_row(
 {
     let decision = narrowed(reader, label_named(least), subset);
     let valid = label_named(label);
-    let before = admits(sight(reader, governed), valid, held);
-    let after = admits(sight(Reader::ByLabel, governed), valid, requested);
+    let before = admits(reach(reader, governed), valid, held);
+    let after = admits(reach(Reader::ByLabel, governed), valid, requested);
     assert(decision is Granted && after ==> before);
     assert(governed && after ==> (label matches Some(len) && len > 0));
 }
@@ -76,14 +76,14 @@ pub fn a_cleared_decision_tells_of_no_other_row<L, I>(
         says_truly(row, written, by_place, closed, places, writes),
         readable ==> forall|place: L| #[trigger] places.contains(place) ==> reads.contains(place),
 {
-    let out = cleared(basis(written, by_place, closed), whole, readable);
+    let out = supported(basis(written, by_place, closed), whole, readable);
     assert(out ==> whole || writes.contains((row.place, row.id)) || (row.label matches Some(label) && reads.contains(label)));
 }
 
 /// A caller who reads every place that it names decides over them, whatever else it writes.
 pub fn a_reader_of_its_places_is_cleared(written: bool, whole: bool)
 {
-    let out = cleared(basis(written, true, true), whole, true);
+    let out = supported(basis(written, true, true), whole, true);
     assert(out);
 }
 

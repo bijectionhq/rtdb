@@ -73,7 +73,7 @@ pub const SCHEMAS: [&str; 2] = [table_names::GUESTS, table_names::KERNEL];
 /// The system cells of a typed row.
 pub const ID: &str = "_id";
 pub const PLACE: &str = "_place";
-pub use rtdb_value::unit_digest::UNITS;
+pub use rtdb_value::key_id::UNITS;
 pub const EXPIRES: &str = "_expires";
 pub const VALID_FROM: &str = "_valid_from";
 pub const VALID_TO: &str = "_valid_to";
@@ -1233,7 +1233,7 @@ fn vector_options_valid(recall: Option<F64>, model: Option<&str>) -> bool {
 /// A row can attach one exact generation per wrapping protection, up to the unit cap. The held units of a copy have the
 /// cap of the units of its image, beside the unit of its hold.
 pub(crate) fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
-    use rtdb_value::unit_digest::{GenerationUnit, is_held_unit};
+    use rtdb_value::key_id::{GenerationUnit, is_held_unit};
 
     let mut protections = BTreeSet::new();
     let (mut ordinary, mut held) = (0, 0);
@@ -1534,7 +1534,7 @@ mod tests {
 #[cfg(test)]
 mod wrapping_generation_tests {
     use super::*;
-    use rtdb_value::unit_digest::GenerationUnit;
+    use rtdb_value::key_id::GenerationUnit;
 
     #[test]
     fn a_row_refuses_two_generations_of_one_protection_or_more_than_the_generation_cap() {

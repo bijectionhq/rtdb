@@ -11,7 +11,7 @@ mod erasure_w33_step;
 use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_probe, image_required, may_limit_history, retire_numbered_posting, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 use crate::{transact::left_counts::LeftCounts, typed::derive::RowHistories};
 
 /// What the erases of one batch find: the versions that they name, and how many more a row has than `versions` holds.
@@ -41,7 +41,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let copies = submit.erases_under_hold();
     let whole = |name: &TableName| image_required(copies, name.is_legal_hold());
     let (imaged, named): (Vec<_>, Vec<_>) = carrying.into_iter().partition(|(name, _, _)| whole(name));
-    let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect::<BTreeSet<_>>());
+    let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0).collect::<BTreeSet<_>>());
     let changed: BTreeSet<_> = submit.rows().into_iter()
         .chain(submit.removable().into_iter().filter_map(|(table, key)| Some((table, key?)))).collect();
     let part = history_probe(ERASE_PART_BYTES, VERSION_BYTES);
@@ -315,7 +315,7 @@ impl PartRoom {
         let version = erasure_w33_step::version_charge(!ends.held.is_empty(), VERSION_BYTES, end_bytes(key));
         let mut numbers = BTreeMap::<[u8; 32], (Vec<u8>, usize)>::new();
         let mut number = |units: &BTreeSet<Vec<u8>>, emptied: bool| -> Vec<usize> {
-            let told = units.iter().map(|unit| (UnitDigest::of(unit).0, unit.clone()));
+            let told = units.iter().map(|unit| (KeyId::of(unit).0, unit.clone()));
             let could = found.iter().filter(|_| emptied).map(|digest| (*digest, digest.to_vec()));
             told.chain(could).map(|(digest, unit)| {
                 let next = numbers.len();
@@ -637,7 +637,7 @@ mod part_tests {
     }
 
     fn digests<'u>(units: impl IntoIterator<Item = &'u [u8]>) -> BTreeSet<[u8; 32]> {
-        units.into_iter().map(|unit| UnitDigest::of(unit).0).collect()
+        units.into_iter().map(|unit| KeyId::of(unit).0).collect()
     }
 
     /// A row that no part holds whole is named over several, and the posting of a unit goes with the last version that
@@ -676,7 +676,7 @@ mod part_tests {
             let (named, postings, whole) = PartRoom { budget: 1, spent: 0 }.take(4, &row(history(at..5, unit), BTreeSet::new()), &BTreeSet::new()).unwrap();
             assert_eq!(named.iter().map(|version| version.version).collect::<Vec<_>>(), [at]);
             posted.retain(|unit| !postings.contains(unit));
-            assert!((at + 1..5).all(|left| posted.contains(&UnitDigest::of(unit(left)).0)), "after version {at}");
+            assert!((at + 1..5).all(|left| posted.contains(&KeyId::of(unit(left)).0)), "after version {at}");
             assert_eq!(whole, at == 4);
         }
         assert!(posted.is_empty());

@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn equal_rows_after_reopen_do_not_authorize_reusing_a_closed_generation() -> Result<()> {
         use rtdb_typed::generation_floor::GenerationLease;
-        use rtdb_value::unit_digest::GenerationUnit;
+        use rtdb_value::key_id::GenerationUnit;
 
         let unit = GenerationUnit { protection: [7; 32], generation: 0 };
         let lease = GenerationLease::new([1; 16], 1, Timestamp(20), [unit]).unwrap();

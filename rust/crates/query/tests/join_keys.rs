@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 fn zoned_context(timezone: &str, join_build_rows: i64) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), timezone, rtdb_value::labels::ReaderScope::Unrestricted,
+    QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), timezone, rtdb_value::scope::ScopeFilter::Unrestricted,
         QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 
@@ -88,7 +88,7 @@ fn join_context(cancel: &CancellationToken, join_build_rows: i64) -> Arc<QueryCo
 fn hosted_join_context(host: rtdb_query::QueryHost, cancel: &CancellationToken, join_build_rows: i64) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC", rtdb_query::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), MemoryBudget::new(1 << 26), QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, cancel, cancel).unwrap()
+    QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC", rtdb_query::Asker::nobody(), rtdb_value::scope::ScopeFilter::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), MemoryBudget::new(1 << 26), QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, cancel, cancel).unwrap()
 }
 fn numbers(id: u32, name: &str, values: &[i64]) -> Arc<Relation> {
     let field = Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
@@ -994,7 +994,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
         input, groups: vec![], aggregates: vec![aggregate],
     }).unwrap())).unwrap();
     for join_build_rows in [i64::MAX, 1] {
-        let context = QueryContext::new(catalog.clone(), memory.clone(), Timestamp(30), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions {
+        let context = QueryContext::new(catalog.clone(), memory.clone(), Timestamp(30), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions {
             join_build_rows, ..Default::default()
         }, &CancellationToken::new()).unwrap();
         assert_eq!(collect(&query, &context).await.unwrap(), [vec![Value::I64(1)]]);

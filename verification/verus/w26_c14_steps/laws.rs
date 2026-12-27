@@ -37,13 +37,13 @@ proof fn bigint_wins_over_every_short_leg(width: u8)
 }
 
 proof fn a_cover_is_distinct_from_an_omitted_edit<T>(event: T)
-    ensures labels::edit(false, labels::source(event, false)) == Some(None),
-        labels::edit(true, labels::source(event, true)) == None,
+    ensures scope::edit(false, scope::source(event, false)) == Some(None),
+        scope::edit(true, scope::source(event, true)) == None,
 {
 }
 
 proof fn an_unknown_label_skips_only_named_versions(named: bool)
-    ensures labels::needed(true, named, true) == !named, labels::needed(true, named, false),
+    ensures scope::needed(true, named, true) == !named, scope::needed(true, named, false),
 {
 }
 

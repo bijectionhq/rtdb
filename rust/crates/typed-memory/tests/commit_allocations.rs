@@ -10,7 +10,7 @@ use rtdb_typed::{
 use rtdb_typed_memory::memory::MemoryDatabase;
 use rtdb_value::{
     coord::{DatabaseId, LogId},
-    labels::DecisionVisibility,
+    scope::DecisionScope,
     timestamp::Timestamp,
 };
 use std::{
@@ -45,7 +45,7 @@ unsafe impl GlobalAlloc for Counter {
 fn guarded_insert_budget() {
     let id = DatabaseId([1; 16]);
     let mut db = MemoryDatabase::create(id.0, [7; 32]);
-    let scope = DecisionVisibility::unrestricted();
+    let scope = DecisionScope::unrestricted();
     let table = |name| TableName::new("app", name).unwrap();
     let put = |name, i| Mutation::Put {
         table: table(name),

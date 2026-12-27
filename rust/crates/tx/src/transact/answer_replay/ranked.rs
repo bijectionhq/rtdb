@@ -9,7 +9,7 @@ use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
 use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Result, id::{Iid, TableRef}, index_key::{KeyRange, KeyRanges}, labels::{ReaderScope, RowAccess},
+    coord::{TimedCut, Version}, error::Result, id::{Iid, TableRef}, index_key::{KeyRange, KeyRanges}, scope::{ScopeFilter, RowAccess},
     timestamp::Timestamp,
 };
 
@@ -47,7 +47,7 @@ struct SignedRanks<'a> {
     buffers: &'a Arc<BufferPool>,
     memory: &'a Arc<MemoryBudget>,
     visibility: Option<&'a str>,
-    scope: &'a ReaderScope,
+    scope: &'a ScopeFilter,
     clock: Timestamp,
     derivation: TypedDerivation,
 }

@@ -399,7 +399,7 @@ async fn publish_refuses_a_foreign_database_before_key_classification() {
     let admission = PublicationAdmission { writer: bound, grant: None, request: None };
     let id = PublicationId { database: LogId::of(DatabaseId([0; 16])), principal: [3; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap() };
     let head = writer.head().cut();
-    let error = writer.publish_publication(admission, &id, [0; 32], None, None, DecisionVisibility::unrestricted())
+    let error = writer.publish_publication(admission, &id, [0; 32], None, None, DecisionScope::unrestricted())
         .await.unwrap_err();
     assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::PublicationWrongDatabase));
     assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
@@ -428,7 +428,7 @@ async fn a_loss_successor_does_not_say_that_an_unknown_publication_was_not_appli
         key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(),
     };
     let head = writer.head().cut();
-    let error = writer.publish_publication(admission, &id, [0; 32], None, None, DecisionVisibility::unrestricted())
+    let error = writer.publish_publication(admission, &id, [0; 32], None, None, DecisionScope::unrestricted())
         .await.unwrap_err();
     assert_eq!(error.kind, Kind::Conflict(ConflictKind::RetryHistoryLost));
     assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
@@ -501,7 +501,7 @@ async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
     cell.at(60_000_000);
     writer.stage_publication_part(admission, &id(5), key(), None, part(80_000_000), room).await.unwrap();
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), room, "the new part alone is charged");
-    let refused = writer.publish_publication(admission, &id(4), ended.manifest, None, None, DecisionVisibility::unrestricted())
+    let refused = writer.publish_publication(admission, &id(4), ended.manifest, None, None, DecisionScope::unrestricted())
         .await.unwrap_err();
     let lapsed = Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease });
     assert!(refused.is(&lapsed) && !refused.prior_use_unknown());
@@ -512,7 +512,7 @@ async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0, "a flush gives the room back too");
 
     let unleased = crate::publication::stored_body(Part::new(Vec::new(), Vec::new(), None).unwrap()).unwrap();
-    let refused = writer.stage_stored_part(admission, &id(6), key(), None, unleased, 4096, &DecisionVisibility::unrestricted())
+    let refused = writer.stage_stored_part(admission, &id(6), key(), None, unleased, 4096, &DecisionScope::unrestricted())
         .await.unwrap_err();
     assert!(refused.is(&Kind::Incorrect(IncorrectKind::Invalid)) && refused.to_string().contains("must have a lease"), "{refused}");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
@@ -567,7 +567,7 @@ async fn a_key_that_lost_a_part_takes_no_other_part() {
         let refused = writer.stage_publication_part(admission, &id(name), key(place), None, part(90_000_000), 4096).await.unwrap_err();
         assert!(refused.is(&lapsed), "{refused:?}");
     }
-    let refused = writer.publish_publication(admission, &id(4), first.manifest, None, None, DecisionVisibility::unrestricted())
+    let refused = writer.publish_publication(admission, &id(4), first.manifest, None, None, DecisionScope::unrestricted())
         .await.unwrap_err();
     assert!(refused.is(&lapsed), "{refused:?}");
 }
@@ -597,7 +597,7 @@ async fn publish_requires_every_staged_leg_live_at_its_grant() {
 
     cell.at(33_000_000);
     let root = writer.head().meta.staging_root().clone();
-    let refused = writer.publish_publication(admission, &id, renewed.manifest, None, None, DecisionVisibility::unrestricted())
+    let refused = writer.publish_publication(admission, &id, renewed.manifest, None, None, DecisionScope::unrestricted())
         .await.unwrap_err();
     assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved { cause: rtdb_value::error::PublicationMoveCause::Lease })));
     assert_eq!(writer.head().meta.staging_root(), &root);
@@ -657,14 +657,14 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
         attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)),
     };
     let refused = writer.publish_publication_ordered(
-        admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, false, None, None, None, Default::default(), None,
+        admission, &id, staged.manifest, None, None, DecisionScope::unrestricted(), unknown, false, None, None, None, Default::default(), None,
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
     let own = Turn { attempt: Some(issued.ticket.clone()) };
     let receipt = writer.publish_publication_ordered(
-        admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, false, None, None, None, Default::default(), None,
+        admission, &id, staged.manifest, None, None, DecisionScope::unrestricted(), own, false, None, None, None, Default::default(), None,
     ).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
@@ -723,7 +723,7 @@ async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
     assert_eq!(writer.head().meta.named_generation(register, before), None);
 
     let receipt = writer.publish_publication(admission, &id, staged.manifest, None,
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     let Some(Evidence::Applied { adds, .. }) = receipt.adapter else { panic!("applied receipt") };
     assert_eq!(adds.len(), 1);
     let version = receipt.basis.version();
@@ -762,7 +762,7 @@ async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
     let staged = writer.stage_publication_part(admission, &id, key.clone(), None,
         part(first, incarnation, vec![set(4)]), 8192).await.unwrap();
     let second = writer.apply_transaction(&change(2)).await.unwrap().basis.version();
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     let refused = writer.publish_publication(admission, &id, staged.manifest, None,
         None, visibility.clone()).await.unwrap();
     assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GlobalChangedAt { guard: 0 }))));
@@ -905,7 +905,7 @@ async fn a_published_attempt_settles_the_pins_armed_on_its_retry_key() {
         let part = PartKey { cell: PartCell::HOME, name: vec![1] };
         let staged = writer.stage_publication_part(admission, &id, part, None, Part::new(Vec::new(), Vec::new(), None).unwrap(), 11).await.unwrap();
         let within = Some(HistoryWindow::Before(if applies { fence } else { Timestamp(1) }));
-        let receipt = writer.publish_publication(admission, &id, staged.manifest, None, within, DecisionVisibility::unrestricted()).await.unwrap();
+        let receipt = writer.publish_publication(admission, &id, staged.manifest, None, within, DecisionScope::unrestricted()).await.unwrap();
         assert_eq!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), applies);
         let held = |name| writer.head().meta.pin(name).map(|pin| pin.settling);
         assert_eq!(held("placed"), applies.then_some(None), "an applied receipt records the placement and a refused one frees it");
@@ -932,7 +932,7 @@ async fn one_retry_key_applies_once_whichever_verb_orders_it() {
     submit.ops.push(adapter::Mutation::SetGlobal { key: b"inline".to_vec(), value_digest: [5; 32] });
     let inline = writer.apply_transaction(&GuardedWrite::adapter(id.principal, submit)).await.unwrap();
     assert!(matches!(inline.adapter, Some(Evidence::Applied { .. })));
-    let published = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let published = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(published.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))), "the key already has its receipt: {:?}", published.adapter);
     assert_eq!(writer.head().cut().basis, inline.basis);
     assert!(writer.abandon_publication(admission, &id, staged.manifest).await.unwrap() > 0);
@@ -955,7 +955,7 @@ async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
     let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
     let part_key = PartKey { cell: PartCell::HOME, name: vec![1] };
     let staged = writer.stage_publication_part(admission, &id, part_key.clone(), None, part.clone(), 11).await.unwrap();
-    let receipt = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let receipt = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionScope::unrestricted()).await.unwrap();
     let Some(Evidence::Applied { head, .. }) = receipt.adapter else { panic!("applied receipt") };
     assert_eq!(head.cut.through, receipt.basis.version());
     assert!(receipt.basis.version() > before.basis.version());
@@ -968,7 +968,7 @@ async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
     assert_eq!(reopened.basis, receipt.basis);
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
 
-    let replayed = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let replayed = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed, reopened);
     let before_inline = writer.head().cut();
@@ -981,7 +981,7 @@ async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
         (staged.manifest, Some(&part), None),
         (staged.manifest, None, Some(HistoryWindow::NotBefore(Timestamp(3)))),
     ] {
-        let changed = writer.publish_publication(admission, &id, manifest, tail, within, DecisionVisibility::unrestricted()).await.unwrap();
+        let changed = writer.publish_publication(admission, &id, manifest, tail, within, DecisionScope::unrestricted()).await.unwrap();
         assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
     }
     let error = writer.stage_publication_part(admission, &id, part_key, None, part, 11).await.unwrap_err();
@@ -1016,7 +1016,7 @@ async fn recorded_publish_window_refusal_closes_stage_even_when_the_prepared_roo
 
     let within = Some(HistoryWindow::Before(head.cut().system_time));
     let original = writer.publish_publication(admission, &id, staged.manifest, None, within,
-        DecisionVisibility::unrestricted()).await.unwrap();
+        DecisionScope::unrestricted()).await.unwrap();
     assert_eq!(original.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
     assert_eq!(writer.head().meta.staging_root(), &held);
     let until = writer.longest_lease().await;
@@ -1033,11 +1033,11 @@ async fn recorded_publish_window_refusal_closes_stage_even_when_the_prepared_roo
     let mut writer = cell.writer(DATABASE, 2).await;
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
     let replayed = writer.publish_publication(admission, &id, staged.manifest, None, within,
-        DecisionVisibility::unrestricted()).await.unwrap();
+        DecisionScope::unrestricted()).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!((replayed.basis, replayed.system_time, replayed.adapter), (original.basis, original.system_time, original.adapter));
     let changed = writer.publish_publication(admission, &id, staged.manifest, None, None,
-        DecisionVisibility::unrestricted()).await.unwrap();
+        DecisionScope::unrestricted()).await.unwrap();
     assert_eq!(changed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
     assert_eq!(writer.head().cut().basis, original.basis);
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
@@ -1102,18 +1102,18 @@ async fn publication_commands_require_the_seated_writer_binding() {
     let id = PublicationId { database: writer.db_log, principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: vec![4] };
     let part = Part::new(Vec::new(), Vec::new(), None).unwrap().with_stage_lease(Some(lease));
-    let stage = |admission| handle.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone(), DecisionVisibility::unrestricted());
+    let stage = |admission| handle.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone(), DecisionScope::unrestricted());
 
     assert_eq!(stage(stale).await.unwrap_err().code, crate::errors::FENCED);
     assert_eq!(stage(expired).await.unwrap_err().code, crate::errors::WORKLOAD_GRANT);
     let overstock = PartKey { cell: PartCell::HOME, name: vec![4, 5] };
     assert_eq!(
-        handle.stage_publication_part(admission, id.clone(), overstock, None, part.clone(), DecisionVisibility::unrestricted()).await.unwrap_err().code,
+        handle.stage_publication_part(admission, id.clone(), overstock, None, part.clone(), DecisionScope::unrestricted()).await.unwrap_err().code,
         crate::errors::STAGING_EXHAUSTED,
     );
     let staged = stage(admission).await.unwrap();
     let publish = |admission| handle.publish_publication(admission, id.clone(), staged.manifest,
-        None, None, DecisionVisibility::unrestricted());
+        None, None, DecisionScope::unrestricted());
     assert_eq!(handle.abandon_publication(stale, id.clone(), staged.manifest).await.unwrap_err().code, crate::errors::FENCED);
     let refused = publish(stale).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::FENCED);
@@ -1252,7 +1252,7 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
     let release = writer.abandon_publication(admission, &publication(3), erased.manifest).await.unwrap_err();
     assert!(matches!(release.kind, Kind::Conflict(ConflictKind::StagedErased { position, released_bytes: Some(bytes) })
         if position == receipt.basis.position() && bytes > 0));
-    let publish = writer.publish_publication(admission, &publication(3), erased.manifest, None, None, DecisionVisibility::unrestricted())
+    let publish = writer.publish_publication(admission, &publication(3), erased.manifest, None, None, DecisionScope::unrestricted())
         .await.unwrap_err();
     assert_eq!(publish.kind, release.kind);
     assert!(matches!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
@@ -1510,7 +1510,7 @@ async fn publish_rejects_an_unreadable_home_part_without_settling_its_stock() {
     let object = ObjectKey::new(payloads.first().unwrap().to_string()).unwrap();
     cell.lose(&object).await;
 
-    let error = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted())
+    let error = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionScope::unrestricted())
         .await.unwrap_err();
     assert_eq!(error.code, MISSING_OBJECT);
     assert_eq!(writer.head().cut(), cut);
@@ -1571,7 +1571,7 @@ async fn staged_binding_conflict_names_the_reference_without_settling_the_part()
         model::TableDef,
         submit::PutRow,
     };
-    use rtdb_value::{labels::{ReaderScope, Visibility, WriteLabels}};
+    use rtdb_value::{scope::{ScopeFilter, ScopeTagColumn, WriteLabels}};
     use rtdb_value::cell::{Cell as CellAddress};
 
     let cell = Cell::new();
@@ -1590,7 +1590,7 @@ async fn staged_binding_conflict_names_the_reference_without_settling_the_part()
             domain: None,
         }),
         adapter::Mutation::DefineGoverned {
-            def: binding::definition(), visibility: Visibility { column: "_place".into() },
+            def: binding::definition(), visibility: ScopeTagColumn { column: "_place".into() },
         },
     ])).await.unwrap();
     assert!(matches!(defined.adapter, Some(adapter::Evidence::Applied { .. })));
@@ -1623,7 +1623,7 @@ async fn staged_binding_conflict_names_the_reference_without_settling_the_part()
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let before = writer.head().cut();
     let held = writer.head().meta.staging_root().clone();
-    let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([place].into()));
+    let blind = ScopeFilter::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([place].into()));
     let refused = writer.publish_publication(admission, &id, staged.manifest, None, None, blind).await.unwrap();
     assert_eq!(refused.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::BindingConflict {
         mutation: 0, current: incumbent.intent.unit(), binding_ref_index: 1, binding_ref: conflicting,
@@ -1719,16 +1719,16 @@ async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_cover
     let mut writer = cell.writer(DATABASE, 2).await;
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
     writer.apply_transaction(&write(7, vec![row(b"later-unrelated")])).await.unwrap();
-    let applied = writer.publish_publication(admission, &publication(5), first.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let applied = writer.publish_publication(admission, &publication(5), first.manifest, None, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
     let charge = writer.head().meta.staging_root().charged_bytes();
     assert!(charge > 0);
 
     writer.apply_transaction(&write(8, vec![row(b"empty")])).await.unwrap();
-    let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 1, competitor: Some(_) }))));
     writer.apply_transaction(&write(9, vec![row(b"guarded")])).await.unwrap();
-    let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), charge);
 }
@@ -1940,13 +1940,13 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     use crate::test_support::{Cell, DATABASE};
     use super::super::tests::{put, request, table};
     use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, RowEffect};
-    use rtdb_value::{labels::{ReaderScope, Visibility}, value::Value};
+    use rtdb_value::{scope::{ScopeFilter, ScopeTagColumn}, value::Value};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let declaration = request(1, CatalogEffect::Declare {
-        table: table(), change: Declaration::Visibility(Visibility { column: "label".into() }),
+        table: table(), change: Declaration::Visibility(ScopeTagColumn { column: "label".into() }),
     });
     writer.apply_transaction(&declaration).await.unwrap();
     let labelled = |key, id, label, value| {
@@ -1957,8 +1957,8 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     };
     writer.apply_transaction(&labelled(2, 1, 2, "hidden before")).await.unwrap();
     let scope = || {
-        let labels = LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) };
-        let visibility = ReaderScope::scoped(labels.clone()).for_decision();
+        let labels = ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) };
+        let visibility = ScopeFilter::scoped(labels.clone()).for_decision();
         Scope { labels, namespace: [7; 32], visibility }
     };
     let work = |request| {
@@ -2380,7 +2380,7 @@ async fn seeded_full_handover_settles_one_holder_across_writer_replay() {
         let part = PartKey { cell: PartCell::HOME, name: vec![seed] };
         let staged = writer.stage_publication_part(admission, &id, part, None, Part::new(Vec::new(), Vec::new(), None).unwrap(), 11).await.unwrap();
         let within = Some(HistoryWindow::Before(if applies { fence } else { Timestamp(1) }));
-        let receipt = writer.publish_publication(admission, &id, staged.manifest, None, within, DecisionVisibility::unrestricted()).await.unwrap();
+        let receipt = writer.publish_publication(admission, &id, staged.manifest, None, within, DecisionScope::unrestricted()).await.unwrap();
         let (held, freed) = if applies {
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { branch: adapter::Branch::Primary, .. })));
             ("new", "old")

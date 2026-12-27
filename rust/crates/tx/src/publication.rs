@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_typed::{erase::binding::BindingRef, judge::stage_rights::UnitWrite, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
-use rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, retry_identity::RetryIdentity, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, retry_identity::RetryIdentity, key_id::{UnitAnchorKey, KeyId}};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_value::cell::{Cell};
 use rtdb_value::timestamp::Timestamp;
@@ -216,8 +216,8 @@ impl Part {
     }
 
     /// Stable custody keys for the newly staged row bytes.
-    pub fn units(&self) -> BTreeSet<UnitDigest> {
-        self.new_units().into_iter().map(|unit| UnitDigest::of(&unit)).collect()
+    pub fn units(&self) -> BTreeSet<KeyId> {
+        self.new_units().into_iter().map(|unit| KeyId::of(&unit)).collect()
     }
 
     fn ops(&self) -> impl Iterator<Item = &Mutation> {

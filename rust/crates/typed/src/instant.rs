@@ -208,7 +208,7 @@ impl Edit {
 fn has_key(bytes: &[u8]) -> bool { instant_step::key_fits(bytes.len(), MAX_KEY_BYTES) }
 
 fn is_client_unit(unit: &[u8]) -> bool {
-    use rtdb_value::unit_digest::{is_held_preparation, is_held_source, is_held_unit};
+    use rtdb_value::key_id::{is_held_preparation, is_held_source, is_held_unit};
     instant_step::unit_stands(has_key(unit), is_held_unit(unit), is_held_preparation(unit), is_held_source(unit))
 }
 

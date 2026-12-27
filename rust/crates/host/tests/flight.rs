@@ -270,7 +270,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         };
-        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
     }
     assert_eq!(integer(&client.query("SELECT count(*) AS n FROM app.sessions").await[0], 0, 0), 2);
     let before = client.info("SELECT n FROM app.sessions", None).await;
@@ -314,7 +314,7 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
             fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None, ops, database_id,
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         };
-        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
     };
     client.update("INSERT INTO other (_id) VALUES (1)", None).await;
     let undefined = seat.maintenance().applied_head().await.unwrap().cut();

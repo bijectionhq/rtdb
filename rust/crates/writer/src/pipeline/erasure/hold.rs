@@ -24,7 +24,7 @@ use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
 use rtdb_value::{
     coord::WriterEpoch,
     error::{Kind, NotFoundKind, Result},
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 use uuid::Uuid;
 
@@ -277,7 +277,7 @@ impl WriterCore {
                         erase
                             .units
                             .iter()
-                            .map(|unit| UnitDigest::of(unit).0)
+                            .map(|unit| KeyId::of(unit).0)
                             .collect(),
                     )
                 }),

@@ -11,7 +11,7 @@ use rtdb_reclaim::decide_retired_erase;
 use rtdb_typed::purge::{StoreSurface, router_line};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, format_tag, timestamp::Timestamp, unit_digest::PurgedGenerations};
+use rtdb_value::{error::{Anomaly, Result}, format_tag, timestamp::Timestamp, key_id::PurgedGenerations};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -668,7 +668,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_retirement_keeps_generation_floors() {
-        use rtdb_value::unit_digest::GenerationUnit;
+        use rtdb_value::key_id::GenerationUnit;
 
         let store = rtdb_unit_store::memory::units();
         let issuer = Uuid::from_u128(1);

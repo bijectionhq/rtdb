@@ -1558,7 +1558,7 @@ A cut view and a dormant fork member read a seat without a writer, and refuse wi
 `rtdb-cell::followers::Followers` (Monitor Object) holds a process's followed databases, one replica per database shared by its readers, at most `AdmissionOptions::max_followed`, dropping the least recently read first.
 A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on a parked database, it ends, and the next read follows the database afresh from its current head.
 `rtdb-cell::pool_reads::PoolReads` (Passive Object) is a pool member's reads of databases it may not write: the name's `name/` binding or the database's id, the tenant's provisioned access, the birth feed key a capability must cover, and the `Followers` that serve them.
-It reads no seat: a followed reader's scope check (`ReaderScope`) holds the pool and the database's own log, and checks the caller's capability pool, and a certified read preserves any epoch in the original call.
+It reads no seat: a followed reader's scope check (`ScopeFilter`) holds the pool and the database's own log, and checks the caller's capability pool, and a certified read preserves any epoch in the original call.
 A pool may run read followers (`rtdb run` with a `follower` process section, `rtdb-host::follower`): processes that advertise `MemberRole::Follower`, open the storage domain read-only (`rtdb-cell::ReadOnlyReclaim`, a shared key service, no retirement) and serve only followed reads.
 A stateless analytical reader is not a read follower: it advertises `MemberRole::AnalyticalReader`, takes no relayed read and keeps no followed database (see [Disaggregated stateless analytical readers](#disaggregated-stateless-analytical-readers)).
 A node's `PoolAdapter::reader` counts a caller-bounded read as its pool's read demand (`rtdb-host::read_demand`) and asks `Mover::read_follower` for the database's followers, ranked by `PoolView::followers`, and relays the read to the first that accepts the peer adapter exchange (`ReaderTarget::Peer`, `rtdb-adapter-server` `relay_read`); a relayed read is served where it lands, and a node with no accepting follower serves the read from its own replica (`ReaderTarget::Replica`).
@@ -1802,13 +1802,13 @@ The release export must confirm both paths and the absence of client, relayed an
 
 ## Protected rows
 
-After database admission, the principal supplies its effective ReaderScope from the configured grant or capability leaf.
-The one visibility rule in `rtdb_value::labels` combines the reader scope with the table's visibility declaration at the admitted cut.
+After database admission, the principal supplies its effective ScopeFilter from the configured grant or capability leaf.
+The one rule in `rtdb_value::scope` combines the filter with the table's tag column at the admitted cut ([Opaque scope isolation](trust.md#opaque-scope-isolation)).
 Session admits native requests through `ServiceAdmission` and keeps the selected reader scope and coordinate interpretation private to that admission.
 Native queries and change-feed reads use the stored reader scope where they open the database's main coordinates.
 Typed reads select that declaration and the index generation by the admitted cut's version, including when a later commit has the same system time.
 Queries without ReadProtected filter the rows of governed tables.
-A decision uses the same visibility rule through `DecisionVisibility`, which returns a typed refusal when it encounters an unreadable version.
+A decision uses the same visibility rule through `DecisionScope`, which returns a typed refusal when it encounters an unreadable version.
 The typed submission judge applies this to the rows and change images read by guards and to the predecessor of a bounded add.
 SQL mutation resolution and reads recorded in a read-write transaction's OCC claim use decision visibility.
 Session uses the same `Principal::decision_visibility` projection as typed Submit and Publish for native transactions, SQL write admission and tracked reads.
@@ -2102,7 +2102,7 @@ Configured local callers use their trusted connection and the same cut evidence.
 Every entry point derives legal physical candidates strictly from admitted `rtdb_typed::algebra::Properties`, disclosure, order, exactness, staging, and memory bounds before costing any alternative.
 Committed statistics (`RelationStats`) steer multiway join ordering only when all participating inputs are unrestricted, public, clear, non-erasable, non-expiring, and free of staged or stale overlays; otherwise planning falls back deterministically to static widening and declaration order with total-order tie-breaking.
 Every decision returns a `PlanChoice<T>` pairing the typed execution plan with a bounded closed-vocabulary `PlanReceipt` (chosen strategy, selection basis, and up to `MAX_REJECTED_ALTERNATIVES` rejected alternatives).
-`PlanReceipt::sanitize_for_disclosure` strips all data-dependent rejection reasons and downgrades data-derived selection bases on protected, erasable, expiring, or guard-scoped reads, and `ReadReport::refused` clears `QueryWork::plan` on refused reads.
+`PlanReceipt::sanitize_for_scope` strips all data-dependent rejection reasons and downgrades data-derived selection bases on protected, erasable, expiring, or guard-scoped reads, and `ReadReport::refused` clears `QueryWork::plan` on refused reads.
 Callers can finish a validated `JoinOrderDecision::Static` before dispatch, with no statistics or read authority.
 Competing alternatives still require source admission, including reader scope for materialized counts.
 Only an explicitly snapshot-less read uses `plan_without_snapshot`, with committed table statistics unavailable.
@@ -2249,7 +2249,7 @@ One function builds the snapshot and what the fingerprint reads, and `ranked_ans
 
 ### Disaggregated stateless analytical readers
 
-`rtdb_database::read_capture::StatelessAnalyticalReader` is a Passive Object that pins an exact retained `Cut`, an isolated analytical `MemoryBudget`, an isolated `DatabaseFiles` view (`DatabaseFiles::isolated_for_analytics`, sharing the sealed `UnitStore` + `rtdb-read-tiers` backing store under its own `BufferPool` cache budget), an explicit `ReaderScope`, and the head's live `erase_mask_digest`.
+`rtdb_database::read_capture::StatelessAnalyticalReader` is a Passive Object that pins an exact retained `Cut`, an isolated analytical `MemoryBudget`, an isolated `DatabaseFiles` view (`DatabaseFiles::isolated_for_analytics`, sharing the sealed `UnitStore` + `rtdb-read-tiers` backing store under its own `BufferPool` cache budget), an explicit `ScopeFilter`, and the head's live `erase_mask_digest`.
 `rtdb_database::serving::ServingRole` seals the distinction between `ReadWrite` and `StatelessAnalytical` handles so stateless analytical readers hold no writer tenure or Logkeeper write seat and refuse writes with a typed refusal `Anomaly`.
 `rtdb_session::analytical` owns validated `IidRange` uniform keyspace partitioning, the disjoint `PartitionSliceSpec`, and the narrow `StatelessAnalyticalPort` trait that lets `StatelessAnalytical` nodes authorize and open any pool database on demand through `CutViews::open_at_basis` and `Node::admit_analytical_statement` without pre-attached writer catalogs.
 `rtdb_cell::analytical_pool` holds the Monitor Object `AnalyticalReaderDirectory` (publishing atomic `AnalyticalPoolSnapshot` endpoint views ranked by headroom-weighted rendezvous hashing and synced from live `MemberRole::AnalyticalReader` entries in `PoolView`, never from read followers), and `rtdb_cell::cut_views` holds the Passive Object `CutViews`, the node's one opener of cut views: `open_cut_view` takes a `HeadSelector` (`Latest`, `Recorded`, `Sealed`, `Ended`) and opens a read-only seat from shared storage without acquiring a writer seat or a follower replica, for analytical statements, typed reads on a reader, sealed changes, the owner feed archive, row deadline reads and dormant family members alike.
@@ -2260,7 +2260,7 @@ For base-scan IID-partitionable plans (`Relation::supports_iid_scan_confinement`
 Every other plan is read in one slice, because two runs of it can give their rows in two orders.
 `ReadSettings::default_valid_time` propagates an optional statement default valid-time `AS OF` timestamp (such as Flight SQL's `x-rtdb-valid-at` header) into `ScanBasis::default_valid_time`, governing `TemporalFilter::Default` without overriding explicit `FOR VALID_TIME` clauses or `CURRENT_TIMESTAMP`.
 `ReadSettings::default_valid_time_range` propagates an optional half-open valid-time window `[from, to)` (such as Flight SQL's `x-rtdb-valid-from` / `x-rtdb-valid-to` headers, mutually exclusive with `default_valid_time`) into `ScanBasis::default_valid_time_range`, governing `TemporalFilter::Default` scans without rewriting SQL text or overriding explicit `FOR VALID_TIME` clauses.
-`ReaderScope::narrow_to_read_labels`, `StatelessAnalyticalReader::with_narrowed_reader_scope`, and `QueryAdmission::with_narrowed_reader_scope` enforce fail-closed read-scope narrowing (such as Flight SQL's `x-rtdb-member-scope` header), intersecting into a covered subset of the caller's admitted `ReaderScope` and refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
+`ScopeFilter::narrow_to_read_labels`, `StatelessAnalyticalReader::with_narrowed_reader_scope`, and `QueryAdmission::with_narrowed_reader_scope` enforce fail-closed read-scope narrowing (such as Flight SQL's `x-rtdb-member-scope` header), intersecting into a covered subset of the caller's admitted `ScopeFilter` and refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
 
 ## Borrowed binary row pages
 

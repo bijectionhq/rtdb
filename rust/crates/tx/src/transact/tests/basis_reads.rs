@@ -80,7 +80,7 @@ fn witness(owner: &TransactState) -> WitnessEvidence<WitnessSelection, SummaryWi
     };
     let cut = owner.cut();
     RecordedAnswer::observed(
-        cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_value::labels::ReaderScope::Unrestricted, &count, &one,
+        cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_value::scope::ScopeFilter::Unrestricted, &count, &one,
     ).unwrap().expect("a count is recorded").witness().clone()
 }
 
@@ -107,7 +107,7 @@ fn request(key: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> GuardedWrite {
     GuardedWrite::adapter_admitted([8; 32], Submit {
         fence_lineage: None, blinding: None, database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
         retry_key: test_key(&[key; 16]), guards, ops, alternative: None, within: None,
-    }, DecisionVisibility::unrestricted())
+    }, DecisionScope::unrestricted())
 }
 
 fn definition() -> TableDef {
@@ -304,7 +304,7 @@ async fn a_sql_claim_from_before_an_erase_by_unit_fails_and_one_since_it_holds()
                     basis: Basis::new(cut.basis.database_id(), basis), footprint: ClaimFootprint::from_regions([region.clone()]),
                     binding: Default::default(), live_at: None, valid_at: None,
                 };
-                assert_eq!(decide::claim_unchanged(&view, &claim, cut.system_time, &DecisionVisibility::unrestricted(),
+                assert_eq!(decide::claim_unchanged(&view, &claim, cut.system_time, &DecisionScope::unrestricted(),
                     &decide::WrittenRows::default())?, holds, "{region:?} from the cut {basis}");
             }
         }

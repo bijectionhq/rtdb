@@ -669,7 +669,7 @@ def CursorHeader.fields : Iso (List Byte × Nat × List Byte) CursorHeader where
 
 def cursorHeader : Codec CursorHeader := ((fixed 24).pair ((word 8).pair (fixed 32))).along CursorHeader.fields
 
-/-- `unit_digest/generation.rs`. -/
+/-- `key_id/generation.rs`. -/
 structure GenerationUnit where
   protection : List Byte
   generation : Nat

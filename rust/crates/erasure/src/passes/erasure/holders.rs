@@ -34,7 +34,7 @@ impl Collector {
     pub async fn root_holders(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<BTreeSet<RootHolder>> {
         let store = self.storage.store();
         let Some((entry, _)) = self.reviewed(issuer, position).await? else { return Ok(BTreeSet::new()) };
-        let closed: BTreeSet<_> = entry.units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let closed: BTreeSet<_> = entry.units.iter().copied().map(rtdb_value::key_id::KeyId).collect();
         let disposed = self.storage.disposed(member).await?;
         let kept = current_roots_unbounded(store.as_ref(), member, disposed).await?.cut.live;
         let cache = crate::storage::page_cache(self.storage.options());

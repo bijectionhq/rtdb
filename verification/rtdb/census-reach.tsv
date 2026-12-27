@@ -83,7 +83,7 @@ rust/crates/database/src/retained_batches	rust/crates/database	kernel	reachable	
 rust/crates/database/src/serving	rust/crates/database	kernel	reachable	typed reads, feeds, serving	4	3025	2587	79	447	adapter-server data service
 rust/crates/database/src/transaction	rust/crates/database	kernel	reachable	typed reads, feeds, serving	2	305	239	52	23	adapter-server data service
 rust/crates/database/src/view_cache	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	144	124	100	0	adapter-server data service
-rust/crates/database/src/visibility	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	138	116	34	0	adapter-server data service
+rust/crates/database/src/scope_filter	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	138	116	34	0	adapter-server data service
 rust/crates/database/src/writes	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	101	81	70	4	adapter-server data service
 rust/crates/delivery/	rust/crates/delivery	kernel	reachable	writer, recovery, reads and background jobs	3	838	700	83	28	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/deploy/	rust/crates/deploy	kernel	reachable	process configuration and providers	15	3844	3127	95	125	rust/crates/cli/src/main.rs:134

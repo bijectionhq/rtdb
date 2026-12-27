@@ -13,7 +13,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind},
-    labels::ReaderScope, order_time::OrderTime, timestamp::Timestamp,
+    scope::ScopeFilter, order_time::OrderTime, timestamp::Timestamp,
 };
 
 use std::sync::{Arc, Mutex, Weak};
@@ -1074,7 +1074,7 @@ impl MemoryDatabase {
 pub struct SubjectRequest<'a> {
     pub routes: &'a Predicate,
     pub subject: [u8; 32],
-    pub scope: &'a ReaderScope,
+    pub scope: &'a ScopeFilter,
     pub after: Option<&'a [u8]>,
     pub grant: SubjectGrant,
     pub member_bytes: usize,
@@ -1203,7 +1203,7 @@ impl<A: FamilyWriters> FamilySet<A> {
 struct MemberRead<'r> {
     routes: &'r Predicate,
     subject: [u8; 32],
-    scope: &'r ReaderScope,
+    scope: &'r ScopeFilter,
     limit: u32,
     member_bytes: usize,
 }

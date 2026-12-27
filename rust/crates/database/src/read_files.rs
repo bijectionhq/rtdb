@@ -13,7 +13,7 @@ use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::EventBatch;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_value::{labels::{LabelScope, ReaderScope}, id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{scope::{ScopeGrant, ScopeFilter}, id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
     rtdb_value::coord::TimedCut as Cut,
     rtdb_format::table_keys::TableSlug,
@@ -148,34 +148,34 @@ impl DatabaseFiles {
     }
 
     pub async fn point_histories(
-        &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ReaderScope,
+        &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ScopeFilter,
     ) -> Result<PointHistories> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect();
         let head = &head.read_at(cut);
         let mut reads = persisted::read_with_limit(head.fold(), &self.0, &keys, head.selected(), bytes).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
-        reads.project_point_redactions(|table| scope.for_table(crate::visibility::visibility_at_cut(head, table, cut.basis).is_some()));
+        reads.project_point_redactions(|table| scope.for_table(crate::scope_filter::scope_column_at_cut(head, table, cut.basis).is_some()));
         Ok(PointHistories(reads))
     }
 
     /// What stood of each of `entities` at `cut`: all that a change there can replace. A row that every commit writes again
     /// keeps its whole history, so a feed reads this and not [`Self::point_histories`].
     pub async fn standing_rows(
-        &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ReaderScope,
+        &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ScopeFilter,
     ) -> Result<StandingRows> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Believed { table, iid, from: Timestamp::MIN }).collect();
         let head = &head.read_at(cut);
         let mut reads = persisted::read_with_limit(head.fold(), &self.0, &keys, head.selected(), bytes).await?;
         reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
-        reads.project_point_redactions(|table| scope.for_table(crate::visibility::visibility_at_cut(head, table, cut.basis).is_some()));
+        reads.project_point_redactions(|table| scope.for_table(crate::scope_filter::scope_column_at_cut(head, table, cut.basis).is_some()));
         Ok(StandingRows(reads))
     }
 
     /// One observed view shares the captured read's cache, admission and cancellation.
     /// No storage counters enter a change frame or a restricted reader's diagnostics.
-    fn feed_storage(&self, scope: &ReaderScope, kind: &'static str) -> (Arc<BufferPool>, FeedObservation) {
+    fn feed_storage(&self, scope: &ScopeFilter, kind: &'static str) -> (Arc<BufferPool>, FeedObservation) {
         let enabled = tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG);
-        let (storage, io) = if read_files_step::observes(matches!(scope, ReaderScope::Unrestricted), enabled) {
+        let (storage, io) = if read_files_step::observes(matches!(scope, ScopeFilter::Unrestricted), enabled) {
             let (storage, io) = self.0.observe_io();
             (storage, Some(io))
         } else {
@@ -187,11 +187,11 @@ impl DatabaseFiles {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn feed_point_histories(
         &self, head: &CapturedHead, table: &TableRef, entities: impl ExactSizeIterator<Item = Iid>, window: Option<persisted::FeedWindow>,
-        columns: Option<&BTreeSet<String>>, scope: &ReaderScope, budget: &mut ReadBudget,
+        columns: Option<&BTreeSet<String>>, scope: &ScopeFilter, budget: &mut ReadBudget,
     ) -> Result<ReadSet> {
         let (storage, mut observation) = self.feed_storage(scope, "keyed");
         let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
-        let reads = read_files_step::filters_events(matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
+        let reads = read_files_step::filters_events(matches!(scope, ScopeFilter::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
             reader.within(window, reads).points(entities).await
@@ -210,11 +210,11 @@ impl DatabaseFiles {
     pub(crate) async fn feed_range_histories(
         &self, head: &CapturedHead, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], window: persisted::FeedWindow,
         cells: Option<rtdb_domain::cell::CellRange>, columns: Option<&BTreeSet<String>>,
-        scope: &ReaderScope, budget: &mut ReadBudget,
+        scope: &ScopeFilter, budget: &mut ReadBudget,
     ) -> Result<persisted::FeedRanges> {
         let (storage, mut observation) = self.feed_storage(scope, "range");
         let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
-        let reads = read_files_step::filters_events(matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
+        let reads = read_files_step::filters_events(matches!(scope, ScopeFilter::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
             reader.within(Some(window), reads).ranges(ranges, cells).await
@@ -228,7 +228,7 @@ impl DatabaseFiles {
     pub(crate) async fn feed_named_histories(
         &self, head: &CapturedHead, table: &TableRef, rows: persisted::PageRows<'_>, ranges: &[(Vec<u8>, Option<Vec<u8>>)],
         window: persisted::FeedWindow, cells: Option<rtdb_domain::cell::CellRange>,
-        columns: Option<&BTreeSet<String>>, scope: &ReaderScope, budget: &mut ReadBudget,
+        columns: Option<&BTreeSet<String>>, scope: &ScopeFilter, budget: &mut ReadBudget,
     ) -> Result<persisted::FeedRanges> {
         let kind = match read_files_step::page_kind(rows.signed.is_some()) {
             PageKind::Signed => "signed",
@@ -236,7 +236,7 @@ impl DatabaseFiles {
         };
         let (storage, mut observation) = self.feed_storage(scope, kind);
         let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
-        let reads = read_files_step::filters_events(matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
+        let reads = read_files_step::filters_events(matches!(scope, ScopeFilter::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
             reader.within(Some(window), reads).named(rows, ranges, cells).await
@@ -280,27 +280,27 @@ impl DatabaseFiles {
     }
 
     pub async fn projected(
-        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, cut: Cut,
+        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &ScopeGrant, cut: Cut,
     ) -> Result<Basis> {
         persisted::projected(head.fold(), &self.0, memory, scope, cut).await
     }
 
     /// Whether the batch at `position` names a label `scope` reads, or none where the head no longer holds its row.
     pub async fn batch_names(
-        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, position: u64,
+        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &ScopeGrant, position: u64,
     ) -> Result<Option<bool>> {
         persisted::batch_names(head.fold(), &self.0, memory, position, scope).await
     }
 
     pub async fn source_cut(
-        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &ScopeGrant, projected: Basis,
     ) -> Result<Cut> {
         persisted::source_cut(head.fold(), &self.0, memory, scope, projected).await
     }
 
     /// Where the cursor `projected` of a feed of `scope` lies on the line.
     pub async fn scoped_cut(
-        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &ScopeGrant, projected: Basis,
     ) -> Result<persisted::ScopedCut> {
         persisted::scoped_cut(head.fold(), &self.0, memory, scope, projected).await
     }
@@ -352,7 +352,7 @@ mod tests {
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_format::event::StoredOperation;
-        use rtdb_value::{labels::Visibility, ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, unit_digest::UnitDigest, value::Value};
+        use rtdb_value::{scope::ScopeTagColumn, ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, key_id::KeyId, value::Value};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -369,18 +369,18 @@ mod tests {
         let iid = batch.last_buffered_event(&table).unwrap().iid;
         rows.apply(&batch.stage()?)?;
         let mut mask = LineageErasures::default();
-        mask.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
+        mask.close_units([KeyId::of(b"closed").0], Timestamp(40));
         let meta = base.fold().meta.advance(cut)?.define(table.clone(), BranchTable {
-            visibility: Some(Visibility { column: "label".into() }), ..BranchTable::default()
+            visibility: Some(ScopeTagColumn { column: "label".into() }), ..BranchTable::default()
         }, Timestamp::MIN)?;
         let head = CapturedHead::from(base.fold().clone().with_snapshot(rows.snapshot())
             .with_meta(Arc::new(meta)).with_lineage_erasures(Arc::new(mask)));
         let files = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
-        let all = files.point_histories(&head, cut, [(table.clone(), iid)], 1 << 20, &ReaderScope::Unrestricted).await?;
+        let all = files.point_histories(&head, cut, [(table.clone(), iid)], 1 << 20, &ScopeFilter::Unrestricted).await?;
         let unrestricted = all.point(&table, iid)?;
         assert_eq!(unrestricted[0].operation, StoredOperation::Redacted);
         assert_eq!(unrestricted[0].valid_time, valid);
-        let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), ..LabelScope::default() });
+        let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), ..ScopeGrant::default() });
         let points = files.point_histories(&head, cut, [(table.clone(), iid)], 1 << 20, &scope).await?;
         let restricted = points.point(&table, iid)?;
         assert_eq!(restricted, [StoredEvent { operation: StoredOperation::DELETE, ..unrestricted[0].clone() }]);

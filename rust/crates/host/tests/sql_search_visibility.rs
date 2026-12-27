@@ -8,11 +8,11 @@ use rtdb_fold_persisted::{HeadState, catalog::PageCache, history::DbHead, meta::
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 use rtdb_value::logical::{LogicalType, ScalarType};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{labels::LabelScope, id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
+use rtdb_value::{scope::ScopeGrant, id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
 
 const SYSTEM: Timestamp = Timestamp(3);
@@ -87,9 +87,9 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
     use rtdb_value::coord::{Cut, SpaceId, TimedCut};
 
     let memory = MemoryBudget::new(1 << 24);
-    let scope = LabelScope {
+    let scope = ScopeGrant {
         read: labels.into_iter().map(|label| vec![label]).collect::<BTreeSet<_>>(),
-        ..LabelScope::default()
+        ..ScopeGrant::default()
     };
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let units = rtdb_unit_store::memory::writer();
@@ -105,7 +105,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
     let key = rtdb_fold_persisted::index::sql::targets(&declaration, 0)?.remove(0).key;
     let definition = BranchTable {
         side_indexes: [(declaration.name.clone(), declaration)].into(),
-        visibility: Some(rtdb_value::labels::Visibility { column: "label".into() }),
+        visibility: Some(rtdb_value::scope::ScopeTagColumn { column: "label".into() }),
         ..BranchTable::default()
     };
     let mut meta = head.meta.advance(cut)?.define(docs(), definition, Timestamp::MIN)?;
@@ -130,7 +130,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
         "rtdb",
         BTreeMap::from([("rtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
     let cancellation = CancellationToken::new();
-    let settings = ReadSettings::at(SYSTEM, "UTC", rtdb_query::Asker::nobody(), ReaderScope::scoped(scope), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
+    let settings = ReadSettings::at(SYSTEM, "UTC", rtdb_query::Asker::nobody(), ScopeFilter::scoped(scope), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
     let context = QueryContext::hosted(catalog, search_scalar_host()?, Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &PrepareOptions::default(), &memory)?;
     let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
@@ -257,7 +257,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
             let cancellation = CancellationToken::new();
-            let settings = ReadSettings::at(SYSTEM, "UTC", rtdb_query::Asker::nobody(), ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
+            let settings = ReadSettings::at(SYSTEM, "UTC", rtdb_query::Asker::nobody(), ScopeFilter::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
             let context = QueryContext::hosted(catalog, search_scalar_host()?, Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
             let mut ids = Vec::new();

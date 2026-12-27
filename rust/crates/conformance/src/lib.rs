@@ -24,7 +24,7 @@ use rtdb_typed::{
     read::Described,
     submit::{Alternative, BoundGroup, Branch, DeadlineMinimumArm, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdited, global_changes},
 };
-use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp, unit_digest::GenerationUnit};
+use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp, key_id::GenerationUnit};
 
 pub use memory::{Memory, Reopen, standalone_exclusion};
 pub use refusal::{RefusalKind, refusal_catalogue};

@@ -364,7 +364,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
     use rtdb_keys::{keyrings::Leaf, names::LineageId};
     use rtdb_reclaim_ledger::collection::StagedPayloadKey;
     use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
-    use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
+    use rtdb_value::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
     use rtdb_value::coord::{Version, WriterEpoch};
     use super::Claimant;
 
@@ -393,7 +393,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         let seals = [store.seal_of(&payload).await.unwrap(), store.seal_of(&upload).await.unwrap()];
         records.claim_staged_payload(CHILD, StagedPayloadKey {
             address: staged, epoch: 1, seal: seals[0],
-            units: ProtectedUnits::new([UnitDigest([4; 32])].into()).unwrap(),
+            units: ProtectedUnits::new([KeyId([4; 32])].into()).unwrap(),
         }).await.unwrap();
         match after {
             After::Nothing => {}
@@ -3056,7 +3056,7 @@ mod erase_retirement {
     };
     use rtdb_fold_core::erasure::EraseInflight;
     use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
-    use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp, unit_digest::{GenerationUnit, PurgedGenerations}};
+    use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp, key_id::{GenerationUnit, PurgedGenerations}};
     use std::collections::BTreeSet;
 
     const DOMAIN: &str = "test";

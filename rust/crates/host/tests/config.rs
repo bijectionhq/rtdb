@@ -240,7 +240,7 @@ fn a_user_list_grants_databases_per_user() {
     assert_eq!(grants["alice"]["control"], rtdb_auth::PolicyGrant::scoped(RightSet::NONE, Default::default()));
     assert_eq!(grants["alice"]["blog"], rtdb_auth::PolicyGrant::scoped(
         RightSet::only(Right::Read).with(Right::ReadProtected),
-        rtdb_value::labels::LabelScope { read: [b"editor".to_vec()].into(), write: Default::default() },
+        rtdb_value::scope::ScopeGrant { read: [b"editor".to_vec()].into(), write: Default::default() },
     ));
     assert!(decode("authn: !UserList\n  users: {}\n  grants:\n    alice:\n      shop: {access: READ}").is_err());
 }
@@ -606,7 +606,7 @@ fn configured_roles_compile_only_final_disjoint_memberships() {
     let AuthConfig::UserList { grants, .. } = decode(source).unwrap().auth else { panic!() };
     assert_eq!(grants["alice"]["db"], rtdb_auth::PolicyGrant::scoped(
         RightSet::only(Right::Read).with(Right::ReadProtected),
-        rtdb_value::labels::LabelScope { read: [b"public".to_vec()].into(), write: Default::default() },
+        rtdb_value::scope::ScopeGrant { read: [b"public".to_vec()].into(), write: Default::default() },
     ));
     assert_eq!(grants["Bob"]["db"], rtdb_auth::PolicyGrant::rights(
         RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected)));

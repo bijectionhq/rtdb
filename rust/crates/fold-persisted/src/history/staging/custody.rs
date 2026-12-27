@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -14,7 +14,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == unit.0@ + seq![0u8] + address@,
 ))]
-pub fn unit_custody_key(unit: UnitDigest, address: &[u8]) -> Vec<u8> {
+pub fn unit_custody_key(unit: KeyId, address: &[u8]) -> Vec<u8> {
     let mut key = Vec::with_capacity(address.len().saturating_add(33));
     key.extend_from_slice(&unit.0);
     key.push(0);
@@ -43,7 +43,7 @@ pub fn staging_range(owner: &[u8]) -> Range<Vec<u8>> {
         out is Some <==> (key@.len() > 33 && key@.take(32) == unit.0@ && key@[32] == 0 && value@.len() == 0),
         out matches Some(address) ==> address@.len() > 0 && key@ == unit.0@ + seq![0u8] + address@,
 ))]
-pub fn unit_custody_address(unit: UnitDigest, key: &[u8], value: &[u8]) -> Option<Vec<u8>> {
+pub fn unit_custody_address(unit: KeyId, key: &[u8], value: &[u8]) -> Option<Vec<u8>> {
     if !value.is_empty() || key.len() <= 33 || key[32] != 0 || key[..32] != unit.0[..] {
         return None;
     }

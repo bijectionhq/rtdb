@@ -10,8 +10,8 @@ use rtdb_history::row_deadline::{
 use rtdb_index::read_token::{TokenPayload, TokenSealer};
 use rtdb_typed::{model::{MAX_NAME_BYTES, TableName}, pending::{PendingCut, PendingScope}, request_limit::admitted_limit};
 use rtdb_value::{
-    coord::{DatabaseId, TimedCut}, error::{Anomaly, IncorrectKind, Kind}, labels::ReaderScope,
-    timestamp::Timestamp, unit_digest::UnitDigest,
+    coord::{DatabaseId, TimedCut}, error::{Anomaly, IncorrectKind, Kind}, scope::ScopeFilter,
+    timestamp::Timestamp, key_id::KeyId,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -67,7 +67,7 @@ fn page_size(limit: u32) -> Result<usize> {
         .ok_or_else(|| invalid("Invalid pending deadline page size"))
 }
 
-fn binding(id: [u8; 16], scope: PendingScope<'_>, erased: &BTreeSet<UnitDigest>) -> Result<[u8; 32]> {
+fn binding(id: [u8; 16], scope: PendingScope<'_>, erased: &BTreeSet<KeyId>) -> Result<[u8; 32]> {
     let rows = scope.rows;
     let selection = bincode::serialize(&(id, rows.table, rows.start, rows.end, scope.owner, scope.hashes))
         .map_err(|_| invalid("Invalid pending deadline range"))?;
@@ -102,7 +102,7 @@ impl PendingRead<'_> {
     }
 
     /// Whether the head, the end of the database and the erase mask are those that the read was prepared under.
-    fn stands(&self, db: &MemoryDatabase, end: Option<TimedCut>, erased: &BTreeSet<UnitDigest>) -> Result<bool> {
+    fn stands(&self, db: &MemoryDatabase, end: Option<TimedCut>, erased: &BTreeSet<KeyId>) -> Result<bool> {
         Ok(step::head_stands(self.head, db.head, self.terminal == end) && self.context == binding(db.id, self.scope, erased)?)
     }
 
@@ -111,7 +111,7 @@ impl PendingRead<'_> {
         let family = db.erasures.lock().expect("memory erase ledger");
         let erased = family.closed_units(DatabaseId(db.id));
         if !self.stands(db, family.terminal(DatabaseId(db.id)), &erased)? { return Err(Watermark::invalid()); }
-        let raw = *self.scope.reader == ReaderScope::Unrestricted;
+        let raw = *self.scope.reader == ScopeFilter::Unrestricted;
         if let Some(link) = self.undone {
             return Ok(PendingOutcome::Restored(step::disclosed(raw, Some(link))));
         }
@@ -200,7 +200,7 @@ impl MemoryDatabase {
     }
 
     /// Earliest visible armed deadline. A terminal head has no active timers.
-    pub fn next_deadline_for(&self, reader: &ReaderScope) -> Result<Option<Timestamp>> {
+    pub fn next_deadline_for(&self, reader: &ScopeFilter) -> Result<Option<Timestamp>> {
         self.require_live()?;
         let family = self.erasures.lock().expect("memory erase ledger");
         if family.terminal(DatabaseId(self.id)).is_some() { return Ok(None); }
@@ -214,7 +214,7 @@ impl MemoryDatabase {
     }
 
     pub fn next_deadline(&self) -> Result<Option<Timestamp>> {
-        self.next_deadline_for(&ReaderScope::Unrestricted)
+        self.next_deadline_for(&ScopeFilter::Unrestricted)
     }
 
     /// Unrestricted inspection of the live fired index. Timed terminal
@@ -231,7 +231,7 @@ impl MemoryDatabase {
 
     fn pending_rows(
         &self, scope: PendingScope<'_>, start: Option<&RowAddress>, after: Option<&FiredKey>, limit: usize,
-        erased: &BTreeSet<UnitDigest>, suspended: Option<Timestamp>,
+        erased: &BTreeSet<KeyId>, suspended: Option<Timestamp>,
     ) -> Vec<FiredRow> {
         let mut found = Vec::new();
         if !scope.admits_home() { return found; }
@@ -253,7 +253,7 @@ impl MemoryDatabase {
     /// The visible dues of one row behind `after`, in the order of their keys.
     fn row_dues(
         &self, scope: PendingScope<'_>, row: &RowAddress, slots: &Slots, after: Option<&FiredKey>,
-        erased: &BTreeSet<UnitDigest>, suspended: Option<Timestamp>,
+        erased: &BTreeSet<KeyId>, suspended: Option<Timestamp>,
     ) -> Vec<FiredRow> {
         let lower = suspended.map(|lower| lower.0);
         let deferred = slots.armed().filter(|(_, armed)| step::deferred_due(armed.at_micros, lower))
@@ -267,7 +267,7 @@ impl MemoryDatabase {
     }
 
     fn due_visible(
-        &self, scope: PendingScope<'_>, row: &RowAddress, role: &str, erased: &BTreeSet<UnitDigest>,
+        &self, scope: PendingScope<'_>, row: &RowAddress, role: &str, erased: &BTreeSet<KeyId>,
     ) -> bool {
         match scope.reaction(row, role) {
             Some(admits) => admits && scope.admits_coordinate(0),
@@ -276,20 +276,20 @@ impl MemoryDatabase {
     }
 
     /// Whether the scope covers the coordinate of the row, and its reader sees the image that stands now.
-    fn row_visible(&self, scope: PendingScope<'_>, row: &RowAddress, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn row_visible(&self, scope: PendingScope<'_>, row: &RowAddress, erased: &BTreeSet<KeyId>) -> bool {
         let Some(table) = TableName::new(&row.table.schema, &row.table.table).and_then(|name| self.state.tables.get(&name))
             else { return false };
         let placed = table.def.def.place_by.is_some().then(|| self.row_iids.row_coordinate(&row.table, &row.row_key));
         scope.admits_coordinate(step::coordinate(placed)) && self.image_visible(scope.reader, table, row, erased)
     }
 
-    fn image_visible(&self, reader: &ReaderScope, table: &Table, row: &RowAddress, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn image_visible(&self, reader: &ScopeFilter, table: &Table, row: &RowAddress, erased: &BTreeSet<KeyId>) -> bool {
         let now = self.cut().system_time;
         let Some(event) = table.rows.get(&row.row_key).and_then(|events| events.at(now.0)) else { return false };
         if event.erased(erased) || self.state.deadline_row_ended(row, erased, self.retention.witnessed_time()) { return false; }
         let Some(image) = event.read_row(&table.def) else { return false };
         let visibility = table.visibility.as_ref();
-        step::label_admitted(visibility.is_some(), matches!(reader, ReaderScope::Scoped { .. })) && image.live_at(now.0)
+        step::label_admitted(visibility.is_some(), matches!(reader, ScopeFilter::Scoped { .. })) && image.live_at(now.0)
             && reader.for_table(visibility.is_some()).admits(visibility.and_then(|label| image.scope_label(&label.column)))
     }
 }

@@ -7972,7 +7972,7 @@ async fn submitted_exactly(
 ) -> (Receipt, rtdb_value::error::Result<Option<rtdb_log::sealed_frame::SealedFrame>>) {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let receipt = writer.writes()
-        .adapter_submit(epoch, [4; 32], request.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        .adapter_submit(epoch, [4; 32], request.clone(), rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
     let sealed = writer.write_view().adapter_exact_seal(&receipt, rtdb_history::commit_proof::CommitRequirement::Standard).await.map_err(rtdb_value::error::Anomaly::from);
     (receipt, sealed)
 }
@@ -8085,7 +8085,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     let mut last = n1_idle_floor_failover(&cell, &handle).await;
     let epoch = last.writes().adapter_writer().await.unwrap().epoch;
     let expired = last.writes()
-        .adapter_submit(epoch, [4; 32], below, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        .adapter_submit(epoch, [4; 32], below, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(expired.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::KeyExpired))), "{:?}", expired.adapter);
 }
 

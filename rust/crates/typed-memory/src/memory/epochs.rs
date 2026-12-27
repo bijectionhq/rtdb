@@ -32,7 +32,7 @@ impl State {
     /// with a version that `owner` wrote under one of them. `closed` are the units whose erases it has resolved already.
     /// A row that an ancestor wrote is masked by the ancestor's erase, as in the persisted fold, and no domain of a
     /// descendant tells of it.
-    pub(super) fn purge_change(&self, owner: [u8; 16], units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> StructuralMask {
+    pub(super) fn purge_change(&self, owner: [u8; 16], units: &BTreeSet<KeyId>, closed: &BTreeSet<KeyId>) -> StructuralMask {
         let mut mask = StructuralMask::default();
         mask.record(Entry::Closes, false, None);
         let ends = |event: &Event| !event.excluded_from_purge(owner, units, closed);

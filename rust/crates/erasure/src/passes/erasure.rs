@@ -1731,7 +1731,7 @@ impl Collector {
         if units.is_empty() { return Ok(staged); }
         let store = self.storage.store().as_ref();
         let reader = rtdb_fold_persisted::history::StagingPageReader::new(store);
-        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::key_id::KeyId).collect();
         let records = CollectionRecords::new(store);
         let mut member_ids = BTreeSet::new();
         for member in members {
@@ -1754,7 +1754,7 @@ impl Collector {
 
     /// Adds to `staged` each lost predecessor whose staged payloads carry one of the erased units.
     async fn lost_staging(
-        &self, issuer: Uuid, member_ids: &BTreeSet<Uuid>, closed: BTreeSet<rtdb_value::unit_digest::UnitDigest>,
+        &self, issuer: Uuid, member_ids: &BTreeSet<Uuid>, closed: BTreeSet<rtdb_value::key_id::KeyId>,
         mut staged: BTreeSet<[u8; 16]>,
     ) -> Result<BTreeSet<[u8; 16]>> {
         let store = self.storage.store().as_ref();

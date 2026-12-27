@@ -13,7 +13,7 @@ use rtdb_typed::place_census;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::coord::{LogCut, LogId, Version};
-use rtdb_value::labels::RowAccess;
+use rtdb_value::scope::RowAccess;
 
 use super::candidate::{Candidate, Decided, NotApplied};
 use super::decide::{Decision, TypedArtifacts};

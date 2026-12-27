@@ -197,7 +197,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         }
         Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),
         Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
-        Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
+        Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::scope::ProtectedRowUnreadable.into()),
         Err(refusal) => {
             if *refusal.site_and_cause().1 == Refusal::EvidenceUnavailable {
                 if let Some(error) = predecessor.awaited.take() { return Err(error); }
@@ -302,7 +302,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             if let Some(edits) = fence_edits {
                 decided.metadata = decided.metadata.with_fence_edits(edits);
             }
-            let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
+            let digests = closed.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0).collect();
             decided.effects.extend(super::super::decide::router::erase_models(view, &super::super::decide::router::ErasedSamples::Units(&digests), Version(position))?);
             // The judge left rows of the closed units to later records of this database. Each version is a mask and a boundary
             // in the ledger's readers, and each part of the erase a few more.

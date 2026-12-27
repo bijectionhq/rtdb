@@ -361,7 +361,7 @@ class HistoryShellTests(ShellCase):
              "match self.cell {\n            HOME_UNIT_PREFIX => Cell::Home,",
              ("match self.cell {\n            HOME_UNIT_PREFIX => Cell::At(u64::MAX),",)),
             ("the anchor key stores the raw prefix beside the unit digest (HP-3)",
-             "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit))", ("Self::from_parts(0, UnitDigest::of(unit))",)),
+             "Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit))", ("Self::from_parts(0, KeyId::of(unit))",)),
             ("a minter writes the Home prefix or the exact row cell (HP-4)",
              "Self::Home => HOME_UNIT_PREFIX,", ("Self::Home => 0,",)),
             ("Place publishes the prefix from the same authorized cell capture (HP-4)",
@@ -370,7 +370,7 @@ class HistoryShellTests(ShellCase):
              "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));",
              ("let unit_prefix = None;", "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| cell.number().unwrap_or(0));")),
             ("Capabilities publishes the constant under the advertised feature (HP-4)",
-             "home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::unit_digest::HOME_UNIT_PREFIX),",
+             "home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::key_id::HOME_UNIT_PREFIX),",
              ("home_unit_prefix: Some(0),", "home_unit_prefix: None,")),
             ("the release advertises the Home minting feature (HP-4)", '"units.home-prefix"', ('"units.other-feature"',)),
             ("PlaceReply adds optional fixed64 unit_prefix at field 3 (HP-4)",
@@ -383,7 +383,7 @@ class HistoryShellTests(ShellCase):
             ".filter(|unit| unit.anchor().cell_number() == point.cell)",
             (".filter(|unit| Cell::At(unit.anchor().cell_number()) == Cell::At(point.cell))",))
         self.check_forbidden_replacements(shell, "the numeric-only R97 assertion is obsolete (HP-1)",
-            "Ok(Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))",
+            "Ok(Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit)))",
             ('unreachable!("R97 cells are numeric")',))
 
     def test_cut_judge_does_not_decide_a_certification_read_conflict(self):
@@ -868,8 +868,8 @@ class HistoryShellTests(ShellCase):
              'admitted_by_filter(file, unit) && set.is_none_or(',
              ('admitted_by_filter(file, unit) && set.is_some_and(',)),
             ('a file whose Bloom filter is absent rules out no unit (K11)',
-             '{ file.may_contain_units([UnitDigest(*unit)]).unwrap_or(true) }',
-             ('{ false }', '{ file.may_contain_units([UnitDigest(*unit)]).unwrap_or(false) }')),
+             '{ file.may_contain_units([KeyId(*unit)]).unwrap_or(true) }',
+             ('{ false }', '{ file.may_contain_units([KeyId(*unit)]).unwrap_or(false) }')),
             ('only the erases whose rewrite deadline falls in the window are collected (K11)',
              '.filter(|due| now.is_none_or(|now| self.policy.collected_in_window(Timestamp(due.erase_by), now))).collect();',
              ('.filter(|due| now.is_none_or(|now| { let _ = (due, now); true })).collect();',)),
@@ -1266,8 +1266,8 @@ class HistoryShellTests(ShellCase):
              "if trie.hides(&event.header()) { Ok(()) } else { observe(event) }",
              ("observe(event)",)),
             ("the signed mask checks live rows and matching original file versions under the fork cap",
-             "if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }",
-             ("if trie.may_contain_units(table, erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }",)),
+             "if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::key_id::KeyId))? { continue; }",
+             ("if trie.may_contain_units(table, erased.closed_units().map(rtdb_value::key_id::KeyId))? { continue; }",)),
             ("published epochs cannot substitute for sections when they lack the unit or historical mask",
              "erasures.has_inherited_unit_masks() && !crate::erasure::unit_mask_columns(erasures, &key.table).is_empty()",
              ("false",)),
@@ -1358,7 +1358,7 @@ class HistoryShellTests(ShellCase):
             ("captured-erasure", "a restricted stored projection replaces admission and operation together",
              "access == RowAccess::All, &mut event.operation, &mut event.admission", "true, &mut event.operation, &mut event.admission"),
             ("captured-erasure", "a stored delete checks its own units in memory",
-             "units.iter().any(|unit| masks.closes_in_memory(&UnitDigest::of(unit).0))", "false"),
+             "units.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0))", "false"),
             ("captured-erasure", "header visibility uses the captured event slot",
              "read_op::slot(mask).is_some()", "read_op::slot(mask).is_none()"),
             ("captured-erasure", "a version lookup uses the complete stored coordinate",
@@ -2436,7 +2436,7 @@ class HistoryShellTests(ShellCase):
              "|left| later(left.issuer, left.position)) else { return Ok(None) };", "|_| false) else { return Ok(None) };"),
             ("text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
              "head.meta.definition_at_version(&key.table, at)?.visibility.as_ref()",
-             "head.meta.visibility_at(&key.table, system_time)"),
+             "head.meta.scope_column_at(&key.table, system_time)"),
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
         for original, mutant in (
@@ -2472,8 +2472,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a positioned row change selects its visibility declaration by version",
-            "Some(position) => crate::visibility::visibility_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position))",
-            ("Some(_) => crate::visibility::visibility_at(head, table, time)",),
+            "Some(position) => crate::visibility::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position))",
+            ("Some(_) => crate::visibility::scope_column_at(head, table, time)",),
         )
         self.check_rejected_replacements(
             shell, "typed exact visibility selects the declaration by version",

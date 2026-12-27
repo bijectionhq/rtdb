@@ -75,7 +75,7 @@ pub enum MaterializedCardVerdict {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OrderDetermineVerdict {
     Fixed,
-    Disclosure,
+    Scope,
     Temporal,
     CostDisallowed,
     SingleOrder,
@@ -93,7 +93,7 @@ pub enum ScanOrderedVerdict {
     UnitFilter,
     Staged,
     ReadsExpiry,
-    DisallowedDisclosure,
+    DisallowedScope,
     UseOrdered,
     MissingIndex,
 }
@@ -104,13 +104,13 @@ pub enum ScanOrderedVerdict {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum VectorRankVerdict {
     ExactRequested,
-    DisallowedByDisclosure,
+    DisallowedByScope,
     EmptyPlaces,
     NoActiveRouter,
     Approximate,
 }
 
-/// Chooses right-side join access while respecting per-row disclosure, residuals, staging, and measurability.
+/// Chooses right-side join access while respecting per-row scope admission, residuals, staging, and measurability.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Points <==> (per_row && unique_point && !residual),
@@ -624,7 +624,7 @@ pub fn dp_candidate_better(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Fixed <==> fixed,
-        out is Disclosure <==> (!fixed && (covers_hidden || !public_clear)),
+        out is Scope <==> (!fixed && (covers_hidden || !public_clear)),
         out is Temporal <==> (!fixed && !covers_hidden && public_clear && !all_atemporal),
         out is CostDisallowed <==> (!fixed && !covers_hidden && public_clear && all_atemporal && !allow_cost),
         out is SingleOrderByBarriers <==> (
@@ -657,7 +657,7 @@ pub fn join_order_determine_verdict(
     if fixed {
         OrderDetermineVerdict::Fixed
     } else if covers_hidden || !public_clear {
-        OrderDetermineVerdict::Disclosure
+        OrderDetermineVerdict::Scope
     } else if !all_atemporal {
         OrderDetermineVerdict::Temporal
     } else if !allow_cost {
@@ -682,7 +682,7 @@ pub fn join_order_determine_verdict(
         out is UnitFilter <==> (is_rows_or_agg && has_unit_filter),
         out is Staged <==> (is_rows_or_agg && !has_unit_filter && staged),
         out is ReadsExpiry <==> (is_rows_or_agg && !has_unit_filter && !staged && reads_expiry),
-        out is DisallowedDisclosure <==> (is_rows_or_agg && !has_unit_filter && !staged && !reads_expiry && !clear_fields_only),
+        out is DisallowedScope <==> (is_rows_or_agg && !has_unit_filter && !staged && !reads_expiry && !clear_fields_only),
         out is UseOrdered <==> (is_rows_or_agg && !has_unit_filter && !staged && !reads_expiry && clear_fields_only && has_plan),
         out is MissingIndex <==> (is_rows_or_agg && !has_unit_filter && !staged && !reads_expiry && clear_fields_only && !has_plan),
 ))]
@@ -703,7 +703,7 @@ pub fn scan_ordered_verdict(
     } else if reads_expiry {
         ScanOrderedVerdict::ReadsExpiry
     } else if !clear_fields_only {
-        ScanOrderedVerdict::DisallowedDisclosure
+        ScanOrderedVerdict::DisallowedScope
     } else if has_plan {
         ScanOrderedVerdict::UseOrdered
     } else {
@@ -715,7 +715,7 @@ pub fn scan_ordered_verdict(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is ExactRequested <==> exact_requested,
-        out is DisallowedByDisclosure <==> (!exact_requested && (per_row || !clear_fields_only)),
+        out is DisallowedByScope <==> (!exact_requested && (per_row || !clear_fields_only)),
         out is EmptyPlaces <==> (!exact_requested && !per_row && clear_fields_only && empty_places),
         out is NoActiveRouter <==> (!exact_requested && !per_row && clear_fields_only && !empty_places && (router_forced_exact || !has_active_router)),
         out is Approximate <==> (!exact_requested && !per_row && clear_fields_only && !empty_places && !router_forced_exact && has_active_router),
@@ -731,7 +731,7 @@ pub fn vector_rank_verdict(
     if exact_requested {
         VectorRankVerdict::ExactRequested
     } else if per_row || !clear_fields_only {
-        VectorRankVerdict::DisallowedByDisclosure
+        VectorRankVerdict::DisallowedByScope
     } else if empty_places {
         VectorRankVerdict::EmptyPlaces
     } else if router_forced_exact || !has_active_router {

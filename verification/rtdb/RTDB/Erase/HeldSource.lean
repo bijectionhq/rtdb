@@ -7,7 +7,7 @@ set_option autoImplicit false
 
 The copies of one record in `sys.held` are found by one seek, at every place and under every hold.
 
-Each copy carries the unit of its record (`rtdb_value::unit_digest::held_source` of its source id) beside the units that an
+Each copy carries the unit of its record (`rtdb_value::key_id::held_source` of its source id) beside the units that an
 erase can close. A put posts one entry for each unit of its row (Verus `change_reach`, CHANGE-REACH-2), so it posts one under
 its record. The entry stores the digests of all units of the copy (`HELD_POSTING_UNITS`), so an erase that takes the copy takes
 the entry in the same step. The judge admits no copy whose units leave out the record or whose source id is not that of its

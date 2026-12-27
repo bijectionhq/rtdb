@@ -3,7 +3,7 @@
 use std::{borrow::Cow, collections::BTreeSet};
 
 use bincode::Options;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, unit_digest::{GenerationUnit, held_source, held_unit, is_held_preparation, is_held_source, is_held_unit}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, key_id::{GenerationUnit, held_source, held_unit, is_held_preparation, is_held_source, is_held_unit}};
 
 use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row_units};
 
@@ -165,7 +165,7 @@ fn image_encoding() -> impl Options {
 mod tests {
     use super::*;
     use crate::submit::{EraseUnits, HeldUnit, Hold, HoldAt};
-    use rtdb_value::unit_digest::held_preparation;
+    use rtdb_value::key_id::held_preparation;
 
     fn hold_on(subject: Vec<u8>) -> Hold {
         Hold {

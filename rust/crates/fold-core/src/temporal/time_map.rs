@@ -17,7 +17,7 @@ pub const RECEIPT_KEY: &str = "key";
 pub const RECEIPT_BODY: &str = "receipt";
 /// A receipt's erasure attachment: what it depends on ([`crate::erasure::dependency`]), under the same column name an application row's units take,
 /// so the lineage's family mask redacts it like any attached row (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
-pub const RECEIPT_UNITS: &str = rtdb_value::unit_digest::UNITS;
+pub const RECEIPT_UNITS: &str = rtdb_value::key_id::UNITS;
 /// The write admission the receipt's decision committed with its application events, when it committed any. The row holds
 /// it so every receipt answer, its admission disclosure included, is read from the durable summary alone; an erase that
 /// redacts the row's body removes it with the body.

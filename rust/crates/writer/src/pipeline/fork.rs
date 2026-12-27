@@ -206,7 +206,7 @@ fn filtered_series(
     head: &rtdb_fold_persisted::head::HeadState, meta: &rtdb_fold_persisted::history::DbHead, filter: &ForkFilter,
 ) -> Result<rtdb_fold_persisted::history::InstantSeriesManifest> {
     let closed = head.snapshot().lineage_erasures().closed_units()
-        .map(rtdb_value::unit_digest::UnitDigest).collect();
+        .map(rtdb_value::key_id::KeyId).collect();
     let mut series = meta.instant_series().rewrite_excluding(&closed)?;
     series.series.retain(|key, _| filter.admits(&key.table, &key.place, &key.series_id));
     series.events.retain(|_, edits| {

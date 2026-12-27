@@ -400,7 +400,7 @@ impl<'input> StatementBinder<'_, 'input> {
             .iter()
             .map(|col| {
                 let name = identifier(&col.name).normalized();
-                rtdb_value::unit_digest::require_application_column(&name)?;
+                rtdb_value::key_id::require_application_column(&name)?;
                 let duplicate = !seen.insert(name.clone());
                 validate_create_column(col, &name, duplicate)?;
                 let ty = col

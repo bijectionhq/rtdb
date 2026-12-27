@@ -13,12 +13,12 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a typed submit places the admitted principal scope on the writer decision": "let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;[\\s\\S]*?let writes = visibility\\.bound_authority\\(\\) == rtdb_value::labels::BoundAuthority::Write;\\s*if !submits\\(writes, rtdb_typed::submit::erases_only\\(&submit\\.ops, submit\\.alternative\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\);\\s*\\}[\\s\\S]*?let \\(epoch, serving\\) = authority_step::submission_epochs\\(self\\.writer_epoch, writer\\.epoch\\.0, basis_generation\\.is_some\\(\\)\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?serving_scope: serving\\.map\\(\\|current\\| rtdb_tx::adapter::SubmitScope \\{\\s*epoch: current,\\s*pool: self\\.principal\\.capability\\(\\)\\.map\\(\\|capability\\| capability\\.pool\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\),[\\s\\S]*?let principal = self\\.receipt_principal\\(\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, turn, work, options, fences, order\\.custody_edep, write_admission, self\\.descendant_reader\\.clone\\(\\), &self\\.cancellation,"
+        "a typed submit places the admitted principal scope on the writer decision": "let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;[\\s\\S]*?let writes = visibility\\.bound_authority\\(\\) == rtdb_value::scope::BoundAuthority::Write;\\s*if !submits\\(writes, rtdb_typed::submit::erases_only\\(&submit\\.ops, submit\\.alternative\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\);\\s*\\}[\\s\\S]*?let \\(epoch, serving\\) = authority_step::submission_epochs\\(self\\.writer_epoch, writer\\.epoch\\.0, basis_generation\\.is_some\\(\\)\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?serving_scope: serving\\.map\\(\\|current\\| rtdb_tx::adapter::SubmitScope \\{\\s*epoch: current,\\s*pool: self\\.principal\\.capability\\(\\)\\.map\\(\\|capability\\| capability\\.pool\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\),[\\s\\S]*?let principal = self\\.receipt_principal\\(\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, turn, work, options, fences, order\\.custody_edep, write_admission, self\\.descendant_reader\\.clone\\(\\), &self\\.cancellation,"
       }
     },
     {
       "paths": [
-        "rust/crates/value/src/labels.rs"
+        "rust/crates/value/src/scope.rs"
       ],
       "require": {
         "a decision refuses a hidden winning version": "Self::Decision\\(visibility\\) => visibility\\.require\\(governed, label\\)\\.map\\(\\|\\(\\)\\| true\\),"
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/labels.rs"
+        "rust/crates/value/src/scope.rs"
       ],
       "require": {
         "a restricted decision clears only readable or written support": "DecisionSupport::Labels\\(labels\\) => \\(Basis::Labels, labels\\.iter\\(\\)\\.all\\(\\|label\\| access\\.admits\\(Some\\(label\\.as_slice\\(\\)\\)\\)\\)\\),\\s*DecisionSupport::Written => \\(Basis::Written, false\\),\\s*DecisionSupport::Open => \\(Basis::Open, false\\),\\s*\\};\\s*cleared\\(basis, access == RowAccess::All, readable\\)\\.then_some\\(\\(\\)\\)\\.ok_or\\(ProtectedRowUnreadable\\)",
@@ -46,7 +46,7 @@
         "rust/crates/query/src/scan.rs"
       ],
       "require": {
-        "every SQL partition read clears its table before any row is read": "let visibility = context\\.visibility\\(\\)\\.clone\\(\\);\\s*visibility\\.clear_table\\(snapshot\\.label_column\\(&scan\\.table\\.name\\.table\\)\\.is_some\\(\\)\\)\\?;"
+        "every SQL partition read clears its table before any row is read": "let visibility = context\\.visibility\\(\\)\\.clone\\(\\);\\s*visibility\\.admit_table\\(snapshot\\.label_column\\(&scan\\.table\\.name\\.table\\)\\.is_some\\(\\)\\)\\?;"
       }
     },
     {

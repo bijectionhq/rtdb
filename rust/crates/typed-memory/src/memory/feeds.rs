@@ -10,7 +10,7 @@ use rtdb_typed::{
     },
     interest::Selection,
 };
-use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, scope::ScopeFilter, timestamp::Timestamp};
 
 use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessVerdict};
 
@@ -28,7 +28,7 @@ pub struct Window<'a> {
     pub through: Version,
     pub limits: ChangeLimits,
     pub sources: Vec<Source<'a>>,
-    pub scope: &'a ReaderScope,
+    pub scope: &'a ScopeFilter,
     pub now: Timestamp,
     pub holds_nothing: bool,
     /// Also includes the work of opening the catalog and registrations.

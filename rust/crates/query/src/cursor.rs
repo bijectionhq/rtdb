@@ -1336,7 +1336,7 @@ mod tests {
     async fn an_untraced_query_opens_without_a_trace_parent_and_reads_its_rows() -> Result<()> {
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), rtdb_value::timestamp::Timestamp(10), "UTC",
-            rtdb_value::labels::ReaderScope::Unrestricted,
+            rtdb_value::scope::ScopeFilter::Unrestricted,
             crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())?;
         let query = PreparedQuery::new_in(parameter_values()?, &memory)?;
         for value in [7, 8] {
@@ -1363,7 +1363,7 @@ mod tests {
 
     async fn rows(query: &PreparedQuery, memory: &Arc<MemoryBudget>, value: Value) -> Result<Vec<Vec<Value>>> {
         let context = QueryContext::new(empty_catalog()?, Arc::clone(memory), rtdb_value::timestamp::Timestamp(10), "UTC",
-            rtdb_value::labels::ReaderScope::Unrestricted,
+            rtdb_value::scope::ScopeFilter::Unrestricted,
             crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())?;
         let mut cursor = query.execute_columns(context, vec![value]).await?;
         let mut rows = Vec::new();
@@ -1404,7 +1404,7 @@ mod tests {
         let kept = PreparedQuery::new_in(parameter_values()?, &statement)?;
         let statement_bytes = statement.used_bytes();
         let context = |memory: &Arc<MemoryBudget>| QueryContext::new(empty_catalog()?, Arc::clone(memory), rtdb_value::timestamp::Timestamp(10), "UTC",
-            rtdb_value::labels::ReaderScope::Unrestricted,
+            rtdb_value::scope::ScopeFilter::Unrestricted,
             crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new());
         let (first_memory, second_memory) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let first = kept.recharged(&first_memory)?.result_schema(context(&first_memory)?.binding())?;
@@ -1429,7 +1429,7 @@ mod tests {
                 empty_catalog()?,
                 crate::QueryHost::detached(),
                 crate::Observation::unobserved(),
-                crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(10), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
+                crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(10), "UTC", crate::Asker::nobody(), rtdb_value::scope::ScopeFilter::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal)),
                 Arc::clone(&memory),
                 crate::QueryOptions::default(),
                 &request,
@@ -1500,7 +1500,7 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 20);
         let parent = tokio_util::sync::CancellationToken::new();
-        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::QueryOptions::default(), &parent)?;
+        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, crate::QueryOptions::default(), &parent)?;
         let (advanced, reached) = oneshot::channel();
         let later_page = ColumnBatch::settled(vec![], 1, memory.reserve(256)?)?;
         let retained = Arc::downgrade(later_page.reservation());
@@ -1542,7 +1542,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::QueryOptions::default(),
+        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, crate::QueryOptions::default(),
             &tokio_util::sync::CancellationToken::new())?;
         let runtime = RuntimeSchema::fixed(&Schema::new(vec![])?, &memory)?;
         let pages = [2, 3].into_iter().map(|rows| ColumnBatch::settled(vec![], rows, memory.reserve(256)?))
@@ -1590,7 +1590,7 @@ mod tests {
         }
 
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::QueryOptions::default(),
+        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, crate::QueryOptions::default(),
             &tokio_util::sync::CancellationToken::new())?;
         for fails in [true, false] {
             let runtime = RuntimeSchema::fixed(&Schema::new(vec![])?, &memory)?;
@@ -1625,7 +1625,7 @@ mod tests {
         }
 
         let memory = MemoryBudget::new(1 << 20);
-        let write = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, crate::QueryOptions::default(),
+        let write = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, crate::QueryOptions::default(),
             &tokio_util::sync::CancellationToken::new())?;
         let read = Arc::clone(&write).as_one_read();
         let other = memory.reserve(512 << 10)?;

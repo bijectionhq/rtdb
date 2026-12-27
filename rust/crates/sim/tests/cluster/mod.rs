@@ -48,7 +48,7 @@ use rtdb_typed_memory::memory::MemoryDatabase;
 use rtdb_value::{
     coord::{DatabaseId, LogId},
     error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind},
-    labels::DecisionVisibility,
+    scope::DecisionScope,
     retry_identity::RetryIdentity,
     timestamp::Timestamp,
     value::Value,
@@ -367,7 +367,7 @@ fn create_typed_shadow(seed: u64) -> MemoryDatabase {
         })],
     };
     let ev = db
-        .submit(&req, [3; 32], &DecisionVisibility::unrestricted(), Timestamp(1))
+        .submit(&req, [3; 32], &DecisionScope::unrestricted(), Timestamp(1))
         .expect("shadow schema init");
     assert!(matches!(ev, Evidence::Applied { .. }));
     db
@@ -401,7 +401,7 @@ fn shadow_put(db: &mut MemoryDatabase, seq: u64, key: i64, val: &str, unit_tag: 
         .submit(
             &req,
             [3; 32],
-            &DecisionVisibility::unrestricted(),
+            &DecisionScope::unrestricted(),
             Timestamp(ts.max(2)),
         )
         .expect("shadow put");
@@ -429,7 +429,7 @@ fn shadow_erase(db: &mut MemoryDatabase, seq: u64, unit_tag: &str, ts: i64) {
         .submit(
             &req,
             [3; 32],
-            &DecisionVisibility::unrestricted(),
+            &DecisionScope::unrestricted(),
             Timestamp(ts.max(2)),
         )
         .expect("shadow erase");

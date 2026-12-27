@@ -10,7 +10,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::RecordedUnits;
 use rtdb_format::batch::EventBatch;
-use rtdb_value::{id::TableRef, unit_digest::UnitDigest};
+use rtdb_value::{id::TableRef, key_id::KeyId};
 
 use crate::{EvidenceRewrite, MissedUnits};
 
@@ -19,8 +19,8 @@ use crate::{EvidenceRewrite, MissedUnits};
 pub struct HeldUnits {
     recorded: RecordedUnits,
     rows: u64,
-    closed: BTreeSet<UnitDigest>,
-    open: BTreeSet<UnitDigest>,
+    closed: BTreeSet<KeyId>,
+    open: BTreeSet<KeyId>,
 }
 
 impl HeldUnits {
@@ -32,7 +32,7 @@ impl HeldUnits {
     pub(crate) fn is_recorded(&self) -> bool { held_units_step::has_evidence(self.recorded.is_empty()) }
 
     /// Holds the evidence to one row of the file, which carries `units`.
-    pub(crate) fn hold_to(&mut self, units: impl IntoIterator<Item = UnitDigest>, closes: impl Fn(&UnitDigest) -> bool) {
+    pub(crate) fn hold_to(&mut self, units: impl IntoIterator<Item = KeyId>, closes: impl Fn(&KeyId) -> bool) {
         let mut missed = false;
         for unit in units {
             let missing = self.recorded.misses(unit);
@@ -48,7 +48,7 @@ impl HeldUnits {
     }
 
     /// Holds the evidence to each row of a page whose units can be read. An erase that patches the page must not stop at another.
-    pub fn hold_to_page(&mut self, table: &TableRef, page: &RecordBatch, closes: impl Fn(&UnitDigest) -> bool, memory: &Arc<MemoryBudget>) {
+    pub fn hold_to_page(&mut self, table: &TableRef, page: &RecordBatch, closes: impl Fn(&KeyId) -> bool, memory: &Arc<MemoryBudget>) {
         if !self.is_recorded() { return; }
         let Ok(events) = EventBatch::new(page.clone()) else { return };
         for row in 0..events.len() {

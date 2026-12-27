@@ -573,7 +573,7 @@ mod tests {
             ordered::StructFields,
             time::Interval,
             timestamp::Timestamp,
-            unit_digest::UnitDigest,
+            key_id::KeyId,
             value::Value,
         };
         use crate::{
@@ -650,7 +650,7 @@ mod tests {
         }
 
         // Closed erasure unit skipping page 0 only
-        let closed_alpha = [UnitDigest::of(b"u-alpha").0];
+        let closed_alpha = [KeyId::of(b"u-alpha").0];
         let closed_filter = ZoneMapFilter::unrestricted()
             .with_closed_units(ClosedUnitsFilter::empty().with_digests(&closed_alpha));
         assert_eq!(reopened_both.evaluate_zone_map(0, &closed_filter), ZoneMapDecision::SkipAllErased);

@@ -151,7 +151,7 @@ impl WriterCore {
         let owed = image.birth_closures();
         let masks = Arc::new(rtdb_erase_ledger::erase_ledger::birth_masks(&owed)?);
         let head = head.with_catalog(catalog).with_meta(Arc::new(meta.clone())).admit_lineage_erasures(&masks);
-        let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let closed = masks.closed_units().map(rtdb_value::key_id::KeyId).collect();
         let series = meta.instant_series().rewrite_excluding(&closed)?;
         let meta = meta.with_instant_series(series).materialized_through(version.0);
 

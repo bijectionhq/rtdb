@@ -1622,7 +1622,7 @@ impl RankedSeedSession {
     /// Ingest one native RTDB indexed ranked page (`Shape::Spatial`, exact `Shape::Vector`,
     /// or exact pattern-free `Shape::Text`) at the held cut.
     ///
-    /// Enforces disclosure-safe `RankedPage.meta`, index-version consistency across pages,
+    /// Enforces scope-safe `RankedPage.meta`, index-version consistency across pages,
     /// unit/valid-time/expiry clearness, exact score agreement, and pre-insertion memory bounds.
     pub fn ingest_ranked_page(
         &mut self,

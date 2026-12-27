@@ -93,7 +93,7 @@ impl Observation {
 /// cap every captured partition is lowered to, the redeemed snapshot token, the reader scope auth admission placed,
 /// and the guard a delivery of its answer is checked against.
 #[derive(Clone)]
-pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
+pub struct ReadSettings<V = rtdb_value::scope::ScopeFilter> {
     pub clock: rtdb_value::instant_text::Instant,
     pub pinned: bool,
     pub timezone: String,
@@ -176,7 +176,7 @@ pub struct QueryContext {
     /// Whether this is the context of one read, whose answer a client waits for ([`Self::as_one_read`]).
     one_read: bool,
     delivery: QueryDelivery,
-    visibility: rtdb_value::labels::ReadVisibility,
+    visibility: rtdb_value::scope::StatementScope,
     read_ctx: rtdb_unit_store::ReadContextSlot,
     traffic_lane: rtdb_budget::traffic_lane::TrafficLane,
     deadline: Option<bijection_effects::Tick>,
@@ -308,7 +308,7 @@ impl QueryContext {
     #[cfg(any(test, feature = "test-support"))]
     pub fn new(
         catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>,
-        timezone: impl Into<String>, reader_scope: impl Into<rtdb_value::labels::ReadVisibility>, options: QueryOptions,
+        timezone: impl Into<String>, reader_scope: impl Into<rtdb_value::scope::StatementScope>, options: QueryOptions,
         parent_cancellation: &CancellationToken,
     ) -> Result<Arc<Self>> {
         Self::observed(catalog, Observation::unobserved(), memory, current_time, timezone, reader_scope, options, parent_cancellation)
@@ -320,7 +320,7 @@ impl QueryContext {
     pub fn observed(
         catalog: CatalogSnapshot, observation: Observation, memory: Arc<MemoryBudget>,
         current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>,
-        reader_scope: impl Into<rtdb_value::labels::ReadVisibility>, options: QueryOptions, parent_cancellation: &CancellationToken,
+        reader_scope: impl Into<rtdb_value::scope::StatementScope>, options: QueryOptions, parent_cancellation: &CancellationToken,
     ) -> Result<Arc<Self>> {
         Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone, rtdb_lang::Asker::in_public(Some("xtdb")), reader_scope, DeliveryGuard::Unguarded(Unguarded::Internal)), memory, options, parent_cancellation, parent_cancellation)
     }
@@ -328,7 +328,7 @@ impl QueryContext {
     /// cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged. The query holds a child
     /// of each, so its per-row checks never contend on a token every query shares.
     #[allow(clippy::too_many_arguments)]
-    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, memory: Arc<MemoryBudget>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, settings: ReadSettings<impl Into<rtdb_value::scope::StatementScope>>, memory: Arc<MemoryBudget>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         Self::start(QueryAdmission::new(catalog, host, observation, settings, memory, options, parent_cancellation, owner_cancellation)?)
     }
 
@@ -380,7 +380,7 @@ impl QueryContext {
 
     /// `error` as the end of this context's query ([`rtdb_budget::memory::end_of_read`]).
     pub fn ended_by(&self, error: Anomaly) -> Anomaly {
-        let unrestricted = matches!(self.visibility, rtdb_value::labels::ReadVisibility::Query(rtdb_value::labels::ReaderScope::Unrestricted));
+        let unrestricted = matches!(self.visibility, rtdb_value::scope::StatementScope::Query(rtdb_value::scope::ScopeFilter::Unrestricted));
         match context_step::ended_by_action(self.one_read, unrestricted) {
             context_step::EndedByAction::PassThrough => error,
             context_step::EndedByAction::EndRead { sees_every_row } => rtdb_budget::memory::end_of_read(error, sees_every_row),
@@ -432,7 +432,7 @@ impl QueryContext {
     }
 
 
-    pub fn visibility(&self) -> &rtdb_value::labels::ReadVisibility {
+    pub fn visibility(&self) -> &rtdb_value::scope::StatementScope {
         &self.visibility
     }
 
@@ -660,7 +660,7 @@ async fn a_lazy_grant_keeps_the_files_of_the_read_and_a_materialized_one_lets_th
     let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), DatabaseSnapshot::from_read(
         rtdb_fold_persisted::read::over_bare_snapshot(snapshot), storage, crate::open_source,
     ))]))?;
-    let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
     let source = Arc::downgrade(&context.catalog.database("rtdb")?.storage);
 
     let interrupted = context.execution_child();
@@ -868,7 +868,7 @@ async fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", crate::Asker::nobody(), rtdb_value::labels::ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Internal)), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
+        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", crate::Asker::nobody(), rtdb_value::scope::ScopeFilter::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Internal)), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create(&context.memory).await?;
         writer.write_frame(b"first".to_vec()).await?;

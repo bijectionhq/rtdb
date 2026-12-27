@@ -8,7 +8,7 @@ mod held_copies_step;
 
 use rtdb_fold_persisted::history::held_copies_step::{HeldCopies as Preparation, HeldCopiesStep};
 use rtdb_typed::{erase::ErasedUnits as _, model::{Row, legal_hold_definition}, submit::Write};
-use rtdb_value::{retry_identity::same_slot, unit_digest::{UnitDigest, is_held_unit}};
+use rtdb_value::{retry_identity::same_slot, key_id::{KeyId, is_held_unit}};
 
 use crate::{record_effect::held_tables, request::{HeldCopies, HeldCopiesWork, held_copies_admission, retry_held_copies}};
 use super::super::adapter_resolve::{all_read, erasure::removal_ops, lower};
@@ -88,7 +88,7 @@ fn count_puts(effects: &[Effect], unit: [u8; 32]) -> Result<u64> {
         let input = match effect {
             Effect::Put { table, cells, .. } if *table == held => {
                 let units = crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
-                let marked = units.iter().any(|carried| UnitDigest::of(carried).0 == unit);
+                let marked = units.iter().any(|carried| KeyId::of(carried).0 == unit);
                 admission::CopyEffect::Held { marked }
             }
             Effect::Put { table, .. } => admission::CopyEffect::Auxiliary { stored: stored.contains(table) },
@@ -170,7 +170,7 @@ fn checked_writes(
     candidate: &Candidate<'_>, record: &HeldCopies, copies: &[Row], state: Option<Preparation>, is_of_unit: bool,
 ) -> Result<Vec<Write>> {
     if !may_write(state, is_of_unit, record.part, 0)
-        || copies.iter().any(|copy| !copy.units.iter().any(|unit| UnitDigest::of(unit).0 == record.unit))
+        || copies.iter().any(|copy| !copy.units.iter().any(|unit| KeyId::of(unit).0 == record.unit))
     {
         return Err(invalid_record());
     }
@@ -217,10 +217,10 @@ pub(in crate::transact) fn retry_receipt<'v>(view: &View<'v>, record: &HeldCopie
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::unit_digest::held_preparation;
+    use rtdb_value::key_id::held_preparation;
 
     fn record(work: HeldCopiesWork, step: HeldCopiesStep, effects: Vec<Effect>) -> ResolvedTransact {
-        let unit = UnitDigest::of(&held_preparation(&[3; 32])).0;
+        let unit = KeyId::of(&held_preparation(&[3; 32])).0;
         let order = HeldCopies { member: [2; 16], unit, part: 0, work };
         let (key, fingerprint) = order.retry();
         ResolvedTransact {

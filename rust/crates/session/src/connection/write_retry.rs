@@ -18,7 +18,7 @@ use {
     rtdb_value::{
         error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd},
         id::Place,
-        labels::DecisionVisibility,
+        scope::DecisionScope,
         outcome::{Audience, Fate, Outcome as Fated, Recourse},
         position::TransactionKey,
         retry_identity::RetryIdentity,
@@ -46,7 +46,7 @@ const MAX_UNREAD_RE_RESOLUTIONS: u32 = 16;
 pub struct ClaimedWrite {
     pub ops: ResolvedEffects,
     pub claim: Claim,
-    pub visibility: DecisionVisibility,
+    pub visibility: DecisionScope,
 }
 
 /// What a write resolved before it was sent.
@@ -460,7 +460,7 @@ mod tests {
     #[async_trait]
     impl ResolveAttempt for AnchoredAt {
         async fn resolve(&mut self) -> Result<ClaimedWrite> {
-            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(self.0), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() })
+            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(self.0), claim: Claim::from_bytes(vec![1]), visibility: DecisionScope::unrestricted() })
         }
     }
 
@@ -483,7 +483,7 @@ mod tests {
             "every lookup reads the principal's receipt namespace, the slot a Control birth binding names");
 
         let before = writer.0.lock().unwrap().anchors.len();
-        let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(AT), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
+        let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(AT), claim: Claim::from_bytes(vec![1]), visibility: DecisionScope::unrestricted() });
         complete_write(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, read, &mut AnchoredAt(AT), clocks(), &InteractiveConflicts::default(), &memory, &CancellationToken::new()).await.unwrap();
         assert_eq!(writer.0.lock().unwrap().anchors[before], AT, "a first resolution's anchor is where its receipt is looked up first");
     }
@@ -496,7 +496,7 @@ mod tests {
     impl ResolveAttempt for Resolutions {
         async fn resolve(&mut self) -> Result<ClaimedWrite> {
             self.0 += 1;
-            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() })
+            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionScope::unrestricted() })
         }
     }
 
@@ -702,7 +702,7 @@ mod tests {
         writer.0.lock().unwrap().decisions = [Outcome::Otherwise { failed: vec![0] }].into();
         let conflicts = InteractiveConflicts::default();
         let mut resolutions = Resolutions::default();
-        let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
+        let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionScope::unrestricted() });
         let mut minted = submitting(SubmissionKey::for_commit(None, now(), None));
         let refused = decide(&writer, &mut minted, &ALICE, [9; 32], None, read, &mut resolutions, clocks(), &conflicts, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code.name, "rtdb.session/serialization-failure");
@@ -806,7 +806,7 @@ mod tests {
             receipts.decisions = [Outcome::Otherwise { failed: vec![0] }].into();
             receipts.hold_next = true;
         }
-        let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
+        let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionScope::unrestricted() });
         let ended = commit(&writer, read, None).await.err().unwrap();
         assert_eq!(ended.kind, Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied, "the unrecorded conflict says nothing about the held send");

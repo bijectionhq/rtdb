@@ -1,4 +1,4 @@
-//! Who sees a row of a governed table.
+//! Which rows of a table with a tag column a filter admits.
 //!
 //! A caller that reads by labels sees a row only by a label that the row carries and the caller holds. A row without a
 //! label, or with an empty one, is seen by the callers alone that read everything.
@@ -17,7 +17,7 @@ pub enum Reader { Public, Everything, ByLabel }
 #[derive(Clone, Copy)]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 // lean-link: label_projection
-pub enum Sight { Whole, Hidden, ByLabel }
+pub enum ScopeReach { Whole, Hidden, ByLabel }
 
 /// What becomes of a request to read by some labels only.
 #[derive(Clone, Copy)]
@@ -41,48 +41,48 @@ pub open spec fn sees(reader: Reader, governed: bool, named: bool, held: bool) -
 }
 
 // lean-link: label_projection = RTDB.Read.Visibility.scopeFor
-pub open spec fn sight_spec(reader: Reader, governed: bool) -> Sight {
+pub open spec fn reach_spec(reader: Reader, governed: bool) -> ScopeReach {
     if governed {
         match reader {
-            Reader::Public => Sight::Hidden,
-            Reader::ByLabel => Sight::ByLabel,
-            Reader::Everything => Sight::Whole,
+            Reader::Public => ScopeReach::Hidden,
+            Reader::ByLabel => ScopeReach::ByLabel,
+            Reader::Everything => ScopeReach::Whole,
         }
     } else {
-        Sight::Whole
+        ScopeReach::Whole
     }
 }
 
 // lean-link: label_projection = RTDB.Read.Visibility.allowsLabel
-pub open spec fn admits_spec(sight: Sight, named: bool, held: bool) -> bool {
-    match sight {
-        Sight::Whole => true,
-        Sight::Hidden => false,
-        Sight::ByLabel => held && named,
+pub open spec fn admits_spec(reach: ScopeReach, named: bool, held: bool) -> bool {
+    match reach {
+        ScopeReach::Whole => true,
+        ScopeReach::Hidden => false,
+        ScopeReach::ByLabel => held && named,
     }
 }
 
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == sight_spec(reader, governed),
+    out == reach_spec(reader, governed),
     forall|named: bool, held: bool| #[trigger] admits_spec(out, named, held) == sees(reader, governed, named, held),
 ))]
-pub fn sight(reader: Reader, governed: bool) -> Sight {
+pub fn reach(reader: Reader, governed: bool) -> ScopeReach {
     let out = match (reader, governed) {
-        (_, false) | (Reader::Everything, true) => Sight::Whole,
-        (Reader::Public, true) => Sight::Hidden,
-        (Reader::ByLabel, true) => Sight::ByLabel,
+        (_, false) | (Reader::Everything, true) => ScopeReach::Whole,
+        (Reader::Public, true) => ScopeReach::Hidden,
+        (Reader::ByLabel, true) => ScopeReach::ByLabel,
     };
     out
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits_spec(sight, named, held)))]
-pub fn admits(sight: Sight, named: bool, held: bool) -> bool {
-    match sight {
-        Sight::Whole => true,
-        Sight::Hidden => false,
-        Sight::ByLabel => named && held,
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits_spec(reach, named, held)))]
+pub fn admits(reach: ScopeReach, named: bool, held: bool) -> bool {
+    match reach {
+        ScopeReach::Whole => true,
+        ScopeReach::Hidden => false,
+        ScopeReach::ByLabel => named && held,
     }
 }
 

@@ -1,5 +1,5 @@
 // Who writes state that has no label.
-use crate::label_ceiling::{admits, Unlabelled};
+use crate::scope_ceiling::{admits, Unlabelled};
 use vstd::prelude::*;
 
 verus! {

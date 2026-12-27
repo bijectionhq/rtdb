@@ -177,7 +177,7 @@ mod tests {
             payload.as_ref(),
         )?;
         assert!(reopened.metadata().is_empty());
-        assert_eq!(crate::record_effect::closed_by(reopened.effects()), vec![rtdb_value::unit_digest::UnitDigest([3; 32])]);
+        assert_eq!(crate::record_effect::closed_by(reopened.effects()), vec![rtdb_value::key_id::KeyId([3; 32])]);
         tx.fingerprint[0] ^= 1;
         assert!(tx.check_owner_sections().is_err());
         assert!(validate_admission(&tx).is_err());

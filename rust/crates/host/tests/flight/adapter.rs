@@ -1,6 +1,6 @@
 use rtdb_adapter_server::cell::heads::{collaborators::CellHeadsCollaborators, route::PoolWatch};
 use rtdb_cell::seat::Seat;
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -196,7 +196,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         model::{TableDef, TableName},
         submit::{Evidence, Mutation, PutRow, Submit},
     };
-    use rtdb_value::{coord::LogId, labels::Visibility, timestamp::Timestamp};
+    use rtdb_value::{coord::LogId, scope::ScopeTagColumn, timestamp::Timestamp};
     use rtdb_domain::{names::{CellName, PoolName, RootId}};
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
@@ -288,7 +288,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
             database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], alternative: None, within: None,
         };
-        let (receipt, _) = handle.adapter_submit(epoch, [7; 32], request, None, DecisionVisibility::unrestricted())
+        let (receipt, _) = handle.adapter_submit(epoch, [7; 32], request, None, DecisionScope::unrestricted())
             .await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
         receipt.basis.position()
@@ -300,7 +300,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
             valid_mode: false.into(), expires: false, place_by: None,
             domain: None,
         },
-        visibility: Visibility { column: "_place".into() },
+        visibility: ScopeTagColumn { column: "_place".into() },
     }]).await;
 
     let authority = |capability_chain: String| proto::InterestAuthority { capability_chain: capability_chain.into_bytes().into(), writer_epoch: None };
@@ -767,7 +767,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let submit = |retry, op| handle.adapter_submit(
         epoch, [7; 32], Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), ops: vec![op], guards: vec![], alternative: None, within: None },
-        None, DecisionVisibility::unrestricted(),
+        None, DecisionScope::unrestricted(),
     );
     let after = submit(1, Mutation::Define(TableDef {
         table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
@@ -2086,7 +2086,7 @@ mod writer_scope {
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
-        writer.placed().adapter_submit(bound.epoch, [0; 32], submit, None, DecisionVisibility::unrestricted(), &cancellation)
+        writer.placed().adapter_submit(bound.epoch, [0; 32], submit, None, DecisionScope::unrestricted(), &cancellation)
             .await.unwrap();
     }
 
@@ -2250,7 +2250,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     use uuid::Uuid;
 
     use super::super::Running;
-    use super::{Data, DecisionVisibility, FlightServer, Seat};
+    use super::{Data, DecisionScope, FlightServer, Seat};
 
     const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
     const PLACE: &[u8] = b"tenant";
@@ -2584,8 +2584,8 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let absent = || proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()
         })), answer_recipe: Default::default() };
-        let entries = (0u8..4).map(|kind| [rtdb_value::unit_digest::RECEIPT_DEPENDENCY, &[kind]].concat())
-            .chain([rtdb_fold_core::erasure::dependency::withheld(), rtdb_value::unit_digest::RECEIPT_DEPENDENCY.to_vec()]);
+        let entries = (0u8..4).map(|kind| [rtdb_value::key_id::RECEIPT_DEPENDENCY, &[kind]].concat())
+            .chain([rtdb_fold_core::erasure::dependency::withheld(), rtdb_value::key_id::RECEIPT_DEPENDENCY.to_vec()]);
         for (index, entry) in entries.enumerate() {
             let retry = 10 + 3 * u8::try_from(index).unwrap();
             let alone = erase(retry, &[KEPT_UNIT, &entry]);
@@ -3348,7 +3348,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let home = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes();
+        let home = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes();
         let erased_unit = [home.as_slice(), b"erased"].concat();
         let kept_unit = [home.as_slice(), b"kept"].concat();
         let submit_reply::Outcome::Applied(written) = send(&mut client, proto::SubmitRequest {
@@ -3818,7 +3818,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let request = define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", KEPT_UNIT)]);
             let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
             let (receipt, _) = initial.placed().adapter_submit(
-                bound.epoch, [0; 32], lowered, None, DecisionVisibility::unrestricted(), &cancellation,
+                bound.epoch, [0; 32], lowered, None, DecisionScope::unrestricted(), &cancellation,
             ).await.unwrap();
             receipt.basis.position()
         };

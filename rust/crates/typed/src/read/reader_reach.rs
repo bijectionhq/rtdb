@@ -15,7 +15,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Sight {
+pub(super) enum ScopeReach {
     Every,
     /// Those with one of the reader's labels.
     Labelled,
@@ -39,8 +39,8 @@ pub(super) enum Opens {
 verus! {
 
 /// Whether the reader may see a row, where `labelled` tells that they have its label.
-pub(super) open spec fn may_see(sight: Sight, labelled: bool) -> bool {
-    sight is Every || sight is Labelled && labelled
+pub(super) open spec fn may_see(reach: ScopeReach, labelled: bool) -> bool {
+    reach is Every || reach is Labelled && labelled
 }
 
 /// Whether the read takes a row. `place_labelled` tells that the reader has the label which its place would be.
@@ -65,18 +65,18 @@ pub(super) open spec fn takes_whole(opens: Opens, place_labelled: bool) -> bool 
     ensures
         // It takes exactly the rows that the reader may see.
         forall|place_labelled: bool, labelled: bool| (place_is_label ==> labelled == place_labelled) ==>
-            #[trigger] takes(out, place_labelled, labelled) == may_see(sight, labelled),
+            #[trigger] takes(out, place_labelled, labelled) == may_see(reach, labelled),
         // No place with a row that the reader may not see is taken whole.
         forall|place_labelled: bool, labelled: bool| (place_is_label ==> labelled == place_labelled)
-            && #[trigger] takes_whole(out, place_labelled) ==> #[trigger] may_see(sight, labelled),
+            && #[trigger] takes_whole(out, place_labelled) ==> #[trigger] may_see(reach, labelled),
         // A place is taken whole wherever the label allows it.
-        place_is_label && !(sight is Nothing) ==> takes_whole(out, true),
+        place_is_label && !(reach is Nothing) ==> takes_whole(out, true),
 ))]
-pub(super) fn opens(sight: Sight, place_is_label: bool) -> Opens {
-    match sight {
-        Sight::Every => Opens::Every,
-        Sight::Labelled => if place_is_label { Opens::AdmittedPlaces } else { Opens::AdmittedVersions },
-        Sight::Nothing => Opens::Nothing,
+pub(super) fn opens(reach: ScopeReach, place_is_label: bool) -> Opens {
+    match reach {
+        ScopeReach::Every => Opens::Every,
+        ScopeReach::Labelled => if place_is_label { Opens::AdmittedPlaces } else { Opens::AdmittedVersions },
+        ScopeReach::Nothing => Opens::Nothing,
     }
 }
 
@@ -86,15 +86,15 @@ pub(super) fn opens(sight: Sight, place_is_label: bool) -> Opens {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         // `labelled` stands for a row at one of the places.
-        forall|labelled: bool| out && (place_is_label && closed && all_labelled ==> labelled) ==> #[trigger] may_see(sight, labelled),
-        sight is Every ==> out,
-        sight is Labelled && place_is_label && closed && all_labelled ==> out,
+        forall|labelled: bool| out && (place_is_label && closed && all_labelled ==> labelled) ==> #[trigger] may_see(reach, labelled),
+        reach is Every ==> out,
+        reach is Labelled && place_is_label && closed && all_labelled ==> out,
 ))]
-pub(super) fn serves_in_order(sight: Sight, place_is_label: bool, closed: bool, all_labelled: bool) -> bool {
-    match sight {
-        Sight::Every => true,
-        Sight::Labelled => place_is_label && closed && all_labelled,
-        Sight::Nothing => false,
+pub(super) fn serves_in_order(reach: ScopeReach, place_is_label: bool, closed: bool, all_labelled: bool) -> bool {
+    match reach {
+        ScopeReach::Every => true,
+        ScopeReach::Labelled => place_is_label && closed && all_labelled,
+        ScopeReach::Nothing => false,
     }
 }
 
@@ -104,15 +104,15 @@ mod tests {
 
     #[test]
     fn a_place_is_read_whole_only_where_the_reader_sees_each_of_its_rows() {
-        for (sight, place_is_label, expected) in [
-            (Sight::Every, false, Opens::Every), (Sight::Every, true, Opens::Every),
-            (Sight::Labelled, true, Opens::AdmittedPlaces), (Sight::Labelled, false, Opens::AdmittedVersions),
-            (Sight::Nothing, true, Opens::Nothing), (Sight::Nothing, false, Opens::Nothing),
+        for (reach, place_is_label, expected) in [
+            (ScopeReach::Every, false, Opens::Every), (ScopeReach::Every, true, Opens::Every),
+            (ScopeReach::Labelled, true, Opens::AdmittedPlaces), (ScopeReach::Labelled, false, Opens::AdmittedVersions),
+            (ScopeReach::Nothing, true, Opens::Nothing), (ScopeReach::Nothing, false, Opens::Nothing),
         ] {
-            assert_eq!(opens(sight, place_is_label), expected);
+            assert_eq!(opens(reach, place_is_label), expected);
         }
-        assert!(serves_in_order(Sight::Every, false, false, false) && serves_in_order(Sight::Labelled, true, true, true));
-        assert!(!serves_in_order(Sight::Labelled, true, true, false) && !serves_in_order(Sight::Labelled, true, false, true));
-        assert!(!serves_in_order(Sight::Labelled, false, true, true) && !serves_in_order(Sight::Nothing, true, true, true));
+        assert!(serves_in_order(ScopeReach::Every, false, false, false) && serves_in_order(ScopeReach::Labelled, true, true, true));
+        assert!(!serves_in_order(ScopeReach::Labelled, true, true, false) && !serves_in_order(ScopeReach::Labelled, true, false, true));
+        assert!(!serves_in_order(ScopeReach::Labelled, false, true, true) && !serves_in_order(ScopeReach::Nothing, true, true, true));
     }
 }

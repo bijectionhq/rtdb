@@ -135,7 +135,7 @@ mod tests {
     use rtdb_value::{
         error::{InterruptedKind, Kind, Overload},
         id::TableRef,
-        labels::ReaderScope,
+        scope::ScopeFilter,
         timestamp::Timestamp,
     };
     use tokio_util::sync::CancellationToken;
@@ -257,7 +257,7 @@ mod tests {
             let settings = ReadSettings {
                 traffic_lane: lane,
                 deadline,
-                ..ReadSettings::at(Timestamp(1_000), "UTC", crate::Asker::nobody(), ReaderScope::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal))
+                ..ReadSettings::at(Timestamp(1_000), "UTC", crate::Asker::nobody(), ScopeFilter::Unrestricted, crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal))
             };
             let context = QueryContext::hosted(
                 catalog.clone(),

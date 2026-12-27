@@ -1067,7 +1067,7 @@ class WriterShellTests(ShellCase):
     def test_scoped_progress_mutants(self):
         for law, original, mutant in (
             ("Data refuses the raw read response before routing or opening",
-             "        if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {\n            return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, \"Typed reads require unrestricted row visibility\"));",
+             "        if admitted.principal().reader_scope(&request.get_ref().database) != ScopeFilter::Unrestricted {\n            return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, \"Typed reads require unrestricted row visibility\"));",
              "        if false {\n            return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, \"Typed reads require unrestricted row visibility\"));"),
             ("Native admits scoped rows before it opens any progress-bearing query",
              "if !disclose_progress && (request.track",
@@ -1246,7 +1246,7 @@ class WriterShellTests(ShellCase):
              "        })?;",
              "let results = reader.probe(descendant, bindings).await.unwrap_or_else(|_| vec![DescendantBindingProbe::NotLive; bindings.len()]);"),
             ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
-             "let reader = self.reader.as_ref().ok_or(rtdb_value::labels::ProtectedRowUnreadable)?;",
+             "let reader = self.reader.as_ref().ok_or(rtdb_value::scope::ProtectedRowUnreadable)?;",
              "let Some(reader) = self.reader.as_ref() else { return Ok(ProbeProgress::Retry); };"),
             ("AD2 a descendant transport failure ends the only member probe attempt",
              "release_probe(live, page.reply)", "release_probe(Some(true), page.reply)"),
@@ -2563,7 +2563,7 @@ class WriterShellTests(ShellCase):
         size = "copy charges count the image and each unit and sum without wrapping"
         plan = "the plan reserves the final removal and charges each distinct key once for all its units"
         for law, original, replacement in (
-            (identity, "UnitDigest::of(&mark).0", "UnitDigest::of(&[]).0"),
+            (identity, "KeyId::of(&mark).0", "KeyId::of(&[]).0"),
             (identity, "Copies::of(&request, mark)", "Copies::of(&request, Vec::new())"),
             (arm, "request.guards_held_copies()", "false"),
             (arm, "submit.selected_ops(Branch::Alternative).is_some()", "false"),

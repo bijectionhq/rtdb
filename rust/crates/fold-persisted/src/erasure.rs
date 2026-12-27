@@ -3,7 +3,7 @@ use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_fold_core::{erasure::{EventMask, LineageErasures, Slot}, temporal::time_map::is_receipts_table};
 use rtdb_index::projection::VersionId;
 use rtdb_typed::erase::unit_columns;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::RowAccess, timestamp::Timestamp, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, scope::RowAccess, timestamp::Timestamp, time::{EventHeader, EventOp}, key_id::KeyId};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_op;
@@ -48,7 +48,7 @@ fn event_mask<E>(
 
 /// Whether `masks` close an attachment of the event at `header`: one of its units, or, for a receipt, anything its
 /// decision depended on.
-fn closes_any(masks: &LineageErasures, table: &TableRef, header: EventHeader, units: &[UnitDigest]) -> bool {
+fn closes_any(masks: &LineageErasures, table: &TableRef, header: EventHeader, units: &[KeyId]) -> bool {
     match event_step::seen_of(is_receipts_table(table), header.version().transaction_version().0) {
         Some(recorded) => units.iter().any(|unit| masks.closes_dependency(&unit.0, recorded)),
         None => units.iter().any(|unit| masks.closes_in_memory(&unit.0)),
@@ -58,14 +58,14 @@ fn closes_any(masks: &LineageErasures, table: &TableRef, header: EventHeader, un
 /// The operation to resolve or persist, with attachments opened only when the mask needs them.
 pub fn masked_event_op(
     masks: &LineageErasures, table: &TableRef, header: EventHeader,
-    read_event_units: impl FnOnce() -> Result<Vec<UnitDigest>>,
+    read_event_units: impl FnOnce() -> Result<Vec<KeyId>>,
 ) -> Result<Option<EventOp>> {
     Ok(read_op::operation(captured_mask(masks, table, header, read_event_units)?, header.op))
 }
 
 fn captured_mask(
     masks: &LineageErasures, table: &TableRef, header: EventHeader,
-    read_event_units: impl FnOnce() -> Result<Vec<UnitDigest>>,
+    read_event_units: impl FnOnce() -> Result<Vec<KeyId>>,
 ) -> Result<EventMask> {
     event_mask::<Anomaly>(masks, table, header, |_| Ok(closes_any(masks, table, header, &read_event_units()?)))
 }
@@ -73,7 +73,7 @@ fn captured_mask(
 /// Applies the captured family mask before an event is copied into another stored page.
 pub fn mask_page_for_compaction(
     masks: &LineageErasures, table: &TableRef, event: &mut PageEvent, data_digest: [u8; 32], page: usize,
-    read_event_units: impl FnOnce(&PageEvent) -> Result<Vec<UnitDigest>>,
+    read_event_units: impl FnOnce(&PageEvent) -> Result<Vec<KeyId>>,
 ) -> Result<bool> {
     match captured_mask(masks, table, event.header(), || read_event_units(event))? {
         EventMask::Retain => (),
@@ -103,7 +103,7 @@ pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event
             // No receipt is deleted with units: a record names units in a delete only for a table that posts them
             // (`rtdb_tx` `units_are_posted`). So the units of a delete are never the dependencies that `closes_any` judges.
             StoredOperation::Delete(units) => {
-                return Ok(units.iter().any(|unit| masks.closes_in_memory(&UnitDigest::of(unit).0)));
+                return Ok(units.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0)));
             }
             StoredOperation::Erase | StoredOperation::Redacted => unreachable!("the mask opens units only for a put or a delete"),
         };
@@ -162,13 +162,13 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_typed::model::UNITS;
-    use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value};
+    use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp, key_id::KeyId, value::Value};
     use rtdb_typed::erase::{HELD_IMAGE, HOLD_ID, hold_unit};
 
     #[test]
     fn a_captured_closed_unit_masks_a_typed_put_without_a_members_exact_resolution() {
         let mut masks = LineageErasures::default();
-        masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
+        masks.close_units([KeyId::of(b"closed").0], Timestamp(40));
         let table = TableRef::new("app", "rows");
         let make = |attachments: &[&[u8]]| StoredEvent {
             admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
@@ -245,9 +245,9 @@ mod tests {
         let payload_free = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..delete.clone() };
         assert_eq!(masked_stored_event(&masks, &table, delete.clone()), Some(payload_free.clone()));
         let mut captured = LineageErasures::default();
-        captured.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
+        captured.close_units([KeyId::of(b"closed").0], Timestamp(40));
         let mut other = LineageErasures::default();
-        other.close_units([UnitDigest::of(b"other").0], Timestamp(40));
+        other.close_units([KeyId::of(b"other").0], Timestamp(40));
         assert_eq!(masked_stored_event(&captured, &table, delete.clone()), Some(payload_free));
         assert_eq!(masked_stored_event(&other, &table, delete.clone()), Some(delete.clone()));
 
@@ -266,8 +266,8 @@ mod tests {
     #[test]
     fn a_held_image_is_masked_by_its_stored_attachments_without_an_exact_resolution() {
         let table = TableRef::new("sys", "held");
-        let old = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 1 };
-        let next = rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 2 };
+        let old = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 1 };
+        let next = rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 2 };
         let image = Value::Binary(serde_json::to_vec(&serde_json::json!({"units":[b"u".to_vec(), old.to_unit(), next.to_unit()]})).unwrap());
         let hold = Value::Binary(b"standing".to_vec());
         let attachments = Value::list(vec![Value::Binary(hold_unit(b"standing")), Value::Binary(next.to_unit())]);
@@ -287,7 +287,7 @@ mod tests {
         let borrowed = rows.borrow_event(0).unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let mut masks = LineageErasures::default();
-        masks.close_units([UnitDigest::of(b"u").0, UnitDigest::of(&old.to_unit()).0], Timestamp(40));
+        masks.close_units([KeyId::of(b"u").0, KeyId::of(&old.to_unit()).0], Timestamp(40));
         let columns = unit_mask_columns(&masks, &table);
         assert_eq!(columns, [UNITS]);
         assert!(!hides_stored_event(&masks, &table, &event));
@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(masked_op(&masks), Some(EventOp::Put));
         for unit in [hold_unit(b"standing"), next.to_unit()] {
             let mut closed = masks.clone();
-            closed.close_units([UnitDigest::of(&unit).0], Timestamp(50));
+            closed.close_units([KeyId::of(&unit).0], Timestamp(50));
             assert!(hides_stored_event(&closed, &table, &event));
             assert_eq!(masked_op(&closed), Some(EventOp::Redacted));
         }

@@ -2,8 +2,8 @@
 
 #[path = "../../../rust/crates/unit-store/src/crypt/tokens/tokens_step.rs"]
 mod tokens_step;
-#[path = "../../../rust/crates/value/src/labels/labels_step.rs"]
-mod labels_step;
+#[path = "../../../rust/crates/value/src/scope/tag_step.rs"]
+mod tag_step;
 #[path = "../../../rust/crates/value/src/id/id_step.rs"]
 mod id_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit/submit_step.rs"]

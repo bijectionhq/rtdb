@@ -4,7 +4,7 @@ use arrow_array::RecordBatch;
 #[test]
 fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolution() {
     use rtdb_index::section::{SectionKey, Sign, SignedEntry};
-    use rtdb_value::{position::TxId, unit_digest::UnitDigest};
+    use rtdb_value::{position::TxId, key_id::KeyId};
 
     let memory = MemoryBudget::new(1 << 24);
     let table = TableRef::new("app", "rows");
@@ -39,7 +39,7 @@ fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolutio
         batches: BTreeMap::new(),
     };
     let mut masks = LineageErasures::default();
-    masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
+    masks.close_units([KeyId::of(b"closed").0], Timestamp(40));
 
     assert!(masks.table(&table).is_none());
     let masked = frozen.masking_erased(&masks, &memory).unwrap();
@@ -381,7 +381,7 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
         assert_eq!(&events.read_event(0).unwrap(), event);
     }
     let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
-    erased.close_units([rtdb_value::unit_digest::UnitDigest::of(b"closed").0], Timestamp(3));
+    erased.close_units([rtdb_value::key_id::KeyId::of(b"closed").0], Timestamp(3));
     let (masked, tombstones) = live.masking_erased(&erased, &memory).unwrap().expect("the closed unit is dropped");
     assert!(tombstones.is_empty() && !masked.carries_delete_units());
     assert_eq!(masked.row_count(), live.row_count());

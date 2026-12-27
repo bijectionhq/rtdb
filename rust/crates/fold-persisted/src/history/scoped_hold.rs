@@ -7,12 +7,12 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
 use crate::scoped_hold::PublicationRow;
-use rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
 
-use {crate::history::DbHead, rtdb_value::labels::Visibility};
+use {crate::history::DbHead, rtdb_value::scope::ScopeTagColumn};
 
 use super::{Addresses, HoldChange, Retention, ScopedHoldEdit};
 use rtdb_format::event::written_basis;
@@ -20,7 +20,7 @@ use rtdb_format::event::written_basis;
 /// The publication's version among `events`, its row's events newest first, as `labels` reads it at system time
 /// `at` under the table's `visibility`.
 pub fn scoped_publication_version<'e, P>(
-    hold: &ScopedHold<P>, events: &'e [StoredEvent], at: Timestamp, visibility: &Visibility, labels: &LabelScope,
+    hold: &ScopedHold<P>, events: &'e [StoredEvent], at: Timestamp, visibility: &ScopeTagColumn, labels: &ScopeGrant,
 ) -> Option<&'e StoredEvent> {
     let version = crate::persisted::selected_event(events, hold.valid_at, Some(at))?;
     let readable = match &version.operation {

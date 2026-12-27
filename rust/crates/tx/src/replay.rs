@@ -2046,7 +2046,7 @@ impl Committed {
         let erases: Vec<_> = mask.erases.iter().map(|(issuer, through)| (issuer.0, through.0)).collect();
         let masks = head.open_lineage_masks(&self.erase_reader, &erases).await?;
         let census = head.load_lineage_mask_census(snapshot, &masks).await?;
-        let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let closed = masks.closed_units().map(rtdb_value::key_id::KeyId).collect();
         let (series, _) = head.meta.instant_series().close_at(version, &closed)?;
         let evidence = sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
         let text = self.transactions.text_index_names(&self.buffers, evidence.as_ref()).await?;
@@ -3679,7 +3679,7 @@ mod stream_index_tests {
         let mut catalogs = crate::follower::tests::test_catalogs();
         catalogs.erase_reader = Arc::new(ErasureReader::new(Arc::clone(&catalogs.store), "test".into(), Uuid::nil(), Some(marks.clone())));
         let head = roots::empty(database, &catalogs);
-        let unit = rtdb_value::unit_digest::UnitDigest::of(b"unit/closed");
+        let unit = rtdb_value::key_id::KeyId::of(b"unit/closed");
         let sample = |at, attachment: &[u8]| rtdb_typed::instant::Sample {
             at_micros: at, label: vec![1], value: vec![2], units: [attachment.to_vec()].into(),
             accepted_micros: Some(1), expires_micros: None, expires_after_micros: None,

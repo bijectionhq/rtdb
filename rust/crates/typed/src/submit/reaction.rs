@@ -6,7 +6,7 @@ use rtdb_value::{
     id::TableRef,
     error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result},
     hash::Digest,
-    labels::ReaderScope,
+    scope::ScopeFilter,
     place::Selector,
 };
 use rtdb_domain::{
@@ -51,8 +51,8 @@ pub fn require_stock(owner: u32, database: u32) -> Result<()> {
     Ok(())
 }
 
-pub fn require_read_scope(scope: Option<&ReaderScope>) -> Result<()> {
-    if !reaction_step::read_scope_is_unrestricted(scope == Some(&ReaderScope::Unrestricted)) {
+pub fn require_read_scope(scope: Option<&ScopeFilter>) -> Result<()> {
+    if !reaction_step::read_scope_is_unrestricted(scope == Some(&ScopeFilter::Unrestricted)) {
         return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Reaction operations require unrestricted database read authority"));
     }

@@ -11,7 +11,7 @@ use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, FaultKind, IncorrectKind, Kind, NotFoundKind},
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 
 use rtdb_typed::{
@@ -45,13 +45,13 @@ type SeriesKey = (TableName, Vec<u8>, Vec<u8>);
 
 /// The instants of the samples that an erase of `units` reaches in the retained cuts, and of those that stand, by series.
 pub(super) struct SeriesInstants<'u> {
-    units: &'u BTreeSet<UnitDigest>,
+    units: &'u BTreeSet<KeyId>,
     gone: BTreeMap<SeriesKey, BTreeSet<i64>>,
     standing: BTreeMap<SeriesKey, BTreeSet<i64>>,
 }
 
 impl<'u> SeriesInstants<'u> {
-    fn of(history: &imbl::OrdMap<u64, Arc<Entry>>, units: &'u BTreeSet<UnitDigest>) -> Self {
+    fn of(history: &imbl::OrdMap<u64, Arc<Entry>>, units: &'u BTreeSet<KeyId>) -> Self {
         let mut instants = Self { units, gone: BTreeMap::new(), standing: BTreeMap::new() };
         for entry in history.values() { instants.record_gone(entry); }
         let mut asked: BTreeSet<SeriesKey> = instants.gone.keys().cloned().collect();
@@ -170,9 +170,9 @@ struct Member {
     parent: Option<(DatabaseId, Version)>,
     lease: Weak<MemberHistory>,
     terminal: Option<Terminal>,
-    closed_units: Shared<BTreeSet<UnitDigest>>,
+    closed_units: Shared<BTreeSet<KeyId>>,
     mask_cover: Option<u64>,
-    purged_generations: Shared<rtdb_value::unit_digest::PurgedGenerations>,
+    purged_generations: Shared<rtdb_value::key_id::PurgedGenerations>,
 }
 
 /// Weak access to the retained cuts while their database is alive.
@@ -277,7 +277,7 @@ struct CommittedErase {
     requested_at: Option<Timestamp>,
     target: Timestamp,
     erase_by: Timestamp,
-    units: BTreeSet<UnitDigest>,
+    units: BTreeSet<KeyId>,
     /// The issuer's tables that held a version it closed.
     tables: BTreeSet<TableName>,
     held: u64,
@@ -476,7 +476,7 @@ impl Family {
     fn validate_probe_target(
         &self,
         parent: &MemoryDatabase,
-        visibility: &rtdb_value::labels::DecisionVisibility,
+        visibility: &rtdb_value::scope::DecisionScope,
         bindings: &[BindingRef],
     ) -> Result<(DatabaseId, AdoptionBirth, Version, Arc<State>), Refusal> {
         let descendant = bindings.first().and_then(|binding| binding.intent.descendant()).ok_or(Refusal::EvidenceUnavailable)?;
@@ -492,7 +492,7 @@ impl Family {
     fn prepare_binding_probe<'a>(
         parent: &MemoryDatabase,
         table: &'a Table,
-        erased: &BTreeSet<UnitDigest>,
+        erased: &BTreeSet<KeyId>,
         time: Timestamp,
         binding: &BindingRef,
     ) -> Result<(Cow<'a, [Row]>, BindingState), Refusal> {
@@ -516,7 +516,7 @@ impl Family {
     }
 
     pub(super) fn probe_bindings(
-        &self, parent: &MemoryDatabase, visibility: &rtdb_value::labels::DecisionVisibility,
+        &self, parent: &MemoryDatabase, visibility: &rtdb_value::scope::DecisionScope,
         bindings: &[BindingRef],
     ) -> Result<Vec<DescendantBindingProbe>, Refusal> {
         let (descendant, birth, position, state) = self.validate_probe_target(parent, visibility, bindings)?;
@@ -550,10 +550,10 @@ impl Family {
             Arc::clone(&member.closed_units.0)
         }).collect();
         rtdb_derivation::closure::Index::new(hash.finalize().into(), move |unit|
-            roots.iter().any(|root| root.contains(&UnitDigest(*unit))))
+            roots.iter().any(|root| root.contains(&KeyId(*unit))))
     }
 
-    pub(super) fn closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
+    pub(super) fn closed_units(&self, id: DatabaseId) -> BTreeSet<KeyId> {
         self.lineage(id).flat_map(|(_, member)| member.closed_units.iter().copied()).collect()
     }
 
@@ -654,7 +654,7 @@ impl Family {
         &self,
         issuer: DatabaseId,
         head: &State,
-        digests: &BTreeSet<UnitDigest>,
+        digests: &BTreeSet<KeyId>,
         units: &BTreeSet<Vec<u8>>,
     ) -> BTreeSet<rtdb_index::projection::VersionId> {
         let closed = self.closed_units(issuer);
@@ -674,7 +674,7 @@ impl Family {
     ) -> Result<Vec<FamilyHoldVersion>, Refusal> {
         if units.is_empty() { return Ok(Vec::new()); }
         let mut series_seen = BTreeSet::new();
-        let mut digests = units.iter().map(|unit| UnitDigest::of(unit)).collect();
+        let mut digests = units.iter().map(|unit| KeyId::of(unit)).collect();
         let mut seen = self.head_seen_versions(issuer, head, &digests, units);
         let mut copies = Vec::new();
         for id in self.family_members_for(issuer) {
@@ -699,7 +699,7 @@ impl Family {
         id: DatabaseId,
         state: &State,
         units: &BTreeSet<Vec<u8>>,
-        closed: &BTreeSet<UnitDigest>,
+        closed: &BTreeSet<KeyId>,
         series_seen: &mut BTreeSet<(DatabaseId, SeriesKey, i64, Version)>,
         copies: &mut Vec<FamilyHoldVersion>,
     ) -> Result<(), Refusal> {
@@ -753,7 +753,7 @@ impl Family {
         state: &State,
         feed: &[StoredChange],
         units: &BTreeSet<Vec<u8>>,
-        closed: &BTreeSet<UnitDigest>,
+        closed: &BTreeSet<KeyId>,
         copies: &mut Vec<FamilyHoldVersion>,
     ) -> Result<(), Refusal> {
         let mut starts = BTreeSet::new();
@@ -785,13 +785,13 @@ impl Family {
 
     fn hold_state_tables(
         state: &State,
-        digests: BTreeSet<UnitDigest>,
+        digests: BTreeSet<KeyId>,
         units: &BTreeSet<Vec<u8>>,
-        closed: BTreeSet<UnitDigest>,
+        closed: BTreeSet<KeyId>,
         incarnations: &mut BTreeSet<(u64, TableName, u64)>,
         seen: &mut BTreeSet<rtdb_index::projection::VersionId>,
         copies: &mut Vec<FamilyHoldVersion>,
-    ) -> (BTreeSet<UnitDigest>, BTreeSet<UnitDigest>) {
+    ) -> (BTreeSet<KeyId>, BTreeSet<KeyId>) {
         let holds = |event: &Event| Self::event_holds_units(event, units);
         for (name, table) in &state.tables {
             if name.is_legal_hold() || !incarnations.insert((state.incarnation, name.clone(), table.generation)) { continue; }
@@ -831,8 +831,8 @@ impl Family {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
-        &mut self, erased: TimedCut, requested_at: Option<Timestamp>, ids: &[[u8; 16]], units: BTreeSet<UnitDigest>, tables: BTreeSet<TableName>, held: u64,
-        kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::unit_digest::PurgedGenerations, cover: Option<u64>,
+        &mut self, erased: TimedCut, requested_at: Option<Timestamp>, ids: &[[u8; 16]], units: BTreeSet<KeyId>, tables: BTreeSet<TableName>, held: u64,
+        kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::key_id::PurgedGenerations, cover: Option<u64>,
     ) -> Result<()> {
         let from = Timestamp(purge_step::erase_deadline_origin(requested_at.map(|t| t.0), erased.system_time.0));
         let erase_by = legal_erase_by(from).ok_or_else(|| Anomaly::from_code(
@@ -863,7 +863,7 @@ impl Event {
     /// Domain invalidation and local refunds use the same event set.
     /// Only look up a unit mask when the previous observation leaves the event eligible.
     pub(super) fn excluded_from_purge(
-        &self, owner: [u8; 16], units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>,
+        &self, owner: [u8; 16], units: &BTreeSet<KeyId>, closed: &BTreeSet<KeyId>,
     ) -> bool {
         let local = self.owner == owner;
         let reached = local && self.erased(units);
@@ -874,27 +874,27 @@ impl Event {
 
 impl Table {
     /// A row carrying several named units is visited once, in row-key order.
-    pub(super) fn unit_row_keys(&self, units: &BTreeSet<UnitDigest>) -> BTreeSet<Vec<u8>> {
+    pub(super) fn unit_row_keys(&self, units: &BTreeSet<KeyId>) -> BTreeSet<Vec<u8>> {
         units.iter().flat_map(|unit| {
             self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
                 .filter_map(|key| rtdb_typed::seek::unit_row(key))
         }).collect()
     }
 
-    fn unit_events<'a>(&'a self, units: &BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
+    fn unit_events<'a>(&'a self, units: &BTreeSet<KeyId>) -> impl Iterator<Item = &'a Event> {
         self.unit_row_keys(units).into_iter().filter_map(move |key| self.rows.get(&key)).flat_map(EventList::iter)
     }
 
-    pub(super) fn holds_erased(&self, units: &BTreeSet<UnitDigest>) -> bool { self.erased_unit_events(units).next().is_some() }
+    pub(super) fn holds_erased(&self, units: &BTreeSet<KeyId>) -> bool { self.erased_unit_events(units).next().is_some() }
 
-    pub(super) fn erased_unit_events<'a>(&'a self, units: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
+    pub(super) fn erased_unit_events<'a>(&'a self, units: &'a BTreeSet<KeyId>) -> impl Iterator<Item = &'a Event> {
         self.unit_events(units).filter(move |event| event.erased(units))
     }
 }
 
 impl State {
     fn admit_inherited_carries(
-        &self, carries: &mut CarryBook, time: Timestamp, units: &BTreeSet<UnitDigest>, previous: &BTreeSet<UnitDigest>,
+        &self, carries: &mut CarryBook, time: Timestamp, units: &BTreeSet<KeyId>, previous: &BTreeSet<KeyId>,
     ) -> Result<()> {
         for table in self.tables.values() {
             Self::admit_table_inherited_carries(table, carries, time, units, previous)?;
@@ -903,7 +903,7 @@ impl State {
     }
 
     fn admit_table_inherited_carries(
-        table: &Table, carries: &mut CarryBook, time: Timestamp, units: &BTreeSet<UnitDigest>, previous: &BTreeSet<UnitDigest>,
+        table: &Table, carries: &mut CarryBook, time: Timestamp, units: &BTreeSet<KeyId>, previous: &BTreeSet<KeyId>,
     ) -> Result<()> {
         let projections: Vec<_> = maintained_keys(&table.def, table.generation, time.0)
             .filter(|(_, projection, _, _)| keeps_on_erase(projection) || folds_expired(projection))
@@ -922,8 +922,8 @@ impl State {
         history: &EventList,
         carries: &mut CarryBook,
         time: Timestamp,
-        units: &BTreeSet<UnitDigest>,
-        previous: &BTreeSet<UnitDigest>,
+        units: &BTreeSet<KeyId>,
+        previous: &BTreeSet<KeyId>,
     ) -> Result<()> {
         let source = history.iter().rev().find(|event| event.version.system_from < time.0 && event.valid.contains(time.0));
         let Some(image) = source.filter(|event| event.erased(units) && !event.erased(previous)).and_then(|event| event.image(&table.def)) else { return Ok(()); };
@@ -940,7 +940,7 @@ impl State {
 /// The rows a purge reads its bounds' ledgers from.
 struct PurgedRows<'a> {
     state: &'a State,
-    closed: &'a BTreeSet<UnitDigest>,
+    closed: &'a BTreeSet<KeyId>,
     at: Timestamp,
 }
 
@@ -1111,7 +1111,7 @@ impl MemoryDatabase {
     fn stage_inherited_reactions(
         &self,
         position: u64,
-        units: &BTreeSet<UnitDigest>,
+        units: &BTreeSet<KeyId>,
         erased: &ErasedAddresses,
         feed: &mut Vec<StoredChange>,
     ) -> Result<Option<State>> {
@@ -1132,7 +1132,7 @@ impl MemoryDatabase {
         let pending = Self::pending_inherited_erases(family, own, observed);
         if pending.is_empty() { return Ok(()); }
         let position = self.next_cut(observed)?;
-        let units: BTreeSet<UnitDigest> = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
+        let units: BTreeSet<KeyId> = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
         let (erased, mut feed) = self.purge_changes(&units, &family.closed_units(own));
         let deadline_state = self.stage_inherited_reactions(position, &units, &erased, &mut feed)?;
         let settled = self.purge_settlement(&units, &family.settled_closed_units(own), observed)?;
@@ -1162,8 +1162,8 @@ impl MemoryDatabase {
     fn collect_table_settled_rows<'a>(
         table: &'a Table,
         owner: [u8; 16],
-        units: &BTreeSet<UnitDigest>,
-        closed: &BTreeSet<UnitDigest>,
+        units: &BTreeSet<KeyId>,
+        closed: &BTreeSet<KeyId>,
         at: Timestamp,
         ended: &mut Vec<(&'a rtdb_typed::model::Defined, Cow<'a, Row>)>,
     ) {
@@ -1175,7 +1175,7 @@ impl MemoryDatabase {
     }
 
     /// The ledger rows of the bounds that charged the rows `units` end here at `at`.
-    fn purge_settlement(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>, at: Timestamp) -> Result<Vec<Write>> {
+    fn purge_settlement(&self, units: &BTreeSet<KeyId>, closed: &BTreeSet<KeyId>, at: Timestamp) -> Result<Vec<Write>> {
         let mut ended = Vec::new();
         for table in self.state.tables.values() {
             Self::collect_table_settled_rows(table, self.id, units, closed, at, &mut ended);
@@ -1217,17 +1217,17 @@ impl MemoryDatabase {
     }
 
     /// Whether a retained cut holds a version of a row under one of `units`.
-    fn reaches_rows(&self, units: &BTreeSet<UnitDigest>) -> bool {
+    fn reaches_rows(&self, units: &BTreeSet<KeyId>) -> bool {
         self.history.values().any(|entry| entry.state.erased_events(units).next().is_some())
     }
 
     fn record_table_purge_changes<'a>(
         name: &TableName,
         table: &'a Table,
-        units: &BTreeSet<UnitDigest>,
+        units: &BTreeSet<KeyId>,
         addresses: &mut BTreeSet<(TableName, Vec<u8>, rtdb_typed::model::ValidTime)>,
         labels: &mut BTreeMap<TableName, BTreeSet<Vec<u8>>>,
-        rows: &mut BTreeMap<(TableName, Vec<u8>), &'a Option<rtdb_value::labels::Visibility>>,
+        rows: &mut BTreeMap<(TableName, Vec<u8>), &'a Option<rtdb_value::scope::ScopeTagColumn>>,
     ) {
         for key in table.unit_row_keys(units) {
             let Some(history) = table.rows.get(&key) else { continue };
@@ -1242,14 +1242,14 @@ impl MemoryDatabase {
         }
     }
 
-    fn surviving_for_purge(&self, table: &TableName, key: &[u8], units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> Vec<Row> {
+    fn surviving_for_purge(&self, table: &TableName, key: &[u8], units: &BTreeSet<KeyId>, closed: &BTreeSet<KeyId>) -> Vec<Row> {
         let Some(held) = self.state.tables.get(table) else { return Vec::new(); };
         let Some(events) = held.rows.get(key) else { return Vec::new(); };
         held.surviving(events, |event| event.erased(units) || event.erased(closed))
     }
 
     /// The addresses an ancestor's erases remove from this member's retained history, and their feed changes.
-    fn purge_changes(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
+    fn purge_changes(&self, units: &BTreeSet<KeyId>, closed: &BTreeSet<KeyId>) -> (ErasedAddresses, Vec<StoredChange>) {
         let (mut addresses, mut labels, mut rows) = (BTreeSet::new(), BTreeMap::new(), BTreeMap::new());
         let mut erased = ErasedAddresses { inherited: true, ..ErasedAddresses::default() };
         for entry in self.history.values() {
@@ -1267,7 +1267,7 @@ impl MemoryDatabase {
         (erased, feed)
     }
 
-    fn purge_state_series(state: &mut State, affected_series: Vec<SeriesKey>, units: &BTreeSet<UnitDigest>) {
+    fn purge_state_series(state: &mut State, affected_series: Vec<SeriesKey>, units: &BTreeSet<KeyId>) {
         for key in affected_series {
             let series = Arc::make_mut(state.instant_series.get_mut(&key).expect("a masked series exists"));
             series.retain(|sample| !sample.is_erased(|unit| units.contains(unit)));
@@ -1316,13 +1316,13 @@ impl MemoryDatabase {
             .map(|(name, _)| name.clone()).collect()
     }
 
-    fn affected_cut_series(state: &State, units: &BTreeSet<UnitDigest>) -> Vec<SeriesKey> {
+    fn affected_cut_series(state: &State, units: &BTreeSet<KeyId>) -> Vec<SeriesKey> {
         state.instant_series.iter()
             .filter(|(_, series)| series.values().any(|(_, sample)| sample.is_erased(|unit| units.contains(unit))))
             .map(|(key, _)| key.clone()).collect()
     }
 
-    fn purge_cut_entry_deltas(entry: &mut Entry, units: &BTreeSet<UnitDigest>, versions: &BTreeSet<rtdb_index::projection::VersionId>) {
+    fn purge_cut_entry_deltas(entry: &mut Entry, units: &BTreeSet<KeyId>, versions: &BTreeSet<rtdb_index::projection::VersionId>) {
         for entries in entry.delta.values_mut() { entries.retain(|signed| !versions.contains(&signed.version)); }
         entry.expiry_transfers.retain(|(_, version)| !versions.contains(version));
         for changes in entry.changes.values_mut() { changes.images.retain(|(_, row)| !row_erased(row, units)); }
@@ -1331,7 +1331,7 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     fn purge_cut_entry(
         entry: &mut Entry,
-        units: &BTreeSet<UnitDigest>,
+        units: &BTreeSet<KeyId>,
         versions: &BTreeSet<rtdb_index::projection::VersionId>,
         masked: &BTreeSet<uuid::Uuid>,
         work: &mut PurgeWork,
@@ -1350,7 +1350,7 @@ impl MemoryDatabase {
         Self::purge_cut_entry_deltas(entry, units, versions);
     }
 
-    pub(super) fn purge_payloads(&mut self, units: &BTreeSet<UnitDigest>) -> PurgeWork {
+    pub(super) fn purge_payloads(&mut self, units: &BTreeSet<KeyId>) -> PurgeWork {
         self.answers.get_mut().expect("memory answer holds").retain(|_, held| !held.erasure.intersects(|unit| units.contains(unit), |_, _| false));
         self.masked_armings.extend(self.state.erased_armings(units));
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.erased_events(units)).map(|event| event.version).collect();
@@ -1423,7 +1423,7 @@ impl Family {
         Ok((family, lease))
     }
 
-    pub(super) fn settled_closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
+    pub(super) fn settled_closed_units(&self, id: DatabaseId) -> BTreeSet<KeyId> {
         let mut closed = self.closed_units(id);
         for erase in self.erases.values() {
             if matches!(erase.members.get(&id), Some(MemberPurge::Awaiting(_))) {
@@ -1480,8 +1480,8 @@ impl Family {
         let mut members = BTreeMap::new();
         for _ in 0..member_count {
             let (member_id, parent, terminal, closed_units, mask_cover, purged_generations): (
-                DatabaseId, Option<(DatabaseId, Version)>, Option<StoredTerminal>, BTreeSet<UnitDigest>, Option<u64>,
-                rtdb_value::unit_digest::PurgedGenerations,
+                DatabaseId, Option<(DatabaseId, Version)>, Option<StoredTerminal>, BTreeSet<KeyId>, Option<u64>,
+                rtdb_value::key_id::PurgedGenerations,
             ) = snapshot_read!(input);
             let member = Member {
                 parent, lease: histories.get(&member_id).map(Arc::downgrade).unwrap_or_default(),
@@ -1540,7 +1540,7 @@ impl Family {
             DatabaseId, Version, usize, TimedCut, Option<Timestamp>, BTreeSet<[u8; 16]>, Timestamp,
         ) = snapshot_read!(input);
         let (erase_by, units, tables, held, kept_totals, purge_count, publication): (
-            Timestamp, BTreeSet<UnitDigest>, BTreeSet<TableName>, u64, BTreeSet<KeptTotalIdentity>, usize, (bool, Timestamp),
+            Timestamp, BTreeSet<KeyId>, BTreeSet<TableName>, u64, BTreeSet<KeptTotalIdentity>, usize, (bool, Timestamp),
         ) = snapshot_read!(input);
         let published_at = match publication {
             (true, observed) => Some(observed),

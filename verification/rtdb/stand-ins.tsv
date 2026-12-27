@@ -1,7 +1,7 @@
 path	item	class	until	trusts
 verification/verus/adapter_submit_judge/proof.rs	model::F64	model	crate	The real `F64` holds one `f64` too. How it compares is not used
 verification/verus/answer_delivery/proof.rs	carried::DatabaseTarget	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
-verification/verus/answer_delivery/proof.rs	carried::ReaderScope	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/answer_delivery/proof.rs	carried::ScopeFilter	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::CellName	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::ExplicitCeilings	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::TenantMember	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds

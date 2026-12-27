@@ -21,7 +21,7 @@ use rtdb_session::{
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
     error::{Anomaly, Result as ValueResult},
-    labels::{LabelScope, ReaderScope},
+    scope::{ScopeGrant, ScopeFilter},
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -132,7 +132,7 @@ struct OpenedQuery {
     cursor: ResultCursor,
     target: QueryTarget,
     issuer: Option<ReadTokenIssuer>,
-    labels: Option<LabelScope>,
+    labels: Option<ScopeGrant>,
     page: PageToken,
     limit: u64,
     trailer: proto::QueryTrailer,
@@ -400,7 +400,7 @@ impl NativeService {
         request: proto::QueryRequest,
         replica: &ExactReplicaAttachment,
         read: HeldRead,
-        reader_scope: ReaderScope,
+        reader_scope: ScopeFilter,
         clock: Timestamp,
     ) -> Result<ResultCursor, Status> {
         let context = self.node().admit_cell_statement(
@@ -441,7 +441,7 @@ impl NativeService {
         &self,
         authority: Option<ReadTokens>,
         after: &[u8],
-        labels: Option<&LabelScope>,
+        labels: Option<&ScopeGrant>,
         request: [u8; 32],
     ) -> Result<(Option<PageToken>, Option<ReadTokenIssuer>), Status> {
         let Some(authority) = authority else { return Ok((None, None)) };
@@ -476,7 +476,7 @@ impl NativeService {
         }
         let database = self.wire_database(call, layer, Right::Read)?;
         let admitted = self.admit_attached(call, &database, Right::Read)?;
-        let disclose_progress = *admitted.reader_scope() == ReaderScope::Unrestricted;
+        let disclose_progress = *admitted.reader_scope() == ScopeFilter::Unrestricted;
         if !disclose_progress && (request.track || request.page.is_some() || request.observe_applied_position
             || !matches!(selection, None | Some(Selection::Latest(_))))
         {

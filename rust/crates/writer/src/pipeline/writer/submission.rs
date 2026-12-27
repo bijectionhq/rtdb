@@ -1963,7 +1963,7 @@ mod tests {
         cell.at(1_000);
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
         let id = database.database_id();
-        let vis = rtdb_value::labels::DecisionVisibility::unrestricted();
+        let vis = rtdb_value::scope::DecisionScope::unrestricted();
         for setup in [
             typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
             typed_submit(id, 2, vec![typed_put(b"p", b"hot", b"same", 0)], None),
@@ -2381,7 +2381,7 @@ mod tests {
         cell.at(10_000);
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let id = writer.database_id();
-        let vis = rtdb_value::labels::DecisionVisibility::unrestricted();
+        let vis = rtdb_value::scope::DecisionScope::unrestricted();
         let define = typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None);
         writer.writes().adapter_submit(epoch, [4; 32], define, vis.clone()).await.unwrap();
         let put = |n| typed_put(b"p", b"hot", b"same", n);
@@ -2850,7 +2850,7 @@ mod tests {
             let mut writer = cell.writer(DATABASE, 1).await;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let id = writer.database_id();
-            let vis = rtdb_value::labels::DecisionVisibility::unrestricted();
+            let vis = rtdb_value::scope::DecisionScope::unrestricted();
             for setup in [
                 typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
                 typed_submit(id, 2, vec![typed_put(b"p", b"hot", b"same", 1)], None),

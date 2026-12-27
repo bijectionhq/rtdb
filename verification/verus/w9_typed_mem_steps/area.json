@@ -781,7 +781,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/planning/planning_step.rs",
-          "find": "    } else if !clear_fields_only {\n        ScanOrderedVerdict::DisallowedDisclosure\n    } else if has_plan {",
+          "find": "    } else if !clear_fields_only {\n        ScanOrderedVerdict::DisallowedScope\n    } else if has_plan {",
           "replace": "    } else if !clear_fields_only {\n        ScanOrderedVerdict::UseOrdered\n    } else if has_plan {"
         }
       ],

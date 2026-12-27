@@ -19,7 +19,7 @@ use rtdb_fold_persisted::{catalog::{BoundedCatalog, root_ref}, durable_roots::{s
 use rtdb_erase_ledger::{erase_ledger, settled::Joined};
 use rtdb_lineage::lineage::{self, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Lsn, error::Result, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::Lsn, error::Result, timestamp::Timestamp, key_id::KeyId};
 use uuid::Uuid;
 
 use super::{
@@ -271,7 +271,7 @@ impl Collector {
     /// What the walk of `member` proves, or `None` while its history has not resolved the erase: until then it can still
     /// publish a root that holds what the erase covers.
     async fn walk(&self, erased: &Erased<'_>, member: &Member) -> Result<Option<Walk>> {
-        let closed: BTreeSet<UnitDigest> = erased.closed_units.iter().copied().map(UnitDigest).collect();
+        let closed: BTreeSet<KeyId> = erased.closed_units.iter().copied().map(KeyId).collect();
         let resolutions = self.resolutions(member.database, erased.issuer, erased.position).await?;
         let opened = OpenedRoot {
             at: member.through.0, digest: member.root_digest(), published: member.published,
@@ -300,7 +300,7 @@ impl Collector {
     }
 
     /// Whether the image `catalog` names has resolved the erase, carries no inline row of its units and stages none.
-    async fn resolves(&self, catalog: &BoundedCatalog, resolutions: &images::Resolutions, closed: &BTreeSet<UnitDigest>) -> Result<bool> {
+    async fn resolves(&self, catalog: &BoundedCatalog, resolutions: &images::Resolutions, closed: &BTreeSet<KeyId>) -> Result<bool> {
         let image = self.storage.open_head(catalog)?;
         let resolution = match &image {
             Some(image) => images::resolved(image, resolutions, closed)?,

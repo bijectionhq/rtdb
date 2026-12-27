@@ -24,7 +24,7 @@ impl Adapter {
         };
         let reaction = Uuid::new_v4();
         let place = b"tenant\0scope".to_vec();
-        let mut unit = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
+        let mut unit = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
         unit.extend_from_slice(table.name.as_bytes());
         let row = PutRow {
             id: vec![1], place, units: [unit].into(), valid_from: None, valid_to: None, expires: None,

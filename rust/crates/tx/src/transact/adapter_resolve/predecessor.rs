@@ -134,7 +134,7 @@ fn range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
 }
 
 impl GuardSeek {
-    pub(super) fn of(predicate: &Predicate, visibility: Option<&Visibility>) -> Self {
+    pub(super) fn of(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Self {
         let filter = predicate.filter.as_ref();
         seek_of(visibility.is_some(), filter.and_then(index::sought_unit), filter.and_then(index::expiry_range), predicate.every_place())
     }
@@ -142,7 +142,7 @@ impl GuardSeek {
 
 /// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the required unit's entries; the expiry index at each
 /// place and family; or each explicit place's rows and each family's member places, or the whole table.
-pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&Visibility>) -> Vec<ReadKey> {
+pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Vec<ReadKey> {
     let name = &predicate.table;
     match GuardSeek::of(predicate, visibility) {
         GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::unit_entries(&unit))],
@@ -515,7 +515,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let view = self.view;
         let at = head(view).cut.through;
         if view.meta().placed() || witness.principal != request.principal
-            || *request.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted
+            || *request.visibility.read_scope() != rtdb_value::scope::ScopeFilter::Unrestricted
             || witness.observed > at
         {
             WitnessCheck::Invalid
@@ -892,7 +892,7 @@ pub(super) fn read_bound_rows(
 /// Whether an erase at or before the view's head closed `unit`: an erase ledger of the fork family names it, a shard's
 /// ledger holds it, or its marker row holds a version.
 pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
-    let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
+    let digest = rtdb_value::key_id::KeyId::of(unit).0;
     let in_family = view.head.snapshot().closes_one([digest]);
     closed_unit(in_family, || {
         let events = view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?;

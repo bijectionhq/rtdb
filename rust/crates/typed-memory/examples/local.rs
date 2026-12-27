@@ -12,7 +12,7 @@ use rtdb_typed::{
 use rtdb_typed_memory::durable::LocalDatabase;
 use rtdb_value::{
     coord::{DatabaseId, LogId, Version},
-    labels::{DecisionVisibility, ReaderScope},
+    scope::{DecisionScope, ScopeFilter},
     retry_identity::RetryIdentity,
     timestamp::Timestamp,
 };
@@ -40,7 +40,7 @@ fn main() -> io::Result<()> {
             database_id: LogId::of(DatabaseId(id)).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
             guards: vec![], alternative: None, within: None, ops: vec![op], fence_lineage: None, blinding: None,
         };
-        let decision = db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))?;
+        let decision = db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))?;
         if !matches!(decision, Ok(Evidence::Applied { .. })) {
             return Err(io::Error::other(format!("expected an applied write, got {decision:?}")));
         }
@@ -50,7 +50,7 @@ fn main() -> io::Result<()> {
     let db = LocalDatabase::open(Directory::new(&dir), id, key, || Timestamp(3))?;
     let rows = PlaceFamilyRows::new(table, b"one".to_vec()).unwrap();
     let page = db.snapshot()?.changes(
-        ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), rows.selection(), &ReaderScope::Unrestricted,
+        ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), rows.selection(), &ScopeFilter::Unrestricted,
     ).unwrap();
     let Changes::Page { groups, .. } = page else { panic!("expected retained changes") };
     assert_eq!(groups.len(), 1);

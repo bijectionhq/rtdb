@@ -8,7 +8,7 @@
 mod compartment_step;
 use compartment_step as step;
 
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 use sha2::{Digest as _, Sha256};
 
 use crate::names::{KeyringId, LineageId};
@@ -16,7 +16,7 @@ use crate::names::{KeyringId, LineageId};
 const COMPARTMENT_KEYRING_DOMAIN: &[u8; 33] = b"rtdb/keys/compartment-keyring/v1\0";
 
 /// Deterministically derives the dedicated [`KeyringId`] for `compartment_unit` inside `lineage`.
-pub fn compartment_keyring_id(lineage: LineageId, compartment_unit: UnitDigest) -> KeyringId {
+pub fn compartment_keyring_id(lineage: LineageId, compartment_unit: KeyId) -> KeyringId {
     let mut hasher = Sha256::new();
     hasher.update(step::key_input(COMPARTMENT_KEYRING_DOMAIN, &lineage.0, &compartment_unit.0));
     let digest: [u8; 32] = hasher.finalize().into();
@@ -25,11 +25,11 @@ pub fn compartment_keyring_id(lineage: LineageId, compartment_unit: UnitDigest) 
 
 /// Separate each immutable run, including simultaneous jobs and sibling forks.
 /// An erasure digest alone grants no authority over another publication.
-pub fn cold_object_scope(unit: UnitDigest, key: &str) -> UnitDigest {
+pub fn cold_object_scope(unit: KeyId, key: &str) -> KeyId {
     let mut hash = Sha256::new();
     hash.update(step::object_prefix(b"rtdb/cold-object/v1\0", &unit.0));
     hash.update(key.as_bytes());
-    UnitDigest(hash.finalize().into())
+    KeyId(hash.finalize().into())
 }
 
 #[cfg(test)]
@@ -95,8 +95,8 @@ mod tests {
     fn compartment_key_derivation_is_deterministic_and_isolated_by_lineage_and_unit() {
         let lineage_a = LineageId([1; 16]);
         let lineage_b = LineageId([2; 16]);
-        let unit_a = UnitDigest::of(b"tenant-a");
-        let unit_b = UnitDigest::of(b"tenant-b");
+        let unit_a = KeyId::of(b"tenant-a");
+        let unit_b = KeyId::of(b"tenant-b");
 
         assert_eq!(
             compartment_keyring_id(lineage_a, unit_a),
@@ -132,7 +132,7 @@ mod tests {
         let lineage = LineageId([42; 16]);
         let publication = |scope| PublicationKeys::for_compartment(Arc::clone(&keyrings), lineage, scope);
         let object = |name: &str| ObjectKey::new(name).unwrap();
-        let unit = UnitDigest::of(b"tenant-a");
+        let unit = KeyId::of(b"tenant-a");
         let (scope, sibling) = (cold_object_scope(unit, "first"), cold_object_scope(unit, "sibling"));
         let ring = compartment_keyring_id(lineage, scope);
         assert_ne!(ring, compartment_keyring_id(lineage, sibling));

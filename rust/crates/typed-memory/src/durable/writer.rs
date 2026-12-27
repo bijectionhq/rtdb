@@ -8,7 +8,7 @@ use rtdb_value::codec::{image, read_image};
 use rtdb_typed::{generation_floor::GenerationLease, reservation::Order, submit::PreparedSubmission};
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogId, TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal}, error::Anomaly, hash::Digest,
-    labels::DecisionVisibility, lapse::WitnessedLower, timestamp::Timestamp,
+    scope::DecisionScope, lapse::WitnessedLower, timestamp::Timestamp,
 };
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
@@ -43,7 +43,7 @@ pub struct LocalSubmission<'a> {
     pub(crate) predecessor: TimedCut,
     pub(crate) prepared: &'a PreparedSubmission<'a>,
     pub(crate) principal: Digest,
-    pub(crate) visibility: &'a DecisionVisibility,
+    pub(crate) visibility: &'a DecisionScope,
     pub(crate) stamp: Timestamp,
     pub(crate) witness: Option<WitnessedLower>,
     pub(crate) cover: Option<u64>,
@@ -877,7 +877,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     #[allow(clippy::too_many_arguments)]
     pub async fn read_with_options(
         &mut self, queries: &[rtdb_typed::query::Query], at: Option<u64>,
-        scope: &rtdb_value::labels::ReaderScope, budget: usize, options: crate::memory::ReadOptions,
+        scope: &rtdb_value::scope::ScopeFilter, budget: usize, options: crate::memory::ReadOptions,
         now: Timestamp, clock: Option<rtdb_typed::read::WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, rtdb_typed::read::ReadRefusal>> {
         require!(writer_step::permits_reply(ReplyPath::Direct, self.grouping(), self.stopped()), "recorded reads require an exclusive WAL turn");

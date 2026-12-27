@@ -14,7 +14,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
 use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, scope::ScopeTagColumn, timestamp::Timestamp};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;
@@ -60,7 +60,7 @@ pub(crate) fn needs_epoch_rows(
     text_writes: Option<&TextWriteUpdates>,
 ) -> Result<EpochRows> {
     let mut rows = BTreeSet::new();
-    let visibility = Visibility::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
+    let visibility = ScopeTagColumn::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
     let begun = sql::begun_text_sections(meta.table(table), definition, time);
     for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
@@ -391,7 +391,7 @@ pub(crate) fn largest_later_counts(
 /// Puts the counts of `event`, as they are when it begins, in the place of `largest` where they are larger.
 fn keep_largest(
     largest: &mut Option<(SectionKey, usize)>, event: &StoredEvent, targets: &[IndexTarget<'_>], class: &PlacementClass,
-    visibility: Option<&Visibility>, snapshot: &Snapshot, at: u64,
+    visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot, at: u64,
 ) -> Result<()> {
     if !matches!(event.operation, StoredOperation::Put(_)) { return Ok(()); }
     let begins = event.valid_time.lower().0;
@@ -485,7 +485,7 @@ pub(crate) fn uncounted_rows(
 }
 
 /// The label of each version of a row.
-fn history_labels(history: &[StoredEvent], visibility: Option<&Visibility>, snapshot: &Snapshot) -> BTreeMap<VersionId, TextLabel> {
+fn history_labels(history: &[StoredEvent], visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot) -> BTreeMap<VersionId, TextLabel> {
     history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect()
 }
 
@@ -515,7 +515,7 @@ pub(crate) fn add_uncounted(
 
 fn rebuild_partitions<'a>(
     target: &IndexTarget<'_>, class: &PlacementClass, rows: impl IntoIterator<Item = &'a Vec<StoredEvent>>,
-    snapshot: &Snapshot, visibility: Option<&Visibility>, at: u64, time: i64, due_places: &BTreeSet<&[u8]>,
+    snapshot: &Snapshot, visibility: Option<&ScopeTagColumn>, at: u64, time: i64, due_places: &BTreeSet<&[u8]>,
 ) -> Result<PlaceSourceDeltas> {
     let mut rebuilt = PlaceSourceDeltas::new();
     for history in rows {

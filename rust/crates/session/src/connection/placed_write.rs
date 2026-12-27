@@ -10,7 +10,7 @@ use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent, intent_fin
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_tx::values::TxOp;
-use rtdb_value::{error::{Anomaly, Result, WriteEnd}, labels::DecisionVisibility, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result, WriteEnd}, scope::DecisionScope, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write, failed_unsent};
@@ -42,12 +42,12 @@ struct Staged {
     batch: Box<dyn ResolutionBatch>,
     /// What the batch's read is judged under while the transaction holds it.
     inflight: InflightBasis,
-    visibility: DecisionVisibility,
+    visibility: DecisionScope,
     confirmed: bool,
 }
 
 pub async fn open_placed_write(
-    database: &Arc<Database>, options: SubmitOptions, visibility: DecisionVisibility,
+    database: &Arc<Database>, options: SubmitOptions, visibility: DecisionScope,
     now: Timestamp, mode: WriteReadMode, monotonic: Arc<dyn bijection_effects::Monotonic>, cancellation: &CancellationToken,
 ) -> Result<OpenWrite> {
     let judgement = HeldJudgement::new(monotonic);
@@ -108,7 +108,7 @@ impl PlacedWrite {
 #[allow(clippy::too_many_arguments)]
 pub async fn submit_placed_write(
     database: &Arc<Database>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite>,
-    visibility: DecisionVisibility, admitted: Option<rtdb_domain::admission::PermitProvenance>, namespace: [u8; 32], mut submitting: Submitting,
+    visibility: DecisionScope, admitted: Option<rtdb_domain::admission::PermitProvenance>, namespace: [u8; 32], mut submitting: Submitting,
     clocks: SubmitClocks<'_>, now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> std::result::Result<TransactionResult, WriteEnd> {
     let driver = database.serving();
@@ -193,7 +193,7 @@ struct FreshRead<'a, F> {
     database: &'a Arc<Database>,
     driver: &'a Attachment,
     intent: &'a WriteIntent,
-    visibility: DecisionVisibility,
+    visibility: DecisionScope,
     now: &'a F,
     cancellation: &'a CancellationToken,
     next: WriteReadMode,
@@ -240,7 +240,7 @@ async fn apply_and_finish(
 
 /// Opens the write's batch at a linearizable read.
 async fn open_batch(
-    database: &Database, driver: &Attachment, options: SubmitOptions, visibility: DecisionVisibility, now: Timestamp, cancellation: &CancellationToken,
+    database: &Database, driver: &Attachment, options: SubmitOptions, visibility: DecisionScope, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<Staged> {
     let read = driver.query().write_read(cancellation).await?;
     let inflight = InflightBasis::of(&read);
@@ -251,7 +251,7 @@ async fn open_batch(
 /// Opens the write's batch optimistically at the local seated writer's committed head,
 /// falling back to a linearizable read whenever no live local head is available.
 async fn open_batch_optimistic(
-    database: &Database, driver: &Attachment, options: SubmitOptions, visibility: DecisionVisibility, now: Timestamp, cancellation: &CancellationToken,
+    database: &Database, driver: &Attachment, options: SubmitOptions, visibility: DecisionScope, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<Staged> {
     let (resolved_read, confirmed) = driver.query().write_read_optimistic(cancellation).await?.into_read();
     let inflight = InflightBasis::of(&resolved_read);
@@ -282,7 +282,7 @@ mod tests {
         ClaimedWrite {
             ops: ResolvedEffects::from((Vec::new(), Vec::new())),
             claim: Claim::from_bytes(vec![1]),
-            visibility: DecisionVisibility::unrestricted(),
+            visibility: DecisionScope::unrestricted(),
         }
     }
 
@@ -294,7 +294,7 @@ mod tests {
                 permit_digest: None,
             }])),
             claim: Claim::from_bytes(vec![1]),
-            visibility: DecisionVisibility::unrestricted(),
+            visibility: DecisionScope::unrestricted(),
         }
     }
 

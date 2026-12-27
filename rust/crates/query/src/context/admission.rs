@@ -73,7 +73,7 @@ pub struct QueryAdmission {
     pub(super) catalog: CatalogSnapshot,
     pub(super) host: QueryHost,
     pub(super) observation: Observation,
-    pub(super) settings: ReadSettings<rtdb_value::labels::ReadVisibility>,
+    pub(super) settings: ReadSettings<rtdb_value::scope::StatementScope>,
     pub(super) memory: Arc<MemoryBudget>,
     pub(super) options: QueryOptions,
     pub(super) cancellation: CancellationToken,
@@ -84,7 +84,7 @@ impl QueryAdmission {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         mut catalog: CatalogSnapshot, host: QueryHost, observation: Observation,
-        settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>,
+        settings: ReadSettings<impl Into<rtdb_value::scope::StatementScope>>,
         memory: Arc<MemoryBudget>, options: QueryOptions,
         cancellation: &CancellationToken, owner_cancellation: &CancellationToken,
     ) -> Result<Self> {
@@ -132,8 +132,8 @@ impl QueryAdmission {
 
     pub fn reader_scope_fingerprint(&self) -> [u8; 32] {
         match &self.settings.reader_scope {
-            rtdb_value::labels::ReadVisibility::Query(scope) => scope.read_fingerprint(),
-            rtdb_value::labels::ReadVisibility::Decision(decision) => decision.read_scope().read_fingerprint(),
+            rtdb_value::scope::StatementScope::Query(scope) => scope.read_fingerprint(),
+            rtdb_value::scope::StatementScope::Decision(decision) => decision.read_scope().read_fingerprint(),
         }
     }
 
@@ -167,11 +167,11 @@ impl QueryAdmission {
             return Ok(self);
         };
         self.settings.reader_scope = match &self.settings.reader_scope {
-            rtdb_value::labels::ReadVisibility::Query(scope) => {
-                rtdb_value::labels::ReadVisibility::Query(scope.narrow_to_read_labels(requested)?)
+            rtdb_value::scope::StatementScope::Query(scope) => {
+                rtdb_value::scope::StatementScope::Query(scope.narrow_to_read_labels(requested)?)
             }
-            rtdb_value::labels::ReadVisibility::Decision(decision) => {
-                rtdb_value::labels::ReadVisibility::Decision(
+            rtdb_value::scope::StatementScope::Decision(decision) => {
+                rtdb_value::scope::StatementScope::Decision(
                     decision.read_scope().narrow_to_read_labels(requested)?.for_decision(),
                 )
             }

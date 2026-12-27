@@ -7,13 +7,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::unit_digest::GenerationUnit;
+use rtdb_value::key_id::GenerationUnit;
 
 use super::floor::{Denied, GenerationFloor, floor_at, judge};
 #[cfg(verus_keep_ghost)]
 use super::floor::{floor_of, later_of};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{byte_order_keys::{arrays_are_ordered, byte_strings_are_ordered}, unit_digest::{names, one_name}};
+use rtdb_value::{byte_order_keys::{arrays_are_ordered, byte_strings_are_ordered}, key_id::{names, one_name}};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

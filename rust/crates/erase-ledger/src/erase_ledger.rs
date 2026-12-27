@@ -121,13 +121,13 @@ pub struct Entry {
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
     pub inflight_micros: u64,
-    /// The units an erase by unit closed, each by its domain-separated digest (`rtdb_value::unit_digest::UnitDigest`), so
+    /// The units an erase by unit closed, each by its domain-separated digest (`rtdb_value::key_id::KeyId`), so
     /// the ledger holds no plaintext unit: every database of the fork family refuses a later write of a row carrying
     /// one. Empty for an erase of whole subjects.
     pub units: Vec<[u8; 32]>,
     /// Highest exact generation purged per protection digest, for descendants' commit admission.
-    #[serde(default, skip_serializing_if = "rtdb_value::unit_digest::PurgedGenerations::is_empty")]
-    pub purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    #[serde(default, skip_serializing_if = "rtdb_value::key_id::PurgedGenerations::is_empty")]
+    pub purged_generations: rtdb_value::key_id::PurgedGenerations,
     /// The custody dependency in the authenticated mask.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_edep: Option<u64>,
@@ -1460,7 +1460,7 @@ async fn write_entry(
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], places: &BTreeSet<(TableRef, Iid)>, units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    purged_generations: rtdb_value::key_id::PurgedGenerations,
     custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>, held_losses: BTreeMap<u32, HeldLosses>, rows_owed: bool, part_of: Option<([u8; 16], u64)>,
 ) -> Result<()> {
     let FormedPages { tables, pages } = form_pages(Rows { erased, versions, places })?;
@@ -1597,7 +1597,7 @@ impl EraseLedger {
     pub async fn write_with_kept_totals(
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-        purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+        purged_generations: rtdb_value::key_id::PurgedGenerations,
             custody_edep: Option<u64>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
@@ -2533,10 +2533,10 @@ mod tests {
             t_e: Timestamp(20), version: 4, tables: BTreeMap::new(),
             versions: [(table.clone(), [(iid, [mark].into())].into())].into(),
         };
-        let a = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 1 };
-        let b = rtdb_value::unit_digest::GenerationUnit { protection: [9; 32], generation: 1 };
-        let next = rtdb_value::unit_digest::GenerationUnit { generation: 2, ..b };
-        let digest = |unit: rtdb_value::unit_digest::GenerationUnit| rtdb_value::unit_digest::UnitDigest::of(&unit.to_unit()).0;
+        let a = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 1 };
+        let b = rtdb_value::key_id::GenerationUnit { protection: [9; 32], generation: 1 };
+        let next = rtdb_value::key_id::GenerationUnit { generation: 2, ..b };
+        let digest = |unit: rtdb_value::key_id::GenerationUnit| rtdb_value::key_id::KeyId::of(&unit.to_unit()).0;
         let bound = family_mask_digest(issuer, &[digest(a), digest(b)], &subjects);
         assert_eq!(bound, family_mask_digest(issuer, &[digest(b), digest(a)], &subjects));
         assert_ne!(bound, family_mask_digest(issuer, &[digest(a), digest(next)], &subjects));

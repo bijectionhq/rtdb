@@ -1109,7 +1109,7 @@ async fn scan_file_unit_mask(
     let Some(entry) = snapshot.table_entry(table) else { return Ok(()); };
     let cancellation = CancellationToken::new();
     for trie in files.iter() {
-        if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }
+        if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::key_id::KeyId))? { continue; }
         crate::persisted::trie_events_in(storage, budget, &cancellation, &entry.slug, trie, selected, Some(columns), |event| {
             if trie.hides(&event.header()) { Ok(()) } else { observe(event) }
         }).await?;
@@ -1365,7 +1365,7 @@ mod tests {
     async fn a_unit_mask_excludes_both_signs_of_only_the_matching_version() {
         use crate::live::{IndexBatch, LiveIndex, LiveTable, TableWrite};
         use rtdb_format::{event::StoredOperation, trie::TrieConfig};
-        use rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, unit_digest::UnitDigest, value::Value};
+        use rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, key_id::KeyId, value::Value};
 
         let memory = MemoryBudget::new(1 << 24);
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -1390,7 +1390,7 @@ mod tests {
                 &BTreeMap::from([(table.clone(), Arc::new(segment))]),
             ).unwrap();
         let mut masks = LineageErasures::default();
-        masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
+        masks.close_units([KeyId::of(b"closed").0], Timestamp(40));
         let snapshot = snapshot.with_lineage_erasures(Arc::new(masks));
         let hidden = derive::version_of(&closed);
         let redacted = SignedEntry { version: hidden, ..entry(b"hidden", 1, 1, Sign::Plus) };

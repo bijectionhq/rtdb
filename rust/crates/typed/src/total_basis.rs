@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use rtdb_index::{section::ValidSlice, total::{self, TotalFrame}};
 use rtdb_index_witness::witness::WitnessEvidence;
-use rtdb_value::{labels::RowAccess, timestamp::Timestamp};
+use rtdb_value::{scope::RowAccess, timestamp::Timestamp};
 
 use crate::{
     filter::{Predicate, ValidSelect, WitnessSelection},

@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, decode_generation, router_generations_table, router_models_table, router_row_id}};
 use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::sliced_entry_key};
 use rtdb_typed::{index_projection::section_keys, filter::ValidSelect, model::{Defined, UNITS, Value}};
-use {rtdb_value::unit_digest::UnitDigest, crate::record_effect::whole_table};
+use {rtdb_value::key_id::KeyId, crate::record_effect::whole_table};
 
 use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS, vector_flat_range}, router::FLAT_POPULATION, section::{EraseMask, IndexRead, Section, SectionKey, ValidSlice}};
 #[path = "router_maintenance_step.rs"]
@@ -692,12 +692,12 @@ impl SampleImage<'_> {
                 let Some(StoredValue::Binary(id)) = stored.get("_id") else { return Err(invalid_router_record()); };
                 let row = cells::row(defined, id, event.valid_time, stored)?;
                 let Some(Value::Vector(components)) = row.columns.get(column) else { return Err(invalid_router_record()); };
-                let units = row.units.iter().map(|unit| UnitDigest::of(unit).0).collect();
+                let units = row.units.iter().map(|unit| KeyId::of(unit).0).collect();
                 Ok((components.iter().map(|component| component.0).collect(), units))
             }
             Self::Sql => {
                 let components = stored.get(column).and_then(routing_components).ok_or_else(invalid_router_record)?;
-                let units = rtdb_value::unit_digest::attached(stored.get(UNITS), |unit| UnitDigest::of(unit).0)
+                let units = rtdb_value::key_id::attached(stored.get(UNITS), |unit| KeyId::of(unit).0)
                     .ok_or_else(invalid_router_record)?.into_iter().collect();
                 Ok((components, units))
             }
@@ -747,7 +747,7 @@ mod tests {
         };
         let (components, units) = SampleImage::Sql.sample(&event, "embedding").unwrap();
         assert_eq!(components, [1.0, -0.5]);
-        assert_eq!(units, BTreeSet::from([UnitDigest::of(&unit).0]));
+        assert_eq!(units, BTreeSet::from([KeyId::of(&unit).0]));
         assert!(SampleImage::Sql.sample(&event, "missing").is_err());
     }
 

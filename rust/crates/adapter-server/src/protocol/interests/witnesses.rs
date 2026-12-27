@@ -182,7 +182,7 @@ mod tests {
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
     use rtdb_typed::{filter::{ValidSelect, WitnessSelection}, model::TableName, summary_witness::SummaryWitness};
-    use rtdb_value::{index_key::{ordered_place, prefix_range}, coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
+    use rtdb_value::{index_key::{ordered_place, prefix_range}, coord::{Cut, TimedCut}, scope::ScopeFilter, timestamp::Timestamp};
 
     use super::*;
 
@@ -199,7 +199,7 @@ mod tests {
             table: TableName::new("app", table).unwrap(), places, families: BTreeSet::new(), valid: ValidSelect::All,
         };
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
-        let evidence = WitnessEvidence::new(cut, 0, &ReaderScope::Unrestricted, selection, footprint, Timestamp(10));
+        let evidence = WitnessEvidence::new(cut, 0, &ScopeFilter::Unrestricted, selection, footprint, Timestamp(10));
         WatchedWitness::new(WitnessInterest::new(evidence, None, false), keys)
     }
 

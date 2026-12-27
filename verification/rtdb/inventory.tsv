@@ -435,7 +435,7 @@ rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs	witness_s
 rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs	w22_c15_steps	verus	keep	r-w1-core	W22-C15: Record opening, witness coverage, fresh cuts, statement batches, requested dues and grouped expiry admissions. (w22_c15_steps)	design	active
 rust/crates/adapter-server/src/protocol/lapse_step.rs	place_authority	verus	keep	r-w1-core	What a data call may ask beyond the right that bound it: every place, a guard over every place, and a table layout [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/lifecycle.rs	w11_awmhc_steps	verus	keep	r-w1-core	W11E-AWMHC-1..8: pure Verus state machines for cow-tree (lib), adapter-server (hosted, interests, status), history (history_pin), writer (publication, speculation), and maintenance (job) (w11_awmhc_steps)	inferred	active
-rust/crates/adapter-server/src/protocol/native.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	inferred	active
+rust/crates/adapter-server/src/protocol/native.rs	arm_row_support	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	inferred	active
 rust/crates/adapter-server/src/protocol/native.rs	erase_only	verus	keep	r-w4-query	RTDB.Writer.SuspensionKind.erasesOnly: a submit asks only erasure where its condition adds nothing and it names an operation in either branch, each an erase	inferred	active
 rust/crates/adapter-server/src/protocol/native.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/adapter-server/src/protocol/native.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	inferred	active
@@ -2088,8 +2088,8 @@ rust/crates/database/src/transaction_step.rs	w22_c07_steps	verus	keep	r-w1-core	
 rust/crates/database/src/view_cache.rs	w27_c18_steps	verus	keep	r-w1-core	W27-C18: Placement evidence, registry answers, float columns, refresh rounds, maintenance refusals and scan windows. (w27_c18_steps)	inferred	active
 rust/crates/database/src/view_cache/refresh_step.rs	w27_c18_steps	verus	keep	r-w1-core	W27-C18: Placement evidence, registry answers, float columns, refresh rounds, maintenance refusals and scan windows. (w27_c18_steps)	design	active
 rust/crates/database/src/view_cache/turns.rs	fresh_cut	verus	keep	r-w2-fold	FRESH-CUT-5: refreshes of a database head run one at a time, and a caller joins only one that has yet to start	design	active
-rust/crates/database/src/visibility.rs	w21_c08_steps	verus	keep	r-w1-core	RTDB.Read.Visibility binds the projected floor and standing hold to the admitted cut and resolves the built-in column before the catalog. (w21_c08_steps)	inferred	active
-rust/crates/database/src/visibility/visibility_step.rs	w21_c08_steps	verus	keep	r-w1-core	RTDB.Read.Visibility links hasDeclaration, imageCandidate, hidesUnlabelled, missesFloor and seeksPublication to scoped read authorization. (w21_c08_steps)	design	active
+rust/crates/database/src/scope_filter.rs	w21_c08_steps	verus	keep	r-w1-core	RTDB.Read.Visibility binds the projected floor and standing hold to the admitted cut and resolves the built-in column before the catalog. (w21_c08_steps)	inferred	active
+rust/crates/database/src/scope_filter/scope_filter_step.rs	w21_c08_steps	verus	keep	r-w1-core	RTDB.Read.Visibility links hasDeclaration, imageCandidate, hidesUnlabelled, missesFloor and seeksPublication to scoped read authorization. (w21_c08_steps)	design	active
 rust/crates/database/src/writes.rs	w22_c07_steps	verus	keep	r-w1-core	Submission preserves the receipt namespace and explicit visibility and places the anchor through the same admission as lookup (w22_c07_steps)	design	active
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_multikey_replay	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
@@ -7706,7 +7706,7 @@ rust/crates/tx/src/model/slot_order.rs	w27_c11_steps	verus	keep	r-w1-core	W27-C1
 rust/crates/tx/src/model/slot_order_step.rs	retained_watch_ack	verus	keep	r-w2-fold	W27-C11: Retry comparisons separate namespace presence from the complete ledger word.	inferred	active
 rust/crates/tx/src/model/slot_order_step.rs	w27_c11_steps	verus	keep	r-w1-core	W27-C11: Journal rotation, catalog hashing, keeper time, custody stamps, provider diagnostics and retry slot order. (w27_c11_steps)	design	active
 rust/crates/tx/src/model/submission.rs	guarded_write	verus	keep	r-w1-core	Bindings of an admitted request (no Lean rule): each changes its own part of the typed submission alone, a request without one takes none, and a branch erases exactly where one of its effects does (guarded_write)	design	active
-rust/crates/tx/src/publication.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	inferred	active
+rust/crates/tx/src/publication.rs	arm_row_support	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	inferred	active
 rust/crates/tx/src/publication.rs	condition_kind	verus	keep	r-w1-core	The shares of all parts give one condition and none is left out (condition_kind)	design	active
 rust/crates/tx/src/publication.rs	gathered_parts	verus	keep	r-w11-adapter	Transaction publication join: every row of every staged part is judged once, in manifest order, so a list cut in order comes back as it was sent	inferred	active
 rust/crates/tx/src/publication.rs	retry_identity	verus	keep	r-w1-core	Directory key parsing, lossless partition and complete exclusive scan [P7-05]	design	active
@@ -7832,7 +7832,7 @@ rust/crates/tx/src/transact/adapter_resolve/expiry.rs	receipt_visibility	verus	k
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	w26_c13_steps	verus	keep	r-w1-core	W26-C13: Writer turns, keeper scope, spatial reservations, revision display, expiry addresses and staged overlays. (w26_c13_steps)	inferred	active
 rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs	w26_c13_steps	verus	keep	r-w1-core	An expiry selected by time and place either yields its exact row address or refuses the read in RTDB.Transaction.Predecessor. (w26_c13_steps)	design	active
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	closing_step	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
-rust/crates/tx/src/transact/adapter_resolve/judgment.rs	label_ceiling	verus	keep	r-w1-core	Caller of label_ceiling: A write to state without a label needs every label [rtdb-typed]	inferred	active
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	scope_ceiling	verus	keep	r-w1-core	Caller of scope_ceiling: A write to state without a label needs every label [rtdb-typed]	inferred	active
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/tx/src/transact/adapter_resolve/judgment.rs	w23_c18_steps	verus	keep	r-w1-core	W23-C18: Projection charges, typed judgment, fence census, publication keys, recovery segments and PostgreSQL types. (w23_c18_steps)	inferred	active
@@ -8335,7 +8335,7 @@ rust/crates/typed-memory/src/memory/state.rs	w23_c16_steps	verus	keep	r-w1-core	
 rust/crates/typed-memory/src/memory/state_step.rs	w23_c16_steps	verus	keep	r-w1-core	W23-C16: Pure decisions for patch pages, memory inheritance, cell reclamation, fence checkpoints, owed erases and column pruning. (w23_c16_steps)	design	active
 rust/crates/typed-memory/src/memory/stats.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
 rust/crates/typed-memory/src/memory/stats/stats_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
-rust/crates/typed-memory/src/memory/submissions.rs	label_ceiling	verus	keep	r-w1-core	Caller of label_ceiling: A write to state without a label needs every label [rtdb-typed]	inferred	active
+rust/crates/typed-memory/src/memory/submissions.rs	scope_ceiling	verus	keep	r-w1-core	Caller of scope_ceiling: A write to state without a label needs every label [rtdb-typed]	inferred	active
 rust/crates/typed-memory/src/memory/submissions.rs	w29_c18_steps	verus	keep	r-w1-core	W29-C18: Pure decisions for spatial operands, measured sums, lowered session writes, pool pressure, point reads and reserved footprints. (w29_c18_steps)	inferred	active
 rust/crates/typed-memory/src/memory/submissions.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active
 rust/crates/typed-memory/src/memory/submissions_step.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	design	active
@@ -8535,7 +8535,7 @@ rust/crates/typed/src/fence/spans.rs	fence_mark	verus	keep	r-w1-core	How the mar
 rust/crates/typed/src/filter.rs	adapter_submit_judge	verus	keep	pass-A	RTDB.Core.Resolve (resolve_serializable, Retained.expired_without_row): SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	inferred	active
 rust/crates/typed/src/filter.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
 rust/crates/typed/src/filter.rs	contributor_page	verus	keep	r-w4-query	RTDB.Read.Contributors.Cursor (follows_strict, through_iff, progress_iff, spend_iff, measured_error_iff, measured_fill, greedy_iff, greedy_minimum, drain_exact, redeemed)	design	active
-rust/crates/typed/src/filter.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
+rust/crates/typed/src/filter.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
 rust/crates/typed/src/filter.rs	filter_meaning	verus	keep	r-w4-query	RTDB.Query.Relational (conj, disj, neg, membership, admits; link three_valued): FILTER-1, a filter keeps a row exactly where its three-valued truth over the row's columns is true	design	active
 rust/crates/typed/src/filter.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
 rust/crates/typed/src/filter.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	inferred	active
@@ -8578,7 +8578,7 @@ rust/crates/typed/src/filter/operand.rs	query_names	verus	keep	r-w4-query	QUERY-
 rust/crates/typed/src/filter/operand.rs	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	inferred	active
 rust/crates/typed/src/filter/operand.rs	w19_c12_steps	verus	keep	r-w1-core	W19-C12: Arrow slice bounds, filter operands, request admission, reaction checkpoints, ranked framing and parent root reads. (w19_c12_steps)	inferred	active
 rust/crates/typed/src/filter/operand_step.rs	w19_c12_steps	verus	keep	r-w1-core	W19-C12: Arrow slice bounds, filter operands, request admission, reaction checkpoints, ranked framing and parent root reads. (w19_c12_steps)	design	active
-rust/crates/typed/src/filter/places.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+rust/crates/typed/src/filter/places.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
 rust/crates/typed/src/filter/places.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
 rust/crates/typed/src/filter/places.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/typed/src/filter/shape.rs	filter_shape	verus	keep	r-w1-core	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed]	design	active
@@ -8610,7 +8610,7 @@ rust/crates/typed/src/instant/displaced.rs	staged_masks	verus	keep	r-w4-query	ST
 rust/crates/typed/src/instant/displaced.rs	time_spans	verus	keep	r-w2-fold	Displaced starts and versions in force (no Lean rule): each start is displaced or read, and each instant of a left version is given once	inferred	active
 rust/crates/typed/src/instant/instant_step.rs	w17_c09_steps	verus	keep	r-w1-core	W17-C09: Pure decisions for Arrow IPC columns, erase records, instant edits, reaction interests, cube-face cells and key-domain names. (w17_c09_steps)	design	active
 rust/crates/typed/src/instant/masks.rs	staged_masks	verus	keep	r-w4-query	STAGED-MASKS-1..2: the staged edits displace exactly the instants in the extent of one of them, and a walk passes no other start	design	active
-rust/crates/typed/src/interest.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
+rust/crates/typed/src/interest.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
 rust/crates/typed/src/interest.rs	registry_scan	verus	keep	r-w2-fold	Registry scan compares consecutive positions. RTDB.Read.FeedPage.Assembly.told_iff_no_delivery_owed: a partial cursor still owes its invalidating commit	inferred	active
 rust/crates/typed/src/interest.rs	w17_c10_steps	verus	keep	r-w1-core	W17-C10: Pure decisions for paid containers, Arrow message buffers, change interests, typed pages, geometry spaces and key births. (w17_c10_steps)	inferred	active
 rust/crates/typed/src/interest/interest_step.rs	w17_c10_steps	verus	keep	r-w1-core	RTDB.Read.FeedPage.Assembly.offersRows: positioned witnesses except first-row watches can require row delivery (w17_c10_steps)	design	active
@@ -8618,7 +8618,7 @@ rust/crates/typed/src/interest/scan.rs	registry_scan	verus	keep	r-w2-fold	Regist
 rust/crates/typed/src/judge.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 rust/crates/typed/src/judge.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	inferred	active
 rust/crates/typed/src/judge.rs	change_reach	verus	keep	r-w4-query	RTDB.Core.ChangePosting CHANGE-REACH-1: the ranges a guard seeks hold the change entry of every later batch at its places and families	inferred	active
-rust/crates/typed/src/judge.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
+rust/crates/typed/src/judge.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
 rust/crates/typed/src/judge.rs	expiry_step	verus	keep	r-w1-core	spec/erasure.allium a reached row: the deadline index holds the ends of the versions that are left (expiry_step)	inferred	active
 rust/crates/typed/src/judge.rs	hold_cover	verus	keep	r-w1-core	RTDB.Erase.HeldCopy.under: an erase under a hold copies exactly the versions that the hold is on [spec/erasure.allium] (hold_cover)	inferred	active
 rust/crates/typed/src/judge.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	inferred	active
@@ -8928,7 +8928,7 @@ rust/crates/typed/src/planning.rs	join_runs	verus	keep	r-w1-core	The four ways t
 rust/crates/typed/src/planning.rs	plan_properties	verus	keep	r-w4-query	PLAN-PROPERTIES-1: a plan enters an operator, a retained page or a maintained view only where its delivered properties allow it, and a join keeps every restriction of either input	design	active
 rust/crates/typed/src/planning.rs	w9_typed_mem_steps	verus	keep	r-w1-core	Pure state-machine decision steps carved from typed/{seek,planning,recorded_answer,query,read/primary} and typed-memory/memory/purge (w9_typed_mem_steps)	inferred	active
 rust/crates/typed/src/planning/checked.rs	plan_properties	verus	keep	r-w4-query	PLAN-PROPERTIES-2: the answer of an unproved planner is taken only where it is a legal order with a receipt that lists fitting alternatives once	design	active
-rust/crates/typed/src/planning/disclosed.rs	plan_properties	verus	keep	r-w4-query	PLAN-PROPERTIES-1: a plan enters an operator, a retained page or a maintained view only where its delivered properties allow it, and a join keeps every restriction of either input	design	active
+rust/crates/typed/src/planning/scope_admitted.rs	plan_properties	verus	keep	r-w4-query	PLAN-PROPERTIES-1: a plan enters an operator, a retained page or a maintained view only where its delivered properties allow it, and a join keeps every restriction of either input	design	active
 rust/crates/typed/src/planning/join_runs.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
 rust/crates/typed/src/planning/join_runs.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
 rust/crates/typed/src/planning/join_runs.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
@@ -9311,12 +9311,12 @@ rust/crates/typed/src/series_resample.rs	w24_c19_steps	verus	keep	r-w1-core	W24-
 rust/crates/typed/src/series_resample_step.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	design	active
 rust/crates/typed/src/shown_sum.rs	shown_sum	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
 rust/crates/typed/src/submit.rs	adapter_submit_judge	verus	keep	pass-A	Caller input for the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
-rust/crates/typed/src/submit.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	inferred	active
+rust/crates/typed/src/submit.rs	arm_row_support	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	inferred	active
 rust/crates/typed/src/submit.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
 rust/crates/typed/src/submit.rs	decision_encoding	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	inferred	active
 rust/crates/typed/src/submit.rs	erase_only	verus	keep	r-w4-query	RTDB.Writer.SuspensionKind.erasesOnly: a submit asks only erasure where its condition adds nothing and it names an operation in either branch, each an erase	design	active
 rust/crates/typed/src/submit.rs	expiry_step	verus	keep	r-w1-core	spec/erasure.allium a reached row: the deadline index holds the ends of the versions that are left (expiry_step)	inferred	active
-rust/crates/typed/src/submit.rs	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+rust/crates/typed/src/submit.rs	scope_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
 rust/crates/typed/src/submit.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
 rust/crates/typed/src/submit.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/typed/src/submit.rs	submit_order	verus	keep	r-w1-core	Submitted guard counts feed guard offsets and refusal lookup [spec/transaction.allium]	inferred	active
@@ -9338,7 +9338,7 @@ rust/crates/typed/src/submit/decision/leaf.rs	decision_encoding	verus	keep	r-w10
 rust/crates/typed/src/submit/decision/leaf.rs	w26_c08_steps	verus	keep	r-w1-core	W26-C08: Exact BM25 counts, retained erase views, gathered column layouts, maintenance cycles, SQL preparation images and decision leaf bytes. (w26_c08_steps)	inferred	active
 rust/crates/typed/src/submit/decision/leaf_step.rs	w26_c08_steps	verus	keep	r-w1-core	W26-C08: Exact BM25 counts, retained erase views, gathered column layouts, maintenance cycles, SQL preparation images and decision leaf bytes. (w26_c08_steps)	design	active
 rust/crates/typed/src/submit/decision_step.rs	w26_c09_steps	verus	keep	r-w1-core	W26-C09: Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals. (w26_c09_steps)	design	active
-rust/crates/typed/src/submit/disclosure.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+rust/crates/typed/src/submit/row_support.rs	arm_row_support	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
 rust/crates/typed/src/submit/edit_time.rs	valid_selection	verus	keep	r-w1-core	Publication resolves the exact put and delete spans and staging covers all instants for a refused span	design	active
 rust/crates/typed/src/submit/edit_time.rs	w26_c07_steps	verus	keep	r-w1-core	W26-C07: Pure decisions for the valid time of an edit, record field framing, widened columns and snapshot token databases. (w26_c07_steps)	design	active
 rust/crates/typed/src/submit/envelope.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
@@ -9360,7 +9360,7 @@ rust/crates/typed/src/submit/global_changes/resume.rs	w27_c02_steps	verus	keep	r
 rust/crates/typed/src/submit/guard_order.rs	submit_order	verus	keep	r-w1-core	Refusal indices partition into selection, primary and alternative guards even at the last representable position [spec/transaction.allium]	design	active
 rust/crates/typed/src/submit/instant.rs	valid_selection	verus	keep	r-w4-query	RTDB.Query.IndexBounds: an index window meets the stored slices of exactly the versions that a valid-time selection admits	design	active
 rust/crates/typed/src/submit/instant.rs	w26_c07_steps	verus	keep	r-w1-core	W26-C07: Pure decisions for the valid time of an edit, record field framing, widened columns and snapshot token databases. (w26_c07_steps)	inferred	active
-rust/crates/typed/src/submit/label_ceiling.rs	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+rust/crates/typed/src/submit/scope_ceiling.rs	scope_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
 rust/crates/typed/src/submit/order.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
 rust/crates/typed/src/submit/ordinal.rs	submit_order	verus	keep	r-w1-core	A receipt ordinal must address a submitted position of the same arm [spec/transaction.allium]	design	active
 rust/crates/typed/src/submit/ordinal.rs	w26_c06_steps	verus	keep	r-w1-core	W26-C06: Pure decisions for binary numerics, row masks, read rounds, OTLP publications, bound arguments and receipt ordinals. (w26_c06_steps)	inferred	active
@@ -10652,12 +10652,12 @@ rust/crates/value/src/keyed_step.rs	receipt_published	verus	keep	r-w1-core	RECEI
 rust/crates/value/src/keyed_step.rs	retirement_names	verus	keep	r-w1-core	RETIREMENT-NAMES-1..5: a join of two retirement records loses no name and adds none, and no object that goes is one that the root adds	design	active
 rust/crates/value/src/keyed_step.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	design	active
 rust/crates/value/src/keyed_step.rs	w19_c03_steps	verus	keep	r-w1-core	Exclusive lower and inclusive upper edges admit exactly the candidate instants of a missed erase. The map search remains a premise.	design	active
-rust/crates/value/src/labels.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
-rust/crates/value/src/labels.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
-rust/crates/value/src/labels/clearance.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
-rust/crates/value/src/labels/labels_step.rs	decision_clearance	verus	keep	r-w1-core	Only a nonempty label can admit a row to a scoped reader	design	active
-rust/crates/value/src/labels/labels_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
-rust/crates/value/src/labels/sight.rs	decision_clearance	verus	keep	r-w1-core	RTDB.Read.Visibility.scopeFor and allowsLabel (link label_projection), and narrowing reveals no row	design	active
+rust/crates/value/src/scope.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
+rust/crates/value/src/scope.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
+rust/crates/value/src/scope/support.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+rust/crates/value/src/scope/tag_step.rs	decision_support	verus	keep	r-w1-core	Only a nonempty label can admit a row to a scoped reader	design	active
+rust/crates/value/src/scope/tag_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
+rust/crates/value/src/scope/reach.rs	decision_support	verus	keep	r-w1-core	RTDB.Read.Visibility.scopeFor and allowsLabel (link label_projection), and narrowing reveals no row	design	active
 rust/crates/value/src/lapse.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/lapse.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/value/src/lapse.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	inferred	active
@@ -11484,29 +11484,29 @@ rust/crates/value/src/tzdb.rs	w19_c10_steps	verus	keep	r-w1-core	W19-C10: Pure d
 rust/crates/value/src/tzdb.rs	w29_c10_steps	verus	keep	r-w1-core	W29-C10: Pure decisions for the fields of a time zone rule and for the restores, positions and rows that a memory snapshot may name. (w29_c10_steps)	inferred	active
 rust/crates/value/src/tzdb_step.rs	w19_c10_steps	verus	keep	r-w1-core	W19-C10: Pure decisions for partition snapshots, TZDB decoding, suspended seats, retry receipts, refusal ledgers and feed ranges. (w19_c10_steps)	design	active
 rust/crates/value/src/tzdb_w29_step.rs	w29_c10_steps	verus	keep	r-w1-core	W29-C10: Pure decisions for the fields of a time zone rule and for the restores, positions and rows that a memory snapshot may name. (w29_c10_steps)	design	active
-rust/crates/value/src/unit_digest.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	inferred	active
-rust/crates/value/src/unit_digest.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
-rust/crates/value/src/unit_digest.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	inferred	active
-rust/crates/value/src/unit_digest.rs	w28_c01_steps	verus	keep	r-w1-core	W28-C01: Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value. (w28_c01_steps)	inferred	active
-rust/crates/value/src/unit_digest/generation.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/value/src/unit_digest/generation.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-rust/crates/value/src/unit_digest/generation_name.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-rust/crates/value/src/unit_digest/held_form.rs	w28_c01_steps	verus	keep	r-w1-core	W28-C01: Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value. (w28_c01_steps)	design	active
-rust/crates/value/src/unit_digest/stored.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
-rust/crates/value/src/unit_digest/stored.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
-rust/crates/value/src/unit_digest/stored.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
-rust/crates/value/src/unit_digest/stored.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
-rust/crates/value/src/unit_digest/stored.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
-rust/crates/value/src/unit_digest/stored.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
-rust/crates/value/src/unit_digest/stored.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
-rust/crates/value/src/unit_digest/stored.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
-rust/crates/value/src/unit_digest/stored.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
-rust/crates/value/src/unit_digest/stored.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
-rust/crates/value/src/unit_digest/stored.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
-rust/crates/value/src/unit_digest/stored.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
-rust/crates/value/src/unit_digest/stored.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
-rust/crates/value/src/unit_digest/stored.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
-rust/crates/value/src/unit_digest/unit_digest_step.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	design	active
+rust/crates/value/src/key_id.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	inferred	active
+rust/crates/value/src/key_id.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
+rust/crates/value/src/key_id.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	inferred	active
+rust/crates/value/src/key_id.rs	w28_c01_steps	verus	keep	r-w1-core	W28-C01: Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value. (w28_c01_steps)	inferred	active
+rust/crates/value/src/key_id/generation.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
+rust/crates/value/src/key_id/generation.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/key_id/generation_name.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/key_id/held_form.rs	w28_c01_steps	verus	keep	r-w1-core	W28-C01: Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value. (w28_c01_steps)	design	active
+rust/crates/value/src/key_id/stored.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/value/src/key_id/stored.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/key_id/stored.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/key_id/stored.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/key_id/stored.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/key_id/stored.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
+rust/crates/value/src/key_id/stored.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/key_id/stored.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/key_id/stored.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
+rust/crates/value/src/key_id/stored.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/key_id/stored.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
+rust/crates/value/src/key_id/stored.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/key_id/stored.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/key_id/stored.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/value/src/key_id/key_id_step.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	design	active
 rust/crates/value/src/unit_evidence.rs	w25_c13_steps	verus	keep	r-w1-core	W25-C13: Pure disposal evidence, ledger ancestry, trace delivery, list sharing, unit evidence and database routing decisions. (w25_c13_steps)	design	active
 rust/crates/value/src/unit_evidence_step.rs	w25_c13_steps	verus	keep	r-w1-core	W25-C13: Pure disposal evidence, ledger ancestry, trace delivery, list sharing, unit evidence and database routing decisions. (w25_c13_steps)	design	active
 rust/crates/value/src/uri.rs	w14_c05_steps	verus	keep	r-w1-core	W14-C05: Pure decisions of the URI grammar, JSON log templates, certified Cell points, stored unit ranges, the log tier's feed and family subject scans (w14_c05_steps)	inferred	active
@@ -14098,12 +14098,12 @@ verification/verus/archive_spans/laws.rs	-	verus	keep	r-w1-core	ARCHIVE-SPANS-1.
 verification/verus/archive_spans/laws.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
 verification/verus/archive_spans/proof.rs	-	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
 verification/verus/archive_spans/proof.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
-verification/verus/arm_disclosure/area.json	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
-verification/verus/arm_disclosure/area.json	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
-verification/verus/arm_disclosure/laws.rs	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
-verification/verus/arm_disclosure/laws.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
-verification/verus/arm_disclosure/proof.rs	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
-verification/verus/arm_disclosure/proof.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_row_support/area.json	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_row_support/area.json	arm_row_support	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_row_support/laws.rs	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_row_support/laws.rs	arm_row_support	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_row_support/proof.rs	-	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+verification/verus/arm_row_support/proof.rs	arm_row_support	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
 verification/verus/arrow_allocation/area.json	-	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active
 verification/verus/arrow_allocation/area.json	arrow_allocation	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active
 verification/verus/arrow_allocation/laws.rs	-	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active
@@ -15258,12 +15258,12 @@ verification/verus/decimal_total/laws.rs	-	verus	keep	r-w4-query	A SUM of decima
 verification/verus/decimal_total/laws.rs	decimal_total	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
 verification/verus/decimal_total/proof.rs	-	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
 verification/verus/decimal_total/proof.rs	decimal_total	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
-verification/verus/decision_clearance/area.json	-	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
-verification/verus/decision_clearance/area.json	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
-verification/verus/decision_clearance/laws.rs	-	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
-verification/verus/decision_clearance/laws.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
-verification/verus/decision_clearance/proof.rs	-	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
-verification/verus/decision_clearance/proof.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+verification/verus/decision_support/area.json	-	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+verification/verus/decision_support/area.json	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+verification/verus/decision_support/laws.rs	-	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+verification/verus/decision_support/laws.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+verification/verus/decision_support/proof.rs	-	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+verification/verus/decision_support/proof.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
 verification/verus/decision_encoding/area.json	-	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	design	active
 verification/verus/decision_encoding/area.json	decision_encoding	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	design	active
 verification/verus/decision_encoding/leaf.rs	-	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	design	active
@@ -17221,12 +17221,12 @@ verification/verus/kind_summary/laws.rs	-	verus	keep	math-core-rtdb-coverage	RTD
 verification/verus/kind_summary/laws.rs	kind_summary	verus	keep	math-core-rtdb-coverage	RTDB.Read.FileReach kindHeld/kindHeld_covers/holdsOnly_sound: what a page's column summary says of one kind (empty holds nothing, a recorded kind holds its bounds or is unbounded, an omitted kind beside a recorded one is absent, no recorded kind bounds nothing) covers every value of the kind given only that the writer records each present kind with bounds that hold (kind_summary)	design	active
 verification/verus/kind_summary/proof.rs	-	verus	keep	math-core-rtdb-coverage	RTDB.Read.FileReach kindHeld/kindHeld_covers/holdsOnly_sound: what a page's column summary says of one kind (empty holds nothing, a recorded kind holds its bounds or is unbounded, an omitted kind beside a recorded one is absent, no recorded kind bounds nothing) covers every value of the kind given only that the writer records each present kind with bounds that hold (kind_summary)	design	active
 verification/verus/kind_summary/proof.rs	kind_summary	verus	keep	math-core-rtdb-coverage	RTDB.Read.FileReach kindHeld/kindHeld_covers/holdsOnly_sound: what a page's column summary says of one kind (empty holds nothing, a recorded kind holds its bounds or is unbounded, an omitted kind beside a recorded one is absent, no recorded kind bounds nothing) covers every value of the kind given only that the writer records each present kind with bounds that hold (kind_summary)	design	active
-verification/verus/label_ceiling/area.json	-	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
-verification/verus/label_ceiling/area.json	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
-verification/verus/label_ceiling/laws.rs	-	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
-verification/verus/label_ceiling/laws.rs	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
-verification/verus/label_ceiling/proof.rs	-	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
-verification/verus/label_ceiling/proof.rs	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+verification/verus/scope_ceiling/area.json	-	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+verification/verus/scope_ceiling/area.json	scope_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+verification/verus/scope_ceiling/laws.rs	-	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+verification/verus/scope_ceiling/laws.rs	scope_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+verification/verus/scope_ceiling/proof.rs	-	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+verification/verus/scope_ceiling/proof.rs	scope_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
 verification/verus/label_lattice/area.json	-	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 verification/verus/label_lattice/area.json	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 verification/verus/label_lattice/laws.rs	-	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active

@@ -137,7 +137,7 @@ impl Running {
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         };
-        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
     }
 
     /// Ensure a retained root covers everything written so far.

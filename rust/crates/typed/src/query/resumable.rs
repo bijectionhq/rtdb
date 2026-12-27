@@ -157,7 +157,7 @@ impl RunSplitAnchor {
     }
 }
 
-/// Closed, disclosure-safe physical resume strategy actually executed on a
+/// Closed, scope-safe physical resume strategy actually executed on a
 /// resumed page. Omitted on initial pages and cleared on refused spans.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -193,7 +193,7 @@ impl ResumeStrategy {
     }
 }
 
-/// Closed, disclosure-safe reason why a retained continuation snapshot fell
+/// Closed, scope-safe reason why a retained continuation snapshot fell
 /// back to bounded refolding or same-cut recomputation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -327,7 +327,7 @@ fn seek_lead<'a>(inputs: &SeekInputs<'a>) -> std::result::Result<(&'a SeekColumn
 
 /// Choose between stateless partition-ordered seeks and materialized paging
 /// purely from declarations, returning both the chosen [`SeekPlan`] and its
-/// closed disclosure-safe [`crate::planning::PlanReceipt`].
+/// closed scope-safe [`crate::planning::PlanReceipt`].
 pub fn plan_group_seek_with_receipt(inputs: SeekInputs<'_>) -> PlanChoice<SeekPlan> {
     match seek_lead(&inputs) {
         Err(refusal) => planned(

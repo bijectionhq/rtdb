@@ -8,7 +8,7 @@
 //! * `places`: one entry per place that ever held a row, keyed by the place's ordered form, so that a place family
 //!   names a key range of member places.
 //! * `units`: one entry per unit and row that ever carried it, keyed by the unit's digest
-//!   ([`rtdb_value::unit_digest::UnitDigest`]) then the row's storage key, so the index keeps no plaintext unit and an erase
+//!   ([`rtdb_value::key_id::KeyId`]) then the row's storage key, so the index keeps no plaintext unit and an erase
 //!   ledger entry, which names a unit by that digest alone, seeks it in any database of the fork family.
 //!   Erasing a unit erases its entries.
 //!   A guard or read whose filter's top-level conjunction requires `_units` to contain a unit ([`sought_unit`]) seeks
@@ -43,7 +43,7 @@ use rtdb_value::index_key::{
 use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
 
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 
 pub use super::filter::needs::conjuncts;
 pub use super::ordered_merge::observed::OrderedRun;
@@ -111,7 +111,7 @@ pub fn place_entries(place: &[u8]) -> KeyRange { prefixed(ordered_place(place)) 
 pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
 
 /// The `units` entry of `unit` on the row at storage key `key`: the unit's digest, then the key.
-pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(&UnitDigest::of(unit).0, key) }
+pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(&KeyId::of(unit).0, key) }
 
 /// Whether `table` holds the `units` entries of a typed table.
 pub fn is_units(table: &TableRef) -> bool {
@@ -129,7 +129,7 @@ pub fn is_held_units(table: &TableRef) -> bool {
 }
 
 /// The `units` entries of `unit`.
-pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&UnitDigest::of(unit).0) }
+pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&KeyId::of(unit).0) }
 
 /// The `units` entries of `unit` on the rows at `places`, one range for each place in the order of their keys: every such
 /// entry, and none of a row at another place ([`reach::unit_ranges`]). `None` for a place that no storage key can name.
@@ -137,7 +137,7 @@ pub fn unit_entries_at(unit: &[u8], places: &BTreeSet<Vec<u8>>) -> Option<Vec<Ke
     let mut places: Vec<&[u8]> = places.iter().map(Vec::as_slice).collect();
     // A storage key begins with the length of its place.
     places.sort_unstable_by_key(|place| (place.len(), *place));
-    reach::unit_ranges(&UnitDigest::of(unit).0, &places)
+    reach::unit_ranges(&KeyId::of(unit).0, &places)
 }
 
 /// The `units` entries of the unit whose digest is `digest`: what a database seeks for a unit an erase ledger entry
@@ -225,7 +225,7 @@ pub type RowBatch<Edit, Note, Other> = posting::RowBatch<TableName, TableRef, Ed
 
 /// Each unit's index and digest, as its entry names it.
 fn unit_digests(table: &TableName, units: &BTreeSet<Vec<u8>>) -> Vec<(TableRef, [u8; 32])> {
-    units.iter().map(|unit| (Index::Units.of(table), UnitDigest::of(unit).0)).collect()
+    units.iter().map(|unit| (Index::Units.of(table), KeyId::of(unit).0)).collect()
 }
 
 /// `batch`, then the put `edit` of `row` into `table` with the entries it writes. `None` for a row with no storage key.
@@ -244,7 +244,7 @@ pub fn put_row<Edit, Note: Copy, Other>(
 pub fn remove_row<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, key: &[u8], erased: bool, units: &BTreeSet<Vec<u8>>, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
-    let digests = units.iter().map(|unit| UnitDigest::of(unit).0);
+    let digests = units.iter().map(|unit| KeyId::of(unit).0);
     remove_posted(batch, table, key, erased, digests, &BTreeSet::new(), edit, note)
 }
 
@@ -451,7 +451,7 @@ fn aggregate_label_constraint<'a>(
     let Some((name, labels)) = labels else { return Some(None); };
     let is_count = matches!(query.shape, Shape::Count | Shape::CompleteCount);
     let ordered_ok = crate::read::ordered_rows_admitted(
-        &query.predicate, Some(crate::model::PLACE), rtdb_value::labels::RowAccess::Labels(labels),
+        &query.predicate, Some(crate::model::PLACE), rtdb_value::scope::RowAccess::Labels(labels),
     );
     match seek_step::place_label_count_verdict(name == crate::model::PLACE, is_count, ordered_ok) {
         seek_step::PlaceLabelCountVerdict::AdmittedPlaceCount => return Some(None),
@@ -1189,10 +1189,10 @@ mod tests {
         let key = row_key(b"home", b"a");
         let entry = units_key(b"subject-7", &key);
         assert!(!entry.windows(b"subject-7".len()).any(|window| window == b"subject-7"), "the entry names the unit by digest");
-        let digest = UnitDigest::of(b"subject-7").0;
+        let digest = KeyId::of(b"subject-7").0;
         assert_eq!(digest_entries(&digest), unit_entries(b"subject-7"), "a ledger digest seeks what the unit seeks");
         assert!(within(&digest_entries(&digest), &entry));
-        assert!(!within(&digest_entries(&UnitDigest::of(b"subject-8").0), &entry), "another unit's digest");
+        assert!(!within(&digest_entries(&KeyId::of(b"subject-8").0), &entry), "another unit's digest");
         assert_eq!(unit_row(&entry), Some(key));
     }
 

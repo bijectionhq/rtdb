@@ -12,7 +12,7 @@ use rtdb_typed::{
     erase::{HELD_IMAGE, binding::is_system_table, parts::ERASE_PART_BYTES}, judge::held_copy, model::{Row, Value},
     submit::{Branch, EraseUnits, FamilyHoldVersion, Mutation},
 };
-use rtdb_value::{error::{Anomaly, Result}, unit_digest::{UnitDigest, held_preparation, is_held_unit}};
+use rtdb_value::{error::{Anomaly, Result}, key_id::{KeyId, held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
 use super::{ErasureWork, erasure_step};
@@ -132,7 +132,7 @@ impl ErasureWork<'_> {
     /// its room first.
     pub(in crate::pipeline) async fn write_held_copies(&mut self, request: GuardedWrite, plan: HeldCopiesPlan) -> Result<GuardedWrite> {
         let HeldCopiesPlan { mark, copied, .. } = plan;
-        let unit = UnitDigest::of(&mark).0;
+        let unit = KeyId::of(&mark).0;
         let Some(versions) = request.hold_family() else { return Ok(request) };
         let Some(copies) = Copies::of(&request, mark) else { return Ok(request) };
 

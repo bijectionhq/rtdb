@@ -1,6 +1,6 @@
 // What a reader and a revoker may rely on when an answer leaves.
 use crate::authority::DatabaseAdmission;
-use crate::carried::{Authorized, DatabaseTarget, ReaderScope};
+use crate::carried::{Authorized, DatabaseTarget, ScopeFilter};
 use crate::delivery_step::{may_leave, Withheld};
 use vstd::prelude::*;
 
@@ -27,7 +27,7 @@ pub fn a_kept_right_is_never_told_as_lost(interrupted: bool, current: bool) {
 }
 
 /// A configured account reads under the labels of its own grant.
-pub(crate) fn a_configured_read_sees_its_own_labels(granted: ReaderScope) {
+pub(crate) fn a_configured_read_sees_its_own_labels(granted: ScopeFilter) {
     let ghost labels = granted;
     let admission = DatabaseAdmission::Configured(granted);
     let seen = admission.reader_scope();

@@ -1,16 +1,16 @@
 [
   {
     "name": "a_public_reader_sees_protected_rows",
-    "file": "rust/crates/value/src/labels/sight.rs",
-    "find": "Reader::Public => Sight::Hidden,",
-    "replace": "Reader::Public => Sight::Whole,",
-    "theorem": "link_sight_spec"
+    "file": "rust/crates/value/src/scope/reach.rs",
+    "find": "Reader::Public => ScopeReach::Hidden,",
+    "replace": "Reader::Public => ScopeReach::Whole,",
+    "theorem": "link_reach_spec"
   },
   {
     "name": "an_empty_label_admits_a_winner",
-    "file": "rust/crates/value/src/labels/sight.rs",
-    "find": "Sight::ByLabel => held && named,",
-    "replace": "Sight::ByLabel => held,",
+    "file": "rust/crates/value/src/scope/reach.rs",
+    "find": "ScopeReach::ByLabel => held && named,",
+    "replace": "ScopeReach::ByLabel => held,",
     "theorem": "link_admits_spec"
   },
   {

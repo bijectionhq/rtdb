@@ -253,7 +253,7 @@ impl WriterCore {
             .map(|enrollment| enrollment.interest.table.table_ref()).collect();
         if followed.is_empty() { return Ok(MaskedPlaces::default()); }
         let rows = head.rows_under_masks(&self.buffers, &self.options.memory, masks, &followed).await?;
-        let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let closed = masks.closed_units().map(rtdb_value::key_id::KeyId).collect();
         let (_, lost) = head.meta.instant_series().close_at(version, &closed)?;
         let series = lost.places.into_iter().filter(|(table, _)| followed.contains(table)).collect();
         Ok(MaskedPlaces { rows, series, unnamed: BTreeSet::new() })

@@ -16,7 +16,7 @@ use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
 use rtdb_index::generation::{router_models_table, router_section_identity};
 use rtdb_typed::client_write::untyped_may_write;
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use {
@@ -331,7 +331,7 @@ impl Erased<'_> {
     fn files_with_units<'t>(&self, tries: &'t TableTries, posting: bool) -> Result<Vec<&'t CatalogFile>> {
         let mut files = Vec::new();
         for file in tries.files() {
-            if posting || file.descriptor.may_contain_units(self.closed_units.iter().copied().map(UnitDigest))? { files.push(file); }
+            if posting || file.descriptor.may_contain_units(self.closed_units.iter().copied().map(KeyId))? { files.push(file); }
         }
         Ok(files)
     }
@@ -829,13 +829,13 @@ pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication:
         return Ok(false);
     }
     file.require_held_unit_evidence(table)?;
-    file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
+    file.may_contain_units(closed_units.iter().copied().map(KeyId))
 }
 
 /// Whether `file` can hold a row of one of `closed_units`, or one that an erase of them emptied. The filter of a file outlives
 /// its rows, and a file without a filter may.
 pub(super) fn may_hold_emptied(file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
-    file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
+    file.may_contain_units(closed_units.iter().copied().map(KeyId))
 }
 
 /// Leaves out of `found` each version that is not below `below`.
@@ -1363,8 +1363,8 @@ mod tests {
     #[test]
     fn held_attachment_search_uses_current_segment_evidence() {
         let held = rtdb_typed::model::legal_hold_definition().table;
-        let attached = UnitDigest::of(b"attached");
-        let absent = UnitDigest::of(b"absent");
+        let attached = KeyId::of(b"attached");
+        let absent = KeyId::of(b"absent");
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
 
         for table in [held.table_ref(), rtdb_typed::seek::Index::Units.of(&held)] {
@@ -1380,7 +1380,7 @@ mod tests {
     /// No ledger entry names a row of such a table, so its files are searched. The rows of a typed table are named.
     #[test]
     fn a_file_of_a_table_outside_the_unit_index_is_searched_by_unit() {
-        let attached = UnitDigest::of(b"attached");
+        let attached = KeyId::of(b"attached");
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         for (schema, searched) in [("public", true), ("app", false)] {
             let table = TableRef::new(schema, "docs");
@@ -1389,7 +1389,7 @@ mod tests {
             let file = publication::File { unit_filter: Some(units.finish().unwrap().filter), ..Default::default() };
             assert_eq!(may_hold_attachment_versions(&table, &file, &[attached.0]).unwrap(), searched, "{schema}");
             assert_eq!(may_hold_attachment_versions(&table, &publication::File::default(), &[attached.0]).unwrap(), searched, "{schema}");
-            assert!(!may_hold_attachment_versions(&table, &file, &[UnitDigest::of(b"absent").0]).unwrap(), "{schema}");
+            assert!(!may_hold_attachment_versions(&table, &file, &[KeyId::of(b"absent").0]).unwrap(), "{schema}");
         }
     }
 
@@ -1398,8 +1398,8 @@ mod tests {
         use rtdb_fold_core::erasure::{EraseMark, Slot};
 
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-        let attached = UnitDigest::of(b"attached");
-        let absent = UnitDigest::of(b"absent");
+        let attached = KeyId::of(b"attached");
+        let absent = KeyId::of(b"absent");
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut units = rtdb_catalog::SegmentUnits::for_table(&receipts);
         units.observe_unit(attached, &memory).unwrap();
@@ -1417,7 +1417,7 @@ mod tests {
         let dependencies = ReceiptDependencies::of(&erase);
         let naming = |digest| {
             let mut entries = rtdb_catalog::SegmentUnits::for_table(&receipts);
-            entries.observe_unit(UnitDigest(digest), &memory).unwrap();
+            entries.observe_unit(KeyId(digest), &memory).unwrap();
             publication::File { unit_filter: Some(entries.finish().unwrap().filter), ..Default::default() }
         };
         assert!(!dependencies.may_hold(&receipts, &file, &[]).unwrap());
@@ -1464,7 +1464,7 @@ mod tests {
         let selected = held_subjects(&subjects, &table, &found);
         assert_eq!(selected.slot(&table, iid, version.time, version.version, version.ordinal), Some(Slot::Tombstone));
         assert_eq!(subjects.slot(&table, iid, version.time, version.version, version.ordinal), None);
-        let units = [UnitDigest::of(b"closed").0];
+        let units = [KeyId::of(b"closed").0];
         let old = rtdb_catalog::SegmentUnits::default().finish().unwrap();
         let file = publication::File { unit_filter: Some(old.filter), ..Default::default() };
         assert!(may_hold_attachment_versions(&table, &file, &units).is_err());

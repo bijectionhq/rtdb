@@ -830,7 +830,7 @@ impl IndexHead {
 
     fn fold_text_sample(&mut self, sample: TextSamplePublished) -> Result<()> {
         // The anchor's sample of a shared place (SHARD-v2 R57 §3.1): its history advanced exactly as the anchor published it.
-        let visibility = rtdb_value::labels::Visibility::builtin(&sample.key.table)
+        let visibility = rtdb_value::scope::ScopeTagColumn::builtin(&sample.key.table)
             .or_else(|| self.table(&sample.key.table)?.visibility.as_ref()).map(|visibility| visibility.column.clone());
         self.text_epochs.publish_sample(&sample, visibility.as_deref())
     }

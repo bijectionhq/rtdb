@@ -28,8 +28,8 @@ use address as publication;
 #[path = "../../../rust/crates/writer/src/publication/stock.rs"]
 mod stock;
 
-#[path = "../../../rust/crates/value/src/unit_digest/stored.rs"]
-mod unit_digest;
+#[path = "../../../rust/crates/value/src/key_id/stored.rs"]
+mod key_id;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/custody.rs"]
 mod custody;
@@ -458,7 +458,7 @@ fn directory_ownership(asked: &[u8], raw: &[u8], limit: usize)
 /// The purge blocker and the writer's reverse lookup see precisely the
 /// same units. Every selected key opens back to its full directory address.
 fn custody_lookup(
-    stored: unit_digest::UnitDigest, requested: unit_digest::UnitDigest, directory: &[u8],
+    stored: key_id::KeyId, requested: key_id::KeyId, directory: &[u8],
 )
     requires directory@.len() > 0,
 {
@@ -528,7 +528,7 @@ proof fn shorter_scan_loses_a_publication(end: Seq<u8>)
 /// and custody codecs. The same derivation applies to a reconstructed
 /// entry when a part is replaced, erased, abandoned or restored.
 fn custody_charge(
-    raw: &[u8], limit: usize, unit: unit_digest::UnitDigest,
+    raw: &[u8], limit: usize, unit: key_id::KeyId,
     body: u64, units: usize, extensions: u64,
 ) {
     let Some((receipt, part)) = address::parse_entry(raw, limit) else { return; };

@@ -10,7 +10,7 @@ use place_census_step as stamp_step;
 use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot::Snapshot};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_typed::{model::TableName, place_census::{Census, Cursor, ObservedPage, named_hold}};
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef, labels::{ReaderScope, RowAccess}};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef, scope::{ScopeFilter, RowAccess}};
 use sha2::{Digest, Sha256};
 use std::{num::NonZeroUsize, sync::Arc};
 
@@ -47,10 +47,10 @@ fn stamp_files(stamp: &mut Sha256, snapshot: &Snapshot, table: &TableRef) {
 }
 
 
-fn census_table(head: &CapturedHead, table: &TableName, cut: TimedCut, scope: &ReaderScope) -> Result<(TableRef, u64)> {
+fn census_table(head: &CapturedHead, table: &TableName, cut: TimedCut, scope: &ScopeFilter) -> Result<(TableRef, u64)> {
     let name = table.table_ref();
     let found = head.fold().meta.definition_at_version(&name, cut.basis.version());
-    let access = scope.for_table(crate::visibility::visibility_at_cut(head, &name, cut.basis).is_some());
+    let access = scope.for_table(crate::scope_filter::scope_column_at_cut(head, &name, cut.basis).is_some());
     match hosted::select_table(found.map(|entry| (entry.generation, entry.dropped)), access == RowAccess::All) {
         hosted::Selection::Unknown => Err(rtdb_typed::read::unknown_table(table)),
         hosted::Selection::Restricted => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED,
@@ -62,7 +62,7 @@ fn census_table(head: &CapturedHead, table: &TableName, cut: TimedCut, scope: &R
 /// Reads one page of retained places at the captured cut.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn page(
-    head: &CapturedHead, storage: &DatabaseFiles, tokens: &ReadTokens, scope: &ReaderScope,
+    head: &CapturedHead, storage: &DatabaseFiles, tokens: &ReadTokens, scope: &ScopeFilter,
     table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, hold_name: Option<String>,
     report: &rtdb_typed::read::ReadReport,
 ) -> Result<ObservedPage> {

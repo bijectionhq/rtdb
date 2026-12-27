@@ -34,7 +34,7 @@ use rtdb_native_api::grpc::NativeClient;
 use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;
 use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
-use rtdb_value::labels::LabelScope;
+use rtdb_value::scope::ScopeGrant;
 use rtdb_wire::v1 as native;
 use tokio::task::JoinHandle;
 use tonic::transport::Channel;
@@ -87,7 +87,7 @@ fn auth_config() -> AuthConfig {
                         MAIN.into(),
                         PolicyGrant::scoped(
                             read.with(Right::ReadProtected),
-                            LabelScope {
+                            ScopeGrant {
                                 read: [b"private-a".to_vec(), b"one".to_vec()].into(),
                                 write: Default::default(),
                             },

@@ -51,8 +51,8 @@ pub(super) struct PredecessorView<'a> {
     pub(super) db: &'a MemoryDatabase,
     reflected: &'a CarryBook,
     family: &'a purge::Family,
-    pub(super) erased: &'a BTreeSet<UnitDigest>,
-    pub(super) scope: &'a ReaderScope,
+    pub(super) erased: &'a BTreeSet<KeyId>,
+    pub(super) scope: &'a ScopeFilter,
     principal: Digest,
     retry_key: &'a rtdb_value::retry_identity::RetryIdentity,
     commit_time: Timestamp,
@@ -65,14 +65,14 @@ pub(super) struct PredecessorView<'a> {
     reaction_keys: BTreeMap<TableName, Vec<DeclaredReactionKey>>,
     /// The units of every row version this view handed the judge, its guard selections included: what the decision's
     /// receipt depends on ([`MemoryReceipt`]).
-    read_units: std::cell::RefCell<BTreeSet<UnitDigest>>,
+    read_units: std::cell::RefCell<BTreeSet<KeyId>>,
     /// The folds the judge read whose contributing rows it cannot list.
     folded: std::cell::RefCell<Folded>,
 }
 
 impl<'a> PredecessorView<'a> {
     /// Transfer the decision's erasure and whole-table dependencies to the receipt.
-    pub(super) fn into_dependencies(self) -> (BTreeSet<UnitDigest>, Folded) {
+    pub(super) fn into_dependencies(self) -> (BTreeSet<KeyId>, Folded) {
         (self.read_units.into_inner(), self.folded.into_inner())
     }
 
@@ -84,12 +84,12 @@ impl<'a> PredecessorView<'a> {
             if rtdb_typed::bound::is_bound_table(table) {
                 self.folded.borrow_mut().note_ledger(row);
             }
-            units.extend(row.units.iter().map(|unit| UnitDigest::of(unit)));
+            units.extend(row.units.iter().map(|unit| KeyId::of(unit)));
         }
     }
 
     fn indexed_guard(
-        db: &MemoryDatabase, predicate: &Predicate, since: Option<Version>, erased: &BTreeSet<UnitDigest>, scope: &ReaderScope,
+        db: &MemoryDatabase, predicate: &Predicate, since: Option<Version>, erased: &BTreeSet<KeyId>, scope: &ScopeFilter,
     ) -> Result<IndexedGuardSelection, IndexedGuardError> {
         let at = since.map_or(db.head, |version| version.0);
         if at < db.retention.floor {
@@ -142,7 +142,7 @@ impl<'a> PredecessorView<'a> {
     fn collect_erased_unit_versions(
         db: &'a MemoryDatabase,
         requested: &BTreeSet<Vec<u8>>,
-        erased: &'a BTreeSet<UnitDigest>,
+        erased: &'a BTreeSet<KeyId>,
     ) -> Vec<UnitVersion> {
         let mut units = Vec::new();
         if requested.is_empty() { return units; }
@@ -166,7 +166,7 @@ impl<'a> PredecessorView<'a> {
         key: &Vec<u8>,
         events: &EventList,
         requested: &BTreeSet<Vec<u8>>,
-        erased: &BTreeSet<UnitDigest>,
+        erased: &BTreeSet<KeyId>,
         units: &mut Vec<UnitVersion>,
     ) {
         units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
@@ -182,7 +182,7 @@ impl<'a> PredecessorView<'a> {
         db: &MemoryDatabase,
         submit: &Submit,
         family: &purge::Family,
-        visibility: &DecisionVisibility,
+        visibility: &DecisionScope,
     ) -> AdoptionEvidence {
         let births = submit.binding_points().filter(|binding| visibility.admits_write_label(&binding.place))
             .filter_map(|binding| binding.intent.descendant())
@@ -194,7 +194,7 @@ impl<'a> PredecessorView<'a> {
 
     pub(super) fn new(
         db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &'a Submit,
-        erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, visibility: &'a DecisionVisibility,
+        erased: &'a BTreeSet<KeyId>, family: &'a purge::Family, visibility: &'a DecisionScope,
         binding_time: BindingTime, principal: Digest, commit_time: Timestamp,
     ) -> Result<Self, Refusal> {
         let units = Self::collect_erased_unit_versions(db, &submit.erased_units(), erased);
@@ -217,7 +217,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     pub(super) fn prove_bindings(
-        &mut self, bindings: &[rtdb_typed::erase::binding::BindingRef], visibility: &DecisionVisibility,
+        &mut self, bindings: &[rtdb_typed::erase::binding::BindingRef], visibility: &DecisionScope,
     ) -> Result<(), Refusal> {
         let results = self.family.probe_bindings(self.db, visibility, bindings)?;
         check_probe_batch(bindings, &results).map_err(|_| Refusal::EvidenceUnavailable)?;
@@ -231,7 +231,7 @@ impl<'a> PredecessorView<'a> {
             if rtdb_typed::bound::is_bound_table(table) {
                 self.folded.borrow_mut().note_ledger(row);
             }
-            units.extend(row.units.iter().map(|unit| UnitDigest::of(unit)));
+            units.extend(row.units.iter().map(|unit| KeyId::of(unit)));
         });
     }
 
@@ -513,7 +513,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     fn expiring_changes(
-        since_state: &State, predicate: &Predicate, erased: &BTreeSet<UnitDigest>, commit_time: Timestamp,
+        since_state: &State, predicate: &Predicate, erased: &BTreeSet<KeyId>, commit_time: Timestamp,
         changes: &mut TableChanges,
     ) {
         let since_time = Self::state_time_or_min(since_state);
@@ -546,7 +546,7 @@ fn inherited_erase_touches(predicate: &Predicate, key: &[u8]) -> bool {
 }
 
 impl ErasedUnits for PredecessorView<'_> {
-    fn is_erased(&self, unit: &[u8]) -> Result<bool> { Ok(self.erased.contains(&UnitDigest::of(unit))) }
+    fn is_erased(&self, unit: &[u8]) -> Result<bool> { Ok(self.erased.contains(&KeyId::of(unit))) }
 }
 
 impl Predecessor for PredecessorView<'_> {
@@ -755,7 +755,7 @@ impl Predecessor for PredecessorView<'_> {
         let mut units = self.read_units.borrow_mut();
         for events in held.iter().filter_map(|held| rows?.get(&held.row_key)) {
             units.extend(events.iter().filter(|event| !event.erased(self.erased)).filter_map(Event::units).flatten()
-                .map(|unit| UnitDigest::of(unit)));
+                .map(|unit| KeyId::of(unit)));
         }
         Ok(held)
     }
@@ -819,7 +819,7 @@ impl PredecessorView<'_> {
         let at = Version(self.db.head);
         let valid = predecessor_step::layout_witness_context_valid(
             witness.principal == self.principal,
-            self.scope == &ReaderScope::Unrestricted,
+            self.scope == &ScopeFilter::Unrestricted,
             witness.observed.0,
             at.0,
         );

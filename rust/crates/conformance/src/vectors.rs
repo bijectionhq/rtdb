@@ -24,7 +24,7 @@ use rtdb_typed::{
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, UniqueCondition, UniqueGroup, WindowSide,
     },
 };
-use rtdb_value::{labels::Visibility, place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit};
+use rtdb_value::{scope::ScopeTagColumn, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
 
 use crate::{
     Batch, BoundIntentSpec, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Mark, Operation, ReadAnswer, Stage, Vector,
@@ -1209,7 +1209,7 @@ impl Fixture {
 
     fn unit_id_minimum(&self) -> Vector {
         let def = self.def("unit_id_minimum");
-        let home = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes();
+        let home = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes();
         let write = |unit: &[u8]| {
             let mut row = row(HERE, 1, "valid unit");
             row.units.insert(unit.to_vec());
@@ -2339,7 +2339,7 @@ impl Fixture {
         let (def, open) = (table("visibility"), table("visibility_open"));
         let governed = |def: &TableDef, column: &str| Mutation::DefineGoverned {
             def: def.clone(),
-            visibility: Visibility { column: column.into() },
+            visibility: ScopeTagColumn { column: column.into() },
         };
         let written = |id, label: Option<Value>| {
             let mut row = row(HERE, id, "kept");
@@ -3052,7 +3052,7 @@ impl Fixture {
         let def = self.def("unit_bindings");
         let governed = |def| Mutation::DefineGoverned {
             def,
-            visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+            visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
         };
         let parent_place = b"family\0parent".to_vec();
         let child_place = b"family\0child".to_vec();
@@ -3270,7 +3270,7 @@ pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
 }
 
 pub(crate) fn table_unit(name: &str) -> Vec<u8> {
-    let mut unit = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
+    let mut unit = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
     unit.extend_from_slice(name.as_bytes());
     unit
 }

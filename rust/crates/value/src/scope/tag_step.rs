@@ -28,7 +28,7 @@ pub(super) fn admits_write(every: bool, listed: bool) -> bool {
     every || listed
 }
 
-/// Whether some row of a table can be out of a reader's sight.
+/// Whether some row of a table can be out of a reader's reach.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (everything || !governed)))]
 pub(super) fn restricts(everything: bool, governed: bool) -> bool {
     governed && !everything

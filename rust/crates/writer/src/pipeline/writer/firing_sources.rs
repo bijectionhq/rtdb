@@ -42,7 +42,7 @@ use rtdb_value::{
     id::{Iid, TableRef},
     position::TxId,
     time::EventPosition,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
     value::Value,
 };
 use sha2::{Digest, Sha256};
@@ -320,7 +320,7 @@ impl WriterCore {
                 // The committed entry keeps the sample that an erase took from the head.
                 let units = edits().filter(|edit| keys.change_place(&source.table, &edit.place) == *place)
                     .filter_map(|edit| if let Op::Put(sample) = &edit.op { Some(sample) } else { None })
-                    .flat_map(|sample| sample.units.iter().map(|unit| UnitDigest::of(unit).0));
+                    .flat_map(|sample| sample.units.iter().map(|unit| KeyId::of(unit).0));
                 match rtdb_erase_ledger::erase_ledger::closes_one(masks, looked_up, units) {
                     Ok(true) => return Ok(SourceEvidence::Masked),
                     Ok(false) => None,
@@ -355,7 +355,7 @@ impl WriterCore {
             return Ok(SourceEvidence::Owner(order));
         }
         let Some(admission) = tx.write_admission() else { return Ok(SourceEvidence::Absent) };
-        let visibility = rtdb_value::labels::Visibility::builtin(&source.table)
+        let visibility = rtdb_value::scope::ScopeTagColumn::builtin(&source.table)
             .or_else(|| head.meta.definition_at_version(&source.table, source.version)?.visibility.as_ref());
         let labels = tx.effects().iter().filter_map(|effect| match effect {
             Effect::Put { table, cells, .. } if *table == source.table => match cells.get(rtdb_typed::model::ID) {
@@ -725,7 +725,7 @@ mod tests {
         let only_a = keys.row_coordinate(&table(), &edit(b"p", b"a", Op::Point(0)).row_key());
         assert_eq!(commits(&series, KeyHashRange::new(only_a, u64::from(only_a) + 1), 0, 9, 2).unwrap(), [2]);
 
-        let series = series.rewrite_excluding(&[rtdb_value::unit_digest::UnitDigest::of(b"unit")].into()).unwrap();
+        let series = series.rewrite_excluding(&[rtdb_value::key_id::KeyId::of(b"unit")].into()).unwrap();
         assert_eq!(commits(&series, None, 0, 9, 2).unwrap(), [2, 6], "an erased sample leaves its commit named");
         assert_eq!(commits(&series, KeyHashRange::new(only_a, u64::from(only_a) + 1), 0, 9, 2).unwrap(), [2], "in each range");
         let other = |place: &[u8]| changed_series(&series, &keys, &table(), place, None, Version(0), Version(9), 2).unwrap();

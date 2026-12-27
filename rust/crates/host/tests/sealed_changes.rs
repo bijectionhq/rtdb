@@ -6,7 +6,7 @@ mod serving_fixture;
 
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_trust::rights::{Right, RightSet};
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
@@ -265,7 +265,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
             database_id: rtdb_value::coord::LogId::of(db).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
             guards: vec![], ops: vec![define()], alternative: None, within: None,
         },
-        None, DecisionVisibility::unrestricted(),
+        None, DecisionScope::unrestricted(),
     ).await.unwrap();
     let at = receipt.basis.version();
     let through = Version(at.0 + 1);
@@ -312,7 +312,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let submit = |retry, ops| writer.adapter_submit(
         epoch, [4; 32],
         adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None },
-        None, DecisionVisibility::unrestricted(),
+        None, DecisionScope::unrestricted(),
     );
     let after = submit(1, vec![define()]).await.unwrap().0.basis.position();
     clock.store(120, Ordering::SeqCst);
@@ -383,7 +383,7 @@ impl ParkedOwner {
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
             guards: vec![], ops, alternative: None, within: None,
-        }, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position()
+        }, None, DecisionScope::unrestricted()).await.unwrap().0.basis.position()
     }
 
     /// Parks as a cell does: seals the head cold, then drops the segment that the parked root covers.
@@ -595,32 +595,32 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), None, DecisionVisibility::unrestricted()).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), None, DecisionScope::unrestricted()).await.unwrap();
 
     clock.store(110, Ordering::SeqCst);
     let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 110, vec![put(b"floor", b"f0", b"unit-floor")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(120, Ordering::SeqCst);
     let _erased_put = writer.adapter_submit(epoch, [4; 32], submit(3, 120, vec![put(b"erased", b"pii", b"unit-erased")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(130, Ordering::SeqCst);
     let receipt_put = writer.adapter_submit(epoch, [4; 32], submit(4, 130, vec![put(b"receipt", b"v1", b"unit-receipt")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(140, Ordering::SeqCst);
     let receipt_del = writer.adapter_submit(epoch, [4; 32], submit(5, 140, vec![delete(b"receipt")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(150, Ordering::SeqCst);
     let tail_put = writer.adapter_submit(epoch, [4; 32], submit(6, 150, vec![put(b"tail", b"v2", b"unit-tail")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(160, Ordering::SeqCst);
     cell.pass_writes();
     let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     let parked = writer.park_cold().await.unwrap();
     assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
@@ -754,10 +754,10 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
         within: None,
     };
     let (older, _) = writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     clock.store(200, Ordering::SeqCst);
     let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"kept", b"v", b"unit-kept")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     writer.park().await.unwrap();
     drop(writer);
 
@@ -770,7 +770,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancellation, false)
     };
     assert!(bounded(Some(below), None).await.is_ok());
     assert!(bounded(None, Some(below)).await.is_ok());
@@ -832,7 +832,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         alternative: None,
         within: None,
     };
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), None, DecisionVisibility::unrestricted()).await.unwrap();
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), None, DecisionScope::unrestricted()).await.unwrap();
     let (fork_at, fork_root) = parent.retained_root(None).await.unwrap();
     cell.logs().bear_fork(child_db.0, parent_db.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
@@ -851,11 +851,11 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 
     clock.store(210, Ordering::SeqCst);
     let post_erased_pos = child.adapter_submit(child_epoch, [4; 32], submit(2, 210, vec![put(b"post_erased", b"secret", b"unit-post")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(220, Ordering::SeqCst);
     let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![put(b"child_kept", b"ok", b"unit-kept")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     let parked = child.park_cold().await.unwrap();
     assert!(matches!(child.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
@@ -872,14 +872,14 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancellation, false)
     };
     let rtdb_database::serving::CommittedRead { rows, delivery, .. } = bounded(Some(post_erased_pos), None).await.unwrap();
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
     cell.pass_writes();
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), None, DecisionVisibility::unrestricted())
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), None, DecisionScope::unrestricted())
         .await.unwrap();
     let watch = rtdb_database::read_progress::FeedWatch::default();
     let reached = attachment.placed().adapter_wait_applied(
@@ -898,7 +898,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let child = Arc::new(cell.writer(child_db.0, 3).await);
     let live = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let (fresh, _) = live.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None,
-        &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false).await.unwrap();
+        &rtdb_value::scope::ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
     assert_eq!(fresh.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().rows.answers[0].answer, Answer::Count(0));
@@ -930,7 +930,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     clock.store(400, Ordering::SeqCst);
     cell.pass_writes();
     let erased = parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis;
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis;
     let parent = DatabaseHandle::open(Arc::new(parent));
     let head = parent.applied_head().await.unwrap();
     assert!(matches!(parent.erase_status(erased, &head).await.unwrap(),
@@ -944,7 +944,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_child_write() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_typed::query::Answer;
-    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
+    use rtdb_value::{coord::{DatabaseId, LogId}, scope::ScopeFilter};
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -962,27 +962,27 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     };
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 1, vec![define()]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     let (fork_at, fork_root) = root.retained_root(None).await.unwrap();
     cell.logs().bear_fork(child.0, parent.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
     let member = Arc::new(cell.writer(child.0, 2).await);
     let member_epoch = member.adapter_writer().await.unwrap().epoch;
     clock.store(200, Ordering::SeqCst);
     let pos = member.adapter_submit(member_epoch, [4; 32], submit(child, 2, vec![put(b"own", b"secret", b"unit-own")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+        None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     let handle = Arc::new(DatabaseHandle::open(member));
     let serving = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let query = rtdb_adapter_api::typed::queries(&count_at(child, pos).queries).unwrap().remove(0).query;
-    let read = || serving.adapter_read_speculative(vec![query.clone()], None, None, &ReaderScope::Unrestricted, &cancellation, false);
+    let read = || serving.adapter_read_speculative(vec![query.clone()], None, None, &ScopeFilter::Unrestricted, &cancellation, false);
     let (before, held, generation, position) = read().await.unwrap();
     assert_eq!(before.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
     cell.pass_writes();
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 3, vec![erase(b"unit-own")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
 
     assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     let (after, delivery, next_generation, next_position) = read().await.unwrap();
@@ -994,7 +994,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
 #[tokio::test]
 async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
+    use rtdb_value::{coord::{DatabaseId, LogId}, scope::ScopeFilter};
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1012,15 +1012,15 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     };
     writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     let serving = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&writer))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
-    let capture = || serving.adapter_read_speculative(vec![], None, None, &ReaderScope::Unrestricted, &cancellation, false);
+    let capture = || serving.adapter_read_speculative(vec![], None, None, &ScopeFilter::Unrestricted, &cancellation, false);
     let (_, held, generation, older) = capture().await.unwrap();
 
     clock.store(200, Ordering::SeqCst);
     let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"new", b"v", b"unit-new")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     let floor = newer.basis.position();
     assert!(older < floor);
     assert_eq!(writer.speculative_head(Some(epoch), None).await.unwrap().1, generation);
@@ -1038,7 +1038,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
 #[tokio::test]
 async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     use rtdb_value::census::{CensusGroup, CensusRegister};
-    use rtdb_value::{labels::{LabelScope, Visibility}, place::Selector};
+    use rtdb_value::{scope::{ScopeGrant, ScopeTagColumn}, place::Selector};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -1067,10 +1067,10 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
-            define(), adapter::Mutation::DefineGoverned { def, visibility: Visibility { column: "value".into() } },
+            define(), adapter::Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "value".into() } },
             put(b"public", b"visible", b"public-unit"), hidden,
         ],
-    }, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
     writer.park().await.unwrap();
     drop(writer);
@@ -1080,7 +1080,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     let current = logs.of(&pool).await.unwrap().database(db.0).head().await.unwrap().version.0;
     let runtime = rtdb_host::database_runtime::install();
     let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), runtime.frame_facts(), Default::default());
-    let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read), LabelScope::default());
+    let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read), ScopeGrant::default());
     let (running, mut client) = serve_directory(heads, &[
         ("reader", grant), ("footprints", rtdb_auth::PolicyGrant::rights(RightSet::only(Right::ReadFootprint))),
     ]).await;
@@ -1182,7 +1182,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![], alternative: None, ops: vec![define()],
-    }, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
     writer.park().await.unwrap();
     drop(writer);
@@ -1211,7 +1211,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     let read = RightSet::only(Right::Read);
     let (running, mut client) = serve_directory(heads, &[
         ("public", rtdb_auth::PolicyGrant::rights(read)),
-        ("label-only", rtdb_auth::PolicyGrant::scoped(read.with(Right::ReadProtected), rtdb_value::labels::LabelScope {
+        ("label-only", rtdb_auth::PolicyGrant::scoped(read.with(Right::ReadProtected), rtdb_value::scope::ScopeGrant {
             read: [b"a".to_vec()].into(), ..Default::default()
         })),
         ("full", rtdb_auth::PolicyGrant::rights(read.with(Right::ReadProtected))),
@@ -1311,24 +1311,24 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     clock.store(105, Ordering::SeqCst);
     cell.logs().set_time(105);
     let (definition, _) = writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     let floor_pos = definition.basis.position();
 
     clock.store(110, Ordering::SeqCst);
     cell.logs().set_time(110);
-    let (cap_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (cap_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), None, DecisionScope::unrestricted()).await.unwrap();
     let (cap_pos, cap_time) = (cap_receipt.basis.position(), cap_receipt.system_time);
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
     cell.logs().set_time(120);
-    let (undone_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (undone_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), None, DecisionScope::unrestricted()).await.unwrap();
     assert!(cap_time < undone_receipt.system_time);
     let undone_pos = undone_receipt.basis.position();
     clock.store(125, Ordering::SeqCst);
     cell.logs().set_time(125);
     cell.pass_writes();
-    writer.adapter_submit(epoch, [4; 32], submit(4, 125, b""), None, DecisionVisibility::unrestricted()).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(4, 125, b""), None, DecisionScope::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
 
     writer.restore_to(cap_time).await.unwrap();
@@ -1337,7 +1337,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 
     clock.store(150, Ordering::SeqCst);
     cell.logs().reach_interval(150, 150);
-    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
     let parked = writer.park_cold().await.unwrap();
     assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
     drop(writer);
@@ -1405,7 +1405,7 @@ fn counted(page: &proto::ReadPage) -> u64 {
 async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_future_puts() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_typed::place_census::{Next, Request, Start};
-    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
+    use rtdb_value::{coord::{DatabaseId, LogId}, scope::ScopeFilter};
     use std::num::NonZeroUsize;
     use tokio_util::sync::CancellationToken;
 
@@ -1440,7 +1440,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
         temporal(b"future", 201, 300),
     ];
     let (receipt, _) = parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, ops),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", receipt.adapter);
     assert!(receipt.system_time > Timestamp(200));
     let (at, root) = parent.retained_root(None).await.unwrap();
@@ -1454,14 +1454,14 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
         .with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
     let report = rtdb_typed::read::ReadReport::default();
-    let (answer, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
+    let (answer, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
     assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec()], "root {at}, receipt {:?} at {:?}", receipt.basis, receipt.system_time);
     let epoch = child.adapter_writer().await.unwrap().epoch;
     let (own, _) = child.adapter_submit(epoch, [4; 32], batch(child_id, 2, vec![temporal(b"own", 201, 300)]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(own.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}, parent {:?} at {:?}, root {at}", own.adapter, receipt.basis, receipt.system_time);
     let report = rtdb_typed::read::ReadReport::default();
-    let (answer, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
+    let (answer, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
     assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec(), b"own".to_vec()]);
     assert!(matches!(answer.page.next, Next::Witness(_)));
 }
@@ -1470,7 +1470,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
 async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_typed::place_census::{Next, Request, Start};
-    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
+    use rtdb_value::{coord::{DatabaseId, LogId}, scope::ScopeFilter};
     use std::num::NonZeroUsize;
     use tokio_util::sync::CancellationToken;
 
@@ -1495,36 +1495,36 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
         adapter::Mutation::Put { table, row }
     };
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![define(), put(b"inherited", b"old", b"unit-old")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     clock.store(110, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![delete(b"inherited")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
     clock.store(120, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 3, vec![at_place(b"later", b"parent-later", b"unit-later")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
 
     let child = Arc::new(cell.writer(child_id, 2).await);
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
     clock.store(130, Ordering::SeqCst);
     let (own_write, _) = child.adapter_submit(child_epoch, [4; 32], batch(child_id, 5, vec![at_place(b"local", b"own", b"unit-own")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(own_write.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", own_write.adapter);
     let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
     let report = rtdb_typed::read::ReadReport::default();
-    let (before, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation, &report).await.unwrap();
+    let (before, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &cancellation, &report).await.unwrap();
     assert_eq!(before.page.places, [b"home".to_vec(), b"own".to_vec()]);
     assert!(matches!(before.page.next, Next::Witness(_)));
 
     clock.store(140, Ordering::SeqCst);
     cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"unit-old")]),
-        None, DecisionVisibility::unrestricted()).await.unwrap();
+        None, DecisionScope::unrestricted()).await.unwrap();
     let report = rtdb_typed::read::ReadReport::default();
-    let (after, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation, &report).await.unwrap();
+    let (after, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &cancellation, &report).await.unwrap();
     assert_eq!(after.page.places, [b"own".to_vec()]);
 }
 
@@ -1558,7 +1558,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         clock.store(100 + i64::from(retry), Ordering::SeqCst);
         let write = adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None };
         writer.adapter_submit(epoch, [4; 32], write, None,
-            DecisionVisibility::unrestricted()).await.unwrap().0.basis.position()
+            DecisionScope::unrestricted()).await.unwrap().0.basis.position()
     };
     let registry = TableName::new("app", "grants").unwrap();
     let grant = |member: &[u8]| {
@@ -1662,15 +1662,15 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit},
         filter::{Predicate, ValidSelect},
     };
-    use rtdb_value::{coord::{DatabaseId, LogId}, labels::{ProtectedRowUnreadable, ReaderScope, Visibility}};
+    use rtdb_value::{coord::{DatabaseId, LogId}, scope::{ProtectedRowUnreadable, ScopeFilter, ScopeTagColumn}};
     use rtdb_value::cell::Cell as RowCell;
     use tokio_util::sync::CancellationToken;
 
-    struct Grant(ReaderScope);
+    struct Grant(ScopeFilter);
 
     #[async_trait::async_trait]
     impl FamilySubjectGrant for Grant {
-        fn reader_scope(&self) -> ReaderScope { self.0.clone() }
+        fn reader_scope(&self) -> ScopeFilter { self.0.clone() }
         async fn check(&self) -> Result<()> { Ok(()) }
     }
 
@@ -1691,8 +1691,8 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![
         define(),
-        adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: Visibility { column: "_place".into() } },
-    ]), None, DecisionVisibility::unrestricted()).await.unwrap();
+        adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: ScopeTagColumn { column: "_place".into() } },
+    ]), None, DecisionScope::unrestricted()).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
@@ -1716,7 +1716,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     clock.store(105, Ordering::SeqCst);
     let (own_write, _) = child.adapter_submit(child_epoch, [4; 32], batch(child_id, 3, vec![
         adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
-    ]), None, DecisionVisibility::unrestricted()).await.unwrap();
+    ]), None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(own_write.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", own_write.adapter);
     let member_database_id = DatabaseId::from(child_id);
     let expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
@@ -1735,7 +1735,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         valid: ValidSelect::All, filter: None,
     };
     let cancel = CancellationToken::new();
-    let grant = Grant(ReaderScope::Unrestricted);
+    let grant = Grant(ScopeFilter::Unrestricted);
     let root_attachment = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let (root_intake, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
         subject, MemberSubjectWork::Intake, 10, &cancel).await.unwrap();
@@ -1767,11 +1767,11 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let root_only = over_root(reads.feed_key(family_root).await.unwrap());
     assert!(reads.admit_family_member(family_root, None, &root_only).await.is_ok());
     let refused = reads.admit_family_member(family_root, None, &over_root(b"another birth".to_vec())).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::labels::ProtectedRowUnreadable).code,
+    assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::scope::ProtectedRowUnreadable).code,
         "a capability for another birth under the same id");
     for hidden in [child, DatabaseId::from(Uuid::from_u128(0x5eed))] {
         let refused = reads.admit_family_member(hidden, None, &root_only).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::labels::ProtectedRowUnreadable).code, "{hidden:?}");
+        assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::scope::ProtectedRowUnreadable).code, "{hidden:?}");
     }
     let read_parked = async || {
         let FamilyMember::Dormant(view) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
@@ -1801,7 +1801,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
             units: hits.into_iter().map(|hit| hit.unit.bytes()).collect(), permit: [8; 32], hold: None,
             requested_at: None,
         }),
-    ]), None, DecisionVisibility::unrestricted()).await.unwrap();
+    ]), None, DecisionScope::unrestricted()).await.unwrap();
     assert!(read_parked().await.is_empty());
     assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Cold(_)));
 }

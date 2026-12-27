@@ -1,8 +1,8 @@
-use super::{MemoryDatabase, Mutation, Visibility, apply, census_put, definition, erase_unit, expiring_at, table};
+use super::{MemoryDatabase, Mutation, ScopeTagColumn, apply, census_put, definition, erase_unit, expiring_at, table};
 use crate::memory::{ForkShare, pending::{PendingOutcome, PendingPage}};
 use rtdb_history::row_deadline::{Edit, RowRange};
 use rtdb_typed::{pending::{PendingCut, PendingScope}, submit::{Key, RowDeadlineAddress, RowDeadlineEdit}};
-use rtdb_value::{labels::{LabelScope, ReaderScope}, place::row_key, timestamp::Timestamp};
+use rtdb_value::{scope::{ScopeGrant, ScopeFilter}, place::row_key, timestamp::Timestamp};
 
 fn arm(place: &[u8], id: u8, role: &str, at_micros: i64) -> Mutation {
     Mutation::RowDeadline(RowDeadlineEdit {
@@ -25,7 +25,7 @@ fn pending_watermarks_disclose_only_the_selected_winning_rows() {
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.expires = true;
     apply(&mut db, 1, vec![Mutation::DefineGoverned {
-        def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+        def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
     }]);
     apply(&mut db, 2, vec![
         census_put(b"a", 1, b"unit/hidden"), arm(b"a", 1, "first", 3),
@@ -34,12 +34,12 @@ fn pending_watermarks_disclose_only_the_selected_winning_rows() {
         expiring_at(b"b", &[2], Some(5)), arm(b"b", 2, "expires", 4),
     ]);
     let table = table().table_ref();
-    let reader = ReaderScope::scoped(LabelScope { read: [b"b".to_vec()].into(), ..Default::default() });
+    let reader = ScopeFilter::scoped(ScopeGrant { read: [b"b".to_vec()].into(), ..Default::default() });
     let rows = RowRange { table: Some(&table), start: &[], end: None };
     let restricted = PendingScope { reader: &reader, ..PendingScope::of_rows(rows) };
     assert_eq!(db.next_deadline().unwrap(), Some(Timestamp(3)));
     assert_eq!(db.next_deadline_for(&reader).unwrap(), Some(Timestamp(4)));
-    assert_eq!(db.next_deadline_for(&ReaderScope::PublicOnly).unwrap(), None);
+    assert_eq!(db.next_deadline_for(&ScopeFilter::PublicOnly).unwrap(), None);
     let read = db.prepare_pending(restricted, None, 1, Timestamp(6)).unwrap();
     let PendingOutcome::Page(parked) = read.suspended_page(&db, Timestamp(4)).unwrap() else { panic!() };
     assert_eq!(parked.dues.len(), 1);
@@ -90,7 +90,7 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     ]);
     db.fire_due_deadlines(Timestamp(3)).unwrap();
     let scope = PendingScope::of_rows(RowRange { table: None, start: &[], end: None });
-    let public = PendingScope { reader: &ReaderScope::PublicOnly, ..scope };
+    let public = PendingScope { reader: &ScopeFilter::PublicOnly, ..scope };
     let before = page(&db, scope, None, 1).next.unwrap();
     let prepared = db.prepare_pending(scope, Some(&before), 1, Timestamp(6)).unwrap();
     let cap = db.cut().basis.position();

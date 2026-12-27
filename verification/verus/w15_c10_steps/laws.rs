@@ -1,6 +1,6 @@
 //! Composition across read tokens, label scopes, ids, submissions, argument memory and table statistics.
 
-use crate::{id_step, labels_step, stats_step, submit_step, tokens_step, values_step};
+use crate::{id_step, tag_step, stats_step, submit_step, tokens_step, values_step};
 use vstd::prelude::*;
 
 verus! {
@@ -46,7 +46,7 @@ proof fn scoped_page_names_no_database(first: [u8; 16], second: [u8; 16], namesp
 proof fn readers_of_two_kinds_have_two_tags(everything: bool, scoped: bool, other_everything: bool, other_scoped: bool)
     requires
         !(everything && scoped), !(other_everything && other_scoped),
-        labels_step::tag(everything, scoped) == labels_step::tag(other_everything, other_scoped),
+        tag_step::tag(everything, scoped) == tag_step::tag(other_everything, other_scoped),
     ensures everything == other_everything, scoped == other_scoped,
 {
 }
@@ -110,16 +110,16 @@ fn sized_key_fits_a_wrapped_one(length: usize, most: usize) {
 fn restricted_reader_asks_for_labels_or_sees_nothing(everything: bool, scoped: bool, governed: bool)
     requires !(everything && scoped),
 {
-    let restricts = labels_step::restricts(everything, governed);
-    let wants = labels_step::wants_label(scoped, governed);
-    let hides = labels_step::hides(everything, scoped, governed);
+    let restricts = tag_step::restricts(everything, governed);
+    let wants = tag_step::wants_label(scoped, governed);
+    let hides = tag_step::hides(everything, scoped, governed);
     assert(restricts == (wants || hides));
     assert(!(wants && hides));
 }
 
 fn only_label_scopes_have_no_kept_digest(everything: bool, scoped: bool) {
-    let tag = labels_step::reader_tag(everything, scoped);
-    let slot = labels_step::kept_slot(tag);
+    let tag = tag_step::reader_tag(everything, scoped);
+    let slot = tag_step::kept_slot(tag);
     assert(slot is None <==> scoped);
 }
 
@@ -145,7 +145,7 @@ fn first_row_of_a_key_is_its_last() {
 
 fn disclosed_tables_are_unrestricted(everything: bool, governed: bool, in_scope: bool) {
     let disclosed = stats_step::disclosed(true, governed, in_scope);
-    let restricts = labels_step::restricts(everything, governed);
+    let restricts = tag_step::restricts(everything, governed);
     assert(disclosed ==> !restricts);
 }
 

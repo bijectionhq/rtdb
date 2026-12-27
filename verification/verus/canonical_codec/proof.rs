@@ -54,7 +54,7 @@ pub mod tree_records;
 pub mod restored_arming;
 #[path = "../../../rust/crates/log/src/terminal_memo/stored.rs"]
 pub mod terminal_memo;
-#[path = "../../../rust/crates/value/src/unit_digest/generation.rs"]
+#[path = "../../../rust/crates/value/src/key_id/generation.rs"]
 pub mod generation_unit;
 #[path = "../../../rust/crates/typed/src/generation_floor/stored.rs"]
 pub mod lease_header;

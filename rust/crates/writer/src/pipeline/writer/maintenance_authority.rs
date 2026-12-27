@@ -5,7 +5,7 @@ use rtdb_typed::{
 use rtdb_value::{
     coord::{DatabaseId, LogId},
     error::{Anomaly, ForbiddenKind, Kind, Result},
-    labels::DecisionVisibility,
+    scope::DecisionScope,
     retry_identity::RetryIdentity,
     timestamp::Timestamp,
 };
@@ -22,7 +22,7 @@ pub(in crate::pipeline) struct MaintenancePermit {
 impl MaintenancePermit {
     fn mint(database: [u8; 16], epoch: u64, nominate: impl FnOnce([u8; 32]) -> Submit) -> Self {
         let submit = nominate(LogId::of(DatabaseId(database)).bytes());
-        let request = GuardedWrite::adapter_admitted(SWEEP_PRINCIPAL, submit, DecisionVisibility::unrestricted());
+        let request = GuardedWrite::adapter_admitted(SWEEP_PRINCIPAL, submit, DecisionScope::unrestricted());
         Self { database, epoch, request }
     }
 

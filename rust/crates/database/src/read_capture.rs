@@ -307,7 +307,7 @@ impl CapturedHead {
 
     pub async fn live_witness(
         &self, storage: &DatabaseFiles, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        scope: &rtdb_value::labels::ReaderScope, now: rtdb_value::timestamp::Timestamp,
+        scope: &rtdb_value::scope::ScopeFilter, now: rtdb_value::timestamp::Timestamp,
     ) -> Result<rtdb_tx::transact::LiveWitness> {
         let mut tables = vec![witness.selection().table.table_ref()];
         tables.extend(witness.footprint().memberships().map(|membership| membership.section.table.clone()));
@@ -612,7 +612,7 @@ pub fn require_erasure_digest(actual: Option<[u8; 32]>, expected: [u8; 32]) -> R
 ///
 /// Holds no writer tenure and no Logkeeper write seat. Executes cut-pinned reads directly
 /// from shared sealed object storage (`UnitStore` + `rtdb-read-tiers`) under an isolated
-/// analytical [`rtdb_budget::memory::MemoryBudget`], explicit [`rtdb_value::labels::ReaderScope`],
+/// analytical [`rtdb_budget::memory::MemoryBudget`], explicit [`rtdb_value::scope::ScopeFilter`],
 /// and pinned live erasure mask digest.
 #[derive(Clone)]
 pub struct StatelessAnalyticalReader {
@@ -620,7 +620,7 @@ pub struct StatelessAnalyticalReader {
     storage: DatabaseFiles,
     cut: Cut,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    reader_scope: rtdb_value::labels::ReaderScope,
+    reader_scope: rtdb_value::scope::ScopeFilter,
     erase_mask_digest: [u8; 32],
 }
 
@@ -634,7 +634,7 @@ impl StatelessAnalyticalReader {
         storage: DatabaseFiles,
         cut: Cut,
         memory: Arc<rtdb_budget::memory::MemoryBudget>,
-        reader_scope: rtdb_value::labels::ReaderScope,
+        reader_scope: rtdb_value::scope::ScopeFilter,
     ) -> Result<Self> {
         head.fold().meta.require_database_id(cut.basis)?;
         head.check_not_undone(cut.basis.position())?;
@@ -649,7 +649,7 @@ impl StatelessAnalyticalReader {
         head: CapturedHead,
         storage: DatabaseFiles,
         memory: Arc<rtdb_budget::memory::MemoryBudget>,
-        reader_scope: rtdb_value::labels::ReaderScope,
+        reader_scope: rtdb_value::scope::ScopeFilter,
     ) -> Self {
         let cut = head.cut();
         let erase_mask_digest = head.erasure_fingerprint();
@@ -661,11 +661,11 @@ impl StatelessAnalyticalReader {
     pub fn head(&self) -> &CapturedHead { &self.head }
     pub fn storage(&self) -> &DatabaseFiles { &self.storage }
     pub fn memory(&self) -> &Arc<rtdb_budget::memory::MemoryBudget> { &self.memory }
-    pub fn reader_scope(&self) -> &rtdb_value::labels::ReaderScope { &self.reader_scope }
+    pub fn reader_scope(&self) -> &rtdb_value::scope::ScopeFilter { &self.reader_scope }
     pub fn reader_scope_digest(&self) -> [u8; 32] { self.reader_scope.read_fingerprint() }
     pub fn erase_mask_digest(&self) -> [u8; 32] { self.erase_mask_digest }
 
-    /// Narrows this reader's `ReaderScope` to `requested`, failing closed with
+    /// Narrows this reader's `ScopeFilter` to `requested`, failing closed with
     /// `ForbiddenKind::OutOfScope` if any requested label is not covered by the admitted scope.
     pub fn with_narrowed_reader_scope(mut self, requested: &BTreeSet<Vec<u8>>) -> Result<Self> {
         self.reader_scope = self.reader_scope.narrow_to_read_labels(requested)?;
@@ -754,12 +754,12 @@ mod tests {
         use rtdb_format::event::StoredOperation;
         use rtdb_unit_store::cache::BufferPool;
         use rtdb_value::{
-            labels::{LabelScope, ReaderScope, Visibility},
+            scope::{ScopeGrant, ScopeFilter, ScopeTagColumn},
             ordered::StructFields,
             position::{TransactionKey, TxId},
             time::Interval,
             timestamp::Timestamp,
-            unit_digest::UnitDigest,
+            key_id::KeyId,
             value::Value,
         };
 
@@ -792,14 +792,14 @@ mod tests {
             .advance(cut)?
             .define(
                 table.clone(),
-                BranchTable { visibility: Some(Visibility { column: "label".into() }), ..BranchTable::default() },
+                BranchTable { visibility: Some(ScopeTagColumn { column: "label".into() }), ..BranchTable::default() },
                 Timestamp::MIN,
             )?;
         let head_before_erase = CapturedHead::from(
             base.fold().clone().with_snapshot(rows.snapshot()).with_meta(Arc::new(meta.clone())),
         );
         let mut mask = LineageErasures::default();
-        mask.close_units([UnitDigest::of(b"tenant-u").0], Timestamp(400));
+        mask.close_units([KeyId::of(b"tenant-u").0], Timestamp(400));
         let head_after_erase = CapturedHead::from(
             base.fold()
                 .clone()
@@ -814,7 +814,7 @@ mod tests {
         )));
         let analytical_files = oltp_files.isolated_for_analytics(2 << 20);
         let analytical_memory = MemoryBudget::new(512 << 10);
-        let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![7]]), ..LabelScope::default() });
+        let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
 
         let reader = StatelessAnalyticalReader::open_at_cut(
             head_after_erase.clone(),
@@ -834,7 +834,7 @@ mod tests {
         let mismatch = reader.require_erasure_digest(head_before_erase.erasure_fingerprint()).unwrap_err();
         assert_eq!(mismatch.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
 
-        // ReaderScope + live erasure mask hide the closed unit as a delete for scoped readers.
+        // ScopeFilter + live erasure mask hide the closed unit as a delete for scoped readers.
         let histories = reader.point_histories([(table.clone(), iid)]).await?;
         let events = histories.point(&table, iid)?;
         assert_eq!(events.len(), 1);

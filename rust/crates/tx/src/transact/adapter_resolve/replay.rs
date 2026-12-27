@@ -412,7 +412,7 @@ pub(in crate::transact) fn check_record(
                     LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Drop }) => Some((table,
                         super::super::candidate::dropped_storage(current(table).cloned().unwrap_or_default(), cut.basis.position()))),
                     LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Visibility(label) })
-                        if Visibility::builtin(table).is_none() => {
+                        if ScopeTagColumn::builtin(table).is_none() => {
                         let mut definition = current(table).cloned().ok_or_else(invalid_record)?;
                         definition.visibility = Some(label.clone());
                         Some((table, definition))

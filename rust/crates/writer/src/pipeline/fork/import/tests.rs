@@ -1113,7 +1113,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
         },
     };
     use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
-    use rtdb_value::{coord::{DatabaseId, LogId, WriterEpoch}, unit_digest::UnitDigest};
+    use rtdb_value::{coord::{DatabaseId, LogId, WriterEpoch}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
     let at = committed_cut(&source_cell).await;
@@ -1137,14 +1137,14 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let log = LogId::of(database);
     let epoch = issuer.writes().adapter_writer().await.unwrap().epoch;
     let raw_units = [b"unit/erase-seal".to_vec(), b"unit/erase-seal-other".to_vec()];
-    let unit = UnitDigest::of(&raw_units[0]).0;
-    let other = UnitDigest::of(&raw_units[1]).0;
+    let unit = KeyId::of(&raw_units[0]).0;
+    let other = KeyId::of(&raw_units[1]).0;
     source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None, database_id: log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], hold: None, requested_at: None })],
         alternative: None, within: None,
-    }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let ledger = issuer.erasure().ledger();
     let position = Version(*ledger.listed().await.unwrap().last().unwrap());
@@ -1153,7 +1153,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let group = AppendGroup {
         database, log, tenure: WriterEpoch(epoch),
         first: RootLsn(first), end_exclusive: RootLsn(first + 1), admit_before: Timestamp(30),
-        effect: [42; 32], units: [UnitDigest(unit), UnitDigest(other)].into(),
+        effect: [42; 32], units: [KeyId(unit), KeyId(other)].into(),
     };
     let prepared = ledger.prepare_family_erase_seal(&active, &heads, &SealAdmission, group, position, BTreeSet::new())
         .await.unwrap();
@@ -1228,20 +1228,20 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
 #[tokio::test]
 async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_replacement() {
     use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
-    use rtdb_value::{coord::{DatabaseId, LogId}, unit_digest::UnitDigest};
+    use rtdb_value::{coord::{DatabaseId, LogId}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
     let mut issuer = source_cell.writer(DATABASE, 1).await;
     let epoch = issuer.writes().adapter_writer().await.unwrap().epoch;
     source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
     let raw = [b"unit/unsealed".to_vec(), b"unit/unsealed-other".to_vec()];
-    let units = raw.each_ref().map(|unit| UnitDigest::of(unit).0);
+    let units = raw.each_ref().map(|unit| KeyId::of(unit).0);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Erase(EraseUnits { units: raw.into(), permit: [7; 32], hold: None, requested_at: None })],
         alternative: None, within: None,
-    }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let at = *issuer.erasure().ledger().listed().await.unwrap().last().unwrap();
     let recorded = rtdb_erase_ledger::erase_ledger::entry(
@@ -1321,7 +1321,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
         writer.apply_transaction(&note(3, &raw)).await.unwrap();
         let mut image = certified(&source, committed_cut(&source).await).await;
         if erased {
-            let units = [rtdb_value::unit_digest::UnitDigest::of(&raw).0].into();
+            let units = [rtdb_value::key_id::KeyId::of(&raw).0].into();
             let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units };
             image.apply_closure(DATABASE, 7, &erase.encode().unwrap()).unwrap();
         }
@@ -1482,7 +1482,7 @@ async fn the_boundary_root_of_a_writer_carries_the_erase_it_resolves_above_the_b
 #[tokio::test]
 async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_resolved() {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
-    use rtdb_value::unit_digest::UnitDigest;
+    use rtdb_value::key_id::KeyId;
     use crate::test_support::{CHILD, SIBLING, typed_docs::{self, apply, define, erase, table}};
 
     const OWED: &[u8] = b"unit/owed";
@@ -1508,7 +1508,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
     let at = image.binding([9; 32]).cut.basis.position();
     assert!(at >= last.basis.position());
 
-    let (cell, _, _, owed) = recovered_over(image, UnitDigest::of(OWED).0, true).await;
+    let (cell, _, _, owed) = recovered_over(image, KeyId::of(OWED).0, true).await;
     assert_eq!(born(&cell, SIBLING, at).await, owed, "no writer resolved the erase yet");
     let mut early = cell.reader(SIBLING).await;
     assert_eq!(shown(&early, &table()).await, 2, "before its parent resolves");
@@ -1529,7 +1529,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
     for child in [SIBLING, CHILD] {
         let reader = cell.reader(child).await;
         let held = Arc::clone(reader.erasure_reader.reading().unwrap().erasures());
-        assert!([OWED, LATER].iter().all(|unit| held.closes_in_memory(&UnitDigest::of(unit).0)));
+        assert!([OWED, LATER].iter().all(|unit| held.closes_in_memory(&KeyId::of(unit).0)));
         assert_eq!(shown(&reader, &table()).await, 1, "{child} from birth");
         assert_eq!(stored_puts(&reader, &table()).await, 2,
             "the import wrote no cell of the first unit, and only the mask hides the row of the second");

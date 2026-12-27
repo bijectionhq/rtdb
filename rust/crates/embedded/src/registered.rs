@@ -18,7 +18,7 @@ use rtdb_typed_memory::{
     },
 };
 use rtdb_value::{
-    coord::{TimedCut, Version}, epochs::EpochRefusal, error::Anomaly, labels::ReaderScope,
+    coord::{TimedCut, Version}, epochs::EpochRefusal, error::Anomaly, scope::ScopeFilter,
     lapse::WitnessedLower, timestamp::Timestamp,
 };
 
@@ -111,7 +111,7 @@ impl EmbeddedDatabase<Registered> {
 
     #[allow(clippy::too_many_arguments)]
     pub fn read_inline(
-        &mut self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize,
         options: ReadOptions, now: Timestamp, clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
         run_inline(self.owner.session.read_with_options(queries, at, scope, budget, options, now, clock))

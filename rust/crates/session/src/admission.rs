@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{AnswerRelease, Authorized, DatabaseTarget, LabelCoverage, Principal, Right, RightSet, WritePath, WriteUse};
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_value::labels::{LabelScope, ReaderScope};
+use rtdb_value::scope::{ScopeGrant, ScopeFilter};
 use rtdb_domain::{names::{CellName, PoolName}};
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
@@ -62,7 +62,7 @@ pub struct ReplicaAdmission<'a> {
 }
 
 impl ReplicaAdmission<'_> {
-    pub fn reader_scope(&self) -> &ReaderScope {
+    pub fn reader_scope(&self) -> &ScopeFilter {
         self.authority.reader_scope()
     }
 
@@ -85,13 +85,13 @@ enum ReadCoordinates {
 }
 
 impl ReadCoordinates {
-    fn of(coverage: &LabelCoverage, reader: &ReaderScope, receipt_namespace: [u8; 32]) -> Self {
+    fn of(coverage: &LabelCoverage, reader: &ScopeFilter, receipt_namespace: [u8; 32]) -> Self {
         match coverage {
             LabelCoverage::All => Self::Main { receipt_namespace },
             LabelCoverage::Only(labels) => {
-                let LabelScope { read, write } = labels.clone();
-                let read = admission_step::visible_reads(*reader == ReaderScope::PublicOnly, read, BTreeSet::new());
-                Self::Projected(ServingScope { labels: LabelScope { read, write }, receipt_namespace, hold: None })
+                let ScopeGrant { read, write } = labels.clone();
+                let read = admission_step::visible_reads(*reader == ScopeFilter::PublicOnly, read, BTreeSet::new());
+                Self::Projected(ServingScope { labels: ScopeGrant { read, write }, receipt_namespace, hold: None })
             }
         }
     }
@@ -241,7 +241,7 @@ pub fn check_attachment(
 }
 
 impl Admitted<'_> {
-    pub fn reader_scope(&self) -> &ReaderScope {
+    pub fn reader_scope(&self) -> &ScopeFilter {
         self.authority.reader_scope()
     }
 

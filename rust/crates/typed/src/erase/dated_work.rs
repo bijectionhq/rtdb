@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 use rtdb_value::{
     coord::{Cut, DatabaseId, TimedCut},
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -17,7 +17,7 @@ use earliest_end::{committed_origin, earliest_end, finite, fixed_expiry, request
 /// value forward across forks, restores, and admitted loss successors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DatedUnitAdmission {
-    unit: UnitDigest,
+    unit: KeyId,
     founder: DatabaseId,
     origin: TimedCut,
     expires_at: Timestamp,
@@ -25,11 +25,11 @@ pub struct DatedUnitAdmission {
 
 impl DatedUnitAdmission {
     /// Reconstructs evidence from its authenticated ordered frame.
-    pub fn from_committed(unit: UnitDigest, founder: DatabaseId, origin: TimedCut, expires_at: Timestamp) -> Self {
+    pub fn from_committed(unit: KeyId, founder: DatabaseId, origin: TimedCut, expires_at: Timestamp) -> Self {
         Self { unit, founder, origin, expires_at }
     }
 
-    pub fn unit(&self) -> UnitDigest { self.unit }
+    pub fn unit(&self) -> KeyId { self.unit }
     pub fn founder(&self) -> DatabaseId { self.founder }
     pub fn origin(&self) -> TimedCut { self.origin }
     pub fn expires_at(&self) -> Timestamp { self.expires_at }
@@ -69,7 +69,7 @@ pub struct OpenedDatedWork<'a> {
     pub request: RequestExpiry<'a>,
     pub witnessed_lower: Option<Timestamp>,
     pub mint_window_micros: Option<NonZeroU64>,
-    pub units: BTreeMap<UnitDigest, UnitEvidence>,
+    pub units: BTreeMap<KeyId, UnitEvidence>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -94,7 +94,7 @@ impl AdmittedWork {
 /// The shared hosted and embedded decision, after exact committed retry and
 /// authorization. The owner supplies the exact selected effect's written units.
 pub fn admit(
-    request: RequestIdentity<'_>, founder: DatabaseId, decision: TimedCut, written: &BTreeSet<UnitDigest>,
+    request: RequestIdentity<'_>, founder: DatabaseId, decision: TimedCut, written: &BTreeSet<KeyId>,
     evidence: OpenedDatedWork<'_>,
 ) -> Result<AdmittedWork, Refusal> {
     let OpenedDatedWork { request: expiry, witnessed_lower, mint_window_micros, units } = evidence;
@@ -155,7 +155,7 @@ mod tests {
 
     const DATABASE: DatabaseId = DatabaseId([6; 16]);
     const FOUNDER: DatabaseId = DatabaseId([1; 16]);
-    const UNIT: UnitDigest = UnitDigest([7; 32]);
+    const UNIT: KeyId = KeyId([7; 32]);
     const REQUEST: RequestIdentity<'static> =
         RequestIdentity { database: DATABASE, namespace: Some([9; 32]), key: b"original", fingerprint: [2; 32] };
 

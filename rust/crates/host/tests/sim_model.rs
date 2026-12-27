@@ -1974,7 +1974,7 @@ async fn typed_batches(world: &World) {
     use batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
     use rtdb_index::projection::OtherBuild;
     use rtdb_typed::{erase::binding, submit::{Alternative, Evidence, Mutation, Submit}};
-    use rtdb_value::{coord::{DatabaseId, LogId}, labels::DecisionVisibility, retry_identity::RetryIdentity};
+    use rtdb_value::{coord::{DatabaseId, LogId}, scope::DecisionScope, retry_identity::RetryIdentity};
 
     const QUARTER: i64 = 5_000;
     const ROWS: &str = "SELECT _id, amount, note FROM app.pairs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME ALL";
@@ -1995,7 +1995,7 @@ async fn typed_batches(world: &World) {
                 let epoch = handle.adapter_writer().await?.epoch;
                 let options = rtdb_tx::adapter::AdapterSubmitOptions { fence_actor: Some(ACTOR), ..Default::default() };
                 handle.adapter_submit_ordered(
-                    epoch, [7; 32], submit.clone(), None, DecisionVisibility::unrestricted(), Default::default(), None, options,
+                    epoch, [7; 32], submit.clone(), None, DecisionScope::unrestricted(), Default::default(), None, options,
                     Default::default(), None, None, None,
                 ).await
             };
@@ -3312,7 +3312,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
         model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
         submit::{self as adapter, Evidence, Guard, Refusal, Term},
     };
-    use rtdb_value::labels::DecisionVisibility;
+    use rtdb_value::scope::DecisionScope;
 
     for seed in 1..=6u64 {
         let (deterministic, clock) = ticking_effects(seed ^ 0xCA55_0000);
@@ -3380,7 +3380,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                     within: None,
                 };
                 handle
-                    .adapter_submit(epoch, [7; 32], req, None, DecisionVisibility::unrestricted())
+                    .adapter_submit(epoch, [7; 32], req, None, DecisionScope::unrestricted())
                     .await
                     .unwrap()
                     .0

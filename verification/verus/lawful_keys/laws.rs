@@ -1,4 +1,4 @@
-use crate::{coord::DatabaseId, id::TableRef, lawful_keys::*, lookup::at, unit_digest::UnitDigest};
+use crate::{coord::DatabaseId, id::TableRef, lawful_keys::*, lookup::at, key_id::KeyId};
 use std::collections::BTreeMap;
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*};
 
@@ -40,7 +40,7 @@ pub fn one_database_is_found_and_no_other(held: DatabaseId, value: u64, key: &Da
     one_key_is_found_and_no_other(held, value, key)
 }
 
-pub fn one_unit_is_found_and_no_other(held: UnitDigest, value: u64, key: &UnitDigest) -> (out: Option<u64>)
+pub fn one_unit_is_found_and_no_other(held: KeyId, value: u64, key: &KeyId) -> (out: Option<u64>)
     ensures out == if held == *key { Some(value) } else { None::<u64> },
 {
     proof { units_are_ordered(); }

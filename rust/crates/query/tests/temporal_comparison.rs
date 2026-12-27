@@ -15,7 +15,7 @@ fn zoned_context(timezone: &str) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), timezone,
-        rtdb_value::labels::ReaderScope::Unrestricted,
+        rtdb_value::scope::ScopeFilter::Unrestricted,
         QueryOptions { batch_rows: 1, sort_memory_bytes: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 fn values(rows: Vec<Value>) -> Arc<Relation> {

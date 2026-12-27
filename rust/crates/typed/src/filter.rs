@@ -1320,7 +1320,7 @@ mod witness_tests {
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
     use crate::summary_witness::SummaryWitness;
-    use rtdb_value::{coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
+    use rtdb_value::{coord::{Cut, TimedCut}, scope::ScopeFilter, timestamp::Timestamp};
 
     #[test]
     fn only_a_condition_on_the_whole_answer_moves_the_expiry_instant() {
@@ -1342,7 +1342,7 @@ mod witness_tests {
     fn typed_witness_retains_the_qualified_name_and_valid_selector_encoding() {
         let table = TableName::new("app", "docs").unwrap();
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
-        let scope = ReaderScope::Unrestricted;
+        let scope = ScopeFilter::Unrestricted;
         let selection = WitnessSelection {
             table: table.clone(),
             places: BTreeSet::from([b"here".to_vec()]),

@@ -10,7 +10,7 @@ use rtdb_session::{ServingScope, node_runtime::NodeServices};
 use rtdb_tx::transact::{CatalogEffect, Declaration, Effects, Guard, GuardedWrite, RowEffect, Version, Window};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::valid_time::{ValidTime, ValidTimeBound};
-use rtdb_value::{error::Result, id::{EntityId, TableRef}, labels::{LabelScope, Visibility}, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::Result, id::{EntityId, TableRef}, scope::{ScopeGrant, ScopeTagColumn}, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 #[path = "support/placed.rs"]
@@ -251,7 +251,7 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
     };
 
     // Declare visibility on `secret` before writing it, then write aged rows (valid [0, 10*DAY)) to `aged` and `secret`.
-    placed.transact("rtdb", vec![declare("secret", Declaration::Visibility(Visibility { column: "label".into() }))]).await;
+    placed.transact("rtdb", vec![declare("secret", Declaration::Visibility(ScopeTagColumn { column: "label".into() }))]).await;
     placed.put_valid("rtdb", "aged", vec![document(1, "old")], valid(0, 10 * DAY)).await;
     placed.put_valid("rtdb", "secret", vec![labelled_doc(1, b"top", "classified")], valid(0, 10 * DAY)).await;
     // Also give `secret` row 1 a later `public` version so skipping aged runs would see `{public}` and admit an erase.
@@ -283,7 +283,7 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
 
     // 3. A label-limited writer scoped only to `public` cannot overwrite over a past interval or erase the aged `top` row.
     let public_scope = ServingScope {
-        labels: LabelScope { read: BTreeSet::from([b"public".to_vec()]), write: BTreeSet::from([b"public".to_vec()]) },
+        labels: ScopeGrant { read: BTreeSet::from([b"public".to_vec()]), write: BTreeSet::from([b"public".to_vec()]) },
         receipt_namespace: [9; 32],
         hold: None,
     };
@@ -315,7 +315,7 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
     }
 
     // 4. Declaring a visibility column over `aged` (which holds only aged compacted rows) is refused.
-    match write(&placed, 15, vec![], declare("aged", Declaration::Visibility(Visibility { column: "label".into() }))).await {
+    match write(&placed, 15, vec![], declare("aged", Declaration::Visibility(ScopeTagColumn { column: "label".into() }))).await {
         Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::VISIBILITY_DECLARATION),
         other => panic!("declaring visibility on a table with aged compacted rows must be refused, got {other:?}"),
     }

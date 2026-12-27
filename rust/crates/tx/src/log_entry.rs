@@ -46,7 +46,7 @@ impl FrameClass for HoldFrame<'_> {
 
 fn transaction_holds(tx: &crate::transact::ResolvedTransact) -> HoldWrites {
     let mut holds = hold_writes(tx.effects());
-    holds.units.extend(tx.metadata().instant_units().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0));
+    holds.units.extend(tx.metadata().instant_units().map(|unit| rtdb_value::key_id::KeyId::of(unit).0));
     holds
 }
 

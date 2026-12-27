@@ -3,7 +3,7 @@
 //! a query remains a subtree after restriction, independent of edit or block order.
 use std::sync::Arc;
 
-use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::Version, error::Result, scope::RowAccess, timestamp::Timestamp, key_id::KeyId};
 use sha2::{Digest, Sha256};
 
 use super::{Address, Admission, AnswerErasure, PLACE, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
@@ -129,7 +129,7 @@ struct Node {
     piece: Piece,
     // None means heterogeneous. A leaf always supplies both exact sets.
     label: Option<Arc<[u8]>>,
-    units: Option<Arc<[UnitDigest]>>,
+    units: Option<Arc<[KeyId]>>,
     // None denotes an unbounded deadline, later than every signed timestamp.
     earliest: Option<i64>,
     latest: Option<i64>,
@@ -181,7 +181,7 @@ impl Node {
         }
     }
 
-    fn visit(&self, window: Span, gap: Span, time: Timestamp, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
+    fn visit(&self, window: Span, gap: Span, time: Timestamp, visit: &mut impl FnMut(&Self, &[KeyId]) -> Result<Visit>) -> Result<()> {
         if gap.excludes(self.piece.span) || !stands(self.latest, time.0) { return Ok(()); }
         if self.piece.span.intact_in(gap, window) && let Some(units) = &self.units
             && let Visit::Done = visit(self, units)?
@@ -207,7 +207,7 @@ impl Index {
         let leaf = Arc::new(Node {
             piece: Piece::leaf(version, sample),
             label: Some(Arc::from(sample.label.as_slice())),
-            units: Some(sample.units.iter().map(|u| UnitDigest::of(u)).collect()),
+            units: Some(sample.units.iter().map(|u| KeyId::of(u)).collect()),
             earliest: deadline,
             latest: deadline,
             children: None,
@@ -232,7 +232,7 @@ impl Index {
     // Each surviving append lies inside exactly one displaced interval.
     // Walk the complement in order.
     fn gaps(&self, window: Span, overlay: &Reduction, time: Timestamp,
-        mut visit: impl FnMut(&Node, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
+        mut visit: impl FnMut(&Node, &[KeyId]) -> Result<Visit>) -> Result<()> {
         let Some(root) = &self.0 else { return Ok(()) };
         let mut lo = window.lo;
         while let Some((first, last)) = overlay.next_gap(lo, window.hi) {
@@ -250,7 +250,7 @@ impl Index {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn cover(
         &self, overlay: &Reduction, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
-        place: &[u8], closed: impl Fn(&UnitDigest) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
+        place: &[u8], closed: impl Fn(&KeyId) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
     ) -> Result<Stream> {
         let mut stream = Stream::default();
         let Some(window) = Span::new(lo, hi) else { return Ok(stream) };
@@ -365,7 +365,7 @@ mod tests {
             false
         }, &mut AnswerErasure::default(), &mut budget).unwrap();
         assert_eq!(visits.get(), 1);
-        assert_eq!(budget.charged(), std::mem::size_of::<UnitDigest>() as u64);
+        assert_eq!(budget.charged(), std::mem::size_of::<KeyId>() as u64);
 
         let mut staged = Stream::default();
         for at in 0..256 {
@@ -411,7 +411,7 @@ mod tests {
         last.units = [vec![2; 8]].into();
         last.label = vec![3];
         index.put(Version(1), &last);
-        let unit = UnitDigest::of(&[2; 8]);
+        let unit = KeyId::of(&[2; 8]);
         let labels = [vec![9]].into();
         let mut held = AnswerErasure::default();
         let mut budget = Workspace::unlimited();
@@ -422,8 +422,8 @@ mod tests {
                 &mut custody, &mut account).unwrap();
             assert_eq!(digest(selected), digest(cover(&index, 0, 0)));
             assert!(!custody.contains_unit(&unit));
-            assert!(custody.contains_unit(&UnitDigest::of(&[1; 8])));
-            assert_eq!(account.peak(), std::mem::size_of::<UnitDigest>() as u64);
+            assert!(custody.contains_unit(&KeyId::of(&[1; 8])));
+            assert_eq!(account.peak(), std::mem::size_of::<KeyId>() as u64);
         }
         assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
             &mut held, &mut Workspace::new(0)).is_err());
@@ -431,6 +431,6 @@ mod tests {
         index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
             &mut held, &mut budget).unwrap();
         assert!(held.intersects(|u| *u == unit, |_, _| false));
-        assert_eq!(budget.charged(), 2 * std::mem::size_of::<UnitDigest>() as u64);
+        assert_eq!(budget.charged(), 2 * std::mem::size_of::<KeyId>() as u64);
     }
 }

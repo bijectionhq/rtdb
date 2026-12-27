@@ -127,7 +127,7 @@ impl Resolutions {
 /// the image still carries an inline row of a unit in `closed`: a reflected position alone cannot attest to a completed
 /// inline rewrite.
 pub(super) fn resolved(
-    image: &DbHead, resolutions: &Resolutions, closed: &BTreeSet<rtdb_value::unit_digest::UnitDigest>,
+    image: &DbHead, resolutions: &Resolutions, closed: &BTreeSet<rtdb_value::key_id::KeyId>,
 ) -> Result<Option<u64>> {
     let clean_from = super::frame_bound::reflected(image.head().basis.version().0, resolutions.order(image));
     let series = image.instant_series();
@@ -573,7 +573,7 @@ impl Collector {
     async fn image_awaits_writer(
         &self, image: &DbHead, entry: &erase_ledger::Entry, member: Uuid, issuer: Uuid, position: u64,
     ) -> Result<bool> {
-        let closed: BTreeSet<_> = entry.units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let closed: BTreeSet<_> = entry.units.iter().copied().map(rtdb_value::key_id::KeyId).collect();
         let resolutions = self.resolutions(member, issuer, position).await?;
         let turn = resolved(image, &resolutions, &closed)?
             .map(|from| image.reservation_register().holds_turn_from(from));
@@ -734,7 +734,7 @@ impl Collector {
         let mut own_versions = BTreeMap::new();
         let mut model_head: Option<(bool, DbHead)> = None;
         let cache = crate::storage::page_cache(self.storage.options());
-        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::key_id::KeyId).collect();
         let resolutions = self.resolutions(member, issuer, position).await?;
         for &(owner, at, digest) in roots {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(None) };

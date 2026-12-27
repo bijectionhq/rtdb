@@ -11,7 +11,7 @@ use rtdb_fold_persisted::read::Read;
 use rtdb_domain::claim::ClaimReads;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_value::{error::Result, timestamp::Timestamp};
-use rtdb_value::{error::Anomaly, id::TableRef, labels::DecisionVisibility};
+use rtdb_value::{error::Anomaly, id::TableRef, scope::DecisionScope};
 use rtdb_value::walks;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -143,7 +143,7 @@ fn document_verb(write: ArrowDocumentWrite) -> IntentVerb {
 }
 
 pub trait Resolver: Send + Sync {
-    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>>;
+    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionScope) -> Result<Box<dyn ResolutionBatch>>;
 }
 
 /// Funded batches from the same statement execution that staged a mutation.

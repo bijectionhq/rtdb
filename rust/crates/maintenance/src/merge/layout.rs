@@ -107,12 +107,12 @@ impl EventFileWriter {
 enum Ownership {
     #[default]
     Empty,
-    Pure(rtdb_value::unit_digest::UnitDigest),
+    Pure(rtdb_value::key_id::KeyId),
     Shared,
 }
 
 impl Ownership {
-    fn observe(&mut self, units: &[rtdb_value::unit_digest::UnitDigest]) {
+    fn observe(&mut self, units: &[rtdb_value::key_id::KeyId]) {
         let same = matches!((&*self, units), (Self::Pure(previous), [unit]) if previous == unit);
         *self = match (layout_step::owner(matches!(self, Self::Empty), units.len(), same), units) {
             (Owner::One, [unit]) => Self::Pure(*unit),
@@ -121,7 +121,7 @@ impl Ownership {
     }
 
     /// The unit that owns a whole file. Only a Parquet file is given to one.
-    fn compartment(self, format: DataFormat) -> Option<rtdb_value::unit_digest::UnitDigest> {
+    fn compartment(self, format: DataFormat) -> Option<rtdb_value::key_id::KeyId> {
         match self {
             Self::Pure(unit) if matches!(format, DataFormat::Parquet) => Some(unit),
             _ => None,
@@ -444,7 +444,7 @@ impl StreamingTrie {
 }
 
 pub(crate) struct Normalized {
-    pub(crate) compartment: Option<rtdb_value::unit_digest::UnitDigest>,
+    pub(crate) compartment: Option<rtdb_value::key_id::KeyId>,
     pub(crate) data: SpilledFile,
     pub(crate) format: DataFormat,
     pub(crate) metadata: SpilledFile,
@@ -686,9 +686,9 @@ mod recency_cell_tests {
 
     #[test]
     fn exclusive_ownership_requires_every_final_row() {
-        use rtdb_value::unit_digest::UnitDigest;
-        let a = UnitDigest::of(b"a");
-        let b = UnitDigest::of(b"b");
+        use rtdb_value::key_id::KeyId;
+        let a = KeyId::of(b"a");
+        let b = KeyId::of(b"b");
         for mixed in [vec![], vec![b], vec![a, b]] {
             let mut ownership = Ownership::Empty;
             ownership.observe(&[a]);

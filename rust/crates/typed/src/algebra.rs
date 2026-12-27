@@ -24,7 +24,7 @@ pub use evidence::{
     MaintainedKind, MaintainedLiveCheck, MaintainedScopeBinding, RequestedApproximation, RequestedProperties,
 };
 pub use properties::{
-    Approximation, Basis, Bounds, CompositionRefusal, Continuation, CursorBinding, Dependency, Disclosure, FastPathRefusal,
+    Approximation, Basis, Bounds, CompositionRefusal, Continuation, CursorBinding, Dependency, ScopeAdmission, FastPathRefusal,
     Identity, Maintenance, Multiplicity, MultiplicityNeed, Order, OrderTerm, Properties, RankOrder, Requirements,
     ScopedMaintenanceObligations, ValidTime,
 };
@@ -76,7 +76,7 @@ fn weighed(weight_aware: bool, requires_exact: bool) -> Requirements {
     }
 }
 
-impl Disclosure {
+impl ScopeAdmission {
     pub const PUBLIC: Self = Self {
         per_row_admitted: false,
         clear_fields_only: true,
@@ -104,7 +104,7 @@ impl Default for Requirements {
             requires_atemporal_or_fixed: false,
             requires_identity: false,
             requires_tie_broken_order: false,
-            allows_per_row_disclosure: true,
+            allows_per_row_admission: true,
             allows_erasure_sensitive: true,
             requires_workspace_charge: false,
         }
@@ -125,12 +125,12 @@ impl Properties {
         leading: Vec<String>,
         descending: bool,
         valid_time: ValidTime,
-        disclosure: Disclosure,
+        scope_admission: ScopeAdmission,
         paged: bool,
         logical_limit: Option<u64>,
     ) -> Self {
-        let clock_bound = algebra_step::clock_bound(valid_time.requires_clock_invalidation(), disclosure.expiry_enforced);
-        let erasure_bound = disclosure.erasure_unit_sensitive;
+        let clock_bound = algebra_step::clock_bound(valid_time.requires_clock_invalidation(), scope_admission.expiry_enforced);
+        let erasure_bound = scope_admission.erasure_unit_sensitive;
         let identity = match valid_time {
             ValidTime::Atemporal => Identity::FactId,
             ValidTime::FixedInstant | ValidTime::MovingPresent | ValidTime::Interval { .. } => {
@@ -143,7 +143,7 @@ impl Properties {
             identity,
             multiplicity: Multiplicity::Unique,
             valid_time,
-            disclosure,
+            scope_admission,
             dependency: Dependency::snapshot(clock_bound, erasure_bound),
             approximation: Approximation::Exact,
             continuation,
@@ -160,12 +160,12 @@ impl Properties {
     pub fn ranked(
         kind: RankOrder,
         approximation: Approximation,
-        disclosure: Disclosure,
+        scope_admission: ScopeAdmission,
         paged: bool,
         logical_limit: Option<u64>,
     ) -> Result<Self, CompositionRefusal> {
-        if !disclosure.clear_fields_only {
-            return Err(CompositionRefusal::DisclosureUnsatisfied);
+        if !scope_admission.clear_fields_only {
+            return Err(CompositionRefusal::ScopeUnsatisfied);
         }
         // Recall-bounded approximate vector reads forbid exact continuation paging.
         if algebra_step::pages_approximately(paged, approximation.is_recall_bounded()) {
@@ -178,11 +178,11 @@ impl Properties {
             identity: Identity::FactId,
             multiplicity: Multiplicity::Unique,
             valid_time: ValidTime::Atemporal,
-            disclosure,
+            scope_admission,
             dependency: Dependency {
                 maintenance: Maintenance::RankedLookahead { calibrated },
-                clock_bound: disclosure.expiry_enforced,
-                erasure_bound: disclosure.erasure_unit_sensitive,
+                clock_bound: scope_admission.expiry_enforced,
+                erasure_bound: scope_admission.erasure_unit_sensitive,
             },
             approximation,
             continuation,
@@ -198,17 +198,17 @@ impl Properties {
     /// Properties of a resolved temporal timeline alignment or overlap walk.
     pub const fn temporal_timeline(
         valid_time: ValidTime,
-        disclosure: Disclosure,
+        scope_admission: ScopeAdmission,
         logical_limit: Option<u64>,
     ) -> Self {
-        let clock_bound = algebra_step::clock_bound(valid_time.requires_clock_invalidation(), disclosure.expiry_enforced);
+        let clock_bound = algebra_step::clock_bound(valid_time.requires_clock_invalidation(), scope_admission.expiry_enforced);
         Self {
             order: Order::ValidTime { ascending: true },
             identity: Identity::EntitySlice,
             multiplicity: Multiplicity::Unique,
             valid_time,
-            disclosure,
-            dependency: Dependency::snapshot(clock_bound, disclosure.erasure_unit_sensitive),
+            scope_admission,
+            dependency: Dependency::snapshot(clock_bound, scope_admission.erasure_unit_sensitive),
             approximation: Approximation::Exact,
             continuation: Continuation::None,
             bounds: Bounds {
@@ -241,7 +241,7 @@ pub fn compose_filter(
     clear_tested_fields: bool,
 ) -> Result<Properties, CompositionRefusal> {
     if !clear_tested_fields {
-        return Err(CompositionRefusal::DisclosureUnsatisfied);
+        return Err(CompositionRefusal::ScopeUnsatisfied);
     }
     if let FilterPlacement::PushedIntoRight { join_mode: Mode::Left | Mode::Anti } = placement {
         return Err(CompositionRefusal::UnsafePredicatePushdown);
@@ -272,7 +272,7 @@ pub fn compose_project(
     spec: &ProjectSpec,
 ) -> Result<Properties, CompositionRefusal> {
     if !spec.clear_fields {
-        return Err(CompositionRefusal::DisclosureUnsatisfied);
+        return Err(CompositionRefusal::ScopeUnsatisfied);
     }
     input.satisfies(Requirements::default())?;
     if algebra_step::merges_counts(rows_of(input.multiplicity), spec.drops_key_columns) {
@@ -287,7 +287,7 @@ pub fn compose_project(
         identity,
         multiplicity,
         valid_time: input.valid_time,
-        disclosure: input.disclosure,
+        scope_admission: input.scope_admission,
         dependency: input.dependency,
         approximation: input.approximation,
         continuation,
@@ -301,7 +301,7 @@ pub fn compose_computed(
     clear_referenced_fields: bool,
 ) -> Result<Properties, CompositionRefusal> {
     if !clear_referenced_fields {
-        return Err(CompositionRefusal::DisclosureUnsatisfied);
+        return Err(CompositionRefusal::ScopeUnsatisfied);
     }
     input.satisfies(Requirements::default())?;
     Ok(input.clone())
@@ -332,13 +332,13 @@ pub fn compose_join(
     spec: JoinSpec,
 ) -> Result<Properties, CompositionRefusal> {
     if !spec.clear_keys {
-        return Err(CompositionRefusal::DisclosureUnsatisfied);
+        return Err(CompositionRefusal::ScopeUnsatisfied);
     }
     let req = weighed(spec.weight_aware, false);
     left.satisfies(req)?;
     right.satisfies(req)?;
 
-    let Basis { valid_time, disclosure, dependency } = left.basis().join(right.basis());
+    let Basis { valid_time, scope_admission, dependency } = left.basis().join(right.basis());
 
     let approximation = left.approximation.join(right.approximation);
 
@@ -364,7 +364,7 @@ pub fn compose_join(
         identity,
         multiplicity,
         valid_time,
-        disclosure,
+        scope_admission,
         dependency,
         approximation,
         continuation,
@@ -412,7 +412,7 @@ pub fn compose_group(
     spec: GroupSpec,
 ) -> Result<Properties, CompositionRefusal> {
     if !spec.clear_fields {
-        return Err(CompositionRefusal::DisclosureUnsatisfied);
+        return Err(CompositionRefusal::ScopeUnsatisfied);
     }
     input.satisfies(weighed(spec.weight_aware, true))?;
     let terms = spec
@@ -426,13 +426,13 @@ pub fn compose_group(
     } else {
         spec.continuation
     };
-    let dependency = input.dependency.resting_on(input.valid_time, input.disclosure);
+    let dependency = input.dependency.resting_on(input.valid_time, input.scope_admission);
     Ok(Properties {
         order: Order::GroupKey { terms, key_tie_broken: true },
         identity: Identity::GroupKey,
         multiplicity,
         valid_time: input.valid_time,
-        disclosure: input.disclosure,
+        scope_admission: input.scope_admission,
         dependency,
         approximation: input.approximation,
         continuation,
@@ -516,7 +516,7 @@ pub struct WindowAlgebraSpec {
 
 /// Compose a partitioned window (`deduplicate` or competition `rank`) over an input.
 ///
-/// Enforces exactness and clear-field disclosure, preserves or collapses multiplicity
+/// Enforces exactness and clear-field scope admission, preserves or collapses multiplicity
 /// truthfully (`Unique` for `deduplicate`, `CountedBag` or `Bag` for `rank`), forbids
 /// incremental delta maintenance (`Maintenance::SnapshotOnly`), and reports honest
 /// pagination (`OrderedSeek` only for streaming index walks; `RecomputesPerPage` for
@@ -526,7 +526,7 @@ pub fn compose_window(
     spec: WindowAlgebraSpec,
 ) -> Result<Properties, CompositionRefusal> {
     if !spec.clear_fields {
-        return Err(CompositionRefusal::DisclosureUnsatisfied);
+        return Err(CompositionRefusal::ScopeUnsatisfied);
     }
     input.satisfies(weighed(true, true))?;
     let multiplicity = multiplicity_of(algebra_step::window_rows(
@@ -534,13 +534,13 @@ pub fn compose_window(
     ));
     let paging = algebra_step::window_paging(spec.paged, spec.pending_erasure, spec.streaming_index);
     let dependency = Dependency { maintenance: Maintenance::SnapshotOnly, ..input.dependency }
-        .resting_on(input.valid_time, input.disclosure);
+        .resting_on(input.valid_time, input.scope_admission);
     Ok(Properties {
         order: Order::GroupKey { terms: Vec::new(), key_tie_broken: true },
         identity: Identity::Anonymous,
         multiplicity,
         valid_time: input.valid_time,
-        disclosure: input.disclosure,
+        scope_admission: input.scope_admission,
         dependency,
         approximation: input.approximation,
         continuation: continuation_of(paging),
@@ -755,7 +755,7 @@ impl DeliveredProperties {
 /// Compose a bag union (`UNION ALL`) of two or more inputs evaluated at the same cut.
 ///
 /// Refuses empty/singleton branch lists or unweighted [`Multiplicity::CountedBag`] inputs,
-/// preserves componentwise-OR disclosure, clock, erasure, and weakest approximation across
+/// preserves componentwise-OR scope admission, clock, erasure, and weakest approximation across
 /// every branch, and delivers [`Order::Unordered`], [`Identity::Anonymous`], and
 /// [`Multiplicity::Bag`].
 pub fn compose_union_all(
@@ -764,7 +764,7 @@ pub fn compose_union_all(
     logical_limit: Option<u64>,
 ) -> Result<Properties, CompositionRefusal> {
     let (Some((first, others)), 2..) = (branches.split_first(), branches.len()) else {
-        return Err(CompositionRefusal::DisclosureUnsatisfied);
+        return Err(CompositionRefusal::ScopeUnsatisfied);
     };
     let req = weighed(false, false);
     first.satisfies(req)?;
@@ -777,7 +777,7 @@ pub fn compose_union_all(
         approximation = approximation.join(branch.approximation);
         bounds = bounds.join(branch.bounds, logical_limit);
     }
-    let Basis { valid_time, disclosure, dependency } = basis;
+    let Basis { valid_time, scope_admission, dependency } = basis;
     let continuation = continuation_of(algebra_step::joined_paging(approximation.is_recall_bounded(), pending_erasure, false));
     bounds.logical_limit = logical_limit;
     Ok(Properties {
@@ -785,7 +785,7 @@ pub fn compose_union_all(
         identity: Identity::Anonymous,
         multiplicity: Multiplicity::Bag,
         valid_time,
-        disclosure,
+        scope_admission,
         dependency,
         approximation,
         continuation,
@@ -806,7 +806,7 @@ pub fn compose_order_limit(
     spec: OrderLimitSpec,
 ) -> Result<Properties, CompositionRefusal> {
     if !spec.clear_order_fields {
-        return Err(CompositionRefusal::DisclosureUnsatisfied);
+        return Err(CompositionRefusal::ScopeUnsatisfied);
     }
     input.satisfies(Requirements {
         multiplicity: MultiplicityNeed::Any,
@@ -834,7 +834,7 @@ mod tests {
     use crate::read::ExactFallback;
 
     fn public_scan(col: &str) -> Properties {
-        Properties::index_scan(vec![col.into()], false, ValidTime::Atemporal, Disclosure::PUBLIC, true, Some(1024))
+        Properties::index_scan(vec![col.into()], false, ValidTime::Atemporal, ScopeAdmission::PUBLIC, true, Some(1024))
     }
 
     #[test]
@@ -844,7 +844,7 @@ mod tests {
             vec!["id".into()],
             false,
             ValidTime::MovingPresent,
-            Disclosure {
+            ScopeAdmission {
                 per_row_admitted: true,
                 clear_fields_only: true,
                 erasure_unit_sensitive: true,
@@ -870,9 +870,9 @@ mod tests {
         .unwrap();
         assert_eq!(joined.order, Order::Unordered);
         assert_eq!(joined.valid_time, ValidTime::MovingPresent);
-        assert!(joined.disclosure.per_row_admitted);
-        assert!(joined.disclosure.erasure_unit_sensitive);
-        assert!(joined.disclosure.expiry_enforced);
+        assert!(joined.scope_admission.per_row_admitted);
+        assert!(joined.scope_admission.erasure_unit_sensitive);
+        assert!(joined.scope_admission.expiry_enforced);
         assert!(joined.dependency.clock_bound);
         assert!(joined.dependency.erasure_bound);
         assert!(joined.continuation.recomputes_per_page());
@@ -1031,7 +1031,7 @@ mod tests {
         let exact_fb = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::ExactFallback(ExactFallback::ReaderScope),
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             true,
             Some(32),
         )
@@ -1046,7 +1046,7 @@ mod tests {
             Properties::ranked(
                 RankOrder::VectorDistance,
                 Approximation::RecallBounded { truncated: true },
-                Disclosure::PUBLIC,
+                ScopeAdmission::PUBLIC,
                 true,
                 Some(32),
             ),
@@ -1057,7 +1057,7 @@ mod tests {
         let approx = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::RecallBounded { truncated: true },
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             Some(32),
         )
@@ -1088,7 +1088,7 @@ mod tests {
     fn c01_4_counterexample_clock_and_erasure_dependencies_survive_composition() {
         let timeline = Properties::temporal_timeline(
             ValidTime::MovingPresent,
-            Disclosure {
+            ScopeAdmission {
                 per_row_admitted: false,
                 clear_fields_only: true,
                 erasure_unit_sensitive: true,
@@ -1171,7 +1171,7 @@ mod tests {
             vec!["entity".into()],
             false,
             ValidTime::FixedInstant,
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             Some(64),
         );
@@ -1235,7 +1235,7 @@ mod tests {
         let approx_props = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::RecallBounded { truncated: true },
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             Some(16),
         )
@@ -1257,7 +1257,7 @@ mod tests {
             Err(CompositionRefusal::ApproximateNotAllowed)
         );
 
-        // RecallBoundedAllowed admitted -> runtime fallback to ExactFallback(ReaderScope) succeeds
+        // RecallBoundedAllowed admitted -> runtime fallback to ExactFallback(ScopeFilter) succeeds
         // and records exact_by_fallback rather than recall-bounded approximation.
         let admitted = AdmittedPlan::admit(
             RequestedProperties {
@@ -1310,13 +1310,13 @@ mod tests {
     }
 
     #[test]
-    fn compose_union_all_propagates_disclosure_and_refuses_counted_bag() {
+    fn compose_union_all_propagates_scope_admission_and_refuses_counted_bag() {
         let public = public_scan("k");
         let governed = Properties::index_scan(
             vec!["k".into()],
             false,
             ValidTime::MovingPresent,
-            Disclosure {
+            ScopeAdmission {
                 per_row_admitted: true,
                 clear_fields_only: true,
                 erasure_unit_sensitive: true,
@@ -1330,9 +1330,9 @@ mod tests {
         assert_eq!(unioned.identity, Identity::Anonymous);
         assert_eq!(unioned.multiplicity, Multiplicity::Bag);
         assert_eq!(unioned.valid_time, ValidTime::MovingPresent);
-        assert!(unioned.disclosure.per_row_admitted);
-        assert!(unioned.disclosure.erasure_unit_sensitive);
-        assert!(unioned.disclosure.expiry_enforced);
+        assert!(unioned.scope_admission.per_row_admitted);
+        assert!(unioned.scope_admission.erasure_unit_sensitive);
+        assert!(unioned.scope_admission.expiry_enforced);
         assert!(unioned.dependency.clock_bound);
         assert!(unioned.dependency.erasure_bound);
 
@@ -1354,7 +1354,7 @@ mod tests {
     /// A view of the present holds one instant of each row, so it answers for no input that is read over an interval.
     #[test]
     fn a_present_input_does_not_hide_an_interval_beside_it() {
-        let scan = |valid_time| Properties::index_scan(vec!["k".into()], false, valid_time, Disclosure::PUBLIC, false, Some(64));
+        let scan = |valid_time| Properties::index_scan(vec!["k".into()], false, valid_time, ScopeAdmission::PUBLIC, false, Some(64));
         let present = scan(ValidTime::MovingPresent);
         let series = scan(ValidTime::Interval { closed: false });
         let spec = || JoinSpec {
@@ -1414,7 +1414,7 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::MovingPresent,
-            Disclosure {
+            ScopeAdmission {
                 per_row_admitted: true,
                 clear_fields_only: true,
                 erasure_unit_sensitive: true,
@@ -1515,7 +1515,7 @@ mod tests {
                     truncated: false,
                 },
             ),
-            Err(CompositionRefusal::DisclosureUnsatisfied)
+            Err(CompositionRefusal::ScopeUnsatisfied)
         );
 
         // Adverse 2: Same read digest & authorization, changed cut -> cannot reuse evidence_a.
@@ -1533,7 +1533,7 @@ mod tests {
                     truncated: false,
                 },
             ),
-            Err(CompositionRefusal::DisclosureUnsatisfied)
+            Err(CompositionRefusal::ScopeUnsatisfied)
         );
 
         // Adverse 3: Stale live-head epoch between preparation and delivery -> EpochDrifted.
@@ -1599,7 +1599,7 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::Interval { closed: true },
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             Some(64),
         );
@@ -1620,7 +1620,7 @@ mod tests {
             (RankOrder::TextBm25, Approximation::Exact),
             (RankOrder::FusedScore, Approximation::DepthTruncated),
         ] {
-            let props = Properties::ranked(kind, approx, Disclosure::PUBLIC, false, Some(16)).unwrap();
+            let props = Properties::ranked(kind, approx, ScopeAdmission::PUBLIC, false, Some(16)).unwrap();
             let admitted = AdmittedPlan::admit(
                 RequestedProperties {
                     multiplicity: Multiplicity::Unique,
@@ -1682,7 +1682,7 @@ mod tests {
         let approx_vec = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::RecallBounded { truncated: true },
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             Some(16),
         )
@@ -1881,7 +1881,7 @@ mod tests {
             Err(CompositionRefusal::InconsistentDelivery)
         );
 
-        // Adverse 4: FallbackReason disclosure partitioning keeps data/cache reasons non-policy-only.
+        // Adverse 4: FallbackReason scope admission partitioning keeps data/cache reasons non-policy-only.
         assert!(FallbackReason::StagedWrites.is_policy_only());
         assert!(FallbackReason::ScopeExcluded.is_policy_only());
         assert!(FallbackReason::ShapeIneligible.is_policy_only());
@@ -1894,14 +1894,14 @@ mod tests {
 
     #[test]
     fn ranked_join_top_k_maintenance_admits_exact_and_refuses_approximate_or_plain_join() {
-        let followed = |leading: &str, disclosure| {
+        let followed = |leading: &str, scope_admission| {
             let mut scan = Properties::index_scan(
-                vec![leading.to_owned()], false, ValidTime::Atemporal, disclosure, true, Some(20),
+                vec![leading.to_owned()], false, ValidTime::Atemporal, scope_admission, true, Some(20),
             );
             scan.dependency.maintenance = Maintenance::DeltaMaintained;
             scan
         };
-        let right_public = followed("docId", Disclosure::PUBLIC);
+        let right_public = followed("docId", ScopeAdmission::PUBLIC);
         let join_spec = JoinSpec {
             mode: Mode::Inner,
             right_unique: true,
@@ -1920,7 +1920,7 @@ mod tests {
             (RankOrder::VectorDistance, Approximation::Exact),
             (RankOrder::FusedScore, Approximation::DepthTruncated),
         ] {
-            let left = Properties::ranked(kind, approx, Disclosure::PUBLIC, false, Some(20)).unwrap();
+            let left = Properties::ranked(kind, approx, ScopeAdmission::PUBLIC, false, Some(20)).unwrap();
             let joined = compose_join(&left, &right_public, join_spec).unwrap();
             assert_eq!(joined.order, Order::LeftMajorRightIndex);
             assert_eq!(joined.dependency.maintenance, Maintenance::RankedLookahead { calibrated: false });
@@ -1928,7 +1928,7 @@ mod tests {
 
             // A right index that the view does not follow leaves nothing to maintain.
             let snapshot = Properties::index_scan(
-                vec!["docId".to_owned()], false, ValidTime::Atemporal, Disclosure::PUBLIC, true, Some(20),
+                vec!["docId".to_owned()], false, ValidTime::Atemporal, ScopeAdmission::PUBLIC, true, Some(20),
             );
             let joined = compose_join(&left, &snapshot, join_spec).unwrap();
             assert_eq!(joined.dependency.maintenance, Maintenance::SnapshotOnly);
@@ -1937,7 +1937,7 @@ mod tests {
 
         // A cursor across a frozen fusion does not make its legs exact.
         let mut frozen = Properties::ranked(
-            RankOrder::FusedScore, Approximation::DepthTruncated, Disclosure::PUBLIC, true, Some(20),
+            RankOrder::FusedScore, Approximation::DepthTruncated, ScopeAdmission::PUBLIC, true, Some(20),
         ).unwrap();
         frozen.dependency.maintenance = Maintenance::RankedLookahead { calibrated: true };
         let joined = compose_join(&frozen, &right_public, join_spec).unwrap();
@@ -1951,7 +1951,7 @@ mod tests {
         let approx_left = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::RecallBounded { truncated: true },
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             Some(20),
         )
@@ -1961,7 +1961,7 @@ mod tests {
 
         // Adverse 2: plain index-to-index streaming equijoin (`DeltaMaintained`, not ranked)
         // stays refused with `UnsupportedRankOrder`.
-        let plain_left = followed("id", Disclosure::PUBLIC);
+        let plain_left = followed("id", ScopeAdmission::PUBLIC);
         let plain_joined = compose_join(&plain_left, &right_public, join_spec).unwrap();
         assert_eq!(
             plain_joined.can_use_ranked_top_k_maintenance(),
@@ -1969,12 +1969,12 @@ mod tests {
         );
 
         // Adverse 3: exact left ranking joined with a protected or expiring right partner
-        // is refused by disclosure / expiry checks.
-        let right_protected = followed("docId", Disclosure { per_row_admitted: true, ..Disclosure::PUBLIC });
+        // is refused by scope admission / expiry checks.
+        let right_protected = followed("docId", ScopeAdmission { per_row_admitted: true, ..ScopeAdmission::PUBLIC });
         let exact_left = Properties::ranked(
             RankOrder::TextBm25,
             Approximation::Exact,
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             Some(20),
         )
@@ -1987,12 +1987,12 @@ mod tests {
     }
 
     #[test]
-    fn compose_window_enforces_disclosure_exactness_multiplicity_and_honest_continuation() {
+    fn compose_window_enforces_scope_admission_exactness_multiplicity_and_honest_continuation() {
         let base = Properties::index_scan(
             vec!["team".into()],
             false,
             ValidTime::Atemporal,
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             None,
         );
@@ -2081,7 +2081,7 @@ mod tests {
         .unwrap();
         assert_eq!(erased.continuation, Continuation::Forbidden);
 
-        // Unclear fields refuse DisclosureUnsatisfied.
+        // Unclear fields refuse ScopeUnsatisfied.
         assert_eq!(
             compose_window(
                 &base,
@@ -2096,14 +2096,14 @@ mod tests {
                     logical_limit: Some(64),
                 },
             ),
-            Err(CompositionRefusal::DisclosureUnsatisfied),
+            Err(CompositionRefusal::ScopeUnsatisfied),
         );
 
         // Approximate input refuses ApproximateNotAllowed.
         let approx = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::RecallBounded { truncated: true },
-            Disclosure::PUBLIC,
+            ScopeAdmission::PUBLIC,
             false,
             Some(16),
         )

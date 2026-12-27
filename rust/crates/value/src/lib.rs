@@ -162,7 +162,7 @@ pub mod keyed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod keyed_index;
-pub mod labels;
+pub mod scope;
 pub mod lapse;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lawful_keys;
@@ -304,7 +304,7 @@ pub mod walks;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod word_bits;
 pub mod zone;
-pub mod unit_digest;
+pub mod key_id;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod unit_evidence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

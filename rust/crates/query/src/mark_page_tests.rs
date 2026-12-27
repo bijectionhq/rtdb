@@ -19,7 +19,7 @@ fn execution_threshold(batch_rows: usize,join_build_rows: i64) -> Execution {
 fn execution_budget(batch_rows: usize,join_build_rows: i64,memory: usize) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    let context = QueryContext::new(catalog,MemoryBudget::new(memory),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions { batch_rows,join_build_rows,..Default::default() },&CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog,MemoryBudget::new(memory),Timestamp(0),"UTC", rtdb_value::scope::ScopeFilter::Unrestricted,QueryOptions { batch_rows,join_build_rows,..Default::default() },&CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }
 }
 fn field(id: u32,data_type: LogicalType) -> Field { Field { id: ColumnId(id),name: format!("c{id}"),qualifier: None,qualified_only: false,unnamed: false,data_type } }
@@ -698,7 +698,7 @@ mod facts_tests {
         let database = crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         crate::QueryContext::new(catalog, MemoryBudget::new(64 * 1024), Timestamp(0), "UTC",
-            rtdb_value::labels::ReaderScope::Unrestricted,
+            rtdb_value::scope::ScopeFilter::Unrestricted,
             crate::QueryOptions::default(), &CancellationToken::new()).unwrap()
     }
 

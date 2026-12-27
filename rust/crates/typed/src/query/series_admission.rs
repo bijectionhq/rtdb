@@ -1,5 +1,5 @@
 //! Request and answer checks for instant samples. Only the serving engine can
-//! recompute a cursor digest from its cut, incarnation and disclosure scope.
+//! recompute a cursor digest from its cut, incarnation and scope admission.
 #[path = "series_admission_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_admission_step;

@@ -104,8 +104,8 @@ impl PreResolved {
 
 struct ResolverContext {
     features: &'static [&'static str],
-    authority: Option<([u8; 32], Option<rtdb_value::labels::LabelScope>)>,
-    visibility: Option<rtdb_value::labels::DecisionVisibility>,
+    authority: Option<([u8; 32], Option<rtdb_value::scope::ScopeGrant>)>,
+    visibility: Option<rtdb_value::scope::DecisionScope>,
     epoch: rtdb_value::coord::WriterEpoch,
     retention: std::time::Duration,
     erasure_bound: std::time::Duration,
@@ -164,7 +164,7 @@ impl DecisionSnapshot {
     fn build_preresolved(
         &self, prepared: PreparedAppend, request: &GuardedWrite, reads: &ReadSet, keys: BTreeSet<ReadKey>,
         features: &'static [&'static str], authority: Option<WriteAuthority<'_>>,
-        visibility: Option<&rtdb_value::labels::DecisionVisibility>, epoch: Option<rtdb_value::coord::WriterEpoch>,
+        visibility: Option<&rtdb_value::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
         needed_armings: bool,
     ) -> Result<Option<PreResolved>> {
         let rx_empty = reads.reaction_keys().is_none_or(|keys| keys.is_empty());
@@ -186,7 +186,7 @@ impl DecisionSnapshot {
     #[allow(clippy::too_many_arguments)]
     fn prefetch_write_context<'a>(
         &'a self, cut: Cut, features: &'static [&'static str], claims: &'a (dyn ClaimVerifier + Sync),
-        authority: Option<WriteAuthority<'a>>, visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
+        authority: Option<WriteAuthority<'a>>, visibility: Option<&'a rtdb_value::scope::DecisionScope>,
         epoch: Option<rtdb_value::coord::WriterEpoch>,
         replays: Option<&'a rtdb_tx::transact::answer_replay::AnswerReplays>,
     ) -> Result<DecisionContext<'a>> {
@@ -214,7 +214,7 @@ impl DecisionSnapshot {
     fn dispatch_prefetch_round(
         &self, kernel: &Request, reads: &ReadSet, cut: Cut, features: &'static [&'static str],
         claims: &(dyn ClaimVerifier + Sync), authority: Option<WriteAuthority<'_>>,
-        visibility: Option<&rtdb_value::labels::DecisionVisibility>, epoch: Option<rtdb_value::coord::WriterEpoch>,
+        visibility: Option<&rtdb_value::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
         replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>,
     ) -> Result<Option<Dispatched>> {
         let context = self.prefetch_write_context(cut, features, claims, authority, visibility, epoch, replays)?;
@@ -229,7 +229,7 @@ impl DecisionSnapshot {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn prefetch(
         &self, request: &GuardedWrite, features: &'static [&'static str], claims: &(dyn ClaimVerifier + Sync),
-        authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_value::labels::DecisionVisibility>,
+        authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_value::scope::DecisionScope>,
         epoch: Option<rtdb_value::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
         admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
     ) -> Result<(ReadSet, Option<PreResolved>)> {
@@ -2125,7 +2125,7 @@ mod tests {
             alternative,
             within,
         };
-        GuardedWrite::adapter_admitted([7; 32], submit, rtdb_value::labels::DecisionVisibility::unrestricted())
+        GuardedWrite::adapter_admitted([7; 32], submit, rtdb_value::scope::DecisionScope::unrestricted())
     }
 
     async fn setup_adapter_pipeline(
@@ -2169,7 +2169,7 @@ mod tests {
 
     fn adapter_judge_context<'a>(
         position: u64, predecessor_time: i64, observed: i64, witnessed_lower: i64, census: i64,
-        visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
+        visibility: Option<&'a rtdb_value::scope::DecisionScope>,
     ) -> DecisionContext<'a> {
         let frame = Frame::at(Version(position)).granted(rtdb_tx::transact::GrantedTime {
             predecessor: Some(Timestamp(predecessor_time)),

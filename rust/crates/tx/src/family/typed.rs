@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::projection::RouterScheme;
-use rtdb_value::labels::{Visibility};
+use rtdb_value::scope::{ScopeTagColumn};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSelectorVerdict};
@@ -187,7 +187,7 @@ fn column_def_of(column: proto::TypedColumnDef) -> Result<ColumnDef> {
     })
 }
 
-pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> proto::TypedTableDef {
+pub(crate) fn table_def(def: &TableDef, visibility: Option<&ScopeTagColumn>) -> proto::TypedTableDef {
     proto::TypedTableDef {
         table: Some(table(&def.table)),
         columns: def.columns.iter().map(column_def).collect(),
@@ -222,9 +222,9 @@ fn domain_of(domain: proto::TypedDomainDecl) -> Result<rtdb_value::domain::Domai
 }
 
 /// The label column that a stored definition names, or none.
-fn visibility_of(def: &proto::TypedTableDef) -> Result<Option<Visibility>> {
+fn visibility_of(def: &proto::TypedTableDef) -> Result<Option<ScopeTagColumn>> {
     Ok(match required(def.visible_by.as_ref(), "whether a definition names a label column")? {
-        VisibleBy::VisibilityColumn(column) => Some(Visibility { column: column.clone() }),
+        VisibleBy::VisibilityColumn(column) => Some(ScopeTagColumn { column: column.clone() }),
         VisibleBy::NoneNamed(_) => None,
     })
 }
@@ -1875,7 +1875,7 @@ mod tests {
                 Guard::Answer { sealed: vec![7; 24], recipe: vec![2; 48] },
             ],
             ops: vec![
-                Mutation::DefineGoverned { def, visibility: Visibility { column: "_place".into() } },
+                Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_place".into() } },
                 Mutation::Put { table: notes(), row: PutRow {
                     bound_debits: Default::default(),
                     id: b"a".to_vec(), place: b"p".to_vec(), units: [b"u".to_vec()].into(),

@@ -49,7 +49,7 @@ pub mod timeline;
 use std::collections::BTreeSet;
 
 use ledger::{BlockRow, BoundRow, Mode, decode_blocks, encode_blocks};
-use rtdb_value::labels::BoundAuthority;
+use rtdb_value::scope::BoundAuthority;
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 

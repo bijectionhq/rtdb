@@ -8,7 +8,7 @@ use count_contributors_step as step;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, num::NonZeroUsize};
 
 use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
-use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef, labels::{ReaderScope, RowAccess}};
+use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef, scope::{ScopeFilter, RowAccess}};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -125,7 +125,7 @@ fn place_ranges(places: &BTreeSet<Vec<u8>>, start: Option<&[u8]>) -> Vec<RowRang
 
 /// Prepare the original operation from its authenticated recipe.
 /// The caller echoes the predicate so membership routing uses the original selectors.
-pub fn query_at(observation: &RecordedAnswer, request: &Query, cut: Cut, incarnation: u64, scope: &ReaderScope) -> Result<Query> {
+pub fn query_at(observation: &RecordedAnswer, request: &Query, cut: Cut, incarnation: u64, scope: &ScopeFilter) -> Result<Query> {
     let witness = observation.witness();
     witness.check_context(cut.database_id(), incarnation, scope).map_err(|_| AnswerReadToken::invalid())?;
     let recipe = observation.query();
@@ -142,7 +142,7 @@ pub fn query_at(observation: &RecordedAnswer, request: &Query, cut: Cut, incarna
 
 /// An admitted held cursor carries its original position into the current erasure context.
 pub fn rebind_cursor<S: SectionSource>(
-    source: &S, def: &Defined, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, query: &mut Query,
+    source: &S, def: &Defined, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, query: &mut Query,
 ) -> Result<()> {
     if query.section_after.is_none() { return Ok(()); }
     let table = query.predicate.table.table_ref();
@@ -166,7 +166,7 @@ pub fn rebind_cursor<S: SectionSource>(
 /// holds one contributor past the page or the selection ends. Unit selections replay the whole unit.
 /// Only a chain starting at the first page and echoing every next position establishes coverage.
 pub async fn page<S: SectionSource>(
-    source: &S, defined: &Defined, budget: &mut S::Budget, scope: &ReaderScope, query: &Query,
+    source: &S, defined: &Defined, budget: &mut S::Budget, scope: &ScopeFilter, query: &Query,
     cut: TimedCut, answer: &TypedAnswer, observation: &RecordedAnswer, request: &Request,
 ) -> Result<Page> {
     let witness = observation.witness();

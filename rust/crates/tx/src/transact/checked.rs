@@ -87,7 +87,7 @@ fn units_are_posted(effects: &[Effect]) -> Result<()> {
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     let is_posted = |effect: &Effect| match effect {
         Effect::Put { table, cells, .. } => posting::put_units(
-            rtdb_value::unit_digest::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).map(|listed| listed.len()),
+            rtdb_value::key_id::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).map(|listed| listed.len()),
             *table == receipts, posts_units(table),
         ),
         Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } =>

@@ -56,7 +56,7 @@ The filter is built from the put versions in the final data pages and represents
 Compaction builds a separate filter for each output segment from the rows it writes there.
 Forks keep the filter with the descriptor of the shared ancestor segment.
 An absent filter supplies no negative evidence, and a hit requires exact version inspection before it contributes to a purge receipt.
-The field is `rtdb.fold.catalog.Publication.File.unit_filter = 9`, encoded as the existing portable Bloom bitmap over domain-separated `UnitDigest` values.
+The field is `rtdb.fold.catalog.Publication.File.unit_filter = 9`, encoded as the existing portable Bloom bitmap over domain-separated `KeyId` values.
 The erasure planner uses negative results to skip data-page lookup for exact typed unit targets.
 The physical pass binds a file's authenticated source line to the erase issuer through the lineage manifests' fork and declared-loss cuts.
 Exact version masks compare only the shared prefix, and closed hold and image attachments keep their independent selection by digest.
@@ -177,7 +177,7 @@ Readers refuse every format but 30, and a format 30 page that names retired plac
 ## Hierarchical cold manifests
 
 Aged historical `r<date>` runs (level > 0) offload out of the hot `TrieCatalog` into immutable copy-on-write `ColdManifest` objects (`rtdb-catalog::cold_manifest`, canonical `RCM1` wire form, up to 256 `ColdRunEntry` entries per manifest).
-Each `ColdRunEntry` addresses `.parquet`, `.arrow`, or content-addressed data keys beside its metadata key, optional compartment `UnitDigest`, IID prefix bounds, and `erase_settled_through` watermark.
+Each `ColdRunEntry` addresses `.parquet`, `.arrow`, or content-addressed data keys beside its metadata key, optional compartment `KeyId`, IID prefix bounds, and `erase_settled_through` watermark.
 A run carries no page overlay of its own: it reads through its source descriptor's view, and an erase that reaches it publishes lineage successors, never a manifest edit (`rtdb.cold-manifest.v3`).
 Each table retains only a compact `ColdArchiveRoot` of `ColdManifestSummary` records inside `IndexHead` / `DbHead` (`ColdArchiveIndex`, checkpointed lazily on the sealed schema page when non-empty) and mirrored onto `TrieCatalog`.
 The worker builds a candidate in `TrieCatalog`.

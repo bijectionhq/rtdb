@@ -12,7 +12,7 @@ use rtdb_database::{
 use rtdb_tx::transact::Receipt;
 use rtdb_value::{
     error::{Anomaly, Key, Result},
-    labels::ReaderScope, timestamp::Timestamp,
+    scope::ScopeFilter, timestamp::Timestamp,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -136,7 +136,7 @@ impl FeedPort<'_> {
     }
 
     pub async fn changes_with_delivery(
-        &self, request: Changes, context: crate::StatementRead, scope: &ReaderScope, cancellation: &CancellationToken,
+        &self, request: Changes, context: crate::StatementRead, scope: &ScopeFilter, cancellation: &CancellationToken,
     ) -> Result<(ChangePage, MaterializedDelivery)> {
         let storage = self.0.placed.files().with_read_context_source(&context.0.read_context_source());
         let (page, delivery) = context.materialize(async move {

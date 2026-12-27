@@ -20,7 +20,7 @@ fn sample(at_micros: i64) -> Mutation {
     }))
 }
 
-fn request(key: u8, ops: Vec<Mutation>) -> GuardedWrite { BoundedSeats::request(key, ops, DecisionVisibility::unrestricted()) }
+fn request(key: u8, ops: Vec<Mutation>) -> GuardedWrite { BoundedSeats::request(key, ops, DecisionScope::unrestricted()) }
 
 fn limited(state: &TransactState, instant_series_bytes: usize) -> Result<TransactState> {
     let limits = rtdb_fold_persisted::meta::HeadLimits { instant_series_bytes, ..state.head().meta.limits() };

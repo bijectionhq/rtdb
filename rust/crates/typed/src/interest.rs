@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, scope::ScopeFilter, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use crate::{filter::{Filter, NamedPlaces, Predicate, ValidSelect, WitnessSelection, places::{self, Stands}}, model::{Defined, Row, TableDef, TableName}, read::{self, SectionSource}, summary_witness::SummaryWitness};
@@ -74,7 +74,7 @@ impl IndexedSelection {
 
     pub async fn capture<S: SectionSource>(
         self, source: &S, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut, incarnation: u64,
-        scope: &ReaderScope, now: Timestamp, positioned: bool, budget: &mut S::Budget,
+        scope: &ScopeFilter, now: Timestamp, positioned: bool, budget: &mut S::Budget,
     ) -> Result<WitnessInterest> {
         let predicate = self.predicate;
         let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
@@ -90,7 +90,7 @@ impl IndexedSelection {
     /// Open the same scoped membership ranges as a live interest, but attest their state at this exact cut.
     pub async fn registry_at<S: SectionSource>(
         &self, source: &S, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
-        scope: &ReaderScope, budget: &mut S::Budget,
+        scope: &ScopeFilter, budget: &mut S::Budget,
     ) -> Result<RegistrySelection> {
         let predicate = &self.predicate;
         let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;

@@ -1,5 +1,5 @@
 use rtdb_tx::transact::Receipt;
-use rtdb_value::{labels::{DecisionVisibility, LabelScope, ReaderScope}, error::Result, id::Place, timestamp::Timestamp};
+use rtdb_value::{scope::{DecisionScope, ScopeGrant, ScopeFilter}, error::Result, id::Place, timestamp::Timestamp};
 
 use super::DatabaseHandle;
 use super::transaction::{OrderedTransaction, ScopedVisibility, anchor_place, local_admission, scoped_visibility};
@@ -16,18 +16,18 @@ impl DatabaseHandle {
         let visibility = request.take_visibility();
         let namespace = request.receipt_namespace();
         let request = self.kernel_request(request);
-        match local_admission(namespace, visibility, DecisionVisibility::unrestricted()) {
+        match local_admission(namespace, visibility, DecisionScope::unrestricted()) {
             Some((namespace, visibility)) => self.writes.transact_admitted(request, visibility, namespace).await,
             None => self.writes.transact(request).await,
         }.map(Receipt::into_answer)
     }
 
     pub async fn transact_scoped(
-        &self, mut request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
+        &self, mut request: OrderedTransaction, labels: ScopeGrant, receipt_namespace: [u8; 32],
     ) -> Result<Receipt> {
         let visibility = match scoped_visibility(request.take_visibility(), &labels) {
             ScopedVisibility::Admitted(value) => value,
-            ScopedVisibility::FromScope(scope) => ReaderScope::scoped(scope.clone()).for_decision(),
+            ScopedVisibility::FromScope(scope) => ScopeFilter::scoped(scope.clone()).for_decision(),
         };
         self.writes.transact_scoped(self.kernel_request(request), labels, receipt_namespace, visibility)
             .await.map(Receipt::into_answer)
@@ -70,7 +70,7 @@ impl DatabaseHandle {
         self.writes.anchored_receipt(key, Some(namespace), place, rtdb_tx::transact::ReceiptMatch::WriteFingerprint(fingerprint)).await.map(drop)
     }
 
-    pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
+    pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &ScopeGrant, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Receipt::into_answer)
     }
 }

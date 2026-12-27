@@ -320,7 +320,7 @@ async fn compaction_drops_only_the_receipts_whose_key_shows_a_horizon_the_witnes
 async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpetual_receipts_stay() -> Result<()> {
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_core::temporal::time_map::{RECEIPT_KEY, RECEIPT_UNITS, receipts_table};
-    use rtdb_value::{coord::Version, position::TxId, retry_identity::{BoundedIdentity, PerpetualIdentity}, time::EventPosition, unit_digest::UnitDigest};
+    use rtdb_value::{coord::Version, position::TxId, retry_identity::{BoundedIdentity, PerpetualIdentity}, time::EventPosition, key_id::KeyId};
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -353,7 +353,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
-    erased.close_units([UnitDigest::of(b"closed").0], Timestamp(5));
+    erased.close_units([KeyId::of(b"closed").0], Timestamp(5));
     let mask = Arc::new(erased);
     let table = receipts_table();
 
@@ -423,7 +423,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     use rtdb_fold_core::{erasure::LineageErasures, temporal::{HistoryResolver, ResolvedImage}};
     use rtdb_catalog::unit_fingerprint;
     use rtdb_fold_persisted::erasure::masked_stored_event;
-    use rtdb_value::{coord::Version, position::TxId, time::{EventPosition, TemporalBounds}, unit_digest::UnitDigest};
+    use rtdb_value::{coord::Version, position::TxId, time::{EventPosition, TemporalBounds}, key_id::KeyId};
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -460,7 +460,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
-    erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
+    erased.close_units([KeyId::of(b"gone").0], Timestamp(100));
     let erased = Arc::new(erased);
     let data = PrimaryReader { published: false, _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
     let mut inputs = vec![InputSegment { name: input_name(1), data_key: input_key(1), data, key: TrieKey::l0(Version(3))?, cap: None, data_digest: [0; 32], rows: None, units: Default::default(), unread: None }];
@@ -507,7 +507,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     }
     assert_eq!(merged[0], StoredEvent { operation: StoredOperation::Redacted, ..closed });
     assert_eq!(merged[3], StoredEvent { operation: StoredOperation::Redacted, ..rows[3].clone() });
-    let held = |unit: &[u8]| normalized.unit_set.contains(unit_fingerprint(&UnitDigest::of(unit).0));
+    let held = |unit: &[u8]| normalized.unit_set.contains(unit_fingerprint(&KeyId::of(unit).0));
     assert!(held(b"kept") && held(b"shared"), "the units of the rows that remain stay in the set");
     assert!(!held(b"gone") && !held(b"other"), "no unit of a removed version stays in the output's set");
     Ok(())
@@ -517,7 +517,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
 #[tokio::test]
 async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()> {
     use rtdb_fold_core::erasure::LineageErasures;
-    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, unit_digest::UnitDigest};
+    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(
@@ -547,7 +547,7 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
         source_precedence: vec![0],
     };
     let mut erased = LineageErasures::default();
-    erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
+    erased.close_units([KeyId::of(b"gone").0], Timestamp(100));
     erased.read_own_through(Some(5));
     let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
     assert!(input.admitted() < Version(5), "the input is tainted by the erase");
@@ -2039,7 +2039,7 @@ fn same_time_compaction_admits_the_ceiling_before_cloning_a_second_events_row() 
 #[test]
 fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units() {
     use rtdb_format::zone_map::{FLAG_PLACE_LABELS, ValidTimeRange, ZoneMapDecision, ZoneMapQuery};
-    use rtdb_value::unit_digest::UnitDigest;
+    use rtdb_value::key_id::KeyId;
 
     let memory = MemoryBudget::new(32 << 20);
     let cancellation = CancellationToken::new();
@@ -2140,7 +2140,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
     assert_eq!(dir_place_1.evaluate_zone_map_query(0, &narrow_window), ZoneMapDecision::SkipValidTime);
     assert_eq!(dir_place_1.evaluate_zone_map_query(1, &narrow_window), ZoneMapDecision::MayMatch);
 
-    let closed_unit_a = ZoneMapQuery::unrestricted().with_closed_units(vec![UnitDigest::of(b"unit-a").0]);
+    let closed_unit_a = ZoneMapQuery::unrestricted().with_closed_units(vec![KeyId::of(b"unit-a").0]);
     assert_eq!(dir_place_1.evaluate_zone_map_query(0, &closed_unit_a), ZoneMapDecision::SkipAllErased);
     assert_eq!(dir_place_1.evaluate_zone_map_query(1, &closed_unit_a), ZoneMapDecision::MayMatch);
 
@@ -2756,7 +2756,7 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
         catalog::{BoundedCatalog, PageCache, database_id}, head::HeadState, history::DbHead, index::derive::version_of, live::LiveIndex,
     };
     use rtdb_index::{occupancy, section::{Section, SectionKey}};
-    use rtdb_value::{coord::{Lsn, Version}, object::ObjectRef, position::TxId, time::EventPosition, unit_digest::UnitDigest};
+    use rtdb_value::{coord::{Lsn, Version}, object::ObjectRef, position::TxId, time::EventPosition, key_id::KeyId};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0092);
     let store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
@@ -2795,7 +2795,7 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
     )?;
 
     let mut closing = LineageErasures::default();
-    closing.close_units([UnitDigest::of(b"closed").0], Timestamp(5));
+    closing.close_units([KeyId::of(b"closed").0], Timestamp(5));
     let input = crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(&file)?, &file, Version(4), None)?;
     for (mask, carried) in [
         (None, BTreeSet::from([unmaintained.identity, intrinsic.identity])),
@@ -2966,7 +2966,7 @@ impl crate::CompactionObserver for Missed {
 async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes_what_an_erase_closed() -> Result<()> {
     use rtdb_catalog::{CatalogTrie, SegmentUnits, TableCatalog, UnitEvidence, proto::publication, put_unit_set};
     use rtdb_fold_core::erasure::LineageErasures;
-    use rtdb_value::{coord::Version, object::PhysicalObjectName, position::TxId, time::EventPosition, unit_digest::UnitDigest};
+    use rtdb_value::{coord::Version, object::PhysicalObjectName, position::TxId, time::EventPosition, key_id::KeyId};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0094);
     let store = Arc::new(rtdb_unit_store::memory::publisher(
@@ -2981,8 +2981,8 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
             (UNITS_COLUMN.into(), Value::list(vec![Value::Binary(unit.to_vec())])), ("text".into(), Value::Utf8(text.into())),
         ])),
     };
-    let (closed, open) = (UnitDigest::of(b"closed"), UnitDigest::of(b"open"));
-    let evidence = |units: &[UnitDigest]| -> Result<UnitEvidence> {
+    let (closed, open) = (KeyId::of(b"closed"), KeyId::of(b"open"));
+    let evidence = |units: &[KeyId]| -> Result<UnitEvidence> {
         let mut evidence = SegmentUnits::for_table(&table);
         for unit in units { evidence.observe_unit(*unit, &memory)?; }
         evidence.finish()
@@ -3001,7 +3001,7 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
     let mask = Arc::new(mask);
     // Each case: the units that the filter names, those that the set names, and those that one of them leaves out.
     let both = [closed, open];
-    let cases: [(&[UnitDigest], &[UnitDigest], &[UnitDigest], &[UnitDigest]); 4] = [
+    let cases: [(&[KeyId], &[KeyId], &[KeyId], &[KeyId]); 4] = [
         (&[open], &both, &[closed], &[]), (&both, &[open], &[closed], &[]), (&both, &[closed], &[], &[open]), (&both, &both, &[], &[]),
     ];
     for (sequence, (filter, set, left_closed, left_open)) in (10u64..).zip(cases) {
@@ -3054,7 +3054,7 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
 async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row_of_a_search() -> Result<()> {
     use rtdb_catalog::{CatalogTrie, TableCatalog};
     use rtdb_fold_persisted::persisted::held_versions_of;
-    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, unit_digest::UnitDigest};
+    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0095);
     let store = Arc::new(rtdb_unit_store::memory::publisher(
@@ -3076,7 +3076,7 @@ async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row
     let tables = TableCatalog::default().with_entries_for([table.clone()])?;
     let slug = tables.entry(&table).unwrap().slug.clone();
     let pool = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-    let closed = [UnitDigest::of(b"closed").0];
+    let closed = [KeyId::of(b"closed").0];
     let found = held_versions_of(&pool, &memory, &slug, &CatalogTrie::published(&damaged)?, &table, &closed, None).await?;
     assert!(found.versions.keys().eq([&Iid([2; 16])]), "the readable row is found although its neighbour is damaged");
     let unread: Vec<_> = found.unread.iter().map(|row| (row.page, row.row, row.iid)).collect();
@@ -3133,7 +3133,7 @@ fn with_damaged_uri(page: &arrow_array::RecordBatch, name: &str) -> arrow_array:
 async fn a_cell_that_no_reader_decodes_is_carried_as_it_is_and_the_erase_beside_it_goes_through() -> Result<()> {
     use rtdb_catalog::{CatalogTrie, TableCatalog};
     use rtdb_fold_core::erasure::LineageErasures;
-    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, unit_digest::UnitDigest};
+    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId};
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0096);
     let store = Arc::new(rtdb_unit_store::memory::publisher(
@@ -3161,9 +3161,9 @@ async fn a_cell_that_no_reader_decodes_is_carried_as_it_is_and_the_erase_beside_
         OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic(),
     )?.with_observer(missed.clone());
     let mut mask = LineageErasures::default();
-    mask.close_units([UnitDigest::of(b"closed").0], Timestamp(1));
+    mask.close_units([KeyId::of(b"closed").0], Timestamp(1));
     let mut both = mask.clone();
-    both.close_units([UnitDigest::of(b"open").0], Timestamp(1));
+    both.close_units([KeyId::of(b"open").0], Timestamp(1));
     let (mask, both) = (Arc::new(mask), Arc::new(both));
     let job = |files: &[(&rtdb_catalog::proto::publication::File, &TrieKey)]| -> Result<CompactionJob> {
         Ok(CompactionJob {

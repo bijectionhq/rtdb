@@ -149,7 +149,7 @@ impl BoundLifecycle {
             if matches!(verb, Verb::CopyAttach)
                 && !copies_to_fresh_audience(FreshCopy {
                     reads: capability.rights().contains(rtdb_auth::Right::Read),
-                    every_row: capability.reader_scope() == rtdb_value::labels::ReaderScope::Unrestricted,
+                    every_row: capability.reader_scope() == rtdb_value::scope::ScopeFilter::Unrestricted,
                     // Control decides a birth-gated Export at the exact source birth.
                     exports: capability.held_rights().contains(rtdb_auth::Right::Export),
                     export_access: capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export),

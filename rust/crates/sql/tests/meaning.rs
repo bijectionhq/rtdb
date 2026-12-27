@@ -22,7 +22,7 @@ fn context(options: QueryOptions) -> Arc<QueryContext> {
     let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let database = DatabaseSnapshot::without_partitions(pool, rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted,
+    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted,
         options, &CancellationToken::new()).unwrap()
 }
 

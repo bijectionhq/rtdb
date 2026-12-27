@@ -26,10 +26,10 @@ pub fn sealed_under(seal: Option<(UnitSeal, u32)>) -> Option<publication::Sealed
 }
 
 impl publication::File {
-    pub fn cold_compartment(&self) -> Result<Option<rtdb_value::unit_digest::UnitDigest>> {
+    pub fn cold_compartment(&self) -> Result<Option<rtdb_value::key_id::KeyId>> {
         use rtdb_keys::compartment::{cold_object_scope, compartment_keyring_id};
         let Some(raw) = &self.cold_unit else { return Ok(None) };
-        let unit = rtdb_value::unit_digest::UnitDigest(raw.as_slice().try_into()
+        let unit = rtdb_value::key_id::KeyId(raw.as_slice().try_into()
             .map_err(|_| invalid_publication("Invalid cold unit digest"))?);
         let data = self.data.as_ref().ok_or_else(|| missing("compartment data"))?;
         let seal = data.sealed.as_ref().and_then(|sealed| sealed.seal()).ok_or_else(|| missing("compartment seal"))?;

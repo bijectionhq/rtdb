@@ -12,7 +12,7 @@ use rtdb_value::{
     coord::TimedCut,
     domain::{DomainBucket, DomainDecl},
     epochs::Entry,
-    id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value,
+    id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, timestamp::Timestamp, key_id::KeyId, value::Value,
 };
 
 use crate::erased_units::is_marker_table;
@@ -31,7 +31,7 @@ use effect_step::BindingTable;
 /// change.
 pub(crate) enum LedgerChange<'e> {
     Keeps,
-    Closes(Vec<UnitDigest>),
+    Closes(Vec<KeyId>),
     Versions { table: &'e TableRef, iid: Iid, versions: &'e [rtdb_fold_core::erasure::EraseMark] },
     Places { table: &'e TableRef, placement: &'e rtdb_value::id::PlacementClass },
 }
@@ -182,10 +182,10 @@ impl Effect {
     pub(crate) fn ledger_change(&self) -> LedgerChange<'_> {
         match (self.kind().ledger_part(self.marks_a_closure()), self) {
             (LedgerPart::Closes, Self::Put { .. }) => {
-                LedgerChange::Closes(self.row_key().and_then(|(_, id)| UnitDigest::of_marker_id(&id)).into_iter().collect())
+                LedgerChange::Closes(self.row_key().and_then(|(_, id)| KeyId::of_marker_id(&id)).into_iter().collect())
             }
             (LedgerPart::Closes, Self::FamilyErase { units, .. }) => {
-                LedgerChange::Closes(units.iter().map(|unit| UnitDigest(*unit)).collect())
+                LedgerChange::Closes(units.iter().map(|unit| KeyId(*unit)).collect())
             }
             (LedgerPart::Versions, Self::EraseVersions { table, iid, versions, .. }) => LedgerChange::Versions { table, iid: *iid, versions },
             (LedgerPart::Places, Self::Place { table, placement }) => LedgerChange::Places { table, placement },
@@ -358,7 +358,7 @@ fn descendant_length(cells: &StructFields<Value>) -> Option<usize> {
 /// The unit digests closed by marker puts or named by a member's `Effect::FamilyErase`.
 /// The single-log fold uses these digests when recording an erase ledger entry.
 /// A scoped Xact carries its closure independently in `Effect::Closure` (R56 K6).
-pub fn closed_by(effects: &[Effect]) -> Vec<UnitDigest> {
+pub fn closed_by(effects: &[Effect]) -> Vec<KeyId> {
     effects.iter().flat_map(|effect| match effect.ledger_change() {
         LedgerChange::Closes(units) => units,
         LedgerChange::Keeps | LedgerChange::Versions { .. } | LedgerChange::Places { .. } => Vec::new(),
@@ -372,9 +372,9 @@ pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ 
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     effects.iter().flat_map(move |effect| match effect {
         Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
-            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
+            .map(|unit| KeyId::of(&unit).0).collect::<Vec<_>>(),
         Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } =>
-            units.iter().map(|unit| UnitDigest::of(unit).0).collect::<Vec<_>>(),
+            units.iter().map(|unit| KeyId::of(unit).0).collect::<Vec<_>>(),
         _ => Vec::new(),
     })
 }
@@ -403,8 +403,8 @@ mod tests {
 
     #[test]
     fn a_family_resolution_closes_every_digest_it_names() {
-        let resolution = [Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![UnitDigest::of(b"a").0, UnitDigest::of(b"b").0], part: 0, more: false }];
-        assert_eq!(closed_by(&resolution), vec![UnitDigest::of(b"a"), UnitDigest::of(b"b")]);
+        let resolution = [Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![KeyId::of(b"a").0, KeyId::of(b"b").0], part: 0, more: false }];
+        assert_eq!(closed_by(&resolution), vec![KeyId::of(b"a"), KeyId::of(b"b")]);
         assert!(closed_by(&[]).is_empty());
     }
 

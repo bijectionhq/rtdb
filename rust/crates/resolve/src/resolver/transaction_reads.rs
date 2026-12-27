@@ -5,7 +5,7 @@ use rtdb_domain::claim::ClaimReads;
 use rtdb_observe::SpanContext;
 use rtdb_query::{OverlaidCapture, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::DecisionVisibility, time::Interval, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, scope::DecisionScope, time::Interval, timestamp::Timestamp, value::Value};
 
 use super::{ResolveContext, TransactionWrites, open_read_query, time_value};
 
@@ -19,13 +19,13 @@ pub(super) struct TransactionReads<'a> {
     pub(super) base: Read,
     pub(super) options: &'a SubmitOptions,
     pub(super) context: &'a ResolveContext,
-    visibility: DecisionVisibility,
+    visibility: DecisionScope,
     pub(super) trace_parent: Option<SpanContext>,
     pub(super) claim_reads: Option<Arc<ClaimReads>>,
 }
 
 impl<'a> TransactionReads<'a> {
-    pub(super) fn new(base: Read, options: &'a SubmitOptions, context: &'a ResolveContext, visibility: DecisionVisibility) -> Self {
+    pub(super) fn new(base: Read, options: &'a SubmitOptions, context: &'a ResolveContext, visibility: DecisionScope) -> Self {
         Self { base, options, context, visibility, trace_parent: None, claim_reads: None }
     }
 

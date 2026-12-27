@@ -13,7 +13,7 @@ use rtdb_value::{
     place::split_key,
     time::EventOp,
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 use uuid::Uuid;
 
@@ -122,7 +122,7 @@ impl DeadlineSlots {
 impl MemoryDatabase {
     /// The armed and fired reaction debt of one place at the current embedded snapshot.
     pub fn reaction_debt(
-        &self, place: &ReactionDebtSelection, scope: &rtdb_value::labels::ReaderScope,
+        &self, place: &ReactionDebtSelection, scope: &rtdb_value::scope::ScopeFilter,
     ) -> Result<ReactionDebt> {
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
         self.require_ordinary_history()?;
@@ -131,7 +131,7 @@ impl MemoryDatabase {
 
     /// Read and seal the current keyed enrollment for an unrestricted reader that enrolled it.
     pub fn lookup_reaction_layout(
-        &self, id: Uuid, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
+        &self, id: Uuid, principal: Digest, scope: &rtdb_value::scope::ScopeFilter,
     ) -> Result<LayoutRead> {
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
         self.require_ordinary_history()?;
@@ -177,7 +177,7 @@ impl MemoryDatabase {
 
     /// The exact merged loss owed by this pending enrollment firing in one live snapshot.
     pub fn enrollment_loss(
-        &self, firing: &EnrollmentFiring, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
+        &self, firing: &EnrollmentFiring, principal: Digest, scope: &rtdb_value::scope::ScopeFilter,
     ) -> Result<Version> {
         self.require_ordinary_history()?;
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
@@ -188,7 +188,7 @@ impl MemoryDatabase {
 
     /// Reads the current lane of a pending firing from this database's current snapshot.
     pub fn reaction_lane_for_firing(
-        &self, firing: &ReactionFiring, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
+        &self, firing: &ReactionFiring, principal: Digest, scope: &rtdb_value::scope::ScopeFilter,
     ) -> Result<ReactionLaneLookup<ChangeCursor>> {
         self.require_ordinary_history()?;
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
@@ -512,7 +512,7 @@ impl MemoryDatabase {
     }
 
     pub(super) fn restore_deadlines(
-        &mut self, state: &mut State, cap: u64, marker: u64, erased: &BTreeSet<UnitDigest>,
+        &mut self, state: &mut State, cap: u64, marker: u64, erased: &BTreeSet<KeyId>,
     ) -> Result<()> {
         self.masked_armings.extend(self.state.erased_armings(erased));
         let (cap_time, revision) = (self.timed_cut(cap, state).system_time, Version(marker));
@@ -532,7 +532,7 @@ impl MemoryDatabase {
     }
 
     fn reconcile_non_reaction_restore(
-        &self, state: &State, cap_time: Timestamp, marker: u64, cap: u64, erased: &BTreeSet<UnitDigest>,
+        &self, state: &State, cap_time: Timestamp, marker: u64, cap: u64, erased: &BTreeSet<KeyId>,
         reactions: BTreeMap<RowAddress, Slots>,
     ) -> BTreeMap<RowAddress, Slots> {
         let rows = state.deadlines.iter().filter(|(row, _)| {
@@ -626,7 +626,7 @@ impl State {
     ///
     /// A lane stays at its frontier: what lies between it and the restore was undone.
     fn wake_consumed(
-        &mut self, db: &MemoryDatabase, at: Version, erased: &BTreeSet<UnitDigest>, unnamed: &BTreeSet<TableRef>,
+        &mut self, db: &MemoryDatabase, at: Version, erased: &BTreeSet<KeyId>, unnamed: &BTreeSet<TableRef>,
     ) -> Result<()> {
         let registry = Arc::clone(&self.reactions);
         if registry.is_empty() || erased.is_empty() { return Ok(()); }
@@ -644,7 +644,7 @@ impl State {
         self.settle_wakes(&keyed)
     }
 
-    fn consumed_erased_rows(&self, followed: &BTreeSet<TableName>, erased: &BTreeSet<UnitDigest>) -> Vec<(TableRef, Vec<u8>)> {
+    fn consumed_erased_rows(&self, followed: &BTreeSet<TableName>, erased: &BTreeSet<KeyId>) -> Vec<(TableRef, Vec<u8>)> {
         let mut rows = Vec::new();
         for name in followed {
             let Some(table) = self.tables.get(name) else { continue; };
@@ -688,7 +688,7 @@ impl State {
 
     pub(super) fn apply_reactions(
         &mut self, at: Version, selected: Option<(Digest, &[Mutation])>, writes: &[Write], db: &MemoryDatabase,
-        feed: &mut [StoredChange], erased: &BTreeSet<UnitDigest>, taken: Taken<'_>, unnamed: &ErasedAddresses,
+        feed: &mut [StoredChange], erased: &BTreeSet<KeyId>, taken: Taken<'_>, unnamed: &ErasedAddresses,
         lost: &BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
         let keys = &db.row_iids;
@@ -897,14 +897,14 @@ impl State {
         self.deadlines = DeadlineSlots::from_rows(slots);
     }
 
-    fn row_has_ended(&self, row: &RowAddress, erased: &BTreeSet<UnitDigest>, now: i64) -> bool {
+    fn row_has_ended(&self, row: &RowAddress, erased: &BTreeSet<KeyId>, now: i64) -> bool {
         self.deadline_row_ended(row, erased, Timestamp(now))
     }
 
     /// Whether the deadlines of `row` have ended at `now`, because the row showed an erased version since this state's own time
     /// ([`has_ended`]). Each commit ends those that ended before it ([`Self::end_shown_erased`]), so every arm here is no later
     /// than that time, and so is every erase but one that a restore went back below, which holds from the cut on.
-    pub(super) fn deadline_row_ended(&self, row: &RowAddress, erased: &BTreeSet<UnitDigest>, now: Timestamp) -> bool {
+    pub(super) fn deadline_row_ended(&self, row: &RowAddress, erased: &BTreeSet<KeyId>, now: Timestamp) -> bool {
         if erased.is_empty() { return false; }
         let (Some(table), Some(since)) = (
             TableName::new(&row.table.schema, &row.table.table).and_then(|name| self.tables.get(&name)), self.time,
@@ -917,27 +917,27 @@ impl State {
 
     /// Ends the deadlines that ended by the clock alone since this state's time, before a commit at `now` moves it. Afterwards
     /// no reader can tell. Only a table with valid time can come to show an erased version without a commit.
-    pub(super) fn end_shown_erased(&mut self, now: Timestamp, erased: &BTreeSet<UnitDigest>) {
+    pub(super) fn end_shown_erased(&mut self, now: Timestamp, erased: &BTreeSet<KeyId>) {
         if erased.is_empty() { return; }
         let ended: Vec<_> = self.deadlines.iter().map(|(row, _)| row)
             .filter(|row| self.should_end_shown_row(row, now, erased)).cloned().collect();
         clear_ended_rows(&mut self.deadlines, ended);
     }
 
-    fn should_end_shown_row(&self, row: &RowAddress, now: Timestamp, erased: &BTreeSet<UnitDigest>) -> bool {
+    fn should_end_shown_row(&self, row: &RowAddress, now: Timestamp, erased: &BTreeSet<KeyId>) -> bool {
         ReactionAddress::parts(&row.row_key).is_none()
             && TableName::new(&row.table.schema, &row.table.table).and_then(|name| self.tables.get(&name))
                 .is_some_and(|table| table.def.def.valid_time())
             && self.deadline_row_ended(row, erased, now)
     }
 
-    pub(super) fn erased_armings<'a>(&'a self, erased: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = Uuid> + 'a {
+    pub(super) fn erased_armings<'a>(&'a self, erased: &'a BTreeSet<KeyId>) -> impl Iterator<Item = Uuid> + 'a {
         self.deadlines.iter().filter(|(row, _)| self.deadline_row_ended(row, erased, Timestamp::MIN))
             .flat_map(|(_, slots)| slots.arming_events())
     }
 }
 
-fn event_to_slice(event: &super::Event, erased: &BTreeSet<UnitDigest>) -> Slice {
+fn event_to_slice(event: &super::Event, erased: &BTreeSet<KeyId>) -> Slice {
     Slice {
         from: event.valid.from, until: event.valid.to.unwrap_or(i64::MAX), written: event.version.system_from,
         taken: match event.stored() {
@@ -977,7 +977,7 @@ fn staged_unnamed_erase(feed: &[StoredChange], table: &TableName, place: &[u8], 
 }
 
 fn collect_consumed_table_rows(
-    name: &TableName, table: &super::Table, erased: &BTreeSet<UnitDigest>,
+    name: &TableName, table: &super::Table, erased: &BTreeSet<KeyId>,
     rows: &mut Vec<(TableRef, Vec<u8>)>,
 ) {
     for (key, events) in &table.rows {

@@ -199,7 +199,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector, read_tokens::ReadTokens};
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
     use rtdb_session::serving::Attachment;
-    use rtdb_value::labels::LabelScope;
+    use rtdb_value::scope::ScopeGrant;
     use tokio_util::sync::CancellationToken;
 
     let installation = uuid::Uuid::new_v4();
@@ -252,9 +252,9 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         grants: [
             ("rtdb".into(), [("*".into(), PolicyGrant::rights(RightSet::ALL))].into()),
             ("label-a".into(), [("replica-only".into(), PolicyGrant::scoped(
-                read.with(Right::ReadProtected), LabelScope { read: [b"a".to_vec()].into(), ..Default::default() },
+                read.with(Right::ReadProtected), ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() },
             ))].into()),
-            ("empty-labels".into(), [("replica-only".into(), PolicyGrant::scoped(read, LabelScope::default()))].into()),
+            ("empty-labels".into(), [("replica-only".into(), PolicyGrant::scoped(read, ScopeGrant::default()))].into()),
             ("public-only".into(), [("replica-only".into(), PolicyGrant::rights(read))].into()),
         ].into(),
     };
@@ -497,7 +497,7 @@ async fn narrowed_replica_capability_is_refused(
         capability::{Chain, Coverage, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::{labels::LabelScope};
+    use rtdb_value::{scope::ScopeGrant};
     use rtdb_domain::{names::{CellName, PoolName, RootId}};
     use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -569,7 +569,7 @@ async fn narrowed_replica_capability_is_refused(
         cell: cell.clone(), root: RootRef::Operator(root_id), root_version: 1, parent_digest: [0; 32], subject_key,
         coverage: Coverage::Database {
             id, birth_key: id.to_vec(),
-            labels: LabelCoverage::Only(LabelScope { read: [b"a".to_vec()].into(), ..Default::default() }),
+            labels: LabelCoverage::Only(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() }),
         },
         rights, expires_at: Timestamp(running.node.now().0 + 60_000_000), access: None,
     };
@@ -2502,10 +2502,10 @@ async fn while_control_is_silent_a_native_request_gets_only_the_receipt_of_its_o
 async fn a_labelled_principals_tx_status_finds_its_own_write() {
     use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
     use rtdb_session::connection::{Caller, CallerOwner};
-    use rtdb_value::{coord::Cut, error::{ConflictKind, Kind, NotFoundKind}, id::Place, labels::{LabelScope, ReaderScope}};
+    use rtdb_value::{coord::Cut, error::{ConflictKind, Kind, NotFoundKind}, id::Place, scope::{ScopeGrant, ScopeFilter}};
     use tokio_util::sync::CancellationToken;
 
-    let labels = LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
+    let labels = ScopeGrant { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
     let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
     let authentication = AuthConfig::UserList {
         users: [("owner".into(), password.clone()), ("writer".into(), password)].into(),
@@ -2578,7 +2578,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
 
     let auth = Authenticator::open(authentication, Arc::clone(running.node.memory()), running.node.monotonic(), None).await.unwrap();
     let principal = auth.verify_password("writer", "secret").await.unwrap();
-    assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ReaderScope::PublicOnly);
+    assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ScopeFilter::PublicOnly);
     let serving = running.serving(DEFAULT_DATABASE);
     // A label-scoped principal's receipts lie in its actor's one namespace, the same one an unrestricted grant uses.
     let namespace = principal.receipt_namespace().into_bytes();
@@ -2622,7 +2622,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         trust_roots::TrustRootFreshness,
     };
     use rtdb_value::{
-        labels::LabelScope,
+        scope::ScopeGrant,
         timestamp::Timestamp,
     };
     use rtdb_domain::{
@@ -2652,7 +2652,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let coverage = Coverage::Database {
         id: database.database_id(),
         birth_key: database.serving().placed().feed_key().unwrap().to_vec(),
-        labels: LabelCoverage::Only(LabelScope {
+        labels: LabelCoverage::Only(ScopeGrant {
             read: BTreeSet::from([b"public".to_vec()]),
             write: BTreeSet::new(),
         }),

@@ -16,8 +16,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/reader_reach.rs",
-          "find": "Sight::Labelled => if place_is_label { Opens::AdmittedPlaces } else { Opens::AdmittedVersions },",
-          "replace": "Sight::Labelled => Opens::AdmittedPlaces,"
+          "find": "ScopeReach::Labelled => if place_is_label { Opens::AdmittedPlaces } else { Opens::AdmittedVersions },",
+          "replace": "ScopeReach::Labelled => Opens::AdmittedPlaces,"
         }
       ],
       "expect": [
@@ -50,8 +50,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/reader_reach.rs",
-          "find": "Sight::Nothing => Opens::Nothing",
-          "replace": "Sight::Nothing => Opens::AdmittedVersions"
+          "find": "ScopeReach::Nothing => Opens::Nothing",
+          "replace": "ScopeReach::Nothing => Opens::AdmittedVersions"
         }
       ],
       "expect": [
@@ -84,8 +84,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/reader_reach.rs",
-          "find": "Sight::Labelled => place_is_label && closed && all_labelled",
-          "replace": "Sight::Labelled => place_is_label && closed"
+          "find": "ScopeReach::Labelled => place_is_label && closed && all_labelled",
+          "replace": "ScopeReach::Labelled => place_is_label && closed"
         }
       ],
       "expect": [
@@ -101,8 +101,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/reader_reach.rs",
-          "find": "Sight::Labelled => place_is_label && closed && all_labelled",
-          "replace": "Sight::Labelled => closed && all_labelled"
+          "find": "ScopeReach::Labelled => place_is_label && closed && all_labelled",
+          "replace": "ScopeReach::Labelled => closed && all_labelled"
         }
       ],
       "expect": [
@@ -118,8 +118,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/reader_reach.rs",
-          "find": "Sight::Labelled => place_is_label && closed && all_labelled",
-          "replace": "Sight::Labelled => false"
+          "find": "ScopeReach::Labelled => place_is_label && closed && all_labelled",
+          "replace": "ScopeReach::Labelled => false"
         }
       ],
       "expect": [

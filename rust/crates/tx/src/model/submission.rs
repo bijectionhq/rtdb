@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use rtdb_value::{
-    admission::ClientAdmissionTag, error::Result, id::Place, labels::DecisionVisibility, retry_identity::RetryIdentity,
+    admission::ClientAdmissionTag, error::Result, id::Place, scope::DecisionScope, retry_identity::RetryIdentity,
     timestamp::Timestamp,
 };
 #[cfg(verus_keep_ghost)]
@@ -64,7 +64,7 @@ pub struct AdapterSubmission {
     pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed::filter::Predicate, u64), (u64, [u8; 32])>,
     pub(crate) staged_absent: std::collections::BTreeMap<rtdb_typed::filter::Predicate, (u64, [u8; 32])>,
     /// Request-local authority, excluded from its canonical bytes.
-    pub(crate) visibility: DecisionVisibility,
+    pub(crate) visibility: DecisionScope,
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,

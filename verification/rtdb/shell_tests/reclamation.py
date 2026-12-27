@@ -135,18 +135,18 @@ class ReclamationShellTests(ShellCase):
              "let Some(filter) = filter else { return Ok(true) };",
              "let Some(filter) = filter else { return Ok(false) };"),
             ("the filter hashes every binary attachment in each written put",
-             "attached(first, UnitDigest::of).ok_or_else(unlisted_units)", "Ok(attached(first, UnitDigest::of).unwrap_or_default())"),
+             "attached(first, KeyId::of).ok_or_else(unlisted_units)", "Ok(attached(first, KeyId::of).unwrap_or_default())"),
             ("a candidate is retained when any probed digest is positive",
              "std::iter::once(first).chain(units).any(|unit| {",
              "std::iter::once(first).chain(units).all(|unit| {"),
             ("only attachment searches can exclude a file by its unit filter",
-             "file.require_held_unit_evidence(table)?;\n    file.may_contain_units(closed_units.iter().copied().map(UnitDigest))",
+             "file.require_held_unit_evidence(table)?;\n    file.may_contain_units(closed_units.iter().copied().map(KeyId))",
              "file.require_held_unit_evidence(table)?;\n    Ok(false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(shell, "exact data page lookup cannot use a unit filter",
             "let found = content.locate(erased).await?;", (
-                "if !file.may_contain_units(segments.closed_units.iter().copied().map(UnitDigest))? { return Ok(Some(BTreeSet::new())); }\n"
+                "if !file.may_contain_units(segments.closed_units.iter().copied().map(KeyId))? { return Ok(Some(BTreeSet::new())); }\n"
                 "        let found = content.locate(erased).await?;",
             ))
 

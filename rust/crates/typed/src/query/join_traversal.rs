@@ -25,7 +25,7 @@ use super::{
     window::PartitionWindow,
 };
 use crate::{
-    algebra::Disclosure,
+    algebra::ScopeAdmission,
     errors::INVALID_PREDICATE,
     model::{ColumnType, Value},
     planning::{
@@ -160,7 +160,7 @@ pub struct TablePartner {
     /// Number of leading right key fields backed by the right index (`1..=MAX_JOIN_KEYS`).
     pub indexed_len: usize,
     /// Disclosure properties of the right table for [`plan_probe_access`].
-    pub disclosure: Disclosure,
+    pub scope_admission: ScopeAdmission,
     /// Whether cost-based probe-access diagnostics are permitted on this right table.
     pub allow_cost_alternatives: bool,
 }
@@ -172,7 +172,7 @@ impl TablePartner {
     }
 
     fn access(&self, inputs: ProbeInputs) -> ProbeAccess {
-        plan_probe_access(inputs, &self.disclosure, self.allow_cost_alternatives).plan
+        plan_probe_access(inputs, &self.scope_admission, self.allow_cost_alternatives).plan
     }
 }
 
@@ -1749,7 +1749,7 @@ mod tests {
         TraversalAction, TraversalPlan, TraversalStepSpec, WindowConsumer,
     };
     use crate::{
-        algebra::Disclosure,
+        algebra::ScopeAdmission,
         errors::SCALAR_OVERFLOW,
         filter::Compare,
         model::Value,
@@ -1788,7 +1788,7 @@ mod tests {
         TablePartner {
             full_indexed,
             indexed_len,
-            disclosure: Disclosure::PUBLIC,
+            scope_admission: ScopeAdmission::PUBLIC,
             allow_cost_alternatives: true,
         }
     }

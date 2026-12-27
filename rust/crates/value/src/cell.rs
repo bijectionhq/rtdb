@@ -1,6 +1,6 @@
 //! The cell coordinate encoded by a row identity.
 
-use crate::{id::{Iid, Place}, unit_digest::HOME_UNIT_PREFIX};
+use crate::{id::{Iid, Place}, key_id::HOME_UNIT_PREFIX};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod number;

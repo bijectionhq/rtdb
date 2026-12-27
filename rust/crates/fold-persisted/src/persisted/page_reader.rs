@@ -2913,7 +2913,7 @@ pub(in crate::persisted) mod zone_map_tests {
             object::PhysicalObjectName,
             ordered::StructFields,
             time::Interval,
-            unit_digest::UnitDigest,
+            key_id::KeyId,
             value::Value,
         };
 
@@ -3061,7 +3061,7 @@ pub(in crate::persisted) mod zone_map_tests {
         assert_eq!(stats.pages_decoded, 1);
 
         // 4. Closed erasure units skip 2 erased pages before decoding.
-        let closed = [UnitDigest::of(b"unit-a").0, UnitDigest::of(b"unit-d").0];
+        let closed = [KeyId::of(b"unit-a").0, KeyId::of(b"unit-d").0];
         let mut stats = ZoneMapPruningStats::default();
         let mut seen = Vec::new();
         trie_events_in_with_zone_map(
@@ -3105,10 +3105,10 @@ pub(in crate::persisted) mod zone_map_tests {
         // 6. Randomized zero-false-negative sweep over 60 queries against full scan.
         let all_labels: [&[u8]; 4] = [b"tenant-a", b"tenant-b", b"tenant-c", b"tenant-d"];
         let all_units: [[u8; 32]; 4] = [
-            UnitDigest::of(b"unit-a").0,
-            UnitDigest::of(b"unit-b").0,
-            UnitDigest::of(b"unit-c").0,
-            UnitDigest::of(b"unit-d").0,
+            KeyId::of(b"unit-a").0,
+            KeyId::of(b"unit-b").0,
+            KeyId::of(b"unit-c").0,
+            KeyId::of(b"unit-d").0,
         ];
         let mut seed: u64 = 0x1234_5678_9ABC_DEF0;
         let mut next = || {

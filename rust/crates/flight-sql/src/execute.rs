@@ -1361,8 +1361,8 @@ mod tests {
         };
         let cut = crate::parse_cut_header("0123456789abcdef0123456789abcdef:99").unwrap();
         let valid_at = crate::parse_valid_at_header("1700000000123456").unwrap();
-        let scoped_digest = rtdb_value::labels::ReaderScope::PublicOnly.read_fingerprint();
-        let unrestricted_digest = rtdb_value::labels::ReaderScope::Unrestricted.read_fingerprint();
+        let scoped_digest = rtdb_value::scope::ScopeFilter::PublicOnly.read_fingerprint();
+        let unrestricted_digest = rtdb_value::scope::ScopeFilter::Unrestricted.read_fingerprint();
         assert_ne!(scoped_digest, unrestricted_digest);
 
         let slices = PartitionSlice::disjoint_slices(2, [0x22; 32]).unwrap();
@@ -1397,7 +1397,7 @@ mod tests {
 
     #[test]
     fn member_scope_narrowing_commits_effective_digest_and_refuses_widening_fail_closed() {
-        use rtdb_value::labels::{LabelScope, ReaderScope};
+        use rtdb_value::scope::{ScopeGrant, ScopeFilter};
 
         let memory = MemoryBudget::new(4 << 20);
         let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x82; 32]));
@@ -1411,23 +1411,23 @@ mod tests {
 
         // 1. Unrestricted principal narrowed by x-rtdb-member-scope.
         let requested_a = crate::parse_member_scope_header("74656e616e743a61").unwrap();
-        let effective_from_unrestricted = ReaderScope::Unrestricted
+        let effective_from_unrestricted = ScopeFilter::Unrestricted
             .narrow_to_read_labels(&requested_a)
             .unwrap();
         assert_eq!(
             effective_from_unrestricted,
-            ReaderScope::scoped(LabelScope {
+            ScopeFilter::scoped(ScopeGrant {
                 read: requested_a.clone(),
                 write: BTreeSet::new(),
             }),
         );
         assert_ne!(
             effective_from_unrestricted.read_fingerprint(),
-            ReaderScope::Unrestricted.read_fingerprint(),
+            ScopeFilter::Unrestricted.read_fingerprint(),
         );
 
         // 2. Broader Scoped principal narrowed to a strict subset.
-        let broader = ReaderScope::scoped(LabelScope {
+        let broader = ScopeFilter::scoped(ScopeGrant {
             read: BTreeSet::from([b"tenant:a".to_vec(), b"tenant:b".to_vec()]),
             write: BTreeSet::from([b"tenant:a".to_vec()]),
         });
@@ -1439,7 +1439,7 @@ mod tests {
         let widened_err = status(broader.narrow_to_read_labels(&requested_widened).unwrap_err());
         assert_eq!(widened_err.code(), tonic::Code::PermissionDenied);
 
-        let public_err = status(ReaderScope::PublicOnly.narrow_to_read_labels(&requested_a).unwrap_err());
+        let public_err = status(ScopeFilter::PublicOnly.narrow_to_read_labels(&requested_a).unwrap_err());
         assert_eq!(public_err.code(), tonic::Code::PermissionDenied);
 
         // 4. Narrowed effective scope digest + bitemporal valid_range round-trip in Ticket::PartitionRun.
@@ -1478,7 +1478,7 @@ mod tests {
         assert_eq!(decoded.basis.reader_scope_digest, Some(effective_digest));
 
         // 5. Re-narrowing under a revoked or narrower principal on DoGet fails closed with PermissionDenied.
-        let narrowed_principal = ReaderScope::scoped(LabelScope {
+        let narrowed_principal = ScopeFilter::scoped(ScopeGrant {
             read: BTreeSet::from([b"tenant:b".to_vec()]),
             write: BTreeSet::new(),
         });

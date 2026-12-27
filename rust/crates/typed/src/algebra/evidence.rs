@@ -39,7 +39,7 @@ impl RequestedApproximation {
     }
 }
 
-/// Logical intent requested by the caller before physical or disclosure eligibility is applied.
+/// Logical intent requested by the caller before physical or scope admission eligibility is applied.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -171,7 +171,7 @@ pub struct AdmittedPlan {
     maintained_scope: Option<MaintainedScopeBinding>,
 }
 
-/// Closed, disclosure-safe reason why execution fell back from an eligible fast path or router.
+/// Closed, scope-safe reason why execution fell back from an eligible fast path or router.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -372,7 +372,7 @@ pub open spec fn earlier(a: Option<i64>, b: Option<i64>) -> Option<i64> {
 
 /// A bounded recall is delivered only where the caller allowed it.
 pub open spec fn admissible(wanted: RequestedProperties, held: Properties) -> bool {
-    &&& held.disclosure.clear_fields_only
+    &&& held.scope_admission.clear_fields_only
     &&& held.approximation is RecallBounded ==> wanted.approximation is RecallBoundedAllowed && !wanted.paged
 }
 
@@ -589,8 +589,8 @@ impl AdmittedPlan {
         requested: RequestedProperties,
         eligible: Properties,
     ) -> Result<Self, CompositionRefusal> {
-        if !eligible.disclosure.clear_fields_only {
-            return Err(CompositionRefusal::DisclosureUnsatisfied);
+        if !eligible.scope_admission.clear_fields_only {
+            return Err(CompositionRefusal::ScopeUnsatisfied);
         }
         if !requested.approximation.allows_approximate() && eligible.approximation.is_recall_bounded() {
             return Err(CompositionRefusal::ApproximateNotAllowed);

@@ -10,7 +10,7 @@ use rtdb_adapter_api::typed::{self, rows};
 use rtdb_columnar::FundedBatch;
 use rtdb_typed::{model::{Row, TableDef}, query::{Answer as Rows, Projection, Query, Shape}};
 use rtdb_typed_memory::memory::ReadOptions;
-use rtdb_value::{error::Anomaly, labels::ReaderScope};
+use rtdb_value::{error::Anomaly, scope::ScopeFilter};
 use crate::{arrow::arrow_error, errors, fault::{Answer, Fault, Status}, wire};
 use super::{Durable, malformed, ready, storage};
 
@@ -97,7 +97,7 @@ fn page(durable: &Durable, query: Query, at: Option<u64>) -> Answer<(u64, Schema
     let budget = durable.memory().available_bytes();
     let options = ReadOptions { max_page_bytes: Some((budget / 4).clamp(1, PAGE_BYTES) as u64), ..ReadOptions::default() };
     let read = durable.reads(|database| {
-        ready(database.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, budget, options, None))?
+        ready(database.read(std::slice::from_ref(&query), at, &ScopeFilter::Unrestricted, budget, options, None))?
             .map_err(|error| storage(&error))?.map_err(|refusal| refusal.reason.into())
     })?;
     let position = read.cut.basis.position();

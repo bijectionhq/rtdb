@@ -4,7 +4,7 @@ use crate::{
     checkpoint,
     floor::{Denied, GenerationFloor, floor_at, floor_of, judge},
     held::{admit, any_rises, close_named, join, raise, rises},
-    unit_digest::{GenerationUnit, names, one_name},
+    key_id::{GenerationUnit, names, one_name},
 };
 use vstd::{prelude::*, std_specs::btree::*};
 

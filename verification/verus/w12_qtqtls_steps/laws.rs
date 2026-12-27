@@ -328,7 +328,7 @@ fn window_step_invariants_hold(delta: u64, held: u64, final_bytes: u64, current:
     let seek_ok = window_step::window_seek_decision(true, true, false, false, false, true, true, true, true, false);
     let seek_disc = window_step::window_seek_decision(false, true, false, false, false, true, true, true, true, false);
     assert(fits_max && last_ok && (fb_topk is TopKPerPartition) && (fb_mat is MaterializedSort));
-    assert(seek_ok == window_step::WindowSeekDecision::StreamingIndex { null_phase_after: true } && (seek_disc is RejectDisclosure));
+    assert(seek_ok == window_step::WindowSeekDecision::StreamingIndex { null_phase_after: true } && (seek_disc is RejectScope));
 }
 
 } // verus!

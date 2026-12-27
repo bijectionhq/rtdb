@@ -30,7 +30,7 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
             metrics: Some(runtime),
         });
     }
-    QueryContext::new(catalog, memory, Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows: 2, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, memory, Timestamp(10), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions { batch_rows: 2, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 struct Runtime(Arc<MemoryBudget>);
 impl CatalogMetrics for Runtime {
@@ -98,7 +98,7 @@ async fn information_schema_pg_namespace_has_stable_catalog_oids() {
 }
 
 /// A database with a table in `app`, one in `shop` and a governed one in `vault`, read by `scope`.
-fn schemas_context(scope: rtdb_value::labels::ReaderScope) -> Arc<QueryContext> {
+fn schemas_context(scope: rtdb_value::scope::ScopeFilter) -> Arc<QueryContext> {
     let memory = MemoryBudget::new(1 << 28);
     let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let mut tx = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(1) }, Arc::clone(&memory)).unwrap();
@@ -116,8 +116,8 @@ fn schemas_context(scope: rtdb_value::labels::ReaderScope) -> Arc<QueryContext> 
 /// table of a schema does not see the schema.
 #[tokio::test]
 async fn every_listed_table_joins_the_one_row_of_its_schema_and_a_hidden_schema_is_not_listed() {
-    use rtdb_value::labels::ReaderScope;
-    for (scope, vault) in [(ReaderScope::Unrestricted, true), (ReaderScope::PublicOnly, false)] {
+    use rtdb_value::scope::ScopeFilter;
+    for (scope, vault) in [(ScopeFilter::Unrestricted, true), (ScopeFilter::PublicOnly, false)] {
         let context = schemas_context(scope);
         let classes = query(&context, "SELECT oid FROM pg_class").await.len();
         let joined = query(&context, "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace ORDER BY 1, 2").await;

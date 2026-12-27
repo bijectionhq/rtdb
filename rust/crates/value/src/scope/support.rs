@@ -1,7 +1,7 @@
 //! What a decision may rest on over a table that its caller does not read whole.
 //!
 //! A decision inspects rows, and its answer tells of them. It is cleared before it reads one, from its request alone.
-//! The Verus area is `decision_clearance`.
+//! The Verus area is `decision_support`.
 
 #![allow(unexpected_cfgs)]
 
@@ -22,7 +22,7 @@ pub enum Basis {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn clears(basis: Basis, whole: bool, readable: bool) -> bool {
+pub open spec fn supports(basis: Basis, whole: bool, readable: bool) -> bool {
     whole || match basis {
         Basis::Labels => readable,
         Basis::Written => true,
@@ -48,8 +48,8 @@ pub fn basis(written: bool, by_place: bool, closed: bool) -> Basis {
 
 /// Whether the caller may decide on `basis`. `whole` says that it reads the whole table, and `readable` that it reads every
 /// label that the observation names.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == clears(basis, whole, readable)))]
-pub fn cleared(basis: Basis, whole: bool, readable: bool) -> bool {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == supports(basis, whole, readable)))]
+pub fn supported(basis: Basis, whole: bool, readable: bool) -> bool {
     whole || match basis {
         Basis::Labels => readable,
         Basis::Written => true,

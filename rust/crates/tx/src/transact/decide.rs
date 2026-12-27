@@ -3,7 +3,7 @@
 use author::{Author, ClearedArm};
 use super::candidate::{Candidate, Decided};
 
-use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, labels::{DecisionSupport, DecisionVisibility}};
+use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, scope::{DecisionSupport, DecisionScope}};
 use crate::{claim_step, record_effect::Effect};
 use super::state::{Input, Rows, View};
 use super::*;
@@ -126,7 +126,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     };
     let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };
     let scope = authority.and_then(|authority| authority.labels);
-    let unrestricted = DecisionVisibility::unrestricted();
+    let unrestricted = DecisionScope::unrestricted();
     let visibility = visibility.unwrap_or(&unrestricted);
     let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope, visibility });
     let (outcome, decided) = match result {
@@ -181,8 +181,8 @@ pub(super) struct OpsDecisionInput<'a> {
     pub(super) sample: Timestamp,
     pub(super) time: Timestamp,
     pub(super) features: &'a [&'a str],
-    pub(super) scope: Option<&'a LabelScope>,
-    pub(super) visibility: &'a DecisionVisibility,
+    pub(super) scope: Option<&'a ScopeGrant>,
+    pub(super) visibility: &'a DecisionScope,
 }
 
 /// Refuses a request that uses a feature its caller did not state.
@@ -304,7 +304,7 @@ impl Guard {
     }
 
     pub(super) fn evaluate(
-        &self, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier, visibility: &DecisionVisibility, written: &WrittenRows,
+        &self, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier, visibility: &DecisionScope, written: &WrittenRows,
     ) -> Result<bool> {
         match self {
             Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),
@@ -338,7 +338,7 @@ fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
 }
 
 pub(super) fn require_version(
-    visibility: &DecisionVisibility, meta: &db_writer::DbHead, table: &TableRef, version: &db_writer::Version,
+    visibility: &DecisionScope, meta: &db_writer::DbHead, table: &TableRef, version: &db_writer::Version,
 ) -> Result<()> {
     if let Some(cells) = &version.cells {
         let declaration = meta.visibility(table);
@@ -348,19 +348,19 @@ pub(super) fn require_version(
 }
 
 /// A count over a range names no closed set of rows, so a restricted caller is refused before it counts.
-fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
+fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibility: &DecisionScope) -> Result<bool> {
     visibility.clear(rows.meta().visibility(&range.table).is_some(), DecisionSupport::Open)?;
     rows.count_at_most(range, time)
 }
 
 /// The rows the request puts in either arm with a label its own cells carry and the caller may write, by table: the one
-/// support beyond the caller's readable rows that a condition may disclose (trust.allium `DecisionClearance`).
+/// support beyond the caller's readable rows that a condition may disclose (trust.allium `DecisionScopeSupport`).
 /// Either arm suffices: a caller that may write a row can always name it in the arm a condition selects.
 #[derive(Default)]
 pub(super) struct WrittenRows(BTreeMap<TableRef, BTreeSet<EntityId>>);
 
 impl WrittenRows {
-    pub(super) fn of(request: &GuardedWrite, meta: &DbHead, visibility: &DecisionVisibility) -> Self {
+    pub(super) fn of(request: &GuardedWrite, meta: &DbHead, visibility: &DecisionScope) -> Self {
         let mut written: BTreeMap<TableRef, BTreeSet<EntityId>> = BTreeMap::new();
         for effect in request.then.rows.iter().chain(&request.otherwise.rows) {
             let RowEffect::Put { table, rows, .. } = effect else { continue };
@@ -405,7 +405,7 @@ pub(super) fn history_stands(judged: &claim_step::Judged, history: &[db_writer::
 /// A restricted caller's claim is judged only over rows it writes; a footprint over a table, an index range or the whole
 /// database names no closed set of rows and refuses before any version is read.
 pub(super) fn claim_unchanged(
-    rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionVisibility, written: &WrittenRows,
+    rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionScope, written: &WrittenRows,
 ) -> Result<bool> {
     let governed = |table: &TableRef| rows.meta().visibility(table).is_some();
     match claim.footprint.regions() {

@@ -23,7 +23,7 @@ use rtdb_typed_memory::{
     memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy},
 };
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Anomaly, hash::Digest, labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp,
+    coord::{TimedCut, Version}, error::Anomaly, hash::Digest, scope::{DecisionScope, ScopeFilter}, timestamp::Timestamp,
 };
 use zeroize::Zeroizing;
 
@@ -291,7 +291,7 @@ impl EmbeddedDatabase {
 
     /// Reads at `at`, or at the newest cut. An answer that is recorded is durable before it is returned.
     pub async fn read(
-        &mut self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
+        &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
         let now = self.owner.client.clock()?.now;
@@ -303,13 +303,13 @@ impl EmbeddedDatabase {
     ///
     /// After an erase this also waits until the log signed that the erased bytes are gone, unless a pin of the history
     /// keeps them.
-    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility) -> Result<Decided, SubmitError> {
+    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope) -> Result<Decided, SubmitError> {
         if replica::is_named(request) { return Err(SubmitError::Reserved); }
         self.decide(request, principal, visibility)
     }
 
     pub(crate) fn decide(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope,
     ) -> Result<Decided, SubmitError> {
         self.compact().map_err(SubmitError::Storage)?;
         let now = self.owner.client.clock().map_err(SubmitError::Storage)?.now;

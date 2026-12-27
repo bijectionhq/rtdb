@@ -13,7 +13,7 @@ use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
 use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
-use rtdb_value::{coord::{TimedCut, WriterEpoch}, error::{Anomaly, Kind, UnsupportedKind}, labels::ReaderScope};
+use rtdb_value::{coord::{TimedCut, WriterEpoch}, error::{Anomaly, Kind, UnsupportedKind}, scope::ScopeFilter};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
@@ -564,7 +564,7 @@ impl PendingDuesRead<'_> {
     }
 
     async fn row_visible(&self, row: &RowAddress) -> Result<bool> {
-        let scope = (*self.scope.reader != ReaderScope::Unrestricted).then_some(self.scope.reader);
+        let scope = (*self.scope.reader != ScopeFilter::Unrestricted).then_some(self.scope.reader);
         row_is_visible(&self.head, &self.read.view.handle().files(), row, scope).await
     }
 
@@ -601,7 +601,7 @@ impl PendingDuesRead<'_> {
         let cursor_root = home_roots.and_then(|roots| home_cursor_root(roots, suspended));
         PageBasis {
             writer_epoch: read.observed.writer_epoch, lineage, cut, progress,
-            raw_progress: *scope.reader == ReaderScope::Unrestricted, last_restore, home_roots, cursor_root,
+            raw_progress: *scope.reader == ScopeFilter::Unrestricted, last_restore, home_roots, cursor_root,
         }
     }
 
@@ -841,10 +841,10 @@ async fn row_is_visible(
     head: &rtdb_database::read_capture::CapturedHead,
     storage: &rtdb_database::read_files::DatabaseFiles,
     row: &RowAddress,
-    scope: Option<&ReaderScope>,
+    scope: Option<&ScopeFilter>,
 ) -> Result<bool> {
     row_event_stands(head, storage, row, |event| {
-        scope.is_none_or(|scope| rtdb_database::visibility::readable_row_image(head, &row.table, event, scope))
+        scope.is_none_or(|scope| rtdb_database::scope_filter::readable_row_image(head, &row.table, event, scope))
             && puts_typed_row(&event.operation)
     }).await
 }

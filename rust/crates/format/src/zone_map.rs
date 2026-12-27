@@ -11,7 +11,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_value::{
     error::{Anomaly, Result},
     time::{EventHeader, EventOp},
-    unit_digest::{UNITS, UnitDigest, attached},
+    key_id::{UNITS, KeyId, attached},
     value::Value,
 };
 use sha2::{Digest, Sha256};
@@ -518,8 +518,8 @@ impl PageZoneMapBuilder {
             }),
         });
         let units = match &event.operation {
-            StoredOperation::Put(cells) => attached(cells.get(UNITS), |unit| UnitDigest::of(unit).0),
-            StoredOperation::Delete(held) => Some(held.iter().map(|unit| UnitDigest::of(unit).0).collect()),
+            StoredOperation::Put(cells) => attached(cells.get(UNITS), |unit| KeyId::of(unit).0),
+            StoredOperation::Delete(held) => Some(held.iter().map(|unit| KeyId::of(unit).0).collect()),
             StoredOperation::Erase | StoredOperation::Redacted => Some(Vec::new()),
         };
         self.observe(event.header(), label_column, label, units.as_deref());
@@ -530,7 +530,7 @@ impl PageZoneMapBuilder {
         let units = match event.put_column(UNITS) {
             Some((field, array, row)) => rtdb_columnar::ColumnReader::new(field)
                 .and_then(|reader| reader.read(array, row)).ok()
-                .and_then(|cell| attached(Some(&cell), UnitDigest::of)),
+                .and_then(|cell| attached(Some(&cell), KeyId::of)),
             None => Some(Vec::new()),
         };
         self.observe_borrowed(event, label_column, units.as_deref());
@@ -542,16 +542,16 @@ impl PageZoneMapBuilder {
         &mut self,
         event: &EventRef<'_>,
         label_column: Option<&str>,
-        units: &[UnitDigest],
+        units: &[KeyId],
     ) {
         self.observe_borrowed(event, label_column, Some(units));
     }
 
-    fn observe_borrowed(&mut self, event: &EventRef<'_>, label_column: Option<&str>, units: Option<&[UnitDigest]>) {
+    fn observe_borrowed(&mut self, event: &EventRef<'_>, label_column: Option<&str>, units: Option<&[KeyId]>) {
         let header = event.header();
         if header.op != EventOp::Put {
             let units: Vec<Stem> = event.delete_units().into_iter().flat_map(encoded_units)
-                .map(|unit| UnitDigest::of(unit).0).collect();
+                .map(|unit| KeyId::of(unit).0).collect();
             return self.observe(header, label_column, None, Some(&units));
         }
         let label = match label_column {
@@ -655,7 +655,7 @@ mod tests {
         ordered::StructFields,
         time::Interval,
         timestamp::Timestamp,
-        unit_digest::UnitDigest,
+        key_id::KeyId,
         value::Value,
     };
 
@@ -794,7 +794,7 @@ mod tests {
     #[test]
     fn a_page_with_a_unit_that_nobody_can_read_is_searched_for_every_unit() {
         let salt = derive_zone_map_salt(&[0x42; 32]);
-        let closed = UnitDigest::of(b"closed").0;
+        let closed = KeyId::of(b"closed").0;
         let query = ZoneMapQuery::unrestricted().with_closed_units(vec![closed]);
         let cells = [
             Value::Binary(b"closed".to_vec()), Value::list(vec![Value::I64(1)]),
@@ -821,7 +821,7 @@ mod tests {
     #[test]
     fn a_page_holding_a_delete_is_never_skipped_for_the_closed_unit_it_carries() {
         let salt = derive_zone_map_salt(&[0x42; 32]);
-        let closed = UnitDigest::of(b"closed").0;
+        let closed = KeyId::of(b"closed").0;
         let put = put_event(1, (100, 200), Some(b"tenant"), &[b"closed"]);
         let delete = StoredEvent {
             iid: Iid([2; 16]), operation: StoredOperation::Delete(crate::event::DeleteUnits::of([b"closed".as_slice()]).unwrap()), ..put.clone()
@@ -881,8 +881,8 @@ mod tests {
     #[test]
     fn zone_map_prunes_labels_valid_time_and_closed_units_with_zero_false_negatives() {
         let salt = derive_zone_map_salt(&[0x77; 32]);
-        let unit_closed = UnitDigest::of(b"unit-closed").0;
-        let unit_open = UnitDigest::of(b"unit-open").0;
+        let unit_closed = KeyId::of(b"unit-closed").0;
+        let unit_open = KeyId::of(b"unit-open").0;
         let events = [
             put_event(1, (1000, 2000), Some(b"secret"), &[b"unit-closed"]),
             put_event(2, (1500, 2500), Some(b"secret"), &[b"unit-closed", b"unit-open"]),
@@ -960,13 +960,13 @@ mod tests {
 
         // Salted-digest unit membership conservatively returns true on exact interned bitsets.
         let salt = derive_zone_map_salt(&[0x99; 32]);
-        assert!(zm.may_contain_any_erasure_unit(&salt, &[UnitDigest::of(b"any-unit").0]));
+        assert!(zm.may_contain_any_erasure_unit(&salt, &[KeyId::of(b"any-unit").0]));
     }
 
     #[test]
     fn a_page_that_contradicts_itself_about_units_is_read() {
         let salt = derive_zone_map_salt(&[0x99; 32]);
-        let unit = UnitDigest::of(b"unit").0;
+        let unit = KeyId::of(b"unit").0;
         let none = PageZoneMap::exact_bitset(interned_bit(5), 0, false, None, 10, 50);
         assert!(!none.may_contain_any_erasure_unit(&salt, &[unit]));
         let bound = PageZoneMap::exact_bitset(interned_bit(5), 0, true, None, 10, 50);
@@ -1034,7 +1034,7 @@ mod tests {
             let mut closed_digests = Vec::new();
             for _ in 0..closed_count {
                 let u = &unit_pool[(next() % unit_pool.len() as u64) as usize];
-                closed_digests.push(UnitDigest::of(u).0);
+                closed_digests.push(KeyId::of(u).0);
             }
 
             let filter = ZoneMapFilter::unrestricted()
@@ -1054,7 +1054,7 @@ mod tests {
                 };
                 let closed = match cells.get("_units") {
                     Some(Value::List(list)) => list.iter().any(|item| match item.as_ref() {
-                        Value::Binary(b) => closed_digests.contains(&UnitDigest::of(b).0),
+                        Value::Binary(b) => closed_digests.contains(&KeyId::of(b).0),
                         _ => false,
                     }),
                     _ => false,
@@ -1120,7 +1120,7 @@ mod tests {
             .clone()
             .with_erasure_epoch(7)
             .with_valid_range(ValidTimeRange::half_open(150, 160).unwrap())
-            .with_closed_units(vec![UnitDigest::of(b"u1").0])
+            .with_closed_units(vec![KeyId::of(b"u1").0])
             .for_history_resolution();
         assert!(hist_vis.labels.is_none());
         assert!(!hist_vis.prune_closed_units);

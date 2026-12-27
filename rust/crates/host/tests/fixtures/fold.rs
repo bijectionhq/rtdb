@@ -10,7 +10,7 @@ use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, PageCache}, history::{Restore, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::Read};
 use rtdb_catalog::{CatalogEvent, TableCatalog};
-use rtdb_value::labels::Visibility;
+use rtdb_value::scope::ScopeTagColumn;
 use rtdb_format::{
     event::{StoredEvent, StoredOperation},
     trie::TrieConfig,
@@ -153,7 +153,7 @@ fn docs() -> TableRef {
 
 /// The declaration that scopes a table's rows by the labels in `column`.
 pub fn label_visibility(column: &str) -> Declaration {
-    Declaration::Visibility(Visibility { column: column.into() })
+    Declaration::Visibility(ScopeTagColumn { column: column.into() })
 }
 
 /// `base` read through an empty buffer of the transaction `own`, as a transaction's read of its own writes.

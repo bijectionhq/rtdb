@@ -1623,7 +1623,7 @@ pub fn capabilities() -> proto::Capabilities {
         max_row_deadlines: rtdb_history::row_deadline::MAX_ROW_DEADLINES as u32,
         revision: served_revision().into(),
         features: data_features().to_vec(),
-        home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::unit_digest::HOME_UNIT_PREFIX),
+        home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::key_id::HOME_UNIT_PREFIX),
         logkeeper_revision: option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default().into(),
     }
 }

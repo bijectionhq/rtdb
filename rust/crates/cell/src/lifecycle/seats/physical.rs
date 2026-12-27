@@ -9,7 +9,7 @@ use rtdb_typed::{
     submit::{Evidence, Mutation, Submit},
 };
 use rtdb_value::{
-    error::{Anomaly, Result}, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp,
+    error::{Anomaly, Result}, scope::DecisionScope, retry_identity::RetryIdentity, timestamp::Timestamp,
 };
 
 use super::{Seat, Seats};
@@ -38,7 +38,7 @@ async fn submit(seat: &Seat, retry: u8, ops: Vec<Mutation>) -> Result<(u64, i64)
         retry_key: RetryIdentity::perpetual([retry; 16])?, guards: vec![], ops, alternative: None, within: None,
     };
     let (receipt, _) = writer.adapter_submit(binding.epoch, [14; 32], request,
-        None, DecisionVisibility::unrestricted()).await?;
+        None, DecisionScope::unrestricted()).await?;
     if !matches!(receipt.adapter, Some(Evidence::Applied { .. })) {
         return Err(Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT,
             format!("Expected applied instant batch {retry}, got {:?}", receipt.adapter)));
@@ -250,7 +250,7 @@ impl Seats {
                 ops: starts.map(|at| put(id, at)).into(), alternative: None, within: None,
             };
             let (receipt, frame) = writer.adapter_submit(binding.epoch, [14; 32], request.clone(),
-                None, DecisionVisibility::unrestricted()).await?;
+                None, DecisionScope::unrestricted()).await?;
             let frame = frame.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT,
                 "The instant edit has no exact opening"))?;
             Ok::<_, Anomaly>((request, receipt, frame))
@@ -284,7 +284,7 @@ impl Seats {
     ) -> Result<impl std::future::Future<Output = Result<Vec<(i64, u64)>>> + 'a> {
         use rtdb_database::{feeds::AdapterReadEvidence, serving::HostedDatabase};
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::{AdapterOrigin, TypedAnswer}};
-        use rtdb_value::labels::ReaderScope;
+        use rtdb_value::scope::ScopeFilter;
         use tokio_util::sync::CancellationToken;
 
         let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.databases.opener().settings().memory));
@@ -298,7 +298,7 @@ impl Seats {
         };
         let cancel = CancellationToken::new();
         let (page, delivery) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
-            &ReaderScope::Unrestricted, &cancel, false).await?;
+            &ScopeFilter::Unrestricted, &cancel, false).await?;
         Ok(async move {
             let _grant = delivery.grant(&cancel).await?;
             let incomplete = || Anomaly::from_code(rtdb_database::errors::ANSWER_EGRESS,

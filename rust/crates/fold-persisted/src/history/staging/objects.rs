@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_store::ObjectRead;
@@ -56,7 +56,7 @@ impl StagingRoot {
     /// unit), never the directory and no staged body (SHARD-v2 R53, R37): the purge receipt of an erase that closes one waits
     /// until each such part is discarded or abandoned, and is not held by a part that carries none of them.
     pub async fn carries_units(
-        &self, pages: &dyn PageReader, memory: &Arc<MemoryBudget>, units: &BTreeSet<UnitDigest>,
+        &self, pages: &dyn PageReader, memory: &Arc<MemoryBudget>, units: &BTreeSet<KeyId>,
     ) -> Result<bool> {
         let Some(custody) = self.unit_custody() else { return Ok(false); };
         for unit in units {

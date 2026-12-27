@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_effects::system::monotonic;
-use rtdb_value::labels::Visibility;
+use rtdb_value::scope::ScopeTagColumn;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, GuardedWrite, Row, RowEffect, Window};
 use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_writer::WriterHandle;
@@ -225,7 +225,7 @@ async fn a_follower_serves_a_database_with_visibility_history() {
     let cell = cell().await;
     let writer = cell.writer(DATABASE, 1).await;
     let declared = request(1, CatalogEffect::Declare {
-        table: notes(), change: Declaration::Visibility(Visibility { column: "label".into() }),
+        table: notes(), change: Declaration::Visibility(ScopeTagColumn { column: "label".into() }),
     });
     writer.transact(declared).await.unwrap();
     let labelled = writer.transact(put(2, 1, 7)).await.unwrap();

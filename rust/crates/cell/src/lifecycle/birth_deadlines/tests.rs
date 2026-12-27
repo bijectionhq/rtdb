@@ -169,7 +169,7 @@ async fn submit_ops(writer: &WriterHandle, db: Uuid, key: u8, ops: Vec<Mutation>
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.as_bytes())).bytes(),
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), guards: vec![],
         alternative: None, ops,
-    }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
     let applied = receipt.adapter.clone().expect("a submission has evidence");
     assert!(matches!(applied, Evidence::Applied { .. }), "the edit applies: {applied:?}");
     applied

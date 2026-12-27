@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bijection_effects::{SuspendSample, Tick, WallTime};
 use rtdb_effects::HeldSince;
-use rtdb_value::{error::Result, labels::{DecisionVisibility, ReaderScope}};
+use rtdb_value::{error::Result, scope::{DecisionScope, ScopeFilter}};
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector}};
 
@@ -38,7 +38,7 @@ pub struct DatabaseTarget {
     positions: RootVersions,
     position: Option<AuthorityPosition>,
     fresh_until: FreshUntil,
-    visibility: DecisionVisibility,
+    visibility: DecisionScope,
 }
 
 /// A checked grant for one target and one observation.
@@ -92,7 +92,7 @@ pub(crate) fn authorize_directory_page(
             pool == capability.pool().as_str() && !ranges.is_empty() && reads(AccessTarget::Feed(ranges))
         }
         DirectoryRead::Deadlines { pool, births } => {
-            pool == capability.pool().as_str() && capability.reader_scope() == ReaderScope::Unrestricted
+            pool == capability.pool().as_str() && capability.reader_scope() == ScopeFilter::Unrestricted
                 && capability.rights().contains(Right::Read)
                 && births.iter().all(|(id, key)| !key.is_empty() && reads(AccessTarget::FeedOf { id: *id, birth_key: key }))
         }
@@ -137,11 +137,11 @@ impl Authorized<DatabaseTarget> {
         authorize(current, pool, id, birth_key, &self.target.ceilings, self.target.needed)
     }
 
-    pub fn reader_scope(&self) -> &ReaderScope {
+    pub fn reader_scope(&self) -> &ScopeFilter {
         self.target.visibility.read_scope()
     }
 
-    pub fn into_reader_scope(self) -> ReaderScope {
+    pub fn into_reader_scope(self) -> ScopeFilter {
         self.target.visibility.read_scope().clone()
     }
 
@@ -158,7 +158,7 @@ impl Authorized<DatabaseTarget> {
     /// each event it commits. `actor` is the principal's proved identity; a key-only actor must be the chain's stable
     /// assigned key. The position is the grant-root stream version that admitted the chain, so a permit observed
     /// outside the active authority epoch admits no write.
-    pub fn into_write_admission(self, actor: TenantSelector) -> Result<(DecisionVisibility, PermitProvenance)> {
+    pub fn into_write_admission(self, actor: TenantSelector) -> Result<(DecisionScope, PermitProvenance)> {
         let target = self.target;
         let position = target.position.ok_or_else(invalid_grant)?;
         let exact_actor = match actor.member_in(&target.cell) {
@@ -187,7 +187,7 @@ impl Authorized<DatabaseTarget> {
         let member = actor.member_in(&database.cell).ok_or_else(invalid_grant)?;
         let key_mismatch = matches!(member, TenantMember::CapabilityKey { key_digest, .. } if key_digest != verified_member);
         if !decision::copy_actor_bound(
-            database.needed.bits(), needed.bits(), *database.visibility.read_scope() == ReaderScope::Unrestricted, !key_mismatch,
+            database.needed.bits(), needed.bits(), *database.visibility.read_scope() == ScopeFilter::Unrestricted, !key_mismatch,
         ) {
             return Err(invalid_grant());
         }

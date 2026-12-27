@@ -29270,16 +29270,16 @@
         "rtdb_database::view_cache::turns::Turns::idle": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::land": "rust/crates/database/src/view_cache/turns.rs",
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs",
-        "rtdb_database::visibility::visibility_step::cut_column": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::governing": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::hides_unlabelled": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::image_candidate": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::image_rule": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::missed_floor": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::reply_basis": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::row_rule": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::sought_publication": "rust/crates/database/src/visibility/visibility_step.rs",
-        "rtdb_database::visibility::visibility_step::undone_floor": "rust/crates/database/src/visibility/visibility_step.rs"
+        "rtdb_database::scope_filter::scope_filter_step::cut_column": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::governing": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::hides_unlabelled": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::image_candidate": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::image_rule": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::missed_floor": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::reply_basis": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::row_rule": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::sought_publication": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
+        "rtdb_database::scope_filter::scope_filter_step::undone_floor": "rust/crates/database/src/scope_filter/scope_filter_step.rs"
       },
       "controls": {
         "a_follower_confirms_an_instant": {
@@ -30520,68 +30520,68 @@
           "replace": "    match first {\n        45 | 43 => Some(false),\n        _ => None,\n    }\n"
         },
         "w21_c08_visibility_builtin_lost": {
-          "function": "rtdb_database::visibility::visibility_step::cut_column",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::cut_column",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "Some(column) => Some(column),",
           "replace": "Some(_) => None,"
         },
         "w21_c08_visibility_catalog_lost": {
-          "function": "rtdb_database::visibility::visibility_step::cut_column",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::cut_column",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "None => lookup(),",
           "replace": "None => None,"
         },
         "w21_c08_visibility_governing": {
-          "function": "rtdb_database::visibility::visibility_step::governing",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::governing",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "        RowRule::Governed(label) => Some(label),\n        _ => None,\n    }\n}\n\n/// The label column that a row",
           "replace": "        RowRule::Governed(_) => None,\n        _ => None,\n    }\n}\n\n/// The label column that a row"
         },
         "w21_c08_visibility_hides_unlabelled": {
-          "function": "rtdb_database::visibility::visibility_step::hides_unlabelled",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::hides_unlabelled",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "    scoped && !governed\n",
           "replace": "    scoped && governed\n"
         },
         "w21_c08_visibility_image_candidate": {
-          "function": "rtdb_database::visibility::visibility_step::image_candidate",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::image_candidate",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "(Some(cells), Some(column)) => Some((cells, column)),",
           "replace": "(Some(cells), Some(_)) => Some((cells, None)),"
         },
         "w21_c08_visibility_image_rule": {
-          "function": "rtdb_database::visibility::visibility_step::image_rule",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::image_rule",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "        RowRule::Undeclared => None,\n",
           "replace": "        RowRule::Undeclared => Some(None),\n"
         },
         "w21_c08_visibility_missed_floor": {
-          "function": "rtdb_database::visibility::visibility_step::missed_floor",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::missed_floor",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "if position < least { Some(at) } else { None },\n        None => None,\n    }\n}\n\n/// The floor that a refusal",
           "replace": "if position <= least { Some(at) } else { None },\n        None => None,\n    }\n}\n\n/// The floor that a refusal"
         },
         "w21_c08_visibility_reply_basis": {
-          "function": "rtdb_database::visibility::visibility_step::reply_basis",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::reply_basis",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "        Some(cut) => cut,\n",
           "replace": "        Some(_) => empty,\n"
         },
         "w21_c08_visibility_row_rule": {
-          "function": "rtdb_database::visibility::visibility_step::row_rule",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::row_rule",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "        Some((false, None)) => RowRule::Ungoverned,\n        _ => RowRule::Undeclared,\n    }\n}\n\n/// The label column that an event",
           "replace": "        Some((_, None)) => RowRule::Ungoverned,\n        _ => RowRule::Undeclared,\n    }\n}\n\n/// The label column that an event"
         },
         "w21_c08_visibility_sought_publication": {
-          "function": "rtdb_database::visibility::visibility_step::sought_publication",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::sought_publication",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "        (Some(held), Some(at)) => Some((held, at)),",
           "replace": "        (Some(_), Some(_)) => None,"
         },
         "w21_c08_visibility_undone_floor": {
-          "function": "rtdb_database::visibility::visibility_step::undone_floor",
-          "file": "rust/crates/database/src/visibility/visibility_step.rs",
+          "function": "rtdb_database::scope_filter::scope_filter_step::undone_floor",
+          "file": "rust/crates/database/src/scope_filter/scope_filter_step.rs",
           "find": "    if undone { Some(floor) } else { None }\n",
           "replace": "    Some(floor)\n"
         },
@@ -109405,7 +109405,7 @@
         "rtdb_typed::algebra::properties::Dependency::join": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::Dependency::resting_on": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::Dependency::snapshot": "rust/crates/typed/src/algebra/properties.rs",
-        "rtdb_typed::algebra::properties::Disclosure::join": "rust/crates/typed/src/algebra/properties.rs",
+        "rtdb_typed::algebra::properties::ScopeAdmission::join": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::FastPathRefusal::into_composition_refusal": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::Identity::is_stable": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::Maintenance::join": "rust/crates/typed/src/algebra/properties.rs",
@@ -110790,14 +110790,14 @@
         "rtdb_typed::planning::checked::asks": "rust/crates/typed/src/planning/checked.rs",
         "rtdb_typed::planning::checked::may_list": "rust/crates/typed/src/planning/checked.rs",
         "rtdb_typed::planning::checked::order_fault": "rust/crates/typed/src/planning/checked.rs",
-        "rtdb_typed::planning::disclosed::RejectionReason::is_data_dependent": "rust/crates/typed/src/planning/disclosed.rs",
-        "rtdb_typed::planning::disclosed::RejectionReason::is_shown": "rust/crates/typed/src/planning/disclosed.rs",
-        "rtdb_typed::planning::disclosed::SelectionBasis::shown": "rust/crates/typed/src/planning/disclosed.rs",
-        "rtdb_typed::planning::disclosed::StatsProvenance::is_admissible": "rust/crates/typed/src/planning/disclosed.rs",
-        "rtdb_typed::planning::disclosed::StatsProvenance::is_stale_for": "rust/crates/typed/src/planning/disclosed.rs",
-        "rtdb_typed::planning::disclosed::admissible_statistics_are_not_stale": "rust/crates/typed/src/planning/disclosed.rs",
-        "rtdb_typed::planning::disclosed::is_public_clear": "rust/crates/typed/src/planning/disclosed.rs",
-        "rtdb_typed::planning::disclosed::is_public_clear_atemporal": "rust/crates/typed/src/planning/disclosed.rs",
+        "rtdb_typed::planning::scope_admitted::RejectionReason::is_data_dependent": "rust/crates/typed/src/planning/scope_admitted.rs",
+        "rtdb_typed::planning::scope_admitted::RejectionReason::is_shown": "rust/crates/typed/src/planning/scope_admitted.rs",
+        "rtdb_typed::planning::scope_admitted::SelectionBasis::shown": "rust/crates/typed/src/planning/scope_admitted.rs",
+        "rtdb_typed::planning::scope_admitted::StatsProvenance::is_admissible": "rust/crates/typed/src/planning/scope_admitted.rs",
+        "rtdb_typed::planning::scope_admitted::StatsProvenance::is_stale_for": "rust/crates/typed/src/planning/scope_admitted.rs",
+        "rtdb_typed::planning::scope_admitted::admissible_statistics_are_not_stale": "rust/crates/typed/src/planning/scope_admitted.rs",
+        "rtdb_typed::planning::scope_admitted::is_public_clear": "rust/crates/typed/src/planning/scope_admitted.rs",
+        "rtdb_typed::planning::scope_admitted::is_public_clear_atemporal": "rust/crates/typed/src/planning/scope_admitted.rs",
         "rtdb_typed::planning::join_runs::JoinRuns::run": "rust/crates/typed/src/planning/join_runs.rs",
         "rtdb_typed::planning::join_runs::Right::matched_by": "rust/crates/typed/src/planning/join_runs.rs",
         "rtdb_typed::planning::join_runs::Right::of": "rust/crates/typed/src/planning/join_runs.rs",
@@ -111688,7 +111688,7 @@
         "rtdb_typed::submit::decision::leaf::leaf_step::row_bytes": "rust/crates/typed/src/submit/decision/leaf_step.rs",
         "rtdb_typed::submit::decision::leaf::leaf_step::single_word": "rust/crates/typed/src/submit/decision/leaf_step.rs",
         "rtdb_typed::submit::decision::leaf::leaf_step::utf8": "rust/crates/typed/src/submit/decision/leaf_step.rs",
-        "rtdb_typed::submit::disclosure::tells_of_rows": "rust/crates/typed/src/submit/disclosure.rs",
+        "rtdb_typed::submit::row_support::tells_of_rows": "rust/crates/typed/src/submit/row_support.rs",
         "rtdb_typed::submit::edit_time::deleted": "rust/crates/typed/src/submit/edit_time.rs",
         "rtdb_typed::submit::edit_time::or_always": "rust/crates/typed/src/submit/edit_time.rs",
         "rtdb_typed::submit::edit_time::written": "rust/crates/typed/src/submit/edit_time.rs",
@@ -111734,7 +111734,7 @@
         "rtdb_typed::submit::guard_order::start": "rust/crates/typed/src/submit/guard_order.rs",
         "rtdb_typed::submit::instant::Instant::at_commit": "rust/crates/typed/src/submit/instant.rs",
         "rtdb_typed::submit::instant::Instant::retract_interval": "rust/crates/typed/src/submit/instant.rs",
-        "rtdb_typed::submit::label_ceiling::admits": "rust/crates/typed/src/submit/label_ceiling.rs",
+        "rtdb_typed::submit::scope_ceiling::admits": "rust/crates/typed/src/submit/scope_ceiling.rs",
         "rtdb_typed::submit::order::bounded_slot": "rust/crates/typed/src/submit/order.rs",
         "rtdb_typed::submit::order::mixed_erase": "rust/crates/typed/src/submit/order.rs",
         "rtdb_typed::submit::order::route": "rust/crates/typed/src/submit/order.rs",
@@ -114952,7 +114952,7 @@
         "w12_win_seek_ignores_disclosure": {
           "function": "rtdb_typed::query::window::window_step::window_seek_decision",
           "file": "rust/crates/typed/src/query/window/window_step.rs",
-          "find": "    if !ordered_seek_allowed {\n        WindowSeekDecision::RejectDisclosure\n    } else if !has_lead_partition || has_any_of {",
+          "find": "    if !ordered_seek_allowed {\n        WindowSeekDecision::RejectScope\n    } else if !has_lead_partition || has_any_of {",
           "replace": "    let _ = ordered_seek_allowed; if !has_lead_partition || has_any_of {"
         },
         "w12_win_settlement_always_zero": {
@@ -121328,7 +121328,7 @@
         "w9_plan_scan_ordered_ignores_disclosure": {
           "function": "rtdb_typed::planning::planning_step::scan_ordered_verdict",
           "file": "rust/crates/typed/src/planning/planning_step.rs",
-          "find": "    } else if !clear_fields_only {\n        ScanOrderedVerdict::DisallowedDisclosure\n    } else if has_plan {",
+          "find": "    } else if !clear_fields_only {\n        ScanOrderedVerdict::DisallowedScope\n    } else if has_plan {",
           "replace": "    } else if !clear_fields_only {\n        ScanOrderedVerdict::UseOrdered\n    } else if has_plan {"
         },
         "w9_plan_semi_anti_ignores_missing_evidence": {
@@ -128514,19 +128514,19 @@
         "rtdb_value::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
         "rtdb_value::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
         "rtdb_value::keyed_index::renote": "rust/crates/value/src/keyed_index.rs",
-        "rtdb_value::labels::clearance::basis": "rust/crates/value/src/labels/clearance.rs",
-        "rtdb_value::labels::clearance::cleared": "rust/crates/value/src/labels/clearance.rs",
-        "rtdb_value::labels::labels_step::admits_write": "rust/crates/value/src/labels/labels_step.rs",
-        "rtdb_value::labels::labels_step::first_half": "rust/crates/value/src/labels/labels_step.rs",
-        "rtdb_value::labels::labels_step::hides": "rust/crates/value/src/labels/labels_step.rs",
-        "rtdb_value::labels::labels_step::kept_slot": "rust/crates/value/src/labels/labels_step.rs",
-        "rtdb_value::labels::labels_step::named": "rust/crates/value/src/labels/labels_step.rs",
-        "rtdb_value::labels::labels_step::reader_tag": "rust/crates/value/src/labels/labels_step.rs",
-        "rtdb_value::labels::labels_step::restricts": "rust/crates/value/src/labels/labels_step.rs",
-        "rtdb_value::labels::labels_step::wants_label": "rust/crates/value/src/labels/labels_step.rs",
-        "rtdb_value::labels::sight::admits": "rust/crates/value/src/labels/sight.rs",
-        "rtdb_value::labels::sight::narrowed": "rust/crates/value/src/labels/sight.rs",
-        "rtdb_value::labels::sight::sight": "rust/crates/value/src/labels/sight.rs",
+        "rtdb_value::scope::support::basis": "rust/crates/value/src/scope/support.rs",
+        "rtdb_value::scope::support::supported": "rust/crates/value/src/scope/support.rs",
+        "rtdb_value::scope::tag_step::admits_write": "rust/crates/value/src/scope/tag_step.rs",
+        "rtdb_value::scope::tag_step::first_half": "rust/crates/value/src/scope/tag_step.rs",
+        "rtdb_value::scope::tag_step::hides": "rust/crates/value/src/scope/tag_step.rs",
+        "rtdb_value::scope::tag_step::kept_slot": "rust/crates/value/src/scope/tag_step.rs",
+        "rtdb_value::scope::tag_step::named": "rust/crates/value/src/scope/tag_step.rs",
+        "rtdb_value::scope::tag_step::reader_tag": "rust/crates/value/src/scope/tag_step.rs",
+        "rtdb_value::scope::tag_step::restricts": "rust/crates/value/src/scope/tag_step.rs",
+        "rtdb_value::scope::tag_step::wants_label": "rust/crates/value/src/scope/tag_step.rs",
+        "rtdb_value::scope::reach::admits": "rust/crates/value/src/scope/reach.rs",
+        "rtdb_value::scope::reach::narrowed": "rust/crates/value/src/scope/reach.rs",
+        "rtdb_value::scope::reach::reach": "rust/crates/value/src/scope/reach.rs",
         "rtdb_value::lapse::WitnessedLower::as_timestamp": "rust/crates/value/src/lapse.rs",
         "rtdb_value::lapse::clock_step::count_nanoseconds": "rust/crates/value/src/lapse/clock_step.rs",
         "rtdb_value::lapse::clock_step::held_nanoseconds": "rust/crates/value/src/lapse/clock_step.rs",
@@ -129256,20 +129256,20 @@
         "rtdb_value::tzdb::tzdb_w29_step::short_offset": "rust/crates/value/src/tzdb_w29_step.rs",
         "rtdb_value::tzdb::tzdb_w29_step::standard_is_word": "rust/crates/value/src/tzdb_w29_step.rs",
         "rtdb_value::tzdb::tzdb_w29_step::wall_is_word": "rust/crates/value/src/tzdb_w29_step.rs",
-        "rtdb_value::unit_digest::generation::GenerationUnit::from_unit": "rust/crates/value/src/unit_digest/generation_name.rs",
-        "rtdb_value::unit_digest::generation::GenerationUnit::to_unit": "rust/crates/value/src/unit_digest/generation_name.rs",
-        "rtdb_value::unit_digest::generation_name::one_name": "rust/crates/value/src/unit_digest/generation_name.rs",
-        "rtdb_value::unit_digest::held_form::is_anchored": "rust/crates/value/src/unit_digest/held_form.rs",
-        "rtdb_value::unit_digest::held_form::is_tagged": "rust/crates/value/src/unit_digest/held_form.rs",
-        "rtdb_value::unit_digest::stored::UnitDigest::cmp": "rust/crates/value/src/lawful_keys.rs",
-        "rtdb_value::unit_digest::stored::UnitDigest::eq": "rust/crates/value/src/lawful_keys.rs",
-        "rtdb_value::unit_digest::stored::UnitDigest::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
-        "rtdb_value::unit_digest::unit_digest_step::anchor_length": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
-        "rtdb_value::unit_digest::unit_digest_step::anchored": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
-        "rtdb_value::unit_digest::unit_digest_step::appended": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
-        "rtdb_value::unit_digest::unit_digest_step::can_answer": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
-        "rtdb_value::unit_digest::unit_digest_step::carried": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
-        "rtdb_value::unit_digest::unit_digest_step::tagged": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
+        "rtdb_value::key_id::generation::GenerationUnit::from_unit": "rust/crates/value/src/key_id/generation_name.rs",
+        "rtdb_value::key_id::generation::GenerationUnit::to_unit": "rust/crates/value/src/key_id/generation_name.rs",
+        "rtdb_value::key_id::generation_name::one_name": "rust/crates/value/src/key_id/generation_name.rs",
+        "rtdb_value::key_id::held_form::is_anchored": "rust/crates/value/src/key_id/held_form.rs",
+        "rtdb_value::key_id::held_form::is_tagged": "rust/crates/value/src/key_id/held_form.rs",
+        "rtdb_value::key_id::stored::KeyId::cmp": "rust/crates/value/src/lawful_keys.rs",
+        "rtdb_value::key_id::stored::KeyId::eq": "rust/crates/value/src/lawful_keys.rs",
+        "rtdb_value::key_id::stored::KeyId::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
+        "rtdb_value::key_id::key_id_step::anchor_length": "rust/crates/value/src/key_id/key_id_step.rs",
+        "rtdb_value::key_id::key_id_step::anchored": "rust/crates/value/src/key_id/key_id_step.rs",
+        "rtdb_value::key_id::key_id_step::appended": "rust/crates/value/src/key_id/key_id_step.rs",
+        "rtdb_value::key_id::key_id_step::can_answer": "rust/crates/value/src/key_id/key_id_step.rs",
+        "rtdb_value::key_id::key_id_step::carried": "rust/crates/value/src/key_id/key_id_step.rs",
+        "rtdb_value::key_id::key_id_step::tagged": "rust/crates/value/src/key_id/key_id_step.rs",
         "rtdb_value::unit_evidence::evidence": "rust/crates/value/src/unit_evidence.rs",
         "rtdb_value::unit_evidence::holds_writes": "rust/crates/value/src/unit_evidence.rs",
         "rtdb_value::unit_evidence::of_rows": "rust/crates/value/src/unit_evidence.rs",
@@ -129542,8 +129542,8 @@
           "replace": "nan: self.positive_infinity,"
         },
         "a_cut_digest_makes_a_held_form": {
-          "function": "rtdb_value::unit_digest::held_form::is_tagged",
-          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "function": "rtdb_value::key_id::held_form::is_tagged",
+          "file": "rust/crates/value/src/key_id/held_form.rs",
           "find": "digest.len() == 32",
           "replace": "digest.len() <= 32"
         },
@@ -129794,8 +129794,8 @@
           "replace": "while start > 1 {"
         },
         "a_held_unit_is_read_without_its_anchor": {
-          "function": "rtdb_value::unit_digest::held_form::is_anchored",
-          "file": "rust/crates/value/src/unit_digest/held_form.rs",
+          "function": "rtdb_value::key_id::held_form::is_anchored",
+          "file": "rust/crates/value/src/key_id/held_form.rs",
           "find": "is_tagged(tag, rest)",
           "replace": "is_tagged(tag, unit)"
         },
@@ -130094,10 +130094,10 @@
           "replace": ")"
         },
         "a_public_reader_sees_governed_rows": {
-          "function": "rtdb_value::labels::sight::sight",
-          "file": "rust/crates/value/src/labels/sight.rs",
-          "find": "(Reader::Public, true) => Sight::Hidden,",
-          "replace": "(Reader::Public, true) => Sight::Whole,"
+          "function": "rtdb_value::scope::reach::reach",
+          "file": "rust/crates/value/src/scope/reach.rs",
+          "find": "(Reader::Public, true) => ScopeReach::Hidden,",
+          "replace": "(Reader::Public, true) => ScopeReach::Whole,"
         },
         "a_range_becomes_a_span_backwards": {
           "function": "rtdb_value::index_key::span::KeySpan::of",
@@ -130136,8 +130136,8 @@
           "replace": "Met::NoAnswer => Evidence::Aside,"
         },
         "a_reader_widens_to_a_label_it_does_not_hold": {
-          "function": "rtdb_value::labels::sight::narrowed",
-          "file": "rust/crates/value/src/labels/sight.rs",
+          "function": "rtdb_value::scope::reach::narrowed",
+          "file": "rust/crates/value/src/scope/reach.rs",
           "find": "if held { Narrowing::Granted } else { Narrowing::Outside }",
           "replace": "if held { Narrowing::Granted } else { Narrowing::Granted }"
         },
@@ -130184,10 +130184,10 @@
           "replace": "        Some(Place::Home) => true,\n        Some(Place::At"
         },
         "a_row_is_seen_by_an_empty_label": {
-          "function": "rtdb_value::labels::sight::admits",
-          "file": "rust/crates/value/src/labels/sight.rs",
-          "find": "Sight::ByLabel => named && held,",
-          "replace": "Sight::ByLabel => held,"
+          "function": "rtdb_value::scope::reach::admits",
+          "file": "rust/crates/value/src/scope/reach.rs",
+          "find": "ScopeReach::ByLabel => named && held,",
+          "replace": "ScopeReach::ByLabel => held,"
         },
         "a_row_of_another_place_is_stated": {
           "function": "rtdb_value::id::row_address::is_stated",
@@ -131282,10 +131282,10 @@
           "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(table_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         },
         "two_UnitDigest_compare_backwards": {
-          "function": "rtdb_value::unit_digest::stored::UnitDigest::partial_cmp",
+          "function": "rtdb_value::key_id::stored::KeyId::partial_cmp",
           "file": "rust/crates/value/src/lawful_keys.rs",
-          "find": "impl PartialOrd for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
-          "replace": "impl PartialOrd for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+          "find": "impl PartialOrd for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "impl PartialOrd for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
         },
         "two_UuidKey_compare_backwards": {
           "function": "rtdb_value::lawful_keys::UuidKey::partial_cmp",
@@ -131336,10 +131336,10 @@
           "replace": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
         },
         "two_other_UnitDigest_are_equal": {
-          "function": "rtdb_value::unit_digest::stored::UnitDigest::eq",
+          "function": "rtdb_value::key_id::stored::KeyId::eq",
           "file": "rust/crates/value/src/lawful_keys.rs",
-          "find": "impl PartialEq for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
-          "replace": "impl PartialEq for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+          "find": "impl PartialEq for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "impl PartialEq for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
         },
         "two_other_UuidKey_are_equal": {
           "function": "rtdb_value::lawful_keys::UuidKey::eq",
@@ -132142,50 +132142,50 @@
           "replace": "    None\n}"
         },
         "w15_c10_labels_step_admits_write": {
-          "function": "rtdb_value::labels::labels_step::admits_write",
-          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "rtdb_value::scope::tag_step::admits_write",
+          "file": "rust/crates/value/src/scope/tag_step.rs",
           "find": "    every || listed\n",
           "replace": "    every\n"
         },
         "w15_c10_labels_step_first_half": {
-          "function": "rtdb_value::labels::labels_step::first_half",
-          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "rtdb_value::scope::tag_step::first_half",
+          "file": "rust/crates/value/src/scope/tag_step.rs",
           "find": "    half\n}",
           "replace": "    [0u8; 16]\n}"
         },
         "w15_c10_labels_step_hides": {
-          "function": "rtdb_value::labels::labels_step::hides",
-          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "rtdb_value::scope::tag_step::hides",
+          "file": "rust/crates/value/src/scope/tag_step.rs",
           "find": "    governed && !everything && !scoped\n",
           "replace": "    governed && !everything\n"
         },
         "w15_c10_labels_step_kept_slot": {
-          "function": "rtdb_value::labels::labels_step::kept_slot",
-          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "rtdb_value::scope::tag_step::kept_slot",
+          "file": "rust/crates/value/src/scope/tag_step.rs",
           "find": "    if tag < 2 { Some(tag as usize)",
           "replace": "    if tag < 1 { Some(tag as usize)"
         },
         "w15_c10_labels_step_named": {
-          "function": "rtdb_value::labels::labels_step::named",
-          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "rtdb_value::scope::tag_step::named",
+          "file": "rust/crates/value/src/scope/tag_step.rs",
           "find": "        Some(length) => length > 0,",
           "replace": "        Some(_) => true,"
         },
         "w15_c10_labels_step_reader_tag": {
-          "function": "rtdb_value::labels::labels_step::reader_tag",
-          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "rtdb_value::scope::tag_step::reader_tag",
+          "file": "rust/crates/value/src/scope/tag_step.rs",
           "find": "    if scoped {\n        2\n",
           "replace": "    if scoped {\n        1\n"
         },
         "w15_c10_labels_step_restricts": {
-          "function": "rtdb_value::labels::labels_step::restricts",
-          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "rtdb_value::scope::tag_step::restricts",
+          "file": "rust/crates/value/src/scope/tag_step.rs",
           "find": "    governed && !everything\n}",
           "replace": "    governed\n}"
         },
         "w15_c10_labels_step_wants_label": {
-          "function": "rtdb_value::labels::labels_step::wants_label",
-          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "rtdb_value::scope::tag_step::wants_label",
+          "file": "rust/crates/value/src/scope/tag_step.rs",
           "find": "    scoped && governed\n",
           "replace": "    scoped\n"
         },
@@ -132316,38 +132316,38 @@
           "replace": "Edge::Past(through)"
         },
         "w16_c06_units_anchor_length": {
-          "function": "rtdb_value::unit_digest::unit_digest_step::anchor_length",
-          "file": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
+          "function": "rtdb_value::key_id::key_id_step::anchor_length",
+          "file": "rust/crates/value/src/key_id/key_id_step.rs",
           "find": "-> usize {\n    if length < 8 { length }",
           "replace": "-> usize {\n    if length < 8 { 0 }"
         },
         "w16_c06_units_anchored": {
-          "function": "rtdb_value::unit_digest::unit_digest_step::anchored",
-          "file": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
+          "function": "rtdb_value::key_id::key_id_step::anchored",
+          "file": "rust/crates/value/src/key_id/key_id_step.rs",
           "find": "appended(appended(routing, tag), digest)",
           "replace": "appended(routing, tag)"
         },
         "w16_c06_units_appended": {
-          "function": "rtdb_value::unit_digest::unit_digest_step::appended",
-          "file": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
+          "function": "rtdb_value::key_id::key_id_step::appended",
+          "file": "rust/crates/value/src/key_id/key_id_step.rs",
           "find": "    let mut whole = start;\n    let mut next = 0;",
           "replace": "    let mut whole = start;\n    if more.len() == 1 { return whole; }\n    let mut next = 0;"
         },
         "w16_c06_units_can_answer": {
-          "function": "rtdb_value::unit_digest::unit_digest_step::can_answer",
-          "file": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
+          "function": "rtdb_value::key_id::key_id_step::can_answer",
+          "file": "rust/crates/value/src/key_id/key_id_step.rs",
           "find": "protections != 0",
           "replace": "protections > 1"
         },
         "w16_c06_units_carried": {
-          "function": "rtdb_value::unit_digest::unit_digest_step::carried",
-          "file": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
+          "function": "rtdb_value::key_id::key_id_step::carried",
+          "file": "rust/crates/value/src/key_id/key_id_step.rs",
           "find": "        Carried::Unreadable",
           "replace": "        Carried::Nothing"
         },
         "w16_c06_units_tagged": {
-          "function": "rtdb_value::unit_digest::unit_digest_step::tagged",
-          "file": "rust/crates/value/src/unit_digest/unit_digest_step.rs",
+          "function": "rtdb_value::key_id::key_id_step::tagged",
+          "file": "rust/crates/value/src/key_id/key_id_step.rs",
           "find": "appended(named, identity)",
           "replace": "named"
         },

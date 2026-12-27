@@ -611,7 +611,7 @@ fn permit(digest: &[u8]) -> Result<[u8; 32], Status> {
 
 fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
     let Unit { protection, generation } = unit_of(UnitForm { protection: &unit.protection, generation: unit.generation }).map_err(field_refused)?;
-    Ok(rtdb_value::unit_digest::GenerationUnit { protection, generation }.to_unit())
+    Ok(rtdb_value::key_id::GenerationUnit { protection, generation }.to_unit())
 }
 
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
@@ -911,7 +911,7 @@ mod tests {
 
     #[test]
     fn public_exact_generation_purge_round_trips() {
-        use rtdb_value::unit_digest::GenerationUnit;
+        use rtdb_value::key_id::GenerationUnit;
 
         let database = DatabaseId([7; 16]);
         let old = GenerationUnit { protection: [5; 32], generation: 6 };
@@ -1059,8 +1059,8 @@ mod tests {
             table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: true, place_by: None,
             domain: None,
         };
-        let generation = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 2 };
-        let second = rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 4 };
+        let generation = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 2 };
+        let second = rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 4 };
         let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
             table: table.clone(),
             row: tx::PutRow {
@@ -1429,7 +1429,7 @@ mod tests {
     #[test]
     fn a_generation_that_was_left_out_is_not_the_first_one() {
         let unit = |generation| generation_unit(&proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation });
-        assert_eq!(unit(Some(0)).unwrap(), rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 0 }.to_unit());
+        assert_eq!(unit(Some(0)).unwrap(), rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 0 }.to_unit());
         assert_eq!(unit(None).unwrap_err().message(), "generation is missing");
         let expectation = proto::ExpectGlobal {
             record: Some(proto::GlobalRef { record: Some(proto::global_ref::Record::Named(proto::global_ref::Named { key: Bytes::from_static(b"key") })) }),

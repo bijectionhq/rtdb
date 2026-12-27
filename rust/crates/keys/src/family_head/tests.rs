@@ -8,7 +8,7 @@ use super::erase_seal::{
     TargetClosure, TargetEvidence,
     activation_for_test,
 };
-use rtdb_value::{coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch}, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch}, timestamp::Timestamp, key_id::KeyId};
 use std::collections::BTreeSet;
 
 use super::recovery::family_state::{FamilyEraseEffect, FamilyHeads, RegionalFamilyMaterial, RegionalMedium};
@@ -215,7 +215,7 @@ fn erase_group() -> AppendGroup {
     let database = DatabaseId([4; 16]);
     AppendGroup {
         database, log: LogId::of(database), tenure: WriterEpoch(10), first: Lsn(20), end_exclusive: Lsn(23),
-        admit_before: Timestamp(200), effect: [42; 32], units: BTreeSet::from([UnitDigest([50; 32])]),
+        admit_before: Timestamp(200), effect: [42; 32], units: BTreeSet::from([KeyId([50; 32])]),
     }
 }
 
@@ -223,7 +223,7 @@ fn source_issuance() -> SourceIssuance {
     let database = DatabaseId([5; 16]);
     SourceIssuance {
         database, log: LogId::of(database), position: Version(11), effect: [80; 32], proof: [81; 32],
-        unit: UnitDigest([50; 32]),
+        unit: KeyId([50; 32]),
     }
 }
 

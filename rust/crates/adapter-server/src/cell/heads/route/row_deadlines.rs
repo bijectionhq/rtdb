@@ -5,7 +5,7 @@ use rtdb_cell::head_access::{ArmedDeadlinePosition, ArmedDueGate, Db, EventTimer
 use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::changes::FeedEnd;
-use rtdb_value::{coord::WriterEpoch, id::TableRef, labels::ReaderScope, page::Cursor, timestamp::Timestamp};
+use rtdb_value::{coord::WriterEpoch, id::TableRef, scope::ScopeFilter, page::Cursor, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -88,7 +88,7 @@ impl BoundHeads {
     pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<PendingRowDuesResponse>, AnswerRelease)> {
         let database = Uuid::from_bytes(request.database.0);
         let (admitted, pool, reader_scope) = self.sealed_read_scope(database).await?;
-        let raw_progress = reader_scope == ReaderScope::Unrestricted;
+        let raw_progress = reader_scope == ScopeFilter::Unrestricted;
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if !in_pool(watch.serving_pool(), &pool) { return Err(Reason::Unavailable(Empty {})); }
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;

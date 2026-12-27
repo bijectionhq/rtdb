@@ -51,7 +51,7 @@ impl MemoryDatabase {
         &self,
         at: Option<u64>,
         request: &rtdb_typed::planning::JoinOrderPlanRequest,
-        scope: &ReaderScope,
+        scope: &ScopeFilter,
     ) -> Result<MemoryJoinOrder, read::ReadRefusal> {
         let report = read::ReadReport::default();
         let choice = self.plan_with_report(at, request, scope, &report)
@@ -63,7 +63,7 @@ impl MemoryDatabase {
         &self,
         at: Option<u64>,
         request: &rtdb_typed::planning::JoinOrderPlanRequest,
-        scope: &ReaderScope,
+        scope: &ScopeFilter,
         report: &read::ReadReport,
     ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
         self.require_ordinary_history()?;
@@ -107,13 +107,13 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     pub async fn family_subject_member_page(
         &self, routes: &Predicate, subject: Digest, ceiling: Option<u64>, limit: u32,
-        position: Option<MemberSubjectPosition>, scope: &ReaderScope, budget: usize, rows: NonZeroU32,
+        position: Option<MemberSubjectPosition>, scope: &ScopeFilter, budget: usize, rows: NonZeroU32,
     ) -> Result<SubjectPage, read::ReadRefusal> {
         let report = read::ReadReport::default();
         let reader = match scope {
-            ReaderScope::PublicOnly => step::Reader::Public,
-            ReaderScope::Scoped { .. } => step::Reader::Scoped,
-            ReaderScope::Unrestricted => step::Reader::Unrestricted,
+            ScopeFilter::PublicOnly => step::Reader::Public,
+            ScopeFilter::Scoped { .. } => step::Reader::Scoped,
+            ScopeFilter::Unrestricted => step::Reader::Unrestricted,
         };
         self.read_family_subject_member(routes, subject, ceiling, limit, position, scope, budget, rows, &report)
             .await
@@ -123,7 +123,7 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn read_family_subject_member(
         &self, routes: &Predicate, subject: Digest, ceiling: Option<u64>, limit: u32,
-        position: Option<MemberSubjectPosition>, scope: &ReaderScope, budget: usize, rows: NonZeroU32,
+        position: Option<MemberSubjectPosition>, scope: &ScopeFilter, budget: usize, rows: NonZeroU32,
         report: &read::ReadReport,
     ) -> Result<SubjectPage> {
         let invalid = || Anomaly::from_code(
@@ -207,7 +207,7 @@ impl MemoryDatabase {
     }
 
     fn require_member_routes(
-        &self, names: &[TableName; 2], held: &State, routes: &Predicate, scope: &ReaderScope,
+        &self, names: &[TableName; 2], held: &State, routes: &Predicate, scope: &ScopeFilter,
     ) -> Result<()> {
         for name in names {
             for state in [self.state.as_ref(), held] {
@@ -218,7 +218,7 @@ impl MemoryDatabase {
                     name == &routes.table, table.is_some(), label_column == Some(rtdb_typed::model::PLACE),
                 ) {
                     SubjectAccess::Skip => continue,
-                    SubjectAccess::Refuse => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
+                    SubjectAccess::Refuse => return Err(rtdb_value::scope::ProtectedRowUnreadable.into()),
                     SubjectAccess::CheckRoutes => require_subject_routes(scope, label_column, &routes.places, &routes.families)?,
                 }
             }
@@ -239,16 +239,16 @@ impl MemoryDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn read_at(
-        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport, target: AnswerTarget<'_>,
     ) -> Result<MemoryRead> {
         self.evaluate_at(queries, at, scope, budget, options, now, clock, report, target).await
-            .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ReaderScope::Unrestricted)))
+            .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Unrestricted)))
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn evaluate_at(
-        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport, target: AnswerTarget<'_>,
     ) -> Result<MemoryRead> {
         use rtdb_typed::count_contributors;
@@ -379,7 +379,7 @@ impl MemoryDatabase {
     }
 
     pub async fn read(
-        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp,
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, now: Timestamp,
         clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
         let limits = step::unbounded_page(budget);
@@ -390,7 +390,7 @@ impl MemoryDatabase {
     /// `max_page_bytes` without clamping the internal corpus-scan `budget`.
     #[allow(clippy::too_many_arguments)]
     pub async fn read_bounded(
-        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize,
         max_page_bytes: Option<u64>, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
         let limits = step::read_limits(budget, max_page_bytes);
@@ -401,7 +401,7 @@ impl MemoryDatabase {
     /// Evaluate at one retained cut, optionally skipping both individual and fused answer observations.
     #[allow(clippy::too_many_arguments)]
     pub async fn read_with_options(
-        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize,
         options: ReadOptions, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
         let report = read::ReadReport::from(clock.is_some());
@@ -411,7 +411,7 @@ impl MemoryDatabase {
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn stage_journal_read(
-        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize,
         options: ReadOptions, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<(MemoryRead, Option<Vec<u8>>), read::ReadRefusal> {
         let report = read::ReadReport::from(clock.is_some());

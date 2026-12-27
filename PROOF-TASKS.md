@@ -49,7 +49,7 @@ The unstaged lower-level projection has no such staging witness.
 
 **Kernel 32 generation floors.**
 [Erase.Ledger](verification/rtdb/RTDB/Erase/Ledger.lean) connects the
-[unit encoding](rust/crates/value/src/unit_digest.rs) to the rule in
+[unit encoding](rust/crates/value/src/key_id.rs) to the rule in
 [GenerationFloors](rust/crates/typed/src/generation_floor.rs).
 `generation_wire` and `generation_unique` characterize the domain, exact
 widths and big-endian fields. `iterated_closes` proves that taking the maximum
@@ -927,9 +927,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## Decision clearance noninterference
 
 - status: todo
-- files: `rust/crates/value/src/labels.rs` (`DecisionSupport`, `DecisionVisibility::clear`, `ReadVisibility::clear_table`), `rust/crates/typed/src/judge.rs` (`AtCommit::clear`, `AtCommit::authorizes_write`, `WrittenKeys`, `guard_conflict`), `rust/crates/tx/src/transact/decide.rs` (`WrittenRows`, `Guard::evaluate`, `count_at_most`, `claim_unchanged`), `rust/crates/query/src/scan.rs` (`bind_partition`), `rust/crates/query/src/scan/open.rs`, `rust/crates/query/src/text_score_admission.rs`.
+- files: `rust/crates/value/src/scope.rs` (`DecisionSupport`, `DecisionScope::clear`, `StatementScope::admit_table`), `rust/crates/typed/src/judge.rs` (`AtCommit::clear`, `AtCommit::authorizes_write`, `WrittenKeys`, `guard_conflict`), `rust/crates/tx/src/transact/decide.rs` (`WrittenRows`, `Guard::evaluate`, `count_at_most`, `claim_unchanged`), `rust/crates/query/src/scan.rs` (`bind_partition`), `rust/crates/query/src/scan/open.rs`, `rust/crates/query/src/text_score_admission.rs`.
 - obligation: For a writer scope σ, a request with decision support G and authorized written keys W, and two predecessor states equal under σ's projection that differ only outside (σ-readable support ∪ (G ∩ W)), the decision reply (outcome, refusal kind and selected arm) is equal. Clearance is a function of the request, σ and the catalog only, and precedes every row read. Inside cleared support no unreadable version is filtered: an invisible version never turns a refusal or conflict into a commit.
-- maps-to: `spec/trust.allium` `DecisionClearance` and protected-row prose; `spec/rtdb.allium` C7 label-scope instance (`CapabilityIsolation`); extend `verification/rtdb/RTDB/Read/Visibility.lean` (`label_noninterference`) from query reads to decision replies.
+- maps-to: `spec/trust.allium` `DecisionScopeSupport` and protected-row prose; `spec/rtdb.allium` C7 label-scope instance (`CapabilityIsolation`); extend `verification/rtdb/RTDB/Read/Visibility.lean` (`label_noninterference`) from query reads to decision replies.
 - premises left open: the `_place` label equals the row's place bytes (`typed/src/model.rs` `Row::scope_label`); typed put write-label authority is enforced at materialization for the label the put's literal fixes; native `Rows::entity_iid` is deterministic in `(table, id)`.
 - mutation-controls: `DecisionSupport::Open => true` (X12: a range guard over a hidden row outside the write set must then distinguish H1 from H2); drop `view.clear(predicate, written)` from `guard_conflict`; accept a written key whose put label the caller may not write; drop the clearance in `bind_partition`; clear a native claim's `Table` region as `Written`. Source mutation controls are in `verification/rtdb/shell_tests/system.py` (`decisions-refuse`).
 - Verify: `lake env lean RTDB/Read/Visibility.lean` from `verification/rtdb` after the model is extended.

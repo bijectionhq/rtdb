@@ -1111,7 +1111,7 @@ impl PublicationKeys {
     pub fn for_compartment(
         keyrings: Arc<UnitKeyrings>,
         lineage: LineageId,
-        compartment_unit: rtdb_value::unit_digest::UnitDigest,
+        compartment_unit: rtdb_value::key_id::KeyId,
     ) -> Self {
         let ring = crate::compartment::compartment_keyring_id(lineage, compartment_unit);
         Self {

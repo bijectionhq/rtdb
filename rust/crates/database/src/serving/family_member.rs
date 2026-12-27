@@ -16,7 +16,7 @@ use rtdb_value::{
     coord::{Cut, DatabaseId, TimedCut, Version},
     error::{Anomaly, Result},
     hash::Digest,
-    labels::{DecisionVisibility, ProtectedRowUnreadable, ReaderScope},
+    scope::{DecisionScope, ProtectedRowUnreadable, ScopeFilter},
     timestamp::Timestamp,
 };
 use tokio_util::sync::CancellationToken;
@@ -25,7 +25,7 @@ use crate::{
     feeds::{AdapterReadDelivery, family_subject_rows},
     DatabaseHandle,
     serving::HostedDatabase,
-    visibility::visibility_at_cut,
+    scope_filter::scope_column_at_cut,
 };
 
 /// How this request reached the member. A dormant read has already opened its checked,
@@ -55,7 +55,7 @@ impl FamilySubjectHistory {
 /// A grant already bound to this member and logical request by the receiving service.
 #[async_trait::async_trait]
 pub trait FamilySubjectGrant: Sync {
-    fn reader_scope(&self) -> ReaderScope;
+    fn reader_scope(&self) -> ScopeFilter;
 
     /// Check the delegated grant's lifetime and current member audience, tenant and pool.
     async fn check(&self) -> Result<()>;
@@ -75,7 +75,7 @@ fn incomplete() -> Anomaly {
 }
 
 fn validate_probe(
-    history: &FamilySubjectHistory, member: DatabaseId, visibility: &DecisionVisibility, bindings: &[BindingRef],
+    history: &FamilySubjectHistory, member: DatabaseId, visibility: &DecisionScope, bindings: &[BindingRef],
 ) -> Result<()> {
     let member = u128::from_be_bytes(member.0);
     let database = u128::from_be_bytes(*history.log.database().as_bytes());
@@ -94,7 +94,7 @@ fn validate_probe(
 fn check_probe_table(head: &crate::read_capture::CapturedHead) -> Result<()> {
     let table = binding::table().table_ref();
     let place_label = head.fold().meta.table(&table).map(|_| {
-        visibility_at_cut(head, &table, head.cut().basis)
+        scope_column_at_cut(head, &table, head.cut().basis)
             .is_some_and(|column| column.column == rtdb_typed::model::PLACE)
     });
     if !step::table_allowed(place_label) {
@@ -114,7 +114,7 @@ impl HostedDatabase {
     /// Reads the member's binding points under one captured answer lease.
     pub async fn descendant_binding_probe(
         &self, source: MemberRead, history: &FamilySubjectHistory, grant: &dyn FamilyPointGrant,
-        visibility: &DecisionVisibility, bindings: &[BindingRef], cancellation: &CancellationToken,
+        visibility: &DecisionScope, bindings: &[BindingRef], cancellation: &CancellationToken,
     ) -> Result<(Vec<DescendantBindingProbe>, Arc<dyn AdapterReadDelivery>)> {
         let member = DatabaseId(self.database_id());
         validate_probe(history, member, visibility, bindings)?;
@@ -234,7 +234,7 @@ impl HostedDatabase {
                                 };
                                 for basis in [current.basis, cut.basis] {
                                     if index != 0 && !exists(basis) { continue; }
-                                    let label = visibility_at_cut(&head, &table, basis)
+                                    let label = scope_column_at_cut(&head, &table, basis)
                                         .map(|column| column.column.as_str());
                                     if exists(basis) && label != Some(rtdb_typed::model::PLACE) {
                                         return Err(ProtectedRowUnreadable.into());
@@ -295,13 +295,13 @@ impl HostedDatabase {
 mod tests {
     use std::collections::BTreeSet;
     use super::*;
-    use rtdb_value::labels::LabelScope;
+    use rtdb_value::scope::ScopeGrant;
 
     #[test]
     fn protected_member_routes_refuse_instead_of_filtering_out_units() {
         let routes = BTreeSet::from([b"descendant".to_vec()]);
         let scope = |label: &[u8]| {
-            ReaderScope::scoped(LabelScope {
+            ScopeFilter::scoped(ScopeGrant {
                 read: BTreeSet::from([label.to_vec()]),
                 write: BTreeSet::new(),
             })

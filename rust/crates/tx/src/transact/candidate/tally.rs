@@ -218,7 +218,7 @@ impl Candidate<'_> {
         })
     }
 
-    pub(super) fn check_grouped_clearance(&self, visibility: &DecisionVisibility) -> Result<()> {
+    pub(super) fn check_grouped_clearance(&self, visibility: &DecisionScope) -> Result<()> {
         for (counted, rule, _) in self.constrained_groups() {
             let label = self.meta.visibility(&counted.table);
             let fixed_label = label.and_then(|label| rule.equals.get(&label.column)).map(Vec::as_slice);
@@ -358,8 +358,8 @@ mod tests {
 
     #[test]
     fn ordered_capacity_requires_clearance_of_the_declared_domain() {
-        use rtdb_value::{error::{ForbiddenKind, Kind}, labels::ReaderScope};
-        let low = ReaderScope::scoped(LabelScope {
+        use rtdb_value::{error::{ForbiddenKind, Kind}, scope::ScopeFilter};
+        let low = ScopeFilter::scoped(ScopeGrant {
             read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into(),
         }).for_decision();
         let forbidden = Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter);
@@ -367,7 +367,7 @@ mod tests {
         assert!(require_constraint_clearance(&low, true, Some(b"low")).is_ok());
         assert_eq!(require_constraint_clearance(&low, true, None).unwrap_err().kind, forbidden);
         assert_eq!(require_constraint_clearance(&low, true, Some(b"high")).unwrap_err().kind, forbidden);
-        assert!(require_constraint_clearance(&DecisionVisibility::unrestricted(), true, None).is_ok());
+        assert!(require_constraint_clearance(&DecisionScope::unrestricted(), true, None).is_ok());
     }
 
     fn put(room: &[u8], from: i64, until: Timestamp) -> Version {

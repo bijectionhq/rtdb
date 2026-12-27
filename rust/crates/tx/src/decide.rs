@@ -18,7 +18,7 @@ use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::Cut as Basis,
     error::Result,
-    labels::DecisionVisibility,
+    scope::DecisionScope,
     timestamp::Timestamp,
 };
 
@@ -40,7 +40,7 @@ pub struct WriteContext<'a> {
     pub features: &'a [&'a str],
     pub claims: &'a dyn ClaimVerifier,
     pub authority: Option<WriteAuthority<'a>>,
-    pub visibility: Option<&'a DecisionVisibility>,
+    pub visibility: Option<&'a DecisionScope>,
     pub adapter_receipt_retention: Duration,
     /// `domainStorage.legalErasureBound`: the bound an erase's receipt stamps its legal deadline with, and its ledger entry holds
     /// from then on (SHARD-v2 §5.1 K11). The tx never reads ambient configuration: the writer passes it here, from the state it
@@ -83,7 +83,7 @@ impl<'a> WriteContext<'a> {
         self
     }
 
-    pub fn with_visibility(mut self, visibility: Option<&'a DecisionVisibility>) -> Self {
+    pub fn with_visibility(mut self, visibility: Option<&'a DecisionScope>) -> Self {
         self.visibility = visibility;
         self
     }

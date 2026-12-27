@@ -468,7 +468,7 @@ struct ColdPacking {
     policy: ColdTierPolicy,
     now: rtdb_value::timestamp::Timestamp,
     erase_settled_through: rtdb_value::coord::Version,
-    units: BTreeMap<rtdb_format::table_keys::TrieKey, rtdb_value::unit_digest::UnitDigest>,
+    units: BTreeMap<rtdb_format::table_keys::TrieKey, rtdb_value::key_id::KeyId>,
     room: rtdb_value::budget::ByteBudget,
 }
 
@@ -1564,7 +1564,7 @@ mod tests {
         use rtdb_value::{
             coord::{Lsn, SpaceId, Version}, id::Iid,
             object::{ObjectName, PhysicalObjectName, published_object_key}, ordered::StructFields,
-            position::TxId, time::{EventOrigin, EventPosition, Interval}, unit_digest::{UNITS, UnitDigest}, value::Value,
+            position::TxId, time::{EventOrigin, EventPosition, Interval}, key_id::{UNITS, KeyId}, value::Value,
         };
         use sha2::{Digest, Sha256};
 
@@ -1641,7 +1641,7 @@ mod tests {
         }
         let purge = UnitPurge::new(policy());
         let witnessed = Some(Timestamp(4 * DAY));
-        let closed = UnitDigest::of(b"closed");
+        let closed = KeyId::of(b"closed");
         let mut erased = LineageErasures::default();
         erased.close_units([closed.0], Timestamp(10 * DAY));
         erased.due_units([closed.0], Timestamp(10 * DAY));
@@ -1713,7 +1713,7 @@ mod tests {
             metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
         use rtdb_value::{coord::{Lsn, SpaceId, Version}, id::Iid, object::{ObjectName, PhysicalObjectName, published_object_key},
-            ordered::StructFields, time::Interval, unit_digest::{UNITS, UnitDigest}, value::Value};
+            ordered::StructFields, time::Interval, key_id::{UNITS, KeyId}, value::Value};
 
         let store = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(64 << 20);
@@ -1785,8 +1785,8 @@ mod tests {
         let purge = UnitPurge::new(policy());
         let witnessed = Some(Timestamp(4 * DAY));
         let mut erased = LineageErasures::default();
-        erased.close_units([UnitDigest::of(b"closed").0], Timestamp(10 * DAY));
-        erased.due_units([UnitDigest::of(b"closed").0], Timestamp(10 * DAY));
+        erased.close_units([KeyId::of(b"closed").0], Timestamp(10 * DAY));
+        erased.due_units([KeyId::of(b"closed").0], Timestamp(10 * DAY));
         let erased = Arc::new(erased);
         let file_of = |n: u64| name(n * 10).history_name();
         let hit_files = |hits: &UnitHits| hits.iter().map(|(file, _)| *file).collect::<Vec<ObjectName>>();
@@ -1900,7 +1900,7 @@ mod tests {
     }
 
     async fn exercise_cold_ownership(mixed: bool) -> Result<()> {
-        use rtdb_value::unit_digest::{UNITS, UnitDigest};
+        use rtdb_value::key_id::{UNITS, KeyId};
         use std::collections::BTreeMap;
         use std::io::BufWriter;
         use rtdb_blob::key::ObjectKey;
@@ -2060,10 +2060,10 @@ mod tests {
         assert!(cold_file.run_index.is_none(), "cold Parquet output clears warm run_index");
         let cold_data_name: ObjectName = cold_file.data.as_ref().unwrap().name.clone().unwrap().try_into()?;
         let cold_data_key = ObjectKey::new(published_object_key(cold_data_name)?)?;
-        let owner = (!mixed).then_some(UnitDigest::of(&[1]));
+        let owner = (!mixed).then_some(KeyId::of(&[1]));
         assert_eq!(cold_file.cold_compartment()?, owner);
         let mut forged = cold_file.clone();
-        forged.cold_unit = Some(UnitDigest::of(&[2]).0.to_vec());
+        forged.cold_unit = Some(KeyId::of(&[2]).0.to_vec());
         assert!(forged.cold_compartment().is_err());
         let cold_bytes = store.read_object(&cold_data_key, ObjectRead::Whole).await?;
         assert_eq!(rtdb_format::detect_format(&cold_bytes), Some(DataFormat::Parquet));

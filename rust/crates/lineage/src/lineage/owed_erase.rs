@@ -23,7 +23,7 @@ pub struct NamedErase {
     pub erase_ids: Vec<String>,
     /// The row ids (iids) that the erase removed, in hex, by `schema.table`.
     pub rows: BTreeMap<String, BTreeSet<String>>,
-    /// The digests of the units that the erase closed (`rtdb_value::unit_digest::UnitDigest`), in hex.
+    /// The digests of the units that the erase closed (`rtdb_value::key_id::KeyId`), in hex.
     pub units: Vec<String>,
     /// The code of the refusal where the entry, or a page of it, cannot be read. The erase stands at `position`, and what is
     /// missing above is unknown.

@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use rtdb_fold_core::{erasure::{EraseMark, LineageErasures, Slot}, temporal::time_map::UNKNOWN_LABEL};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed::{changes::prior_images, model::ValidTime};
-use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::Interval};
+use rtdb_value::{error::Result, id::{Iid, TableRef}, scope::ScopeTagColumn, time::Interval};
 
 use super::db_writer::{DbHead, HeadState};
 use crate::ended_label_step::{Declared, Left, Part, Taking, Version, asks_history, part, takes_unnamed};
@@ -84,7 +84,7 @@ impl Row<'_> {
 
     fn name(&self, event: &StoredEvent, labels: &mut BTreeSet<Vec<u8>>) {
         let StoredOperation::Put(cells) = &event.operation else { return };
-        labels.extend(self.columns.iter().filter_map(|column| Visibility::label_in(column, cells)).map(<[u8]>::to_vec));
+        labels.extend(self.columns.iter().filter_map(|column| ScopeTagColumn::label_in(column, cells)).map(<[u8]>::to_vec));
     }
 
     /// A label that nobody can read is told as an unknown one, so every scope hears of the erase.

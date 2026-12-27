@@ -16,7 +16,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     codec::read_image, coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
-    labels::{DecisionVisibility, ReaderScope}, lapse::WitnessedLower, timestamp::Timestamp,
+    scope::{DecisionScope, ScopeFilter}, lapse::WitnessedLower, timestamp::Timestamp,
 };
 
 use super::{
@@ -535,7 +535,7 @@ impl LocalDatabase {
     /// Read at a retained cut and keep any recorded answers for later guards.
     /// A durable writer syncs their bodies before returning their handles.
     pub async fn read(
-        &mut self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize,
         now: Timestamp, clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
         self.read_with_options(queries, at, scope, budget, ReadOptions::default(), now, clock).await
@@ -545,7 +545,7 @@ impl LocalDatabase {
     /// (including fused components) share their read's cut and retention rules.
     #[allow(clippy::too_many_arguments)]
     pub async fn read_with_options(
-        &mut self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize,
         options: ReadOptions, now: Timestamp, clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
         self.ready()?;
@@ -561,7 +561,7 @@ impl LocalDatabase {
     /// including refusals which may have installed a retry receipt.
     /// Call `witness_time` before using bounded keys with a physical clock.
     /// Until the first witness, the supplied stamp is also the logical clock.
-    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp)
+    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp)
         -> Result<Result<Evidence, Refusal>, SubmissionFailure>
     {
         self.submission(
@@ -571,7 +571,7 @@ impl LocalDatabase {
     }
 
     /// Submit at a physical time, and record that time as witnessed. One decision carries both.
-    pub fn submit_witnessed(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, now: Timestamp)
+    pub fn submit_witnessed(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, now: Timestamp)
         -> Result<WitnessedSubmission, SubmissionFailure>
     {
         let witness = WitnessedLower::from_persisted_widened(now);
@@ -584,7 +584,7 @@ impl LocalDatabase {
     /// Submit with custody evidence issued for this database. The lease and the
     /// mutation are judged in the same transition, including recorded refusals.
     pub fn submit_with_lease(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope,
         time: Timestamp, lease: &GenerationLease,
     ) -> Result<SubmitOrder, SubmissionFailure> {
         self.submission(|writer| writer.order(request, principal, visibility, time, None, Some(lease)), |reply, _| reply)
@@ -622,7 +622,7 @@ impl LocalDatabase {
     }
 
     fn order(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope,
         time: Timestamp, witness: Option<WitnessedLower>, lease: Option<&GenerationLease>,
     ) -> io::Result<SubmitOrder> {
         let at = self.database().submission_time(time, witness);
@@ -867,7 +867,7 @@ mod tests {
     }
 
     fn submit(db: &mut LocalDatabase) -> Evidence {
-        db.submit(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1)).unwrap().unwrap()
+        db.submit(&request(), [4; 32], &DecisionScope::unrestricted(), Timestamp(1)).unwrap().unwrap()
     }
 
     #[test]
@@ -1050,15 +1050,15 @@ mod tests {
         use crate::durable::{LocalFamily, transitions as source};
         use crate::memory::LocalClock;
         use rtdb_typed::{model::PLACE, submit::PutRow};
-        use rtdb_value::labels::Visibility;
+        use rtdb_value::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = || rtdb_embedded::Directory::new(&path);
         let mut family = LocalFamily::create(dir(), ID, &[9; 32], || Timestamp(1))?;
         let mut schema = request();
         let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
         let table = def.table.clone();
-        schema.ops.push(Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } });
-        let visibility = DecisionVisibility::unrestricted();
+        schema.ops.push(Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: PLACE.into() } });
+        let visibility = DecisionScope::unrestricted();
         family.transaction(|| Timestamp(2), |state| {
             state.create_root(ID, KEY)?;
             let (order, _) = state.submit(ID, &schema, [4; 32], &visibility, LocalClock::Logical)?;
@@ -1099,7 +1099,7 @@ mod tests {
         use crate::durable::{decisions::AttachmentJournal, transitions as source};
         use rtdb_derivation::population::{Failure, Input, Projection, Selection, maintain};
         use rtdb_typed::{model::PLACE, submit::PutRow};
-        use rtdb_value::labels::Visibility;
+        use rtdb_value::scope::ScopeTagColumn;
 
         struct Count;
         impl Projection for Count {
@@ -1128,8 +1128,8 @@ mod tests {
         let mut schema = request();
         let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
         let table = def.table.clone();
-        schema.ops.push(Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } });
-        let access = DecisionVisibility::unrestricted();
+        schema.ops.push(Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: PLACE.into() } });
+        let access = DecisionScope::unrestricted();
         assert!(matches!(db.submit(&schema, [4; 32], &access, Timestamp(1))?, Ok(Evidence::Applied { .. })));
         let plan = |cut, limit| Selection {
             cut, scope: b"count/1", relations: vec![source::relation(&table, b"one")],
@@ -1178,14 +1178,14 @@ mod tests {
         use crate::durable::decisions::AttachmentJournal;
         use rtdb_derivation::checkpoint::{self as derivation, Registration};
         use rtdb_typed::{model::PLACE, submit::{EraseUnits, PutRow}};
-        use rtdb_value::labels::Visibility;
+        use rtdb_value::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let mut schema = request();
         let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
         let name = def.table.clone();
-        schema.ops.push(Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } });
-        let scope = DecisionVisibility::unrestricted();
+        schema.ops.push(Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: PLACE.into() } });
+        let scope = DecisionScope::unrestricted();
         assert!(matches!(db.submit(&schema, [4; 32], &scope, Timestamp(1))?, Ok(Evidence::Applied { .. })));
         let tip = complete(source::baseline(&db, vec![source::relation(&name, b"one")])).unwrap().publish(|tip, rows| {
             assert!(rows.records.is_empty());
@@ -1286,7 +1286,7 @@ mod tests {
                 columns: [("text".into(), Term::Value(Value::Utf8("due".into())))].into(),
             },
         };
-        let scope = DecisionVisibility::unrestricted();
+        let scope = DecisionScope::unrestricted();
         for (i, body) in [
             schema,
             // One renewal leaves one more due row than a single page can hold.
@@ -1325,7 +1325,7 @@ mod tests {
             units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None,
         }));
         let issue = |db: &mut LocalDatabase, body: &Submit| {
-            db.submit(body, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(10))
+            db.submit(body, [4; 32], &DecisionScope::unrestricted(), Timestamp(10))
         };
         let decided = Ok(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late)));
         assert_eq!(issue(&mut db, &input)?, decided);
@@ -1412,7 +1412,7 @@ mod tests {
         let mut local = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let before = local.database().cut();
         let request = request();
-        let visibility = DecisionVisibility::unrestricted();
+        let visibility = DecisionScope::unrestricted();
         let fresh = request.prepare_local(false, false).unwrap();
         let writer = session(&mut local);
         let input = LocalSubmission {
@@ -1464,7 +1464,7 @@ mod tests {
         let mut local = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let original = local.database().cut();
         let request = request();
-        let visibility = DecisionVisibility::unrestricted();
+        let visibility = DecisionScope::unrestricted();
         let writer = session(&mut local);
         let replay = request.prepare_local(false, true).unwrap();
         let input = LocalSubmission {
@@ -1566,7 +1566,7 @@ mod tests {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut writer = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let submit = |writer: &mut LocalDatabase| {
-            writer.submit_witnessed(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1))
+            writer.submit_witnessed(&request(), [4; 32], &DecisionScope::unrestricted(), Timestamp(1))
         };
         let first = submit(&mut writer)?;
         assert_eq!(first.held, Some(writer.tip()?));
@@ -1595,7 +1595,7 @@ mod tests {
         let mut first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let mut replacement = None;
         let reply = first.submission(|writer| {
-            let order = writer.order(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1), None, None)?;
+            let order = writer.order(&request(), [4; 32], &DecisionScope::unrestricted(), Timestamp(1), None, None)?;
             let SubmitOrder::Settled(evidence) = &order else { panic!("expected settled submission") };
             replacement = Some((replace_session(&path)?, evidence.clone()));
             Ok(order)
@@ -1712,7 +1712,7 @@ mod tests {
             let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
             assert!(matches!(submit(&mut db), Evidence::Applied { .. }));
             db.checkpoint(|| Timestamp(100))?;
-            let scope = ReaderScope::Unrestricted;
+            let scope = ScopeFilter::Unrestricted;
             let inline = ReadOptions { witness: AnswerWitness::Inline, ..Default::default() };
             let writer = session(&mut db);
             assert!(complete(writer.database().read(&queries, None, &scope, 1 << 20, Timestamp(2), None)).is_err());
@@ -1743,7 +1743,7 @@ mod tests {
                 } }],
                 ..request()
             };
-            let decision = db.submit(&guarded, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3))?.unwrap();
+            let decision = db.submit(&guarded, [4; 32], &DecisionScope::unrestricted(), Timestamp(3))?.unwrap();
             assert!(matches!(decision, Evidence::Applied { .. }));
             let writer = session(&mut db);
             writer.simulate_sync(0, true);
@@ -1785,7 +1785,7 @@ mod tests {
             ..request()
         };
         let Evidence::Applied { row_deadlines, .. } = db.submit(
-            &request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2),
+            &request, [4; 32], &DecisionScope::unrestricted(), Timestamp(2),
         )?.unwrap() else { panic!("expected armed deadline") };
         let event = row_deadlines[0].armed.unwrap().event_id;
         let cut = db.snapshot()?.cut();
@@ -1818,7 +1818,7 @@ mod tests {
                 columns: [("text".into(), Term::Value(Value::Utf8("person".into())))].into(),
             },
         };
-        let visibility = DecisionVisibility::unrestricted();
+        let visibility = DecisionScope::unrestricted();
         db.submit(&Submit { retry_key: retry_key(2), ops: vec![put], ..request() }, [4; 32], &visibility, Timestamp(2))?.unwrap();
         db.checkpoint(|| Timestamp(100))?;
         let erase = Mutation::Erase(EraseUnits { units, permit: [1; 32], hold: None, requested_at: None });

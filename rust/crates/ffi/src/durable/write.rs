@@ -14,7 +14,7 @@ use rtdb_typed::{
     judge::judge_step::RetryRoute, purge::ErasureState,
     submit::{ColumnarSubmitBatch, EraseUnits, Evidence, Mutation, Refusal, Submit},
 };
-use rtdb_value::{coord::LogId, labels::DecisionVisibility, timestamp::Timestamp};
+use rtdb_value::{coord::LogId, scope::DecisionScope, timestamp::Timestamp};
 use crate::{errors, fault::{Answer, Fault, Status}, handles::{Handle, NativeBytes, Room}, wire::{self, receipt::Outcome}};
 use super::{Durable, OWNER, malformed, storage};
 
@@ -129,7 +129,7 @@ fn lapsed(fault: &Fault) -> bool {
 }
 
 fn submit(durable: &Durable, database: &mut EmbeddedDatabase, request: &Submit) -> Answer<wire::Receipt> {
-    let Decided { outcome, interrupted } = database.submit(request, OWNER, &DecisionVisibility::unrestricted()).map_err(|error| match error {
+    let Decided { outcome, interrupted } = database.submit(request, OWNER, &DecisionScope::unrestricted()).map_err(|error| match error {
         SubmitError::Reserved => Fault::from(crate::invalid("The write names a table that the database keeps for itself")),
         SubmitError::TooLarge => Fault::refused(errors::DATABASE_FULL, "The database has no room for the write under its allocation limit"),
         SubmitError::Refused(reason) => Fault::failed(errors::STORAGE, format!("The log refused the write: {reason}")),

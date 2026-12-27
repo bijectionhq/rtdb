@@ -9,7 +9,7 @@
 mod client_write_step;
 use client_write_step::{self as step, Reach};
 
-use rtdb_value::{hash::Digest, id::TableRef, unit_digest::names_receipt_dependency};
+use rtdb_value::{hash::Digest, id::TableRef, key_id::names_receipt_dependency};
 
 use crate::erase::binding::{BoundUnit, is_system_table};
 use crate::model::{SCHEMAS, TableName, typed_table};

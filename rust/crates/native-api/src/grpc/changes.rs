@@ -59,7 +59,7 @@ impl NativeService {
         let observe_positions = request.observe_applied_positions;
         let (page, images, delivery, headers, cutoff) = async {
             let admitted = self.admit_attached(&call, &database, Right::Read)?;
-            if *admitted.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
+            if *admitted.reader_scope() != rtdb_value::scope::ScopeFilter::Unrestricted {
                 return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
             }
             let database_id = database.database_id();

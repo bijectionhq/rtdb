@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{judge::judge_step::RetryRoute, submit::{HistoryWindow, PreparedSubmission, Refusal, Submit}, generation_floor::GenerationLease};
 use rtdb_value::{
-    coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, labels::DecisionVisibility,
+    coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, scope::DecisionScope,
     lapse::WitnessedLower, retry_identity::RetryIdentity, timestamp::Timestamp,
 };
 
@@ -118,7 +118,7 @@ pub struct FamilyOrder<'a> {
 }
 
 pub struct DecisionPolicy<'a> {
-    pub visibility: &'a DecisionVisibility,
+    pub visibility: &'a DecisionScope,
     pub lease: Option<&'a GenerationLease>,
     pub epochs: Option<&'a rtdb_value::epochs::EpochExpectation>,
     pub cover: Option<u64>,
@@ -175,7 +175,7 @@ fn check_request(request: &Submit, key: &RetryIdentity, id: Id) -> Result<(), An
 }
 
 impl<'a> FamilyIssuer<'a> for MemoryDatabase {
-    type Context = &'a DecisionVisibility;
+    type Context = &'a DecisionScope;
     type Reply = Result<SubmitOrder, StampRefusal>;
 
     fn issue(&mut self, order: FamilyOrder<'_>, visibility: Self::Context) -> Self::Reply {
@@ -224,7 +224,7 @@ impl FamilySet<Standalone> {
     /// comparison, input ordinal mapping and descendant settlement.
     pub fn submit(
         &mut self, id: Id, members: &mut BTreeMap<Id, MemoryDatabase>, request: &Submit,
-        principal: Digest, visibility: &DecisionVisibility, clock: LocalClock,
+        principal: Digest, visibility: &DecisionScope, clock: LocalClock,
     ) -> Result<(Result<SubmitOrder, StampRefusal>, SettlementReport), Anomaly> {
         let attempt = Attempt { principal, key: &request.retry_key, clock };
         self.transact(id, members, attempt, Ok::<_, std::convert::Infallible>(request), |admission| match admission {

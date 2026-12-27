@@ -663,7 +663,7 @@ impl UnitStore {
 
     /// Keep the writer's upload claim and lineage while isolating a pure run.
     pub fn cold_publication(
-        &self, scope: rtdb_value::unit_digest::UnitDigest,
+        &self, scope: rtdb_value::key_id::KeyId,
     ) -> Result<(Self, Arc<PublicationKeys>)> {
         let sealing = self.sealing.as_ref().ok_or_else(|| Error::InvalidKey("unsealed cold publication".into()))?;
         let keys = Arc::new(PublicationKeys::for_compartment(Arc::clone(&self.keys), sealing.keys.lineage(), scope));

@@ -10,7 +10,7 @@ use rtdb_adapter_api::typed::append::{binding_ref_from_wire, binding_ref_to_wire
 use rtdb_database::serving::FamilyPointGrant;
 use rtdb_trust::capability::LabelCoverage;
 use rtdb_typed::erase::binding::{BindingRef, BoundUnit, DescendantBindingProbe, DescendantBindingReader};
-use rtdb_value::{coord::Version, error::UnsupportedKind, labels::{DecisionVisibility, WriteLabels}};
+use rtdb_value::{coord::Version, error::UnsupportedKind, scope::{DecisionScope, WriteLabels}};
 
 use super::*;
 use super::member_step::{
@@ -32,7 +32,7 @@ struct PointGrant<'a> {
     bindings: &'a [BindingRef],
 }
 
-fn write_visibility(capability: &AdmittedCapability) -> DecisionVisibility {
+fn write_visibility(capability: &AdmittedCapability) -> DecisionScope {
     let writes = match capability.label_coverage() {
         LabelCoverage::All => WriteLabels::All,
         LabelCoverage::Only(labels) => WriteLabels::Only(labels.write.clone()),

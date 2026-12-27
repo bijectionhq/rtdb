@@ -65,7 +65,7 @@ pub struct QueryWork {
     /// Operator only, unrestricted readers only. The scalar seek choice and its window before residuals, staging and
     /// deduplication.
     pub choice: Option<Choice>,
-    /// Disclosure-safe physical planning receipt naming the chosen strategy, selection basis, and bounded rejected
+    /// Scope-safe physical planning receipt naming the chosen strategy, selection basis, and bounded rejected
     /// alternatives. Cleared on refused reads and sanitized against non-public/protected inputs.
     pub plan: Option<PlanReceipt>,
     pub join: Option<JoinWork>,

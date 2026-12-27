@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
-use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid, labels::Visibility};
+use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid, scope::ScopeTagColumn};
 use tonic::Status;
 
 use crate::{
@@ -393,7 +393,7 @@ pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status>
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedDefinition {
     pub def: TableDef,
-    pub visibility: Option<Visibility>,
+    pub visibility: Option<ScopeTagColumn>,
     pub uncovered_fields: std::collections::BTreeSet<String>,
 }
 
@@ -486,7 +486,7 @@ fn decode_index_def(index: &proto::IndexDef) -> Result<IndexDef, Status> {
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
     use proto::table_def::{Placement, VisibleBy};
     let visibility = match present("definition.visible_by", def.visible_by.as_ref()).map_err(field_refused)? {
-        VisibleBy::Visibility(vis) => Some(Visibility { column: vis.column.clone() }),
+        VisibleBy::Visibility(vis) => Some(ScopeTagColumn { column: vis.column.clone() }),
         VisibleBy::NoneNamed(_) => None,
     };
     let uncovered_fields: std::collections::BTreeSet<_> = def.uncovered_fields.iter().cloned().collect();

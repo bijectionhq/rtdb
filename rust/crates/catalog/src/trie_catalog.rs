@@ -384,7 +384,7 @@ impl CatalogTrie {
 
     pub(crate) fn unit_filter(&self) -> Option<&[u8]> { self.unit_filter.as_deref() }
 
-    pub fn may_contain_units(&self, table: &TableRef, units: impl IntoIterator<Item = rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
+    pub fn may_contain_units(&self, table: &TableRef, units: impl IntoIterator<Item = rtdb_value::key_id::KeyId>) -> Result<bool> {
         let filter = self.unit_filter.as_deref();
         super::unit_filter::require_held_unit_evidence(table, filter)?;
         super::unit_filter::may_contain_units(filter, units)

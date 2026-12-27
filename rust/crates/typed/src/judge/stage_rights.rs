@@ -9,7 +9,7 @@
 mod stage_rights_step;
 use stage_rights_step as step;
 
-use rtdb_value::{labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
+use rtdb_value::{scope::DecisionScope, place::row_key, timestamp::Timestamp};
 
 use super::{replaced::{Edit, Standing, label, may_edit}, write_gate::{Written, may_change}};
 use crate::{model::{PLACE, Row, TableDef, TableName}, submit::{BoundedAdd, DeleteValidTime, Instant, Mutation, PutRow, edit_time::{or_always, written}}};
@@ -54,7 +54,7 @@ impl<'a> UnitWrite<'a> {
 
     /// Whether the caller may make this write over the versions `stored` at its key. `column` labels the table.
     pub fn is_admitted(
-        &self, def: &TableDef, column: Option<&str>, stored: &[Row], visibility: &DecisionVisibility, time: Timestamp,
+        &self, def: &TableDef, column: Option<&str>, stored: &[Row], visibility: &DecisionScope, time: Timestamp,
     ) -> bool {
         let Some(column) = column else { return true };
         let may = |label: Option<&[u8]>| {
@@ -95,16 +95,16 @@ fn standing_row(stored: &[Row], time: Timestamp) -> Option<&Row> {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use rtdb_value::labels::{LabelScope, ReaderScope};
+    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
 
     use super::*;
     use crate::{model::{ValidTime, Value}, submit::Term};
 
     const NOW: Timestamp = Timestamp(10);
 
-    fn team() -> DecisionVisibility {
+    fn team() -> DecisionScope {
         let team = BTreeSet::from([b"team".to_vec()]);
-        ReaderScope::Scoped { labels: LabelScope { read: team.clone(), write: team } }.for_decision()
+        ScopeFilter::Scoped { labels: ScopeGrant { read: team.clone(), write: team } }.for_decision()
     }
 
     fn def() -> TableDef {
@@ -132,7 +132,7 @@ mod tests {
         }
     }
 
-    fn admitted(op: &Mutation, column: Option<&str>, stored: &[Row], visibility: &DecisionVisibility) -> bool {
+    fn admitted(op: &Mutation, column: Option<&str>, stored: &[Row], visibility: &DecisionScope) -> bool {
         UnitWrite::of(op).unwrap().is_admitted(&def(), column, stored, visibility, NOW)
     }
 
@@ -146,7 +146,7 @@ mod tests {
         assert!(!admitted(&put(b"team", b"home"), label, &[other.clone()], &team()));
         assert!(admitted(&delete(b"home"), label, &[own], &team()) && admitted(&delete(b"home"), label, &[], &team()));
         assert!(!admitted(&delete(b"home"), label, &[other.clone()], &team()));
-        assert!(admitted(&delete(b"home"), label, &[other.clone()], &DecisionVisibility::unrestricted()));
+        assert!(admitted(&delete(b"home"), label, &[other.clone()], &DecisionScope::unrestricted()));
         assert!(admitted(&delete(b"home"), None, &[other], &team()), "a table without labels is open");
         assert!(admitted(&delete(b"team"), Some(PLACE), &[], &team()) && !admitted(&delete(b"home"), Some(PLACE), &[], &team()));
     }

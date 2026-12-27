@@ -16,7 +16,7 @@
         "a live decision and its record leave the engine through the same two steps": "let\\s+\\(state,\\s+effects\\)\\s+=\\s+self\\.stage\\(decided,\\s+&advance,\\s+carries,\\s+&erased\\)\\?;\\s+self\\.commit\\(decided,\\s+state,\\s+effects,\\s+&mut\\s+family,\\s+&erased\\)\\.map_err\\(older_wakes\\)\\?;",
         "an installed record is of this database, of the next position and under a free key": "if\\s+decided\\.request\\.database_id\\s+!=\\s+LogId::of\\(DatabaseId\\(self\\.id\\)\\)\\.bytes\\(\\)\\s+\\|\\|\\s+head\\.cut\\.log\\.bytes\\(\\)\\s+!=\\s+decided\\.request\\.database_id\\s+\\{\\s+return\\s+Err\\(regressed\\(self\\)\\);\\s+\\}\\s+if\\s+self\\.receipts\\.contains_key\\(&decided\\.receipt_key\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::KeyConflict\\);\\s+\\}[\\s\\S]*?if\\s+self\\.head\\.checked_add\\(1\\)\\s+!=\\s+Some\\(head\\.cut\\.through\\.0\\)",
         "a record opens whole or not at all, and its fingerprint is that of its own parts": "if\\s+form\\s+!=\\s+FORM\\s+\\{\\s+if\\s+!form\\.starts_with\\(FORMS\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+return\\s+Err\\([^;]*;\\s+\\}[\\s\\S]*?if\\s+!input\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+decided\\.coherent\\(\\)\\s+\\{\\s+Ok\\(decided\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(invalid\\(\\)\\)\\s+\\}[\\s\\S]*?self\\.request\\.fingerprint\\(self\\.cover\\)\\.is_ok_and\\(\\|fingerprint\\|\\s+fingerprint\\s+==\\s+self\\.fingerprint\\)",
-        "an embedded receipt depends on the units of the arm its bound denied": "units\\.extend\\(request\\.denied_units\\(prepared\\.outcome\\(\\)\\)\\.iter\\(\\)\\.map\\(\\|unit\\|\\s+UnitDigest::of\\(unit\\)\\)\\);",
+        "an embedded receipt depends on the units of the arm its bound denied": "units\\.extend\\(request\\.denied_units\\(prepared\\.outcome\\(\\)\\)\\.iter\\(\\)\\.map\\(\\|unit\\|\\s+KeyId::of\\(unit\\)\\)\\);",
         "the embedded commitments are taken under the blinding of their own part": "let\\s+blinding\\s+=\\s+submit\\.blinding\\.map\\(\\|blinding\\|\\s+blinding\\.of_part\\(part\\)\\);[\\s\\S]*?part\\.commit\\(b\"rtdb\\.memory/typed-submit/v3/\",\\s+&submit\\.retry_key,\\s+blinding\\.as_ref\\(\\)\\)",
         "an installed record continues the log it was decided on": "if self\\.head\\.checked_add\\(1\\) != Some\\(head\\.cut\\.through\\.0\\)[^{]*\\|\\| decided\\.predecessor != self\\.state\\.ancestry\\s*\\{\\s*return Err\\(regressed\\(self\\)\\);\\s*\\}[\\s\\S]*?self\\.commit\\(decided,"
       }
@@ -76,9 +76,9 @@
         "rust/crates/typed/src/submit.rs",
         "rust/crates/typed/src/submit/recorded.rs",
         "rust/crates/value/src/id/table.rs",
-        "rust/crates/value/src/labels.rs",
+        "rust/crates/value/src/scope.rs",
         "rust/crates/value/src/timestamp.rs",
-        "rust/crates/value/src/unit_digest/stored.rs"
+        "rust/crates/value/src/key_id/stored.rs"
       ],
       "positional_form": {
         "name": "rtdb.memory/decided-submit/v5",
@@ -96,7 +96,7 @@
           "rust/crates/typed-memory/src/memory/decided.rs": {
             "encode": "fn encode ( & self ) - > Result < Vec < u8 > > { let mut out = FORM . to_vec ( ) ; let window = self . request . within . map ( | within | match within { HistoryWindow : : NotBefore ( not_before ) = > ( Some ( not_before ) , None ) , HistoryWindow : : Before ( before ) = > ( None , Some ( before ) ) , HistoryWindow : : Between { not_before , before } = > ( Some ( not_before ) , Some ( before ) ) } ) ; let recorded = self . recorded . checkpoint_bytes ( ) . map_err ( | _ | invalid ( ) ) ? ; snapshot_write ! ( & mut out , ( self . predecessor . 0 , self . principal , self . request . database_id , self . request . retry_key . as_bytes ( ) , window , & self . request . fence_lineage , & self . request . parts , self . cover , self . fingerprint ) ) ; snapshot_write ! ( & mut out , ( recorded , & self . writes , & self . arm , & self . units , & self . folded . tables , self . folded . any , self . withheld ) ) ; Ok ( out ) }",
             "Identity": "struct Identity { database_id : [ u8 ; 32 ] , retry_key : RetryIdentity , within : Option < HistoryWindow > , fence_lineage : Option < rtdb_typed : : fence : : FenceLineageName > , parts : Commitments }",
-            "DecidedSubmit": "struct DecidedSubmit { predecessor : Ancestry , principal : Digest , request : Identity , cover : Option < u64 > , fingerprint : Digest , recorded : Recorded , writes : Vec < Write > , arm : ArmEffects , units : BTreeSet < UnitDigest > , folded : Folded , withheld : bool }"
+            "DecidedSubmit": "struct DecidedSubmit { predecessor : Ancestry , principal : Digest , request : Identity , cover : Option < u64 > , fingerprint : Digest , recorded : Recorded , writes : Vec < Write > , arm : ArmEffects , units : BTreeSet < KeyId > , folded : Folded , withheld : bool }"
           },
           "rust/crates/typed/src/fence.rs": {
             "FenceLineageName": "Deserialize Serialize serde ( try_from = \" String \" ) struct FenceLineageName ( String ) ;"
@@ -121,7 +121,7 @@
             "ValidTime": "Deserialize Serialize struct ValidTime { from : i64 , to : Option < i64 > }"
           },
           "rust/crates/typed/src/submit.rs": {
-            "Write": "Deserialize Serialize enum Write { InstantSeries ( crate : : instant : : Edit ) , Define { serde ( with = \" crate : : checkpoint : : self_describing \" ) def : TableDef , serde ( with = \" crate : : checkpoint : : self_describing \" ) lineage : Lineage , visibility : Option < rtdb_value : : labels : : Visibility > , uncovered_fields : BTreeSet < String > } , Drop ( TableName ) , Put { table : TableName , row : Row } , Delete { table : TableName , key : Vec < u8 > , valid : DeleteValidTime , units : BTreeSet < Vec < u8 > > } , EndExpiries { table : TableName , key : Vec < u8 > , expiries : BTreeSet < i64 > } , FoldExpired { table : TableName , place : Vec < u8 > , projection : Digest , events : BTreeSet < ExpiredEvent > } , Erase { table : TableName , key : Vec < u8 > , permit : [ u8 ; 32 ] , units : BTreeSet < Vec < u8 > > , versions : Vec < VersionAt > , ends_visible : bool , expiries : BTreeSet < i64 > } , SetGlobal { key : Vec < u8 > , value_digest : Digest } }",
+            "Write": "Deserialize Serialize enum Write { InstantSeries ( crate : : instant : : Edit ) , Define { serde ( with = \" crate : : checkpoint : : self_describing \" ) def : TableDef , serde ( with = \" crate : : checkpoint : : self_describing \" ) lineage : Lineage , visibility : Option < rtdb_value : : scope : : ScopeTagColumn > , uncovered_fields : BTreeSet < String > } , Drop ( TableName ) , Put { table : TableName , row : Row } , Delete { table : TableName , key : Vec < u8 > , valid : DeleteValidTime , units : BTreeSet < Vec < u8 > > } , EndExpiries { table : TableName , key : Vec < u8 > , expiries : BTreeSet < i64 > } , FoldExpired { table : TableName , place : Vec < u8 > , projection : Digest , events : BTreeSet < ExpiredEvent > } , Erase { table : TableName , key : Vec < u8 > , permit : [ u8 ; 32 ] , units : BTreeSet < Vec < u8 > > , versions : Vec < VersionAt > , ends_visible : bool , expiries : BTreeSet < i64 > } , SetGlobal { key : Vec < u8 > , value_digest : Digest } }",
             "DeleteValidTime": "Deserialize Serialize enum DeleteValidTime { FromCommit , All , Interval ( crate : : model : : ValidTime ) }",
             "ExpiredEvent": "Deserialize Serialize struct ExpiredEvent { key : Vec < u8 > , version : rtdb_index : : projection : : VersionId , deadline : i64 , group : Option < rtdb_index : : kept_total : : KeptGroup > }",
             "VersionAt": "Deserialize Serialize struct VersionAt { system_from : Timestamp , version : u64 , ordinal : u64 }",
@@ -131,19 +131,19 @@
           },
           "rust/crates/typed/src/submit/recorded.rs": {
             "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest , alternative : Option < Digest > }",
-            "ArmEffects": "Deserialize Serialize struct ArmEffects { deadlines : Vec < RowDeadlineEdit > , serde ( with = \" crate : : checkpoint : : self_describing \" ) reactions : Vec < ReactionMutation > , closed : BTreeSet < UnitDigest > , erase_requested : Option < Timestamp > , floors : BTreeMap < [ u8 ; 32 ] , GenerationFloor > , schemas : BTreeSet < TableName > }"
+            "ArmEffects": "Deserialize Serialize struct ArmEffects { deadlines : Vec < RowDeadlineEdit > , serde ( with = \" crate : : checkpoint : : self_describing \" ) reactions : Vec < ReactionMutation > , closed : BTreeSet < KeyId > , erase_requested : Option < Timestamp > , floors : BTreeMap < [ u8 ; 32 ] , GenerationFloor > , schemas : BTreeSet < TableName > }"
           },
           "rust/crates/value/src/id/table.rs": {
             "TableRef": "Deserialize Serialize struct TableRef { schema : String , table : String }"
           },
-          "rust/crates/value/src/labels.rs": {
-            "Visibility": "Deserialize Serialize struct Visibility { column : String }"
+          "rust/crates/value/src/scope.rs": {
+            "ScopeTagColumn": "Deserialize Serialize struct ScopeTagColumn { column : String }"
           },
           "rust/crates/value/src/timestamp.rs": {
             "Timestamp": "Deserialize Serialize struct Timestamp ( i64 ) ;"
           },
-          "rust/crates/value/src/unit_digest/stored.rs": {
-            "UnitDigest": "Deserialize Serialize struct UnitDigest ( [ u8 ;"
+          "rust/crates/value/src/key_id/stored.rs": {
+            "KeyId": "Deserialize Serialize struct KeyId ( [ u8 ;"
           }
         },
         "opaque": [

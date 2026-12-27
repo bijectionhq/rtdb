@@ -16,7 +16,7 @@ use rtdb_typed::{
     },
 };
 
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 
 use super::{View, submit};
 
@@ -31,7 +31,7 @@ fn total_bound(max: u64, sum: &str) -> TotalBound {
 }
 
 fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     let at = rtdb_value::timestamp::Timestamp(NOW);
     super::Judge::judge_at(view, &visibility, super::PRINCIPAL, submit, at, super::super::fingerprint, |_| Ok(at))
 }
@@ -220,7 +220,7 @@ fn a_zero_maximum_selects_the_cleared_fit_arm_without_allocating_a_block() {
 #[test]
 fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
     use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
-    use rtdb_value::{labels::WriteLabels, timestamp::Timestamp};
+    use rtdb_value::{scope::WriteLabels, timestamp::Timestamp};
 
     let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32],
         intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [3; 10]).unwrap()) };
@@ -250,7 +250,7 @@ fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
     assert_eq!(fit_denials, [group.clone()]);
 
     let closed = full(BindingEvidence::Closed);
-    let elsewhere = DecisionVisibility::unrestricted().with_write_labels(WriteLabels::Only([b"elsewhere".to_vec()].into()));
+    let elsewhere = DecisionScope::unrestricted().with_write_labels(WriteLabels::Only([b"elsewhere".to_vec()].into()));
     for fit in [false, true] {
         let request = request(fit);
         let refused = decide(&closed, &request).unwrap_err();
@@ -298,7 +298,7 @@ fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
 #[test]
 fn a_zero_maximum_records_uncleared_spend_as_debt() {
     let empty = view(0, "amount", &[]);
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     let mut debit = put_seat(b"debit", 1);
     let Mutation::Put { row, .. } = &mut debit else { unreachable!("a put") };
     row.bound_debits = BoundDebits::new(vec![charge(vec![Value::Utf8("l".into())], BoundDisposition::OweDebt)]).unwrap();
@@ -490,14 +490,14 @@ fn tenant_values(scope: &[&str]) -> Vec<Value> {
     scope.iter().map(|_| Value::Binary(b"low".to_vec())).collect()
 }
 
-fn judge_as(view: &View, visibility: &rtdb_value::labels::DecisionVisibility, ops: Vec<Mutation>) -> Result<Resolution, Refusal> {
+fn judge_as(view: &View, visibility: &rtdb_value::scope::DecisionScope, ops: Vec<Mutation>) -> Result<Resolution, Refusal> {
     let at = rtdb_value::timestamp::Timestamp(NOW);
     super::Judge::judge_at(view, visibility, super::PRINCIPAL, &submit(ops), at, super::super::fingerprint, |_| Ok(at))
 }
 
-fn scoped(label: &[u8]) -> DecisionVisibility {
-    use rtdb_value::labels::{LabelScope, ReaderScope};
-    ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision()
+fn scoped(label: &[u8]) -> DecisionScope {
+    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision()
 }
 
 /// The refusal of `governed`'s full bound at tenant `low` (its scope `scope`), with the fit/full bit only where `cleared`.
@@ -513,7 +513,7 @@ fn governed_row(id: &[u8]) -> Row {
 }
 
 /// The writes of a batch `visibility`'s writer commits.
-fn committed(view: &View, visibility: &rtdb_value::labels::DecisionVisibility, ops: Vec<Mutation>) -> Vec<Write> {
+fn committed(view: &View, visibility: &rtdb_value::scope::DecisionScope, ops: Vec<Mutation>) -> Vec<Write> {
     let Ok(Resolution::Append(batch)) = judge_as(view, visibility, ops) else { panic!("the batch commits") };
     let BatchOutcome::Writes { writes, .. } = batch.into_outcome() else { panic!("writes") };
     writes
@@ -538,7 +538,7 @@ fn an_uncleared_refusal_carries_no_fit_bit() {
     };
     assert_eq!(capacity.disclosure, None);
     for (scope, visibility) in [
-        (&[][..], DecisionVisibility::unrestricted()),
+        (&[][..], DecisionScope::unrestricted()),
         (&["tenant"][..], scoped(b"low")),
     ] {
         let view = governed(scope);
@@ -549,7 +549,7 @@ fn an_uncleared_refusal_carries_no_fit_bit() {
 #[test]
 fn an_uncleared_debit_creates_debt_and_commits() {
     for (scope, visibility) in [
-        (&[][..], DecisionVisibility::unrestricted()),
+        (&[][..], DecisionScope::unrestricted()),
         (&["tenant"][..], scoped(b"low")),
     ] {
         let view = governed(scope);
@@ -1410,7 +1410,7 @@ fn negative_stock_survives_frame_replay_and_only_funds_its_own_group() {
     assert_eq!((moved(&settled), deleted(&settled)), ((None, BTreeMap::new()), group.clone()), "the debit takes the whole credit");
     let replaced = submit(vec![put_seat(b"credit", 1)]);
     assert_eq!(denied(decide(&next, &replaced)), capacity(false, &[0], (0, 3)).at(SubmitSite::Primary));
-    let no_debt = DecisionVisibility::unrestricted().with_bound_authority(rtdb_value::labels::BoundAuthority::None);
+    let no_debt = DecisionScope::unrestricted().with_bound_authority(rtdb_value::scope::BoundAuthority::None);
     assert!(matches!(judge_as(&next, &no_debt, vec![delete_seat(b"credit")]), Err(Refusal::Unauthorized)));
     let withdrawn = writes(&next, vec![delete_seat(b"credit")]);
     assert_eq!((moved(&withdrawn), deleted(&withdrawn)), ((None, BTreeMap::new()), group));

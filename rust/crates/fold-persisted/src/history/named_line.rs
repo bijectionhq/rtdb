@@ -234,12 +234,12 @@ mod tests {
     /// The definitions of versions 2 to 9 follow each other, so each case defines the state that its last version changes.
     #[test]
     fn an_idle_lane_passes_the_definitions_that_owe_it_the_same_rows() {
-        use rtdb_value::{coord::{Cut, TimedCut}, labels::Visibility, timestamp::Timestamp};
+        use rtdb_value::{coord::{Cut, TimedCut}, scope::ScopeTagColumn, timestamp::Timestamp};
 
         let table = TableRef::new("app", "jobs");
         let cut = |at: u64| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
         let live = BranchTable { generation: 1, ..BranchTable::default() };
-        let labelled = |column: &str| BranchTable { visibility: Some(Visibility { column: column.into() }), ..live.clone() };
+        let labelled = |column: &str| BranchTable { visibility: Some(ScopeTagColumn { column: column.into() }), ..live.clone() };
         let head = |definitions: &[(u64, BranchTable)]| {
             let defined = definitions.iter().fold(DbHead::genesis([1; 16]), |head, (at, definition)| {
                 head.advance(cut(*at)).unwrap().define(table.clone(), definition.clone(), Timestamp::MIN).unwrap()

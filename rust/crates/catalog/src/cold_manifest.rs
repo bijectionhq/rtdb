@@ -37,7 +37,7 @@ use rtdb_value::{
     id::Iid,
     object::{ObjectName, ObjectSpace, PhysicalObjectName},
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
     varint,
 };
 use serde::{Deserialize, Serialize};
@@ -145,7 +145,7 @@ pub struct ColdRunEntry {
     pub data_sha256: Option<[u8; 32]>,
     pub meta_sha256: Option<[u8; 32]>,
     pub first: Option<Version>,
-    pub compartment_unit: Option<UnitDigest>,
+    pub compartment_unit: Option<KeyId>,
     pub erase_settled_through: Version,
     pub iids: Option<IidPrefixRange>,
 }
@@ -267,7 +267,7 @@ impl ColdRunEntry {
         max_system_from: Timestamp,
         min_recency: Timestamp,
         max_recency: Timestamp,
-        compartment_unit: Option<UnitDigest>,
+        compartment_unit: Option<KeyId>,
         erase_settled_through: Version,
     ) -> Result<Self> {
         let byte_len = u64::try_from(trie.data_file_size)
@@ -513,7 +513,7 @@ pub struct ColdManifestSummary {
     pub byte_len: u64,
     pub erase_settled_through: Version,
     /// Set iff every run in this manifest is aligned to one erasure compartment unit.
-    pub compartment: Option<UnitDigest>,
+    pub compartment: Option<KeyId>,
     /// Highest `TrieKey::through()` among runs in this manifest, binding inherited [`ForkCap`]s.
     pub max_through: RunsThrough,
     /// The index section keys `(projection identity, generation)` that every run of this manifest either advertises on
@@ -856,7 +856,7 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
     let data_sha256 = read_opt_bytes32(rest)?;
     let meta_sha256 = read_opt_bytes32(rest)?;
     let first = read_opt_u64(rest)?.map(Version);
-    let compartment_unit = read_opt_bytes32(rest)?.map(UnitDigest);
+    let compartment_unit = read_opt_bytes32(rest)?.map(KeyId);
     let erase_settled_through = Version(read_u64(rest)?);
     let iids = decode_entry_iids(rest)?;
     let source = decode_entry_source(rest)?;
@@ -970,7 +970,7 @@ mod tests {
         day: u32,
         through: u64,
         parquet: bool,
-        compartment: Option<UnitDigest>,
+        compartment: Option<KeyId>,
         settled: u64,
     ) -> ColdRunEntry {
         let trie_key = hist_key(day, through);
@@ -1083,7 +1083,7 @@ mod tests {
 
     #[test]
     fn cold_manifest_round_trips_parquet_and_arrow_and_refuses_corrupt_wire() {
-        let tenant = UnitDigest::of(b"tenant-alpha");
+        let tenant = KeyId::of(b"tenant-alpha");
         let e1 = entry(1, 10, true, Some(tenant), 5);
         let e2 = entry(2, 20, false, Some(tenant), 12);
 
@@ -1187,8 +1187,8 @@ mod tests {
     #[test]
     fn a_replaced_manifest_settles_its_own_summary_and_no_other() {
         let table = TableRef::new("public", "tenant_ledger");
-        let tenant_a = UnitDigest::of(b"tenant-a");
-        let tenant_b = UnitDigest::of(b"tenant-b");
+        let tenant_a = KeyId::of(b"tenant-a");
+        let tenant_b = KeyId::of(b"tenant-b");
 
         let m_a_key = ObjectKey::new("tables/1/cold/tenant-a-0001.rcm").unwrap();
         let m_b_key = ObjectKey::new("tables/1/cold/tenant-b-0001.rcm").unwrap();

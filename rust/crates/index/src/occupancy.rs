@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, num::NonZeroUsize, ops::ControlFlow};
 
 use sha2::{Digest, Sha256};
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{KeyRange, ordered_place, split_ordered_place, successor}, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{KeyRange, ordered_place, split_ordered_place, successor}, key_id::KeyId};
 
 use crate::{projection::VersionId, section::{IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary}};
 
@@ -25,7 +25,7 @@ pub fn is_occupancy(key: &SectionKey) -> bool { occupancy_step::is_family(key.ge
 /// The assertion uses no application payload. Unit fingerprints allow an inherited unit closure to mask a posting
 /// before the fork's own ledger names the exact version.
 pub fn posting(
-    place: &[u8], version: VersionId, at: u64, valid_from: i64, units: impl IntoIterator<Item = UnitDigest>,
+    place: &[u8], version: VersionId, at: u64, valid_from: i64, units: impl IntoIterator<Item = KeyId>,
 ) -> SignedEntry {
     let payload = valid_from.to_be_bytes().into_iter().chain(units.into_iter().flat_map(|unit| unit.0)).collect();
     SignedEntry {
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn retained_occupancy_separates_valid_start_from_opaque_attachments() {
-        let unit = UnitDigest::of(b"closed unit");
+        let unit = KeyId::of(b"closed unit");
         let version = VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 3 };
         let posting = posting(b"tenant\0branch", version, 6, -7, [unit]);
         assert_eq!(posting.key, ordered_place(b"tenant\0branch"));

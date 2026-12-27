@@ -945,7 +945,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use crate::protocol::interests::Admission;
-    use rtdb_value::labels::{LabelScope, ReaderScope};
+    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
 
     #[test]
     fn final_read_charge_includes_every_recipe_and_protobuf_length_prefix() {
@@ -1078,7 +1078,7 @@ mod tests {
         let range = KeyHashRange::new(0, 100).unwrap();
         let lane = Lane::uniform(range, WriterChangeCursor::commit(Version(0)), Version(1));
         let mut interests = InterestIndex::default();
-        assert!(interests.register_authority(21, Admission::request(ReaderScope::Unrestricted), None));
+        assert!(interests.register_authority(21, Admission::request(ScopeFilter::Unrestricted), None));
         interests.register_target(21, Target::Keyed(KeyedInterest {
             rows: typed_wire::changes::keyed::KeyedRows {
                 selection: rtdb_typed::interest::Selection {
@@ -1138,9 +1138,9 @@ mod tests {
             (false, 0, LeftOut::Nothing), (true, 0, LeftOut::Unrecorded), (true, 2, LeftOut::Nothing),
         ] {
             let mut interests = InterestIndex::default();
-            interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+            interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
             if keyed {
-                assert!(interests.register_authority(21, Admission::request(ReaderScope::Unrestricted), None));
+                assert!(interests.register_authority(21, Admission::request(ScopeFilter::Unrestricted), None));
                 interests.register_target(21, Target::Keyed(KeyedInterest {
                     rows: typed_wire::changes::keyed::KeyedRows {
                         selection: selection("items", &[b"home"]), lane_range: range, key: KeySelector::RowId, binding: None,
@@ -1161,17 +1161,17 @@ mod tests {
     #[tokio::test]
     async fn a_feed_whose_interests_name_two_places_reads_only_their_keys() {
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(2, selection("items", &[b"away"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"away"]), ScopeFilter::Unrestricted, None).unwrap();
         assert_eq!(read(&interests).await, vec![("items".to_owned(), vec![place_range(b"away"), place_range(b"home")])]);
     }
 
     #[tokio::test]
     async fn an_every_place_interest_widens_its_table_to_every_key() {
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(2, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(3, selection("other", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(3, selection("other", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
         assert_eq!(read(&interests).await, vec![
             ("items".to_owned(), Vec::new()),
             ("other".to_owned(), vec![place_range(b"home")]),
@@ -1194,7 +1194,7 @@ mod tests {
             erase(2, point, Some(point_end)),
         ], Vec::new());
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[place]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(1, selection("items", &[place]), ScopeFilter::Unrestricted, None).unwrap();
         let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a page") };
@@ -1222,8 +1222,8 @@ mod tests {
             before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
         }], Vec::new());
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(2, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
         let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a page") };
@@ -1236,7 +1236,7 @@ mod tests {
 
     /// A source whose one table holds one delete at `home` in batch 1, which a scope reading the label `red` is denied.
     #[derive(Default)]
-    struct Labelled(Mutex<Vec<ReaderScope>>, u8);
+    struct Labelled(Mutex<Vec<ScopeFilter>>, u8);
 
     #[async_trait::async_trait]
     impl TypedChangeSource for Labelled {
@@ -1270,17 +1270,17 @@ mod tests {
 
     #[tokio::test]
     async fn each_interest_reads_a_touch_only_as_its_own_scope_reads_it() {
-        let red = LabelScope { read: [b"red".to_vec()].into(), write: Default::default() };
+        let red = ScopeGrant { read: [b"red".to_vec()].into(), write: Default::default() };
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(2, selection("items", &[b"home"]), ReaderScope::scoped(red.clone()), None).unwrap();
-        interests.register_scoped(3, selection("items", &[b"home"]), ReaderScope::PublicOnly, None).unwrap();
+        interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"home"]), ScopeFilter::scoped(red.clone()), None).unwrap();
+        interests.register_scoped(3, selection("items", &[b"home"]), ScopeFilter::PublicOnly, None).unwrap();
         let source = Labelled::default();
         let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap() else {
             panic!("expected a page")
         };
-        assert_eq!(source.0.into_inner().unwrap(), [ReaderScope::Unrestricted, ReaderScope::scoped(red), ReaderScope::PublicOnly], "the table is read once per scope");
+        assert_eq!(source.0.into_inner().unwrap(), [ScopeFilter::Unrestricted, ScopeFilter::scoped(red), ScopeFilter::PublicOnly], "the table is read once per scope");
         assert_eq!(page.groups.len(), 1);
         assert_eq!(page.groups[0].events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
         let receipt = page.groups[0].events[0].writer_receipt.as_ref().unwrap();
@@ -1294,7 +1294,7 @@ mod tests {
     async fn an_erased_put_is_told_only_to_a_selection_that_took_the_image_it_ended() {
         use rtdb_typed::{filter::{Column, Compare, Filter}, model::Value};
 
-        let mut interests = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        let mut interests = InterestIndex::with_scope(ScopeFilter::Unrestricted);
         for (interest, id) in [(1, b"one"), (2, b"two")] {
             let filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) });
             interests.register(interest, rtdb_typed::interest::Selection { filter, ..selection("items", &[b"home"]) }, 0, None).unwrap();
@@ -1332,7 +1332,7 @@ mod tests {
             touch(1, AdapterChange::Put { cells: cells.clone(), valid: Interval::ALL }, vec![]),
             touch(2, AdapterChange::Delete, vec![(Interval::ALL, cells)]),
         ], Vec::new());
-        let mut interests = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        let mut interests = InterestIndex::with_scope(ScopeFilter::Unrestricted);
         for interest in [1, 2] {
             interests.register(interest, selection("items", &[place]), 0, None).unwrap();
         }
@@ -1396,7 +1396,7 @@ mod tests {
             async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
         }
 
-        let mut interests = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        let mut interests = InterestIndex::with_scope(ScopeFilter::Unrestricted);
         let mut chosen = selection("products", &[b"home"]);
         chosen.filter = Some(Filter::Compare {
             column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()),
@@ -1499,8 +1499,8 @@ mod tests {
     #[tokio::test]
     async fn hosted_changes_bound_count_and_bytes_inside_one_commit() {
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(2, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
         let source = Labelled(Mutex::default(), 3);
         let database = DatabaseId([1; 16]);
         let limits = ChangeLimits { events: 1, ..Default::default() };
@@ -1651,8 +1651,8 @@ mod tests {
     #[tokio::test]
     async fn archive_range_completeness_excludes_the_partial_commit_and_advances_on_empty_ranges() {
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(2, selection("items", &[b"idle"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"idle"]), ScopeFilter::Unrestricted, None).unwrap();
         let touches = (1..=2).map(|key| rtdb_database::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
@@ -1688,9 +1688,9 @@ mod tests {
         };
         let mut interests = InterestIndex::default();
         for id in [1, 2] {
-            interests.register_scoped(id, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+            interests.register_scoped(id, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
         }
-        interests.register_scoped(3, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(3, selection("items", &[b"elsewhere"]), ScopeFilter::Unrestricted, None).unwrap();
         let limits = ChangeLimits { events: 1, ..Default::default() };
         let database = DatabaseId([1; 16]);
         let realm = rtdb_domain::names::CellName::try_from("home".to_owned()).unwrap();
@@ -1755,9 +1755,9 @@ mod tests {
     #[tokio::test]
     async fn a_masked_removal_names_its_row_until_only_its_signed_address_is_left() {
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(2, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
-        interests.register_scoped(3, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"elsewhere"]), ScopeFilter::Unrestricted, None).unwrap();
+        interests.register_scoped(3, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
         let named = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
@@ -1796,9 +1796,9 @@ mod tests {
     async fn fully_purged_markers_resume_between_interests_without_row_material() {
         let mut interests = InterestIndex::default();
         for id in [1, 2] {
-            interests.register_scoped(id, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+            interests.register_scoped(id, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
         }
-        interests.register_scoped(3, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(3, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
         let marker = rtdb_database::feeds::events::Marker {
             position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [7; 32] },
             table: TableRef::new("app", "items"),
@@ -1886,7 +1886,7 @@ mod tests {
             put(4, b"other\0a", b"head"),
         ], Vec::new());
         let mut interests = InterestIndex::default();
-        assert!(interests.register_authority(0, Admission::request(ReaderScope::Unrestricted), None));
+        assert!(interests.register_authority(0, Admission::request(ScopeFilter::Unrestricted), None));
         let ordinary = selection("items", &[b"seats\0a"]);
         let rows = PlaceFamilyRows::new(ordinary.table.clone(), b"seats".to_vec()).unwrap();
         interests.register(1, ordinary, 0, None).unwrap();
@@ -1911,7 +1911,7 @@ mod tests {
     #[tokio::test]
     async fn hosted_changes_only_publish_delivered_receipts_at_the_owner_frontier() {
         let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(1, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
         let limits = ChangeLimits { events: 1, ..Default::default() };
         let database = DatabaseId([1; 16]);
         let read = |after, after_event| TypedChangesRead {

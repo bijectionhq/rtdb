@@ -381,7 +381,7 @@ fn selection_basis_from_wire(wire: i32) -> Result<SelectionBasis, Status> {
 fn rejection_reason_to_wire(reason: RejectionReason) -> proto::plan_receipt::RejectionReason {
     use proto::plan_receipt::RejectionReason as Wire;
     match reason {
-        RejectionReason::DisallowedByDisclosure => Wire::DisallowedByDisclosure,
+        RejectionReason::DisallowedByScope => Wire::DisallowedByDisclosure,
         RejectionReason::RequiresExactAnswer => Wire::RequiresExactAnswer,
         RejectionReason::ContinuationForbidsApproximate => Wire::ContinuationForbidsApproximate,
         RejectionReason::StagedOverlayPresent => Wire::StagedOverlayPresent,
@@ -411,7 +411,7 @@ fn rejection_reason_from_wire(wire: i32) -> Result<RejectionReason, Status> {
     use proto::plan_receipt::RejectionReason as Wire;
     let decoded = Wire::try_from(wire).map(|tag| match tag {
         Wire::Unspecified => None,
-        Wire::DisallowedByDisclosure => Some(RejectionReason::DisallowedByDisclosure),
+        Wire::DisallowedByDisclosure => Some(RejectionReason::DisallowedByScope),
         Wire::RequiresExactAnswer => Some(RejectionReason::RequiresExactAnswer),
         Wire::ContinuationForbidsApproximate => Some(RejectionReason::ContinuationForbidsApproximate),
         Wire::StagedOverlayPresent => Some(RejectionReason::StagedOverlayPresent),
@@ -606,7 +606,7 @@ mod tests {
         }
 
         let reasons = [
-            RejectionReason::DisallowedByDisclosure,
+            RejectionReason::DisallowedByScope,
             RejectionReason::RequiresExactAnswer,
             RejectionReason::ContinuationForbidsApproximate,
             RejectionReason::StagedOverlayPresent,

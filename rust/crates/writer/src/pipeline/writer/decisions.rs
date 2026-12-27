@@ -2150,8 +2150,8 @@ pub(super) mod tests {
         cell.create(DATABASE).await;
         let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
         let request = put(1, 1, "scoped");
-        let labels = LabelScope::default();
-        let visibility = rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision();
+        let labels = ScopeGrant::default();
+        let visibility = rtdb_value::scope::ScopeFilter::scoped(labels.clone()).for_decision();
         let scope = Scope { labels, namespace: [7; 32], visibility };
         let namespace = scope.namespace;
         let work = Work {
@@ -2753,7 +2753,7 @@ pub(super) mod tests {
             let epoch = db.writes().adapter_writer().await.unwrap().epoch;
             let db_id = db.database_id();
             let def_submit = typed_submit(db_id, 1, vec![Mutation::Define(typed_items_def())], None);
-            db.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionVisibility::unrestricted()).await.unwrap();
+            db.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionScope::unrestricted()).await.unwrap();
             let seed_submit = typed_submit(
                 db_id,
                 2,
@@ -2764,7 +2764,7 @@ pub(super) mod tests {
                 ],
                 None,
             );
-            db.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionVisibility::unrestricted()).await.unwrap();
+            db.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionScope::unrestricted()).await.unwrap();
             (db, epoch)
         }
 
@@ -2773,7 +2773,7 @@ pub(super) mod tests {
         let db_id = database.database_id();
         database.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         let claims = VerifiedClaims::default();
-        let vis = DecisionVisibility::unrestricted();
+        let vis = DecisionScope::unrestricted();
 
         // Build 12 disjoint typed adapter submits: single-row puts, multi-row puts, delete, bounded-add, and Before-bounded puts.
         let mut batch_requests = Vec::new();
@@ -2903,7 +2903,7 @@ pub(super) mod tests {
             let epoch = database.writes().adapter_writer().await.unwrap().epoch;
             let id = database.database_id();
             let define = typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None);
-            database.writes().adapter_submit(epoch, [4; 32], define, DecisionVisibility::unrestricted()).await.unwrap();
+            database.writes().adapter_submit(epoch, [4; 32], define, DecisionScope::unrestricted()).await.unwrap();
             let writer = Arc::new(WriterHandle::new(database));
             let barrier = Arc::new(tokio::sync::Barrier::new(clients + 1));
             let mut tasks = Vec::new();
@@ -2920,7 +2920,7 @@ pub(super) mod tests {
                         submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap();
                         let start = Instant::now();
                         let (receipt, _) = writer.adapter_submit(
-                            epoch, [4; 32], submit, None, DecisionVisibility::unrestricted(),
+                            epoch, [4; 32], submit, None, DecisionScope::unrestricted(),
                         ).await.unwrap();
                         times.push(start.elapsed());
                         assert!(!receipt.replayed && matches!(receipt.adapter, Some(Evidence::Applied { .. })));
@@ -2953,13 +2953,13 @@ pub(super) mod tests {
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
         let db_id = database.database_id();
         let def_submit = typed_submit(db_id, 1, vec![Mutation::Define(typed_items_def())], None);
-        database.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionVisibility::unrestricted()).await.unwrap();
+        database.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionScope::unrestricted()).await.unwrap();
         let seed_submit = typed_submit(db_id, 2, vec![typed_put(b"p1", b"seed", b"s0", 1)], None);
-        database.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionVisibility::unrestricted()).await.unwrap();
+        database.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionScope::unrestricted()).await.unwrap();
 
         let seat = database.db_log.seat().unwrap().clone();
         let writer = Arc::new(WriterHandle::new(database));
-        let vis = DecisionVisibility::unrestricted();
+        let vis = DecisionScope::unrestricted();
         let rounds = seat.stamp_rounds();
 
         // 1. Open typed adapter submit commits in 1 RTT (0 Stamp rounds).
@@ -3027,10 +3027,10 @@ pub(super) mod tests {
         let id = db.database_id();
         db.writes().adapter_submit(epoch, [4; 32],
             typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
-            DecisionVisibility::unrestricted()).await.unwrap();
+            DecisionScope::unrestricted()).await.unwrap();
         db.writes().adapter_submit(epoch, [4; 32],
             typed_submit(id, 9, vec![typed_put(b"p1", b"seed", b"seed", 0)], None),
-            DecisionVisibility::unrestricted()).await.unwrap();
+            DecisionScope::unrestricted()).await.unwrap();
         let claims = VerifiedClaims::default();
         cell.at(20_000);
         let stamp = db.db_log.seat().unwrap().prepare_witness().await.unwrap();
@@ -3039,7 +3039,7 @@ pub(super) mod tests {
         for n in 2..8 {
             let req = GuardedWrite::adapter_admitted([4; 32],
                 typed_submit(id, n, vec![typed_put(b"p1", &[n], b"value", i64::from(n))], Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(999_999_999)))),
-                DecisionVisibility::unrestricted());
+                DecisionScope::unrestricted());
             let prepared = db.writes().prefetch_at_snapshot(&req, &claims).await.unwrap();
             assert!(prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible()));
             batch.push((req, Some(prepared)));
@@ -3075,12 +3075,12 @@ pub(super) mod tests {
         let epoch = db.writes().adapter_writer().await.unwrap().epoch;
         let db_id = db.database_id();
         let def_submit = typed_submit(db_id, 1, vec![Mutation::Define(typed_items_def())], None);
-        db.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionVisibility::unrestricted()).await.unwrap();
+        db.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionScope::unrestricted()).await.unwrap();
         let seed_submit = typed_submit(db_id, 2, vec![typed_put(b"p1", b"seed", b"s0", 10)], None);
-        db.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionVisibility::unrestricted()).await.unwrap();
+        db.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionScope::unrestricted()).await.unwrap();
 
         let claims = VerifiedClaims::default();
-        let vis = DecisionVisibility::unrestricted();
+        let vis = DecisionScope::unrestricted();
         let order = TransactionOrder::Typed { epoch, grant: None, scope: None, require_dedicated_turn: false };
         cell.at(20_000);
         let snap = db.seat.phase.writer().unwrap().pipeline.decision_snapshot().unwrap();
@@ -3175,11 +3175,11 @@ pub(super) mod tests {
         assert_eq!(replay_db_id, db_id);
         replay_db.writes().adapter_submit(
             replay_epoch, [4; 32], typed_submit(replay_db_id, 1, vec![Mutation::Define(typed_items_def())], None),
-            DecisionVisibility::unrestricted(),
+            DecisionScope::unrestricted(),
         ).await.unwrap();
         replay_db.writes().adapter_submit(
             replay_epoch, [4; 32], typed_submit(replay_db_id, 2, vec![typed_put(b"p1", b"seed", b"s0", 10)], None),
-            DecisionVisibility::unrestricted(),
+            DecisionScope::unrestricted(),
         ).await.unwrap();
         replay_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..batch.len()).map(|_| None).collect();

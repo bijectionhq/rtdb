@@ -24,7 +24,7 @@ pub use recorded::{Recorded, RecordedRequest, RecordedSubmission};
 
 use {
     rtdb_fold_persisted::{meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition}, said_limits::{self, Ends, EndsTold}},
-    rtdb_value::labels::Visibility,
+    rtdb_value::scope::ScopeTagColumn,
 };
 use prost::Message as _;
 use rtdb_keys::claims::Claim;
@@ -103,7 +103,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 publication_settlement: None, publication_live_until: None,
                 staged_unchanged: Default::default(),
                 staged_absent: Default::default(),
-                visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+                visibility: rtdb_value::scope::DecisionScope::unrestricted(),
                 witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
                 turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, looked_up: None, held_copies: None,
             })
@@ -470,7 +470,7 @@ fn policy_of(kind: proto::declaration::Kind) -> Result<Option<Declaration>> {
     use proto::declaration::Kind;
     Ok(Some(match kind {
         Kind::Drop(_) => Declaration::Drop,
-        Kind::Visibility(column) => Declaration::Visibility(Visibility { column }),
+        Kind::Visibility(column) => Declaration::Visibility(ScopeTagColumn { column }),
         Kind::SingleScopePerTx(_) => Declaration::SingleScopePerTx,
         Kind::Erasable(_) => Declaration::Erasable,
         Kind::History(access) => Declaration::History(history_access_of(access)?),

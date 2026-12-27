@@ -55,7 +55,7 @@ impl TransactState {
     /// whether or not one is closed, so that whoever may not write such a row hears nothing of an erase.
     pub fn require_stage_rights(
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,
-        family: &std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>, visibility: &DecisionVisibility,
+        family: &std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>, visibility: &DecisionScope,
     ) -> Result<Lookup<()>> {
         let head = self.head().with_lineage_erasures(std::sync::Arc::clone(family));
         crate::transact::receipts::lookup_view(reads, &head, |view| {
@@ -73,7 +73,7 @@ impl TransactState {
                         write.is_admitted(&def.def, Some(&label.column), &stored, visibility, view.cut.system_time)
                     }
                 };
-                if admitted { Ok(()) } else { Err(rtdb_value::labels::ProtectedRowUnreadable.into()) }
+                if admitted { Ok(()) } else { Err(rtdb_value::scope::ProtectedRowUnreadable.into()) }
             }))?;
             Ok(())
         })

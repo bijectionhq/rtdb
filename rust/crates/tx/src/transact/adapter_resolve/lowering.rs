@@ -231,7 +231,7 @@ pub(super) fn erase_row<'a>(
     batch: TypedBatch<'a>, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>, versions: &[VersionAt],
     expiries: &BTreeSet<i64>, permit_digest: Option<[u8; 32]>, ends_visible: bool, placed: bool,
 ) -> Result<TypedBatch<'a>> {
-    let digests = units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0);
+    let digests = units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0);
     erase_posted(batch, table, key, digests, versions, expiries, permit_digest, ends_visible, placed)
 }
 
@@ -321,7 +321,7 @@ fn name_source(cells: &mut StructFields<Value>, held: &typed::Row) -> Result<()>
         }
     }
     cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
-        Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
+        Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::key_id::KeyId::of(unit).0.to_vec())).collect()));
     Ok(())
 }
 

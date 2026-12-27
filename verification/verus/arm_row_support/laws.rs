@@ -1,6 +1,6 @@
 // What a caller without the right to read learns from the answer to its arm.
 
-use crate::disclosure::*;
+use crate::row_support::*;
 use vstd::prelude::*;
 
 verus! {

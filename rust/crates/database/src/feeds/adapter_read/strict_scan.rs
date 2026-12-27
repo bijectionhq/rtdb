@@ -31,7 +31,7 @@ async fn scan_definition(
     Ok(defined)
 }
 
-fn require_unrestricted(scope: &ReaderScope, governed: bool) -> Result<()> {
+fn require_unrestricted(scope: &ScopeFilter, governed: bool) -> Result<()> {
     if scope.for_table(governed) != RowAccess::All {
         return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan needs unrestricted visibility of the selected table"));
     }
@@ -79,7 +79,7 @@ fn scan_work(examined: usize, returned: usize, serve_ns: u64) -> QueryWork {
 
 pub(crate) async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
-    register: rtdb_value::census::CensusRegister, scope: &ReaderScope,
+    register: rtdb_value::census::CensusRegister, scope: &ScopeFilter,
     report: &read::ReadReport,
 ) -> Result<AdapterRows> {
     let (cells, project, limit) = strict_shape(query)?;
@@ -101,7 +101,7 @@ pub(crate) async fn read_strict_scan_at(
     };
     let remaining = CellRange::new(start, cells.end)?;
     let defined = scan_definition(head, storage, query, cut, &mut budget).await?;
-    let visibility = visibility_at_cut(head, &table, cut.basis);
+    let visibility = scope_column_at_cut(head, &table, cut.basis);
     require_unrestricted(scope, visibility.is_some())?;
     let limit = effective_limit(limit);
     let tables = BTreeSet::from([table.clone()]);

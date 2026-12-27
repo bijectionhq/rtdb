@@ -365,13 +365,13 @@ mod tests {
         }.unmet(def);
         let unit = |unit: Vec<u8>| Filter::Contains { column: Column::Units, value: Value::Binary(unit) };
         let subject = b"unit/subject".to_vec();
-        for other in [subject.clone(), rtdb_value::unit_digest::held_unit(&subject), b"hold:short".to_vec(), vec![]] {
+        for other in [subject.clone(), rtdb_value::key_id::held_unit(&subject), b"hold:short".to_vec(), vec![]] {
             assert_eq!(unmet(&held, unit(other.clone())), Some(Unmet::HeldUnit));
             assert_eq!(unmet(&held, Filter::And(vec![Filter::IsNull(Column::ValidTo), unit(other.clone())])), Some(Unmet::HeldUnit));
             assert_eq!(unmet(&held, Filter::Not(Box::new(unit(other)))), None);
         }
         assert_eq!(unmet(&held, unit(crate::erase::hold_unit(b"case"))), None);
-        assert_eq!(unmet(&held, unit(rtdb_value::unit_digest::held_source(b"record"))), None);
+        assert_eq!(unmet(&held, unit(rtdb_value::key_id::held_source(b"record"))), None);
         assert_eq!(unmet(&def(), unit(subject)), None, "a row of another table shows each unit that it carries");
     }
 

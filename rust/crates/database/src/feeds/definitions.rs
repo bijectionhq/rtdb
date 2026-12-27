@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use rtdb_format::event::{StoredOperation, schema_change_key};
 use rtdb_tx::typed::cells;
 use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
-use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, labels::ReaderScope};
+use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, scope::ScopeFilter};
 
 use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_span, page_start::PageStart};
 use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}, retained_batches::recorded_position};
@@ -116,7 +116,7 @@ impl Registered {
         let iid = head.fold().snapshot().iids(&registry).of(&EntityId::Binary(cells::definition_id(table)));
         let mut budget = storage.read_budget()?;
         let rows = storage.feed_point_histories(
-            head, &registry, std::iter::once(iid), None, None, &ReaderScope::Unrestricted, &mut budget,
+            head, &registry, std::iter::once(iid), None, None, &ScopeFilter::Unrestricted, &mut budget,
         ).await?;
         let mut definitions = Vec::new();
         for event in rows.point(&registry, iid)? {

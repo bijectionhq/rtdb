@@ -1382,7 +1382,7 @@ entity SealedSnapshotRead {
 -- A query without ReadProtected filters the rows of governed tables.
 -- A read used for a transaction decision over a governed row outside the caller's visibility refuses the whole request with ProtectedRowUnreadable.
 -- A decision may not substitute absence for an unreadable row.
--- A SQL decision read names no support narrower than its table, so over a governed table its scope restricts it refuses before any partition reads a row (trust.allium DecisionClearance).
+-- A SQL decision read names no support narrower than its table, so over a governed table its scope restricts it refuses before any partition reads a row (trust.allium DecisionScopeSupport).
 -- Text statistics for a SQL decision read are cleared the same way before the corpus is read.
 -- SQL mutation inputs, assertions, and tracked reads of a read-write transaction are decision reads.
 -- Native transactions, SQL decision reads and typed mutations derive decision visibility from the admitted principal's authority.
@@ -3123,10 +3123,10 @@ entity ReadWithEpoch {
 -- A stateless analytical reader (`StatelessAnalyticalReader`) opens any retained cut directly from shared sealed storage (`UnitStore` + `rtdb-read-tiers`) under a dedicated analytical memory budget and isolated `BufferPool` cache budget, never contending with or evicting an OLTP writer's RAM budget.
 -- On a `StatelessAnalytical` node with no pre-attached writer catalog, `StatelessAnalyticalPort` authorizes pool databases on demand and opens each read as a `CutView` through `CutViews` and `Node::admit_analytical_statement`, re-verifying birth identity and caller `AnswerRelease` on every delivered batch.
 -- Such a node runs only under an analytical reader certificate (`PoolRole::AnalyticalReader`), which starts nothing else and sends no cell act.
--- It holds no writer tenure and no Logkeeper write seat, enforces the caller's explicit `ReaderScope` and live lineage erasure mask on every read, refuses erasure-mask advancement with `rtdb/erased-since-basis`, and refuses every write or mutation with a typed refusal anomaly.
+-- It holds no writer tenure and no Logkeeper write seat, enforces the caller's explicit `ScopeFilter` and live lineage erasure mask on every read, refuses erasure-mask advancement with `rtdb/erased-since-basis`, and refuses every write or mutation with a typed refusal anomaly.
 -- Uniform 128-bit `IidRange` partitioning divides `[Iid::MIN, Iid::MAX]` into N exact disjoint contiguous slices whose union equals the full keyspace, pushes `iid_range` into `PartitionRead::confined` (intersected with any shard share) for row-independent stored base-table scans to prune disjoint files and pages at scan time, and falls back to deterministic batch slicing for non-base plans with zero duplication or loss.
 -- An optional statement default valid-time instant (`default_valid_time`, supplied by Flight SQL `x-rtdb-valid-at`) or mutually exclusive half-open valid-time range (`default_valid_time_range`, supplied by Flight SQL `x-rtdb-valid-from` / `x-rtdb-valid-to`) pins `TemporalFilter::Default` scans without overriding explicit `FOR VALID_TIME` clauses or the query's `CURRENT_TIMESTAMP` clock.
--- Optional request-scoped member-scope narrowing (`x-rtdb-member-scope`) intersects fail-closed with the caller's admitted `ReaderScope` before opening `StatelessAnalyticalReader` or `QueryAdmission`, refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
+-- Optional request-scoped member-scope narrowing (`x-rtdb-member-scope`) intersects fail-closed with the caller's admitted `ScopeFilter` before opening `StatelessAnalyticalReader` or `QueryAdmission`, refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
 
 -- Without a fleet observation a configured principal can receive data without timed authority.
 -- Such a reply cannot open or renew a lease.

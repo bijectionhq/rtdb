@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{DatabaseId, Head, MemoryDatabase, MemoryReceipt, Recorded, RetainedReceipt, State, purge};
-use rtdb_value::{coord::Version, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::Version, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::KeyId};
 use rtdb_typed::purge::{ErasureState, PurgeReport};
 use rtdb_crypto::local::LocalKey;
 
@@ -183,7 +183,7 @@ impl MemoryDatabase {
 
     fn applied_frame(
         &self, key: &RetryIdentity, receipt: &MemoryReceipt,
-        family: &purge::Family, closed: &BTreeSet<UnitDigest>,
+        family: &purge::Family, closed: &BTreeSet<KeyId>,
     ) -> Option<HeldFrame> {
         if key.expired(self.retention.witnessed_lower()) { return None; }
         let MemoryReceipt::Comparable { commitment, recorded: Recorded::Applied { head, .. }, .. } = receipt else { return None };

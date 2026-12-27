@@ -16,7 +16,7 @@ use rtdb_value::{
     hash::Digest,
     lapse::{WitnessedLower, WitnessedUpper},
     timestamp::Timestamp,
-    unit_digest::UnitDigest,
+    key_id::KeyId,
 };
 
 use rtdb_typed::{
@@ -24,7 +24,7 @@ use rtdb_typed::{
     filter::ValidSelect,
     interest::{IndexedSelection, RegistryHistory, RegistryPin, RegistrySnapshot, Selection, indexed_change_window},
 };
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 
 use super::{MemoryDatabase, Result, Shared, StampRefusal, ended_rows::EndedRows, retention_step};
 
@@ -204,9 +204,9 @@ pub enum IndexedSealedChanges {
 
 struct EmbeddedRegistryHistory<'a> {
     database: &'a MemoryDatabase,
-    scope: &'a ReaderScope,
+    scope: &'a ScopeFilter,
     interest: (u64, &'a IndexedSelection),
-    erased: &'a BTreeSet<UnitDigest>,
+    erased: &'a BTreeSet<KeyId>,
     budget: super::source::Budget,
 }
 
@@ -495,7 +495,7 @@ enum FeedPlacement {
 }
 
 impl MemoryDatabase {
-    fn sealed_closed_units(&self) -> Result<BTreeSet<UnitDigest>> {
+    fn sealed_closed_units(&self) -> Result<BTreeSet<KeyId>> {
         let id = DatabaseId(self.id);
         let family = self.erasures.lock().expect("memory erase ledger");
         if family.open(id) {
@@ -504,7 +504,7 @@ impl MemoryDatabase {
         Ok(family.closed_units(id))
     }
 
-    fn resolve_sealed_through(&self, after: u64, through: u64, scope: &ReaderScope) -> std::result::Result<u64, IndexedSealedChanges> {
+    fn resolve_sealed_through(&self, after: u64, through: u64, scope: &ScopeFilter) -> std::result::Result<u64, IndexedSealedChanges> {
         if self.is_feed_expired(after) {
             return Err(IndexedSealedChanges::Expired(self.expired_feed(
                 ChangeCursor::Commit(Version(after)), scope, WhyEnded::Unread { readable: self.retention.floor },
@@ -516,7 +516,7 @@ impl MemoryDatabase {
         }
     }
 
-    fn sealed_restore_response(&self, after: u64, restore: rtdb_history::basis::RestoreLink, scope: &ReaderScope) -> IndexedSealedChanges {
+    fn sealed_restore_response(&self, after: u64, restore: rtdb_history::basis::RestoreLink, scope: &ScopeFilter) -> IndexedSealedChanges {
         let Some(past) = self.past_restore(after, (restore.cap.0, restore.marker.0), after == 0, None, None, scope) else {
             return IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), scope, WhyEnded::Erased));
         };
@@ -538,7 +538,7 @@ impl MemoryDatabase {
     }
 
     fn finalize_sealed_page(
-        &self, erased: &BTreeSet<UnitDigest>, window: rtdb_typed::interest::IndexedChangeWindow,
+        &self, erased: &BTreeSet<KeyId>, window: rtdb_typed::interest::IndexedChangeWindow,
         through: TimedCut, groups: Vec<rtdb_typed::changes::ChangeGroup<rtdb_typed::changes::ReceiptedChange>>,
         range_completeness: Vec<rtdb_typed::changes::RangeCompleteness>,
     ) -> Result<IndexedSealedChanges> {
@@ -566,7 +566,7 @@ impl MemoryDatabase {
     /// Read a complete page of an indexed window over a terminally sealed memory database.
     pub async fn sealed_indexed_changes(
         &self, after: u64, through: Option<u64>, limits: ChangeLimits, interest: (u64, &IndexedSelection),
-        scope: &ReaderScope, budget: usize, expected: Option<Digest>, now: Timestamp,
+        scope: &ScopeFilter, budget: usize, expected: Option<Digest>, now: Timestamp,
     ) -> Result<IndexedSealedChanges> {
         self.require_live()?;
         if self.observe_terminal(now).is_none_or(|seal| !seal.readable()) {
@@ -712,7 +712,7 @@ impl MemoryDatabase {
 
     pub fn changes_held(
         &self, pin: &CursorPin, after: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
-        selection: &Selection, scope: &ReaderScope,
+        selection: &Selection, scope: &ScopeFilter,
     ) -> Result<HeldFeed> {
         self.held_changes(pin, after, || self.changes(after, through, limits, selection, scope))
     }
@@ -720,7 +720,7 @@ impl MemoryDatabase {
     /// Reads a keyed lane under the same retained cursor contract as an ordinary feed.
     pub fn keyed_lane_changes_held(
         &self, pin: &CursorPin, lane: &Lane<ChangeCursor>, through: Option<u64>, limits: ChangeLimits,
-        selection: &KeyedSelection, scope: &ReaderScope,
+        selection: &KeyedSelection, scope: &ScopeFilter,
     ) -> Result<HeldFeed> {
         self.held_changes(pin, lane.retained_after(), || self.keyed_lane_changes(lane, through, limits, selection, scope))
     }

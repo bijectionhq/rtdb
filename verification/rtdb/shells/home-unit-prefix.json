@@ -2,18 +2,18 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/value/src/unit_digest.rs"
+        "rust/crates/value/src/key_id.rs"
       ],
       "require": {
         "the Home unit prefix is the published all-ones value (HP-1)": "pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;",
         "a raw unit decodes Home and preserves every other numeric prefix (HP-1)": "pub fn unit_anchor_cell\\(unit: &\\[u8\\]\\) -> Result<Cell> \\{\\s*Ok\\(match unit_prefix_number\\(unit\\)\\? \\{\\s*HOME_UNIT_PREFIX => Cell::Home,\\s*cell => Cell::At\\(cell\\),",
         "an anchor key decodes Home and preserves every other numeric prefix (HP-1)": "pub fn cell\\(self\\) -> Cell \\{\\s*match self\\.cell \\{\\s*HOME_UNIT_PREFIX => Cell::Home,\\s*cell => Cell::At\\(cell\\),",
-        "the anchor key stores the raw prefix beside the unit digest (HP-3)": "pub fn of\\(unit: &\\[u8\\]\\) -> Result<Self> \\{\\s*Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, UnitDigest::of\\(unit\\)\\)\\)"
+        "the anchor key stores the raw prefix beside the unit digest (HP-3)": "pub fn of\\(unit: &\\[u8\\]\\) -> Result<Self> \\{\\s*Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, KeyId::of\\(unit\\)\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/value/src/unit_digest.rs"
+        "rust/crates/value/src/key_id.rs"
       ],
       "forbid": {
         "the numeric-only R97 assertion is obsolete (HP-1)": "unreachable!\\(\"R97 cells are numeric\"\\)"
@@ -42,7 +42,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "Capabilities publishes the constant under the advertised feature (HP-4)": "data_features\\(\\)\\.iter\\(\\)\\.any\\(\\|name\\| name == \"units\\.home-prefix\"\\)[\\s\\S]*?home_unit_prefix: advertises_home_unit_prefix\\(\\)\\.then_some\\(rtdb_value::unit_digest::HOME_UNIT_PREFIX\\),"
+        "Capabilities publishes the constant under the advertised feature (HP-4)": "data_features\\(\\)\\.iter\\(\\)\\.any\\(\\|name\\| name == \"units\\.home-prefix\"\\)[\\s\\S]*?home_unit_prefix: advertises_home_unit_prefix\\(\\)\\.then_some\\(rtdb_value::key_id::HOME_UNIT_PREFIX\\),"
       }
     },
     {

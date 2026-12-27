@@ -25,7 +25,7 @@ use rtdb_typed::{
 use rtdb_typed_memory::memory::{ForkShare, MemoryDatabase, ReadOptions};
 use rtdb_value::{
     coord::{DatabaseId, LogId, Version},
-    labels::{DecisionVisibility, ReaderScope},
+    scope::{DecisionScope, ScopeFilter},
     retry_identity::RetryIdentity,
     timestamp::Timestamp,
 };
@@ -619,7 +619,7 @@ impl Universe {
             ops: define_tables(),
         };
         let evidence = db
-            .submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1))
+            .submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(1))
             .expect("bootstrap schema submit");
         assert!(matches!(evidence, Evidence::Applied { .. }));
         assert_eq!(db.cut().basis.position(), 1);
@@ -932,7 +932,7 @@ impl Universe {
         let read = complete(db.read_with_options(
             &queries,
             at,
-            &ReaderScope::Unrestricted,
+            &ScopeFilter::Unrestricted,
             1 << 20,
             options,
             now,
@@ -1480,7 +1480,7 @@ impl Universe {
         let res = slot.db.submit(
             &req,
             [4; 32],
-            &DecisionVisibility::unrestricted(),
+            &DecisionScope::unrestricted(),
             Timestamp(next_time),
         );
         if (slot.oracle.closed_mask & (1u16 << unit)) != 0 {
@@ -1542,7 +1542,7 @@ impl Universe {
         let res = slot.db.submit(
             &req,
             [4; 32],
-            &DecisionVisibility::unrestricted(),
+            &DecisionScope::unrestricted(),
             Timestamp(next_time),
         );
         match res {
@@ -1616,7 +1616,7 @@ impl Universe {
         let res = slot.db.submit(
             &req,
             [4; 32],
-            &DecisionVisibility::unrestricted(),
+            &DecisionScope::unrestricted(),
             Timestamp(next_time),
         );
         if (slot.oracle.closed_mask & (1u16 << unit)) != 0 {
@@ -1700,7 +1700,7 @@ impl Universe {
                 let refused = slot.db.submit(
                     &probe_req,
                     [4; 32],
-                    &DecisionVisibility::unrestricted(),
+                    &DecisionScope::unrestricted(),
                     Timestamp(slot.oracle.clock + 1),
                 );
                 assert!(
@@ -1752,7 +1752,7 @@ impl Universe {
         let res = slot.db.submit(
             &req,
             [4; 32],
-            &DecisionVisibility::unrestricted(),
+            &DecisionScope::unrestricted(),
             Timestamp(next_time),
         );
         match res {
@@ -2018,7 +2018,7 @@ impl Universe {
             let res = slot.db.submit(
                 &req,
                 [4; 32],
-                &DecisionVisibility::unrestricted(),
+                &DecisionScope::unrestricted(),
                 Timestamp(next_time),
             );
             if has_open_ancestor {

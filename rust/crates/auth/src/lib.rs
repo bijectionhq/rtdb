@@ -35,7 +35,7 @@ use rtdb_trust::{
 };
 use rtdb_value::{
     error::{Anomaly, Result},
-    labels::{LabelScope, ReaderScope},
+    scope::{ScopeGrant, ScopeFilter},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -58,11 +58,11 @@ pub use rtdb_trust::capability::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_H
 
 /// A configured account's admitted read of one database, which only its authenticated [`Principal`] produces.
 pub struct ConfiguredRead {
-    scope: ReaderScope,
+    scope: ScopeFilter,
 }
 
 impl ConfiguredRead {
-    pub fn reader_scope(&self) -> &ReaderScope {
+    pub fn reader_scope(&self) -> &ScopeFilter {
         &self.scope
     }
 
@@ -103,8 +103,8 @@ pub const MAX_REQUEST_HEADER_LIST_BYTES: u32 = 16 * 1024;
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
 /// Admits a read projection that has no row visibility filter.
-pub fn require_unrestricted_read(scope: &ReaderScope) -> Result<()> {
-    if *scope == ReaderScope::Unrestricted {
+pub fn require_unrestricted_read(scope: &ScopeFilter) -> Result<()> {
+    if *scope == ScopeFilter::Unrestricted {
         return Ok(());
     }
     Err(hides_rows())
@@ -366,7 +366,7 @@ impl PolicyGrant {
         Self { rights, labels: LabelCoverage::All, control: DatabaseControl::Denied }
     }
 
-    pub fn scoped(rights: RightSet, labels: LabelScope) -> Self {
+    pub fn scoped(rights: RightSet, labels: ScopeGrant) -> Self {
         Self { rights, labels: LabelCoverage::Only(labels), control: DatabaseControl::Denied }
     }
 
@@ -424,7 +424,7 @@ impl AccessPolicy {
 
     fn for_account(grants: Option<&BTreeMap<String, PolicyGrant>>) -> Self {
         let mut overrides = grants.cloned().unwrap_or_default();
-        let default = overrides.remove("*").unwrap_or_else(|| PolicyGrant::scoped(RightSet::NONE, LabelScope::default()));
+        let default = overrides.remove("*").unwrap_or_else(|| PolicyGrant::scoped(RightSet::NONE, ScopeGrant::default()));
         Self::with_labels(default, overrides)
     }
 
@@ -445,7 +445,7 @@ impl AccessPolicy {
     fn grants_some_footprint(&self) -> bool {
         std::iter::once(&self.default).chain(self.overrides.values()).any(|grant| {
             matches!(grant.rights.grant(RightSet::only(Right::ReadFootprint)), Grant::Whole)
-                && grant.labels.reader_scope(grant.rights) == ReaderScope::Unrestricted
+                && grant.labels.reader_scope(grant.rights) == ScopeFilter::Unrestricted
         })
     }
 
@@ -1519,7 +1519,7 @@ impl Principal {
 
     /// The row visibility of this authority after admission to read the named database.
     /// A proved account beside a chain does not contribute any configured rights.
-    pub fn reader_scope(&self, database: &str) -> ReaderScope {
+    pub fn reader_scope(&self, database: &str) -> ScopeFilter {
         match &self.authority {
             Authority::Configured { policy, .. } => {
                 let grant = policy.grant_on(database);
@@ -1544,14 +1544,14 @@ impl Principal {
         Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Erasure requires authority over the whole database"))
     }
 
-    pub fn decision_visibility(&self, database: &str) -> rtdb_value::labels::DecisionVisibility {
+    pub fn decision_visibility(&self, database: &str) -> rtdb_value::scope::DecisionScope {
         let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);
         self.labels_on(database).decision_visibility(rights)
     }
 
     /// Admits every right in `needed` under one configured grant, and returns the visibility the caller must enforce.
     /// An empty set admits nothing.
-    pub fn authorize_scoped(&self, database: &str, needed: impl Into<RightSet>) -> Result<ReaderScope> {
+    pub fn authorize_scoped(&self, database: &str, needed: impl Into<RightSet>) -> Result<ScopeFilter> {
         let needed = needed.into();
         match &self.authority {
             Authority::Configured { account, policy, cell, .. } => {
@@ -1785,7 +1785,7 @@ mod tests {
         assert!(decide(with(write, LabelCoverage::All), &[]));
         assert!(decide(with(write.with(Right::Read), LabelCoverage::All), &[]), "adding Read keeps Write coverage");
         assert!(!decide(with(RightSet::only(Right::Read), LabelCoverage::All), &[]), "removing Write withdraws the grant");
-        let scoped = LabelCoverage::Only(LabelScope { read: Default::default(), write: [b"eu".to_vec()].into() });
+        let scoped = LabelCoverage::Only(ScopeGrant { read: Default::default(), write: [b"eu".to_vec()].into() });
         assert!(decide(with(write, scoped.clone()), &[b"eu".to_vec()]));
         assert!(!decide(with(write, scoped), &[b"us".to_vec()]), "a narrowed write scope withdraws an uncovered label");
         let other = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
@@ -1809,7 +1809,7 @@ mod tests {
         let rights = RightSet::only(Right::ReadFootprint).with(Right::ReadProtected);
         let grants = [
             ("allowed".to_owned(), PolicyGrant::rights(rights)),
-            ("partial".to_owned(), PolicyGrant::scoped(rights, LabelScope::default())),
+            ("partial".to_owned(), PolicyGrant::scoped(rights, ScopeGrant::default())),
             ("rows".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected))),
         ];
         let config = AuthConfig::UserList {
@@ -1992,7 +1992,7 @@ mod tests {
     #[tokio::test]
     async fn a_grant_or_label_change_keeps_the_actors_receipt_namespace() {
         let write = RightSet::only(Right::Read).with(Right::Write);
-        let team = |label: &[u8]| LabelScope { read: [label.to_vec()].into(), write: [label.to_vec()].into() };
+        let team = |label: &[u8]| ScopeGrant { read: [label.to_vec()].into(), write: [label.to_vec()].into() };
         let wide = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::rights(RightSet::ALL))])).await;
         let narrowed = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::scoped(write, team(b"a")))])).await;
         let relabelled = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::scoped(write, team(b"b")))])).await;
@@ -2040,11 +2040,11 @@ mod tests {
 
     #[tokio::test]
     async fn decision_write_coverage_is_independent_of_protected_read_access() {
-        use rtdb_value::labels::{BoundAuthority, ProtectedRowUnreadable, RowAnswers};
+        use rtdb_value::scope::{BoundAuthority, ProtectedRowUnreadable, RowAnswers};
 
         let read = RightSet::only(Right::Read);
         let write = read.with(Right::Write);
-        let labels = LabelScope { read: [b"private".to_vec()].into(), write: [b"team".to_vec()].into() };
+        let labels = ScopeGrant { read: [b"private".to_vec()].into(), write: [b"team".to_vec()].into() };
         let grants = BTreeMap::from([
             ("whole".to_owned(), PolicyGrant::rights(write)),
             ("limited".to_owned(), PolicyGrant::scoped(write, labels)),
@@ -2054,19 +2054,19 @@ mod tests {
         let principal = verified_user("writer", grants).await;
 
         let whole = principal.decision_visibility("whole");
-        assert_eq!(whole.read_scope(), &ReaderScope::PublicOnly);
+        assert_eq!(whole.read_scope(), &ScopeFilter::PublicOnly);
         assert_eq!(whole.bound_authority(), BoundAuthority::Write);
         assert!(whole.admits_write_label(b"private"));
         assert_eq!(whole.require(true, Some(b"private")), Err(ProtectedRowUnreadable));
 
         let limited = principal.decision_visibility("limited");
-        assert_eq!(limited.read_scope(), &ReaderScope::PublicOnly);
+        assert_eq!(limited.read_scope(), &ScopeFilter::PublicOnly);
         assert!(limited.admits_write_label(b"team"));
         assert!(!limited.admits_write_label(b"private"));
         assert_eq!(limited.require(true, Some(b"team")), Err(ProtectedRowUnreadable));
 
         let reader = principal.decision_visibility("reader");
-        assert_eq!(reader.read_scope(), &ReaderScope::Unrestricted);
+        assert_eq!(reader.read_scope(), &ScopeFilter::Unrestricted);
         assert_eq!(reader.bound_authority(), BoundAuthority::None);
         assert!(reader.require(true, Some(b"team")).is_ok());
         assert!(!reader.admits_write_label(b"team"));
@@ -2167,7 +2167,7 @@ mod tests {
     async fn whole_database_checks_require_unrestricted_visibility_after_checking_rights() {
         let both = RightSet::only(Right::Read).with(Right::Write);
         let protected = both.with(Right::ReadProtected);
-        let labels = LabelScope { read: [b"private".to_vec()].into(), write: [b"private".to_vec()].into() };
+        let labels = ScopeGrant { read: [b"private".to_vec()].into(), write: [b"private".to_vec()].into() };
         let grants = [
             ("*".into(), PolicyGrant::rights(RightSet::NONE)),
             ("public".into(), PolicyGrant::rights(RightSet::only(Right::Read))),
@@ -2175,7 +2175,7 @@ mod tests {
             ("whole".into(), PolicyGrant::rights(protected)),
         ].into();
         let principal = verified_user("author", grants).await;
-        for (database, scope) in [("scoped", ReaderScope::scoped(labels)), ("public", ReaderScope::PublicOnly)] {
+        for (database, scope) in [("scoped", ScopeFilter::scoped(labels)), ("public", ScopeFilter::PublicOnly)] {
             assert_eq!(principal.authorize_scoped(database, Right::Read).unwrap(), scope);
             let refused = principal.authorize_whole(database, Right::Read).unwrap_err();
             assert_eq!(refused.code, crate::errors::RESTRICTED_READ_PROJECTION);

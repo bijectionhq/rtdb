@@ -6,12 +6,12 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 pub(crate) use {
     rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition},
-    rtdb_value::labels::Visibility,
+    rtdb_value::scope::ScopeTagColumn,
 };
 use crate::transaction_api::settlement::Outcome;
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier},
     rtdb_value::claim::ClaimRegion,
     rtdb_format::SystemColumn,
@@ -232,18 +232,18 @@ impl GuardedWrite {
 
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: rtdb_typed::submit::Submit) -> Self {
-        Self::adapter_admitted(principal, submit, rtdb_value::labels::DecisionVisibility::unrestricted())
+        Self::adapter_admitted(principal, submit, rtdb_value::scope::DecisionScope::unrestricted())
     }
 
     pub fn adapter_admitted(
-        principal: [u8; 32], submit: rtdb_typed::submit::Submit, visibility: rtdb_value::labels::DecisionVisibility,
+        principal: [u8; 32], submit: rtdb_typed::submit::Submit, visibility: rtdb_value::scope::DecisionScope,
     ) -> Self {
         Self::typed_request(principal, submit, None, visibility)
     }
 
     pub fn publication_admitted(
         principal: [u8; 32], submit: rtdb_typed::submit::Submit, manifest: [u8; 32],
-        tail: Option<&crate::publication::Part>, visibility: DecisionVisibility,
+        tail: Option<&crate::publication::Part>, visibility: DecisionScope,
     ) -> Self {
         let intent = crate::publication::publish_intent(manifest, tail, submit.within);
         Self::typed_request(principal, submit, Some((manifest, intent)), visibility)
@@ -292,7 +292,7 @@ impl GuardedWrite {
 
     fn typed_request(
         principal: [u8; 32], mut submit: rtdb_typed::submit::Submit,
-        publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionVisibility,
+        publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionScope,
     ) -> Self {
         submit.resolve_literal_unions();
         let (publication_manifest, publication_intent) = publication.unzip();
@@ -345,7 +345,7 @@ use crate::transaction_api::{TIMED_TRANSACT, TRANSACT_REQUIRES};
 #[derive(Clone, Copy)]
 pub struct WriteAuthority<'a> {
     pub receipt_namespace: [u8; 32],
-    pub labels: Option<&'a LabelScope>,
+    pub labels: Option<&'a ScopeGrant>,
 }
 
 impl WriteAuthority<'_> {

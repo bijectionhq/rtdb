@@ -2194,7 +2194,7 @@ async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, u
         fence_lineage: None, blinding: None,
     };
     loop {
-        match writer.adapter_submit(epoch, [4; 32], submit.clone(), None, rtdb_value::labels::DecisionVisibility::unrestricted()).await {
+        match writer.adapter_submit(epoch, [4; 32], submit.clone(), None, rtdb_value::scope::DecisionScope::unrestricted()).await {
             Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => cell.wait_out(&pending),
             answered => { answered.unwrap(); return; }
         }
@@ -5665,7 +5665,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
 async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_erasure() {
     use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, FinalRetirement, StagedPayloadKey};
     use rtdb_unit_store::publication::UploadTag;
-    use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
+    use rtdb_value::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -5687,7 +5687,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     let seal = cell.storage.units().seal_of(&payload_key).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
     let raw_unit = [0x11u8; 16];
-    let unit = UnitDigest::of(&raw_unit);
+    let unit = KeyId::of(&raw_unit);
     records.claim_staged_payload(DATABASE, StagedPayloadKey {
         address, epoch: 1, seal, units: ProtectedUnits::new(BTreeSet::from([unit])).unwrap(),
     }).await.unwrap();
@@ -5732,7 +5732,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
     use rtdb_erasure::{ImageStanding, progress::EraseProgressRecords, settlement::ErasureRecords};
     use rtdb_reclaim_ledger::collection::{CollectionRecords, StagedPayloadKey};
     use rtdb_unit_store::publication::UploadTag;
-    use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
+    use rtdb_value::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -5753,7 +5753,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
     let records = CollectionRecords::new(cell.store.as_ref());
     let raw_unit = [0x11u8; 16];
     records.claim_staged_payload(DATABASE, StagedPayloadKey {
-        address, epoch: 1, seal, units: ProtectedUnits::new(BTreeSet::from([UnitDigest::of(&raw_unit)])).unwrap(),
+        address, epoch: 1, seal, units: ProtectedUnits::new(BTreeSet::from([KeyId::of(&raw_unit)])).unwrap(),
     }).await.unwrap();
 
     let mut successor = cell.writer(CHILD, 1).await;

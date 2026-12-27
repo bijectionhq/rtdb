@@ -1972,7 +1972,7 @@ rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	descen
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	encode	shell	maps the three probe states to protobuf and uses probe_basis and write_probe_point for the shared marks and issue versions
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	probe	shell	Seals the member delegation for a single RPC and passes the delivery cutoff and untouched reply to release_probe before decode.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	read_descendant_probe	shell	Dispatches the authorized probe under probe_shape, rejects_binding and reads_at, with a peer witness or member_served and a bounded local grant
-rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	write_visibility	shell	Projects the capability's exact write labels and reader scope into DecisionVisibility.
+rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	write_visibility	shell	Projects the capability's exact write labels and reader scope into DecisionScope.
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_cursor	shell	Wraps both fixed-width identifiers from read_cursor in database IDs.
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_page	shell	Encodes the cut page and the enrollment key of its resume item.
 rust/crates/adapter-server/src/data/service/fences.rs	list_fence_enrollments	shell	Checks the page size and spends the directory release with the actor and enrollment page.
@@ -9216,7 +9216,7 @@ rust/crates/database/src/feeds/adapter_changes.rs	stored	shell	thin change-feed 
 rust/crates/database/src/feeds/adapter_changes.rs	tables_with_erases	shell	lists the tables that the masks, the catalog and the series name
 rust/crates/database/src/feeds/adapter_changes.rs	trim_keyed_window_through	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	unique_touches	shell	orders touches by receipt and drops equal ones
-rust/crates/database/src/feeds/adapter_changes.rs	visibility_at_change	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/database/src/feeds/adapter_changes.rs	scope_column_at_change	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	within_one_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
 rust/crates/database/src/feeds/adapter_read.rs	admit_empty_range_history	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -9388,7 +9388,7 @@ rust/crates/database/src/feeds/adapter_read.rs	typed_cell	shell	maps a null, or 
 rust/crates/database/src/feeds/adapter_read.rs	typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	vector_array	shell	collects components of the declared width
 rust/crates/database/src/feeds/adapter_read.rs	vector_value	shell	reads the components of a list cell
-rust/crates/database/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of visibility_at_cut
+rust/crates/database/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of scope_column_at_cut
 rust/crates/database/src/feeds/adapter_read.rs	visit_columnar_versions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	visit_row_versions	shell	hands each slice of the timeline to the visitor and charges a copy before it is made
 rust/crates/database/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -9416,7 +9416,7 @@ rust/crates/database/src/feeds/feed.rs	drop_end	shell	selects the minimum over o
 rust/crates/database/src/feeds/feed.rs	erase_end	shell	visits the erases of the followed tables in order until is_past or erase_ends stops it
 rust/crates/database/src/feeds/feed.rs	erase_ends	shell	read_erased and erase_notice decide for each row that the erase took
 rust/crates/database/src/feeds/feed.rs	erases_within	shell	gathers the erases that within admits; earliest keeps the first one whose rows no record names
-rust/crates/database/src/feeds/feed.rs	exposes_table	shell	passes the declaration at the change to ReaderScope::for_table and projects the All case
+rust/crates/database/src/feeds/feed.rs	exposes_table	shell	passes the declaration at the change to ScopeFilter::for_table and projects the All case
 rust/crates/database/src/feeds/feed.rs	group_rows	shell	reads what stood before each write and appends its change rows
 rust/crates/database/src/feeds/feed.rs	image_at	shell	finds the newest covering interval via Interval::contains and projects the put and recorded_position without searching past a removal
 rust/crates/database/src/feeds/feed.rs	images	shell	Pairs each optional image with its corresponding written position and chains the two iterators.
@@ -9589,7 +9589,7 @@ rust/crates/database/src/read_capture.rs	tables	shell	thin read-capture wrapper 
 rust/crates/database/src/read_capture.rs	telling	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
 rust/crates/database/src/read_capture.rs	undone_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
 rust/crates/database/src/read_capture.rs	visible_event	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	with_narrowed_reader_scope	shell	narrow_to_read_labels decides; open callees: narrow_to_read_labels (value/src/labels.rs)
+rust/crates/database/src/read_capture.rs	with_narrowed_reader_scope	shell	narrow_to_read_labels decides; open callees: narrow_to_read_labels (value/src/scope.rs)
 rust/crates/database/src/read_capture.rs	with_system_time_cap	shell	passes the cap to the inner cut, which decides
 rust/crates/database/src/read_capture.rs	within_residency	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
 rust/crates/database/src/read_files.rs	admit	shell	passes the call to charge
@@ -9926,19 +9926,19 @@ rust/crates/database/src/view_cache.rs	drop	shell	ActiveRoundGuard calls Turns::
 rust/crates/database/src/view_cache.rs	drop	shell	Lands the running turn under the guard and wakes the waiting callers.
 rust/crates/database/src/view_cache.rs	turns	shell	Acquires the existing round mutex and recovers its unchanged guard on poison. Turns owns the round transitions.
 rust/crates/database/src/view_cache.rs	turns	shell	Locks the round monitor and recovers its state from a poisoned mutex.
-rust/crates/database/src/visibility.rs	admit_scoped	shell	Projects the admitted cut, applies refuse_before_floor and passes the raw read and projected basis together to check_hold.
-rust/crates/database/src/visibility.rs	check_hold	shell	visibility_step::sought_publication decides whether a publication is read; the fold judges the hold
-rust/crates/database/src/visibility.rs	declared_rule	shell	visibility_step::row_rule decides; reads the declaration at the cut
-rust/crates/database/src/visibility.rs	event_visible	shell	visibility_step::governing gives the label; visible_to_labels judges the event
-rust/crates/database/src/visibility.rs	project_event_at_cut	shell	ReaderScope::for_table gives the access; projects the event under it
-rust/crates/database/src/visibility.rs	readable_cells	shell	visibility_step::hides_unlabelled decides, and then the row access of the scope
-rust/crates/database/src/visibility.rs	readable_row_image	shell	projects the operation and declaration at the admitted head into image_candidate and passes its cells and column to readable_cells
-rust/crates/database/src/visibility.rs	refuse_before_floor	shell	visibility_step::missed_floor decides; words the refusal
-rust/crates/database/src/visibility.rs	scoped_floor	shell	visibility_step::undone_floor decides what the refusal names; one translation of the floor
-rust/crates/database/src/visibility.rs	scoped_hold_publication	shell	finds the table and its label, and makes one point read; scoped_publication_version picks the version
-rust/crates/database/src/visibility.rs	scoped_selector	shell	refuse_before_floor decides; translates an exact point after its floor
-rust/crates/database/src/visibility.rs	visibility_at	shell	one lookup in the fold
-rust/crates/database/src/visibility.rs	visibility_at_cut	shell	Passes the built-in column and versioned catalog lookup to cut_column.
+rust/crates/database/src/scope_filter.rs	admit_scoped	shell	Projects the admitted cut, applies refuse_before_floor and passes the raw read and projected basis together to check_hold.
+rust/crates/database/src/scope_filter.rs	check_hold	shell	scope_filter_step::sought_publication decides whether a publication is read; the fold judges the hold
+rust/crates/database/src/scope_filter.rs	declared_rule	shell	scope_filter_step::row_rule decides; reads the declaration at the cut
+rust/crates/database/src/scope_filter.rs	event_visible	shell	scope_filter_step::governing gives the label; visible_to_labels judges the event
+rust/crates/database/src/scope_filter.rs	project_event_at_cut	shell	ScopeFilter::for_table gives the access; projects the event under it
+rust/crates/database/src/scope_filter.rs	readable_cells	shell	scope_filter_step::hides_unlabelled decides, and then the row access of the scope
+rust/crates/database/src/scope_filter.rs	readable_row_image	shell	projects the operation and declaration at the admitted head into image_candidate and passes its cells and column to readable_cells
+rust/crates/database/src/scope_filter.rs	refuse_before_floor	shell	scope_filter_step::missed_floor decides; words the refusal
+rust/crates/database/src/scope_filter.rs	scoped_floor	shell	scope_filter_step::undone_floor decides what the refusal names; one translation of the floor
+rust/crates/database/src/scope_filter.rs	scoped_hold_publication	shell	finds the table and its label, and makes one point read; scoped_publication_version picks the version
+rust/crates/database/src/scope_filter.rs	scoped_selector	shell	refuse_before_floor decides; translates an exact point after its floor
+rust/crates/database/src/scope_filter.rs	scope_column_at	shell	one lookup in the fold
+rust/crates/database/src/scope_filter.rs	scope_column_at_cut	shell	Passes the built-in column and versioned catalog lookup to cut_column.
 rust/crates/database/src/writes.rs	require_recorded	shell	requests one anchored writer receipt by exact namespace and fingerprint and propagates refusal
 rust/crates/database/src/writes.rs	transact	shell	uses local_admission to select the writer entry point and preserves both the namespace and visibility through receipt projection
 rust/crates/database/src/writes.rs	transact_at_epoch	shell	calls require_unrestricted_decision before submitting the anchored request with its epoch and expiry
@@ -14881,7 +14881,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	uncaps_first	shell	asks for an 
 rust/crates/fold-persisted/src/meta/fold_meta.rs	undid_versions	shell	gives back what `undid_versions` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	uses_byte_keys	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility	shell	gives the builtin rule or else the one of the definition at the head
-rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility_at	shell	gives the builtin rule or else the one of the definition at the time
+rust/crates/fold-persisted/src/meta/fold_meta.rs	scope_column_at	shell	gives the builtin rule or else the one of the definition at the time
 rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility_columns	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	with_ancestors	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	with_census_fold	shell	sets `live` to the argument and gives the value back
@@ -31971,7 +31971,7 @@ rust/crates/trust/src/capability.rs	check_chain_size	shell	delegates byte size b
 rust/crates/trust/src/capability.rs	checked	shell	checks PoolSignerSlot::valid before accepting slot
 rust/crates/trust/src/capability.rs	configured_position	shell	matches recorded policy digest against node digest and returns stream position or CONFIGURATION_DRIFT
 rust/crates/trust/src/capability.rs	contains	shell	delegates containment to verified chain_step, narrowing, and RightSet helpers
-rust/crates/trust/src/capability.rs	decision_visibility	shell	projects LabelCoverage and verified RightSet to DecisionVisibility
+rust/crates/trust/src/capability.rs	decision_visibility	shell	projects LabelCoverage and verified RightSet to DecisionScope
 rust/crates/trust/src/capability.rs	decode	shell	decodes canonical CBOR using verified link_step bounds and ordering checks
 rust/crates/trust/src/capability.rs	decode_access	shell	delegates field count check to verified link_step::has_access and Access::from_bits
 rust/crates/trust/src/capability.rs	decode_base64url	shell	decode_cbor decides what the bytes hold; open callees: decode (this file)
@@ -32025,13 +32025,13 @@ rust/crates/trust/src/capability.rs	join_delegations	shell	projects delegations 
 rust/crates/trust/src/capability.rs	labels	shell	projects Coverage or AccessTarget to LabelCoverage
 rust/crates/trust/src/capability.rs	len	shell	returns total delegation count (1 + rest.len())
 rust/crates/trust/src/capability.rs	link_digest	shell	computes domain-separated SHA-256 digest of Signable CBOR
-rust/crates/trust/src/capability.rs	listed	shell	projects LabelScope BTreeSets to ordered byte slices for verified chain_step
+rust/crates/trust/src/capability.rs	listed	shell	projects ScopeGrant BTreeSets to ordered byte slices for verified chain_step
 rust/crates/trust/src/capability.rs	names	shell	projects PoolCeiling to ordered byte slices for verified chain_step
 rust/crates/trust/src/capability.rs	naming	shell	delegates root version projection to verified RootVersions::of_root
 rust/crates/trust/src/capability.rs	new	shell	validates via verified threshold_step::is_rule, link_step helpers, or Ed25519KeyPair::from_seed_unchecked
 rust/crates/trust/src/capability.rs	position	shell	constructs AuthorityPosition for stream and root-set version
 rust/crates/trust/src/capability.rs	reach	shell	projects Coverage to verified access_step::Reach
-rust/crates/trust/src/capability.rs	reader_scope	shell	projects LabelCoverage and ReadProtected right to ReaderScope
+rust/crates/trust/src/capability.rs	reader_scope	shell	projects LabelCoverage and ReadProtected right to ScopeFilter
 rust/crates/trust/src/capability.rs	record_policy	shell	checks verified root_change::may_record_policy and advances version via verified counter::next_u64
 rust/crates/trust/src/capability.rs	record_revocations	shell	merges PrincipalRevocations delta and advances version via verified counter::next_u64
 rust/crates/trust/src/capability.rs	refused	shell	attaches RejectedGrantRoot metadata to Anomaly
@@ -32042,7 +32042,7 @@ rust/crates/trust/src/capability.rs	root	shell	looks up Root in BTreeMap or buil
 rust/crates/trust/src/capability.rs	root_version	shell	projects installed root version
 rust/crates/trust/src/capability.rs	roots_valid	shell	checks each root entry via verified versions::root_stands and root_change::root_entry_valid
 rust/crates/trust/src/capability.rs	rotate	shell	delegates rotation admissibility and replay detection to verified root_change::rotation_under and Rotation::authorized_by
-rust/crates/trust/src/capability.rs	scope	shell	projects LabelCoverage to Option<&LabelScope>
+rust/crates/trust/src/capability.rs	scope	shell	projects LabelCoverage to Option<&ScopeGrant>
 rust/crates/trust/src/capability.rs	sign	shell	one signature
 rust/crates/trust/src/capability.rs	sign_cose	shell	signs message with Ed25519KeyPair into 64-byte COSE signature
 rust/crates/trust/src/capability.rs	signed	shell	verifies cryptographic signature chain via RootRule::verify and Signed::verify
@@ -37122,7 +37122,7 @@ rust/crates/typed/src/place_census.rs	window	shell	checks the cursor with retain
 rust/crates/typed/src/planning.rs	any_candidate_stale	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	as_str	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	as_str_cost_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed/src/planning.rs	as_str_disclosure_temporal	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed/src/planning.rs	as_str_scope_temporal	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	as_str_group	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	as_str_index_filter	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	as_str_join_access	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
@@ -37166,7 +37166,7 @@ rust/crates/typed/src/planning.rs	matches	shell	thin planning shell delegating p
 rust/crates/typed/src/planning.rs	may_probe_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	may_reject	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	new	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed/src/planning.rs	new_with_disclosure	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed/src/planning.rs	new_with_scope_admission	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	of	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	plan_group	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	plan_group_index_only	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
@@ -37197,7 +37197,7 @@ rust/crates/typed/src/planning.rs	resolve_mean_fanout	shell	thin planning shell 
 rust/crates/typed/src/planning.rs	run	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	run_join_order_dp	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	run_workspace	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed/src/planning.rs	sanitize_for_disclosure	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed/src/planning.rs	sanitize_for_scope	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	scan_ordered_rejection	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	scan_receipt_from_choice	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	select_best_join_strategy	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
@@ -37222,7 +37222,7 @@ rust/crates/typed/src/planning.rs	validate_static_fallback_receipt	shell	thin pl
 rust/crates/typed/src/planning.rs	validate_step_descriptor	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	validate_table_target	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	with_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed/src/planning.rs	withheld_by_disclosure	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed/src/planning.rs	withheld_by_scope	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	withheld_for_temporal_versions	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	workspace_bytes	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/procedure.rs	accepts_state	shell	reads the entry at procedure_step::table_place; procedure_step::is_enabled judges it
@@ -38067,7 +38067,7 @@ rust/crates/typed/src/read.rs	select	shell	projects the shape; answer_step::may_
 rust/crates/typed/src/read.rs	select_page	shell	puts a page together from page_candidates and page_rows; select_step::goes_on decides on a cursor
 rust/crates/typed/src/read.rs	selected_tables	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	selector_matches	shell	asks select_step::is_whole_key and ends_fit for the values that answer_step admits
-rust/crates/typed/src/read.rs	sight	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/read.rs	scope_reach	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/read.rs	spans_places	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/read.rs	spatial_binding	shell	hashes the request of a spatial join and checks its cut
 rust/crates/typed/src/read.rs	spatial_column	shell	names the geometry column of a projection
@@ -38415,7 +38415,7 @@ rust/crates/typed/src/replication/observation.rs	selected	shell	reads page after
 rust/crates/typed/src/replication/observation.rs	standing	shell	is_retained decides whether the ancestry is read
 rust/crates/typed/src/replication/observation.rs	tip	shell	reads the time and ancestry of a cut and hashes them with its source
 rust/crates/typed/src/replication/observation.rs	turn	shell	reads the time, the catalog and the edits of one position under the budget
-rust/crates/typed/src/replication/observation.rs	unit_id	shell	hands the unit to UnitDigest::of
+rust/crates/typed/src/replication/observation.rs	unit_id	shell	hands the unit to KeyId::of
 rust/crates/typed/src/replication/observation.rs	with_observation	shell	hands the observation of with_capture on
 rust/crates/typed/src/replication/observation.rs	within_budget	shell	turns the one refusal of a budget into None
 rust/crates/typed/src/replication/population.rs	changes_since	shell	walks both populations; each change is a proved rule
@@ -39853,34 +39853,34 @@ rust/crates/value/src/key_range.rs	try_from	shell	key-range requires decoded fie
 rust/crates/value/src/keyed.rs	bound	shell	gives an edge its bound of the standard library
 rust/crates/value/src/keyed.rs	bounds	shell	keyed_step decides whether a key can lie between and which end each bound is
 rust/crates/value/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
-rust/crates/value/src/labels.rs	admits	shell	sight::admits and named decide; looks the label up
-rust/crates/value/src/labels.rs	admits_cell	shell	admits decides; reads the label of the cell
-rust/crates/value/src/labels.rs	admits_winner	shell	admits decides for a query and require for a decision
-rust/crates/value/src/labels.rs	admits_write_label	shell	certified: admits_write decides; looks the label up
-rust/crates/value/src/labels.rs	binary_label	shell	reads the bytes of a binary value
-rust/crates/value/src/labels.rs	builtin	shell	is_legal_hold decides; keeps one visibility
-rust/crates/value/src/labels.rs	clear	shell	certified: cleared decides; asks admits about each label
-rust/crates/value/src/labels.rs	clear_table	shell	clear decides for a decision; a query needs no clearance
-rust/crates/value/src/labels.rs	digest_as	shell	hashes a tag and the labels
-rust/crates/value/src/labels.rs	filters_table	shell	certified: hides decides; a decision filters nothing
-rust/crates/value/src/labels.rs	for_decision	shell	maps each reader to the labels that it writes
-rust/crates/value/src/labels.rs	for_table	shell	sight decides; borrows the labels
-rust/crates/value/src/labels.rs	from	shell	builds the refusal of a protected row
-rust/crates/value/src/labels.rs	is_unrestricted	shell	reads whether the scope is everything
-rust/crates/value/src/labels.rs	label	shell	reads the label of its own column
-rust/crates/value/src/labels.rs	label_in	shell	certified: named decides; reads the cell
-rust/crates/value/src/labels.rs	main_read_database_id	shell	certified: first_half gives the identity; hashes the labels
-rust/crates/value/src/labels.rs	narrow_to_read_labels	shell	named and narrowed decide; words each refusal
-rust/crates/value/src/labels.rs	needs_label	shell	certified: wants_label decides
-rust/crates/value/src/labels.rs	read_fingerprint	shell	certified: reader_tag and kept_slot decide; keeps the digest
-rust/crates/value/src/labels.rs	read_labels	shell	reads the labels of a scope that has them
-rust/crates/value/src/labels.rs	reader	shell	maps each scope to its kind of reader
-rust/crates/value/src/labels.rs	require	shell	admits decides; words the refusal
-rust/crates/value/src/labels.rs	restricts_table	shell	certified: restricts decides
-rust/crates/value/src/labels.rs	row_access	shell	asks for_table of its scope
-rust/crates/value/src/labels.rs	scope	shell	reads the scope of either kind of read
-rust/crates/value/src/labels.rs	unrestricted	shell	builds the visibility of an unrestricted decision
-rust/crates/value/src/labels.rs	writes_every_label	shell	reads whether every label may be written
+rust/crates/value/src/scope.rs	admits	shell	reach::admits and named decide; looks the label up
+rust/crates/value/src/scope.rs	admits_cell	shell	admits decides; reads the label of the cell
+rust/crates/value/src/scope.rs	admits_winner	shell	admits decides for a query and require for a decision
+rust/crates/value/src/scope.rs	admits_write_label	shell	certified: admits_write decides; looks the label up
+rust/crates/value/src/scope.rs	binary_label	shell	reads the bytes of a binary value
+rust/crates/value/src/scope.rs	builtin	shell	is_legal_hold decides; keeps one visibility
+rust/crates/value/src/scope.rs	clear	shell	certified: supported decides; asks admits about each label
+rust/crates/value/src/scope.rs	admit_table	shell	clear decides for a decision; a query needs no clearance
+rust/crates/value/src/scope.rs	digest_as	shell	hashes a tag and the labels
+rust/crates/value/src/scope.rs	filters_table	shell	certified: hides decides; a decision filters nothing
+rust/crates/value/src/scope.rs	for_decision	shell	maps each reader to the labels that it writes
+rust/crates/value/src/scope.rs	for_table	shell	reach decides; borrows the labels
+rust/crates/value/src/scope.rs	from	shell	builds the refusal of a protected row
+rust/crates/value/src/scope.rs	is_unrestricted	shell	reads whether the scope is everything
+rust/crates/value/src/scope.rs	label	shell	reads the label of its own column
+rust/crates/value/src/scope.rs	label_in	shell	certified: named decides; reads the cell
+rust/crates/value/src/scope.rs	main_read_database_id	shell	certified: first_half gives the identity; hashes the labels
+rust/crates/value/src/scope.rs	narrow_to_read_labels	shell	named and narrowed decide; words each refusal
+rust/crates/value/src/scope.rs	needs_label	shell	certified: wants_label decides
+rust/crates/value/src/scope.rs	read_fingerprint	shell	certified: reader_tag and kept_slot decide; keeps the digest
+rust/crates/value/src/scope.rs	read_labels	shell	reads the labels of a scope that has them
+rust/crates/value/src/scope.rs	reader	shell	maps each scope to its kind of reader
+rust/crates/value/src/scope.rs	require	shell	admits decides; words the refusal
+rust/crates/value/src/scope.rs	restricts_table	shell	certified: restricts decides
+rust/crates/value/src/scope.rs	row_access	shell	asks for_table of its scope
+rust/crates/value/src/scope.rs	scope	shell	reads the scope of either kind of read
+rust/crates/value/src/scope.rs	unrestricted	shell	builds the visibility of an unrestricted decision
+rust/crates/value/src/scope.rs	writes_every_label	shell	reads whether every label may be written
 rust/crates/value/src/lapse.rs	answering	shell	the verified deadline module decides
 rust/crates/value/src/lapse.rs	arm	shell	the verified deadline module decides
 rust/crates/value/src/lapse.rs	attachment	shell	lapse_w33_step::before_preparation and attach_window decide over the two lapses
@@ -40388,26 +40388,26 @@ rust/crates/value/src/tzdb.rs	text	shell	reads a prefixed text; graphic and is_i
 rust/crates/value/src/tzdb.rs	transition_clock	shell	clock_is_word picks the full or the hour clock and in_day bounds it
 rust/crates/value/src/tzdb.rs	transitions	shell	reads transition times in order and pairs them with checked offsets
 rust/crates/value/src/tzdb.rs	wall_offset	shell	wall_is_word picks the full or the relative offset
-rust/crates/value/src/unit_digest.rs	attached	shell	reads the listed units; unit_digest_step::carried decides what the cell says of its row
-rust/crates/value/src/unit_digest.rs	cell	shell	maps the reserved prefix to Home and any other to its cell
-rust/crates/value/src/unit_digest.rs	from_iter	shell	records each purged generation unit
-rust/crates/value/src/unit_digest.rs	get	shell	one lookup by digest; unit_digest_step::can_answer skips an empty ledger
-rust/crates/value/src/unit_digest.rs	held_source	shell	one digest; unit_digest_step::tagged lays the unit out
-rust/crates/value/src/unit_digest.rs	held_unit	shell	one digest; unit_digest_step::anchored lays the unit out
-rust/crates/value/src/unit_digest.rs	intersects	shell	one library comparison of two sets
-rust/crates/value/src/unit_digest.rs	is_held_source	shell	passes the tag to held_form::is_tagged; open callees: is_tagged (value/src/unit_digest/held_form.rs)
-rust/crates/value/src/unit_digest.rs	is_held_unit	shell	passes the tag to held_form::is_anchored; open callees: is_anchored (value/src/unit_digest/held_form.rs)
-rust/crates/value/src/unit_digest.rs	join	shell	records each entry of the other ledger
-rust/crates/value/src/unit_digest.rs	names_receipt_dependency	shell	one comparison with the reserved prefix
-rust/crates/value/src/unit_digest.rs	new	shell	refuses the empty set
-rust/crates/value/src/unit_digest.rs	of	shell	one digest of the unit under its domain, beside its prefix number
-rust/crates/value/src/unit_digest.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
-rust/crates/value/src/unit_digest.rs	record	shell	keeps the greater generation of one entry
-rust/crates/value/src/unit_digest.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
-rust/crates/value/src/unit_digest.rs	unit_anchor_cell	shell	maps the reserved prefix to Home and any other to its cell
-rust/crates/value/src/unit_digest.rs	unit_id_too_short	shell	one fixed refusal
-rust/crates/value/src/unit_digest.rs	unit_prefix_number	shell	reads the first eight bytes, or refuses a shorter unit
-rust/crates/value/src/unit_digest.rs	untyped_row_keeps_units	shell	one fixed refusal
+rust/crates/value/src/key_id.rs	attached	shell	reads the listed units; key_id_step::carried decides what the cell says of its row
+rust/crates/value/src/key_id.rs	cell	shell	maps the reserved prefix to Home and any other to its cell
+rust/crates/value/src/key_id.rs	from_iter	shell	records each purged generation unit
+rust/crates/value/src/key_id.rs	get	shell	one lookup by digest; key_id_step::can_answer skips an empty ledger
+rust/crates/value/src/key_id.rs	held_source	shell	one digest; key_id_step::tagged lays the unit out
+rust/crates/value/src/key_id.rs	held_unit	shell	one digest; key_id_step::anchored lays the unit out
+rust/crates/value/src/key_id.rs	intersects	shell	one library comparison of two sets
+rust/crates/value/src/key_id.rs	is_held_source	shell	passes the tag to held_form::is_tagged; open callees: is_tagged (value/src/key_id/held_form.rs)
+rust/crates/value/src/key_id.rs	is_held_unit	shell	passes the tag to held_form::is_anchored; open callees: is_anchored (value/src/key_id/held_form.rs)
+rust/crates/value/src/key_id.rs	join	shell	records each entry of the other ledger
+rust/crates/value/src/key_id.rs	names_receipt_dependency	shell	one comparison with the reserved prefix
+rust/crates/value/src/key_id.rs	new	shell	refuses the empty set
+rust/crates/value/src/key_id.rs	of	shell	one digest of the unit under its domain, beside its prefix number
+rust/crates/value/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
+rust/crates/value/src/key_id.rs	record	shell	keeps the greater generation of one entry
+rust/crates/value/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
+rust/crates/value/src/key_id.rs	unit_anchor_cell	shell	maps the reserved prefix to Home and any other to its cell
+rust/crates/value/src/key_id.rs	unit_id_too_short	shell	one fixed refusal
+rust/crates/value/src/key_id.rs	unit_prefix_number	shell	reads the first eight bytes, or refuses a shorter unit
+rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
 rust/crates/value/src/uri.rs	ascii_allocation_bound	shell	counts the scalars of the text and multiplies them by a fixed width
 rust/crates/value/src/uri.rs	authority_part	shell	authority_parts decides; an empty authority needs a path, a query or a fragment
 rust/crates/value/src/uri.rs	authority_parts	shell	authority_shape decides, from both scans and server_parts

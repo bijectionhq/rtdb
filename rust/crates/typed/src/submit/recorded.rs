@@ -14,7 +14,7 @@ mod recorded_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{hash::Digest, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{hash::Digest, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::KeyId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -128,7 +128,7 @@ pub struct ArmEffects {
     #[serde(with = "crate::checkpoint::self_describing")]
     pub reactions: Vec<ReactionMutation>,
     /// The digests of the units it closes, those no stored row carries included.
-    pub closed: BTreeSet<UnitDigest>,
+    pub closed: BTreeSet<KeyId>,
     /// The earliest time its erases were asked for ([`super::erase_requested`]).
     pub erase_requested: Option<Timestamp>,
     /// The generation floors it raises.
@@ -159,7 +159,7 @@ impl ArmEffects {
     fn note(&mut self, op: &Mutation) {
         match op {
             Mutation::Reaction(edit) => self.reactions.push(edit.clone()),
-            Mutation::Erase(erase) => self.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit))),
+            Mutation::Erase(erase) => self.closed.extend(erase.units.iter().map(|unit| KeyId::of(unit))),
             _ => {}
         }
     }
@@ -279,7 +279,7 @@ mod tests {
             Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], hold: Some(Hold { id: vec![1; 16], at: HoldAt::Source, on: [(unit.clone(), HeldUnit::MayBeGone)].into(), rows: [].into() }), requested_at: None }),
             Mutation::DropTable { table: TableName::new("app", "gone").unwrap(), permit: [7; 32] },
         ], &[]).unwrap();
-        assert_eq!(effects.closed, [UnitDigest::of(&unit)].into());
+        assert_eq!(effects.closed, [KeyId::of(&unit)].into());
         assert_eq!(ArmEffects::of(&[Mutation::DropTable {
             table: TableName::new("app", "gone").unwrap(), permit: [7; 32],
         }], &[]).unwrap(), ArmEffects::default());

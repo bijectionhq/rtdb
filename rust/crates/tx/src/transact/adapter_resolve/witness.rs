@@ -129,7 +129,7 @@ fn first_recheck(
 
 pub(super) fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope,
+    scope: &rtdb_value::scope::ScopeFilter,
     answer: Option<&RecordedAnswer>,
 ) -> Result<WitnessCheck> {
     Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, answer)? {
@@ -145,7 +145,7 @@ pub(super) fn witnessed_changes(
 
 pub(super) fn indexed_guard_selection(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, since: Option<Version>,
-    scope: &rtdb_value::labels::ReaderScope,
+    scope: &rtdb_value::scope::ScopeFilter,
 ) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
     use IndexedGuardError::History;
 
@@ -171,7 +171,7 @@ pub(super) fn indexed_guard_selection(
 /// The selection of a guard at its `basis`, with the first change of its registry after `since`.
 fn guard_since(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, basis: IndexedGuardBasis, since: Option<Version>,
-    scope: &rtdb_value::labels::ReaderScope,
+    scope: &rtdb_value::scope::ScopeFilter,
 ) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
     let Some(since) = since else {
         return Ok(Ok(IndexedGuardSelection { data: basis.data, registry_changed: None }));
@@ -187,7 +187,7 @@ fn guard_since(
 /// the head's family mask.
 fn indexed_guard_basis(
     view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
-    scope: &rtdb_value::labels::ReaderScope,
+    scope: &rtdb_value::scope::ScopeFilter,
 ) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
     let histories = registry_histories(view, predicate, cut)?;
     match captured_basis(view, basis_definitions, predicate, cut, scope, &histories) {
@@ -219,7 +219,7 @@ fn registry_histories<'v>(view: &'v View<'_>, predicate: &Predicate, cut: Cut) -
 
 fn captured_basis(
     view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
-    scope: &rtdb_value::labels::ReaderScope, histories: &RegistryHistories<'_>,
+    scope: &rtdb_value::scope::ScopeFilter, histories: &RegistryHistories<'_>,
 ) -> Result<IndexedGuardBasis> {
     use rtdb_typed::read::{membership_dependency, unknown_table};
 
@@ -254,7 +254,7 @@ fn captured_basis(
 
 pub(super) fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
-    scope: &rtdb_value::labels::ReaderScope, time: Timestamp,
+    scope: &rtdb_value::scope::ScopeFilter, time: Timestamp,
     replay: Option<(&super::answer_replay::AnswerReplays, &(Vec<u8>, rtdb_value::hash::Digest))>,
 ) -> Result<WitnessCheck> {
     if view.head.check_answer_erasure(answer.erasure(), answer.witness().cut().basis.version()).is_err() {
@@ -403,7 +403,7 @@ pub(super) fn answer_changed(
 /// witness is invalid there.
 fn witness_part_at(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, use_as: Use, answer: Option<&RecordedAnswer>,
+    scope: &rtdb_value::scope::ScopeFilter, use_as: Use, answer: Option<&RecordedAnswer>,
 ) -> Result<Option<WitnessPart>> {
     let head = view.cut;
     let at = witness.cut();
@@ -790,8 +790,8 @@ fn erase_position(meta: &rtdb_fold_persisted::history::DbHead, issuer: [u8; 16],
 /// of a row that the reader cannot have read is not told. An entry whose rows the masks left in the ledger is told, since it may
 /// name one of these.
 fn history_erases<'a>(
-    view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Cut, scope: &rtdb_value::labels::ReaderScope,
-    visibility: Option<&rtdb_value::labels::Visibility>,
+    view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Cut, scope: &rtdb_value::scope::ScopeFilter,
+    visibility: Option<&rtdb_value::scope::ScopeTagColumn>,
 ) -> Result<Vec<Option<u64>>> {
     let erasures = view.head.snapshot().lineage_erasures();
     let masks = erasures.table(table);
@@ -841,8 +841,8 @@ fn mask_erases(masks: &ErasedIids, iid: rtdb_value::id::Iid, since: Version) -> 
 /// Which erases a reader is told of, with the labels that each commit is known to have taken from readers.
 struct ToldErases<'a, 'v> {
     view: &'a View<'v>,
-    scope: &'a rtdb_value::labels::ReaderScope,
-    visibility: Option<&'a rtdb_value::labels::Visibility>,
+    scope: &'a rtdb_value::scope::ScopeFilter,
+    visibility: Option<&'a rtdb_value::scope::ScopeTagColumn>,
     recorded: BTreeMap<u64, Option<bool>>,
 }
 
@@ -852,7 +852,7 @@ impl ToldErases<'_, '_> {
     fn tells(&mut self, place: Option<&[u8]>, own: Option<u64>) -> Result<bool> {
         let Some(place) = place else { return Ok(true) };
         if !may_hold_erased(self.scope, self.visibility, place, None) { return Ok(false); }
-        let (rtdb_value::labels::ReaderScope::Scoped { labels }, Some(at)) = (self.scope, own) else { return Ok(true) };
+        let (rtdb_value::scope::ScopeFilter::Scoped { labels }, Some(at)) = (self.scope, own) else { return Ok(true) };
         let names = match self.recorded.get(&at) {
             Some(names) => *names,
             None => *self.recorded.entry(at).or_insert(self.view.reads.batch_names(at, &labels.read)?),
@@ -866,7 +866,7 @@ impl ToldErases<'_, '_> {
 fn membership_commits(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     table: &TableRef, memberships: &[&rtdb_index_witness::witness::MembershipRange],
-    scope: &rtdb_value::labels::ReaderScope,
+    scope: &rtdb_value::scope::ScopeFilter,
 ) -> Result<(BTreeMap<u64, rtdb_index::section::IndexDelta>, Vec<Option<u64>>)> {
     let at = witness.cut();
     let ended = |causes: Vec<Option<u64>>| Ok((BTreeMap::new(), causes));
@@ -1005,7 +1005,7 @@ fn told_live(verdict: Verdict) -> super::LiveWitness {
 /// same authorized, ordered evidence as a searching mutation.
 pub async fn live_witness(
     head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
+    scope: &rtdb_value::scope::ScopeFilter, now: Timestamp,
 ) -> Result<super::LiveWitness> {
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {

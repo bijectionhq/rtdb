@@ -19,7 +19,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogId, Version},
-    labels::{DecisionVisibility, ReaderScope},
+    scope::{DecisionScope, ScopeFilter},
     place::{place_key_range, split_key},
     timestamp::Timestamp,
 };
@@ -173,7 +173,7 @@ impl Memory {
             alternative: batch.alternative.clone(),
             within: batch.within,
         };
-        let visibility = DecisionVisibility::unrestricted();
+        let visibility = DecisionScope::unrestricted();
         let mut writer = self.directory.as_ref().map(|dir| dir.open(self.now)).transpose()?;
         let evidence = if let Some(lease) = batch.generation_lease(id.0) {
             let order = match &mut writer {
@@ -231,7 +231,7 @@ impl Runner for Memory {
     async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize, hold: Option<u64>) -> Result<CensusPage> {
         let hold = hold.map(|pin| feed_pin_name(&PRINCIPAL, pin));
         let request = Request { table: table.clone(), limit, start, hold };
-        let page = self.parent.place_census(request, &ReaderScope::Unrestricted).await?.page;
+        let page = self.parent.place_census(request, &ScopeFilter::Unrestricted).await?.page;
         Ok(CensusPage { position: page.cut.basis.position(), places: page.places, next: page.next })
     }
 
@@ -270,7 +270,7 @@ impl Runner for Memory {
     async fn pinned_changes(&mut self, pin: u64, after: u64, through: u64, selection: &Selection) -> Result<Vec<Change>> {
         let enrolled = self.cursors.get(&pin).ok_or("the cursor pin was not enrolled")?;
         let HeldFeed::Read(held) = self.parent.changes_held(
-            enrolled, ChangeCursor::Commit(Version(after)), Some(through), ChangeLimits::default(), selection, &ReaderScope::Unrestricted,
+            enrolled, ChangeCursor::Commit(Version(after)), Some(through), ChangeLimits::default(), selection, &ScopeFilter::Unrestricted,
         )? else { return Err("the cursor pin does not hold the cursor".into()) };
         let Changes::Page { groups, .. } = held.changes else { return Err("the pinned feed gave no page".into()) };
         Ok(groups.into_iter().flat_map(|group| group.events).map(|event| {
@@ -280,7 +280,7 @@ impl Runner for Memory {
     }
 
     async fn reaction_layout(&mut self, reaction: uuid::Uuid) -> Result<(Version, LaneCount)> {
-        let read = self.parent.lookup_reaction_layout(reaction, PRINCIPAL, &ReaderScope::Unrestricted)?;
+        let read = self.parent.lookup_reaction_layout(reaction, PRINCIPAL, &ScopeFilter::Unrestricted)?;
         Ok((read.layout.generation, read.layout.count))
     }
 
@@ -297,13 +297,13 @@ impl Runner for Memory {
 
     async fn reaction_debt(&mut self, table: &TableName, reaction: uuid::Uuid, place: &[u8]) -> Result<crate::ReactionDebt> {
         let selection = ReactionDebtSelection::new(table.table_ref(), place, reaction).ok_or("an invalid reaction debt place")?;
-        let debt = self.parent.reaction_debt(&selection, &ReaderScope::Unrestricted)?;
+        let debt = self.parent.reaction_debt(&selection, &ScopeFilter::Unrestricted)?;
         Ok(crate::ReactionDebt { armed: debt.armed(), fired: debt.fired(), earliest_armed_at_micros: debt.earliest_armed_at_micros() })
     }
 
     async fn reaction_lane(&mut self, table: &TableName, due: &ReactionDue) -> Result<ReactionLane> {
         let firing = ReactionFiring::new(table.table_ref(), &due.row_key, due.event).ok_or("an invalid reaction firing")?;
-        let lookup = self.parent.reaction_lane_for_firing(&firing, PRINCIPAL, &ReaderScope::Unrestricted)?;
+        let lookup = self.parent.reaction_lane_for_firing(&firing, PRINCIPAL, &ScopeFilter::Unrestricted)?;
         let range = lookup.lane.range();
         Ok(ReactionLane { key: lookup.key, guard: lookup.lane.guard(), range: (range.start(), range.end()) })
     }
@@ -321,7 +321,7 @@ impl Runner for Memory {
             Ok(groups.into_iter().flat_map(|group| group.events).map(|event| (event.change.place, event.change.id)).collect())
         };
         match self.parent.sealed_indexed_changes(
-            after, None, ChangeLimits::default(), (1, &indexed), &ReaderScope::Unrestricted, 1 << 20, None, self.now,
+            after, None, ChangeLimits::default(), (1, &indexed), &ScopeFilter::Unrestricted, 1 << 20, None, self.now,
         ).await? {
             IndexedSealedChanges::Page { changes, .. } => Ok(SealedWindow { keys: keys(changes)?, registry_changed_at: None }),
             IndexedSealedChanges::RegistryChanged { prefix, registry_pin, .. } => Ok(SealedWindow {
@@ -377,7 +377,7 @@ impl Runner for Memory {
             Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
         };
         db.family_subject_member_page(
-            routes, subject, ceiling, limit, position, &ReaderScope::Unrestricted, 1 << 20, std::num::NonZeroU32::MIN,
+            routes, subject, ceiling, limit, position, &ScopeFilter::Unrestricted, 1 << 20, std::num::NonZeroU32::MIN,
         )
             .await
             .map_err(|error| error.reason.into())
@@ -385,7 +385,7 @@ impl Runner for Memory {
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
         let queries = std::slice::from_ref(query);
-        let scope = ReaderScope::Unrestricted;
+        let scope = ScopeFilter::Unrestricted;
         let (read, head) = if let Some(dir) = &self.directory {
             if database != Database::Parent { return Err("standalone fork read".into()); }
             let mut writer = dir.open(self.now)?;
@@ -465,7 +465,7 @@ impl Runner for Memory {
             Some(through),
             ChangeLimits::default(),
             selection,
-            &ReaderScope::Unrestricted,
+            &ScopeFilter::Unrestricted,
         )?
         else {
             return Err("the change feed gave no page".into());
@@ -487,7 +487,7 @@ impl Runner for Memory {
     }
 
     async fn interest_events(&mut self, after: u64, through: u64, interest: &Interest) -> Result<InterestEvents> {
-        let scope = ReaderScope::Unrestricted;
+        let scope = ScopeFilter::Unrestricted;
         let registration = match interest {
             Interest::Selection(selection) => {
                 let indexed = IndexedSelection::new(selection.clone()).ok_or("a live selection interest must be indexed")?;
@@ -532,12 +532,12 @@ impl Runner for Memory {
     }
 
     async fn global_changes(&mut self, keys: &BTreeSet<Vec<u8>>, resume: Option<global_changes::Cursor>) -> Result<global_changes::Page> {
-        Ok(self.parent.named_global_changes(keys, resume, &ReaderScope::Unrestricted)?)
+        Ok(self.parent.named_global_changes(keys, resume, &ScopeFilter::Unrestricted)?)
     }
 
     async fn global_generations(&mut self, at: u64, records: &[GlobalRef]) -> Result<Vec<(GlobalRef, Option<Version>)>> {
         let cut = Cut::new(self.parent.cut().basis.database_id(), at);
-        let result = self.parent.global_generations_at(cut, records, &ReaderScope::Unrestricted)?;
+        let result = self.parent.global_generations_at(cut, records, &ScopeFilter::Unrestricted)?;
         assert_eq!(result.cut.basis, cut);
         Ok(result.entries)
     }

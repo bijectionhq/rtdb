@@ -131,7 +131,7 @@
       ],
       "require": {
         "a due that ended because its row showed an erased version is not listed": "Ok\\(self\\.row_visible\\(&due\\.row\\)\\.await\\?\\s*&& !deadline_has_ended\\(\\s*&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), &due\\.row, &due\\.role, due\\.slot\\.fired_at_micros,\\s*&self\\.asked, &self\\.reader\\.views\\.opener\\(\\)\\.settings\\(\\)\\.memory,\\s*\\)\\.await\\?\\)",
-        "pending due disclosure uses the selected owner image and its captured reader scope": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), row, scope\\)\\.await"
+        "pending due disclosure uses the selected owner image and its captured reader scope": "let scope = \\(\\*self\\.scope\\.reader != ScopeFilter::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), row, scope\\)\\.await"
       }
     },
     {
@@ -139,7 +139,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "unrestricted pending dues check the captured Home row without requiring a declaration": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), row, scope\\)\\.await"
+        "unrestricted pending dues check the captured Home row without requiring a declaration": "let scope = \\(\\*self\\.scope\\.reader != ScopeFilter::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), row, scope\\)\\.await"
       }
     },
     {

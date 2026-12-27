@@ -24,7 +24,7 @@ use rtdb_typed::{
 use rtdb_value::{
     coord::TimedCut,
     error::{Anomaly, Result},
-    labels::{LabelScope, ReaderScope},
+    scope::{ScopeGrant, ScopeFilter},
 };
 
 use super::{MemoryDatabase, purge};
@@ -144,7 +144,7 @@ pub struct Scan<'a> {
 /// the every-place predicate of a raw typed read.
 pub struct Statement<'a> {
     database: &'a MemoryDatabase,
-    scope: ReaderScope,
+    scope: ScopeFilter,
     places: BTreeSet<Vec<u8>>,
     epoch: usize,
     account: Account,
@@ -171,7 +171,7 @@ impl MemoryDatabase {
     /// The caller supplies the authorized places. No authority is inferred from a plan or view.
     pub fn statement(&self, places: BTreeSet<Vec<u8>>, account: Account) -> Statement<'_> {
         Statement {
-            scope: ReaderScope::scoped(LabelScope { read: places.clone(), write: BTreeSet::new() }),
+            scope: ScopeFilter::scoped(ScopeGrant { read: places.clone(), write: BTreeSet::new() }),
             database: self,
             places,
             epoch: self.erasures.lock().expect("memory erase ledger").erase_epoch(),

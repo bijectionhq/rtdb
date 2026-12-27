@@ -55,7 +55,7 @@ pub trait AllocatedPageStore: PageReader {
 
     /// Commits a protected staged body's key custody, recording the units its part carries, before writing its immutable page.
     async fn put_staged_payload(
-        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::unit_digest::ProtectedUnits,
+        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::key_id::ProtectedUnits,
     ) -> Result<PhysicalObjectName> {
         Err(invalid("This page store does not hold staged payload keys"))
     }
@@ -931,7 +931,7 @@ impl AllocatedPageStore for PackedPageStore {
     }
 
     async fn put_staged_payload(
-        &self, page: PageDescriptor, bytes: Bytes, _units: &rtdb_value::unit_digest::ProtectedUnits,
+        &self, page: PageDescriptor, bytes: Bytes, _units: &rtdb_value::key_id::ProtectedUnits,
     ) -> Result<PhysicalObjectName> {
         self.put_allocated(page, bytes).await
     }

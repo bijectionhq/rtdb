@@ -11,7 +11,7 @@ use rtdb_value::{
     budget::Budget,
     error::{Anomaly, Result},
     index_key::KeyRange,
-    labels::RowAccess,
+    scope::RowAccess,
     place::row_key,
     timestamp::Timestamp,
 };

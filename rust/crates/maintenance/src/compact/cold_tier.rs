@@ -28,7 +28,7 @@ use rtdb_value::coord::Version;
 use rtdb_value::error::Result;
 use rtdb_value::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
-use rtdb_value::unit_digest::UnitDigest;
+use rtdb_value::key_id::KeyId;
 
 use super::archive_step::{archived, cold_eligible};
 
@@ -257,7 +257,7 @@ pub fn select_offloadable_cold_runs(
     tries: &[&CatalogTrie],
     policy: &ColdTierPolicy,
     now: Timestamp,
-    compartment_units: &BTreeMap<TrieKey, UnitDigest>,
+    compartment_units: &BTreeMap<TrieKey, KeyId>,
     erase_settled_through: Version,
 ) -> Result<Vec<ColdRunEntry>> {
     let warm_micros = policy.warm_window_micros()?;
@@ -449,8 +449,8 @@ mod tests {
             )
             .unwrap();
 
-        let tenant_a = UnitDigest::of(b"tenant-a");
-        let tenant_b = UnitDigest::of(b"tenant-b");
+        let tenant_a = KeyId::of(b"tenant-a");
+        let tenant_b = KeyId::of(b"tenant-b");
         let compartments = BTreeMap::from([
             (old_key_a.clone(), tenant_a),
             (old_key_b.clone(), tenant_b),

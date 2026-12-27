@@ -5,7 +5,7 @@ use common::*;
 use logkeeper_keeper::SimDiskFaults;
 use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, LocalMemory, OpenError, Simulation, SubmitError, WhenAbsent};
 use rtdb_history::decision_log::Settled;
-use rtdb_value::labels::DecisionVisibility;
+use rtdb_value::scope::DecisionScope;
 
 fn failing() -> SimDiskFaults {
     SimDiskFaults {
@@ -22,7 +22,7 @@ fn reopen(simulation: &Simulation) -> EmbeddedDatabase {
 fn a_power_loss_keeps_what_was_decided_and_settles_what_was_not() {
     for seed in 0..3 {
         let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
-        let everyone = DecisionVisibility::unrestricted();
+        let everyone = DecisionScope::unrestricted();
         let mut database = EmbeddedDatabase::open_memory(&simulation, config()).unwrap();
         assert!(matches!(EmbeddedDatabase::open_memory(&simulation, config()), Err(OpenError::AlreadyOpen)));
         assert!(database.submit(&request(1, vec![define(), put(1, "a")]), PRINCIPAL, &everyone).unwrap().applied());
@@ -73,7 +73,7 @@ fn a_power_loss_keeps_what_was_decided_and_settles_what_was_not() {
 fn an_erase_that_loses_power_ends_at_the_next_opening() {
     for seed in 0..3 {
         let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
-        let everyone = DecisionVisibility::unrestricted();
+        let everyone = DecisionScope::unrestricted();
         let mut database = EmbeddedDatabase::open_memory(&simulation, config()).unwrap();
         let rows = vec![define(), put(1, "kept"), put_of(2, "a secret", b"unit/ada")];
         assert!(database.submit(&request(1, rows), PRINCIPAL, &everyone).unwrap().applied());

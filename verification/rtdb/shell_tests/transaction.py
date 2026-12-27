@@ -878,7 +878,7 @@ class TransactionShellTests(ShellCase):
             ("the erase writes the original image before applying source masks",
              "view.require_hold_destinations(copies.iter().map(Row::key).collect())?;", ""),
             ("held reads are governed by hold ID",
-             'Visibility { column: "hold".into() }', 'Visibility { column: "_place".into() }'),
+             'ScopeTagColumn { column: "hold".into() }', 'ScopeTagColumn { column: "_place".into() }'),
             ("held reads are governed by hold ID",
              "table.is_legal_hold().then(|| &*HELD)", "Some(&*HELD)"),
             ("held reads are governed by hold ID",
@@ -900,8 +900,8 @@ class TransactionShellTests(ShellCase):
             ("hosted erase decisions recheck the posting candidates by the same membership",
              "if !units.is_disjoint(erased) {", "if true {"),
             ("a version's stored attachment digest is taken from its attachment cell",
-             "attached(first, UnitDigest::of).ok_or_else(unlisted_units)",
-             "Ok(attached(first, UnitDigest::of).unwrap_or_default())"),
+             "attached(first, KeyId::of).ok_or_else(unlisted_units)",
+             "Ok(attached(first, KeyId::of).unwrap_or_default())"),
             ("a matching hold unit or exact generation masks the held copy without a member's exact report",
              "units.iter().any(|unit| masks.closes_in_memory(&unit.0))",
              "units.iter().all(|unit| masks.closes_in_memory(&unit.0))"),
@@ -2136,7 +2136,7 @@ class TransactionShellTests(ShellCase):
         )
         for law, original, mutant in (
             ("R97 binds the raw prefix to the complete closure digest of the same unit",
-             "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))", "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(&unit[..8])))"),
+             "Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit)))", "Self::from_parts(unit_prefix_number(unit)?, KeyId::of(&unit[..8])))"),
             ("R97 retained registration uses stored attachments and skips held postings",
              "if event.header().op != EventOp::Put || is_held_units(table) {", "if event.header().op != EventOp::Put {"),
             ("R97 retained registration uses stored attachments and skips held postings",
@@ -2283,7 +2283,7 @@ class TransactionShellTests(ShellCase):
              "let closure = match self.database.erasure_work().hold_family_closure().await {\n            Ok(()) => self.database.family_hold_mask_read(),\n            Err(error) => Err(error),\n        };",
              "let closure = self.database.family_hold_mask_read();"),
             ("an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger",
-             "EntityId::Binary(UnitDigest::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
+             "EntityId::Binary(KeyId::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
             ("a record closes the units whose marker rows it puts into the marker table",
              "(LedgerPart::Closes, Self::Put { .. }) =>", "(LedgerPart::Keeps, Self::Put { .. }) =>"),
             ("an erase by unit closes each of its units in its own decision",
@@ -2312,7 +2312,7 @@ class TransactionShellTests(ShellCase):
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "posting::delete_units(units.len(), posts_units(table))", "true"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
-             "rtdb_value::unit_digest::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).map(|listed| listed.len())", "Some(0)"),
+             "rtdb_value::key_id::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).map(|listed| listed.len())", "Some(0)"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "*table == receipts, posts_units(table)", "true, posts_units(table)"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
@@ -2320,7 +2320,7 @@ class TransactionShellTests(ShellCase):
             ("the marker check uses the exact schema and table bytes",
              "marker_step::is_marker(table.schema.as_bytes(), table.table.as_bytes())", 'marker_step::is_marker(b"xt", table.table.as_bytes())'),
             ("the marker row names the digest of the supplied unit",
-             "EntityId::Binary(UnitDigest::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
+             "EntityId::Binary(KeyId::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
             ("recorded row units come from the supplied attachment cell",
              "marker_step::listed_units(attached(units, <[u8]>::to_vec))", "marker_step::listed_units(None)"),
             ("untyped authoring preserves unreadable attachment evidence",
@@ -4903,7 +4903,7 @@ class TransactionShellTests(ShellCase):
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
              "visibility, turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation"),
+             "ScopeFilter::Unrestricted.for_decision(), turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -4914,7 +4914,7 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(
                 "decisions-refuse", "SQL write admission uses the same decision visibility for open and submit",
-                dispatch, (dispatch.replace("visibility,", "rtdb_value::labels::DecisionVisibility::unrestricted(),"),),
+                dispatch, (dispatch.replace("visibility,", "rtdb_value::scope::DecisionScope::unrestricted(),"),),
             )
 
     def test_native_decisions_refuse_unreadable_versions(self):
@@ -4927,7 +4927,7 @@ class TransactionShellTests(ShellCase):
              "let _ = version;\n        }"),
             ("native transactions carry the admitted principal scope",
              "ports.principal.decision_visibility(ports.database.name())",
-             "rtdb_value::labels::DecisionVisibility::unrestricted()"),
+             "rtdb_value::scope::DecisionScope::unrestricted()"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -5077,7 +5077,7 @@ class TransactionShellTests(ShellCase):
             ("a written step is checked against its own copy count",
              "count_puts(effects, unit)?, copies", "copies, copies"),
             ("each held put is counted under the preparation digest and every other effect is checked",
-             "UnitDigest::of(carried).0 == unit", "true"),
+             "KeyId::of(carried).0 == unit", "true"),
             ("each held put is counted under the preparation digest and every other effect is checked",
              "stored: stored.contains(table)", "stored: true"),
             ("the copy count is checked both before and after the holds are read",
@@ -5291,7 +5291,7 @@ class TransactionShellTests(ShellCase):
         put = judged + "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));"
         filtered_put = judged + (
             "let units: Vec<Vec<u8>> = erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()"
-            ".filter(|unit| !self.closing.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).collect();"
+            ".filter(|unit| !self.closing.contains(&rtdb_value::key_id::KeyId::of(unit).0)).collect();"
         )
         for suffix, original, mutants in (
                         (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
@@ -6799,7 +6799,7 @@ class TransactionShellTests(ShellCase):
             ("a record opens whole or not at all, and its fingerprint is that of its own parts",
              "self.request.fingerprint(self.cover).is_ok_and(|fingerprint| fingerprint == self.fingerprint)", "true"),
             ("an embedded receipt depends on the units of the arm its bound denied",
-             "        units.extend(request.denied_units(prepared.outcome()).iter().map(|unit| UnitDigest::of(unit)));\n", ""),
+             "        units.extend(request.denied_units(prepared.outcome()).iter().map(|unit| KeyId::of(unit)));\n", ""),
             ("the embedded commitments are taken under the blinding of their own part",
              "&submit.retry_key, blinding.as_ref())", "&submit.retry_key, None)"),
             ("an embedded receipt slot holds the digest of its key and never the key",
@@ -6889,7 +6889,7 @@ class TransactionShellTests(ShellCase):
             ("the retained projection uses the generation and incarnation at its cut (R94)",
              "marker: Version(meta.incarnation_at(version.0)),", ("marker: Version(meta.incarnation_at(meta.head().basis.position())),",)),
             ("only unrestricted readers can project Home generations (R94)",
-             "if *scope != ReaderScope::Unrestricted {", ("if false {",)),
+             "if *scope != ScopeFilter::Unrestricted {", ("if false {",)),
             ("the pool seal authenticates the complete answer, its position and the records asked (R94)",
              "let answer = proto::ReadGlobalGenerationsReply { seal: Bytes::new(), ..reply.clone() };",
              ("let answer = proto::ReadGlobalGenerationsReply { cut: reply.cut.clone(), ..Default::default() };",)),
@@ -7025,8 +7025,8 @@ class TransactionShellTests(ShellCase):
             ("only first mints get a new expiry at the ordered stamp and class window",
              "fixed_expiry(decision.system_time.0, window.get())", "fixed_expiry(lower.0, window.get())"),
             ("the transaction derives request and written units from the selected ordered effect",
-             "        let decision = self.receipt.timed_cut();\n        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest)\n            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();",
-             "        let decision = self.receipt.timed_cut();\n        let written: BTreeSet<_> = crate::record_effect::written_units(&[]).map(UnitDigest)\n            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();"),
+             "        let decision = self.receipt.timed_cut();\n        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(KeyId)\n            .chain(self.metadata.instant_units().map(|unit| KeyId::of(unit))).collect();",
+             "        let decision = self.receipt.timed_cut();\n        let written: BTreeSet<_> = crate::record_effect::written_units(&[]).map(KeyId)\n            .chain(self.metadata.instant_units().map(|unit| KeyId::of(unit))).collect();"),
         ):
             self.check_rejected_replacements("dated-work-admission", law, original, (mutant,))
 

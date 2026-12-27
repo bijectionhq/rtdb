@@ -3,8 +3,8 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use bincode::Options;
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::{IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, labels::{ReaderScope, RowAccess},
-    timestamp::Timestamp, unit_digest::UnitDigest,
+    coord::{TimedCut, Version}, error::{IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, scope::{ScopeFilter, RowAccess},
+    timestamp::Timestamp, key_id::KeyId,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -128,13 +128,13 @@ impl From<AnswerErasure> for RowEvidence {
 /// Payload-free subjects of the admitted data and registry inputs of an observation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerErasure {
-    units: BTreeSet<UnitDigest>,
+    units: BTreeSet<KeyId>,
     versions: BTreeMap<TableRef, BTreeSet<VersionId>>,
 }
 
 impl AnswerErasure {
     pub fn intersects(
-        &self, closed: impl Fn(&UnitDigest) -> bool, hidden: impl Fn(&TableRef, &VersionId) -> bool,
+        &self, closed: impl Fn(&KeyId) -> bool, hidden: impl Fn(&TableRef, &VersionId) -> bool,
     ) -> bool {
         let unit_hit = self.units.iter().any(closed);
         let ver_hit = self.versions.iter().any(|(table, versions)| versions.iter().any(|version| hidden(table, version)));
@@ -142,7 +142,7 @@ impl AnswerErasure {
     }
 
     pub fn check(
-        &self, closed: impl Fn(&UnitDigest) -> bool, hidden: impl Fn(&TableRef, &VersionId) -> bool,
+        &self, closed: impl Fn(&KeyId) -> bool, hidden: impl Fn(&TableRef, &VersionId) -> bool,
     ) -> Result<()> {
         if self.intersects(closed, hidden) { return Err(AnswerReadToken::invalid()); }
         Ok(())
@@ -151,7 +151,7 @@ impl AnswerErasure {
     /// Whether it names a version of `table`.
     pub fn reads(&self, table: &TableRef) -> bool { self.versions.contains_key(table) }
 
-    pub(crate) fn contains_unit(&self, unit: &UnitDigest) -> bool {
+    pub(crate) fn contains_unit(&self, unit: &KeyId) -> bool {
         self.units.contains(unit)
     }
 
@@ -165,14 +165,14 @@ impl AnswerErasure {
 
     pub(crate) fn add_unit_refs(&mut self, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
         for unit in units {
-            self.add_unit_digest(UnitDigest::of(unit), budget)?;
+            self.add_unit_digest(KeyId::of(unit), budget)?;
         }
         Ok(())
     }
 
-    pub(crate) fn add_unit_digest(&mut self, unit: UnitDigest, budget: &mut impl Admission) -> Result<()> {
+    pub(crate) fn add_unit_digest(&mut self, unit: KeyId, budget: &mut impl Admission) -> Result<()> {
         if !self.units.contains(&unit) {
-            budget.charge(std::mem::size_of::<UnitDigest>() as u64)?;
+            budget.charge(std::mem::size_of::<KeyId>() as u64)?;
             self.units.insert(unit);
         }
         Ok(())
@@ -323,7 +323,7 @@ impl crate::read::ReadResult {
     #[allow(clippy::too_many_arguments)]
     pub async fn record_pages<S: SectionSource, T>(
         &self, source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
-        incarnation: u64, scope: &ReaderScope, queries: &[Query], record_answers: bool,
+        incarnation: u64, scope: &ScopeFilter, queries: &[Query], record_answers: bool,
         mut retain: impl FnMut(RecordedAnswer) -> Result<T>,
     ) -> Result<PageRecords<T>> {
         let mut records = PageRecords { answers: Vec::new(), components: BTreeMap::new() };
@@ -390,7 +390,7 @@ impl RecordedAnswer {
 
     pub async fn record<S: SectionSource>(
         source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
-        incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
+        incarnation: u64, scope: &ScopeFilter, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
         let Some(mut recorded) = Self::capture(cut, incarnation, scope, query, answer)? else { return Ok(None); };
         let reuse = recorded_answer_step::can_reuse_count_erasure(
@@ -415,7 +415,7 @@ impl RecordedAnswer {
     /// The observation of `answer` alone, without the rows whose erase ends it.
     #[cfg(any(test, feature = "test-support"))]
     pub fn observed(
-        cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
+        cut: TimedCut, incarnation: u64, scope: &ScopeFilter, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> { Self::capture(cut, incarnation, scope, query, answer) }
 
     fn capture_early_query(query: &Query, answer: &TypedAnswer) -> Option<Option<Query>> {
@@ -477,7 +477,7 @@ impl RecordedAnswer {
     }
 
     pub(crate) fn capture(
-        cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
+        cut: TimedCut, incarnation: u64, scope: &ScopeFilter, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
         if !Self::can_record(query) { return Ok(None); }
         let Some((bounded, footprint)) = Self::capture_prepare(query, answer) else { return Ok(None); };
@@ -491,7 +491,7 @@ impl RecordedAnswer {
 
     #[allow(clippy::too_many_arguments)]
     fn capture_finalize(
-        cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
+        cut: TimedCut, incarnation: u64, scope: &ScopeFilter, query: &Query, answer: &TypedAnswer,
         footprint: DerivedFootprint<SummaryWitness>, early: bool, aggregate_page: bool,
     ) -> Result<Option<Self>> {
         let Some(digest) = Self::capture_digest(query, answer, early)? else { return Ok(None); };
@@ -566,7 +566,7 @@ impl RecordedAnswer {
     }
 
     async fn capture_erasure<S: SectionSource>(
-        &self, source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, scope: &ReaderScope,
+        &self, source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, scope: &ScopeFilter,
     ) -> Result<AnswerErasure> {
         let predicate = &self.query.predicate;
         let mut erasure = self.erasure.clone();
@@ -1248,7 +1248,7 @@ mod tests {
             place: b"registry".to_vec(), family: b"family".to_vec(), arity: 1, member_column: 0, valid: None,
         });
         let answer = RecordedAnswer {
-            witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, selection, footprint, cut.system_time),
+            witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, selection, footprint, cut.system_time),
             query, digest: [1; 32], spans_places: false, erasure: AnswerErasure::default(),
             aggregate_page: false, live_summary: None,
         };
@@ -1296,7 +1296,7 @@ mod tests {
         let observation = |system_time| {
             let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time };
             RecordedAnswer {
-                witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, (&query.predicate).into(),
+                witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, (&query.predicate).into(),
                     DerivedFootprint::place_selection(), system_time),
                 query: query.clone(), spans_places: false, digest: [0; 32], erasure: AnswerErasure::default(),
                 aggregate_page: false, live_summary: None,
@@ -1314,9 +1314,9 @@ mod tests {
             table: crate::model::legal_hold_definition().table, places: [b"one".to_vec()].into(),
             families: BTreeSet::new(), valid: ValidSelect::All,
         };
-        let unit = UnitDigest::of(b"image-unit");
+        let unit = KeyId::of(b"image-unit");
         let answer = RecordedBody {
-            witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, selective,
+            witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, selective,
                 DerivedFootprint::place_selection(), cut.system_time),
             recipe: [1; 32], digest: [2; 32], spans_places: false,
             erasure: AnswerErasure { units: [unit].into(), versions: BTreeMap::new() },
@@ -1466,14 +1466,14 @@ mod tests {
             row_system_from: Some(Vec::new()),
         };
         let cut = TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) };
-        assert!(RecordedAnswer::capture(cut, 1, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
+        assert!(RecordedAnswer::capture(cut, 1, &ScopeFilter::Unrestricted, &query, &answer).unwrap().is_none());
 
         let selection = WitnessSelection::from(&query.predicate);
         let forged = RecordedAnswer {
             witness: WitnessEvidence::new(
                 cut,
                 1,
-                &ReaderScope::Unrestricted,
+                &ScopeFilter::Unrestricted,
                 selection,
                 DerivedFootprint::place_selection().into_answer_ranges(),
                 cut.system_time,

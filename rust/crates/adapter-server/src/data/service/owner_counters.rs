@@ -5,7 +5,7 @@ use rtdb_adapter_api::typed::owner_counter::{address_from_wire, address_to_wire}
 use rtdb_database::{delivery::cleared::{Cleared, NoErasable}, feeds::{ExpiredRestore, MissedRestores}};
 use rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES;
 use rtdb_typed::changes::FeedEnd;
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::scope::ScopeFilter;
 
 use crate::protocol::ingress_step::WriterRead;
 use super::call_step::{SweepRequest, read_sweep, sweep_request, write_sweep};
@@ -34,7 +34,7 @@ impl DataService {
             WriterRead::OwnerCounterPage, request, |body| (&body.database, Some(body.writer_epoch), &body.database_id), "Owner counter sweep refused",
             move |call, body, admitted| async move {
                 let refused = |why| refusal(Verb::OwnerCounterPage, why, "Owner counter sweep refused");
-                if call.principal.reader_scope(&body.database) != ReaderScope::Unrestricted {
+                if call.principal.reader_scope(&body.database) != ScopeFilter::Unrestricted {
                     return Err(forbidden_status(
                         "Owner counters require unrestricted database read authority",
                     ));

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rtdb_typed::submit::{Evidence, Mutation, Submit};
 use rtdb_typed_memory::memory::{ForkShare, LocalClock, MemoryDatabase, SubmitOrder, family::{Families, KeptCopy}};
 use rtdb_value::{
-    coord::{DatabaseId, LogId}, error::Anomaly, labels::DecisionVisibility,
+    coord::{DatabaseId, LogId}, error::Anomaly, scope::DecisionScope,
     retry_identity::RetryIdentity, timestamp::Timestamp,
 };
 
@@ -21,7 +21,7 @@ fn main() -> Result<(), Anomaly> {
         fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None,
         ops: vec![Mutation::SetGlobal { key: b"current".to_vec(), value_digest: [n; 32] }],
     };
-    let visibility = DecisionVisibility::unrestricted();
+    let visibility = DecisionScope::unrestricted();
     let mut members = BTreeMap::from([(root, db)]);
     for n in [1, 2, 2] {
         let clock = LocalClock::external(Timestamp(i64::from(n)));

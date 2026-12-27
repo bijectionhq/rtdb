@@ -95,13 +95,13 @@ impl State {
         self.tables.values().flat_map(|table| table.rows.values().flat_map(EventList::iter))
     }
 
-    pub(super) fn erased_events<'a>(&'a self, units: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
+    pub(super) fn erased_events<'a>(&'a self, units: &'a BTreeSet<KeyId>) -> impl Iterator<Item = &'a Event> {
         self.tables.values().flat_map(move |table| table.erased_unit_events(units))
     }
 
     /// Refuses the table whose definition declares another visibility or another placement than the table has or had when
     /// it was dropped, or a first visibility over rows. The hosted catalog refuses the same declarations.
-    pub(super) fn admit_declarations(&self, writes: &[Write], erased: &BTreeSet<UnitDigest>) -> Result<(), TableName> {
+    pub(super) fn admit_declarations(&self, writes: &[Write], erased: &BTreeSet<KeyId>) -> Result<(), TableName> {
         let (mut dropped, mut put) = (BTreeSet::<&TableName>::new(), BTreeSet::<&TableName>::new());
         let mut placed = BTreeSet::<&TableName>::new();
         for write in writes {
@@ -134,7 +134,7 @@ impl State {
     }
 
     fn admit_visibility(
-        &self, name: &TableName, visibility: &Visibility, put: bool, dropped: bool, erased: &BTreeSet<UnitDigest>,
+        &self, name: &TableName, visibility: &ScopeTagColumn, put: bool, dropped: bool, erased: &BTreeSet<KeyId>,
     ) -> Result<(), TableName> {
         let stored = self.tables.get(name);
         let declared = state_step::declaration(
@@ -165,7 +165,7 @@ impl State {
     }
 
     pub(super) fn apply(
-        &mut self, database: [u8; 16], decided: &DecidedSubmit, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
+        &mut self, database: [u8; 16], decided: &DecidedSubmit, erased: &BTreeSet<KeyId>, effects: &mut Effects,
     ) -> Result<(), Refusal> {
         let Effects { delta, expiry_transfers, changes, erased: erasures, feed, named_globals, closed, held, kept_totals } = effects;
         let head = decided.head();
@@ -316,7 +316,7 @@ impl State {
                     if let Some(table_arc) = self.tables.get_mut(table) {
                         Arc::make_mut(table_arc).stats.mark_erased();
                     }
-                    closed.extend(units.iter().map(|unit| UnitDigest::of(unit)));
+                    closed.extend(units.iter().map(|unit| KeyId::of(unit)));
                 }
                 Write::InstantSeries(_) => {}
                 Write::SetGlobal { key, .. } => {
@@ -385,7 +385,7 @@ impl State {
     /// Apply the refunds prepared before history or ledger mutation.
     pub(super) fn apply_settlement(
         &mut self, database: [u8; 16], rows: Vec<LedgerChange<'_>>, at: u64, time: Timestamp,
-        erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
+        erased: &BTreeSet<KeyId>, effects: &mut Effects,
     ) {
         let Effects { delta, changes, feed, .. } = effects;
         for (ordinal, LedgerChange { table, key, operation, valid }) in rows.into_iter().enumerate() {
@@ -398,7 +398,7 @@ impl State {
 
     fn apply_row(
         &mut self, database: [u8; 16], table: &TableName, key: Vec<u8>, operation: EventOperation, valid: ValidTime,
-        at: u64, time: i64, ordinal: usize, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,
+        at: u64, time: i64, ordinal: usize, erased: &BTreeSet<KeyId>, delta: &mut IndexDelta,
         changes: &mut BTreeMap<TableName, TableChanges>, feed: &mut Vec<StoredChange>,
     ) {
         let storage = Arc::make_mut(self.tables.get_mut(table).expect("judged table"));
@@ -413,7 +413,7 @@ impl State {
         let (before, masks_image) = state_step::before_image(prior, Vec::new());
         let (action, units) = match &operation {
             EventOperation::Put(row) => (ChangeAction::Put(row.clone()), BTreeSet::new()),
-            EventOperation::Delete(units) => (ChangeAction::Delete, units.iter().map(|unit| UnitDigest::of(unit)).collect()),
+            EventOperation::Delete(units) => (ChangeAction::Delete, units.iter().map(|unit| KeyId::of(unit)).collect()),
             EventOperation::Erased => unreachable!("a batch writes no purged version"),
         };
         let removal = Removal { units, masked: false, masks_image, masked_put: false };

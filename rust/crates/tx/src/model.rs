@@ -21,7 +21,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     hash::Digest,
     id::{EntityId, TableRef},
-    labels::Visibility,
+    scope::ScopeTagColumn,
     logical::{LogicalType, TimeUnit},
     ordered::StructFields,
     timestamp::Timestamp,
@@ -511,7 +511,7 @@ impl GuardedWrite {
     }
 
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.
-    pub fn read_scope(&self) -> Option<&rtdb_value::labels::ReaderScope> {
+    pub fn read_scope(&self) -> Option<&rtdb_value::scope::ScopeFilter> {
         self.adapter.as_ref().map(|adapter| adapter.visibility.read_scope())
     }
 
@@ -704,7 +704,7 @@ pub enum Declaration {
     Constraint { name: String, range: Option<CountRange> },
     GroupedConstraint { name: String, rule: GroupedCount },
     Drop,
-    Visibility(Visibility),
+    Visibility(ScopeTagColumn),
     SingleScopePerTx,
     /// Lets the adapter's erase action name the table.
     Erasable,
