@@ -325,7 +325,12 @@ fn read<T: serde::de::DeserializeOwned>(rest: &mut &[u8]) -> Result<T> {
 
 /// The page [`encode`] wrote as `bytes`, and no other bytes.
 pub(super) fn decode<T: Serialize + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
-    let page = bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))?;
+    // Bincode 1.3 replaces the limit with Infinite on its slice deserialize path.
+    let mut rest = bytes;
+    let page = read(&mut rest)?;
+    if codec_step::has_tail(rest.len()) {
+        return Err(corrupt("Bytes follow a catalog page"));
+    }
     canonical(bytes, page, encode)
 }
 
@@ -428,6 +433,19 @@ pub(super) fn decode_schema(bytes: &[u8]) -> Result<SchemaPage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_page_uses_fixed_width_lengths_and_consumes_only_its_budget() {
+        let bytes = encode(&"abc").unwrap();
+        assert_eq!(bytes.as_ref(), b"\x03\0\0\0\0\0\0\0abc");
+        assert_eq!(decode::<String>(&bytes).unwrap(), "abc");
+        let mut extra = bytes.to_vec();
+        extra.push(0);
+        assert_eq!(decode::<String>(&extra).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        let refused = decode::<String>(&u64::MAX.to_le_bytes()).unwrap_err();
+        assert_eq!(refused.code, crate::errors::CORRUPT_PAGE);
+        assert!(refused.to_string().contains("size limit"));
+    }
 
     #[test]
     fn a_length_past_the_bytes_that_are_left_is_refused_before_memory_is_reserved() {

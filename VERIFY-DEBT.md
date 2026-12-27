@@ -896,6 +896,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(catalog): bound whole-page reads and reject trailing bytes (unverified)
+  Run `cargo test --locked -p rtdb-fold-persisted catalog::pages` and qualify malformed lengths and canonical readback for every page family.
+
 - refactor(index): share projection bounds and distinguish wire and storage limits (unverified) — Check vector dimension boundaries in sql-indexes, index and typed-model, SQL precision and read-tier key bounds. Replay affected Verus controls including register-schema.
 
 - refactor(store): separate register schema from storage (unverified) — Run `cargo test --locked -p rtdb-register-schema`, `cargo test --locked -p rtdb-store register`, `cargo test --locked -p rtdb-cell-records`, `cargo check --locked -p rtdb-iam -p rtdb-cell -p rtdb-identity -p rtdb-row-deadlines -p rtdb-erase-ledger -p rtdb-log --tests` and `python3 verification/rtdb/check_verus_bindings.py`. Check family separation for addresses from listings and tags.
