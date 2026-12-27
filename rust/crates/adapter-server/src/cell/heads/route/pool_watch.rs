@@ -1,7 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_watch_step;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_domain::{names::PoolName, placement::DbRef};
 use rtdb_log::{
@@ -88,7 +88,7 @@ struct HeldCursor {
     _memory: Option<Arc<MemoryReservation>>,
 }
 
-type DatabaseCursors = HashMap<Bytes, HeldCursor>;
+type DatabaseCursors = BTreeMap<Bytes, HeldCursor>;
 
 fn database_cursors(cursors: Vec<proto::PoolWatchDatabaseCursor>) -> DatabaseCursors {
     cursors

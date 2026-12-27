@@ -273,7 +273,7 @@ impl HeadSweep {
             let _ = self.tx.send(Err(Reason::Unavailable(Empty {}))).await;
             return;
         };
-        let mut seen = HashMap::<uuid::Uuid, HeadReads>::new();
+        let mut seen = BTreeMap::<uuid::Uuid, HeadReads>::new();
         // The databases asked for by id that the reader was told are not covered.
         let mut told = BTreeSet::new();
         let mut due = watch.monotonic.now();

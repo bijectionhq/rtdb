@@ -20,7 +20,7 @@ use crate::protocol::read_step::{ReadCut, may_leave};
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
-use std::{collections::{BTreeMap, BTreeSet, HashMap}, future::Future, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc};
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
@@ -1907,7 +1907,7 @@ where
         })?;
         let mut commands = Box::pin(commands);
         let mut high = 0;
-        let mut subscriptions = HashMap::<u64, AbortHandle>::new();
+        let mut subscriptions = BTreeMap::<u64, AbortHandle>::new();
         let mut events = FuturesUnordered::new();
         loop {
             // The branches run after the select, where `try_stream!` sees their `?`.
