@@ -22,7 +22,7 @@ BANDS = {
     'Transport and security': 'auth identity identity-aws net outbound trust',
     'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadlines',
-    'Write path': 'collection erasure file-rewrite maintenance restore-plan tx writer',
+    'Write path': 'erasure file-rewrite maintenance restore-plan tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
@@ -91,7 +91,7 @@ USES = {
     'catalog': 'fold-core',
     'dues': 'erase-ledger row-deadlines',
     'erase-ledger': 'fold-core',
-    'fold-persisted': 'catalog fold-core erase-ledger row-deadlines',
+    'fold-persisted': 'catalog dues fold-core erase-ledger row-deadlines',
     'row-deadlines': 'fold-core',
     'identity': 'net store',
     'trust': 'identity',  # The relay feature consumes the admitted channel's sealed peer proof.
@@ -120,7 +120,6 @@ USES = {
     'erasure': 'file-rewrite',
     'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.
     'writer': 'maintenance restore-plan tx',
-    'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
     'plan': 'lang',

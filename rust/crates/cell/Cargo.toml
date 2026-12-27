@@ -13,7 +13,7 @@ verify = true
 [features]
 # The key bucket whose writes a simulation makes fail.
 sim = []
-test-support = ["rtdb-collection/test-support", "rtdb-writer/test-support"]
+test-support = ["rtdb-erasure/test-support", "rtdb-writer/test-support"]
 verus = [
     "rtdb-cell-bridge/verus",
     "logkeeper-contract/verus",
@@ -23,7 +23,6 @@ verus = [
     "rtdb-budget/verus",
     "rtdb-cell-due/verus",
     "rtdb-cell-records/verus",
-    "rtdb-collection/verus",
     "rtdb-domain/verus",
     "rtdb-dues/verus",
     "rtdb-dr-recovery/verus",
@@ -86,7 +85,6 @@ logkeeper-proto.workspace = true
 keyhome.workspace = true
 rtdb-writer.workspace = true
 rtdb-wire.workspace = true
-rtdb-collection.workspace = true
 rtdb-erasure.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx-contract.workspace = true
@@ -111,7 +109,7 @@ uuid.workspace = true
 [dev-dependencies]
 rtdb-format.workspace = true
 rtdb-tx.workspace = true
-rtdb-collection = { workspace = true, features = ["test-support"] }
+rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-lineage = { workspace = true, features = ["test-support"] }
 rtdb-database = { workspace = true, features = ["test-support"] }

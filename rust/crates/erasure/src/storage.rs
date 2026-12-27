@@ -11,7 +11,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_log::physical::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
+use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, domain_reclaim::PassResources, history::DbHead};
 use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, failed_read::FailedRead, settled::NamedDeadlines};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}, restorable_floor::RestorableFloor};
@@ -60,6 +60,14 @@ pub struct ErasureOptions {
     pub disposal_pace: Duration,
     pub lineage_secrets: Arc<dyn LineageSecrets>,
     pub erase_audit_pages: usize,
+}
+
+impl ErasureOptions {
+    /// The settings of a domain whose passes share `resources` with its writers.
+    pub fn new(resources: PassResources, disposal_pace: Duration, erase_audit_pages: usize) -> Self {
+        let PassResources { cache_bytes, memory, buffer_bytes, monotonic, wall, lineage_secrets } = resources;
+        Self { cache_bytes, memory, buffer_bytes, monotonic, wall, disposal_pace, lineage_secrets, erase_audit_pages }
+    }
 }
 
 /// Passive storage handle for collection, disposal, and physical erasure passes.

@@ -6209,7 +6209,7 @@ impl crate::reclaim::WriterReclaim for RefusedJobs {
 
     async fn dispose_ended(
         &self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
-    ) -> Result<crate::reclaim::DisposalProgress> {
+    ) -> Result<rtdb_fold_persisted::domain_reclaim::DisposalProgress> {
         self.0.dispose_ended(pool, ended).await
     }
 }

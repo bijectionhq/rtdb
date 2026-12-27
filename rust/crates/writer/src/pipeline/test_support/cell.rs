@@ -3,7 +3,7 @@ use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_catalog::Successors;
 use rtdb_unit_store::unit_store::UnitStore;
 
-use crate::reclaim::DomainReclaim;
+use rtdb_fold_persisted::domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim};
 
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
@@ -342,9 +342,16 @@ impl Cell {
             settings: settings.clone(),
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: incidents.clone(),
-            reclaim: Arc::new(DomainCollection {
-                reach: ByReachability::new(key_retirement()), objects: objects.clone(), registers: registers.clone(),
-            }),
+            reclaim: Arc::new(rtdb_erasure::DomainCollection::new(ByReachability::new(key_retirement()), rtdb_erasure::CollectionParts {
+                domain: domain.clone(),
+                units: domain_units.clone(),
+                keys: keys.clone(),
+                options: ErasureOptions::new(settings.pass_resources(), Duration::from_secs(60), crate::DEFAULT_ERASE_AUDIT_PAGES),
+                registers: registers.clone(),
+                incidents: incidents.clone(),
+                terminals: None,
+                objects: objects.clone(),
+            })),
             ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::isolated() },
         }).expect("fresh root cache");
         let passes = erasure_storage(&passes_opener.parked_floor(), registers, objects.clone());
@@ -521,69 +528,10 @@ pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_store:
     ).with_masking_marks(floor.masking_marks().cloned())
 }
 
-/// The passes over whichever floor reader asks, as the cell's collection runs them.
-struct DomainCollection {
-    reach: ByReachability,
-    objects: ObjectRetirement,
-    registers: rtdb_store::register::RegisterStore,
-}
-
-#[async_trait::async_trait]
-impl DomainReclaim for DomainCollection {
-    async fn admit_pending(&self, floor: &crate::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
-        let storage = erasure_storage(floor, self.registers.clone(), self.objects.clone());
-        self.reach.admit_pending(&storage, db, through, digest).await
-    }
-
-    async fn collect(
-        &self, floor: &crate::ParkedFloor, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
-    ) -> Result<()> {
-        self.reach.collect(&erasure_storage(floor, self.registers.clone(), self.objects.clone()), log, head).await
-    }
-
-
-    async fn run_erasures(&self, floor: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
-        self.reach.run_erasures(&erasure_storage(floor, self.registers.clone(), self.objects.clone()), time, issuer).await
-    }
-
-    async fn owe_root(
-        &self, floor: &crate::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
-    ) -> Result<()> {
-        erasure_storage(floor, self.registers.clone(), self.objects.clone()).owe_root(issuer, database, root, masked).await
-    }
-
-    async fn page_kept_suspension(
-        &self, floor: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
-    ) {
-        let storage = erasure_storage(floor, self.registers.clone(), self.objects.clone());
-        self.reach.page_kept_suspension(&storage, time, database, end, erase_by).await;
-    }
-
-    async fn dispose_ended(
-        &self, floor: &crate::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
-    ) -> Result<crate::reclaim::DisposalProgress> {
-        let storage = erasure_storage(floor, self.registers.clone(), self.objects.clone());
-        Ok(disposal_progress(self.reach.dispose(&storage, pool, ended).await?))
-    }
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
-    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
-}
-
-fn disposal_progress(step: rtdb_erasure::DisposalStep) -> crate::reclaim::DisposalProgress {
+fn disposal_progress(step: rtdb_erasure::DisposalStep) -> DisposalProgress {
     match step {
-        rtdb_erasure::DisposalStep::Gone => crate::reclaim::DisposalProgress::Gone,
-        rtdb_erasure::DisposalStep::Deferred | rtdb_erasure::DisposalStep::Remaining { .. } => crate::reclaim::DisposalProgress::Pending,
-    }
-}
-
-impl rtdb_fold_persisted::catalog::roots::SuccessorSource for DomainCollection {
-    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
-        self.reach.followed_successors(store, units, db)
-    }
-
-    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        self.reach.successors_through(store, units, db, chain)
+        rtdb_erasure::DisposalStep::Gone => DisposalProgress::Gone,
+        rtdb_erasure::DisposalStep::Deferred | rtdb_erasure::DisposalStep::Remaining { .. } => DisposalProgress::Pending,
     }
 }
 
@@ -596,37 +544,37 @@ struct FixtureCollection {
 
 #[async_trait::async_trait]
 impl DomainReclaim for FixtureCollection {
-    async fn admit_pending(&self, _: &crate::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+    async fn admit_pending(&self, _: &Arc<dyn DomainFloor>, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
         self.reach.admit_pending(&self.passes, db, through, digest).await
     }
 
     async fn collect(
-        &self, _: &crate::ParkedFloor, log: &rtdb_log::DatabaseLog,
+        &self, _: &Arc<dyn DomainFloor>, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
         self.reach.collect(&self.passes, log, head).await
     }
 
 
-    async fn run_erasures(&self, _: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&self.passes, time, issuer).await
     }
 
     async fn owe_root(
-        &self, _: &crate::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
+        &self, _: &Arc<dyn DomainFloor>, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
     ) -> Result<()> {
         self.passes.owe_root(issuer, database, root, masked).await
     }
 
     async fn page_kept_suspension(
-        &self, _: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
+        &self, _: &Arc<dyn DomainFloor>, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
     ) {
         self.reach.page_kept_suspension(&self.passes, time, database, end, erase_by).await;
     }
 
     async fn dispose_ended(
-        &self, _: &crate::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
-    ) -> Result<crate::reclaim::DisposalProgress> {
+        &self, _: &Arc<dyn DomainFloor>, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
+    ) -> Result<DisposalProgress> {
         Ok(disposal_progress(self.reach.dispose(&self.passes, pool, ended).await?))
     }
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }

@@ -294,7 +294,7 @@ impl DisposalRunner {
         // pass lists this database, so its uploads, its staged payloads and its deadline copies are listed once more after that.
         let receipt = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref()).disposal_settled(ended.db()).await?;
         if let Some(receipt) = receipt
-            && !self.databases.collection().clear_late_writes(opener, &time, ended.db(), &receipt).await?
+            && !self.databases.collection().clear_late_writes(&opener.domain_floor(), &time, ended.db(), &receipt).await?
         {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
@@ -327,12 +327,12 @@ impl DisposalRunner {
         let time = KeeperTime::new(&self.log.database(db));
         match self.registers.control_records().dropped(&self.pool, Db(db)).await {
             Ok(Some(record)) => {
-                collection.page_unfinished_drop(opener, &time, db, Some(Timestamp(record.unreadable_by_micros))).await;
+                collection.page_unfinished_drop(&opener.domain_floor(), &time, db, Some(Timestamp(record.unreadable_by_micros))).await;
             }
             Ok(None) => tracing::warn!(%db, "A disposal runs for a database whose drop records no deadline in this pool"),
             Err(error) => {
                 tracing::warn!(%db, code = %error.code.name, "A drop's deadline is unread; the unfinished disposal pages");
-                collection.page_unfinished_drop(opener, &time, db, None).await;
+                collection.page_unfinished_drop(&opener.domain_floor(), &time, db, None).await;
             }
         }
     }
@@ -363,7 +363,7 @@ impl DisposalRunner {
         let destroyed = RecordedStores::new(records, self.cell.clone());
         let owed = EndedPublisher(Arc::clone(&self.databases));
         let order = DropOrder { holds, over_restore, destroyed: &destroyed, owed: &owed, dropped: &dropped };
-        let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;
+        let step = self.databases.collection().dispose(&self.databases.opener().domain_floor(), &self.log, ended, order).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         // It has more to delete and waits for nothing, so it is no deferral.
         if disposal_step::resume_now(step == DisposalStep::Gone, rtdb_effects::act::stopped_short()) { return Ok(Some(now)); }

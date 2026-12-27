@@ -16,6 +16,7 @@ use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
 use rtdb_fold_persisted::{
     catalog::{PageCache, roots::Catalogs},
+    domain_reclaim::DomainFloor,
     durable_roots::{ColdImage, StoredRoots},
     meta::HeadLimits,
 };
@@ -181,18 +182,6 @@ impl ParkedFloor {
         self.masking_marks.as_ref()
     }
 
-    pub fn due_reporter(&self) -> Option<&Arc<dyn rtdb_dues::DueReporter>> {
-        self.due_reporter.as_ref()
-    }
-
-    pub fn frame_facts(&self) -> &'static dyn FrameFacts {
-        self.frame_facts
-    }
-
-    pub fn head_codec(&self) -> &'static dyn rtdb_fold_persisted::HeadExtension {
-        self.head_codec
-    }
-
     /// Computes the retention floor a keeper witness permits a parked collector to publish
     /// from the checked parked head and its root object alone, without opening a writer or seat.
     /// A moving head takes no floor until its move is finished, so its floor in force is the answer.
@@ -254,6 +243,24 @@ impl ParkedFloor {
         let state = Committed::from_cold(db_id, &catalogs, self.adapter_receipt_retention, &root).await?;
         Ok((state, buffers))
     }
+}
+
+/// Each answer is the floor's own: the domain's passes ask it without an opener.
+#[async_trait::async_trait]
+impl DomainFloor for ParkedFloor {
+    async fn retention_floor(
+        &self, log: &DatabaseLog, head: &Versioned<Head>, witnessed: rtdb_domain::lapse::WitnessedLower,
+    ) -> Result<RestorableFloor> {
+        ParkedFloor::retention_floor(self, log, head, witnessed).await
+    }
+
+    fn due_reporter(&self) -> Option<&Arc<dyn rtdb_dues::DueReporter>> { self.due_reporter.as_ref() }
+
+    fn masking_marks(&self) -> Option<&MaskingMarks> { self.masking_marks.as_ref() }
+
+    fn frame_facts(&self) -> &'static dyn FrameFacts { self.frame_facts }
+
+    fn head_codec(&self) -> &'static dyn rtdb_fold_persisted::HeadExtension { self.head_codec }
 }
 
 async fn parked_image(roots: &StoredRoots<'_>, log: &DatabaseLog, head: &Versioned<Head>) -> Result<ColdImage> {

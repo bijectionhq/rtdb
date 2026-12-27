@@ -8,6 +8,7 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod acknowledged;
+pub mod erasure_time;
 pub mod errors;
 pub mod exact_mirror;
 pub mod incidents;

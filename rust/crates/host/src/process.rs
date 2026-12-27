@@ -29,10 +29,9 @@ use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSe
 use rtdb_read_tiers::DiskCache;
 use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
-use rtdb_erasure::ByReachability;
+use rtdb_erasure::{ByReachability, CollectionParts, DomainCollection};
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts};
-use rtdb_collection::{CollectionParts, DomainCollection};
 use rtdb_maintenance::jobs::DomainJobs;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::LineageSecrets};
@@ -157,8 +156,8 @@ pub fn node_domain(
         domain: domain.clone(),
         units: opened.units.clone(),
         keys: Arc::clone(&keys),
-        options: rtdb_collection::erasure_options(
-            &opened.settings, configuration.domain_storage.collection_interval, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+        options: rtdb_erasure::ErasureOptions::new(
+            opened.settings.pass_resources(), configuration.domain_storage.collection_interval, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
         ),
         registers: opened.registers,
         incidents: Arc::clone(&incidents),
@@ -1020,7 +1019,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     },
                     parent_roots,
                     Arc::clone(&incidents),
-                    Arc::new(rtdb_collection::KeeperErasureTime::over(own_log.clone())),
+                    Arc::new(rtdb_writer::erasure_time::KeeperErasureTime::over(own_log.clone())),
                     &settings.runtime,
                     admission_roots,
                     Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(

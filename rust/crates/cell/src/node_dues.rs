@@ -21,7 +21,7 @@ use rtdb_cell_due::due_runner::{
 };
 use crate::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
-use rtdb_writer::reclaim::DomainReclaim as _;
+use rtdb_fold_persisted::domain_reclaim::DomainReclaim as _;
 use rtdb_cell_membership::outcome::Outcome;
 use crate::decide::Place;
 use rtdb_attachment::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, ScopeJobDue};
@@ -393,7 +393,7 @@ impl NodePoolDueWork {
     }
 
     async fn arm_damaged(&self, asker: Db, db: Db) -> Result<()> {
-        for member in self.databases.collection().damaged_members(self.databases.opener(), db.0).await? {
+        for member in self.databases.collection().damaged_members(&self.databases.opener().domain_floor(), db.0).await? {
             arm_member_drops(&self.registers, &self.cell, &self.pool, Db(member), asker, &[DueKind::Collect]).await?;
         }
         Ok(())
@@ -613,7 +613,7 @@ impl NodePoolDueWork {
         use rtdb_erasure::HistoryWriter;
         let collection = self.databases.collection();
         let opener = self.databases.opener();
-        match (collection.history_writer_needed(opener, log, head).await?, &head.value) {
+        match (collection.history_writer_needed(&opener.domain_floor(), log, head, opener.destroyed_stores()).await?, &head.value) {
             (HistoryWriter::NotNeeded, _) => {}
             // The writer cannot know which root is damaged: only this pass read the object. It can sit on another node.
             (HistoryWriter::ReplaceRoot(root), Head::Open { .. }) => {
@@ -727,7 +727,7 @@ impl PoolDueWork for NodePoolDueWork {
         let head = log.head().await.map_err(log_error)?;
         // One that is still being suspended has a writer, which resolves the erase as it parks.
         let (Head::Sealed { .. }, Some(mover)) = (&head.value, &self.family_peers) else { return Ok(()) };
-        let storage = self.databases.collection().erasure(self.databases.opener());
+        let storage = self.databases.collection().erasure_for(&self.databases.opener().domain_floor());
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
         self.wake_parked(mover, db, collector.writer_due(db.0)).await
     }
@@ -749,7 +749,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn erase(&self, db: Db) -> Result<bool> {
         let time = KeeperTime::new(&self.log.database(db.0));
-        let collector = self.databases.collection().erase_collector(&self.databases.opener().parked_floor(), &time);
+        let collector = self.databases.collection().erase_collector(&self.databases.opener().domain_floor(), &time);
         let erased = collector.run_erasures(db.0).await.map(|outcomes| outcomes.values().all(|outcome| !outcome.unsearched));
         self.arming_damaged(db, db, erased).await
     }
@@ -758,7 +758,7 @@ impl PoolDueWork for NodePoolDueWork {
         let opener = self.databases.opener();
         let collection = self.databases.collection();
         let time = KeeperTime::new(&self.log.database(issuer.0));
-        let collector = collection.erase_collector(&opener.parked_floor(), &time);
+        let collector = collection.erase_collector(&opener.domain_floor(), &time);
         use rtdb_erasure::ArchiveVisit;
         let visit = collector.resume_archive(issuer.0, position, turn).await?;
         // The collection raises through which erase the ledger is settled, and retires where the policy says so.
@@ -778,7 +778,7 @@ impl PoolDueWork for NodePoolDueWork {
         require_base_erase_follow_up(issuer, after)?;
         if let rtdb_attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
             let opener = self.databases.opener();
-            let storage = self.databases.collection().erasure(opener);
+            let storage = self.databases.collection().erasure_for(&opener.domain_floor());
             let time = KeeperTime::new(&self.log.database(after.database));
             return rtdb_erasure::Collector::over(&storage, time)
                 .rewrite_condemned_owed(*erased_by, after.position, after.database).await;
@@ -829,7 +829,7 @@ impl PoolDueWork for NodePoolDueWork {
         use rtdb_erasure::Standing;
 
         let opener = self.databases.opener();
-        let storage = self.databases.collection().erasure(opener);
+        let storage = self.databases.collection().erasure_for(&opener.domain_floor());
         let log = self.log.database(member.0);
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
         // A review that cannot answer leaves the erase owed, so near the deadline it pages like one that finds something.
@@ -881,7 +881,7 @@ impl PoolDueWork for NodePoolDueWork {
         // A refused keeper wake must not suppress the independent regional
         // follow. Neither acceptance nor an empty drop journal pays a lease.
         let wake = self.log.wake_retirements(db.0);
-        let collected = collection.collect_parked(opener, &self.log, db.0).await;
+        let collected = collection.collect_parked(&opener.domain_floor(), &self.log, db.0).await;
         let collected = self.arming_damaged(db, db, collected).await?;
         wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
@@ -897,7 +897,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
-        self.databases.collection().close_fork_edge(self.databases.opener(), &self.log.database(parent.0), child.0).await.map(drop)
+        self.databases.collection().close_fork_edge(&self.databases.opener().domain_floor(), &self.log.database(parent.0), child.0).await.map(drop)
     }
 
     async fn close_fork_edge_attempt(
@@ -905,7 +905,7 @@ impl PoolDueWork for NodePoolDueWork {
     ) -> Result<bool> {
         self.databases
             .collection()
-            .close_fork_edge_attempt(self.databases.opener(), &self.log.database(parent.0), child.0, attempt, lower)
+            .close_fork_edge_attempt(&self.databases.opener().domain_floor(), &self.log.database(parent.0), child.0, attempt, lower)
             .await
     }
 

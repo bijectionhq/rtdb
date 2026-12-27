@@ -12,6 +12,7 @@ pub mod row_groups;
 pub mod derived_kinds;
 pub mod catalog;
 pub mod census;
+pub mod domain_reclaim;
 pub mod erasure;
 pub mod errors;
 pub mod expiry_entries;

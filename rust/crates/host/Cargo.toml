@@ -60,7 +60,6 @@ verus = [
     "rtdb-cell-due/verus",
     "rtdb-cell-membership/verus",
     "rtdb-cell-records/verus",
-    "rtdb-collection/verus",
     "rtdb-crypto/verus",
     "rtdb-database/verus",
     "rtdb-domain/verus",
@@ -133,7 +132,6 @@ rtdb-cell.workspace = true
 rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-records.workspace = true
-rtdb-collection.workspace = true
 # The session node that a process serves.
 rtdb-engine.workspace = true
 rtdb-store.workspace = true

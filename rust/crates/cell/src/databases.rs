@@ -15,7 +15,7 @@ use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, Renew
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
 use {rtdb_domain::storage_domain::StorageDomain, rtdb_keys::keyrings::LeaseClock};
-use rtdb_collection::DomainCollection;
+use rtdb_erasure::DomainCollection;
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_membership::membership::{Membership, WorkerPeer};
 use rtdb_identity::network_caps::{Job, MemberDialer};
@@ -89,7 +89,7 @@ pub fn pool_ports(
 }
 
 /// The cell's terminal decisions, as its domain's collection asks whether one retains a database's root.
-pub fn terminal_retention(registers: &DueStore, cell: Cell) -> Arc<dyn rtdb_collection::TerminalRetentionReader> {
+pub fn terminal_retention(registers: &DueStore, cell: Cell) -> Arc<dyn rtdb_erasure::TerminalRetentionReader> {
     Arc::new(CellTerminalRetentionReader { registers: registers.clone(), cell })
 }
 
@@ -99,7 +99,7 @@ struct CellTerminalRetentionReader {
 }
 
 #[async_trait::async_trait]
-impl rtdb_collection::TerminalRetentionReader for CellTerminalRetentionReader {
+impl rtdb_erasure::TerminalRetentionReader for CellTerminalRetentionReader {
     async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
         Ok(rtdb_log::terminal_register::TerminalRegisters::new(self.registers.directory().shared()).terminal(&self.cell, rtdb_store::register::Db(database)).await?
             .is_some_and(|kept| kept.value.retain_until.is_some()

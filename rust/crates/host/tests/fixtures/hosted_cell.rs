@@ -34,7 +34,7 @@ pub struct HostedCell {
     pub buffers: Arc<BufferPool>,
     logs: CellLogs,
     /// The domain's collection, which deletes through the leaf's retirement.
-    collection: Arc<rtdb_collection::DomainCollection>,
+    collection: Arc<rtdb_erasure::DomainCollection>,
     /// The provider leaf the domain is opened at, for a test that loses objects past the domain's retirement.
     leaf: Arc<MemoryBlobStore>,
     /// The clock the cell's keyrings and masking marks are leased on.
@@ -198,13 +198,13 @@ impl HostedCell {
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = recorder.clone();
         let due_store = rtdb_cell_due::due_store::DueStore::new(spaces.registers.clone());
         let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
-        let collection = Arc::new(rtdb_collection::DomainCollection::new(
+        let collection = Arc::new(rtdb_erasure::DomainCollection::new(
             ByReachability::new(key_retirement),
-            rtdb_collection::CollectionParts {
+            rtdb_erasure::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
                 keys: keys.clone(),
-                options: rtdb_collection::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
+                options: rtdb_erasure::ErasureOptions::new(settings.pass_resources(), Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: registers.clone(),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
@@ -396,13 +396,13 @@ impl HostedCell {
 
     /// The collection, disposal and erase passes over the cell's domain, deleting through the leaf's retirement.
     pub fn collector(&self) -> Collector {
-        let storage = self.collection.erasure(self.logs.storage());
+        let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
         Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
     }
 
     /// Run the same held-answer traversal with the domain collector's authority.
     pub async fn purge_held_answers(&self, db: Uuid, reaches: impl Fn(&[u8]) -> Result<bool>) -> Result<()> {
-        let storage = self.collection.erasure(self.logs.storage());
+        let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
         rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.store().ephemeral_custody(), db, storage.object_names(db).await?)
             .purge_matching(self.store(), storage.object_retirement(), |_, body| reaches(body)).await
     }
@@ -414,14 +414,14 @@ impl HostedCell {
 
     /// The domain's collection audit of `db_id`, read at once: it never deletes or starts a pass.
     pub async fn audit(&self, db_id: Uuid) -> Result<rtdb_erasure::Audit> {
-        let storage = self.collection.erasure(self.logs.storage());
+        let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
         rtdb_erasure::Reclamation::over(&storage, self.logs.keeper_time(db_id)).audit_for_test(db_id).await
     }
 
     /// One collection pass of `db_id` over the cell's domain ([`rtdb_erasure::Reclamation::collect_db`]), read through the
     /// observer's log: what the reclamation liveness oracle runs to quiescence.
     pub async fn collect(&self, db_id: Uuid) -> Result<rtdb_erasure::Collected> {
-        let storage = self.collection.erasure(self.logs.storage());
+        let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
         self.collection.reclamation(&storage, self.logs.keeper_time(db_id)).collect_db(&self.logs.observer(db_id)).await
     }
 

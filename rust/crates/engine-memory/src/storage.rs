@@ -8,7 +8,7 @@ use logkeeper::{LogConfig, Objects};
 use logkeeper_contract::{ClockBounds, HeadReads, Heads, NodeId, Replication, SegmentReads};
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_collection::{CollectionParts, DomainCollection, KeeperErasureTime};
+use rtdb_erasure::{CollectionParts, DomainCollection};
 use rtdb_domain::{names::CellName, placement::{PoolId, Scope}};
 use rtdb_effects::Effects;
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
@@ -26,7 +26,7 @@ use rtdb_maintenance::{MergeConfig, jobs::{DomainJobs, JobDispatcher, JobReply, 
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, erasure_time::KeeperErasureTime};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -220,7 +220,7 @@ impl Storage {
             domain: domain.clone(),
             units: units.clone(),
             keys: Arc::clone(&service),
-            options: rtdb_collection::erasure_options(&settings, DISPOSAL_PACE, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
+            options: rtdb_erasure::ErasureOptions::new(settings.pass_resources(), DISPOSAL_PACE, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
             registers: registers.clone(),
             incidents: Arc::clone(&incidents),
             terminals: None,

@@ -5,7 +5,7 @@
     "rust/crates/iam/src/lib.rs",
     "rust/crates/query-operators/src/expressions.rs",
     "rust/crates/query-operators/src/expressions/lists.rs",
-    "rust/crates/collection/src/lib.rs",
+    "rust/crates/erasure/src/domain_collection.rs",
     "rust/crates/telemetry/src/logging.rs",
     "rust/crates/deploy/src/deployment.rs"
   ],
@@ -55,7 +55,7 @@
     "proof::expressions_step::one_window": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::expressions_step::window_end": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::expressions_step::answers_whole": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::collection_step::retains_root": "rust/crates/collection/src/collection_step.rs",
+    "proof::collection_step::retains_root": "rust/crates/erasure/src/domain_collection/collection_step.rs",
     "proof::logging_step::is_incident": "rust/crates/telemetry/src/logging/logging_step.rs",
     "proof::logging_step::is_written": "rust/crates/telemetry/src/logging/logging_step.rs",
     "proof::logging_step::setting": "rust/crates/telemetry/src/logging/logging_step.rs",
@@ -693,14 +693,14 @@
       "defect": "Retains every root in a domain that keeps no terminal decisions.",
       "mutate": [
         {
-          "file": "rust/crates/collection/src/collection_step.rs",
+          "file": "rust/crates/erasure/src/domain_collection/collection_step.rs",
           "find": "        None => false,",
           "replace": "        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/collection/src/collection_step.rs",
+          "file": "rust/crates/erasure/src/domain_collection/collection_step.rs",
           "function": "retains_root",
           "category": "postcondition not satisfied"
         }

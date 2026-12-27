@@ -112,7 +112,7 @@ impl FakeStorage {
     /// The domain's passes, as the node's due work builds them.
     pub fn erasure(&self) -> rtdb_erasure::ErasureStorage {
         let databases = self.databases();
-        databases.collection.erasure(&databases.opener)
+        databases.collection.erasure_for(&databases.opener.domain_floor())
     }
 
     /// The storage domain's databases: an opener and collection over a [`MemoryBlobStore`] leaf opened through
@@ -152,14 +152,14 @@ impl FakeStorage {
                 LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
             let domain = StorageDomain::new("test").unwrap();
             let incidents: Arc<dyn rtdb_observe::IncidentSink> = self.incidents.clone();
-            let collection = Arc::new(rtdb_collection::DomainCollection::new(
+            let collection = Arc::new(rtdb_erasure::DomainCollection::new(
                 ByReachability::new(key_retirement),
-                rtdb_collection::CollectionParts {
+                rtdb_erasure::CollectionParts {
                     domain: domain.clone(),
                     units: units.clone(),
                     keys: keys.clone(),
-                    options: rtdb_collection::erasure_options(
-                        &settings,
+                    options: rtdb_erasure::ErasureOptions::new(
+                        settings.pass_resources(),
                         Duration::from_secs(5 * 60),
                         rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
                     ),
@@ -205,7 +205,7 @@ impl FakeStorage {
 
 struct TestDatabases {
     opener: DatabaseOpener,
-    collection: Arc<rtdb_collection::DomainCollection>,
+    collection: Arc<rtdb_erasure::DomainCollection>,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
 }
 
@@ -223,7 +223,7 @@ impl WriterDatabases for TestDatabases {
         &self.opener
     }
 
-    fn collection(&self) -> &rtdb_collection::DomainCollection {
+    fn collection(&self) -> &rtdb_erasure::DomainCollection {
         &self.collection
     }
 

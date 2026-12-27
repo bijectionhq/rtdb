@@ -1099,7 +1099,7 @@ class HistoryShellTests(ShellCase):
              'EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, settings.legal_erasure_bound,',
              ('EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,',)),
             ("the removal job is judged on the keepers' witness of its pool, never this node's clock (K11, X20)",
-             'Arc::new(rtdb_collection::KeeperErasureTime::over(own_log.clone())),',
+             'Arc::new(rtdb_writer::erasure_time::KeeperErasureTime::over(own_log.clone())),',
              ('Arc::clone(&settings.wall),',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

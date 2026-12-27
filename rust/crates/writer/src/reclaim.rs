@@ -4,11 +4,9 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-pub use rtdb_fold_persisted::catalog::roots::SuccessorSource;
-
 use rtdb_blob::{Dated, Listing, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::history::DbHead;
+use rtdb_fold_persisted::{domain_reclaim::DisposalProgress, history::DbHead};
 use rtdb_reclaim::{
     CatalogRoot, Claims, ColdManifestInventory, Coverage, KeepReason, MissingColdEvidence, ReachEvidence, ReachReaders,
     RemovalDecision, RootSet, Unneeded, decide_cold_object_removal, reach_with_cold,
@@ -20,15 +18,6 @@ use uuid::Uuid;
 #[path = "reclaim_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reclaim_step;
-
-/// What one pass of disposing an ended database reported (SHARD-v2 R1): [`Self::Gone`] once every segment drop settled,
-/// cleanup finished and its permanent disposal receipt is published with its key leases past; otherwise [`Self::Pending`],
-/// which a later pass finishes (a deferred step, a lease or retention not yet past).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DisposalProgress {
-    Gone,
-    Pending,
-}
 
 /// The collection and erase passes a writer asks for: after it raises its restorable floor, and once an erase it
 /// admitted needs its pass.
@@ -67,46 +56,6 @@ pub trait WriterReclaim: Send + Sync {
     /// database takes: each segment dropped through the drop-intent journal, cleanup finished and the receipt published.
     /// Every step resumes after a crash, so the call is repeated until it answers [`DisposalProgress::Gone`].
     async fn dispose_ended(&self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalProgress>;
-}
-
-/// The domain's collection and erase passes, as a writer asks for them through [`WriterReclaim`],
-/// and the successors its erase jobs recorded, which every database's heads and jobs read its files
-/// through. Each call supplies a standalone [`crate::parked_floor::ParkedFloor`] reader so
-/// collection reads a parked database's floor independently of the writer opener.
-#[async_trait::async_trait]
-pub trait DomainReclaim: SuccessorSource {
-    async fn admit_pending(&self, floor: &crate::parked_floor::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()>;
-
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows>;
-
-    /// Deletes what `log`'s database's roots retired that nothing current in its lineage still reaches, as of `head`.
-    async fn collect(
-        &self, floor: &crate::parked_floor::ParkedFloor, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
-    ) -> Result<()>;
-
-    /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
-    async fn run_erasures(&self, floor: &crate::parked_floor::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
-
-    /// [`WriterReclaim::owe_root`].
-    async fn owe_root(
-        &self, floor: &crate::parked_floor::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
-    ) -> Result<()>;
-
-    /// [`WriterReclaim::page_kept_suspension`].
-    async fn page_kept_suspension(
-        &self, floor: &crate::parked_floor::ParkedFloor, time: &rtdb_log::KeeperTime, database: Uuid, end: u64,
-        erase_by: rtdb_value::timestamp::Timestamp,
-    );
-
-    /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11). A domain that runs no removal job keeps no
-    /// standing, so every database of it is on track and none is throttled.
-    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind>;
-
-    /// [`WriterReclaim::dispose_ended`] over `floor`. A domain that disposes of no database leaves the disposal pending.
-    async fn dispose_ended(
-        &self, floor: &crate::parked_floor::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
-    ) -> Result<DisposalProgress>;
 }
 
 /// Partitioned removal decisions for one cold-aware garbage-collection pass.

@@ -273,7 +273,7 @@
     },
     {
       "paths": [
-        "rust/crates/collection/src/lib.rs"
+        "rust/crates/erasure/src/domain_collection.rs"
       ],
       "require": {
         "a domain's writers read the standing its removal job writes, by database (K11)": "self\\.reach\\.behind\\(\\)\\.of\\(database\\)"
@@ -383,7 +383,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the removal job is judged on the keepers' witness of its pool, never this node's clock (K11, X20)": "Arc::new\\(rtdb_collection::KeeperErasureTime::over\\(own_log\\.clone\\(\\)\\)\\),"
+        "the removal job is judged on the keepers' witness of its pool, never this node's clock (K11, X20)": "Arc::new\\(rtdb_writer::erasure_time::KeeperErasureTime::over\\(own_log\\.clone\\(\\)\\)\\),"
       }
     },
     {

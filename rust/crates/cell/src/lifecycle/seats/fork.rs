@@ -231,7 +231,7 @@ impl Seats {
 
     /// Closes the edge of a fork that a retry found born. Its timer closes one that stays open.
     async fn close_replayed_edge(&self, parent: Db, child: Db) {
-        if !self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.unwrap_or(false) {
+        if !self.databases.collection().close_fork_edge(&self.databases.opener().domain_floor(), &self.log(parent), child.0).await.unwrap_or(false) {
             tracing::warn!(%child, "A settled fork's edge stays open until its timer");
         }
     }
@@ -389,7 +389,7 @@ impl Seats {
     pub(super) async fn settle_fork_edge(&self, edge: &ArmedForkEdge, collect: bool) {
         let opener = self.databases.opener();
         let closed = if collect {
-            self.databases.collection().close_fork_edge(opener, &self.log(edge.parent), edge.child.0).await
+            self.databases.collection().close_fork_edge(&opener.domain_floor(), &self.log(edge.parent), edge.child.0).await
         } else {
             rtdb_lineage::lineage::close_edge(opener.buffers().object_store().as_ref(), edge.parent.0, edge.child.0).await
         };

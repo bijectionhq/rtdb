@@ -31,7 +31,7 @@ pub struct HostedCell {
     pub buffers: Arc<BufferPool>,
     logs: CellLogs,
     /// The domain's collection, which deletes through the leaf's retirement.
-    collection: Arc<rtdb_collection::DomainCollection>,
+    collection: Arc<rtdb_erasure::DomainCollection>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
 }
@@ -66,13 +66,13 @@ impl HostedCell {
         let (keys, key_retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-        let collection = Arc::new(rtdb_collection::DomainCollection::new(
+        let collection = Arc::new(rtdb_erasure::DomainCollection::new(
             ByReachability::new(key_retirement),
-            rtdb_collection::CollectionParts {
+            rtdb_erasure::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
                 keys: keys.clone(),
-                options: rtdb_collection::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
+                options: rtdb_erasure::ErasureOptions::new(settings.pass_resources(), Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: rtdb_store::register::RegisterStore::new(spaces.registers),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
@@ -151,12 +151,12 @@ impl HostedCell {
 
     /// The collection, disposal and erase passes over the cell's domain, deleting through the leaf's retirement.
     pub fn collector(&self) -> Collector {
-        let storage = self.collection.erasure(self.logs.storage());
+        let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
         Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
     }
 
     pub fn object_retirement(&self) -> ObjectRetirement {
-        self.collection.erasure(self.logs.storage()).object_retirement().clone()
+        self.collection.erasure_for(&self.logs.storage().domain_floor()).object_retirement().clone()
     }
 
     /// The cell's databases' heads and segments, for their keepers' clocks and for a node that calls them through a

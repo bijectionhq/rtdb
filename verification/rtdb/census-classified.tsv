@@ -8135,38 +8135,38 @@ rust/crates/codec-derive/src/lib.rs	untagged	shell	fills one template
 rust/crates/codec-derive/src/lib.rs	variant_arms	shell	reads the shape of each variant behind its tag
 rust/crates/codec-derive/src/lib.rs	variant_tags	shell	declares_alike, tag_of and is_free decide; words their refusals
 rust/crates/codec-derive/src/lib.rs	variant_tags	shell	variant_tag of the verified derive_step decides; words its refusals
+rust/crates/erasure/src/domain_collection.rs	admit_pending	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	arm_frames	shell	destroy_frames names the due time; the reporter arms it; open callees: destroy_frames (cell/src/node_dues.rs)
+rust/crates/erasure/src/domain_collection.rs	arm_rewrite	shell	rewrite_condemned names the due time; the reporter arms it
+rust/crates/erasure/src/domain_collection.rs	clear_ended	shell	passes the call to the reporter; open callees: clear_ended_row_deadlines (dues/src/lib.rs)
+rust/crates/erasure/src/domain_collection.rs	clear_late_writes	shell	passes its arguments to the erasure reach
+rust/crates/erasure/src/domain_collection.rs	close_fork_edge	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	close_fork_edge_attempt	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	collect	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	collect_parked	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	damaged_members	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	dispose	shell	passes the call to dispose_ordered
+rust/crates/erasure/src/domain_collection.rs	dispose_ended	shell	passes the call to the reach and maps its step to the progress of the writer
+rust/crates/erasure/src/domain_collection.rs	erase_collector	shell	makes a collector over erasure_for and gives it the follow-ups of the reporter, if the floor has one
+rust/crates/erasure/src/domain_collection.rs	erasure	shell	passes the parked floor of the opener to erasure_for
+rust/crates/erasure/src/domain_collection.rs	erasure_behind	shell	asks the registry for the standing of the database
+rust/crates/erasure/src/domain_collection.rs	fork_staging	shell	makes the staging of one database over its own objects and domain
+rust/crates/erasure/src/domain_collection.rs	history_writer_needed	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	holds_deadline_of	shell	passes the call to the reporter
+rust/crates/erasure/src/domain_collection.rs	new	shell	takes the parts of a collection into the fields that name them
+rust/crates/writer/src/erasure_time.rs	over	shell	takes the log of the pool and begins without any witness
+rust/crates/erasure/src/domain_collection.rs	owe_root	shell	passes the call to the erasure reach
+rust/crates/erasure/src/domain_collection.rs	page_kept_suspension	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	page_unfinished_drop	shell	passes the call to the reach; open callees: page_unfinished_drop (cell/src/disposal.rs)
+rust/crates/erasure/src/domain_collection.rs	purge_simulated_answers	shell	for simulations only: purges every held answer of the database
+rust/crates/erasure/src/domain_collection.rs	retains_terminal_root	shell	asks the terminal decisions, where the domain keeps them; retains_root decides
+rust/crates/erasure/src/domain_collection.rs	retention_floor	shell	passes the call to the floor
+rust/crates/erasure/src/domain_collection.rs	run_erasures	shell	passes the call to erase_collector
+rust/crates/erasure/src/domain_collection.rs	simulated_live_registration	shell	for simulations only: reads the last registration that was observed for the database
+rust/crates/erasure/src/domain_collection.rs	successors_through	shell	passes the call to the reach
+rust/crates/erasure/src/domain_collection.rs	withdraw_late_birth	shell	passes the call to the collection records
+rust/crates/writer/src/erasure_time.rs	witnessed_lower	shell	keeps one keeper witness for each database and gives its lower bound, or none where the witness fails; open callees: witness (log)
 rust/crates/codec-derive/src/lib.rs	writer	shell	Emits the tag_commit template for one variant and its supplied fallback.
-rust/crates/collection/src/lib.rs	admit_pending	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	arm_frames	shell	destroy_frames names the due time; the reporter arms it; open callees: destroy_frames (cell/src/node_dues.rs)
-rust/crates/collection/src/lib.rs	arm_rewrite	shell	rewrite_condemned names the due time; the reporter arms it
-rust/crates/collection/src/lib.rs	clear_ended	shell	passes the call to the reporter; open callees: clear_ended_row_deadlines (dues/src/lib.rs)
-rust/crates/collection/src/lib.rs	clear_late_writes	shell	passes its arguments to the erasure reach
-rust/crates/collection/src/lib.rs	close_fork_edge	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	close_fork_edge_attempt	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	collect	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	collect_parked	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	damaged_members	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	dispose	shell	passes the call to dispose_ordered
-rust/crates/collection/src/lib.rs	dispose_ended	shell	passes the call to the reach and maps its step to the progress of the writer
-rust/crates/collection/src/lib.rs	erase_collector	shell	makes a collector over erasure_for and gives it the follow-ups of the reporter, if the floor has one
-rust/crates/collection/src/lib.rs	erasure	shell	passes the parked floor of the opener to erasure_for
-rust/crates/collection/src/lib.rs	erasure_behind	shell	asks the registry for the standing of the database
-rust/crates/collection/src/lib.rs	fork_staging	shell	makes the staging of one database over its own objects and domain
-rust/crates/collection/src/lib.rs	history_writer_needed	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	holds_deadline_of	shell	passes the call to the reporter
-rust/crates/collection/src/lib.rs	new	shell	takes the parts of a collection into the fields that name them
-rust/crates/collection/src/lib.rs	over	shell	takes the log of the pool and begins without any witness
-rust/crates/collection/src/lib.rs	owe_root	shell	passes the call to the erasure reach
-rust/crates/collection/src/lib.rs	page_kept_suspension	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	page_unfinished_drop	shell	passes the call to the reach; open callees: page_unfinished_drop (cell/src/disposal.rs)
-rust/crates/collection/src/lib.rs	purge_simulated_answers	shell	for simulations only: purges every held answer of the database
-rust/crates/collection/src/lib.rs	retains_terminal_root	shell	asks the terminal decisions, where the domain keeps them; retains_root decides
-rust/crates/collection/src/lib.rs	retention_floor	shell	passes the call to the floor
-rust/crates/collection/src/lib.rs	run_erasures	shell	passes the call to erase_collector
-rust/crates/collection/src/lib.rs	simulated_live_registration	shell	for simulations only: reads the last registration that was observed for the database
-rust/crates/collection/src/lib.rs	successors_through	shell	passes the call to the reach
-rust/crates/collection/src/lib.rs	withdraw_late_birth	shell	passes the call to the collection records
-rust/crates/collection/src/lib.rs	witnessed_lower	shell	keeps one keeper witness for each database and gives its lower bound, or none where the witness fails; open callees: witness (log)
 rust/crates/columnar/src/apply.rs	admit	shell	extends the reservation that only the caller holds
 rust/crates/columnar/src/apply.rs	admit_vector	shell	vector_charge gives the charge
 rust/crates/columnar/src/apply.rs	append_lists	shell	fourfold and is_nullable decide charges and nullability; builds the list array

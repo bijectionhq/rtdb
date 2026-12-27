@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_log::{PoolLog, segment_log::SegmentLog};
-use rtdb_fold_persisted::catalog::roots::SuccessorSource;
+use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, PassResources}};
 use rtdb_row_deadlines::DeadlineStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, database_keys::DatabaseKeys};
@@ -23,7 +23,6 @@ mod opener_step;
 
 use crate::parked_floor::{ParkedFloor, ParkedFloorParts};
 use crate::pipeline::{WriterCore, seat::TerminalRead};
-use crate::reclaim::DomainReclaim;
 use crate::{WriterOptions, WriterHandle};
 pub use crate::policy::{CensusFenceReader, ReservationLimitsReader, ReservationPolicy};
 
@@ -81,6 +80,18 @@ impl DatabaseSettings {
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound,
             erase_inflight,
+        }
+    }
+
+    /// What the domain's collection and erase passes share with its writers.
+    pub fn pass_resources(&self) -> PassResources {
+        PassResources {
+            cache_bytes: self.cache_bytes,
+            memory: Arc::clone(&self.memory),
+            buffer_bytes: self.buffer_bytes,
+            monotonic: Arc::clone(&self.monotonic),
+            wall: Arc::clone(&self.wall),
+            lineage_secrets: Arc::clone(&self.lineage_secrets),
         }
     }
 }
@@ -641,6 +652,9 @@ impl DatabaseOpener {
         })
     }
 
+    /// [`Self::parked_floor`], as the domain's passes take it.
+    pub fn domain_floor(&self) -> Arc<dyn DomainFloor> { Arc::new(self.parked_floor()) }
+
     /// The newest root object of `db` in this domain's units: a root it cut, or the birth root it was created with.
     pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_fold_persisted::durable_roots::ColdImage>> {
         rtdb_fold_persisted::durable_roots::newest_object(self.store.as_ref(), db).await
@@ -654,11 +668,11 @@ impl DatabaseOpener {
 }
 
 /// Each database the opener opens asks the domain's [`DomainReclaim`] through this port, supplying a standalone
-/// [`ParkedFloor`] reader so collection inspects parked floors independently of the opener.
+/// [`DomainFloor`] so collection inspects parked floors independently of the opener.
 #[async_trait::async_trait]
 impl crate::reclaim::WriterReclaim for DatabaseOpener {
     async fn admit_pending(&self, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
-        self.reclaim.admit_pending(&self.parked_floor(), db, through, digest).await
+        self.reclaim.admit_pending(&self.domain_floor(), db, through, digest).await
     }
 
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> {
@@ -668,22 +682,22 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
     async fn collect(
         &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
-        self.reclaim.collect(&self.parked_floor(), log, head).await
+        self.reclaim.collect(&self.domain_floor(), log, head).await
     }
 
 
     async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
-        self.reclaim.run_erasures(&self.parked_floor(), time, issuer).await
+        self.reclaim.run_erasures(&self.domain_floor(), time, issuer).await
     }
 
     async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()> {
-        self.reclaim.owe_root(&self.parked_floor(), issuer, database, root, masked).await
+        self.reclaim.owe_root(&self.domain_floor(), issuer, database, root, masked).await
     }
 
     async fn page_kept_suspension(
         &self, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
     ) {
-        self.reclaim.page_kept_suspension(&self.parked_floor(), time, database, end, erase_by).await;
+        self.reclaim.page_kept_suspension(&self.domain_floor(), time, database, end, erase_by).await;
     }
 
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
@@ -692,8 +706,8 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
 
     async fn dispose_ended(
         &self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
-    ) -> Result<crate::reclaim::DisposalProgress> {
-        self.reclaim.dispose_ended(&self.parked_floor(), pool, ended).await
+    ) -> Result<DisposalProgress> {
+        self.reclaim.dispose_ended(&self.domain_floor(), pool, ended).await
     }
 
 }
@@ -763,7 +777,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl DomainReclaim for Retiring {
-        async fn admit_pending(&self, _: &ParkedFloor, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
+        async fn admit_pending(&self, _: &Arc<dyn DomainFloor>, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
             unreachable!()
         }
 
@@ -772,30 +786,30 @@ mod tests {
         }
 
         async fn collect(
-            &self, _: &ParkedFloor, _: &rtdb_log::DatabaseLog,
+            &self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::DatabaseLog,
             _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
         ) -> Result<()> {
             unreachable!()
         }
 
-        async fn run_erasures(&self, _: &ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
+        async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
             unreachable!()
         }
 
-        async fn owe_root(&self, _: &ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
+        async fn owe_root(&self, _: &Arc<dyn DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
             unreachable!()
         }
 
         async fn page_kept_suspension(
-            &self, _: &ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
+            &self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
         ) {
             unreachable!()
         }
         fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
         async fn dispose_ended(
-            &self, _: &crate::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
-        ) -> Result<crate::reclaim::DisposalProgress> {
-            Ok(crate::reclaim::DisposalProgress::Pending)
+            &self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+        ) -> Result<DisposalProgress> {
+            Ok(DisposalProgress::Pending)
         }
     }
 

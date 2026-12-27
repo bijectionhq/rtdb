@@ -25481,19 +25481,6 @@
         "rust/crates/client/src/hedge_step.rs"
       ]
     },
-    "rust/crates/collection": {
-      "required": {
-        "rtdb_collection::collection_step::retains_root": "rust/crates/collection/src/collection_step.rs"
-      },
-      "controls": {
-        "w15_c03_collection_retains_root": {
-          "function": "rtdb_collection::collection_step::retains_root",
-          "file": "rust/crates/collection/src/collection_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
-        }
-      }
-    },
     "rust/crates/columnar": {
       "required": {
         "rtdb_columnar::apply::apply_step::column_charge": "rust/crates/columnar/src/apply/apply_step.rs",
@@ -36909,6 +36896,7 @@
         "rtdb_erasure::audits::answers_each": "rust/crates/erasure/src/audits.rs",
         "rtdb_erasure::audits::joined": "rust/crates/erasure/src/audits.rs",
         "rtdb_erasure::audits::names": "rust/crates/erasure/src/audits.rs",
+        "rtdb_erasure::domain_collection::collection_step::retains_root": "rust/crates/erasure/src/domain_collection/collection_step.rs",
         "rtdb_erasure::footprint::footprint_step::is_touched": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::may_be_in": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::names_pages": "rust/crates/erasure/src/footprint_step.rs",
@@ -40051,6 +40039,12 @@
           "file": "rust/crates/erasure/src/pending_retirements/late.rs",
           "find": "if elapsed > prior { elapsed } else { prior }",
           "replace": "if elapsed < prior { elapsed } else { prior }"
+        },
+        "w15_c03_collection_retains_root": {
+          "function": "rtdb_erasure::domain_collection::collection_step::retains_root",
+          "file": "rust/crates/erasure/src/domain_collection/collection_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
         }
       }
     },

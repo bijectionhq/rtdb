@@ -33,7 +33,7 @@
 //! label, a hold or its copies, an instant series, a text index with its samples and corrections, a staged payload, a
 //! change interest, a pin or its release, a raised floor, a cold archive, a schema upgrade, a revocation, or anything of a fork.
 
-use rtdb_fold_persisted::sections::FOLD_ENCODER;
+use rtdb_fold_persisted::{domain_reclaim::DomainReclaim as _, sections::FOLD_ENCODER};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_observe::recording::IncidentRecorder;
 use rtdb_keys::names::LineageId;
@@ -320,30 +320,28 @@ impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for NoneFollowed {
     }
 }
 
-struct NoopCollection(rtdb_unit_store::retirement::ObjectRetirement);
+/// The domain's collection, of which a writer reaches the admission of a pending root alone.
+struct NoopCollection(rtdb_erasure::DomainCollection);
 
 #[async_trait::async_trait]
-impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
-    async fn admit_pending(&self, floor: &crate::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> rtdb_value::error::Result<()> {
-        let storage = crate::test_support::cell::erasure_storage(
-            floor, rtdb_store::register::RegisterStore::in_memory(), self.0.clone(),
-        );
-        rtdb_erasure::ByReachability::without_retirement().admit_pending(&storage, db, through, digest).await
+impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoopCollection {
+    async fn admit_pending(&self, floor: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+        self.0.admit_pending(floor, db, through, digest).await
     }
 
     async fn collect(
-        &self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::DatabaseLog,
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::DatabaseLog,
         _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> { Ok(()) }
-    async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
-    async fn owe_root(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
-    async fn page_kept_suspension(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp) {}
+    async fn run_erasures(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+    async fn owe_root(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
+    async fn page_kept_suspension(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp) {}
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
     async fn dispose_ended(
-        &self, _: &crate::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
-    ) -> Result<crate::reclaim::DisposalProgress> {
-        Ok(crate::reclaim::DisposalProgress::Pending)
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+    ) -> Result<rtdb_fold_persisted::domain_reclaim::DisposalProgress> {
+        Ok(rtdb_fold_persisted::domain_reclaim::DisposalProgress::Pending)
     }
 }
 
@@ -398,16 +396,32 @@ impl DifferentialCell {
             rtdb_store::register::RegisterStore::in_memory(),
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
         );
-        let reclaim = Arc::new(NoopCollection(rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement))));
+        let keys = Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()));
+        let incidents = Arc::new(IncidentRecorder::default());
+        let reclaim = Arc::new(NoopCollection(rtdb_erasure::DomainCollection::new(
+            rtdb_erasure::ByReachability::without_retirement(),
+            rtdb_erasure::CollectionParts {
+                domain: domain.clone(),
+                units: units.clone(),
+                keys: keys.clone(),
+                options: rtdb_erasure::ErasureOptions::new(
+                    settings.pass_resources(), std::time::Duration::from_secs(60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+                ),
+                registers: rtdb_store::register::RegisterStore::in_memory(),
+                incidents: incidents.clone(),
+                terminals: None,
+                objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement)),
+            },
+        )));
         let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
             replication: logkeeper_contract::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
-            keys: Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy())),
+            keys,
             settings: settings.clone(),
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
-            incidents: Arc::new(IncidentRecorder::default()),
+            incidents,
             reclaim: reclaim.clone(),
             ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..rtdb_writer::PoolPorts::isolated() },
         }).expect("fresh root cache");

@@ -24,7 +24,6 @@ logkeeper-effects.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
-rtdb-collection.workspace = true
 rtdb-database.workspace = true
 rtdb-domain.workspace = true
 rtdb-dues.workspace = true

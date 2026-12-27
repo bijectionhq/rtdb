@@ -1,21 +1,12 @@
-//! The storage domain's collection side: `rtdb-erasure`'s writer-independent [`ByReachability`] executor over the
-//! domain's units and reclaim registers, serving `rtdb-writer`'s [`DomainReclaim`] port and whoever keeps the domain's
-//! duties: a cell's disposal, parked collection, fork-edge closing and erase timers, or a process with one database.
-
-#![recursion_limit = "256"]
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+//! The collection side of a storage domain: the [`ByReachability`] executor over the domain's units and reclaim registers. It
+//! answers the [`DomainReclaim`] port of the domain's writers, and serves whoever keeps the domain's duties: a cell's disposal,
+//! parked collection, fork-edge closing and erase timers, or a process with one database.
 
 use std::sync::Arc;
 
-use rtdb_erasure::{ByReachability, Collected, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 use rtdb_catalog::Successors;
-use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
+use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource}, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim}};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
-use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 use rtdb_observe::IncidentSink;
 use rtdb_log::ended::LogEnded;
 use rtdb_store::{fork_upload::staging::ForkStaging, register::Db};
@@ -24,8 +15,9 @@ use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_value::{error::Result, timestamp::Timestamp};
-use rtdb_writer::{DatabaseOpener, DatabaseSettings, ParkedFloor, reclaim::DomainReclaim};
 use uuid::Uuid;
+
+use crate::{ByReachability, Collected, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection_step;
@@ -72,23 +64,7 @@ pub struct DomainCollection {
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
     objects: ObjectRetirement,
     retirement_windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>,
-    pending_retirements: Arc<rtdb_erasure::PendingRetirements>,
-}
-
-/// The erase and collection settings of a domain whose databases are opened with `settings`.
-pub fn erasure_options(
-    settings: &DatabaseSettings, disposal_pace: std::time::Duration, erase_audit_pages: usize,
-) -> ErasureOptions {
-    ErasureOptions {
-        cache_bytes: settings.cache_bytes,
-        memory: Arc::clone(&settings.memory),
-        buffer_bytes: settings.buffer_bytes,
-        monotonic: Arc::clone(&settings.monotonic),
-        wall: Arc::clone(&settings.wall),
-        disposal_pace,
-        lineage_secrets: Arc::clone(&settings.lineage_secrets),
-        erase_audit_pages,
-    }
+    pending_retirements: Arc<crate::PendingRetirements>,
 }
 
 impl DomainCollection {
@@ -96,7 +72,7 @@ impl DomainCollection {
         let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let families = rtdb_lineage::birth_records::family_secrets(Arc::clone(&store), Arc::clone(units.keys().lineages()));
-        let pending_retirements = Arc::new(rtdb_erasure::PendingRetirements::new(Arc::clone(&options.wall)));
+        let pending_retirements = Arc::new(crate::PendingRetirements::new(Arc::clone(&options.wall)));
         Self {
             #[cfg(feature = "test-support")]
             last_live: Default::default(),
@@ -111,15 +87,10 @@ impl DomainCollection {
     }
 
     /// The erases that this node's collection passes found waiting for their retirement.
-    pub fn pending_retirements(&self) -> &Arc<rtdb_erasure::PendingRetirements> { &self.pending_retirements }
+    pub fn pending_retirements(&self) -> &Arc<crate::PendingRetirements> { &self.pending_retirements }
 
-    /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `opener`.
-    pub fn erasure(&self, opener: &DatabaseOpener) -> ErasureStorage {
-        self.erasure_for(&opener.parked_floor())
-    }
-
-    /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `floor`.
-    pub fn erasure_for(&self, floor: &ParkedFloor) -> ErasureStorage {
+    /// The storage that the domain's passes run over, reading a parked database's floor through `floor`.
+    pub fn erasure_for(&self, floor: &Arc<dyn DomainFloor>) -> ErasureStorage {
         ErasureStorage::new(
             self.domain.clone(),
             Arc::clone(&self.store),
@@ -129,9 +100,9 @@ impl DomainCollection {
             self.units.clone(),
             self.registers.clone(),
             Arc::clone(&self.incidents),
-            Arc::new(OpenedParkedFloor { floor: floor.clone(), terminals: self.terminals.clone() }),
+            Arc::new(OpenedParkedFloor { floor: Arc::clone(floor), terminals: self.terminals.clone() }),
             self.objects.clone(),
-        ).with_deadline_copies(floor.due_reporter().map(|reporter| -> Arc<dyn rtdb_erasure::DeadlineCopies> {
+        ).with_deadline_copies(floor.due_reporter().map(|reporter| -> Arc<dyn crate::DeadlineCopies> {
             Arc::new(PoolDeadlineCopies { reporter: Arc::clone(reporter), memory: Arc::clone(&self.options.memory) })
         })).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
             .with_pending_retirements(Arc::clone(&self.pending_retirements))
@@ -141,7 +112,7 @@ impl DomainCollection {
 
     /// The collection passes that a test runs by hand over `erasure`, with the capability of the domain.
     #[cfg(feature = "test-support")]
-    pub fn reclamation<'a>(&'a self, erasure: &'a ErasureStorage, time: KeeperTime) -> rtdb_erasure::Reclamation<'a> {
+    pub fn reclamation<'a>(&'a self, erasure: &'a ErasureStorage, time: KeeperTime) -> crate::Reclamation<'a> {
         self.reach.reclamation(erasure, time)
     }
 
@@ -155,8 +126,8 @@ impl DomainCollection {
     }
 
     /// The collector of the erases that this process issued. What it leaves to do is armed through the reporter of `floor`.
-    pub fn erase_collector(&self, floor: &ParkedFloor, time: &KeeperTime) -> rtdb_erasure::Collector {
-        let collector = rtdb_erasure::Collector::over(&self.erasure_for(floor), time.clone());
+    pub fn erase_collector(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime) -> crate::Collector {
+        let collector = crate::Collector::over(&self.erasure_for(floor), time.clone());
         match floor.due_reporter() {
             Some(reporter) => collector.with_follow_ups(Arc::new(FollowUpDues {
                 reporter: Arc::clone(reporter), cell: time.cell().as_str().to_owned(),
@@ -174,33 +145,35 @@ impl DomainCollection {
     }
 
     pub async fn dispose(
-        &self, opener: &DatabaseOpener, pool: &PoolLog, ended: LogEnded, order: rtdb_erasure::DropOrder<'_>,
+        &self, floor: &Arc<dyn DomainFloor>, pool: &PoolLog, ended: LogEnded, order: crate::DropOrder<'_>,
     ) -> Result<DisposalStep> {
-        self.reach.dispose_ordered(&self.erasure(opener), pool, ended, order).await
+        self.reach.dispose_ordered(&self.erasure_for(floor), pool, ended, order).await
     }
 
     pub async fn collect_parked(
-        &self, opener: &DatabaseOpener, pool: &PoolLog, db: Uuid,
+        &self, floor: &Arc<dyn DomainFloor>, pool: &PoolLog, db: Uuid,
     ) -> Result<Collected> {
-        self.reach.collect_parked(&self.erasure(opener), pool, db).await
+        self.reach.collect_parked(&self.erasure_for(floor), pool, db).await
     }
 
-    pub async fn history_writer_needed(&self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>) -> Result<rtdb_erasure::HistoryWriter> {
-        self.reach.history_writer_needed(&self.erasure(opener), log, head, opener.destroyed_stores()).await
+    pub async fn history_writer_needed(
+        &self, floor: &Arc<dyn DomainFloor>, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
+    ) -> Result<crate::HistoryWriter> {
+        self.reach.history_writer_needed(&self.erasure_for(floor), log, head, destroyed).await
     }
 
-    pub async fn damaged_members(&self, opener: &DatabaseOpener, db: Uuid) -> Result<Vec<Uuid>> {
-        self.reach.damaged_members(&self.erasure(opener), db).await
+    pub async fn damaged_members(&self, floor: &Arc<dyn DomainFloor>, db: Uuid) -> Result<Vec<Uuid>> {
+        self.reach.damaged_members(&self.erasure_for(floor), db).await
     }
 
-    pub async fn close_fork_edge(&self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid) -> Result<bool> {
-        self.reach.close_fork_edge(&self.erasure(opener), parent, child).await
+    pub async fn close_fork_edge(&self, floor: &Arc<dyn DomainFloor>, parent: &DatabaseLog, child: Uuid) -> Result<bool> {
+        self.reach.close_fork_edge(&self.erasure_for(floor), parent, child).await
     }
 
     pub async fn close_fork_edge_attempt(
-        &self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_domain::lapse::WitnessedLower,
+        &self, floor: &Arc<dyn DomainFloor>, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<bool> {
-        self.reach.close_fork_edge_attempt(&self.erasure(opener), parent, child, attempt, lower).await
+        self.reach.close_fork_edge_attempt(&self.erasure_for(floor), parent, child, attempt, lower).await
     }
 
     /// Takes back what a birth attempt of the disposed `db` wrote after the sweep
@@ -209,20 +182,20 @@ impl DomainCollection {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).withdraw_late_birth(db, &self.objects).await
     }
 
-    pub async fn page_unfinished_drop(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
-        self.reach.page_unfinished_drop(&self.erasure(opener), time, db, deadline).await;
+    pub async fn page_unfinished_drop(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
+        self.reach.page_unfinished_drop(&self.erasure_for(floor), time, db, deadline).await;
     }
 
     pub async fn clear_late_writes(
-        &self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, settled: &rtdb_reclaim_ledger::collection::DisposalSettled,
+        &self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, db: Uuid, settled: &rtdb_reclaim_ledger::collection::DisposalSettled,
     ) -> Result<bool> {
-        self.reach.clear_late_writes(&self.erasure(opener), time, db, settled).await
+        self.reach.clear_late_writes(&self.erasure_for(floor), time, db, settled).await
     }
 }
 
 #[async_trait::async_trait]
 impl DomainReclaim for DomainCollection {
-    async fn admit_pending(&self, floor: &ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+    async fn admit_pending(&self, floor: &Arc<dyn DomainFloor>, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
         self.reach.admit_pending(&self.erasure_for(floor), db, through, digest).await
     }
 
@@ -230,21 +203,21 @@ impl DomainReclaim for DomainCollection {
         self.retirement_windows.map(rtdb_erase_ledger::retirement::EnabledRetirement::windows)
     }
 
-    async fn collect(&self, floor: &ParkedFloor, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+    async fn collect(&self, floor: &Arc<dyn DomainFloor>, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
         self.reach.collect(&self.erasure_for(floor), log, head).await
     }
 
-    async fn run_erasures(&self, floor: &ParkedFloor, time: &KeeperTime, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         self.erase_collector(floor, time).run_erasures(issuer).await.map(drop)
     }
 
     async fn owe_root(
-        &self, floor: &ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
+        &self, floor: &Arc<dyn DomainFloor>, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
     ) -> Result<()> {
         self.erasure_for(floor).owe_root(issuer, database, root, masked).await
     }
 
-    async fn page_kept_suspension(&self, floor: &ParkedFloor, time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp) {
+    async fn page_kept_suspension(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp) {
         self.reach.page_kept_suspension(&self.erasure_for(floor), time, database, end, erase_by).await;
     }
 
@@ -252,8 +225,7 @@ impl DomainReclaim for DomainCollection {
         self.reach.behind().of(database)
     }
 
-    async fn dispose_ended(&self, floor: &ParkedFloor, pool: &PoolLog, ended: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {
-        use rtdb_writer::reclaim::DisposalProgress;
+    async fn dispose_ended(&self, floor: &Arc<dyn DomainFloor>, pool: &PoolLog, ended: LogEnded) -> Result<DisposalProgress> {
         Ok(match self.reach.dispose(&self.erasure_for(floor), pool, ended).await? {
             DisposalStep::Gone => DisposalProgress::Gone,
             DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,
@@ -268,14 +240,14 @@ struct PoolDeadlineCopies {
 }
 
 #[async_trait::async_trait]
-impl rtdb_erasure::DeadlineCopies for PoolDeadlineCopies {
+impl crate::DeadlineCopies for PoolDeadlineCopies {
     async fn clear_ended(
-        &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&rtdb_row_deadlines::ErasedPlaces>,
+        &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&rtdb_keys::lineage::ErasedPlaces>,
     ) -> Result<rtdb_log::deadline::ReviewedCopies> {
         self.reporter.clear_ended_row_deadlines(cell, database, log, basis, &self.memory).await
     }
 
-    async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &rtdb_row_deadlines::ErasedRows) -> Result<rtdb_erase_ledger::settled::NamedDeadlines> {
+    async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &rtdb_keys::lineage::ErasedRows) -> Result<rtdb_erase_ledger::settled::NamedDeadlines> {
         self.reporter.holds_deadline_of(cell, log, erased, &self.memory).await
     }
 }
@@ -287,13 +259,13 @@ struct FollowUpDues {
 }
 
 #[async_trait::async_trait]
-impl rtdb_erasure::EraseFollowUpDues for FollowUpDues {
-    async fn arm_rewrite(&self, work: rtdb_erasure::RewriteCondemned) -> Result<()> {
+impl crate::EraseFollowUpDues for FollowUpDues {
+    async fn arm_rewrite(&self, work: crate::RewriteCondemned) -> Result<()> {
         let due = rtdb_attachment::due::AfterErase::rewrite_condemned(work.issuer, work.position, work.reader, self.cell.clone(), work.due);
         self.reporter.arm_after_erase(work.issuer, due, work.issuer).await
     }
 
-    async fn arm_frames(&self, work: rtdb_erasure::DestroyFrames) -> Result<()> {
+    async fn arm_frames(&self, work: crate::DestroyFrames) -> Result<()> {
         let due = rtdb_attachment::due::AfterErase::destroy_frames(work.issuer, work.position, work.member, work.due);
         self.reporter.arm_after_erase(work.issuer, due, work.issuer).await
     }
@@ -309,35 +281,9 @@ impl SuccessorSource for DomainCollection {
     }
 }
 
-/// The keepers' time witness the removal job judges its windows and projection by (SHARD-v2 §5.1 K11, X20): a database's
-/// bounded witnessed interval, read through the pool's log, never this node's wall clock.
-pub struct KeeperErasureTime {
-    pool: PoolLog,
-    witnesses: std::sync::Mutex<std::collections::BTreeMap<Uuid, KeeperTime>>,
-}
-
-impl KeeperErasureTime {
-    pub fn over(pool: PoolLog) -> Self { Self { pool, witnesses: std::sync::Mutex::default() } }
-}
-
-#[async_trait::async_trait]
-impl rtdb_maintenance::jobs::ErasureTime for KeeperErasureTime {
-    async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
-        let witness = self.witnesses.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(db).or_insert_with(|| KeeperTime::new(&self.pool.database(db))).clone();
-        match witness.witness().await {
-            Ok(witnessed) => Some(witnessed.lower()),
-            Err(error) => {
-                tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for the physical removal; it judges nothing this pass");
-                None
-            }
-        }
-    }
-}
-
-/// A parked database's floor, read independently of the writer opener through [`ParkedFloor`].
+/// A parked database's floor, read without a writer through [`DomainFloor`].
 struct OpenedParkedFloor {
-    floor: ParkedFloor,
+    floor: Arc<dyn DomainFloor>,
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
 }
 

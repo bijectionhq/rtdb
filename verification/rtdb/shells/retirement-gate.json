@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/collection/src/lib.rs"
+        "rust/crates/erasure/src/domain_collection.rs"
       ],
       "require": {
         "the domain collector setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"

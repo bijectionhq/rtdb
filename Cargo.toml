@@ -26,7 +26,6 @@ default-members = [
     "rust/crates/client",
     "rust/crates/client-api",
     "rust/crates/codec-derive",
-    "rust/crates/collection",
     "rust/crates/columnar",
     "rust/crates/cow-tree",
     "rust/crates/crypto",
@@ -215,7 +214,6 @@ rtdb-tx-contract = { path = "rust/crates/tx-contract" }
 rtdb-resolve = { path = "rust/crates/resolve" }
 rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }
-rtdb-collection = { path = "rust/crates/collection" }
 rtdb-erasure = { path = "rust/crates/erasure" }
 rtdb-local-log = { path = "rust/crates/local-log" }
 rtdb-log = { path = "rust/crates/log" }

@@ -90,12 +90,19 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let (keys, retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
     let domain = StorageDomain::new("test").unwrap();
     let objects = rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(object_retirement));
-    let collection = Arc::new(TestCollection::new(
-        ByReachability::new(retirement),
+    let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+    let collection = Arc::new(TestCollection::new(ByReachability::new(retirement), rtdb_erasure::CollectionParts {
+        domain: domain.clone(),
+        units: units.clone(),
+        keys: keys.clone(),
+        options: rtdb_erasure::ErasureOptions::new(
+            settings.pass_resources(), std::time::Duration::from_secs(60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+        ),
+        registers: rtdb_store::register::RegisterStore::new(spaces.registers),
+        incidents: incidents.clone(),
+        terminals: None,
         objects,
-        &units,
-        rtdb_store::register::RegisterStore::new(spaces.registers),
-    ));
+    }));
     let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
         rtdb_store::register::RegisterStore::in_memory(), domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
     );
@@ -107,7 +114,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         keys,
         settings: settings.clone(),
         parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
-        incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
+        incidents,
         reclaim: collection.clone(),
         ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::isolated() },
     }).expect("fresh root cache");

@@ -347,7 +347,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     }
     struct TestDatabases {
         opener: rtdb_writer::DatabaseOpener,
-        collection: Arc<rtdb_collection::DomainCollection>,
+        collection: Arc<rtdb_erasure::DomainCollection>,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     }
     impl TestDatabases {
@@ -364,7 +364,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
             self.opener.reader_database(db.uuid()).await
         }
         fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
-        fn collection(&self) -> &rtdb_collection::DomainCollection { &self.collection }
+        fn collection(&self) -> &rtdb_erasure::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
         fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
     }
@@ -755,7 +755,7 @@ async fn an_erase_ends_the_armed_interest_of_its_row_and_settles() {
         ports.row_deadline_store = Some(registers.deadlines().clone());
         ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
     });
-    let passes = cell.collection().erasure(&storage);
+    let passes = cell.collection().erasure_for(&storage.domain_floor());
     let logs = cell.logs().with_storage(storage);
     logs.create(DATABASE).await.unwrap();
     let writer = logs.writer(DATABASE, 1).await.unwrap();

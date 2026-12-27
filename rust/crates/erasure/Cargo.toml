@@ -33,13 +33,17 @@ verus = [
     "rtdb-value/verus",
     "rtdb-domain/verus",
     "rtdb-frame-evidence/verus",
+    "rtdb-attachment/verus",
+    "rtdb-dues/verus",
 ]
 
 [dependencies]
 rtdb-recovery-proof.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
+rtdb-attachment.workspace = true
 rtdb-domain.workspace = true
+rtdb-dues.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true

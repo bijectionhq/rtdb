@@ -3774,7 +3774,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_disposal_pages_when_the_drop_register_is_unreadable(self):
         self.check_rejected_replacements(
             "drop-deadline", "a failed drop-register read pages with an unknown deadline",
-            "collection.page_unfinished_drop(opener, &time, db, None).await;", ("",),
+            "collection.page_unfinished_drop(&opener.domain_floor(), &time, db, None).await;", ("",),
         )
         unreadable = "None => true,"
         self.check_rejected_replacements(

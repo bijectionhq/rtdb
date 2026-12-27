@@ -13,7 +13,7 @@ use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::ForkCut;
+use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim}, durable_roots::ForkCut};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, ParkedFloor, PoolPorts, WriterHandle};
 
 use super::cell_logs::CellLogs;
@@ -69,8 +69,9 @@ fn erasure_storage_at(
     ).with_masking_marks(floor.masking_marks().cloned())
 }
 
+/// The domain's collection, which leaves the disposal of an ended database to the test.
 pub(crate) struct TestCollection {
-    reach: rtdb_erasure::ByReachability,
+    domain: rtdb_erasure::DomainCollection,
     objects: ObjectRetirement,
     /// The domain's reclaim registers and fork staging.
     registers: rtdb_store::register::RegisterStore,
@@ -78,69 +79,61 @@ pub(crate) struct TestCollection {
 }
 
 impl TestCollection {
-    /// The passes `reach` runs over `units`, retiring objects through `objects`, as `reach` does, and keeping the
-    /// domain's reclaim registers in `registers`.
-    pub(crate) fn new(
-        reach: rtdb_erasure::ByReachability, objects: ObjectRetirement, units: &UnitStore, registers: rtdb_store::register::RegisterStore,
-    ) -> Self {
+    /// The passes that `reach` runs over the domain of `parts`.
+    pub(crate) fn new(reach: rtdb_erasure::ByReachability, parts: rtdb_erasure::CollectionParts) -> Self {
         let families = rtdb_lineage::birth_records::family_secrets(
-            Arc::new(units.clone()), Arc::clone(units.keys().lineages()),
+            Arc::new(parts.units.clone()), Arc::clone(parts.units.keys().lineages()),
         );
-        Self { reach, objects, registers, families }
+        let (objects, registers) = (parts.objects.clone(), parts.registers.clone());
+        Self { domain: rtdb_erasure::DomainCollection::new(reach, parts), objects, registers, families }
     }
 }
 
 #[async_trait::async_trait]
-impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
-    async fn admit_pending(&self, floor: &ParkedFloor, db: uuid::Uuid, through: u64, digest: [u8; 32]) -> rtdb_value::error::Result<()> {
-        let storage = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
-        self.reach.admit_pending(&storage, db, through, digest).await
+impl DomainReclaim for TestCollection {
+    async fn admit_pending(&self, floor: &Arc<dyn DomainFloor>, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+        self.domain.admit_pending(floor, db, through, digest).await
     }
 
     async fn collect(
-        &self,
-        floor: &ParkedFloor,
-        log: &rtdb_log::DatabaseLog,
+        &self, floor: &Arc<dyn DomainFloor>, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
-    ) -> rtdb_value::error::Result<()> {
-        let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
-        self.reach.collect(&erasure, log, head).await
+    ) -> Result<()> {
+        self.domain.collect(floor, log, head).await
     }
 
-    async fn run_erasures(&self, floor: &ParkedFloor, time: &rtdb_log::KeeperTime, issuer: uuid::Uuid) -> rtdb_value::error::Result<()> {
-        let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
-        self.reach.run_erasures(&erasure, time, issuer).await
+    async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+        self.domain.run_erasures(floor, time, issuer).await
     }
 
     async fn owe_root(
-        &self, floor: &ParkedFloor, issuer: uuid::Uuid, database: uuid::Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
-    ) -> rtdb_value::error::Result<()> {
-        erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES).owe_root(issuer, database, root, masked).await
+        &self, floor: &Arc<dyn DomainFloor>, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
+    ) -> Result<()> {
+        self.domain.owe_root(floor, issuer, database, root, masked).await
     }
 
     async fn page_kept_suspension(
-        &self, floor: &ParkedFloor, time: &rtdb_log::KeeperTime, database: uuid::Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+        &self, floor: &Arc<dyn DomainFloor>, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
     ) {
-        let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
-        self.reach.page_kept_suspension(&erasure, time, database, end, erase_by).await;
+        self.domain.page_kept_suspension(floor, time, database, end, erase_by).await;
     }
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
     async fn dispose_ended(
-        &self, _: &rtdb_writer::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
-    ) -> Result<rtdb_writer::reclaim::DisposalProgress> {
-        Ok(rtdb_writer::reclaim::DisposalProgress::Pending)
+        &self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+    ) -> Result<DisposalProgress> {
+        Ok(DisposalProgress::Pending)
     }
 }
 
-impl rtdb_fold_persisted::catalog::roots::SuccessorSource for TestCollection {
+impl SuccessorSource for TestCollection {
     fn followed_successors(
         &self,
         store: std::sync::Arc<UnitStore>,
         units: rtdb_unit_store::unit_store::UnitStore,
         database: uuid::Uuid,
     ) -> std::sync::Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {
-        self.reach.followed_successors(store, units, database)
+        self.domain.followed_successors(store, units, database)
     }
 
     fn successors_through(
@@ -150,7 +143,7 @@ impl rtdb_fold_persisted::catalog::roots::SuccessorSource for TestCollection {
         database: uuid::Uuid,
         chain: &[uuid::Uuid],
     ) -> std::sync::Arc<dyn rtdb_catalog::Successors> {
-        self.reach.successors_through(store, units, database, chain)
+        self.domain.successors_through(store, units, database, chain)
     }
 }
 
@@ -508,11 +501,19 @@ impl Cell {
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             rtdb_store::register::RegisterStore::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
-        let collection = Arc::new(TestCollection::new(
-            rtdb_erasure::ByReachability::new(key_retirement()), objects, &units,
-            rtdb_store::register::RegisterStore::new(spaces.registers),
-        ));
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let collection = Arc::new(TestCollection::new(rtdb_erasure::ByReachability::new(key_retirement()), rtdb_erasure::CollectionParts {
+            domain: domain.clone(),
+            units: units.clone(),
+            keys: keys.clone(),
+            options: rtdb_erasure::ErasureOptions::new(
+                settings.pass_resources(), Duration::from_secs(60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+            ),
+            registers: rtdb_store::register::RegisterStore::new(spaces.registers),
+            incidents: incidents.clone(),
+            terminals: None,
+            objects,
+        }));
         let storage = DatabaseOpener::new(OpenerParts {
             replication: logkeeper_contract::Replication::Standard,
             interpreters: rtdb_writer::OpenerInterpreters::aligned(),

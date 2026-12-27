@@ -33,7 +33,7 @@ const MEMORY: usize = 128 << 20;
 
 struct NoCollection(rtdb_erasure::ByReachability);
 
-impl rtdb_writer::reclaim::SuccessorSource for NoCollection {
+impl rtdb_fold_persisted::catalog::roots::SuccessorSource for NoCollection {
     fn followed_successors(
         &self, store: Arc<UnitStore>, units: UnitStore, db: Uuid,
     ) -> Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {
@@ -48,30 +48,30 @@ impl rtdb_writer::reclaim::SuccessorSource for NoCollection {
 }
 
 #[async_trait::async_trait]
-impl rtdb_writer::reclaim::DomainReclaim for NoCollection {
-    async fn admit_pending(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
+impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoCollection {
+    async fn admit_pending(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
         // The writer registers every pending root, even on this non-retiring memory store.
         Ok(())
     }
 
     async fn collect(
-        &self, _: &rtdb_writer::ParkedFloor, _: &DatabaseLog,
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &DatabaseLog,
         _: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()> { Ok(()) }
 
-    async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
+    async fn run_erasures(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
 
-    async fn owe_root(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
+    async fn owe_root(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
 
     async fn page_kept_suspension(
-        &self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
     ) {}
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
     async fn dispose_ended(
-        &self, _: &rtdb_writer::parked_floor::ParkedFloor, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
-    ) -> Result<rtdb_writer::reclaim::DisposalProgress> {
-        Ok(rtdb_writer::reclaim::DisposalProgress::Pending)
+        &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::PoolLog, _: rtdb_log::ended::LogEnded,
+    ) -> Result<rtdb_fold_persisted::domain_reclaim::DisposalProgress> {
+        Ok(rtdb_fold_persisted::domain_reclaim::DisposalProgress::Pending)
     }
 }
 

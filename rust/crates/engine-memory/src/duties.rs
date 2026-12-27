@@ -123,7 +123,7 @@ impl DutyRunner {
     /// Passes `done` on. Where a root does not open, it first asks the collection to replace it.
     async fn arming_damaged<T>(&self, done: Result<T>) -> Result<T> {
         if let Err(error) = &done && error.code == rtdb_erasure::errors::ROOT_DAMAGED {
-            match self.storage.collection.damaged_members(&self.storage.opener, self.database()).await {
+            match self.storage.collection.damaged_members(&self.storage.opener.domain_floor(), self.database()).await {
                 Ok(damaged) if damaged.is_empty() => {}
                 Ok(_) => self.dues.arm(Duty::Collect, NOW),
                 Err(error) => tracing::warn!(code = %error.code.name, "A damaged root was not looked for; the next run does it"),
@@ -134,7 +134,7 @@ impl DutyRunner {
 
     async fn erase(&self) -> Result<Left> {
         let time = KeeperTime::new(&self.log());
-        let collector = self.storage.collection.erase_collector(&self.storage.opener.parked_floor(), &time);
+        let collector = self.storage.collection.erase_collector(&self.storage.opener.domain_floor(), &time);
         let erased = collector.run_erasures(self.database()).await.map(|outcomes| outcomes.values().all(|outcome| !outcome.unsearched));
         Ok(if self.arming_damaged(erased).await? { Left::Nothing } else { self.later() })
     }
@@ -143,7 +143,7 @@ impl DutyRunner {
         let Storage { pool, opener, collection, .. } = self.storage.as_ref();
         // Refused keepers do not hold the collection back.
         let woken = pool.wake_retirements(self.database());
-        let collected = collection.collect_parked(opener, pool, self.database()).await;
+        let collected = collection.collect_parked(&opener.domain_floor(), pool, self.database()).await;
         let collected = self.arming_damaged(collected).await?;
         woken?;
         if collected.pending > 0 {
@@ -168,7 +168,7 @@ impl DutyRunner {
                 break;
             }
         }
-        let needed = collection.history_writer_needed(opener, &log, &head).await?;
+        let needed = collection.history_writer_needed(&opener.domain_floor(), &log, &head, opener.destroyed_stores()).await?;
         if matches!(needed, HistoryWriter::NotNeeded) { return Ok(()); }
         let seated = self.held.seated()?;
         seated.writer.flush().await?;
@@ -235,7 +235,7 @@ impl DutyRunner {
 
     async fn review_archive(&self, position: u64, turn: u64) -> Result<Left> {
         let Storage { opener, collection, .. } = self.storage.as_ref();
-        let collector = collection.erase_collector(&opener.parked_floor(), &KeeperTime::new(&self.log()));
+        let collector = collection.erase_collector(&opener.domain_floor(), &KeeperTime::new(&self.log()));
         match collector.resume_archive(self.database(), position, turn).await? {
             ArchiveVisit::Done => Ok(Left::Nothing),
             ArchiveVisit::Pending => {
@@ -303,7 +303,7 @@ impl DutyRunner {
             return Err(Anomaly::from_code(rtdb_dues::errors::ROW_DEADLINE_TIMER, format!("{member} is no database of this process")));
         }
         let log = self.log();
-        let storage = self.storage.collection.erasure(&self.storage.opener);
+        let storage = self.storage.collection.erasure_for(&self.storage.opener.domain_floor());
         let collector = Collector::over(&storage, KeeperTime::new(&log));
         let reviewed = self.review_surfaces(&collector, &log, position).await;
         let (frames, images, regions) = self.arming_damaged(reviewed).await?;

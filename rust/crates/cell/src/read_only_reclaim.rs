@@ -5,12 +5,10 @@ use std::sync::Arc;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_catalog::Successors;
 use rtdb_erasure::ByReachability;
-use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
+use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource}, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim}};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, ended::LogEnded};
-use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, timestamp::Timestamp};
-use rtdb_writer::{ParkedFloor, reclaim::DomainReclaim};
 use uuid::Uuid;
 
 /// The reclaim of a process that reads a storage domain and never deletes from it, a read follower: it follows a
@@ -31,31 +29,31 @@ impl Default for ReadOnlyReclaim {
 
 #[async_trait::async_trait]
 impl DomainReclaim for ReadOnlyReclaim {
-    async fn admit_pending(&self, _: &ParkedFloor, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
+    async fn admit_pending(&self, _: &Arc<dyn DomainFloor>, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
     }
 
-    async fn collect(&self, _: &ParkedFloor, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
+    async fn collect(&self, _: &Arc<dyn DomainFloor>, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
     }
 
-    async fn run_erasures(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid) -> Result<()> {
+    async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, _: &KeeperTime, _: Uuid) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
     }
 
-    async fn owe_root(&self, _: &ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
+    async fn owe_root(&self, _: &Arc<dyn DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
     }
 
     /// A read follower holds no writer seat, so it keeps no segment.
-    async fn page_kept_suspension(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
+    async fn page_kept_suspension(&self, _: &Arc<dyn DomainFloor>, _: &KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
 
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
 
     /// The standing only throttles writes, and a read follower admits none.
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 
-    async fn dispose_ended(&self, _: &ParkedFloor, _: &PoolLog, _: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {
+    async fn dispose_ended(&self, _: &Arc<dyn DomainFloor>, _: &PoolLog, _: LogEnded) -> Result<DisposalProgress> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower disposes of no database"))
     }
 }
