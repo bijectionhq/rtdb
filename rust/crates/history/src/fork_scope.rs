@@ -27,6 +27,22 @@ impl ForkScopeFilterBuilder {
     /// The filter in its canonical order. Refuses an empty selection, and two selections of one table that share a row or touch.
     pub fn build(self) -> Result<ForkScopeFilter> { ForkScopeFilter::new(self.entries) }
 
+    /// Return the caller's payloads in the same order as their selections.
+    /// A transport can keep its own descriptors aligned without learning the
+    /// storage ordering or inspecting an admitted filter.
+    pub fn build_aligned<T>(self, payloads: Vec<T>) -> Result<(ForkScopeFilter, Vec<T>)> {
+        if self.entries.len() != payloads.len() {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::FORK_RANGE,
+                "A fork selection needs one descriptor per entry"));
+        }
+        let mut pairs: Vec<_> = self.entries.into_iter().zip(payloads).collect();
+        pairs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let (entries, sorted) = pairs.into_iter().unzip();
+        let filter = ForkScopeFilter::from_ordered(entries)?;
+        admit_fork_filter(&filter)?;
+        Ok((filter, sorted))
+    }
+
     fn with(mut self, table: TableRef, selector: Selector, ids: Option<ForkIdRange>) -> Result<Self> {
         self.entries.push(ForkFilterEntry::new(table, selector, ids)?);
         Ok(self)
@@ -44,6 +60,18 @@ mod tests {
     fn rows() -> TableRef { TableRef::new("app", "rows") }
 
     fn home() -> Selector { Selector::Places([b"home".to_vec()].into()) }
+
+    #[test]
+    fn aligned_descriptors_follow_the_admitted_selection() {
+        let selection = ForkScopeFilter::builder()
+            .select_ids(rows(), home(), vec![4], None).unwrap()
+            .select_ids(rows(), home(), vec![1], Some(vec![2])).unwrap();
+        assert!(selection.clone().build_aligned(vec![4]).is_err());
+        let (filter, sorted) = selection.build_aligned(vec![4, 1]).unwrap();
+        assert_eq!(sorted, vec![1, 4]);
+        assert!(filter.admits(&rows(), b"home", &[4]));
+        assert!(!filter.admits(&rows(), b"home", &[2]));
+    }
 
     #[test]
     fn the_order_of_selection_does_not_change_the_filter() {

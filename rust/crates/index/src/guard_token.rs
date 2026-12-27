@@ -5,7 +5,7 @@
 
 use rtdb_value::error::Result;
 
-use crate::read_token::{DerivedReadToken, TokenPayload};
+use crate::read_token::{AnswerReadToken, DerivedReadToken, TokenPayload};
 
 /// A sealed read premise under the version of its form.
 ///
@@ -20,6 +20,14 @@ pub struct GuardToken {
 impl GuardToken {
     /// The only version that this build issues or opens.
     pub const VERSION: u32 = 1;
+
+    /// Includes the wire version as well as the sealed answer.
+    pub const MAX_ANSWER_BYTES: usize = size_of::<u32>() + AnswerReadToken::MAX_SEALED_BYTES;
+    /// Largest versioned guard the engine can issue.
+    pub const MAX_BYTES: usize = {
+        let derived = size_of::<u32>() + DerivedReadToken::MAX_SEALED_BYTES;
+        if derived > Self::MAX_ANSWER_BYTES { derived } else { Self::MAX_ANSWER_BYTES }
+    };
 
     /// Wraps a premise that a token sealer sealed.
     pub fn sealed(bytes: Vec<u8>) -> Self { Self { version: Self::VERSION, bytes } }

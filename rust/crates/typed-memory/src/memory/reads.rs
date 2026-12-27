@@ -32,6 +32,44 @@ impl TokenPayload for ReadCutToken {
 }
 
 impl MemoryDatabase {
+    /// Wire limits include the guard version and exclude any caller binding.
+    pub const MAX_ANSWER_GUARD_BYTES: usize = GuardToken::MAX_ANSWER_BYTES;
+    pub const MAX_GUARD_BYTES: usize = GuardToken::MAX_BYTES;
+
+    fn guard_binding(
+        &self, position: u64, selection: [u8; 32], guard: &[u8],
+    ) -> Result<rtdb_crypto::symmetric::HmacSha256Context> {
+        if guard.len() > Self::MAX_GUARD_BYTES || GuardToken::open(guard)?.is_empty() {
+            return Err(DerivedReadToken::invalid());
+        }
+        let mut mac = rtdb_crypto::symmetric::HmacSha256::new(&self.key).context();
+        mac.update(b"rtdb/memory/guard-binding/v1");
+        mac.update(&self.id);
+        mac.update(&position.to_be_bytes());
+        mac.update(&selection);
+        mac.update(guard);
+        Ok(mac)
+    }
+
+    /// Bind an issued guard to the caller's selection. Submit still authenticates
+    /// the inner premise and checks it against the current database.
+    pub fn bind_guard(&self, position: u64, selection: [u8; 32], guard: &[u8]) -> Result<Vec<u8>> {
+        let tag = self.guard_binding(position, selection, guard)?.sign();
+        let mut bound = Vec::with_capacity(tag.len() + guard.len());
+        bound.extend_from_slice(&tag);
+        bound.extend_from_slice(guard);
+        Ok(bound)
+    }
+
+    /// Recover the versioned guard only under the selection that held it.
+    pub fn admit_guard<'a>(&self, position: u64, selection: [u8; 32], bound: &'a [u8]) -> Result<&'a [u8]> {
+        let (tag, guard) = bound.split_first_chunk::<32>().ok_or_else(DerivedReadToken::invalid)?;
+        if !self.guard_binding(position, selection, guard)?.verify(tag) {
+            return Err(DerivedReadToken::invalid());
+        }
+        Ok(guard)
+    }
+
     /// Carry a continuation from this writer's page. A different writer
     /// or position cannot supply a cursor for the selected cut.
     pub fn seal_section_cursor(&self, cut: Cut, cursor: &SectionCursor) -> Result<Vec<u8>> {
@@ -437,4 +475,19 @@ impl MemoryDatabase {
             .await.map_err(|reason| report.refusal(reason))?;
         Ok((page, batch))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn bound_guard_requires_the_same_database_cut_selection_and_bytes() {
+    let db = MemoryDatabase::create([1; 16], [2; 32]);
+    let guard = GuardToken::sealed(vec![7]).encode();
+    let mut bound = db.bind_guard(3, [4; 32], &guard).unwrap();
+    assert_eq!(db.admit_guard(3, [4; 32], &bound).unwrap(), guard);
+    assert!(db.admit_guard(5, [4; 32], &bound).is_err());
+    assert!(db.admit_guard(3, [5; 32], &bound).is_err());
+    let other = MemoryDatabase::create([5; 16], [2; 32]);
+    assert!(other.admit_guard(3, [4; 32], &bound).is_err());
+    *bound.last_mut().unwrap() ^= 1;
+    assert!(db.admit_guard(3, [4; 32], &bound).is_err());
 }

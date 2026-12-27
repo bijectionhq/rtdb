@@ -1,4 +1,9 @@
 -- allium: 3
+-- A guard's maximum length includes its version.
+-- A memory binding covers that versioned guard, the database, the cut and the caller's selection digest.
+-- Opening a binding leaves the inner guard to the normal premise check on submission.
+-- An analytical page admits one primary query at the selected database and position with no staged parts or section continuation.
+-- An empty footprint stays empty and the caller supplies the authorised erasure dependency.
 -- The embedded writer issues section continuations only at the selected database and position.
 -- Embedded and hosted readers compare the authenticated cursor cut to the independently selected cut before resuming the query.
 -- A projection retains the erasure units of all delivered images, including removed rows. Only an intersecting closure invalidates that population.

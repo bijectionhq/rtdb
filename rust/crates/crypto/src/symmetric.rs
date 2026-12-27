@@ -174,6 +174,12 @@ impl HmacSha256 {
 pub struct HmacSha256Context(hmac::Context);
 
 impl HmacSha256Context {
+    /// Compare a completed streaming MAC with the supplied tag in constant time.
+    pub fn verify(self, tag: &[u8; 32]) -> bool {
+        use subtle::ConstantTimeEq;
+        bool::from(self.sign().ct_eq(tag))
+    }
+
     pub fn update(&mut self, data: &[u8]) {
         self.0.update(data);
     }

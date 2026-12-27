@@ -414,6 +414,10 @@ impl ForkScopeFilter {
     /// The filter of `entries` in canonical sorted order.
     pub(crate) fn new(mut entries: Vec<ForkFilterEntry>) -> Result<Self> {
         entries.sort_unstable();
+        Self::from_ordered(entries)
+    }
+
+    pub(crate) fn from_ordered(entries: Vec<ForkFilterEntry>) -> Result<Self> {
         let filter = Self { entries };
         filter.check()?;
         Ok(filter)
