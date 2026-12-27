@@ -8,8 +8,6 @@ mod movement_step;
 mod env_step;
 #[path = "../../../rust/crates/maintenance/src/derived_lane_step.rs"]
 mod derived_lane_step;
-#[path = "../../../rust/crates/writer/src/pipeline/erasure/adoption_step.rs"]
-mod adoption_step;
 #[path = "../../../rust/crates/xtql/src/literal_step.rs"]
 mod literal_step;
 

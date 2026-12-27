@@ -24,8 +24,6 @@ pub mod drop_statement;
 pub mod reach;
 #[path = "../../../rust/crates/wire/src/told/table.rs"]
 pub mod table;
-#[path = "../../../rust/crates/wire/src/told/unit.rs"]
-mod unit;
 #[path = "../../../rust/crates/typed-model/src/fence/issued.rs"]
 pub mod issued;
 

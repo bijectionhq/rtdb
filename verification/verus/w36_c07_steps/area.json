@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the walk below a seat and the binding reference that a refusal names.",
+  "summary": "Pure decisions for the walk below a seat.",
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/log/src/segment_log/consumed.rs",
@@ -14,11 +14,7 @@
   ],
   "required_functions": {
     "proof::consumed_w36_step::below_segment": "rust/crates/log/src/segment_log/consumed/consumed_w36_step.rs",
-    "proof::errors_w36_step::ordinal": "rust/crates/tx/src/errors/errors_w36_step.rs",
-    "proof::errors_w36_step::reference": "rust/crates/tx/src/errors/errors_w36_step.rs",
-    "proof::laws::a_named_end_is_not_passed_over": "verification/verus/w36_c07_steps/laws.rs",
-    "proof::laws::a_written_reference_is_read_again": "verification/verus/w36_c07_steps/laws.rs",
-    "proof::laws::only_a_closed_unit_names_a_reference": "verification/verus/w36_c07_steps/laws.rs"
+    "proof::laws::a_named_end_is_not_passed_over": "verification/verus/w36_c07_steps/laws.rs"
   },
   "controls": {
     "w36_c07_consumed_below_segment": {
@@ -34,40 +30,6 @@
         {
           "file": "rust/crates/log/src/segment_log/consumed/consumed_w36_step.rs",
           "function": "below_segment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c07_errors_ordinal": {
-      "defect": "Reads a number past 32 bits as the first ordinal.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/errors/errors_w36_step.rs",
-          "find": "    if stated <= u32::MAX as u64 { Some(stated as u32) } else { None }",
-          "replace": "    if stated <= u32::MAX as u64 { Some(stated as u32) } else { Some(0) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/errors/errors_w36_step.rs",
-          "function": "ordinal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c07_errors_reference": {
-      "defect": "Names the binding reference as the mutation.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/errors/errors_w36_step.rs",
-          "find": "if erased { Some((mutation, binding)) } else { None },",
-          "replace": "if erased { Some((binding, mutation)) } else { None },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/errors/errors_w36_step.rs",
-          "function": "reference",
           "category": "postcondition not satisfied"
         }
       ]

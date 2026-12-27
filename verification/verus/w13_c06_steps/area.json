@@ -1,9 +1,8 @@
 {
-  "summary": "Pure typed maintenance, binding, projection, ranked seed, expression and text decisions.",
+  "summary": "Pure typed maintenance, projection, ranked seed, expression and text decisions.",
   "caller_sources": [
     "rust/crates/scalar/src/decimal128.rs",
     "rust/crates/typed-engine/src/maintained.rs",
-    "rust/crates/typed-engine/src/erase/binding.rs",
     "rust/crates/typed-model/src/index_projection.rs",
     "rust/crates/typed-engine/src/maintained/ranked_state.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
@@ -29,14 +28,6 @@
     "proof::maintained_step::remove_group": "rust/crates/typed-engine/src/maintained/maintained_step.rs",
     "proof::maintained_step::groups_fit": "rust/crates/typed-engine/src/maintained/maintained_step.rs",
     "proof::maintained_step::staging_fits": "rust/crates/typed-engine/src/maintained/maintained_step.rs",
-    "proof::binding_step::unique_unit": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-    "proof::binding_step::point_matches": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-    "proof::binding_step::place_admitted": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-    "proof::binding_step::live_metadata": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-    "proof::binding_step::subject_columns": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-    "proof::binding_step::attachment_identity": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-    "proof::binding_step::issued_version": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-    "proof::binding_step::mint_time": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
     "proof::projection_step::needs_slices": "rust/crates/typed-model/src/index_projection/projection_step.rs",
     "proof::projection_step::sample_suffix": "rust/crates/typed-model/src/index_projection/projection_step.rs",
     "proof::projection_step::retain_measure": "rust/crates/typed-model/src/index_projection/projection_step.rs",
@@ -289,142 +280,6 @@
         {
           "file": "rust/crates/typed-engine/src/maintained/maintained_step.rs",
           "function": "staging_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_unique_unit": {
-      "defect": "Break the unique unit rule by returning !another && count <= 1 && contains_unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count == 1 && contains_unit\n}",
-          "replace": "fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count <= 1 && contains_unit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "function": "unique_unit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_point_matches": {
-      "defect": "Break the point matches rule by returning match expected { Some(value) => cell == value, None => false, }.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => true,\n    }\n}",
-          "replace": "fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => false,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "function": "point_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_place_admitted": {
-      "defect": "Break the place admitted rule by returning len > 0 && len < bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len <= bound\n}",
-          "replace": "fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len < bound\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "function": "place_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_live_metadata": {
-      "defect": "Break the live metadata rule by returning system && always && expires.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && !expires\n}",
-          "replace": "fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && expires\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "function": "live_metadata",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_subject_columns": {
-      "defect": "Break the subject columns rule by returning width == 16 && issued.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 32 && issued\n}",
-          "replace": "fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 16 && issued\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "function": "subject_columns",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_attachment_identity": {
-      "defect": "Break the attachment identity rule by returning anchor_matches && matches!(descendant_bytes, Some(32)).",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(16))\n}",
-          "replace": "fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(32))\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "function": "attachment_identity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_issued_version": {
-      "defect": "Break the issued version rule by returning if issued <= 0 { None } else { Some(issued as u64) }.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "fn issued_version(issued: i64) -> Option<u64> {\n    if issued < 0 { None } else { Some(issued as u64) }\n}",
-          "replace": "fn issued_version(issued: i64) -> Option<u64> {\n    if issued <= 0 { None } else { Some(issued as u64) }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "function": "issued_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c06_mint_time": {
-      "defect": "Break the mint time rule by returning (ms as i128) * 100.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn mint_time(ms: u64) -> i128 {\n    (ms as i128) * 1_000\n}",
-          "replace": "pub(crate) fn mint_time(ms: u64) -> i128 {\n    (ms as i128) * 100\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "function": "mint_time",
           "category": "postcondition not satisfied"
         }
       ]

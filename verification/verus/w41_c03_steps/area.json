@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the fixed texts of reservation refusals, the files that a creation may find, the places of mutations, the extensions of an attachment, the upkeep of a registered writer, the spans of a track and the names among user settings.",
+  "summary": "Pure decisions for the fixed texts of reservation refusals, the files that a creation may find, the extensions of an attachment, the upkeep of a registered writer, the spans of a track and the names among user settings.",
   "caller_sources": [
     "rust/crates/tx-contract/src/reservation.rs",
     "rust/crates/local-log/src/simulation.rs",
@@ -20,8 +20,6 @@
     "proof::reservation_w41_step::fixed_refusal": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
     "proof::reservation_w41_step::ended_span": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
     "proof::simulation_w41_step::is_foreign": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
-    "proof::append_w41_step::following": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
-    "proof::append_w41_step::states_any": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
     "proof::tenancy_w41_step::stated_or_nothing": "rust/crates/history/src/attachment/tenancy/tenancy_w41_step.rs",
     "proof::registered_w41_step::needs_maintenance": "rust/crates/embedded/src/registered/registered_w41_step.rs",
     "proof::registered_w41_step::needs_collection": "rust/crates/embedded/src/registered/registered_w41_step.rs",
@@ -31,7 +29,6 @@
     "proof::laws::maintenance_stays_due": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_file_of_ours_is_never_foreign": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_succession_undoes_no_position": "verification/verus/w41_c03_steps/laws.rs",
-    "proof::laws::a_place_names_one_mutation": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_split_leaves_shorter_spans": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_levelled_span_keeps_its_ends": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_typed_name_is_told_first": "verification/verus/w41_c03_steps/laws.rs",
@@ -85,40 +82,6 @@
         {
           "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
           "function": "is_foreign",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c03-append-following": {
-      "defect": "Gives every mutation the place of the first.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
-          "find": "{ index + 1 } else",
-          "replace": "{ index } else"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
-          "function": "following",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c03-append-states-any": {
-      "defect": "Refuses a condition of one member.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
-          "find": "    members > 0\n",
-          "replace": "    members > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
-          "function": "states_any",
           "category": "postcondition not satisfied"
         }
       ]
@@ -221,23 +184,6 @@
         {
           "file": "verification/verus/w41_c03_steps/laws.rs",
           "function": "a_succession_undoes_no_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c03-law-a-place-names-one-mutation": {
-      "defect": "Holds a place for a lower one than the place before it.",
-      "mutate": [
-        {
-          "file": "verification/verus/w41_c03_steps/laws.rs",
-          "find": "    index < append_w41_step::following(index)\n",
-          "replace": "    append_w41_step::following(index) <= index\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w41_c03_steps/laws.rs",
-          "function": "a_place_names_one_mutation",
           "category": "postcondition not satisfied"
         }
       ]

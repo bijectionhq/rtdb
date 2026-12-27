@@ -1,12 +1,11 @@
 {
-  "summary": "Provider diagnostics, move seals, session identity, history builds, lineage projection and literal decoding.",
+  "summary": "Provider diagnostics, move seals, session identity, history builds and literal decoding.",
   "caller_sources": [
     "rust/crates/blob/src/profile.rs",
     "rust/crates/cell/src/lifecycle/acts/movement.rs",
     "rust/crates/lang/src/env.rs",
     "rust/crates/lang/src/env/version.rs",
     "rust/crates/maintenance/src/derived_lane.rs",
-    "rust/crates/writer/src/pipeline/erasure/adoption.rs",
     "rust/crates/xtql/src/literal.rs"
   ],
   "flags": [
@@ -51,14 +50,6 @@
     "proof::derived_lane_step::definition_version": "rust/crates/maintenance/src/derived_lane_step.rs",
     "proof::derived_lane_step::read_pattern": "rust/crates/maintenance/src/derived_lane_step.rs",
     "proof::derived_lane_step::input_bytes": "rust/crates/maintenance/src/derived_lane_step.rs",
-    "proof::adoption_step::empty_evidence": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-    "proof::adoption_step::start_path": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-    "proof::adoption_step::needs_child": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-    "proof::adoption_step::accepts_edge": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-    "proof::adoption_step::remaining": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-    "proof::adoption_step::project_cut": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-    "proof::adoption_step::parent_step": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-    "proof::adoption_step::finish_path": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
     "proof::literal_step::operator": "rust/crates/xtql/src/literal_step.rs",
     "proof::literal_step::decimal_width": "rust/crates/xtql/src/literal_step.rs",
     "proof::literal_step::sign_padding": "rust/crates/xtql/src/literal_step.rs",
@@ -76,8 +67,6 @@
     "proof::laws::replacing_a_public_path_keeps_the_asker": "verification/verus/w25_c17_steps/laws.rs",
     "proof::laws::obsolete_owners_need_new_history": "verification/verus/w25_c17_steps/laws.rs",
     "proof::laws::more_input_never_reduces_scratch": "verification/verus/w25_c17_steps/laws.rs",
-    "proof::laws::the_required_edge_is_the_last_checked": "verification/verus/w25_c17_steps/laws.rs",
-    "proof::laws::projection_is_independent_of_cut_order": "verification/verus/w25_c17_steps/laws.rs",
     "proof::laws::exact_width_has_no_padding": "verification/verus/w25_c17_steps/laws.rs",
     "proof::laws::padding_fills_the_width": "verification/verus/w25_c17_steps/laws.rs",
     "proof::laws::a_separator_cannot_repeat": "verification/verus/w25_c17_steps/laws.rs"
@@ -649,142 +638,6 @@
         {
           "file": "rust/crates/maintenance/src/derived_lane_step.rs",
           "function": "input_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_adoption_empty_evidence": {
-      "defect": "Discards evidence of a single probe.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "find": "    probes == 0\n",
-          "replace": "    probes <= 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "function": "empty_evidence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_adoption_start_path": {
-      "defect": "Waives an ancestor different from the starting point.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "find": "    remaining(required, database)\n",
-          "replace": "    required\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "function": "start_path",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_adoption_needs_child": {
-      "defect": "Skips the child check on the required prefix.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "find": "    required.is_some()\n",
-          "replace": "    required.is_none()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "function": "needs_child",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_adoption_accepts_edge": {
-      "defect": "Accepts a missing indexed child.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "find": "    required.is_none() || child == Some(true)\n",
-          "replace": "    required.is_none() || child == Some(false)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "function": "accepts_edge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_adoption_remaining": {
-      "defect": "Stops checking links at a different parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "find": "    if required == Some(parent) { None } else { required }\n",
-          "replace": "    if required == Some(parent) { required } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "function": "remaining",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_adoption_project_cut": {
-      "defect": "Projects the later of two cuts.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "find": "    if bound <= inherited { bound } else { inherited }\n",
-          "replace": "    if bound >= inherited { bound } else { inherited }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "function": "project_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_adoption_parent_step": {
-      "defect": "Forgets the requested cut after passing the edge.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "find": "    if accepts_edge(required, child) {\n        Some((remaining(required, parent), project_cut(bound, inherited)))\n    } else {\n        None\n    }\n",
-          "replace": "    if accepts_edge(required, child) {\n        Some((remaining(required, parent), inherited))\n    } else {\n        None\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "function": "parent_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c17_adoption_finish_path": {
-      "defect": "Returns a path that missed its required ancestor.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "find": "    if required.is_none() { Some(path) } else { None }\n",
-          "replace": "    if required.is_some() { Some(path) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
-          "function": "finish_path",
           "category": "postcondition not satisfied"
         }
       ]

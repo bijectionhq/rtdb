@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for speculative charges, claims of a restore chain, binding writes and changed series of a replay, kept deletes of a checkpoint, retention floors, the ends of a log and the bytes of a row.",
+  "summary": "Pure decisions for speculative charges, claims of a restore chain, changed series of a replay, kept deletes of a checkpoint, retention floors, the ends of a log and the bytes of a row.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/lineage.rs",
     "rust/crates/budget/src/admission.rs",
@@ -21,7 +21,6 @@
     "proof::lineage_w41_step::claim_of": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
     "proof::lineage_w41_step::is_restore": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
     "proof::admission_w41_step::is_within": "rust/crates/budget/src/admission/admission_w41_step.rs",
-    "proof::replay_w41_step::stands_once": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w41_step.rs",
     "proof::witness_w41_step::series_change": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w41_step.rs",
     "proof::materialized_w41_step::is_delete_kept": "rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs",
     "proof::fork_retention_w41_step::raised": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs",
@@ -33,7 +32,6 @@
     "proof::laws::a_raised_floor_is_handed_on": "verification/verus/w41_c09_steps/laws.rs",
     "proof::laws::a_claim_tells_its_floor": "verification/verus/w41_c09_steps/laws.rs",
     "proof::laws::a_change_is_told_by_the_head": "verification/verus/w41_c09_steps/laws.rs",
-    "proof::laws::a_second_write_never_stands": "verification/verus/w41_c09_steps/laws.rs",
     "proof::laws::more_bytes_never_weigh_less": "verification/verus/w41_c09_steps/laws.rs"
   },
   "controls": {
@@ -84,23 +82,6 @@
         {
           "file": "rust/crates/budget/src/admission/admission_w41_step.rs",
           "function": "is_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c09-replay-stands-once": {
-      "defect": "Lets a record write one binding twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w41_step.rs",
-          "find": "    fits && !again\n",
-          "replace": "    fits\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w41_step.rs",
-          "function": "stands_once",
           "category": "postcondition not satisfied"
         }
       ]
@@ -220,23 +201,6 @@
         {
           "file": "verification/verus/w41_c09_steps/laws.rs",
           "function": "a_change_is_told_by_the_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c09-laws-a-second-write-never-stands": {
-      "defect": "Forgets the first write of a binding.",
-      "mutate": [
-        {
-          "file": "verification/verus/w41_c09_steps/laws.rs",
-          "find": "    replay_w41_step::stands_once(fits, first)\n",
-          "replace": "    replay_w41_step::stands_once(fits, false)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w41_c09_steps/laws.rs",
-          "function": "a_second_write_never_stands",
           "category": "postcondition not satisfied"
         }
       ]

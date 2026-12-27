@@ -1,8 +1,8 @@
-//! Composition laws for reservation refusals, the files of a simulated disk, the shape of an append, the extensions of an
+//! Composition laws for reservation refusals, the files of a simulated disk, the extensions of an
 //! attachment, the upkeep of a registered writer, the spans of a track and the user settings that a client states.
 
 use crate::{
-    append_w41_step, registered_w41_step, reservation_w41_step, settings_w41_step, simplify_w41_step, simulation_w41_step,
+    registered_w41_step, reservation_w41_step, settings_w41_step, simplify_w41_step, simulation_w41_step,
     tenancy_w41_step,
 };
 use vstd::prelude::*;
@@ -38,14 +38,6 @@ fn a_succession_undoes_no_position(cut: u64, position: u64) -> (out: bool)
     let (marker, cap) = reservation_w41_step::ended_span(cut);
     proof { assert(!reservation_w41_step::undoes(marker, cap, position)); }
     cap < position && position < marker
-}
-
-/// Two mutations in a row have two places, so a refusal names one of them.
-fn a_place_names_one_mutation(index: u32) -> (out: bool)
-    requires index < u32::MAX,
-    ensures out,
-{
-    index < append_w41_step::following(index)
 }
 
 /// Both sides of a split are shorter than the span, so the spans of a track come to an end.

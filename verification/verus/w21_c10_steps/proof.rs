@@ -8,8 +8,6 @@ mod operations_step;
 mod raw_cell_step;
 #[path = "../../../rust/crates/index/src/total_step.rs"]
 mod total_step;
-#[path = "../../../rust/crates/typed-model/src/erase/binding/verdict_step.rs"]
-mod verdict_step;
 #[path = "../../../rust/crates/cell/src/agent/pool_acts_step.rs"]
 mod pool_acts_step;
 #[path = "../../../rust/crates/telemetry/src/metrics/processor_step.rs"]

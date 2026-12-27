@@ -3,7 +3,7 @@ use crate::codec::{CanonicalCodec, Image, Pair, image, image_exact, image_spec, 
 use crate::vector_declaration::{admissible, read_checked, write_checked};
 use crate::{birth_root::BirthRoot, census_cursor::CursorHeader, conflict_header::ConflictHeader, edge_page::Page, family_birth::FamilyBirth, payload_custody::Custody, seal_index::Index, terminal_memo::Memo, vector_declaration::Declaration};
 // The records of `each_entry_reads_back`.
-use crate::{answer_handle::Handle, binding_unit::UnitImage, family_header::{First, Later}, generation_unit::GenerationUnit, lease_header::LeaseHeader, page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point}};
+use crate::{answer_handle::Handle, family_header::{First, Later}, page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point}};
 // The records of `each_register_and_token_reads_back`.
 use crate::{restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence};
 use crate::durable_headers::{CheckpointSequence, FamilyDeltaRun, FamilyDeltaSize, FamilyRecordHeader};
@@ -187,14 +187,11 @@ pub fn each_record_reads_back(
 
 /// The entries that fill a list or stand in a row, and the forms of names and of a key-home header.
 pub fn each_entry_reads_back(
-    generation: &GenerationUnit, lease: &LeaseHeader, point: &Point, child: &Child, unit: &UnitImage, stage: &StageExpiry,
+    point: &Point, child: &Child, stage: &StageExpiry,
     first: &First, later: &Later, reference: &Header, address: &Allocation, handle: &Handle,
 ) {
-    a_written_record_reads_back(generation);
-    a_written_record_reads_back(lease);
     a_written_record_reads_back(point);
     a_written_record_reads_back(child);
-    a_written_record_reads_back(unit);
     a_written_record_reads_back(stage);
     a_written_record_reads_back(first);
     a_written_record_reads_back(later);

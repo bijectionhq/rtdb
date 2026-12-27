@@ -25,7 +25,6 @@ use crate::restore_fields;
 use crate::root_fields;
 use crate::row_times;
 use crate::table::{adapter_extensions, excluded_fields, field_at, Outside};
-use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
 use crate::v1::{CountAtMost, CountRangeConstraint, TransactRequest};
 use vstd::prelude::*;
 
@@ -132,24 +131,6 @@ fn a_cut_without_its_position_is_refused(form: NamedForm<'_>, database: [u8; 16]
     requires form.position is None,
 {
     let read = named_of(form, database);
-    assert(read is Err);
-}
-
-/// The generation that was written is the one that is read, also the first one.
-fn a_generation_crosses(unit: &Unit) {
-    let form = unit_form(unit);
-    let read = unit_of(form);
-    assert(form.says(*unit));
-    assert(read is Ok);
-    proof { one_unit(form, read->Ok_0, *unit); }
-    assert(read->Ok_0 == *unit);
-}
-
-/// A unit without its generation closes nothing.
-fn a_unit_without_its_generation_is_refused(form: UnitForm<'_>)
-    requires form.generation is None,
-{
-    let read = unit_of(form);
     assert(read is Err);
 }
 

@@ -4,8 +4,6 @@
 mod lineage_w41_step;
 #[path = "../../../rust/crates/budget/src/admission/admission_w41_step.rs"]
 mod admission_w41_step;
-#[path = "../../../rust/crates/tx/src/transact/adapter_resolve/replay/replay_w41_step.rs"]
-mod replay_w41_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/witness/witness_w41_step.rs"]
 mod witness_w41_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs"]

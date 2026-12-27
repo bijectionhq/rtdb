@@ -1,5 +1,5 @@
 {
-  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the statement of an owner over a drop, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, the issuer of a fence, and how far a request reaches that may also reach everything. Fields of one type that stand beside each other in a message or a record are read under their own names, against the declarations in messages.rs. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
+  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the statement of an owner over a drop, the place of a held copy, the cut that a restore, a seal or a resume names, the issuer of a fence, and how far a request reaches that may also reach everything. Fields of one type that stand beside each other in a message or a record are read under their own names, against the declarations in messages.rs. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed.rs",
     "rust/crates/adapter-api/src/typed/encode.rs",
@@ -46,8 +46,6 @@
     "drop_statement",
     "--verify-module",
     "holds",
-    "--verify-module",
-    "unit",
     "--verify-module",
     "reach",
     "--verify-module",
@@ -106,9 +104,6 @@
     "proof::drop_statement::one_statement": "rust/crates/wire/src/told/disposal.rs",
     "proof::drop_statement::statement_form": "rust/crates/wire/src/told/disposal.rs",
     "proof::drop_statement::statement_of": "rust/crates/wire/src/told/disposal.rs",
-    "proof::unit::one_unit": "rust/crates/wire/src/told/unit.rs",
-    "proof::unit::unit_form": "rust/crates/wire/src/told/unit.rs",
-    "proof::unit::unit_of": "rust/crates/wire/src/told/unit.rs",
     "proof::issued::one_issued": "rust/crates/typed-model/src/fence/issued.rs",
     "proof::issued::issued_form": "rust/crates/typed-model/src/fence/issued.rs",
     "proof::issued::issued_of": "rust/crates/typed-model/src/fence/issued.rs",
@@ -130,7 +125,6 @@
     "proof::carried::series_span": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::span_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::total": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::binding_flags": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::delta": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::region_loss": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restored": "rust/crates/adapter-api/src/carried.rs",
@@ -149,7 +143,6 @@
     "proof::kept_fields::total": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::put_times": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::delta": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::binding_flags": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::count": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::count_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::window": "rust/crates/tx/src/family/kept_fields.rs",
@@ -247,8 +240,6 @@
     "proof::laws::a_lost_position_says_no_cut": "verification/verus/told/laws.rs",
     "proof::laws::a_cut_of_another_database_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_cut_without_its_position_is_refused": "verification/verus/told/laws.rs",
-    "proof::laws::a_generation_crosses": "verification/verus/told/laws.rs",
-    "proof::laws::a_unit_without_its_generation_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::an_issuer_crosses": "verification/verus/told/laws.rs",
     "proof::laws::an_issuer_without_its_epoch_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_limit_crosses": "verification/verus/told/laws.rs",
@@ -554,40 +545,6 @@
         }
       ]
     },
-    "a_missing_generation_is_the_first": {
-      "defect": "A unit without its generation closes the first one.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/unit.rs",
-          "find": "    let generation = present(\"generation\", form.generation)?;\n",
-          "replace": "    let generation = match form.generation { Some(generation) => generation, None => 0 };\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/told/unit.rs",
-          "function": "unit_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_writer_leaves_out_the_generation": {
-      "defect": "The writer of a unit leaves out its generation.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/unit.rs",
-          "find": "generation: Some(unit.generation) }",
-          "replace": "generation: None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/told/unit.rs",
-          "function": "unit_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_dropped_and_the_listed_are_swapped": {
       "defect": "The database that a drop takes is read from the field of the one that the owner lists.",
       "mutate": [
@@ -780,45 +737,6 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_named_cut_crosses",
           "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "the_reader_of_a_unit_promises_nothing": {
-      "defect": "The reader of a unit does not say when it refuses.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/unit.rs",
-          "find": "    out is Err ==> forall|unit: Unit| !#[trigger] form.says(unit),\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_generation_crosses",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "the_reader_of_a_unit_may_invent": {
-      "defect": "The reader of a unit does not say that it reads what was written.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/unit.rs",
-          "find": "    out matches Ok(unit) ==> form.says(unit),\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_generation_crosses",
-          "category": "precondition not satisfied"
-        },
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_unit_without_its_generation_is_refused",
-          "category": "assertion failed"
         }
       ]
     },
@@ -1263,23 +1181,6 @@
         }
       ]
     },
-    "a_binding_swaps_its_flags": {
-      "defect": "A binding that must exist is taken for one that only attaches.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "must_exist: *must_exist, attach_only: *attach_only }",
-          "replace": "must_exist: *attach_only, attach_only: *must_exist }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "binding_flags",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_delta_swaps_its_bounds": {
       "defect": "The lower bound of a delta is taken for the upper one.",
       "mutate": [
@@ -1395,23 +1296,6 @@
         {
           "file": "rust/crates/tx/src/family/kept_fields.rs",
           "function": "delta",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_kept_binding_swaps_its_flags": {
-      "defect": "A kept binding that must exist is taken for one that only attaches.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "must_exist: *must_exist, attach_only: *attach_only }",
-          "replace": "must_exist: *attach_only, attach_only: *must_exist }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "function": "binding_flags",
           "category": "postcondition not satisfied"
         }
       ]

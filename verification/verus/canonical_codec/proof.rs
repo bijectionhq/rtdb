@@ -45,14 +45,8 @@ pub mod cold_root;
 pub mod tree_records;
 #[path = "../../../rust/crates/log/src/terminal_memo/stored.rs"]
 pub mod terminal_memo;
-#[path = "../../../rust/crates/value/src/key_id/generation.rs"]
-pub mod generation_unit;
-#[path = "../../../rust/crates/typed-model/src/generation_floor/stored.rs"]
-pub mod lease_header;
 #[path = "../../../rust/crates/typed-model/src/bound/timeline/stored.rs"]
 pub mod timeline_entries;
-#[path = "../../../rust/crates/typed-model/src/erase/binding/stored.rs"]
-pub mod binding_unit;
 #[path = "../../../rust/crates/typed-model/src/submit/stored.rs"]
 pub mod stage_expiry;
 #[path = "../../../rust/crates/dr-recovery/src/family_head/stored.rs"]

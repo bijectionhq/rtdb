@@ -2,7 +2,7 @@
 
 use crate::{operation_space_step as space, pool_acts_step as pool, processor_step as cpu};
 use crate::operations_step::{kernel_dimension, PureKernel};
-use crate::{raw_cell_step as cell, total_step as total, verdict_step as binding};
+use crate::{raw_cell_step as cell, total_step as total};
 use vstd::prelude::*;
 
 verus! {
@@ -55,21 +55,6 @@ proof fn overflow_is_resolved_only_at_observation(negative: bool)
     ensures
         total::observed(None, false, negative) is None,
         total::observed(None, true, negative) == Some(total::limit(negative)),
-{
-}
-
-proof fn a_timely_issue_replaces_exactly_the_old_attachment(attach: bool, creates: bool, attached: bool)
-    requires binding::issuing(attach, creates),
-    ensures
-        binding::effect(attach, creates, attached, true) == Some(binding::Effect::Bind(attached)),
-        binding::effect(attach, creates, attached, false) is None,
-{
-}
-
-proof fn a_repeated_attachment_writes_nothing(creates: bool, in_time: bool)
-    ensures
-        !binding::issuing(true, creates),
-        binding::effect(true, creates, true, in_time) == Some(binding::Effect::Keep),
 {
 }
 

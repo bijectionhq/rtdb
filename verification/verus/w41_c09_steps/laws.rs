@@ -1,7 +1,7 @@
-//! Composition laws for speculative charges, retention floors, the ends of logs, lineage claims, changed series, binding
-//! writes and the bytes of rows.
+//! Composition laws for speculative charges, retention floors, the ends of logs, lineage claims, changed series
+//! and the bytes of rows.
 
-use crate::{admission_w41_step, fork_retention_w41_step, lineage_w41_step, model_w41_step, replay_w41_step, witness_w41_step};
+use crate::{admission_w41_step, fork_retention_w41_step, lineage_w41_step, model_w41_step, witness_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -56,14 +56,6 @@ fn a_change_is_told_by_the_head(first: Option<u64>, agrees: bool, head: u64) -> 
     ensures out matches Some(at) ==> at <= head,
 {
     witness_w41_step::series_change(first, agrees, head)
-}
-
-/// Of two writes of one binding at most the first stands.
-fn a_second_write_never_stands(fits: bool) -> (out: bool)
-    ensures !out,
-{
-    let first = replay_w41_step::stands_once(fits, false);
-    replay_w41_step::stands_once(fits, first)
 }
 
 /// A row that holds more never weighs less, also where the sum has reached its greatest value.

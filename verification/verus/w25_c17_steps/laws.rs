@@ -1,6 +1,6 @@
 //! Composition laws for the production decisions.
 
-use crate::{profile_step, movement_step, env_step, derived_lane_step, adoption_step, literal_step};
+use crate::{profile_step, movement_step, env_step, derived_lane_step, literal_step};
 use vstd::prelude::*;
 
 verus! {
@@ -40,20 +40,6 @@ proof fn obsolete_owners_need_new_history(format: u32, ordinal: u32)
 proof fn more_input_never_reduces_scratch(data: u64, before: u64, after: u64)
     requires before <= after,
     ensures derived_lane_step::scratch(data, before) <= derived_lane_step::scratch(data, after),
-{
-}
-
-proof fn the_required_edge_is_the_last_checked(target: u128, next: u128)
-    ensures
-        !adoption_step::admitted(Some(target), Some(false)),
-        adoption_step::admitted(adoption_step::pending(Some(target), target), None),
-        adoption_step::pending(adoption_step::pending(Some(target), target), next) == None,
-{
-}
-
-proof fn projection_is_independent_of_cut_order(a: u64, b: u64, c: u64)
-    ensures adoption_step::project(adoption_step::project(a, b), c)
-        == adoption_step::project(adoption_step::project(a, c), b),
 {
 }
 

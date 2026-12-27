@@ -1,20 +1,9 @@
-//! Composition of the decisions used by the five production callers.
+//! Composition of the decisions used by production callers.
 
-use crate::{column_step, coverage_step, generation_floor_step, name_step};
+use crate::{column_step, coverage_step, name_step};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn appending_a_unit_preserves_framing(bytes: int)
-    ensures generation_floor_step::complete(bytes) == generation_floor_step::complete(bytes + 40),
-{
-}
-
-proof fn duplicate_protections_do_not_advance(key: Seq<u8>)
-    requires key.len() == 32,
-    ensures !generation_floor_step::earlier(key, key),
-{
-}
 
 proof fn the_plain_string_oids_use_the_string_fallback(oid: u32)
     requires oid == 25 || oid == 1042 || oid == 1043,
