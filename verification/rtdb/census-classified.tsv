@@ -34430,16 +34430,19 @@ rust/crates/tx/src/log_entry.rs	capture_continuing	shell	thin log-entry framing 
 rust/crates/tx/src/log_entry.rs	changes_beyond_erasure	shell	log_entry_step judges the generation floors and whether the effects need the erasure check.
 rust/crates/tx/src/log_entry.rs	check_idle_witness	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	column_batch_from_record	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
+rust/crates/tx/src/log_entry.rs	commits_beyond_erasure	shell	Read section, batch, turn and structural facts for beyond_erasure before scanning carried transactions.
 rust/crates/tx/src/log_entry.rs	commits_beyond_erasure_to_an_older_server	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	committed_time	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	committed_transactions	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	continuing_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	continuing_body_with_hints	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
+rust/crates/tx/src/log_entry.rs	continuing_parts	shell	Wrap decoded records and validate retained extension operations against their signed header.
 rust/crates/tx/src/log_entry.rs	created_header_matches	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_admitted_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_batches	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
+rust/crates/tx/src/log_entry.rs	decode_charged	shell	Decode the priced frame, open its body, check its witness and pass the observed section flag to checked_masking.
 rust/crates/tx/src/log_entry.rs	decode_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_continuing_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_fork_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -34468,6 +34471,7 @@ rust/crates/tx/src/log_entry.rs	folds_witness	shell	thin log-entry framing and W
 rust/crates/tx/src/log_entry.rs	forked_genesis	shell	Joins the lineage sections of a fork with its qualifiers.
 rust/crates/tx/src/log_entry.rs	frame_transaction	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	gated	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
+rust/crates/tx/src/log_entry.rs	genesis_parts	shell	Project a decoded birth into its fork, sections and imported cut, propagating a non-genesis body as invalid_genesis.
 rust/crates/tx/src/log_entry.rs	genesis_qualifiers	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	hold_writes	shell	Projects each mask into hold_mask and gathers family units separately from written units. The hold-gate-per-unit law pins the fold and the unbound fence result.
 rust/crates/tx/src/log_entry.rs	invalid_genesis	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -34476,6 +34480,7 @@ rust/crates/tx/src/log_entry.rs	masking	shell	thin log-entry framing and WAL cod
 rust/crates/tx/src/log_entry.rs	mixed_entry	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	payload_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	posted_changes	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
+rust/crates/tx/src/log_entry.rs	projected_transactions_beyond_erasure	shell	Decode every carried transaction and accumulate the tx_commits_beyond_erasure answers without skipping later decode failures.
 rust/crates/tx/src/log_entry.rs	register_single_schema_id	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	register_table_schema	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	require_birth_fields	shell	Hands the fields of a birth to log_entry_step::genesis_birth_fields_valid.

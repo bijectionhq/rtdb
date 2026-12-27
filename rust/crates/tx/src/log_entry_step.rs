@@ -8,6 +8,27 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An extension carries the sealed flag until its own decoder checks it.
+/// For a local record the flag must agree with the decoded sections.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) <==> (observed is None || observed == Some(sealed)),
+        out matches Some(masking) ==> masking == sealed,
+))]
+pub(crate) fn checked_masking(sealed: bool, observed: Option<bool>) -> Option<bool> {
+    match observed {
+        Some(flag) if flag != sealed => None,
+        _ => Some(sealed),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!batch && !record && !structural),
+))]
+pub(crate) fn beyond_erasure(batch: bool, record: bool, structural: bool) -> bool {
+    batch || record || structural
+}
+
 /// Encoding route for `WalBatchCodec::encode_table_batch_default`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

@@ -104763,6 +104763,8 @@
         "rtdb_tx::ledger::ledger_step::visible_position": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::window_fits": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::window_micros": "rust/crates/tx/src/ledger_step.rs",
+        "rtdb_tx::log_entry_step::checked_masking": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::log_entry_step::beyond_erasure": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::beacon_sections_allowed": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::can_use_continuing_hints": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::control_stream_body_admitted": "rust/crates/tx/src/log_entry_step.rs",
@@ -105716,6 +105718,18 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_checked_masking": {
+          "function": "rtdb_tx::log_entry_step::checked_masking",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "Some(flag) if flag != sealed => None,",
+          "replace": "Some(flag) if flag == sealed => None,"
+        },
+        "tx_beyond_erasure": {
+          "function": "rtdb_tx::log_entry_step::beyond_erasure",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    batch || record || structural\n",
+          "replace": "    batch || record\n"
+        },
         "tx_needs_erase_request": {
           "function": "rtdb_tx::transact::checked::checked_step::needs_erase_request",
           "file": "rust/crates/tx/src/transact/checked_step.rs",

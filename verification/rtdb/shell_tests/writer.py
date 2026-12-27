@@ -4690,7 +4690,7 @@ class WriterShellTests(ShellCase):
             ("Record::Reservation(turn) => turn_commits_beyond_erasure(&turn.event),", "Record::Reservation(_) => false,"),
             # The defect: a suspended database could not record a lapse, so it never finished an erasure purge.
             ("Record::Reservation(turn) => turn_commits_beyond_erasure(&turn.event),", "Record::Reservation(_) => true,"),
-            ("if batch_beyond || record_beyond || structural {", "if batch_beyond || structural {"),
+            ("if log_entry_step::beyond_erasure(batch_beyond, record_beyond, structural) {", "if log_entry_step::beyond_erasure(batch_beyond, false, structural) {"),
         ):
             self.check_rejected_replacements(
                 "suspension", "the scan classifies resolved writes history windows and restores", original, (replacement,))

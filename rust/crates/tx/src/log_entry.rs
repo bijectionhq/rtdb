@@ -206,30 +206,43 @@ impl RecordLog for SegmentLog {
         let (header, coordinates, framed, charge) = self.decode_record_frame(bytes)?;
         if !created_header_matches(self.database, at, framed.epoch, &header)? { return Err(invalid_genesis()); }
         let (record, fork, sections, imported) = if header.is_genesis() {
-            match decode_body(&framed.record, &header, at)? {
-                OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => (Record::Beacon, None, sections, None),
-                OpenedBody::Imported(cut, sections) => (Record::Beacon, None, sections, Some(Box::new(cut))),
-                OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections, None),
-                OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => return Err(invalid_genesis()),
-            }
+            let (fork, sections, imported) = genesis_parts(decode_body(&framed.record, &header, at)?)?;
+            (Record::Beacon, fork, sections, imported)
         } else {
-            match decode_admitted_continuing(&framed.record, coordinates)? {
-                ContinuingBody::Sections(sections) => (Record::Beacon, None, sections, None),
-                ContinuingBody::Reservation(edit, sections) => (Record::Reservation(edit), None, sections, None),
-                ContinuingBody::Extension(operation) => { self.validate_retained_operation(&operation, &header, at)?; (Record::Extension(operation), None, HistoryEntry::default(), None) }
-            }
+            let body = decode_admitted_continuing(&framed.record, coordinates)?;
+            let (record, sections) = continuing_parts(self, body, &header, at)?;
+            (record, None, sections, None)
         };
         check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
-        let masking = match &record {
-            // The fold refuses it, so nothing here classifies it.
-            Record::Extension(_) => framed.masking,
-            Record::Beacon | Record::Reservation(_) => sections_masking(&sections)?,
+        let observed = match &record {
+            Record::Extension(_) => None,
+            Record::Beacon | Record::Reservation(_) => Some(sections_masking(&sections)?),
         };
-        if masking != framed.masking {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The masking byte of a frame disagrees with its record"));
-        }
+        let masking = log_entry_step::checked_masking(framed.masking, observed).ok_or_else(|| {
+            Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The masking byte of a frame disagrees with its record")
+        })?;
         let entry = Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates };
         Ok(DecodedEntry { entry, charge, digest: header.digest(), masking, imported })
+    }
+}
+
+fn genesis_parts(body: OpenedBody) -> Result<(Option<ForkGenesis>, HistoryEntry, Option<Box<rtdb_history::lineage::Imported>>)> {
+    match body {
+        OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => Ok((None, sections, None)),
+        OpenedBody::Imported(cut, sections) => Ok((None, sections, Some(Box::new(cut)))),
+        OpenedBody::Forked { genesis, sections, .. } => Ok((Some(genesis), sections, None)),
+        OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => Err(invalid_genesis()),
+    }
+}
+
+fn continuing_parts(log: &SegmentLog, body: ContinuingBody, header: &FrameHeader, at: Lsn) -> Result<(Record, HistoryEntry)> {
+    match body {
+        ContinuingBody::Sections(sections) => Ok((Record::Beacon, sections)),
+        ContinuingBody::Reservation(edit, sections) => Ok((Record::Reservation(edit), sections)),
+        ContinuingBody::Extension(operation) => {
+            log.validate_retained_operation(&operation, header, at)?;
+            Ok((Record::Extension(operation), HistoryEntry::default()))
+        }
     }
 }
 
@@ -820,9 +833,13 @@ pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &
         RecordProjection::Structural { .. } => true,
         RecordProjection::None | RecordProjection::Commit { .. } | RecordProjection::Copy(_) => false,
     };
-    if batch_beyond || record_beyond || structural {
+    if log_entry_step::beyond_erasure(batch_beyond, record_beyond, structural) {
         return Ok(true);
     }
+    projected_transactions_beyond_erasure(&projection)
+}
+
+fn projected_transactions_beyond_erasure(projection: &RecordProjection) -> Result<bool> {
     let mut beyond = false;
     for transaction in projection.transactions() {
         let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;

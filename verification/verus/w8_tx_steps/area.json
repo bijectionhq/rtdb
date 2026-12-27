@@ -30,6 +30,8 @@
     "proof::family_typed_step::folded_expiry_key_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::retract_interval_nonempty": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::end_expiries_nonempty": "rust/crates/tx/src/family/typed_step.rs",
+    "proof::log_entry_step::checked_masking": "rust/crates/tx/src/log_entry_step.rs",
+    "proof::log_entry_step::beyond_erasure": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::genesis_birth_fields_valid": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::hold_mask": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::control_stream_body_admitted": "rust/crates/tx/src/log_entry_step.rs",
@@ -116,6 +118,40 @@
     "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs"
   },
   "controls": {
+    "tx_checked_masking": {
+      "defect": "Refuse matching flags and admit a contradictory masking byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "Some(flag) if flag != sealed => None,",
+          "replace": "Some(flag) if flag == sealed => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "checked_masking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_beyond_erasure": {
+      "defect": "Classify a structural publication as erasure only.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    batch || record || structural\n",
+          "replace": "    batch || record\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "beyond_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "family_typed_step_index_options_consistent_breaks_postcondition": {
       "defect": "Spatial options are accepted on non-spatial indexes.",
       "mutate": [
