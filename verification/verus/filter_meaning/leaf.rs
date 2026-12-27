@@ -11,8 +11,12 @@ use crate::value_order::compare_values;
 
 verus! {
 
-/// The geometry kernel supplies the decision for each area and stored value.
-pub uninterp spec fn spatial_truth(area: u64, value: Value) -> Option<bool>;
+/// The geometry kernel supplies the decision for each area and non-null value.
+pub uninterp spec fn geometry_truth(area: u64, value: Value) -> Option<bool>;
+
+pub open spec fn spatial_truth(area: u64, value: Value) -> Option<bool> {
+    if null(value) { None } else { geometry_truth(area, value) }
+}
 
 pub trait Cell: Sized {
     spec fn held(&self) -> Value;
@@ -24,14 +28,39 @@ pub trait Cell: Sized {
         ensures out == spatial_truth(*area, self.held());
 }
 
-/// Without it no reader would exist, and the contracts would speak of nothing.
-impl Cell for Value {
-    open spec fn held(&self) -> Value { *self }
+/// A prepared scorer answers for this cell's value at every area.
+struct Scored<F: Fn(u64) -> Option<bool>> {
+    value: Value,
+    score: F,
+}
 
-    fn value(&self) -> (out: &Value) { self }
+impl<F: Fn(u64) -> Option<bool>> Scored<F> {
+    #[verifier::type_invariant]
+    spec fn prepared(&self) -> bool {
+        &&& forall|area: u64| #[trigger] call_requires(self.score, (area,))
+        &&& forall|area: u64, answer: Option<bool>| #[trigger] call_ensures(self.score, (area,), answer)
+            ==> answer == spatial_truth(area, self.value)
+    }
+}
 
-    #[verifier::external_body]
-    fn spatial(&self, area: &u64) -> (out: Option<bool>) { unimplemented!() }
+impl<F: Fn(u64) -> Option<bool>> Cell for Scored<F> {
+    closed spec fn held(&self) -> Value { self.value }
+
+    fn value(&self) -> (out: &Value) { &self.value }
+
+    fn spatial(&self, area: &u64) -> (out: Option<bool>) {
+        proof { use_type_invariant(self); }
+        (self.score)(*area)
+    }
+}
+
+/// A null row supplies a concrete reader without calling the geometry kernel.
+fn null_cell(area: u64) {
+    let score = |_area: u64| -> (answer: Option<bool>) ensures answer == None { None };
+    let cell = Scored { value: Value::Null, score };
+    let value = cell.value();
+    let answer = cell.spatial(&area);
+    assert(null(*value) && answer is None);
 }
 
 /// A null ties with a null alone, and two ids tie only where their bytes are the same.

@@ -101,7 +101,8 @@
     "proof::cells::text": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::bytes": "verification/verus/filter_meaning/cells.rs",
     "proof::cells::span": "verification/verus/filter_meaning/cells.rs",
-    "proof::cells::member": "verification/verus/filter_meaning/cells.rs"
+    "proof::cells::member": "verification/verus/filter_meaning/cells.rs",
+    "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
     "equal_length_units_are_the_same": {
@@ -1071,6 +1072,40 @@
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "decided_and",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_uses_other_area": {
+      "defect": "Evaluates the held value against area zero for every request.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/leaf.rs",
+          "find": "(self.score)(*area)",
+          "replace": "(self.score)(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/leaf.rs",
+          "function": "spatial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "null_scores_as_hit": {
+      "defect": "Reports a spatial match for a null value.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/leaf.rs",
+          "find": "let answer = cell.spatial(&area);",
+          "replace": "let answer = Some(true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/leaf.rs",
+          "function": "null_cell",
+          "category": "assertion failed"
         }
       ]
     }
