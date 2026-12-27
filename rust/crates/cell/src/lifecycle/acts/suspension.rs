@@ -68,7 +68,7 @@ impl LifecycleActs {
                     db, identity.writer_epoch, held.writer_epoch, self.pool.as_str(), self.cell.as_str(),
                 ));
             }
-            let next_version = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+            let next_version = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Cause::Exhausted))?;
             if let Some(next_standing) = current.relied_on_by(identity.began_by.freeze(), next_version)? {
                 // It binds the suspension that stands and does not make this one.
                 crate::lifecycle::aside(
@@ -87,7 +87,7 @@ impl LifecycleActs {
         Ok(match act {
             Act::Sign { at } => Told::Signed { version: self.sign_birth(db, tenancy, at).await? },
             Act::Park { over } => {
-                let successor = next_u64(over, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+                let successor = next_u64(over, || rtdb_log::log_error(logkeeper_contract::Cause::Exhausted))?;
                 let plan = SealPlan::for_park(
                     self.heads.derive(db, Disposition::Parked).await?,
                     SealOp::Suspend { expected_version: over, identity: identity.clone() },
@@ -157,7 +157,7 @@ impl LifecycleActs {
             view = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
         }
         let current = view.standing;
-        let exhausted = || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted);
+        let exhausted = || rtdb_log::log_error(logkeeper_contract::Cause::Exhausted);
         let (resuming, found) = match &current {
             Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. }
                 if completed.selected.order == order || completed.answers(db, suspension, expected_cut) => {
@@ -243,7 +243,7 @@ impl LifecycleActs {
     /// A Suspend under another key takes the suspension over in the same write. A late copy of the Resume names the old one, so
     /// it does not lift what the caller of the Suspend is told. After a Drop the caller of the Resume can order it again.
     async fn withdraw_left_resume(&self, db: Db, suspend: Option<&SuspensionId>) -> Result<bool> {
-        let exhausted = || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted);
+        let exhausted = || rtdb_log::log_error(logkeeper_contract::Cause::Exhausted);
         let Some(HeadView { version, writer_epoch, standing, .. }) = self.heads.head_view(db).await? else { return Ok(false) };
         let Standing::Live { service: Service::Resuming { identity: held, selected, .. }, .. } = &standing else { return Ok(false) };
         let selected_at = next_u64(selected.cut.head_version, exhausted)?;
@@ -312,7 +312,7 @@ impl LifecycleActs {
         end.map_err(|unfinished| match unfinished {
             Unfinished::Unsettled => resume_unsettled(),
             Unfinished::Quarantined => quarantined(db),
-            Unfinished::Exhausted => rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted),
+            Unfinished::Exhausted => rtdb_log::log_error(logkeeper_contract::Cause::Exhausted),
             Unfinished::NotDone(error) | Unfinished::Failed(error) => error,
         })
     }

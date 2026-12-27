@@ -77,15 +77,6 @@ enum Protection {
 }
 
 impl Origin {
-    fn attempt(&self) -> attempt_step::Attempt {
-        use attempt_step::Attempt;
-        match self {
-            Self::Preparing { expected, .. } => Attempt::Preparing(*expected),
-            Self::Withdrawn { expected } => Attempt::Withdrawn(*expected),
-            Self::Closed => Attempt::Closed,
-            Self::Sending { .. } | Self::Public | Self::Private { .. } | Self::Excluded { .. } => Attempt::Advanced,
-        }
-    }
 }
 
 impl Installation {
@@ -129,7 +120,6 @@ fn restored_tip(db: &LogRef, working: &HeadRecord) -> Result<(Uuid, u64), Regist
 
 enum Update {
     Register(Origin),
-    Admit { tag: String, expected: u64, origin: Origin },
     Preserve,
 }
 
@@ -225,9 +215,9 @@ impl InstalledRoster {
 
 impl InstalledSegment {
     fn open(bytes: &[u8], db: &LogRef, id: SegmentId) -> ReadResult<SegmentGenesis> {
-        let genesis = SegmentGenesis::decode(bytes).ok_or(Refusal::Corrupted)?;
+        let genesis = SegmentGenesis::decode(bytes).ok_or(Cause::Corrupted)?;
         if !keepers_step::open_genesis(genesis.id().0, id.0, genesis.log_ref.same_log(db)) {
-            return Err(Refusal::Corrupted);
+            return Err(Cause::Corrupted);
         }
         Ok(genesis)
     }
@@ -247,14 +237,6 @@ impl InstalledKeepers {
         let id = Uuid::from_u128(genesis.id().0);
         let held = self.segments.get_mut(&id);
         let requested = match &update {
-            Update::Admit { tag, expected, origin } => {
-                let entry = held.ok_or(RegisterError::Lost)?;
-                if !matches!(&entry.origin, Origin::Preparing { tag: held_tag, expected: version }
-                    if held_tag == tag && version == expected) { return Err(RegisterError::Lost); }
-                if entry.segment != InstalledSegment::Roster(InstalledRoster::of(genesis)) { return Err(malformed()); }
-                entry.origin = origin.clone();
-                return Ok(true);
-            }
             Update::Register(origin) => {
                 if matches!(origin, Origin::Preparing { .. }) && held.is_some() { return Err(RegisterError::Lost); }
                 if held.as_ref().is_some_and(|entry| &entry.origin != origin) { return Err(malformed()); }
@@ -370,39 +352,8 @@ impl ScopedHeadRegisters {
         Err(RegisterError::Busy)
     }
 
-    pub(super) async fn reserve_installation(
-        &self, genesis: &SegmentGenesis, tag: &Tag, envelope: &SealEnvelope,
-    ) -> Result<(), RegisterError> {
-        if envelope.log_ref() != &genesis.log_ref { return Err(malformed()); }
-        let turn = RestoreTurn::from_seal(envelope)?;
-        self.record_attempt(genesis, tag, |object| {
-            let (prior, ..) = visible(object.bytes(), HeadView::Current(turn.as_ref()))?;
-            if prior.version != envelope.expected() || prior.log_ref != genesis.log_ref { return Err(RegisterError::Lost); }
-            Ok(Update::Register(Origin::Preparing { tag: tag.0.clone(), expected: prior.version.0 }))
-        }).await
-    }
-
-    /// The client abandoned this exact attempt. A later phase requires the
-    /// usual proof of exclusion, even when the caller saw its own write lose.
-    pub(super) async fn withdraw_installation(
-        &self, genesis: &SegmentGenesis, envelope: &SealEnvelope,
-    ) -> Result<(), RegisterError> {
-        if envelope.log_ref() != &genesis.log_ref { return Err(malformed()); }
-        let id = Uuid::from_u128(genesis.id().0);
-        let expected = envelope.expected().0;
-        self.update_installed_keepers(&genesis.log_ref, id, |page| {
-            let Some(entry) = page.segments.get_mut(&id) else { return Ok(false) };
-            if !attempt_step::withdrawal(entry.origin.attempt(), expected).ok_or(RegisterError::Busy)? {
-                return Ok(false);
-            }
-            if entry.segment != InstalledSegment::Roster(InstalledRoster::of(genesis)) { return Err(malformed()); }
-            entry.origin = Origin::Withdrawn { expected };
-            Ok(true)
-        }).await
-    }
-
-    /// Admission and withdrawal compete for the same Preparing row. Only admission
-    /// permits a swap. Neither a withdrawn nor an absent row can be admitted.
+    /// Record the attempted installation against the tag that the head CAS will compare.
+    /// Logkeeper inventories even those attempts which never reach this comparison.
     pub(super) async fn record_installed_keepers(
         &self, next: &HeadRecord, tag: &Tag, version: HeadVersion, private: Option<&PendingRestore<'_>>,
     ) -> Result<KeepersOnRecord, RegisterError> {
@@ -420,7 +371,7 @@ impl ScopedHeadRegisters {
                 if restore::marked(object.bytes()) { return Err(RegisterError::Busy); }
                 Origin::Sending { expected: version.0, tag: tag.0.clone() }
             };
-            Ok(Update::Admit { tag: tag.0.clone(), expected: version.0, origin })
+            Ok(Update::Register(origin))
         }).await?;
         Ok(KeepersOnRecord(OnRecord::Segment { head: head_key(&next.log_ref), segment: genesis.id() }))
     }
@@ -498,7 +449,7 @@ impl ScopedHeadRegisters {
     ) -> ReadResult<Option<HeadVersion>> {
         let kept = receipt.roster();
         let Some((origin, roster)) = self.installation(&log_ref(&kept.db), kept.segment).await? else { return Ok(None) };
-        if !roster.names_the_same(kept) { return Err(Refusal::InvalidBasis); }
+        if !roster.names_the_same(kept) { return Err(Cause::InvalidBasis); }
         if let Origin::Excluded { expected } = &origin { return Ok(Some(HeadVersion(*expected))); }
         let Some(expected) = self.excludable(kept, &origin).await? else { return Ok(None) };
         self.replace_origin(kept, &origin, Origin::Excluded { expected }, RegisterError::Lost).await?;
@@ -518,8 +469,8 @@ impl ScopedHeadRegisters {
                 Ok(Some(*expected))
             }
             Origin::Private { expected, turn, protection, .. } => {
-                let base = turn.get(restore::TURN - HEADER_SIZE..).ok_or(Refusal::Corrupted)?;
-                let revision = register.object.bytes().get(revision::PREFIX..revision::PREFIX + HEADER_SIZE).ok_or(Refusal::Corrupted)?;
+                let base = turn.get(restore::TURN - HEADER_SIZE..).ok_or(Cause::Corrupted)?;
+                let revision = register.object.bytes().get(revision::PREFIX..revision::PREFIX + HEADER_SIZE).ok_or(Cause::Corrupted)?;
                 if !keepers_step::abandoned(base < revision, *protection != Protection::Pending) { return Ok(None); }
                 Ok(Some(*expected))
             }
@@ -535,7 +486,7 @@ impl ScopedHeadRegisters {
         match attempt_step::fences(object.tag().0 == tag, record.log_ref == *db, record.version.0, expected) {
             Some(true) => self.fence_attempt(object).await,
             Some(false) => Ok(()),
-            None => Err(Refusal::Corrupted),
+            None => Err(Cause::Corrupted),
         }
     }
 
@@ -555,7 +506,7 @@ impl ScopedHeadRegisters {
         }).await.map_err(read_error)
     }
 
-    pub(super) async fn excluded(&self, db: &LogRef, segment: SegmentId, version: HeadVersion) -> Result<bool, RegisterError> {
+    pub(crate) async fn excluded(&self, db: &LogRef, segment: SegmentId, version: HeadVersion) -> Result<bool, RegisterError> {
         let held = match self.installation(db, segment).await.map_err(unreadable)? {
             Some((Origin::Excluded { expected }, _)) => Some(expected),
             _ => None,
@@ -567,8 +518,8 @@ impl ScopedHeadRegisters {
         let id = Uuid::from_u128(segment.0);
         let (entries, _) = self.installation_entries(db, None, 1, Some(id)).await?;
         let Some((_, entry)) = entries.into_iter().next() else { return Ok(None) };
-        let roster = entry.segment.keepers(db, id).ok_or(Refusal::Corrupted)?;
-        if log_ref(&roster.db) != *db { return Err(Refusal::InvalidBasis); }
+        let roster = entry.segment.keepers(db, id).ok_or(Cause::Corrupted)?;
+        if log_ref(&roster.db) != *db { return Err(Cause::InvalidBasis); }
         Ok(Some((entry.origin, roster)))
     }
 
@@ -582,7 +533,7 @@ impl ScopedHeadRegisters {
 
     pub(crate) async fn withdraw_preparation(&self, kept: &SegmentKeepers) -> ReadResult<Option<HeadVersion>> {
         let Some((origin, roster)) = self.installation(&log_ref(&kept.db), kept.segment).await? else { return Ok(None) };
-        if !roster.names_the_same(kept) { return Err(Refusal::InvalidBasis); }
+        if !roster.names_the_same(kept) { return Err(Cause::InvalidBasis); }
         let expected = match &origin {
             Origin::Preparing { expected, .. } => *expected,
             Origin::Withdrawn { expected } => return Ok(Some(HeadVersion(*expected))),
@@ -597,7 +548,7 @@ impl ScopedHeadRegisters {
     pub(crate) async fn close_preparation(
         &self, kept: &SegmentKeepers, version: HeadVersion, retired: &crate::database_scope::RegionalSegmentDrop,
     ) -> ReadResult<()> {
-        if !retired.covers(&kept.db, kept.segment) { return Err(Refusal::InvalidBasis); }
+        if !retired.covers(&kept.db, kept.segment) { return Err(Cause::InvalidBasis); }
         let (db, id) = (&log_ref(&kept.db), Uuid::from_u128(kept.segment.0));
         self.update_installed_keepers(db, id, |page| {
             let Some(entry) = page.segments.get_mut(&id) else { return Ok(false) };
@@ -623,7 +574,7 @@ impl ScopedHeadRegisters {
             directory.advance().map_err(read_error)?;
             if self.save_installed(db, directory, tag).await.map_err(read_error)? { return Ok(clear); }
         }
-        Err(Refusal::Busy)
+        Err(Cause::Busy)
     }
 
     /// A roll, park or end can leave the position unchanged. Preserve that predecessor before the CAS,
@@ -649,7 +600,7 @@ impl ScopedHeadRegisters {
     pub(crate) async fn installed_keepers(&self, db: &LogRef) -> ReadResult<Vec<SegmentKeepers>> {
         let (entries, _) = self.installation_entries(db, None, usize::MAX, None).await?;
         entries.into_iter()
-            .map(|(segment, entry)| entry.segment.keepers(db, segment).ok_or(Refusal::Corrupted)).collect()
+            .map(|(segment, entry)| entry.segment.keepers(db, segment).ok_or(Cause::Corrupted)).collect()
     }
 
     /// Reopen the public head after the roster page. A current open winner
@@ -658,7 +609,7 @@ impl ScopedHeadRegisters {
     pub(crate) async fn departure_page(
         &self, db: &LogRef, after: Option<DepartureCursor>, limit: usize,
     ) -> ReadResult<(Vec<DepartingKeeper>, Option<DepartureCursor>)> {
-        if limit == 0 { return Err(Refusal::InvalidBasis); }
+        if limit == 0 { return Err(Cause::InvalidBasis); }
         let (batch, next) = self.installation_entries(db, after, limit, None).await?;
         let mut current_tag = None;
         let mut current = None;
@@ -674,7 +625,7 @@ impl ScopedHeadRegisters {
         }
         let mut selected = Vec::new();
         for (id, entry) in batch {
-            let roster = entry.segment.keepers(db, id).ok_or(Refusal::Corrupted)?;
+            let roster = entry.segment.keepers(db, id).ok_or(Cause::Corrupted)?;
             if log_address::group_id(&roster.db.pool) != db.owner { continue; }
             let candidate = match entry.origin {
                 Origin::Preparing { tag, .. } => Candidate::Preparation { stale: current_tag.as_ref() != Some(&tag) },
@@ -698,7 +649,7 @@ impl ScopedHeadRegisters {
         if after.is_none() { self.installations_clear(db).await?; }
         let (entries, next) = self.installation_entries(db, after, pages::CAPACITY, None).await?;
         let rosters = entries.into_iter()
-            .map(|(segment, entry)| entry.segment.keepers(db, segment).ok_or(Refusal::Corrupted))
+            .map(|(segment, entry)| entry.segment.keepers(db, segment).ok_or(Cause::Corrupted))
             .collect::<ReadResult<Vec<_>>>()?;
         Ok((rosters, next))
     }
@@ -709,13 +660,13 @@ impl ScopedHeadRegisters {
         let id = only.map(|id| Uuid::from_u128(id.0));
         let (entries, _) = self.installation_entries(db, None, usize::MAX, id).await?;
         entries.into_iter().filter(|(segment, _)| draft_step::hand_over(only.map(|id| id.0), segment.as_u128()))
-            .map(|(segment, entry)| entry.segment.keepers(db, segment).ok_or(Refusal::Corrupted)).collect()
+            .map(|(segment, entry)| entry.segment.keepers(db, segment).ok_or(Cause::Corrupted)).collect()
     }
 
     /// Remove all accepted entries in one tagged update, rechecking each roster on conflict.
     pub(crate) async fn hand_over_installed(&self, db: &LogRef, receipts: &[KeeperJournaled<SegmentKeepers>]) -> ReadResult<()> {
         if keepers_step::keeps_all(receipts.len()) { return Ok(()); }
-        if receipts.len() > pages::CAPACITY { return Err(Refusal::InvalidBasis); }
+        if receipts.len() > pages::CAPACITY { return Err(Cause::InvalidBasis); }
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (mut directory, tag) = self.edit_directory(db).await.map_err(read_error)?;
             directory.advance().map_err(read_error)?;
@@ -725,7 +676,7 @@ impl ScopedHeadRegisters {
             }
             if !directory.changed() || self.save_installed(db, directory, tag).await.map_err(read_error)? { return Ok(()); }
         }
-        Err(Refusal::Busy)
+        Err(Cause::Busy)
     }
 }
 
@@ -864,7 +815,7 @@ mod tests {
         assert!(registers.hand_over_installed(&db, &mismatch).await.is_err());
         assert_eq!(registers.installed_keepers(&db).await.unwrap(), all);
         let batch: Vec<_> = all.into_iter().filter(|entry| log_address::group_id(&entry.db.pool) == db.owner).map(keeper_journaled).collect();
-        assert_eq!(registers.hand_over_installed(&db, &batch).await, Err(Refusal::InvalidBasis));
+        assert_eq!(registers.hand_over_installed(&db, &batch).await, Err(Cause::InvalidBasis));
         counted.counts.take();
         registers.hand_over_installed(&db, &batch[..pages::CAPACITY]).await.unwrap();
         let cost = counted.counts.take();
@@ -924,7 +875,7 @@ mod tests {
                 assert_eq!(registers.empty_genesis(database, entry.id()).await.unwrap().as_ref(), Some(entry));
             }
         }
-        assert_eq!(InstalledSegment::open(&one.bytes(), db, two.id()), Err(Refusal::Corrupted));
+        assert_eq!(InstalledSegment::open(&one.bytes(), db, two.id()), Err(Cause::Corrupted));
         let mut installed = registers.installed_for_handover(db, Some(one.id())).await.unwrap();
         registers.hand_over_installed(db, &[keeper_journaled(installed.pop().unwrap())]).await.unwrap();
         assert_eq!(registers.empty_genesis(database, one.id()).await.unwrap(), None);
@@ -972,7 +923,7 @@ mod tests {
         let genesis = crate::sealed_frame::tests::test_genesis(&logkeeper_contract::Signer::from_seed(&[3; 32]), Lsn(1));
         let mut foreign = genesis.log_ref.clone();
         foreign.log = logkeeper_contract::LogId(foreign.log.0 ^ 1);
-        assert_eq!(InstalledSegment::open(&genesis.bytes(), &foreign, genesis.id()), Err(Refusal::Corrupted));
+        assert_eq!(InstalledSegment::open(&genesis.bytes(), &foreign, genesis.id()), Err(Cause::Corrupted));
         assert_eq!(keepers_step::preserve(8, 7, 2, 3), Ok(false));
         assert_eq!(keepers_step::preserve(7, 7, 2, 3), Err(()));
         assert_eq!(keepers_step::preserve(7, 7, u128::MAX, u128::MAX), Ok(true));

@@ -12,7 +12,7 @@
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_effects::{Monotonic, Tick};
-use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
+use logkeeper_contract::{BoxFuture, ReadResult, Cause};
 use rtdb_cell_records::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
 use rtdb_domain::names::CellName;
 use rtdb_log::{KeeperTime, database_scope::CellWriteFence};
@@ -110,11 +110,11 @@ impl StoreAdmission {
         });
         match step::judged(aged, OBSERVATION_LIVES.as_nanos()) {
             Judgment::Admitted => Ok(()),
-            Judgment::Unobserved => Err(Refusal::Unreachable),
+            Judgment::Unobserved => Err(Cause::Unreachable),
             Judgment::Fenced => {
                 let generation = step::generation_of(observation.map(|observed| observed.generation));
                 tracing::warn!(revision = %self.revision, generation, "This build may no longer write in its cell");
-                Err(Refusal::Fenced)
+                Err(Cause::Fenced)
             }
         }
     }
@@ -129,7 +129,7 @@ impl CellWriteFence for StoreAdmission {
                 enrollment.await?;
             }
             if !own {
-                return Err(Refusal::Fenced);
+                return Err(Cause::Fenced);
             }
             self.judge()
         })

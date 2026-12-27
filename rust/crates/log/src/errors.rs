@@ -77,7 +77,7 @@ pub const LOG_UNKNOWN: Code = Code::new("rtdb.multi/log-unknown", Kind::Unavaila
 /// The code of a declared loss of something that was not lost: a quorum still answers the lost segment, or a member of a
 /// segment that the loss gives up answers.
 pub const LOSS_REFUTED: Code = Code::new("rtdb.multi/loss-refuted", Kind::Conflict(ConflictKind::LossRefuted));
-/// Refusal code when a loss-born database attempts to acquire a seat before its predecessor's checked
+/// Cause code when a loss-born database attempts to acquire a seat before its predecessor's checked
 /// `End` names it as the declared-loss successor covering its start point.
 pub const LOSS_UNDECLARED: Code = Code::new("rtdb.multi/loss-undeclared", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code of a loss witness asked of a head that is not a declared loss's `End` naming a successor.

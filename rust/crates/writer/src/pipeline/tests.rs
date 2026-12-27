@@ -1716,7 +1716,7 @@ async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
 
 #[tokio::test]
 async fn a_flush_links_the_applied_frame_digests_while_keeper_reads_lag() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_contract::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -1729,7 +1729,7 @@ async fn a_flush_links_the_applied_frame_digests_while_keeper_reads_lag() {
     let chain = writer.flush_read().chain_at(through).await.unwrap();
     let expected = chain.covering(chain.through());
 
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::NotFound));
     let chain = writer.flush_read().chain_at(through).await.unwrap();
     assert_eq!(chain.covering(chain.through()), expected);
 }
@@ -2172,7 +2172,7 @@ async fn parked_with_a_pin(cell: &Cell) -> (Timestamp, Timestamp) {
 
 #[tokio::test]
 async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_contract::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -2183,7 +2183,7 @@ async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
     let before = log.head().await.unwrap();
     let roots = root_objects(&cell, DATABASE).await;
     let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
-    fault.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    fault.inject(LogCall::SetAnnex, WriteFailure::Definite(Cause::Busy));
     assert!(reclaim.collect_db(&log).await.is_err());
     assert_eq!(fault.pending(LogCall::SetAnnex), 0);
     assert_eq!(log.head().await.unwrap(), before);
@@ -3430,7 +3430,7 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
 
 #[tokio::test]
 async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_contract::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -3443,7 +3443,7 @@ async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
     assert!(matches!(served, Role::Writer(_)));
 
     // The refresh before the fence reads the last applied record, as it does on a node that cannot open it.
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Busy));
     assert!(matches!(pipeline.fence_for_move(crate::MoveBasis::Settled).await.unwrap(), crate::FencedForMove::NotFenced(_)));
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert_eq!(pipeline.status().role, served);
@@ -3453,7 +3453,7 @@ async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
 
 #[tokio::test]
 async fn a_move_without_a_tail_read_hands_over_every_acknowledged_write() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_contract::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -3465,7 +3465,7 @@ async fn a_move_without_a_tail_read_hands_over_every_acknowledged_write() {
     let acknowledged = pipeline.transact(put(2, 2, "last")).await.unwrap().basis;
 
     // No record of this segment can be opened here. The unread move never asks for one.
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Busy));
     let cut = pipeline.fence_for_move(crate::MoveBasis::Unread).await.unwrap().confirmed().unwrap();
     assert_eq!(faults.pending(LogCall::Read), 1);
     assert!(cut.end().0 >= acknowledged.position(), "the fence closes the log above every acknowledged write");

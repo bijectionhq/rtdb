@@ -1,7 +1,7 @@
 //! Evidence selected by the keeper head while a pool Move is in flight.
 
 use bytes::Bytes;
-use logkeeper_contract::{Head, Refusal};
+use logkeeper_contract::{Head, Cause};
 use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::counter::follows;
@@ -123,7 +123,7 @@ impl MoveFence {
     }
 }
 
-fn corrupted() -> Anomaly { log_error(Refusal::Corrupted) }
+fn corrupted() -> Anomaly { log_error(Cause::Corrupted) }
 
 fn codec(error: serde_json::Error) -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string())

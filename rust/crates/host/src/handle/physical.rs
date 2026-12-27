@@ -55,25 +55,7 @@ impl HostHandle {
         Ok(self.simulated_seats(db)?.simulated_live_registration(db.serving_scope()))
     }
 
-    /// Lose one actual cursor write acknowledgement after first polls.
-    pub fn simulated_lost_cursor(
-        &self, db: &Attachment, targets: &[logkeeper_contract::SegmentId],
-    ) -> Result<tokio::sync::oneshot::Receiver<logkeeper_contract::SegmentId>> {
-        let database = db.serving_scope().r#ref.database_id.0;
-        self.simulated_seats(db)?.pool_log().scoped_heads()
-            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
-            .simulate_lost_cursor(database, targets).map_err(rtdb_log::log_error)
-    }
 
-    /// Suspend a real selected page on this node only, before polling its first follow.
-    pub fn simulated_retirement_cut(
-        &self, db: &Attachment, target: logkeeper_contract::SegmentId,
-    ) -> Result<tokio::sync::oneshot::Receiver<(Vec<logkeeper_contract::SegmentId>, tokio::sync::oneshot::Receiver<()>)>> {
-        let database = db.serving_scope().r#ref.database_id.0;
-        self.simulated_seats(db)?.pool_log().scoped_heads()
-            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
-            .simulate_retirement_cut(database, target).map_err(rtdb_log::log_error)
-    }
 
     /// Fill one follow budget plus a final candidate in both insertion and name order.
     /// No method accepts a caller-selected key for deletion.

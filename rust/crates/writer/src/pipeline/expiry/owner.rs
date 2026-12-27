@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 
 use logkeeper_effects::Tick;
-use logkeeper_contract::{Refusal as LogRefusal, WriteError};
+use logkeeper_contract::{Cause as LogRefusal, WriteFailure};
 use rtdb_fold_persisted::{HeadState, expiry_entries::{expiry_keys, shown_ends}};
 use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
@@ -328,7 +328,7 @@ async fn open_roots(seat: &SeatedLog) -> Result<HeadRoots> {
 async fn publish_roots(seat: &SeatedLog, staged: HeadRoots) -> Result<bool> {
     match seat.log.publish_head_roots(staged).await {
         Ok(_) => Ok(true),
-        Err(WriteError::Definite(LogRefusal::HeadMoved { .. })) => Ok(false),
+        Err(WriteFailure::Definite(LogRefusal::HeadMoved { .. })) => Ok(false),
         Err(error) => Err(rtdb_log::write_error(error)),
     }
 }

@@ -15,8 +15,8 @@ pub(super) use tree::CAPACITY;
 use pages_step::{Published, Slot};
 
 /// What a reader of the installed keepers is told of an error.
-fn reader_refusal(error: RegisterError) -> Refusal {
-    if error == malformed() { Refusal::Corrupted } else { read_error(error) }
+fn reader_refusal(error: RegisterError) -> Cause {
+    if error == malformed() { Cause::Corrupted } else { read_error(error) }
 }
 
 impl ScopedHeadRegisters {
@@ -56,7 +56,7 @@ impl ScopedHeadRegisters {
                 other => return other.map_err(reader_refusal),
             }
         }
-        Err(Refusal::Busy)
+        Err(Cause::Busy)
     }
 
     async fn install_page(&self, db: &LogRef, slot: u64, edit: &Replacement) -> Result<bool, RegisterError> {

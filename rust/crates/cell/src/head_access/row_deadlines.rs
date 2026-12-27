@@ -389,7 +389,7 @@ impl HeadAccess {
         let log = self.logs.of(pool).await?.database(due.db.0);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::NoHead))),
+            Err(Cause::NotFound) => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::NoHead))),
             Err(error) => return Err(keeper_refusal(error)),
         };
         if !log.holds_pool(&observed.head) {
@@ -418,7 +418,7 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, pool: &str, admitted: AdmittedDatabase, admit_terminal: bool,
     ) -> std::result::Result<RowDeadlineRead, SealedChangesError> {
         let database = admitted.uuid();
-        if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
+        if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Cause::Unreachable).into()); }
         self.require_unquarantined(reader.views.pool(), Db(database)).await?;
         let log = self.logs.of(reader.views.pool()).await?.database(database);
         let observed = self.observed_or_gone(&log, database).await?;
@@ -444,7 +444,7 @@ impl HeadAccess {
     async fn observed_or_gone(&self, log: &DatabaseLog, database: Uuid) -> std::result::Result<HeadObservation, SealedChangesError> {
         match log.observe_head().await {
             Ok(observed) => Ok(observed),
-            Err(Refusal::NotFound) => {
+            Err(Cause::NotFound) => {
                 let records = self.registers.control_records();
                 Err(SealedChangesError::Gone(head_evidence::headless(&records, &self.cell, Db(database)).await?))
             }

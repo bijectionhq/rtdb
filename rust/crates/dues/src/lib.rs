@@ -331,7 +331,7 @@ pub trait DueReporter: Send + Sync {
         &'a self, _cell: &'a str, _log: &'a rtdb_log::DatabaseLog, _erased: &'a rtdb_row_deadlines::ErasedRows,
         _memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<NamedDeadlines>> + Send + 'a>> {
-        Box::pin(async { Err(rtdb_log::log_error(rtdb_log::physical::Refusal::Busy)) })
+        Box::pin(async { Err(rtdb_log::log_error(rtdb_log::physical::Cause::Busy)) })
     }
 }
 

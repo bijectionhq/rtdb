@@ -154,7 +154,7 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_interest_directory() 
     let latest = index.record_interest_cut(roots, newer).await.unwrap();
     log.compare_row_deadline_roots(stale.head.clone(), latest).await.unwrap();
     assert!(matches!(log.compare_hot_retention(stale, candidate, at, Some(&trim)).await,
-        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
+        Err(logkeeper_contract::WriteFailure::Definite(logkeeper_contract::Cause::HeadMoved { .. }))));
     let current = log.observe_head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&current.head).unwrap(), prior);
     assert_eq!(log.read_annex(&current.head).await.unwrap().row_deadlines, latest);
@@ -163,7 +163,7 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_interest_directory() 
     // A head that moved with the same roots ends the trim too: a sweep moves it so, and deletes what the trim staged.
     log.compare_row_deadline_roots(current.into_head(), latest).await.unwrap();
     assert!(matches!(log.compare_hot_retention(log.observe_head().await.unwrap(), candidate, at, Some(&trim)).await,
-        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
+        Err(logkeeper_contract::WriteFailure::Definite(logkeeper_contract::Cause::HeadMoved { .. }))));
     let current = log.observe_head().await.unwrap();
     let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
     let committed = log.compare_hot_retention(current, candidate, at, Some(&trim)).await.unwrap();
@@ -356,7 +356,7 @@ async fn a_raise_is_clamped_by_a_live_hold() {
 
 #[tokio::test]
 async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_contract::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -372,7 +372,7 @@ async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
     let before = floor().await;
     assert!(before <= held);
 
-    faults.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    faults.inject(LogCall::SetAnnex, WriteFailure::Definite(Cause::Busy));
     writer.forks().release_pin("feed").await.unwrap();
     assert_eq!(faults.pending(LogCall::SetAnnex), 0, "the advance was refused");
     assert!(writer.head().meta.pin("feed").is_none());

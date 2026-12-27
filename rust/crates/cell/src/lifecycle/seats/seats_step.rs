@@ -43,7 +43,7 @@ pub enum DeriveAction {
     ReadState,
 }
 
-/// Pure tag mirroring `logkeeper_contract::Refusal` categories relevant to `seat_refused_with_rate`.
+/// Pure tag mirroring `logkeeper_contract::Cause` categories relevant to `seat_refused_with_rate`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

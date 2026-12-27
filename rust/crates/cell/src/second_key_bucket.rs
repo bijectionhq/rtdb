@@ -76,7 +76,7 @@ fn answers(refused: Option<&RegisterError>) -> bool {
         None => None,
         Some(RegisterError::Lost) => Some(true),
         Some(
-            RegisterError::Busy | RegisterError::Ambiguous | RegisterError::Failed(_) | RegisterError::Refused { .. }
+            RegisterError::Busy | RegisterError::Ambiguous | RegisterError::Failed(_)
             | RegisterError::Denied { .. } | RegisterError::Unprovisioned { .. },
         ) => Some(false),
     };

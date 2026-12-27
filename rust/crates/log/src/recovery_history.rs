@@ -117,7 +117,6 @@ impl RecoveryHistory {
 fn register_error(key: &ObjectKey, error: RegisterError, uncertain: bool) -> Error {
     let cause = match error {
         RegisterError::Denied { operation, object } => crate::storage_denied(operation, object),
-        RegisterError::Refused { code, detail } => crate::refusal::judge_anomaly(&code, detail),
         RegisterError::Failed(detail) => Anomaly::from_code(crate::errors::REFUSED_FAULT, detail),
         RegisterError::Unprovisioned { object } => Anomaly::from_code(
             crate::errors::REFUSED_FAULT, format!("Required recovery object {object} is absent"),
@@ -144,10 +143,6 @@ mod tests {
             let cause = Anomaly::from(error);
             assert_eq!(cause.code, rtdb_blob::error::PERMISSION_DENIED);
             assert_eq!(crate::register_denial(&cause, ObjectOperation::Put), Some(denied.clone()));
-            let refused = RegisterError::Refused { code: crate::errors::HISTORY_LOST.name.to_owned(), detail: "gone".into() };
-            let error = register_error(&key, refused, uncertain);
-            assert_eq!(error.is_unknown_write(), uncertain);
-            assert_eq!(Anomaly::from(error).code, crate::errors::HISTORY_LOST);
         }
         assert!(!register_error(&key, RegisterError::Busy, false).is_unknown_write());
         assert!(register_error(&key, RegisterError::Ambiguous, false).is_unknown_write());

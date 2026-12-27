@@ -78,7 +78,7 @@ mod tests {
     use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
     use logkeeper::{LogConfig, MemoryRegisters};
-    use logkeeper_contract::{Clock, NodeId, Refusal};
+    use logkeeper_contract::{Clock, NodeId, Cause};
     use logkeeper_testkit::MemorySegmentKeys;
     use logkeeper_effects::Skew;
     use rtdb_effects::{deterministic::CallFault, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::TraceOutcome};
@@ -159,7 +159,7 @@ mod tests {
             for m in members.iter().filter(|m| &m.zone != first_zone) {
                 assert!(keepers.stop(m.keeper));
             }
-            assert_eq!(log.witness(&group_ref(&scope)).await, Err(Refusal::Unreachable));
+            assert_eq!(log.witness(&group_ref(&scope)).await, Err(Cause::Unreachable));
 
             // Restart with Retained media and explicit constant Skew.
             let skew = Skew {

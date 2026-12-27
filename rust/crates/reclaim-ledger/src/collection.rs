@@ -33,7 +33,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
-use logkeeper_contract::{Lsn, Refusal, SegmentId, SegmentRef, WriteError};
+use logkeeper_contract::{Lsn, Cause, SegmentId, SegmentRef, WriteFailure};
 use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
 use rtdb_domain::{names::PoolName, placement::DbRef};
 use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, settled_children::SettledChildren, database_scope::{HistoryGivenUp, RegionalSegmentDrop, SegmentKeepers, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
@@ -1139,7 +1139,7 @@ const KEY_RECOVERY_WAIT: std::time::Duration = std::time::Duration::from_secs(30
 
 async fn recover_key_step<T>(log: &DatabaseLog, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
     logkeeper_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, work).await
-        .unwrap_or_else(|| Err(rtdb_log::log_error(Refusal::Unreachable)))
+        .unwrap_or_else(|| Err(rtdb_log::log_error(Cause::Unreachable)))
 }
 
 /// A scheduling hint only. The age and checkpoint implement Brent's cycle detection across
@@ -1189,7 +1189,7 @@ fn named_successors(head: &logkeeper_contract::Versioned<logkeeper_contract::Hea
         Some(HeadEnd::Split { children }) => Ok(children.into_iter().map(|child| child.successor.db).collect()),
         Some(HeadEnd::Lost { successor }) => Ok(successor.into_iter().map(|successor| successor.db).collect()),
         Some(HeadEnd::Dropped | HeadEnd::Decided(_)) => Ok(Vec::new()),
-        None => Err(rtdb_log::log_error(Refusal::InvalidBasis)),
+        None => Err(rtdb_log::log_error(Cause::InvalidBasis)),
     }
 }
 
@@ -1690,7 +1690,7 @@ impl<'a> CollectionRecords<'a> {
         &self, log: &DatabaseLog, extent: SegmentExtent, acknowledgement: RegionalSegmentDrop,
     ) -> Result<()> {
         if self.advance_segment_drop(log, extent, acknowledgement).await? != DropDisposition::Dropped {
-            return Err(rtdb_log::log_error(Refusal::Busy));
+            return Err(rtdb_log::log_error(Cause::Busy));
         }
         Ok(())
     }
@@ -1744,7 +1744,7 @@ impl<'a> CollectionRecords<'a> {
         ).await;
         match admission {
             Ok(()) => {}
-            Err(Refusal::Needed { .. }) => return Ok(DropDisposition::StillNeeded),
+            Err(Cause::Needed { .. }) => return Ok(DropDisposition::StillNeeded),
             Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
         }
         let kept = prepare().await.map_err(DropCoveredError::Evidence)?;
@@ -1819,9 +1819,9 @@ impl<'a> CollectionRecords<'a> {
             }
             Act::Drop(receipt) => match log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld, &receipt).await {
                 Ok(acknowledgement) => Told::Gone(acknowledgement),
-                Err(WriteError::Definite(Refusal::Needed { .. })) => Told::Refused(Refused::Needed),
-                Err(WriteError::Definite(Refusal::NotFound)) => Told::Refused(Refused::NotFound),
-                Err(WriteError::Definite(refusal)) =>
+                Err(WriteFailure::Definite(Cause::Needed { .. })) => Told::Refused(Refused::Needed),
+                Err(WriteFailure::Definite(Cause::NotFound)) => Told::Refused(Refused::NotFound),
+                Err(WriteFailure::Definite(refusal)) =>
                     Told::Refused(Refused::Other(DropCoveredError::Log(rtdb_log::segment_log::log_error(refusal)))),
                 Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::write_error(error))),
             },
@@ -1877,7 +1877,7 @@ impl<'a> CollectionRecords<'a> {
         let bytes = Bytes::from(serde_json::to_vec(&turn).map_err(|_| malformed_retirement())?);
         if !self.write_tagged_bytes(cursor, observed, bytes).await? {
             // A winner already paid for this turn. Never claim completion on its behalf.
-            return Err(rtdb_log::log_error(Refusal::Busy));
+            return Err(rtdb_log::log_error(Cause::Busy));
         }
         Ok(())
     }
@@ -2248,7 +2248,7 @@ impl<'a> CollectionRecords<'a> {
         if !key_step::format_matches(cursor.format, COLLECTION_FORMAT) { return Err(malformed_retirement()); }
         let key = CollectionKey::KeySweepCursor { database }.encode()?;
         let encoded = serde_json::to_vec(&cursor).map(Bytes::from).map_err(|_| malformed_retirement())?;
-        if self.write_tagged_bytes(&key, tag, encoded).await? { Ok(()) } else { Err(rtdb_log::log_error(Refusal::Busy)) }
+        if self.write_tagged_bytes(&key, tag, encoded).await? { Ok(()) } else { Err(rtdb_log::log_error(Cause::Busy)) }
     }
 
     pub async fn clear_key_sweep_cursor(&self, database: Uuid, tag: Option<&Tag>) -> Result<()> {
@@ -2256,7 +2256,7 @@ impl<'a> CollectionRecords<'a> {
         let key = CollectionKey::KeySweepCursor { database }.encode()?;
         match self.store.delete_tagged(&key, tag).await? {
             rtdb_blob::DeleteOutcome::Deleted => Ok(()),
-            rtdb_blob::DeleteOutcome::Missing | rtdb_blob::DeleteOutcome::Conflict => Err(rtdb_log::log_error(Refusal::Busy)),
+            rtdb_blob::DeleteOutcome::Missing | rtdb_blob::DeleteOutcome::Conflict => Err(rtdb_log::log_error(Cause::Busy)),
         }
     }
 
@@ -2412,13 +2412,13 @@ impl<'a> CollectionRecords<'a> {
         if let Some((bytes, _)) = self.store.get_tagged(&key).await? {
             let extent = SegmentRetirement::decode(&bytes)?.extent;
             if !key_sweep::below(extent.base, extent.end, barrier_base.0, drop_limit.0) {
-                return Err(rtdb_log::log_error(Refusal::Busy));
+                return Err(rtdb_log::log_error(Cause::Busy));
             }
         }
         self.update_key_leases(database, |next| {
             let id = Uuid::from_u128(segment.0);
             if !key_sweep::add(&mut next.pending_segments, id, rtdb_log::MAX_KEY_DISCOVERY_PAGE, |id| id.as_u128()) {
-                return Err(rtdb_log::log_error(Refusal::Busy));
+                return Err(rtdb_log::log_error(Cause::Busy));
             }
             Ok(())
         }).await?;
@@ -2453,7 +2453,7 @@ impl<'a> CollectionRecords<'a> {
                 // Its identity stays pending and later slots can now dispatch.
                 let probe = log.segment_key_state(&log.db, SegmentId(id.as_u128()));
                 let state = logkeeper_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, probe).await
-                    .unwrap_or(SegmentKeyState::Inaccessible(Refusal::Unreachable));
+                    .unwrap_or(SegmentKeyState::Inaccessible(Cause::Unreachable));
                 Event::Probed(index, state)
             }));
         }
@@ -2584,7 +2584,7 @@ impl<'a> CollectionRecords<'a> {
                     Err(other) => return Err(lease_edit_error(other)),
                 }
             }
-            Err(rtdb_log::log_error(Refusal::Busy))
+            Err(rtdb_log::log_error(Cause::Busy))
         })
     }
 
@@ -2898,7 +2898,7 @@ impl<'a> CollectionRecords<'a> {
             }
             if self.write_disposal_ready_once(&key, record).await? { return Ok(()); }
         }
-        Err(rtdb_log::log_error(Refusal::Busy))
+        Err(rtdb_log::log_error(Cause::Busy))
     }
 
     /// Preserves the settlement across a crash between removing the last tombstone and publishing the receipt.
@@ -2925,7 +2925,7 @@ impl<'a> CollectionRecords<'a> {
         let leases = self.retired_key_leases(database).await?;
         let made = Completion { end, until: log_deadline.as_micros() }
             .joined(!leases.pending_segments.is_empty(), leases.last_micros())
-            .ok_or_else(|| rtdb_log::log_error(Refusal::Busy))?;
+            .ok_or_else(|| rtdb_log::log_error(Cause::Busy))?;
         self.write_disposal_ready(database, made.into()).await
     }
 
@@ -2948,7 +2948,7 @@ impl<'a> CollectionRecords<'a> {
             }
             bound = made;
         }
-        Err(rtdb_log::log_error(Refusal::Busy))
+        Err(rtdb_log::log_error(Cause::Busy))
     }
 
     /// Only publish after closing admission, recording the joined deadline
@@ -3191,7 +3191,7 @@ impl RetiredKeyLeases {
 fn lease_edit_error(unfinished: lease_edit_run::Unfinished<Anomaly>) -> Anomaly {
     match unfinished {
         lease_edit_run::Unfinished::Failed(error) => error,
-        lease_edit_run::Unfinished::Moved | lease_edit_run::Unfinished::Sealed => rtdb_log::log_error(Refusal::Busy),
+        lease_edit_run::Unfinished::Moved | lease_edit_run::Unfinished::Sealed => rtdb_log::log_error(Cause::Busy),
         lease_edit_run::Unfinished::Mismatch => malformed_retirement(),
     }
 }
@@ -3556,7 +3556,7 @@ mod tests {
 
         let started = Instant::now();
         let first = timeout(KEY_RECOVERY_WAIT * 3, records.reconcile_segment_drops(&reopen())).await.unwrap();
-        assert_eq!(first, Err(rtdb_log::log_error(Refusal::StorageDenied {
+        assert_eq!(first, Err(rtdb_log::log_error(Cause::StorageDenied {
             operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
         })));
         assert!(started.elapsed() >= KEY_RECOVERY_WAIT * 2);
@@ -3571,7 +3571,7 @@ mod tests {
 
         let restarted = CollectionRecords::new(&store);
         let second = timeout(KEY_RECOVERY_WAIT * 3, restarted.recover_segment_leases(&reopen())).await.unwrap();
-        assert_eq!(second, Err(rtdb_log::log_error(Refusal::Unreachable)));
+        assert_eq!(second, Err(rtdb_log::log_error(Cause::Unreachable)));
         let after = restarted.retired_key_leases(db).await.unwrap();
         assert_eq!(after.pending_segments.len(), 18);
         assert!(after.pending_segments.contains(&Uuid::from_u128(1)));
@@ -3839,13 +3839,13 @@ mod tests {
     fn a_refused_live_drop_and_a_failed_follow_keep_the_permanent_error() {
         use rtdb_effects::plan::Next;
         use send_drop_run::{Act, Refused, SendDropRun, Stage, Told, Unfinished};
-        let denied = rtdb_log::segment_log::log_error(Refusal::StorageDenied {
+        let denied = rtdb_log::segment_log::log_error(Cause::StorageDenied {
             operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
         });
         let drop = SendDropRun { stage: Stage::Dropping(None) };
         let request = drop.on::<(), ()>(Told::Refused(Refused::Other(DropCoveredError::Log(denied.clone()))));
         let Next::Ask(Act::Reconcile, run) = request else { panic!("expected a follow") };
-        let failed = run.on::<(), ()>(Told::Failed(DropCoveredError::Evidence(rtdb_log::log_error(Refusal::Busy))));
+        let failed = run.on::<(), ()>(Told::Failed(DropCoveredError::Evidence(rtdb_log::log_error(Cause::Busy))));
         let Next::Done(Err(Unfinished::RefusedAndFailed { refusal, follow })) = failed else {
             panic!("expected both failures")
         };
@@ -5167,7 +5167,7 @@ mod tests {
             let at_us = self.raw_at_us.load(std::sync::atomic::Ordering::Relaxed);
             let seq = self.next_nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if self.refuse_round == Some(seq) {
-                return Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) });
+                return Box::pin(async { Err(logkeeper_contract::Cause::Unreachable) });
             }
             let mut nonce = [0u8; 32];
             nonce[..8].copy_from_slice(&seq.to_be_bytes());
@@ -5807,18 +5807,18 @@ mod tests {
 
     #[test]
     fn a_recovery_outage_cannot_hide_a_permanent_refusal() {
-        let denied = rtdb_log::log_error(Refusal::StorageDenied {
+        let denied = rtdb_log::log_error(Cause::StorageDenied {
             operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
         });
-        for first in [Refusal::Unreachable, Refusal::Busy] {
+        for first in [Cause::Unreachable, Cause::Busy] {
             let mut failure = Some(rtdb_log::log_error(first));
             record_recovery_error(&mut failure, denied.clone());
-            record_recovery_error(&mut failure, rtdb_log::log_error(Refusal::Unreachable));
+            record_recovery_error(&mut failure, rtdb_log::log_error(Cause::Unreachable));
             assert_eq!(failure, Some(denied.clone()));
         }
         assert_eq!(recovery_error(Some(denied.clone()), malformed_retirement()), denied);
-        let busy = rtdb_log::log_error(Refusal::Busy);
-        assert_eq!(recovery_error(Some(busy.clone()), rtdb_log::log_error(Refusal::Unreachable)), busy);
+        let busy = rtdb_log::log_error(Cause::Busy);
+        assert_eq!(recovery_error(Some(busy.clone()), rtdb_log::log_error(Cause::Unreachable)), busy);
     }
 
     #[test]
@@ -5885,7 +5885,7 @@ mod tests {
         let before = records.retired_key_leases(db).await.unwrap();
         records.register_segment_lease(db, SegmentId(1), Lsn(3), Lsn(5)).await.unwrap();
         let deferred = records.register_segment_lease(db, SegmentId(999), Lsn(3), Lsn(5)).await.unwrap_err();
-        assert_eq!(deferred.code, rtdb_log::log_error(Refusal::Busy).code);
+        assert_eq!(deferred.code, rtdb_log::log_error(Cause::Busy).code);
         assert_eq!(records.retired_key_leases(db).await.unwrap(), before);
     }
 
@@ -5894,7 +5894,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(915);
-        let denied = rtdb_log::log_error(Refusal::StorageDenied {
+        let denied = rtdb_log::log_error(Cause::StorageDenied {
             operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
         });
         let scope = KeySweepScope::Terminal { end: 9 };

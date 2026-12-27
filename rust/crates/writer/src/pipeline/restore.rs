@@ -30,7 +30,7 @@ use uuid::Uuid;
 /// How long an answer lasts after the commit that replaced its cut. A receipt answers a repeat for as long.
 const ANSWER_LIFETIME: std::time::Duration = rtdb_domain::retry_identity::RECEIPT_RETENTION;
 
-use logkeeper_contract::{Checkpoint, DurablePoint, Head, HeadVersion, Lsn, NO_ROOT, Next, Refusal, Sealed, SegmentRef, Versioned};
+use logkeeper_contract::{Checkpoint, DurablePoint, Head, HeadVersion, Lsn, NO_ROOT, Next, Cause, Sealed, SegmentRef, Versioned};
 use rtdb_log::DatabaseLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::coord::{TerminalCut, Version};
@@ -149,6 +149,7 @@ mod attempt {
 
     /// An append the writer accepted, with the gate ticket that covers it.
     struct Started {
+        ceiling: Option<i64>,
         pending: logkeeper_contract::Pending,
         expected: logkeeper_contract::AppendExpectation,
         ticket: Option<GateTicket>,
@@ -164,11 +165,11 @@ mod attempt {
 
     impl NotLanded {
         fn of(error: logkeeper_contract::VerifiedAppendError) -> Self {
-            use logkeeper_contract::{VerifiedAppendError, WriteError};
+            use logkeeper_contract::{VerifiedAppendError, WriteFailure};
             match error {
-                VerifiedAppendError::Write(error @ WriteError::Definite(Refusal::Equivocated { .. })) => Self::unknown(write_anomaly(error)),
-                VerifiedAppendError::Write(error @ WriteError::Definite(_)) => Self::Refused(write_anomaly(error)),
-                VerifiedAppendError::Write(error @ WriteError::Unknown(_)) => Self::unknown(write_anomaly(error)),
+                VerifiedAppendError::Write(error @ WriteFailure::Definite(Cause::Equivocated { .. })) => Self::unknown(write_anomaly(error)),
+                VerifiedAppendError::Write(error @ WriteFailure::Definite(_)) => Self::Refused(write_anomaly(error)),
+                VerifiedAppendError::Write(error @ WriteFailure::Unknown(_)) => Self::unknown(write_anomaly(error)),
                 VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_) => Self::unknown(invalid_restore()),
             }
         }
@@ -287,7 +288,7 @@ mod attempt {
                 Err(attempt_run::Refusal::Refused(error) | attempt_run::Refusal::Marked(error)) => Err(error),
                 Err(attempt_run::Refusal::Open(error)) => Err(error.with_prior_use_unknown()),
                 // An earlier attempt of this restore recorded it, and the mark stays until somebody finishes it.
-                Err(attempt_run::Refusal::Recorded) => Err(log_anomaly(Refusal::Busy).with_prior_use_unknown()),
+                Err(attempt_run::Refusal::Recorded) => Err(log_anomaly(Cause::Busy).with_prior_use_unknown()),
                 Err(attempt_run::Refusal::Stray) => Err(invalid_restore()),
             }
         }
@@ -307,13 +308,13 @@ mod attempt {
                 self.log.check_cell_writer().await.map_err(log_anomaly)?;
                 let records = vec![record.into_record()];
                 let ceiling = self.log.bounded_append(None);
-                let expected = logkeeper_contract::AppendExpectation::for_records(writer.segment().id, at, &records, ceiling)
+                let expected = logkeeper_contract::AppendExpectation::for_records(writer.segment().id, at, &records)
                     .ok_or_else(invalid_restore)?;
-                let pending = writer.append_with_ceiling(at, records, ceiling, logkeeper_contract::LeaseStart::none()).map_err(write_anomaly)?;
-                Ok((pending, expected))
+                let pending = writer.append(at, records, logkeeper_contract::LeaseStart::none()).map_err(write_anomaly)?;
+                Ok((pending, expected, ceiling))
             }.await;
             match started {
-                Ok((pending, expected)) => Ok(Started { pending, expected, ticket }),
+                Ok((pending, expected, ceiling)) => Ok(Started { pending, expected, ceiling, ticket }),
                 Err(error) => {
                     if let Some(ticket) = ticket { ticket.unsent(); }
                     Err(error)
@@ -322,11 +323,16 @@ mod attempt {
         }
 
         /// Waits for a started append. Every error after its acknowledgement leaves the committed record where it is.
-        async fn land(&self, at: Lsn, Started { pending, expected, ticket }: Started) -> std::result::Result<Landed, NotLanded> {
+        async fn land(&self, at: Lsn, Started { pending, expected, ceiling, ticket }: Started) -> std::result::Result<Landed, NotLanded> {
             let Stage::Reserved { head, writer } = &self.stage else { return Err(NotLanded::unknown(invalid_restore())) };
             let segment = writer.segment().clone();
             let verified = pending.resolve_verified(&segment, &expected, self.log.verifier.as_ref()).await.map_err(NotLanded::of)?;
             self.log.check_cell_writer().await.map_err(|error| NotLanded::unknown(log_anomaly(error)))?;
+            if ceiling.is_some_and(|limit| verified.stamps().latest().is_none_or(|at| at > limit)) {
+                return Err(NotLanded::unknown(write_anomaly(logkeeper_contract::WriteFailure::unknown(
+                    logkeeper_contract::UnknownCause::Append,
+                ))));
+            }
             drop(ticket);
             let fence = self.log.fence_restore(&segment).await.map_err(NotLanded::unknown)?;
             let ((end, chain), certificate) = (fence.recovered(), fence.certificate().clone());
@@ -403,7 +409,7 @@ mod attempt {
 
     #[cfg(test)]
     mod tests {
-        use logkeeper_contract::{AppendExpectation, LeaseStart, Pending, Record as KeeperRecord, UnknownCause, WriteError};
+        use logkeeper_contract::{AppendExpectation, LeaseStart, Pending, Record as KeeperRecord, UnknownCause, WriteFailure};
 
         use super::*;
         use crate::{pipeline::tests::seated::restorable, test_support::Cell};
@@ -419,7 +425,7 @@ mod attempt {
         }
 
         /// The attempt ends as `finish` ends one whose append answered `error`, with the record in the segment when `stored`.
-        async fn ended(error: WriteError, stored: bool, by: EndedBy) -> (Anomaly, bool, bool) {
+        async fn ended(error: WriteFailure, stored: bool, by: EndedBy) -> (Anomaly, bool, bool) {
             let cell = Cell::new();
             let (log, mut writer, _) = restorable(&cell).await;
             let parked = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -434,10 +440,10 @@ mod attempt {
             attempt.reserve(at).await.unwrap();
             let Stage::Reserved { writer, .. } = &attempt.stage else { panic!("the segment is reserved") };
             let records = vec![KeeperRecord::new(bytes::Bytes::from_static(b"restore"), [0; 32])];
-            let expected = AppendExpectation::for_records(writer.segment().id, at, &records, None).unwrap();
-            if stored { writer.append_with_ceiling(at, records, None, LeaseStart::none()).unwrap().await.unwrap(); }
+            let expected = AppendExpectation::for_records(writer.segment().id, at, &records).unwrap();
+            if stored { writer.append(at, records, LeaseStart::none()).unwrap().await.unwrap(); }
             let pending = Pending::new(expected, LeaseStart::none(), Box::pin(async move { Err(error) }));
-            let refused = match attempt.land(at, Started { pending, expected, ticket: None }).await {
+            let refused = match attempt.land(at, Started { pending, expected, ceiling: None, ticket: None }).await {
                 Ok(_) => panic!("the append answered an error"),
                 Err(NotLanded::Unknown(error)) => error,
                 Err(NotLanded::Refused(error)) => {
@@ -456,7 +462,7 @@ mod attempt {
 
         #[tokio::test]
         async fn a_started_append_that_the_log_refuses_for_certain_returns_the_head() {
-            let (error, marked, returned) = ended(WriteError::Definite(Refusal::Unreachable), false, EndedBy::Holder).await;
+            let (error, marked, returned) = ended(WriteFailure::Definite(Cause::Unreachable), false, EndedBy::Holder).await;
             assert!(returned && !marked, "no retry is needed to release the head");
             assert!(!error.prior_use_unknown(), "nothing was restored");
         }
@@ -464,7 +470,7 @@ mod attempt {
         #[tokio::test]
         async fn a_started_append_with_an_unknown_outcome_keeps_the_mark() {
             for stored in [false, true] {
-                let (error, marked, _) = ended(WriteError::unknown(UnknownCause::Append), stored, EndedBy::Holder).await;
+                let (error, marked, _) = ended(WriteFailure::unknown(UnknownCause::Append), stored, EndedBy::Holder).await;
                 assert!(marked, "stored: {stored}");
                 assert!(error.prior_use_unknown(), "stored: {stored}");
             }
@@ -473,7 +479,7 @@ mod attempt {
         #[tokio::test]
         async fn a_refusal_over_a_segment_that_holds_the_record_keeps_the_mark() {
             for by in [EndedBy::Holder, EndedBy::Later] {
-                let (error, marked, _) = ended(WriteError::Definite(Refusal::Unreachable), true, by).await;
+                let (error, marked, _) = ended(WriteFailure::Definite(Cause::Unreachable), true, by).await;
                 assert!(marked, "the fence decides, not the refusal");
                 assert!(error.prior_use_unknown(), "the record is stored, whether or not the keepers took the fence");
                 assert_ne!(error.category(), rtdb_value::error::AnomalyCategory::Forbidden, "a wait on the keepers is no matter of rights");
@@ -504,7 +510,7 @@ struct Placed {
 
 impl Placed {
     fn over(base: &Versioned<Head>, scope: RestoreScopeChange, standing: Option<bytes::Bytes>) -> Result<Self> {
-        rtdb_log::head_annex::HeadAnnex::decode(&base.annex).ok_or_else(|| log_anomaly(Refusal::Corrupted))?;
+        rtdb_log::head_annex::HeadAnnex::decode(&base.annex).ok_or_else(|| log_anomaly(Cause::Corrupted))?;
         let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
         let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
         let at = next(base.value.recorded())?;
@@ -696,7 +702,7 @@ impl super::WriterCore {
             .into_segment_or_loss()?.ok_or_else(invalid_restore)?;
         let selected = log.acknowledged_frame(&segment, at, segment_end).await?
             .into_option_or_loss()?
-            .ok_or_else(|| log_anomaly(Refusal::Unreachable).with_prior_use_unknown())?;
+            .ok_or_else(|| log_anomaly(Cause::Unreachable).with_prior_use_unknown())?;
         let opening = match opening {
             Some(opening) => opening,
             None => {
@@ -1060,7 +1066,7 @@ impl Forks<'_> {
         // The restored deadlines reach the pool and the head in one order only while the claim hides the head. A log
         // without scoped heads has no claim, so a database whose deadlines fire in a pool never restores over one.
         if log.scoped_heads().is_none() && self.database.options.due_reporter.is_some() {
-            return Err(log_anomaly(Refusal::InvalidBasis));
+            return Err(log_anomaly(Cause::InvalidBasis));
         }
         Ok(())
     }
@@ -1081,7 +1087,7 @@ impl Forks<'_> {
         }).await;
         end.map_err(|refusal| match refusal {
             mark_run::Refusal::Failed(error) => error,
-            mark_run::Refusal::Busy => log_anomaly(Refusal::Busy),
+            mark_run::Refusal::Busy => log_anomaly(Cause::Busy),
             mark_run::Refusal::Stray => invalid_restore(),
         })?;
         port.begun.ok_or_else(invalid_restore)
@@ -1765,7 +1771,7 @@ impl Forks<'_> {
             let observed = log.head().await.map_err(log_anomaly)?;
             let roots = match RowDeadlineHead::from_head(&observed) {
                 Ok(RowDeadlineHead::Open(roots)) => roots,
-                Ok(_) | Err(Refusal::Busy) => return Ok(None),
+                Ok(_) | Err(Cause::Busy) => return Ok(None),
                 Err(error) => return Err(log_anomaly(error)),
             };
             let slots = RowDeadlineIndex::new(objects, &options.memory, log.db.cell.as_str(), Db(log.database())).all_slots(roots).await?;
@@ -3040,7 +3046,7 @@ struct ParkedDropPort<'r> {
     /// Its key is destroyed for good.
     gone: bool,
     /// Why nobody can say what is left of it.
-    unclear: Option<Refusal>,
+    unclear: Option<Cause>,
 }
 
 impl ParkedDropPort<'_> {
@@ -3137,13 +3143,13 @@ struct FlushedPoint {
 }
 
 /// Why the segment under a parked head was not dropped. `unclear` is why nobody can say what is left of it.
-fn undropped(refusal: parked_drop_run::Refusal<Anomaly>, unclear: Option<Refusal>) -> Anomaly {
+fn undropped(refusal: parked_drop_run::Refusal<Anomaly>, unclear: Option<Cause>) -> Anomaly {
     match refusal {
         parked_drop_run::Refusal::Failed(error) => error,
         parked_drop_run::Refusal::Retained => Anomaly::from_code(
             crate::errors::PARK_TAIL_RETAINED, "An older segment is still unretired ahead of the parked restore segment",
         ),
-        parked_drop_run::Refusal::Unclear => log_anomaly(unclear.unwrap_or(Refusal::Unreachable)),
+        parked_drop_run::Refusal::Unclear => log_anomaly(unclear.unwrap_or(Cause::Unreachable)),
         parked_drop_run::Refusal::Stray => invalid_restore(),
     }
 }

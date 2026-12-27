@@ -8,7 +8,7 @@ mod lost_end_w39_step;
 
 use logkeeper_contract::{
     Checkpoint, CheckpointEvidence, Digest32, DurablePoint, EMPTY_CHAIN, EndCause, EvidenceVerifier, Head, HeadVersion, LossCertificate, Lsn,
-    Member, ReadResult, Refusal, SegmentGenesis, SegmentId, SegmentRef, Versioned,
+    Member, ReadResult, Cause, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_domain::placement::DbRef;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
@@ -268,10 +268,10 @@ impl crate::DatabaseLog {
         let Some(registers) = self.scoped_heads() else { return Ok(FrameCoordinates::default()) };
         // This checks the record against the head.
         if self.lost_segment(head).await.map_err(crate::log_error)?.is_none() {
-            return Err(crate::log_error(Refusal::InvalidBasis));
+            return Err(crate::log_error(Cause::InvalidBasis));
         }
         let record = registers.terminal_evidence(&self.db, &head.annex).await.map_err(crate::log_error)?;
-        let record: LossRecord = serde_json::from_slice(&record).map_err(|_| crate::log_error(Refusal::Corrupted))?;
+        let record: LossRecord = serde_json::from_slice(&record).map_err(|_| crate::log_error(Cause::Corrupted))?;
         FrameCoordinates::aligned_at(Lsn(record.survivor.position_in(self.database())), record.start_version)
     }
 }
@@ -285,7 +285,7 @@ impl LossRecord {
         &self, db: &DbRef, version: HeadVersion, end: Lsn, durable: &DurablePoint, certificate: &LossCertificate,
         verifier: &dyn EvidenceVerifier,
     ) -> ReadResult<SegmentRef> {
-        let segment = self.segment.open().ok_or(Refusal::Corrupted)?;
+        let segment = self.segment.open().ok_or(Cause::Corrupted)?;
         verifier.now().replication().refuse_other(segment.members())?;
         let unrooted = unrooted(durable);
         let reach = evidence::Reach {
@@ -301,7 +301,7 @@ impl LossRecord {
             || !segment.genesis.verify_kept_writer_binding(verifier)
             || !evidence::holds(reach)
         {
-            return Err(Refusal::InvalidBasis);
+            return Err(Cause::InvalidBasis);
         }
         certificate.verify_kept(&segment, HeadVersion(self.predecessor), verifier)?;
         Ok(segment)
@@ -396,14 +396,14 @@ mod tests {
         };
         let kept = record(&genesis, survivor);
         assert_eq!(open(&kept, 5, &certificate).unwrap().id, segment.id);
-        assert!(matches!(open(&kept, 6, &certificate), Err(Refusal::InvalidBasis)));
+        assert!(matches!(open(&kept, 6, &certificate), Err(Cause::InvalidBasis)));
         let above = record(&genesis, born_on(fenced(&genesis, 1, [1; 32])));
-        assert!(matches!(open(&above, 5, &certificate), Err(Refusal::InvalidBasis)), "no successor starts above the End");
-        assert!(matches!(open(&record(&self::genesis(2), survivor), 5, &certificate), Err(Refusal::InvalidBasis)));
+        assert!(matches!(open(&above, 5, &certificate), Err(Cause::InvalidBasis)), "no successor starts above the End");
+        assert!(matches!(open(&record(&self::genesis(2), survivor), 5, &certificate), Err(Cause::InvalidBasis)));
         let other = DbRef { db: Uuid::from_u128(8), ..db.clone() };
-        assert!(matches!(kept.checked_segment(&other, HeadVersion(5), Lsn(0), &durable, &certificate, &verifier), Err(Refusal::InvalidBasis)));
+        assert!(matches!(kept.checked_segment(&other, HeadVersion(5), Lsn(0), &durable, &certificate, &verifier), Err(Cause::InvalidBasis)));
         certificate.members.swap(0, 1);
-        assert!(matches!(open(&kept, 5, &certificate), Err(Refusal::InvalidBasis)));
+        assert!(matches!(open(&kept, 5, &certificate), Err(Cause::InvalidBasis)));
     }
 
     /// A fork that is lost before its first root of its own hands its successor the root that it was born on. That root lies in the
@@ -421,7 +421,7 @@ mod tests {
         let kept = record(&genesis, inherited);
         assert!(kept.checked_segment(&db, HeadVersion(5), Lsn(0), &durable, &certificate, &verifier).is_ok());
         let rooted = DurablePoint::Checkpoint(Box::new(fenced(&genesis, 3, [1; 32])));
-        assert!(matches!(kept.checked_segment(&db, HeadVersion(5), Lsn(3), &rooted, &certificate, &verifier), Err(Refusal::InvalidBasis)),
+        assert!(matches!(kept.checked_segment(&db, HeadVersion(5), Lsn(3), &rooted, &certificate, &verifier), Err(Cause::InvalidBasis)),
             "a root of its own survives");
     }
 

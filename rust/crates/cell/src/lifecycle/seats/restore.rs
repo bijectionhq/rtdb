@@ -164,7 +164,7 @@ impl AnswerPort<'_> {
             // A head that cannot be read now says nothing of the timers. Only an ended, removed or moved database owes none here.
             Ask::Keeps => Told::Yes(match log.head().await {
                 Ok(head) => log.holds_pool(&head) && !matches!(head.value, Head::Ended { .. }),
-                Err(Refusal::NotFound) => false,
+                Err(Cause::NotFound) => false,
                 Err(error) => return Err(log_error(error)),
             }),
             Ask::Timers => {
@@ -232,7 +232,7 @@ fn unsettled(db: Db, port: &SettlePort<'_>, end: Unsettled<Anomaly>) -> Result<A
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<RestoreFrontier> {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
-        rtdb_log::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
+        rtdb_log::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or_else(|| log_error(Cause::Corrupted))?;
         if observed.head.version != expected {
             return Err(head_moved(db, "the restore's recorded head changed"));
         }
@@ -327,7 +327,7 @@ impl Seats {
         let evidence = crate::decide::log_evidence(evidence);
         match log.hidden_restore(&evidence).await? {
             rtdb_log::HiddenRestore::Settles => return Ok(false),
-            rtdb_log::HiddenRestore::Unproven { refusal: Refusal::UnprovenLoss | Refusal::InvalidFence, segment } => {
+            rtdb_log::HiddenRestore::Unproven { refusal: Cause::UnprovenLoss | Cause::InvalidFence, segment } => {
                 return Err(crate::decide::loss_unproven(&db.to_string(), db, &segment.genesis));
             }
             rtdb_log::HiddenRestore::Unproven { refusal, .. } => return Err(log_error(refusal)),

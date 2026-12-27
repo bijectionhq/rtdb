@@ -17,7 +17,7 @@ mod look_step;
 pub mod told_end;
 
 use logkeeper::{Objects, RegisterError, locator::head_key};
-use logkeeper_contract::{Head, ReadResult, Refusal, Versioned};
+use logkeeper_contract::{Head, ReadResult, Cause, Versioned};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, PoolId, Scope}};
 use rtdb_log::{ended::{HeadEnd, head_end}, head_annex::HeadAnnex, log_address, sealed_frame::SealedBirth, unborn::UnbornFenceReceipt};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
@@ -165,7 +165,7 @@ fn decode_birth_step(asked: &AskedHead, bytes: &[u8]) -> (Option<SealedBirth>, O
         Ok(Some(birth)) => (Some(birth), None, BirthDecode::SignedOwn),
         Ok(None) => (None, None, BirthDecode::Absent),
         // It is whole, and this build can't read it.
-        Err(Refusal::JudgeRefused { code, detail }) => (None, Some(format!("{code}: {detail}")), BirthDecode::JudgeRefused),
+        Err(reason @ (Cause::FormatUnsupported | Cause::OtherReplication { .. })) => (None, Some(reason.to_string()), BirthDecode::JudgeRefused),
         Err(_) => (None, None, BirthDecode::OtherError),
     }
 }
@@ -220,7 +220,7 @@ fn unread(error: &RegisterError) -> String {
             "The store refused the read. Without the right to list it refuses a missing object in the same way".to_owned(),
         RegisterError::Busy | RegisterError::Ambiguous => "The store did not answer. Try again".to_owned(),
         // The text of the store names its own requests and hosts, and is no answer to print.
-        RegisterError::Lost | RegisterError::Failed(_) | RegisterError::Refused { .. } | RegisterError::Unprovisioned { .. } =>
+        RegisterError::Lost | RegisterError::Failed(_) | RegisterError::Unprovisioned { .. } =>
             "The store answered with an error that says nothing about the object. Check the bucket, the region and the endpoint"
                 .to_owned(),
     }

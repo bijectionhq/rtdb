@@ -10,7 +10,7 @@ use logkeeper_effects::Monotonic;
 use rtdb_cell_due::due_runner::limits::TURN_WITHIN;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_effects::act::{ActWatch, Turns};
-use logkeeper_contract::WriteError;
+use logkeeper_contract::WriteFailure;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Semaphore, oneshot};
 use tokio_util::task::TaskTracker;
@@ -48,13 +48,13 @@ pub(crate) async fn own_write<T>(write: impl Future<Output = T>, unwrote: impl F
 }
 
 /// A write to Logkeeper that carries out the order of the act ([`own_write`]). Logkeeper says itself when it wrote nothing.
-pub(crate) trait OwnWrite<T>: Future<Output = std::result::Result<T, WriteError>> + Send + Sized {
-    fn ours(self) -> impl Future<Output = std::result::Result<T, WriteError>> + Send {
-        async move { own_write(self, |answer| matches!(answer, Err(WriteError::Definite(_)))).await }
+pub(crate) trait OwnWrite<T>: Future<Output = std::result::Result<T, WriteFailure>> + Send + Sized {
+    fn ours(self) -> impl Future<Output = std::result::Result<T, WriteFailure>> + Send {
+        async move { own_write(self, |answer| matches!(answer, Err(WriteFailure::Definite(_)))).await }
     }
 }
 
-impl<T, F: Future<Output = std::result::Result<T, WriteError>> + Send> OwnWrite<T> for F {}
+impl<T, F: Future<Output = std::result::Result<T, WriteFailure>> + Send> OwnWrite<T> for F {}
 
 /// From here on the order of the act may stand, whatever comes back.
 pub(crate) fn may_stand() { let _ = STANDING.try_with(|standing| standing.set(sent(standing.get()))); }
@@ -258,21 +258,21 @@ mod tests {
     /// (Unrun.) The writes decide what a failure says, whatever kind of error ended the act.
     #[tokio::test]
     async fn a_failure_is_open_as_soon_as_a_write_of_the_order_can_stand() {
-        use logkeeper_contract::{Refusal, UnknownCause};
+        use logkeeper_contract::{Cause, UnknownCause};
         use rtdb_value::error::OutcomeEffect;
 
         let busy = || Anomaly::from_code(rtdb_cell_records::errors::TURN_KEPT, "a later step was refused");
         assert_eq!(busy().effect(), OutcomeEffect::NotApplied);
         let ask = |case: usize| async move {
             StartedActs::default().for_caller(None, async move {
-                let refused = async { Err::<(), _>(WriteError::Definite(Refusal::Busy)) };
+                let refused = async { Err::<(), _>(WriteFailure::Definite(Cause::Busy)) };
                 match case {
                     0 => {}
                     1 => { let _ = refused.ours().await; }
                     2 => aside(async { may_stand(); }).await,
                     3 => { may_stand(); nothing_stands(); }
-                    4 => { let _ = async { Ok::<(), WriteError>(()) }.ours().await; }
-                    5 => { let _ = async { Err::<(), _>(WriteError::unknown(UnknownCause::Register)) }.ours().await; }
+                    4 => { let _ = async { Ok::<(), WriteFailure>(()) }.ours().await; }
+                    5 => { let _ = async { Err::<(), _>(WriteFailure::unknown(UnknownCause::Register)) }.ours().await; }
                     // A later write that did nothing takes the doubt of an earlier one not away.
                     6 => { may_stand(); let _ = refused.ours().await; }
                     7 => { may_stand(); aside(async {}).await; }

@@ -8,7 +8,7 @@ mod interests;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use logkeeper_contract::{Head, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
+use logkeeper_contract::{Head, Lsn, Cause, SegmentId, VerifiedAppendError, Versioned, WriteFailure};
 use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, DecidedInterests, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_budget::memory::MemoryBudget;
@@ -300,7 +300,7 @@ impl WriterCore {
             }
             observed = log.observe_head().await.map_err(rtdb_log::log_error)?.into_head();
         }
-        Err(rtdb_log::log_error(Refusal::Busy))
+        Err(rtdb_log::log_error(Cause::Busy))
     }
 
     async fn trim_row_deadline_step(
@@ -453,7 +453,7 @@ impl DeadlineWriter {
                     return Ok(());
                 }
                 Err(error) => {
-                    let busy = matches!(error, VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)));
+                    let busy = matches!(error, VerifiedAppendError::Write(WriteFailure::Definite(Cause::Busy)));
                     let failure = DeadlineAppendFailure::from_verified(error);
                     let step = after_failure(sent, busy, matches!(failure, DeadlineAppendFailure::Unsent(_)));
                     if frees_position(step) && let Some(reserved) = reserved {
@@ -545,7 +545,7 @@ impl DeadlineWriter {
                 };
                 Ok(Ok(Some(self.arm_reserved_dues(reserved, &refired, &timers).await?)))
             }
-            Err(WriteError::Definite(Refusal::HeadMoved { current })) => Ok(Err(*current)),
+            Err(WriteFailure::Definite(Cause::HeadMoved { current })) => Ok(Err(*current)),
             Err(error) => Err(reservation_failure(error)),
         }
     }
@@ -562,7 +562,7 @@ impl DeadlineWriter {
                 Err(current) => observed = current,
             }
         }
-        Err(read_failure(Refusal::Busy))
+        Err(read_failure(Cause::Busy))
     }
 }
 
@@ -757,7 +757,7 @@ impl ReservedRowDeadlines {
     /// before the timer fires. A deadline the committed slots hold keeps its timer.
     async fn withdraw_armed(&self) -> Result<()> {
         let Some(reporter) = self.reporter.as_ref().filter(|_| !self.armed.is_empty()) else { return Ok(()) };
-        let named = self.named(&self.armed).await?.ok_or_else(|| rtdb_log::log_error(Refusal::Busy))?;
+        let named = self.named(&self.armed).await?.ok_or_else(|| rtdb_log::log_error(Cause::Busy))?;
         let unwritten: Vec<_> = self.armed.iter().filter(|due| !named.contains(&due.event_id)).cloned().collect();
         reporter.row_deadlines_ended(self.reported.0, &unwritten, Box::pin(self.named(&unwritten))).await
     }
@@ -767,7 +767,7 @@ impl ReservedRowDeadlines {
         let head = self.log.head().await.map_err(rtdb_log::log_error)?;
         let nameable = match self.log.nameable_row_deadline_roots(&head).await {
             Ok(roots) => roots,
-            Err(Refusal::Busy) => return Ok(None),
+            Err(Cause::Busy) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
         let index = RowDeadlineIndex::new(&self.objects, &self.memory, self.log.db.cell.as_str(), Db(self.log.database()));
@@ -800,11 +800,11 @@ pub async fn settle(log: &DatabaseLog) -> Result<()> {
     settle_reservation(log, None).await
 }
 
-fn after_head_compare<T>(answer: &std::result::Result<T, WriteError>, end_settles: bool) -> AfterCompare {
+fn after_head_compare<T>(answer: &std::result::Result<T, WriteFailure>, end_settles: bool) -> AfterCompare {
     let answer = match answer {
         Ok(_) => Compared::Settled,
-        Err(WriteError::Definite(Refusal::HeadMoved { .. })) => Compared::Moved,
-        Err(WriteError::Definite(Refusal::Ended { .. })) => Compared::Ended,
+        Err(WriteFailure::Definite(Cause::HeadMoved { .. })) => Compared::Moved,
+        Err(WriteFailure::Definite(Cause::Ended { .. })) => Compared::Ended,
         Err(_) => Compared::Failed,
     };
     after_compare(answer, end_settles)
@@ -812,7 +812,7 @@ fn after_head_compare<T>(answer: &std::result::Result<T, WriteError>, end_settle
 
 async fn settle_acknowledged_reservation(
     log: &DatabaseLog, seat: &SeatedLog, head: Versioned<Head>, append: RowDeadlineAppend,
-) -> Result<std::result::Result<Versioned<Head>, WriteError>> {
+) -> Result<std::result::Result<Versioned<Head>, WriteFailure>> {
     seat.require_current().map_err(super::super::segment_log_error)?;
     if head.value.segment().is_none_or(|segment| segment.id != seat.segment().id) {
         return Err(rtdb_log::no_writer());
@@ -842,7 +842,7 @@ async fn settle_reservation(log: &DatabaseLog, acknowledged: Option<(&SeatedLog,
             return Ok(());
         }
     }
-    Err(rtdb_log::log_error(Refusal::Busy))
+    Err(rtdb_log::log_error(Cause::Busy))
 }
 
 fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
@@ -866,12 +866,12 @@ fn before_append(error: Anomaly) -> DeadlineAppendFailure {
     DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(error))
 }
 
-fn read_failure(error: Refusal) -> DeadlineAppendFailure { before_append(rtdb_log::log_error(error)) }
+fn read_failure(error: Cause) -> DeadlineAppendFailure { before_append(rtdb_log::log_error(error)) }
 
-fn reservation_failure(error: WriteError) -> DeadlineAppendFailure {
+fn reservation_failure(error: WriteFailure) -> DeadlineAppendFailure {
     match error {
-        WriteError::Definite(_) => before_append(rtdb_log::write_error(error)),
-        WriteError::Unknown(_) => DeadlineAppendFailure::Unknown(AttemptError::Reserving(rtdb_log::write_error(error))),
+        WriteFailure::Definite(_) => before_append(rtdb_log::write_error(error)),
+        WriteFailure::Unknown(_) => DeadlineAppendFailure::Unknown(AttemptError::Reserving(rtdb_log::write_error(error))),
     }
 }
 
@@ -1155,7 +1155,7 @@ mod tests {
         assert_ne!(seat_writer.segment().id, s1.id);
         let record_at_1 = [(Lsn(1), KeeperRecord::new(Bytes::from_static(b"stale-seg"), [1; 32]))];
         let refused = seated.send_group_on(s1.id, SealedGroup::raw(&record_at_1), AppendKind::Submits, None).await;
-        assert!(matches!(refused, Err(WriteError::Definite(Refusal::Expired))));
+        assert!(matches!(refused, Err(WriteFailure::Definite(Cause::Expired))));
         assert!(!seat_writer.stand().unknown_seen());
 
         // 2. Dropping a multi-group `DeadlineWriter::append` after Group 0 lands marks stand unknown immediately.

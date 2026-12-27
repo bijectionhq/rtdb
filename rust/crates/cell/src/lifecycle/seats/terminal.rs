@@ -10,7 +10,7 @@ mod terminal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_w34_step;
 
-use logkeeper_contract::{Head, Refusal, Versioned};
+use logkeeper_contract::{Head, Cause, Versioned};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_log::{DatabaseLog, log_error, no_head};
@@ -55,7 +55,7 @@ pub(in crate::lifecycle) fn counters_pending(db: Db) -> Anomaly {
 async fn served_head(log: &DatabaseLog) -> Result<Option<Versioned<Head>>> {
     let head = match log.head().await {
         Ok(head) => head,
-        Err(Refusal::NotFound) => return Ok(None),
+        Err(Cause::NotFound) => return Ok(None),
         Err(error) => return Err(log_error(error)),
     };
     rtdb_log::checked_head(log, &head.value)?;

@@ -6,7 +6,7 @@ use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use logkeeper_contract::{Head, Refusal, Versioned};
+use logkeeper_contract::{Head, Cause, Versioned};
 use logkeeper_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
@@ -325,7 +325,7 @@ impl NodePoolDueWork {
     ) -> Result<()> {
         let head = match self.log.database(member.0).head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => return held_back,
+            Err(Cause::NotFound) => return held_back,
             Err(error) => return Err(log_error(error)),
         };
         let writer_helps = async || -> Result<bool> {
@@ -631,7 +631,7 @@ impl NodePoolDueWork {
         let log = self.log.database(db.0);
         let head = match log.head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(()),
+            Err(Cause::NotFound) => return Ok(()),
             Err(error) => return Err(log_error(error)),
         };
         if matches!(head.value, Head::Open { .. } | Head::Sealed { .. }) {
@@ -1304,14 +1304,14 @@ impl NodeDueExecutor {
             }
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => {
                 // Nothing replaces the fence that this read found.
-                let receipt = log.unborn_receipt().await.map_err(log_error)?.ok_or_else(|| log_error(Refusal::Corrupted))?;
+                let receipt = log.unborn_receipt().await.map_err(log_error)?.ok_or_else(|| log_error(Cause::Corrupted))?;
                 let ended = LogEnded::from_unborn_receipt(&log.db, &receipt)?;
                 return match self.work.dispose(ended).await? {
                     None => Ok(FireOutcome::Done),
                     Some(at) => Ok(FireOutcome::Later { at }),
                 };
             }
-            Err(Refusal::NotFound) => return Ok(FireOutcome::Superseded),
+            Err(Cause::NotFound) => return Ok(FireOutcome::Superseded),
             Err(error) => return Err(log_error(error)),
         };
         self.dispose_head(db, head, since).await
@@ -1613,7 +1613,7 @@ impl DueExecutor for NodeDueExecutor {
         let head = match log.head().await {
             Ok(head) => head,
             // Without a head nothing holds the database, and the act reads the head itself.
-            Err(Refusal::NotFound) => return Ok(DuePlace::Here),
+            Err(Cause::NotFound) => return Ok(DuePlace::Here),
             Err(error) => return Err(log_error(error)),
         };
         let holder = rtdb_cell_records::pool_name::holder(&head)?;
@@ -1644,7 +1644,7 @@ impl DueExecutor for NodeDueExecutor {
 
     async fn fire_row_deadline(&self, db: Db, due: &EventTimer) -> Result<()> {
         let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, due, &self.memory).await?;
-        if fired { Ok(()) } else { Err(log_error(Refusal::Busy)) }
+        if fired { Ok(()) } else { Err(log_error(Cause::Busy)) }
     }
 
     async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp> {
@@ -1949,9 +1949,9 @@ mod tests {
 
     #[test]
     fn a_contradicting_fence_round_surfaces_as_the_typed_corrupted_refusal() {
-        let error = log_error(Refusal::Corrupted);
+        let error = log_error(Cause::Corrupted);
         assert_eq!(error.code, rtdb_log::errors::REFUSED_FAULT);
-        assert_ne!(error.code, log_error(Refusal::Unreachable).code, "contradicting signed fences are not unavailability");
+        assert_ne!(error.code, log_error(Cause::Unreachable).code, "contradicting signed fences are not unavailability");
     }
 
     #[test]

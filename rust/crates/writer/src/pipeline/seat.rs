@@ -8,8 +8,8 @@ use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    Head, HeadVersion, Lsn, Predecessor, Refusal, TenureEvidence, TenureSigner, Unknown,
-    UnknownCause, Versioned, WriteError,
+    Head, HeadVersion, Lsn, Predecessor, Cause, TenureEvidence, TenureSigner, Unknown,
+    UnknownCause, Versioned, WriteFailure,
 };
 use rtdb_log::{DatabaseLog, RootBasis, checked_head, log_anomaly, write_anomaly, seat::{RecoveryError, Seat}, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
@@ -428,15 +428,15 @@ impl WriterCore {
 impl SeatStatus<'_> {
     pub(super) async fn tenure(&self, epoch: WriterEpoch) -> Result<(TenureSigner, TenureEvidence)> {
         if self.database.authority()?.epoch != epoch {
-            return Err(rtdb_log::log_error(Refusal::Fenced));
+            return Err(rtdb_log::log_error(Cause::Fenced));
         }
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         if seat.epoch != epoch {
-            return Err(rtdb_log::log_error(Refusal::Fenced));
+            return Err(rtdb_log::log_error(Cause::Fenced));
         }
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if !seat.matches_observed(&observed) {
-            return Err(rtdb_log::log_error(Refusal::Fenced));
+            return Err(rtdb_log::log_error(Cause::Fenced));
         }
         seat.writer.tenure().await.map_err(rtdb_log::log_error)
     }
@@ -1205,8 +1205,8 @@ impl SeatLifecycle<'_> {
         seat: &SeatedLog, segment_id: logkeeper_contract::SegmentId, error: RecoveryError,
     ) -> std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError> {
         match error {
-            error @ RecoveryError::Write(WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
-            RecoveryError::Write(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
+            error @ RecoveryError::Write(WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
+            RecoveryError::Write(WriteFailure::Unknown(_)) if seat.stand().unknown_seen() => {
                 seat.writer.recover_append(&seat.log, segment_id, seat.epoch.0).await
             }
             error => Err(error),
@@ -1225,7 +1225,7 @@ impl SeatLifecycle<'_> {
         } else {
             match seat.writer.unfenced(seat.log.segments().as_ref()).await {
                 Ok(true) => {}
-                Err(refusal @ (Refusal::Unreachable | Refusal::Busy)) => return Err(rtdb_log::log_error(refusal)),
+                Err(refusal @ (Cause::Unreachable | Cause::Busy)) => return Err(rtdb_log::log_error(refusal)),
                 Ok(false) | Err(_) => return Ok(Roll::Fenced),
             }
             let handover = crate::recovery::newest_rooted(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
@@ -1282,15 +1282,15 @@ impl SeatLifecycle<'_> {
         }
     }
 
-    async fn handle_roll_error(&mut self, seat: &SeatedLog, error: WriteError) -> Result<Roll> {
-        if let WriteError::Definite(Refusal::Equivocated { held, sent })
-            | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) = error
+    async fn handle_roll_error(&mut self, seat: &SeatedLog, error: WriteFailure) -> Result<Roll> {
+        if let WriteFailure::Definite(Cause::Equivocated { held, sent })
+            | WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) = error
         {
             return Err(self.database.writes().equivocated(held.map(|held| *held), *sent).await);
         }
         let quarantined = rtdb_log::refusal::refused_by_quarantine(&error);
         // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`.
-        let overtaken = matches!(error, WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced));
+        let overtaken = matches!(error, WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Fenced));
         match after_failure(seat.writer.holds().await, quarantined, overtaken) {
             AfterFailure::Lost => Ok(Roll::Lost),
             AfterFailure::Withdraw => { self.database.writes().withdraw_writer(); Ok(Roll::Lost) }

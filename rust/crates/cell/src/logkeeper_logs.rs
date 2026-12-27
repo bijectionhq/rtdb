@@ -12,7 +12,7 @@ use rtdb_fold_persisted::durable_roots::ParentRoots;
 use logkeeper::LogConfig;
 use logkeeper_contract::{
     AdvanceReplayPage, AdvanceReplayPoint, AdvanceStream, AdvanceVector, EvidenceVerifier, FeedKey, FeedKeyRange, GroupFeed,
-    KeeperId, OwnerAdvance, OwnerCursor, OwnerPage, Refusal, SegmentKeys,
+    KeeperId, OwnerAdvance, OwnerCursor, OwnerPage, Cause, SegmentKeys,
 };
 use rtdb_store::register::Pool;
 use rtdb_identity::{MemberCertificate, NodeIdentity};
@@ -343,7 +343,7 @@ impl LogkeeperLogs {
         if matches!(&writes, KeeperWrites::Pool(_))
             && segment_keys.retirement_inventory(&log_address::scope_id(&own.domain)).map_err(retirement_error)?.is_none()
         {
-            return Err(rtdb_log::log_error(Refusal::InvalidSegmentKey));
+            return Err(rtdb_log::log_error(Cause::InvalidSegmentKey));
         }
         let recovery = segment_shipper(recovery_history, &keepers)?;
         let verifier = keepers.verifier(verifier);
@@ -474,7 +474,7 @@ impl PoolLogs for LogkeeperLogs {
             self.records.log_pool(pool).await?
         };
         if pool.domain != self.own.domain {
-            return Err(rtdb_log::log_error(Refusal::NotInScope));
+            return Err(rtdb_log::log_error(Cause::NotInScope));
         }
         let own = pool == self.own;
         let log = PoolLog::for_node(
@@ -531,9 +531,9 @@ struct KeeperReplayContinuation {
     point: (u128, u128, u64),
 }
 
-fn keeper_range(interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<FeedKeyRange, Refusal> {
-    let start = FeedKey::new(interval.start.clone()).ok_or(Refusal::Corrupted)?;
-    let end = interval.end.as_ref().map(|e| FeedKey::new(e.clone()).ok_or(Refusal::Corrupted)).transpose()?;
+fn keeper_range(interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<FeedKeyRange, Cause> {
+    let start = FeedKey::new(interval.start.clone()).ok_or(Cause::Corrupted)?;
+    let end = interval.end.as_ref().map(|e| FeedKey::new(e.clone()).ok_or(Cause::Corrupted)).transpose()?;
     Ok(FeedKeyRange { start, end })
 }
 
@@ -652,7 +652,7 @@ fn hull(first: &rtdb_log::feed_key::FeedInterval, rest: &[rtdb_log::feed_key::Fe
 }
 
 /// What the owner of `cursor` had delivered there.
-async fn delivered_at(log: &logkeeper::Log, cursor: &OwnerCursor) -> std::result::Result<AdvanceVector, Refusal> {
+async fn delivered_at(log: &logkeeper::Log, cursor: &OwnerCursor) -> std::result::Result<AdvanceVector, Cause> {
     if step::issued(cursor.seq) { log.advance_replay_vector(cursor).await } else { Ok(AdvanceVector::new()) }
 }
 
@@ -710,7 +710,7 @@ impl LogkeeperLogs {
             .await
         {
             Ok(page) => page,
-            Err(Refusal::CursorExpired { floor }) => {
+            Err(Cause::CursorExpired { floor }) => {
                 let floor_vec = if floor.seq != 0 {
                     log.advance_replay_vector(&floor)
                         .await
@@ -731,7 +731,7 @@ impl LogkeeperLogs {
     async fn keeper_advance(&self, entry: OwnerAdvance, source_id: u64) -> std::result::Result<KeeperAdvance, ReadRangeError> {
         let scoped_heads = self.tier.scoped_heads();
         let evidence = entry.advance.evidence;
-        let db = log_address::database(&evidence.genesis.log_ref).map_err(|_| ReadRangeError::KeeperRefused(Refusal::Corrupted))?;
+        let db = log_address::database(&evidence.genesis.log_ref).map_err(|_| ReadRangeError::KeeperRefused(Cause::Corrupted))?;
         // Every subscriber reading this advance shares one head-register read of it.
         let advance = (db.clone(), evidence.segment, evidence.seal.last);
         let observed = self.advances.head(advance, || {
@@ -739,7 +739,7 @@ impl LogkeeperLogs {
             async move { heads.read(&db, None).await.map(Arc::new) }.boxed()
         }).await.map_err(|refusal| match refusal {
             // Disposal removed the head, so nobody can say any more how the log ended.
-            Refusal::NotFound => ReadRangeError::CursorExpired { keeper_floor: Vec::new() },
+            Cause::NotFound => ReadRangeError::CursorExpired { keeper_floor: Vec::new() },
             refusal => ReadRangeError::KeeperRefused(refusal),
         })?;
         let birth = observed.birth(&db).map_err(rtdb_log::log_error)
@@ -747,7 +747,7 @@ impl LogkeeperLogs {
         let standing = match crate::head_evidence::feed_end(&observed.head) {
             Ok(Some(end)) => Ok(FeedStanding::Ended(end)),
             Ok(None) => {
-                let bytes = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)
+                let bytes = HeadAnnex::decode(&observed.head.annex).ok_or(Cause::Corrupted)
                     .and_then(|annex| annex.control_body(ControlKind::Standing)).map_err(ReadRangeError::KeeperRefused)?;
                 crate::head_access::decode_feed_standing(&bytes)
             }
@@ -771,11 +771,11 @@ impl LogkeeperLogs {
 
 #[async_trait::async_trait]
 impl KeeperAdvanceSource for LogkeeperLogs {
-    async fn lookup(&self, selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
+    async fn lookup(&self, selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Cause> {
         let Some((first, rest)) = selection.split_first() else {
             return Ok(Vec::new());
         };
-        let log = self.tier.log().map_err(|_| Refusal::Unreachable)?;
+        let log = self.tier.log().map_err(|_| Cause::Unreachable)?;
         let range = keeper_range(&hull(first, rest))?;
         let routing = log.advance_routes(&range, &[]).await?;
         let mut refs = Vec::new();
@@ -797,7 +797,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         if let Some(replay) = replay {
             return Err(ReadRangeError::CursorExpired { keeper_floor: replay.through });
         }
-        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
+        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Cause::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;
@@ -853,7 +853,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         let clock = self.tier.monotonic();
         let deadline = clock.now().saturating_add(bound);
         let wait = async {
-            let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
+            let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Cause::Unreachable))?;
             loop {
                 match self.advances.wait(log.clone(), range.clone(), owner_cursor.clone()).await {
                     Ok(AdvanceWait::Elapsed) if logkeeper_logs_w42_step::rejoin(
@@ -874,7 +874,7 @@ impl LogkeeperLogs {
         &self, cursor: &RangeCursor, span: &ReplaySpan<'_>, to_bytes: &[u8], bounds: KeeperReplayBounds,
     ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
         let KeeperReplayBounds { after: after_cursor, after_vec, through: through_cursor, through_vec, point } = bounds;
-        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
+        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Cause::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;
@@ -894,7 +894,7 @@ impl LogkeeperLogs {
             .await
         {
             Ok(page) => page,
-            Err(Refusal::CursorExpired { .. } | Refusal::NotFound) => {
+            Err(Cause::CursorExpired { .. } | Cause::NotFound) => {
                 return Ok(ReplayOutcome::ReplayRefused {
                     gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: to_bytes.to_vec() },
                 });

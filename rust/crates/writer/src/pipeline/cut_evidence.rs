@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{BatchSeal, Checkpoint, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{BatchSeal, Checkpoint, HeldVotes, Lsn, Cause, SegmentGenesis, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
@@ -450,7 +450,7 @@ impl WriteView<'_> {
     /// for. `None` when none are stored or they do not verify.
     async fn held_votes(
         log: &DatabaseLog, genesis: &SegmentGenesis, seal: &BatchSeal, links: &[BatchSeal],
-    ) -> std::result::Result<Option<(usize, HeldVotes)>, Refusal> {
+    ) -> std::result::Result<Option<(usize, HeldVotes)>, Cause> {
         let segment = SegmentRef::new(genesis.clone());
         let Some(kept) = log.kept_votes(&segment).await? else { return Ok(None) };
         let Some(path) = Self::vote_path(kept.last, seal, links) else { return Ok(None) };
@@ -724,7 +724,7 @@ impl WriteView<'_> {
         match drop {
             Ok(DropDisposition::Dropped) => Ok(()),
             Ok(DropDisposition::StillNeeded) => {
-                Err(segment_log_error(rtdb_log::segment_log::log_error(Refusal::Needed { through: coverage.through })))
+                Err(segment_log_error(rtdb_log::segment_log::log_error(Cause::Needed { through: coverage.through })))
             }
             Ok(DropDisposition::Pending) => Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
                 "The parked segment has no confirmed key retirement")),
@@ -1177,12 +1177,12 @@ struct ShownPort<'r, 'a> {
 
 /// Whether the writer's refusal to sign a batch again is its answer. After any other refusal it was not asked. A batch of an
 /// earlier segment is `NotFound`: the writer keeps no key for it.
-fn signs_no_more(refusal: &Refusal) -> bool {
+fn signs_no_more(refusal: &Cause) -> bool {
     evidence_step::signs_no_more_refusal(
-        matches!(refusal, Refusal::NotFound),
-        matches!(refusal, Refusal::Uncommitted { .. }),
-        matches!(refusal, Refusal::Fenced),
-        matches!(refusal, Refusal::NotWriter),
+        matches!(refusal, Cause::NotFound),
+        matches!(refusal, Cause::Uncommitted { .. }),
+        matches!(refusal, Cause::Fenced),
+        matches!(refusal, Cause::NotWriter),
     )
 }
 
@@ -1429,7 +1429,7 @@ impl super::WriterCore {
         }).await;
         end.map_err(|refusal| match refusal {
             prefix_run::Refusal::Failed(error) => error,
-            prefix_run::Refusal::Stuck => log_error(Refusal::Corrupted),
+            prefix_run::Refusal::Stuck => log_error(Cause::Corrupted),
         })
     }
 }
@@ -1470,7 +1470,7 @@ impl PrefixPort<'_> {
             // requires a fresh opening, never a partial index hit.
             Some(at) => {
                 let packet = seat.log.retained_frame_batch(segment, at, Some(end)).await?
-                    .into_option_or_loss()?.ok_or_else(|| log_error(Refusal::Busy))?;
+                    .into_option_or_loss()?.ok_or_else(|| log_error(Cause::Busy))?;
                 self.core.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_retained_batch(&packet, at, through)?
             }
         };

@@ -1505,7 +1505,7 @@ mod tests {
 
     #[tokio::test]
     async fn busy_and_definite_retries_send_the_same_sealed_group() {
-        use logkeeper_contract::{Refusal, WriteError};
+        use logkeeper_contract::{Cause, WriteFailure};
         use logkeeper_testkit::{FaultLog, LogCall};
 
         let cell = TestCell::new();
@@ -1535,7 +1535,7 @@ mod tests {
         };
         assert!(Arc::ptr_eq(&records, &batch.records));
         assert!(pending.await.is_ok());
-        faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+        faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Unreachable));
         let Sending::Sent(failed) = authority.send(batch, AppendKind::Other).await else { panic!("claim after busy") };
         let Err(AppendFailed::Definite { batch, .. }) = failed.await else { panic!("definite refusal") };
         assert!(Arc::ptr_eq(&records, &batch.records));
@@ -1977,7 +1977,7 @@ mod tests {
         use std::collections::VecDeque;
         use std::sync::Mutex;
 
-        use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteError};
+        use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteFailure};
         use rtdb_log::{
             PoolLog,
             seat::test_support::{AckRewrite, InterceptAck},
@@ -2039,7 +2039,7 @@ mod tests {
         assert!(seat.stand().unknown_seen());
         assert_eq!(
             seat.writer.roll(seat.segment().id, None).await,
-            Err(WriteError::unknown(UnknownCause::Append).into()),
+            Err(WriteFailure::unknown(UnknownCause::Append).into()),
         );
     }
 

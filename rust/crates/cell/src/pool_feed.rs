@@ -34,7 +34,7 @@ use bytes::{Buf, BufMut, Bytes};
 use following::{Cancellation, End, FeedAct, FeedNews, Following};
 use futures::{FutureExt, future::BoxFuture};
 use logkeeper_contract::{
-    AcceptedPage, BatchSeal, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, SealedCut, SegmentGenesis,
+    AcceptedPage, BatchSeal, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Cause, SealedCut, SegmentGenesis,
     SegmentRef, chain_base,
 };
 use rtdb_domain::placement::{DbRef, Scope};
@@ -614,7 +614,7 @@ pub enum ReadRangeError {
     /// Malformed keeper frame that ends the subscription immediately.
     MalformedFrame { detail: String },
     /// The keeper refused the request.
-    KeeperRefused(Refusal),
+    KeeperRefused(Cause),
 }
 
 /// Answer of a bounded [`KeeperAdvanceSource::await_advance`].
@@ -631,7 +631,7 @@ pub enum AdvanceWait {
 #[async_trait]
 pub trait KeeperAdvanceSource: Send + Sync {
     /// Returns the ranges intersecting the union, with a single directory view.
-    async fn lookup(&self, selection: &[FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal>;
+    async fn lookup(&self, selection: &[FeedInterval]) -> std::result::Result<Vec<RangeRef>, Cause>;
 
     /// Reads up to `limit` advances from `cursor` in its range.
     async fn read(
@@ -901,7 +901,7 @@ impl PoolFeed {
 /// Error from a single [`PoolFeed::read_page`] attempt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedPollError {
-    KeeperRefused(Refusal),
+    KeeperRefused(Cause),
     MalformedFrame { detail: String },
 }
 
@@ -927,10 +927,10 @@ pub enum FeedEnd {
 impl FeedEnd {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
-            Self::NotInScope => rtdb_log::log_error(Refusal::NotInScope),
-            Self::StorageDenied { operation, object } => rtdb_log::log_error(Refusal::StorageDenied { operation, object }),
-            Self::MalformedRequest => rtdb_log::log_error(Refusal::Malformed),
-            Self::Corrupted => rtdb_log::log_error(Refusal::Corrupted),
+            Self::NotInScope => rtdb_log::log_error(Cause::NotInScope),
+            Self::StorageDenied { operation, object } => rtdb_log::log_error(Cause::StorageDenied { operation, object }),
+            Self::MalformedRequest => rtdb_log::log_error(Cause::Malformed),
+            Self::Corrupted => rtdb_log::log_error(Cause::Corrupted),
             Self::Unavailable { .. } => Anomaly::from_code(crate::pool_feed::errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
             Self::MalformedFrame { detail } => Anomaly::from_code(crate::pool_feed::errors::POOL_FEED_MALFORMED_FRAME, detail),
             Self::Cancelled => Anomaly::from_code(crate::pool_feed::errors::CANCELLED, "Pool feed subscription cancelled"),
@@ -1103,10 +1103,10 @@ impl<F> FeedDesk<F> {
     fn refused(&mut self, error: FeedPollError) -> FeedNews {
         let end = match error {
             FeedPollError::MalformedFrame { detail } => FeedEnd::MalformedFrame { detail },
-            FeedPollError::KeeperRefused(Refusal::Malformed) => FeedEnd::MalformedRequest,
-            FeedPollError::KeeperRefused(Refusal::NotInScope) => FeedEnd::NotInScope,
-            FeedPollError::KeeperRefused(Refusal::Corrupted) => FeedEnd::Corrupted,
-            FeedPollError::KeeperRefused(Refusal::StorageDenied { operation, object }) => {
+            FeedPollError::KeeperRefused(Cause::Malformed) => FeedEnd::MalformedRequest,
+            FeedPollError::KeeperRefused(Cause::NotInScope) => FeedEnd::NotInScope,
+            FeedPollError::KeeperRefused(Cause::Corrupted) => FeedEnd::Corrupted,
+            FeedPollError::KeeperRefused(Cause::StorageDenied { operation, object }) => {
                 FeedEnd::StorageDenied { operation, object }
             }
             FeedPollError::KeeperRefused(_) => return FeedNews::Refused,
@@ -1129,16 +1129,16 @@ impl PoolFeedVerifier {
 
     pub fn scope(&self) -> &Scope { &self.log.scope }
 
-    /// Refuses a head that does not verify as `Corrupted`, and one of another replication policy as [`Refusal::OtherReplication`].
+    /// Refuses a head that does not verify as `Corrupted`, and one of another replication policy as [`Cause::OtherReplication`].
     pub fn verify_head(&self, address: &DbRef, observed: &HeadProjection) -> ReadResult<()> {
         let log = self.log.database(address.db);
         if !feed_step::head_binding_matches(&log.db == address, observed.head.owner == log_address::group_id(&address.pool)) {
-            return Err(Refusal::Corrupted);
+            return Err(Cause::Corrupted);
         }
         match &observed.head.value {
             Head::Open { segment, writer, genesis } => {
                 if !feed_step::hot_genesis_matches(genesis.log_ref == log_address::log_ref(address), genesis.id() == *segment, genesis.writer == *writer) {
-                    return Err(Refusal::Corrupted);
+                    return Err(Cause::Corrupted);
                 }
                 return self.verify_genesis(genesis);
             }
@@ -1147,13 +1147,13 @@ impl PoolFeedVerifier {
             _ => {}
         }
         log.check_head(&observed.head.value).map_err(|refusal| match refusal {
-            Refusal::OtherReplication { .. } => refusal,
-            _ => Refusal::Corrupted,
+            Cause::OtherReplication { .. } => refusal,
+            _ => Cause::Corrupted,
         })
     }
 
     /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
-    /// [`Refusal::OtherReplication`].
+    /// [`Cause::OtherReplication`].
     pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
         self.log.verifier.now().replication().refuse_other(&genesis.members)?;
         if !feed_step::genesis_scope_valid(
@@ -1161,7 +1161,7 @@ impl PoolFeedVerifier {
             genesis.log_ref.cluster == log_address::cluster(&self.log.scope.cell),
             genesis.log_ref.owner == log_address::group_id(&self.log.scope.pool),
         ) {
-            return Err(Refusal::Corrupted);
+            return Err(Cause::Corrupted);
         }
         Ok(())
     }
@@ -1235,8 +1235,8 @@ impl PoolFeedVerifier {
     /// Refuses a seal that does not verify, or that is of another feed than `feed_key`.
     pub fn verify_seal(&self, feed_key: &[u8], genesis: &SegmentGenesis, seal: &BatchSeal) -> ReadResult<VerifiedSeal> {
         self.verify_genesis(genesis)?;
-        if feed_key != genesis.feed_key.as_bytes() { return Err(Refusal::Corrupted); }
-        VerifiedSeal::verify(genesis, seal).map_err(|_| Refusal::Corrupted)
+        if feed_key != genesis.feed_key.as_bytes() { return Err(Cause::Corrupted); }
+        VerifiedSeal::verify(genesis, seal).map_err(|_| Cause::Corrupted)
     }
 
     pub async fn check_seal_step(
@@ -1264,7 +1264,7 @@ impl PoolFeedVerifier {
         seal: &BatchSeal,
     ) -> ReadResult<SealStep> {
         let end = if let Some(held) = prior.filter(|held| held.end().segment == segment_id) {
-            let step = advance::classify(&held, &target).map_err(|_| Refusal::Corrupted)?;
+            let step = advance::classify(&held, &target).map_err(|_| Cause::Corrupted)?;
             if step != SealStep::Wait { return Ok(step); }
             held.end()
         } else {
@@ -1288,11 +1288,11 @@ impl PoolFeedVerifier {
         loop {
             let page = match log.segments().seals_after(&segment, end.last, segment.genesis.last_allowed, 64).await {
                 Ok(page) if page_step::gives_seals(page.len()) => page,
-                Ok(_) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Lapsed) => return Ok(SealStep::Wait),
+                Ok(_) | Err(Cause::NotFound | Cause::Trimmed { .. } | Cause::Punctured | Cause::Lapsed) => return Ok(SealStep::Wait),
                 Err(error) => return Err(error),
             };
             end = advance::bridge(end, &target, &page, |candidate| VerifiedSeal::verify(genesis, candidate).is_ok())
-                .ok_or(Refusal::Corrupted)?;
+                .ok_or(Cause::Corrupted)?;
             if end.last == seal.previous_last { return Ok(SealStep::Advance); }
         }
     }
@@ -1313,7 +1313,7 @@ impl PoolFeedVerifier {
         let log = self.log.database(log_address::database_id(genesis.log_ref.log));
         match log.segments().latest_seal(&SegmentRef::new(genesis.clone())).await {
             Ok(seal) => Ok(seal),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => Ok(None),
+            Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed | Cause::Trimmed { .. }) => Ok(None),
             Err(error) => Err(rtdb_log::log_error(error)),
         }
     }
@@ -1327,7 +1327,7 @@ impl PoolFeedVerifier {
     ) -> Result<Option<AcceptedPage>> {
         let page = match log.segments().read(segment, from, count).await {
             Ok(page) => page,
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(None),
+            Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed | Cause::Trimmed { .. }) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_anomaly(error)),
         };
         if feed_step::time_at_page_exact(page.from.0, from.0, page.records.len(), count) {
@@ -1335,7 +1335,7 @@ impl PoolFeedVerifier {
         }
         match log.segments().read(segment, through, 1).await {
             Ok(page) if position_step::holds_record(page.from.0, through.0, page.records.len()) => Ok(Some(page)),
-            Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => Ok(None),
+            Ok(_) | Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed | Cause::Trimmed { .. }) => Ok(None),
             Err(error) => Err(rtdb_log::log_anomaly(error)),
         }
     }
@@ -1416,7 +1416,7 @@ fn genesis_seal_end(
     match position_step::first_seal(seal.previous_last.0, initial.last.0, seal.previous == initial.chain) {
         position_step::FirstSeal::Follows => Ok(SealInit::Done(SealStep::Advance)),
         position_step::FirstSeal::Gap => Ok(SealInit::Bridge(initial)),
-        position_step::FirstSeal::Conflicts => Err(Refusal::Corrupted),
+        position_step::FirstSeal::Conflicts => Err(Cause::Corrupted),
     }
 }
 
@@ -1577,7 +1577,7 @@ mod tests {
 
     #[async_trait]
     impl KeeperAdvanceSource for MockSource {
-        async fn lookup(&self, selection: &[FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
+        async fn lookup(&self, selection: &[FeedInterval]) -> std::result::Result<Vec<RangeRef>, Cause> {
             Ok(self
                 .initial
                 .lock()
@@ -1603,7 +1603,7 @@ mod tests {
             let ranges = self.ranges.lock();
             let range = ranges
                 .get(&cur.range_id)
-                .ok_or(ReadRangeError::KeeperRefused(Refusal::NotFound))?;
+                .ok_or(ReadRangeError::KeeperRefused(Cause::NotFound))?;
             if seq < range.live_floor {
                 return Err(ReadRangeError::CursorExpired {
                     keeper_floor: range.live_floor.to_be_bytes().to_vec(),
@@ -1623,7 +1623,7 @@ mod tests {
             let ranges = self.ranges.lock();
             let range = ranges
                 .get(&cur.range_id)
-                .ok_or(ReadRangeError::KeeperRefused(Refusal::NotFound))?;
+                .ok_or(ReadRangeError::KeeperRefused(Cause::NotFound))?;
             if seq < range.replay_floor {
                 return Ok(ReplayOutcome::ReplayRefused {
                     gap: ReplayGap {
@@ -1651,7 +1651,7 @@ mod tests {
                 appended.as_mut().enable();
                 let tail = self
                     .tail(&cur.range_id)
-                    .ok_or(ReadRangeError::KeeperRefused(Refusal::NotFound))?;
+                    .ok_or(ReadRangeError::KeeperRefused(Cause::NotFound))?;
                 if tail > cursor_seq(&cur.at) {
                     return Ok(AdvanceWait::Advanced);
                 }
@@ -2360,7 +2360,7 @@ mod tests {
         let p = range_id(b"", None, 1);
         let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], BTreeMap::new()));
         src.scripted_errors.lock().extend([
-            ReadRangeError::KeeperRefused(Refusal::NotInScope),
+            ReadRangeError::KeeperRefused(Cause::NotInScope),
             ReadRangeError::MalformedFrame { detail: "second read".into() },
         ]);
         let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src.clone()));
@@ -2386,8 +2386,8 @@ mod tests {
         let mut map = BTreeMap::new();
         map.insert(p.clone(), MockRange::new(1, Vec::new()));
         let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
-        src.scripted_errors.lock().push_back(ReadRangeError::KeeperRefused(Refusal::Unreachable));
-        src.scripted_errors.lock().push_back(ReadRangeError::KeeperRefused(Refusal::Unreachable));
+        src.scripted_errors.lock().push_back(ReadRangeError::KeeperRefused(Cause::Unreachable));
+        src.scripted_errors.lock().push_back(ReadRangeError::KeeperRefused(Cause::Unreachable));
         let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src));
         let sub = FeedSubscription::new(
             feed,

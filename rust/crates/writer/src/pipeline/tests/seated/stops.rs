@@ -86,7 +86,7 @@ impl RecordProtection for StoppedKeys {
     ) -> Result<()> {
         if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
             self.refused.fetch_add(1, Ordering::SeqCst);
-            return Err(rtdb_log::log_error(Refusal::Unreachable));
+            return Err(rtdb_log::log_error(Cause::Unreachable));
         }
         self.keys.puncture(released, opening, sealed, facts).await
     }
@@ -118,7 +118,7 @@ impl StoppedKeyService {
     async fn destroy(&self, generation: KeyName) -> Result<()> {
         if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
             self.refused.fetch_add(1, Ordering::SeqCst);
-            return Err(rtdb_log::log_error(Refusal::Unreachable));
+            return Err(rtdb_log::log_error(Cause::Unreachable));
         }
         self.keys.destroy_fixture_generation(generation).await
     }
@@ -347,7 +347,7 @@ async fn stops_after_every_durable_step(act: Act) {
     }
     for call in CALLS {
         let mut world = World::before(act).await;
-        world.faults.inject(call, WriteError::unknown(UnknownCause::Keepers));
+        world.faults.inject(call, WriteFailure::unknown(UnknownCause::Keepers));
         let ended = world.run(act).await;
         world.check(act, ended.is_ok(), &format!("{act:?}, the log does not answer {call:?}")).await;
     }

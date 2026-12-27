@@ -1,4 +1,4 @@
-use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refusal, SealSends, SegmentReads, Versioned, WriteResult, plain_root};
+use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Cause, SealSends, SegmentReads, Versioned, WriteResult, plain_root};
 use rtdb_domain::placement::DbRef;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 
@@ -127,9 +127,9 @@ pub enum RowDeadlineHead {
 }
 
 impl RowDeadlineHead {
-    pub fn from_head(head: &Versioned<Head>) -> Result<Self, Refusal> {
-        let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
-        if annex.has_pending_row_deadline_append() { return Err(Refusal::Busy); }
+    pub fn from_head(head: &Versioned<Head>) -> Result<Self, Cause> {
+        let annex = HeadAnnex::decode(&head.annex).ok_or(Cause::Corrupted)?;
+        if annex.has_pending_row_deadline_append() { return Err(Cause::Busy); }
         Ok(Self::at_head(&head.value, annex.row_deadlines))
     }
 
@@ -164,8 +164,8 @@ pub type HeadRoots = Staged<Versioned<Head>, RootsStep>;
 
 impl HeadRoots {
     /// The roots in the annex of `head`. A pending append is not looked at: a publication over it is refused.
-    pub fn of(head: Versioned<Head>) -> Result<Self, Refusal> {
-        let roots = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.row_deadlines;
+    pub fn of(head: Versioned<Head>) -> Result<Self, Cause> {
+        let roots = HeadAnnex::decode(&head.annex).ok_or(Cause::Corrupted)?.row_deadlines;
         Ok(Self::read(head, Step::same(roots)))
     }
 
@@ -191,14 +191,14 @@ impl DatabaseLog {
         self.check_head(&observed.value)?;
         self.require_not_moving(&observed).await?;
         if matches!(observed.value, Head::Ended { .. }) {
-            return Err(Refusal::Ended { current: Box::new(observed) }.into());
+            return Err(Cause::Ended { current: Box::new(observed) }.into());
         }
         let mut open = self.open_annex(observed).await?;
         let annex = open.value_mut();
         annex.row_deadlines = match step.over(annex.row_deadlines, annex.row_deadline_append.is_some()) {
             Placed::Names(next) => next,
-            Placed::Undecided => return Err(Refusal::Busy.into()),
-            Placed::Elsewhere => return Err(Refusal::InvalidBasis.into()),
+            Placed::Undecided => return Err(Cause::Busy.into()),
+            Placed::Elsewhere => return Err(Cause::InvalidBasis.into()),
         };
         self.update_annex(open).await
     }
@@ -208,11 +208,11 @@ impl DatabaseLog {
         let (observed, next) = (staged.over(), staged.roots());
         self.require_not_moving(observed).await?;
         if matches!(observed.value, Head::Ended { .. }) {
-            return Err(Refusal::Ended { current: Box::new(observed.clone()) }.into());
+            return Err(Cause::Ended { current: Box::new(observed.clone()) }.into());
         }
         let current = self.read_annex(observed).await?.row_deadlines;
         if !step::fires(next.fired.is_some(), next.fired == current.fired, next.slots == current.slots) {
-            return Err(Refusal::InvalidBasis.into());
+            return Err(Cause::InvalidBasis.into());
         }
         self.publish_head_roots(staged).await
     }
@@ -239,15 +239,15 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
         match &observed.value {
-            Head::Ended { .. } => return Err(Refusal::Ended { current: Box::new(observed) }.into()),
-            Head::Sealed { .. } => return Err(Refusal::NotWriter.into()),
-            Head::Open { genesis, .. } if !append_step::within_segment(append.at.0, genesis.base.0) => return Err(Refusal::InvalidBasis.into()),
+            Head::Ended { .. } => return Err(Cause::Ended { current: Box::new(observed) }.into()),
+            Head::Sealed { .. } => return Err(Cause::NotWriter.into()),
+            Head::Open { genesis, .. } if !append_step::within_segment(append.at.0, genesis.base.0) => return Err(Cause::InvalidBasis.into()),
             Head::Open { .. } => {}
         }
         let mut open = self.open_annex(observed).await?;
         match append_step::reserving(open.value().row_deadline_append.map(|held| held == append)) {
             Reserving::Holds => return Ok(open.into_parts().0),
-            Reserving::Waits => return Err(Refusal::Busy.into()),
+            Reserving::Waits => return Err(Cause::Busy.into()),
             Reserving::Takes => open.value_mut().row_deadline_append = Some(append),
         }
         self.update_annex(open).await
@@ -270,18 +270,18 @@ impl DatabaseLog {
             if let Some(cancelled) = self.cancel_over_head(sends, head, append).await? { return Ok(cancelled); }
             head = self.observe_head().await?.into_head();
         }
-        Err(Refusal::Busy.into())
+        Err(Cause::Busy.into())
     }
 
     /// The head without the reservation of `append`, or none where another write of the head came first.
     async fn cancel_over_head(
         &self, sends: &mut SealSends, head: Versioned<Head>, append: RowDeadlineAppend,
     ) -> WriteResult<Option<Versioned<Head>>> {
-        if !matches!(head.value, Head::Open { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        if !matches!(head.value, Head::Open { .. }) { return Err(Cause::InvalidBasis.into()); }
         let mut open = self.open_annex(head).await?;
         match append_step::cancelling(open.value().row_deadline_append.map(|held| held == append)) {
             Cancelling::Nothing => return Ok(Some(open.into_parts().0)),
-            Cancelling::Other => return Err(Refusal::InvalidBasis.into()),
+            Cancelling::Other => return Err(Cause::InvalidBasis.into()),
             Cancelling::Clears => open.value_mut().row_deadline_append = None,
         }
         self.resend_annex(sends, open).await
@@ -309,7 +309,7 @@ impl DatabaseLog {
             pending::Nameable::Current => Ok(vec![annex.row_deadlines]),
             pending::Nameable::CurrentAndReserved =>
                 Ok(std::iter::once(annex.row_deadlines).chain(append.map(|append| append.next)).collect()),
-            pending::Nameable::NotNow => Err(Refusal::Busy),
+            pending::Nameable::NotNow => Err(Cause::Busy),
         }
     }
 
@@ -348,7 +348,7 @@ impl DatabaseLog {
         self.check_head(&observed.value)?;
         self.require_not_moving(&observed).await?;
         if matches!(observed.value, Head::Ended { .. }) {
-            return Err(Refusal::Ended { current: Box::new(observed) }.into());
+            return Err(Cause::Ended { current: Box::new(observed) }.into());
         }
         let mut open = self.open_annex(observed).await?;
         let Some(reserved) = open.value().row_deadline_append else { return Ok(open.into_parts().0) };
@@ -364,7 +364,7 @@ impl DatabaseLog {
         let mut backoff = crate::retry::Backoff::new();
         loop {
             let decided = self.roots_decided_at(head, annex).await;
-            let uncommitted = matches!(decided, Err(Refusal::Uncommitted { .. }));
+            let uncommitted = matches!(decided, Err(Cause::Uncommitted { .. }));
             if !append_step::awaits_commit(uncommitted, acknowledged) || !backoff.pause(self.monotonic.as_ref()).await {
                 return decided;
             }
@@ -393,7 +393,7 @@ pub(crate) async fn decided_row_deadline_roots(
     }
     let (segment, segment_end) = match crate::database_scope::resolve_history_holding(segments, &crate::log_address::log_ref(db), head, append.at).await? {
         crate::HistoryHolding::Segment { segment, end } => (segment, end),
-        crate::HistoryHolding::Released(_) => return Err(Refusal::Busy),
+        crate::HistoryHolding::Released(_) => return Err(Cause::Busy),
         crate::HistoryHolding::Lost(loss) => return Err(loss.into_refusal()),
     };
     let batch = match segments.plain_batch(&segment, append.at).await {
@@ -403,10 +403,10 @@ pub(crate) async fn decided_row_deadline_roots(
         ).await? {
             crate::HistoryRead::Held(batch) => batch,
             crate::HistoryRead::Uncommitted => return Err(match refusal {
-                Refusal::Uncommitted { .. } => refusal,
-                _ => Refusal::Busy,
+                Cause::Uncommitted { .. } => refusal,
+                _ => Cause::Busy,
             }),
-            crate::HistoryRead::Released(_) => return Err(Refusal::Busy),
+            crate::HistoryRead::Released(_) => return Err(Cause::Busy),
             crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),
         },
     };
@@ -414,12 +414,12 @@ pub(crate) async fn decided_row_deadline_roots(
     // seal. A path built from that same vector adds no evidence. Authenticate
     // the seal independently, including for alternate SegmentReads providers.
     let seal = batch.seal();
-    let commit = batch.commit(append.at).ok_or(Refusal::Corrupted)?;
+    let commit = batch.commit(append.at).ok_or(Cause::Corrupted)?;
     if !segment.genesis.well_formed_with_replication(replication)
         || segment_end.is_some_and(|end| seal.last > end)
         || VerifiedSeal::verify(&segment.genesis, &seal).is_err()
     {
-        return Err(Refusal::Corrupted);
+        return Err(Cause::Corrupted);
     }
     let commitment = if batch.commits().len() == 1 { commit } else { seal.plain_root };
     Ok(match pending::after_read(append.at.0, seal.last.0, commitment == append.commitment) {
@@ -443,7 +443,7 @@ pub(crate) fn roots_at_durable_point(head: &Head, annex: &HeadAnnex, durable: Op
     match pending::after_loss(append.at.0, durable.map(|durable| durable.0), hot_base) {
         Some(pending::Roots::Current) => Ok(annex.row_deadlines),
         Some(pending::Roots::Reserved) => Ok(append.next),
-        None => Err(Refusal::Corrupted),
+        None => Err(Cause::Corrupted),
     }
 }
 
@@ -469,7 +469,7 @@ mod tests {
         use bytes::Bytes;
         use logkeeper_contract::{
             Birth, Next, NodeId, Replication, SealEnvelope, Sealed,
-            WriteError, Writer as _, root_digest,
+            WriteFailure, Writer as _, root_digest,
         };
         use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
         use crate::{CellLimits, PoolLog, log_address::{cluster, group_id}};
@@ -509,8 +509,8 @@ mod tests {
             RowDeadlineRoots { slots: Some([1; 32]), fired: None },
         );
 
-        // 1. Quorum-missing predecessor returns `JudgeRefused("rtdb/history-lost")`, NEVER `Refusal::NotFound`.
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::NotFound));
+        // 1. Quorum-missing predecessor returns `JudgeRefused("rtdb/history-lost")`, NEVER `Cause::NotFound`.
+        faults.inject(LogCall::Predecessor, WriteFailure::Definite(Cause::NotFound));
         // A cut below the append needs nothing from the lost segment, which the injected fault proves by standing.
         assert_eq!(decided_row_deadline_roots(
             faults.as_ref(), &db_log.db, &second.value, Some(Lsn(0)), &annex, Replication::Standard,
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(roots_at_durable_point(&first.value, &annex, None), Ok(annex.row_deadlines));
         assert_eq!(roots_at_durable_point(&first.value, &annex, Some(Lsn(0))), Ok(annex.row_deadlines));
         assert_eq!(roots_at_durable_point(&first.value, &annex, Some(Lsn(1))), Ok(reserved));
-        assert_eq!(roots_at_durable_point(&second.value, &annex, Some(Lsn(1))), Err(Refusal::Corrupted),
+        assert_eq!(roots_at_durable_point(&second.value, &annex, Some(Lsn(1))), Err(Cause::Corrupted),
             "a later segment has settled every reservation below it");
         let lost = decided_row_deadline_roots(
             faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
@@ -529,28 +529,28 @@ mod tests {
         assert_eq!(crate::log_anomaly(lost).code, crate::errors::HISTORY_LOST);
 
         // 2. A predecessor whose keepers' lease ended under an unretired key (`Lapsed`) -> `HISTORY_LOST`.
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
+        faults.inject(LogCall::Predecessor, WriteFailure::Definite(Cause::Lapsed));
         let lapsed = decided_row_deadline_roots(
             faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
         ).await.unwrap_err();
         assert_eq!(crate::log_error(lapsed).code, crate::errors::HISTORY_LOST);
 
         // 3. A pending retirement (`Unreachable`) stays a retry, neither lost nor dropped.
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
+        faults.inject(LogCall::Predecessor, WriteFailure::Definite(Cause::Unreachable));
         assert_eq!(
             decided_row_deadline_roots(
                 faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
             ).await,
-            Err(Refusal::Unreachable)
+            Err(Cause::Unreachable)
         );
 
-        // 4. A decided drop (`Punctured`) -> `Refusal::Busy` (`Released::Dropped`).
-        faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+        // 4. A decided drop (`Punctured`) -> `Cause::Busy` (`Released::Dropped`).
+        faults.inject(LogCall::Predecessor, WriteFailure::Definite(Cause::Punctured));
         assert_eq!(
             decided_row_deadline_roots(
                 faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
             ).await,
-            Err(Refusal::Busy)
+            Err(Cause::Busy)
         );
 
         // Only a pending beacon reaches the acknowledgement retry as Uncommitted.
@@ -563,7 +563,7 @@ mod tests {
             decided_row_deadline_roots(
                 faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
             ).await,
-            Err(Refusal::Uncommitted { commit: Lsn(1) })
+            Err(Cause::Uncommitted { commit: Lsn(1) })
         );
 
         // The same lookup after replacement must still open the old generation.
@@ -574,10 +574,10 @@ mod tests {
         ];
         w2.send(Lsn(2), group.iter().map(|(_, record)| record.clone()).collect())
             .unwrap().await.unwrap();
-        faults.inject(LogCall::Read, WriteError::Definite(Refusal::Uncommitted { commit: Lsn(1) }));
+        faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Uncommitted { commit: Lsn(1) }));
         assert_eq!(decided_row_deadline_roots(
             faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
-        ).await, Err(Refusal::Busy));
+        ).await, Err(Cause::Busy));
         let Sealed::Hot { head: third, .. } = db_log.heads().seal(
             SealEnvelope::new(&log_ref, second.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };

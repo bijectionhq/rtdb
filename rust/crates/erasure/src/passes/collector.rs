@@ -1,7 +1,7 @@
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
 use futures::future::BoxFuture;
-use rtdb_log::physical::Refusal;
+use rtdb_log::physical::Cause;
 use rtdb_log::{DatabaseLog, KeeperTime, Witnessed, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, StatementDigest, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
@@ -299,7 +299,7 @@ impl Collector {
             match self.time.log_of(child).head().await {
                 Ok(_) => {}
                 Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => {}
-                Err(Refusal::NotFound) => return Ok(Some(child)),
+                Err(Cause::NotFound) => return Ok(Some(child)),
                 Err(error) => return Err(rtdb_log::log_error(error)),
             }
         }

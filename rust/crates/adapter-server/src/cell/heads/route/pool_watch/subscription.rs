@@ -540,7 +540,7 @@ fn forbidden(reason: Reason) -> Reason {
 
 fn feed_wait_error(error: FeedPollError) -> Anomaly {
     match error {
-        FeedPollError::KeeperRefused(r @ (rtdb_log::physical::Refusal::NotInScope | rtdb_log::physical::Refusal::Malformed | rtdb_log::physical::Refusal::Busy | rtdb_log::physical::Refusal::StorageDenied { .. })) => {
+        FeedPollError::KeeperRefused(r @ (rtdb_log::physical::Cause::NotInScope | rtdb_log::physical::Cause::Malformed | rtdb_log::physical::Cause::Busy | rtdb_log::physical::Cause::StorageDenied { .. })) => {
             rtdb_log::log_error(r)
         }
         _ => feed_unavailable("The pool change feed could not answer"),
@@ -560,12 +560,12 @@ mod tests {
     #[test]
     fn a_database_watch_reports_definite_keeper_wait_refusals() {
         use crate::protocol::watch_subscription_refusal;
-        use logkeeper_contract::Refusal;
+        use logkeeper_contract::Cause;
         use rtdb_value::error::Retry;
 
         for (refused, expected) in [
-            (Refusal::NotInScope, Reason::Forbidden(Empty {})),
-            (Refusal::Malformed, Reason::Internal(Empty {})),
+            (Cause::NotInScope, Reason::Forbidden(Empty {})),
+            (Cause::Malformed, Reason::Internal(Empty {})),
         ] {
             let error = feed_wait_error(FeedPollError::KeeperRefused(refused));
             assert_eq!(error.retry(), Retry::Never);
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn a_database_watch_preserves_keeper_busy() {
-        let error = feed_wait_error(FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Busy));
+        let error = feed_wait_error(FeedPollError::KeeperRefused(logkeeper_contract::Cause::Busy));
         assert_eq!(watch_subscription_refusal(&error), Reason::Busy(proto::refusal::Busy {
             code: rtdb_log::errors::REFUSED_BUSY.name.to_owned(), ..Default::default()
         }));

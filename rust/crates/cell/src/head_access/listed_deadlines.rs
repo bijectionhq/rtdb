@@ -126,7 +126,7 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, pool: &str, listed: Vec<D>, admits: impl Fn(&RowAddress) -> bool + Send + Sync,
     ) -> Result<Cleared<StandingDeadlines<D>>> {
         let pool = Pool::new(pool);
-        if listed_deadlines_step::wrong_pool(*reader.views.pool() == pool) { return Err(keeper_refusal(Refusal::Unreachable)); }
+        if listed_deadlines_step::wrong_pool(*reader.views.pool() == pool) { return Err(keeper_refusal(Cause::Unreachable)); }
         let mut judged = BTreeMap::new();
         let mut unjudged = BTreeSet::new();
         let mut beyond = BTreeSet::new();
@@ -182,7 +182,7 @@ impl HeadAccess {
     async fn listed_head(log: &DatabaseLog) -> Result<Option<(HeadObservation, RowDeadlineRoots)>> {
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Cause::NotFound) => return Ok(None),
             Err(error) => return Err(keeper_refusal(error)),
         };
         if listed_deadlines_step::wrong_pool(log.holds_pool(&observed.head)) { return Ok(None); }

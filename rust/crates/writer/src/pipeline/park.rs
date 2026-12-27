@@ -7,7 +7,7 @@ use rtdb_attachment::due::DueSet;
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef};
 use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Checkpoint, Head, HeadVersion, KeyDigest, Lsn, NO_ROOT, Refusal, TenureEvidence, TenureSigner, Versioned, WriteError};
+use logkeeper_contract::{Checkpoint, Head, HeadVersion, KeyDigest, Lsn, NO_ROOT, Cause, TenureEvidence, TenureSigner, Versioned, WriteFailure};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
@@ -318,7 +318,7 @@ impl SeatLifecycle<'_> {
                 self.database.flush_read().register_parked_root(own, &head, admission, stored).await.map_err(Anomaly::with_prior_use_unknown)?;
                 Ok(head)
             }
-            Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),
+            Err(WriteFailure::Definite(Cause::TailBeyondRoot { .. })) => Err(tail_moving()),
             Err(error) => Err(write_anomaly(error)),
         }
     }

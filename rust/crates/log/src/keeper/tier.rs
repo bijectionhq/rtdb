@@ -20,7 +20,7 @@ use std::{
 use logkeeper::{
     CALL_TIMEOUT, KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
 };
-use logkeeper_contract::{EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, Refusal, Replication, SegmentKeys, Zone};
+use logkeeper_contract::{EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, Cause, Replication, SegmentKeys, Zone};
 use rtdb_domain::{names::CellName, placement::{PoolId, Scope}};
 
 use crate::log_address;
@@ -271,7 +271,7 @@ impl LogTier {
     }
 
     /// Refreshes the client's keeper placement and the shared discovery from its zone hints.
-    pub async fn refresh_keepers(&self) -> Result<usize, Refusal> {
+    pub async fn refresh_keepers(&self) -> Result<usize, Cause> {
         let directory = tier_step::refresh_source(match &self.keepers {
             KeeperBoundary::Reader(reader) => match &reader.placement {
                 Placement::Hints(directory) => Some(directory),
@@ -280,8 +280,8 @@ impl LogTier {
             KeeperBoundary::Standard { placement: Placement::Hints(directory), .. }
             | KeeperBoundary::LocalSingleKeeper { directory, .. } => Some(directory),
             KeeperBoundary::Standard { placement: Placement::Static(_), .. } => None,
-        }).map_err(|()| Refusal::InvalidBasis)?;
-        let log = self.log().map_err(|_| Refusal::Corrupted)?;
+        }).map_err(|()| Cause::InvalidBasis)?;
+        let log = self.log().map_err(|_| Cause::Corrupted)?;
         directory.refresh(&log).await.map_err(read_error)
     }
 

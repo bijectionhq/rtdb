@@ -3,7 +3,7 @@
 //! The head record, its version and the refusals of its register stay inside this crate.
 
 use async_trait::async_trait;
-use logkeeper_contract::{Head, HeadVersion, Refusal, Versioned, WriteError};
+use logkeeper_contract::{Head, HeadVersion, Cause, Versioned, WriteFailure};
 use rtdb_value::error::Result;
 
 use crate::{DatabaseLog, deadline::HeadRoots, head_annex::HeadAnnex};
@@ -57,7 +57,7 @@ impl HeadSnapshots for DatabaseLog {
         if self.snapshot_annex(&head).await?.has_pending_row_deadline_append() { return Ok(None); }
         match self.publish_head_roots(HeadRoots::of(head.0).map_err(crate::log_error)?).await {
             Ok(moved) => Ok(Some(HeadSnapshot(moved))),
-            Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. } | Refusal::Busy)) => Ok(None),
+            Err(WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Ended { .. } | Cause::Busy)) => Ok(None),
             Err(error) => Err(crate::write_error(error)),
         }
     }

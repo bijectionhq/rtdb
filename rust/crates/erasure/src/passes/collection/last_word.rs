@@ -223,7 +223,7 @@ impl Reclamation<'_> {
     ) -> Result<Option<(u64, rtdb_log::WitnessedDeadline)>> {
         let Some(log) = log else { return Ok(None) };
         let read = log.head().await;
-        let absent = matches!(&read, Err(rtdb_log::physical::Refusal::NotFound));
+        let absent = matches!(&read, Err(rtdb_log::physical::Cause::NotFound));
         let Some(head) = step::unless_absent(read, absent).map_err(rtdb_log::log_error)? else { return Ok(None) };
         let lost = rtdb_log::lost_end::LostEnd::checked(database, &head)?;
         let lost = self.read_loss(database, log.surviving(&head, lost).await)?;

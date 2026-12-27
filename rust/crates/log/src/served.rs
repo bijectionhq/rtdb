@@ -182,7 +182,7 @@ impl crate::PoolLog {
         let log = self.database(db);
         let head = log.head().await.map_err(crate::log_error)?;
         if !log.holds_pool(&head) {
-            return Err(crate::log_error(logkeeper_contract::Refusal::NotInScope));
+            return Err(crate::log_error(logkeeper_contract::Cause::NotInScope));
         }
         crate::checked_head(&log, &head.value)?;
         let hot = head.value.segment().filter(|hot| served_step::same_segment(hot.id.0, segment.0)).ok_or_else(|| Anomaly::from_code(
@@ -218,8 +218,8 @@ impl Opener {
                 // A fast process restart under the same node identity can reach its own
                 // served log before the previous incarnation's `quiet_ms` silence window
                 // finishes; wait out the remaining silence and retry cleanly.
-                Err(error @ ServedLogError::Write(logkeeper_contract::WriteError::Definite(
-                    logkeeper_contract::Refusal::NotSilent { remaining_ms },
+                Err(error @ ServedLogError::Write(logkeeper_contract::WriteFailure::Definite(
+                    logkeeper_contract::Cause::NotSilent { remaining_ms },
                 ))) if served_step::waits_again(attempt) => {
                     let wait = fence_wait(&mut spent, remaining_ms, self.silence).ok_or(error)?;
                     attempt += 1;
@@ -428,11 +428,11 @@ impl Revocations {
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The served log is not open"))?;
         let appending = self.attempt();
         let appended = match log.append(records).await {
-            // Logkeeper's `Refusal::Expired` guarantees nothing landed on the expired segment, and
+            // Logkeeper's `Cause::Expired` guarantees nothing landed on the expired segment, and
             // only a self-seal at the same cursor leaves a seat for this retry.
             // NoWriter discards the turn and forces fenced replay on the next call.
-            Err(ServedLogError::Write(logkeeper_contract::WriteError::Definite(
-                logkeeper_contract::Refusal::Expired,
+            Err(ServedLogError::Write(logkeeper_contract::WriteFailure::Definite(
+                logkeeper_contract::Cause::Expired,
             ))) => log.append(records).await,
             answered => answered,
         };
@@ -466,7 +466,7 @@ impl Revocations {
         if let Some(record) = owed {
             self.leave_to_settler(self.append(&mut log, &[record]).await)?;
         }
-        // Refusal is a property of the position, independent of whether
+        // Cause is a property of the position, independent of whether
         // this call emitted an incident or a prior observation absorbed it.
         match above_loss {
             Some(frontier) => Err(not_served(claim.position, segment, frontier)),
@@ -737,7 +737,7 @@ mod tests {
         let clock = Arc::new(Clock(rtdb_effects::system::monotonic().now(), Mutex::default()));
         claims.opener.monotonic = clock.clone();
         claims.opener.silence.bounds = ClockBounds { max_rate_ppm: 3_000, ..ClockBounds::DEFAULT };
-        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Refusal::NotSilent { remaining_ms: 900 }.into());
+        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Cause::NotSilent { remaining_ms: 900 }.into());
         claims.open().await.unwrap();
         let required = logkeeper_contract::fence_retry_after_with_rate(900, 3_000);
         assert!(required > logkeeper_contract::fence_retry_after(900));
@@ -1060,18 +1060,18 @@ mod tests {
             world.lock().unwrap().identities(), rtdb_effects::system::monotonic(), ClockBounds::DEFAULT,
         );
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(1)).await.unwrap();
-        // Inject a definite `Refusal::Expired` on the next served-log append, matching segment
+        // Inject a definite `Cause::Expired` on the next served-log append, matching segment
         // lifetime expiry on a long-lived node.
         faults.inject(
             logkeeper_testkit::LogCall::Append,
-            logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Expired),
+            logkeeper_contract::WriteFailure::Definite(logkeeper_contract::Cause::Expired),
         );
         revocations
             .serve(DB, SegmentId(5), Lsn(1), claim(2))
             .await
             .expect("an expired served-log segment must reseal and retry transparently");
-        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Expired.into());
-        faults.inject(logkeeper_testkit::LogCall::Reseal, logkeeper_contract::Refusal::Busy.into());
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Cause::Expired.into());
+        faults.inject(logkeeper_testkit::LogCall::Reseal, logkeeper_contract::Cause::Busy.into());
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
         assert!(revocations.log.lock().await.is_none());
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
@@ -1105,21 +1105,21 @@ mod tests {
         assert_eq!(revocations.broken(), None);
         assert!(revocations.segment().await.unwrap().is_some(), "the head of an open served log names its segment");
 
-        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Busy.into());
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Cause::Busy.into());
         let refused = revocations.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap_err();
         let first = revocations.broken().expect("a failed append breaks the log");
         assert_eq!(first.code, Some(refused.code.name));
         assert!(futures::poll!(Box::pin(revocations.owed())).is_ready(), "the settler is told of the break");
 
         // Nothing is owed, and the pass still opens the log. A pass that fails leaves the same break.
-        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Refusal::Busy.into());
+        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Cause::Busy.into());
         revocations.settle_owed(segments.as_ref()).await.unwrap_err();
         assert_eq!(revocations.broken().map(|standing| standing.number), Some(first.number));
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         assert_eq!(revocations.broken(), None);
 
         // A later break is another one.
-        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Busy.into());
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Cause::Busy.into());
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
         assert!(revocations.broken().unwrap().number > first.number);
     }

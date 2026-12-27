@@ -129,7 +129,7 @@ impl DueReporter for Trace {
 impl Trace {
     fn require_visible_head(&self) -> Result<()> {
         if *self.pending_restore.lock() {
-            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
+            return Err(rtdb_log::log_error(logkeeper_contract::Cause::Busy));
         }
         Ok(())
     }
@@ -332,7 +332,7 @@ impl HeadAuthority for Trace {
                 let not_silent = { let mut refusals = self.not_silent_seats.lock(); (!refusals.is_empty()).then(|| refusals.remove(0)) };
                 if let Some(remaining_ms) = not_silent {
                     self.events.lock().push(format!("not-silent:{remaining_ms}"));
-                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_contract::Refusal::NotSilent { remaining_ms }).into());
+                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_contract::Cause::NotSilent { remaining_ms }).into());
                 }
                 if *self.lost_erase_entry.lock() {
                     return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "an entry is lost").into());

@@ -279,7 +279,7 @@ impl HeadAuthority for NodeHeads {
                     }
                 };
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                let successor = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+                let successor = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Cause::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
                 Ok(self.heads.drop_selected(db, version, evidence, ledgers).await?)
             }

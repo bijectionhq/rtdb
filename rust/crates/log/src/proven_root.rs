@@ -4,7 +4,7 @@
 //! the root object itself, and every call that lets records go or ends a log takes the value that says so.
 
 use bytes::Bytes;
-use logkeeper_contract::{BoxFuture, Checkpoint, Digest32, Lsn, ReadResult, Refusal, SealedCut, root_digest};
+use logkeeper_contract::{BoxFuture, Checkpoint, Digest32, Lsn, ReadResult, Cause, SealedCut, root_digest};
 use rtdb_domain::placement::DbRef;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -47,22 +47,22 @@ pub struct ProvenRoot {
 }
 
 impl ProvenRoot {
-    /// Reads the root that `cut` of `db` names. [`Refusal::NotFound`] where no object is there, [`Refusal::Corrupted`] where it
-    /// is another root, and [`Refusal::InvalidBasis`] for a cut that names none.
+    /// Reads the root that `cut` of `db` names. [`Cause::NotFound`] where no object is there, [`Cause::Corrupted`] where it
+    /// is another root, and [`Cause::InvalidBasis`] for a cut that names none.
     pub async fn read_back(roots: &dyn RootReadBack, db: &DbRef, cut: SealedCut) -> ReadResult<Self> {
-        if !Checkpoint::names_root(&cut.opaque_root_digest) { return Err(Refusal::InvalidBasis); }
+        if !Checkpoint::names_root(&cut.opaque_root_digest) { return Err(Cause::InvalidBasis); }
         let stored = roots.read_back(db, &cut).await?;
         let same = stored.as_ref().is_some_and(|stored| stored.cut() == cut);
         match proven_root_step::judged(stored.is_some(), same) {
-            ReadBack::Missing => Err(Refusal::NotFound),
-            ReadBack::Other => Err(Refusal::Corrupted),
+            ReadBack::Missing => Err(Cause::NotFound),
+            ReadBack::Other => Err(Cause::Corrupted),
             ReadBack::Proven => Ok(Self { db: db.clone(), cut }),
         }
     }
 
     /// [`Self::read_back`] for the root that `checkpoint` names. It does not check the evidence of the checkpoint.
     pub async fn of_checkpoint(roots: &dyn RootReadBack, checkpoint: &Checkpoint) -> ReadResult<Self> {
-        let db = crate::log_address::database(&checkpoint.log_ref).map_err(|_| Refusal::InvalidBasis)?;
+        let db = crate::log_address::database(&checkpoint.log_ref).map_err(|_| Cause::InvalidBasis)?;
         Self::read_back(roots, &db, cut_of(checkpoint)).await
     }
 
@@ -141,22 +141,22 @@ mod tests {
         let db = db("pool", 7);
         let read = |held| async move { ProvenRoot::read_back(&Holds(held), &self::db("pool", 7), cut()).await };
         assert_eq!(read(Some(stored())).await, Ok(ProvenRoot::assumed(db, Lsn(3), [4; 32], b"root")));
-        assert_eq!(read(None).await, Err(Refusal::NotFound));
+        assert_eq!(read(None).await, Err(Cause::NotFound));
         for other in [
             StoredRoot { reference: Bytes::from_static(b"other"), ..stored() },
             StoredRoot { through: Lsn(4), ..stored() },
             StoredRoot { chain: [5; 32], ..stored() },
         ] {
-            assert_eq!(read(Some(other)).await, Err(Refusal::Corrupted));
+            assert_eq!(read(Some(other)).await, Err(Cause::Corrupted));
         }
     }
 
     #[tokio::test]
     async fn a_cut_without_a_root_is_never_proven() {
         let bare = SealedCut { opaque_root_digest: NO_ROOT, ..cut() };
-        assert_eq!(ProvenRoot::read_back(&Holds(Some(stored())), &db("pool", 7), bare).await, Err(Refusal::InvalidBasis));
+        assert_eq!(ProvenRoot::read_back(&Holds(Some(stored())), &db("pool", 7), bare).await, Err(Cause::InvalidBasis));
         let checkpoint = checkpoint(&db("pool", 7), bare);
-        assert_eq!(ProvenRoot::of_checkpoint(&Holds(Some(stored())), &checkpoint).await, Err(Refusal::InvalidBasis));
+        assert_eq!(ProvenRoot::of_checkpoint(&Holds(Some(stored())), &checkpoint).await, Err(Cause::InvalidBasis));
     }
 
     #[tokio::test]

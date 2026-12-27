@@ -75,26 +75,17 @@ impl ScopedHeadRegisters {
     pub(super) async fn refuse_an_answering_member(&self, next: &HeadRecord) -> Result<(), RegisterError> {
         let Some(given_up) = next.head.unrooted_segment() else { return Ok(()) };
         let db = crate::log_address::database(&next.log_ref).map_err(|_| super::malformed())?;
-        let log = self.loss_asker(&db).ok_or_else(|| RegisterError::Refused {
-            code: crate::errors::REFUSED_UNAVAILABLE.name.to_owned(),
-            detail: "No handle can ask the keepers of the segment that this End gives up".into(),
-        })?;
+        let log = self.loss_asker(&db).ok_or_else(|| RegisterError::Failed("No handle can ask the keepers of the segment that this End gives up".into()))?;
         let owing = log.inspect_members(&given_up.log_ref, given_up.id(), given_up.members.as_slice(), given_up.issued_ms())
-            .await.map_err(|refusal| RegisterError::Refused {
-                code: crate::errors::LOG_SCOPE.name.to_owned(),
-                detail: format!("The keepers of the segment that this End gives up cannot be asked: {refusal:?}"),
-            })?.owing;
+            .await.map_err(|refusal| RegisterError::Failed(format!("The keepers of the segment that this End gives up cannot be asked: {refusal:?}")))?.owing;
         let answering: Vec<_> = owing.iter().filter_map(|owing| refuting_keeper(owing.member.keeper.0, owing.answered))
             .map(|keeper| format!("{keeper:032x}")).collect();
         if answering.is_empty() { return Ok(()); }
-        Err(RegisterError::Refused {
-            code: crate::errors::LOSS_REFUTED.name.to_owned(),
-            detail: format!(
+        Err(RegisterError::Failed(format!(
                 "Keeper {} of the segment before the lost one came back while the loss was sealed and may hold its records, so \
                  that segment is not lost, whatever the declaration says. Nothing was declared. Let the keeper finish its start \
                  and declare the loss again under a new retry key: the records are then recovered from it", answering.join(", "),
-            ),
-        })
+            )))
     }
 }
 

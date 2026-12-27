@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    BatchSeal, Birth, Head, HeadVersion, Heads, Next, ParkCheckpoint, Refusal, SealEnvelope, Sealed,
+    BatchSeal, Birth, Head, HeadVersion, Heads, Next, Checkpoint, Cause, SealEnvelope, Sealed,
     SegmentId, Versioned, WriteResult,
 };
 use rtdb_domain::placement::DbRef;
@@ -12,7 +12,7 @@ use crate::log_address::log_ref;
 use crate::scoped_head::{ScopedHeadRegisters, ScopedHeads};
 use super::end_step::{self, After, Delivery, dispatch};
 
-pub(super) type Route = end_step::Route<BatchSeal, SegmentId, Box<ParkCheckpoint>>;
+pub(super) type Route = end_step::Route<BatchSeal, SegmentId, Box<Checkpoint>>;
 
 pub(super) fn after(next: &Next) -> After {
     match next {
@@ -32,7 +32,7 @@ impl HeadActs {
     pub(super) fn new(heads: Arc<dyn Heads>) -> Self { Self(heads) }
 
     pub(super) fn scoped(self, registers: Arc<ScopedHeadRegisters>) -> Self {
-        Self(Arc::new(ScopedHeads { inner: self.0, registers, register_input: None }))
+        Self(Arc::new(ScopedHeads { inner: self.0, registers, turn: None }))
     }
 
     /// Replaces the head at the envelope's version through Logkeeper's seal. A route whose transition is not its own is
@@ -42,11 +42,17 @@ impl HeadActs {
     /// installed the identical record. Only a sealed head comes back from that operation.
     pub(super) async fn replace(&self, route: Route, envelope: SealEnvelope) -> WriteResult<Sealed> {
         let envelope = match dispatch(route, after(envelope.next())) {
-            None => return Err(Refusal::InvalidBasis.into()),
+            None => return Err(Cause::InvalidBasis.into()),
             Some(Delivery::Plain) => envelope,
             Some(Delivery::Recover(held)) => envelope.recovering(held),
             Some(Delivery::Roll(from)) => envelope.rolling_from(from),
-            Some(Delivery::ParkFromFence(fence)) => return self.0.park_from_fence(envelope, fence).await.map(Sealed::Settled),
+            Some(Delivery::ParkFromFence(fence)) => {
+                let Next::Park { cut } = envelope.next() else { return Err(Cause::InvalidBasis.into()) };
+                if fence.through != cut.through || fence.chain != cut.chain || fence.log_ref != *envelope.log_ref() {
+                    return Err(Cause::InvalidBasis.into());
+                }
+                envelope
+            }
         };
         self.0.seal(envelope).await
     }

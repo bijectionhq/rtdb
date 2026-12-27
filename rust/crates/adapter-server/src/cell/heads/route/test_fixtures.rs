@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects, RegisterError, Tag};
-use logkeeper_contract::{Birth, BoxFuture, EvidenceVerifier, Head, NodeId, Record, Refusal, Versioned, WriteResult, root_digest};
+use logkeeper_contract::{Birth, BoxFuture, EvidenceVerifier, Head, NodeId, Record, Cause, Versioned, WriteResult, root_digest};
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use crate::protocol::{decode::data::FootprintQuery, proto};
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
@@ -109,7 +109,7 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
     async fn lookup(
         &self,
         selection: &[rtdb_log::feed_key::FeedInterval],
-    ) -> std::result::Result<Vec<rtdb_cell::pool_feed::RangeRef>, Refusal> {
+    ) -> std::result::Result<Vec<rtdb_cell::pool_feed::RangeRef>, Cause> {
         let range_id = rtdb_cell::pool_feed::RangeId {
             interval: selection[0].clone(),
             birth_view: 1,

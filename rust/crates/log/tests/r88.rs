@@ -94,7 +94,7 @@ async fn keeper_log_conforms_to_domain_pool_feed_reads() {
 async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     use bytes::Bytes;
     use logkeeper_contract::{
-        Birth, EndCause, Ending, Head, LossEvidence, Lsn, Next, Record, Refusal, SealEnvelope, WriteError, root_digest,
+        Birth, EndCause, Ending, Head, LossEvidence, Lsn, Next, Record, Cause, SealEnvelope, WriteFailure, root_digest,
     };
     use rtdb_log::{log_address, served::{Revocations, ServedClaim, node_served_log}};
 
@@ -129,7 +129,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
         durable: None,
     }));
     for keeper in &lost { data.keepers.stop(*keeper); }
-    assert!(matches!(client.seal(declare(vec![lost[0]])).await, Err(WriteError::Definite(Refusal::UnprovenLoss))));
+    assert!(matches!(client.seal(declare(vec![lost[0]])).await, Err(WriteFailure::Definite(Cause::UnprovenLoss))));
     assert_eq!(client.head(&log).await.unwrap().unwrap(), hot);
     let ended = client.seal(declare(lost.clone())).await.unwrap().into_head();
     let Head::Ended { cause: EndCause::Lost { certificate, .. }, .. } = &ended.value

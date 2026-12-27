@@ -6,8 +6,8 @@ use std::sync::MutexGuard;
 
 use logkeeper_contract::{
     BatchSeal, BoxFuture, Checkpoint, CheckpointEvidence, DurablePoint, Feed, Fresh, Head, HeadReads, HeadVersion, EvidenceVerifier, KeyDigest, LogRef, Next, NodeId,
-    Predecessor, ReadResult, Record as KeeperRecord, Refusal, Sealed, SegmentId,
-    SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
+    Predecessor, ReadResult, Record as KeeperRecord, Cause, Sealed, SegmentId,
+    SegmentRef, UnknownCause, Versioned, WriteFailure, Writer, root_digest,
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdentities};
 use rtdb_domain::placement::{DbRef, Scope};
@@ -34,8 +34,8 @@ fn scope() -> Scope {
 
 /// Whether a read refused as a dropped segment does: `Punctured` once its key is gone, `NotFound` once its keepers
 /// dropped it.
-fn dropped<T>(read: std::result::Result<T, Refusal>) -> bool {
-    matches!(read, Err(Refusal::Punctured | Refusal::NotFound))
+fn dropped<T>(read: std::result::Result<T, Cause>) -> bool {
+    matches!(read, Err(Cause::Punctured | Cause::NotFound))
 }
 
 /// Reads an archived cut through the cell's unsealing unit store, matching how nodes read `KeyFamily::AdapterEvidence`.
@@ -510,7 +510,7 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     writer.writes().append_sections(epoch, rtdb_history::Entry::new(vec![release]).unwrap()).await.unwrap();
     let before = log.head().await.unwrap();
     assert!(matches!(before.value, Head::Open { .. }));
-    faults.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    faults.inject(LogCall::SetAnnex, WriteFailure::Definite(Cause::Busy));
     assert!(writer.flush_read().collect().await.is_err());
     assert_eq!(faults.pending(LogCall::SetAnnex), 0);
     assert_eq!(log.head().await.unwrap(), before);
@@ -742,12 +742,12 @@ async fn a_stale_active_stand_falls_back_to_the_archive_after_failover_drops_the
     let failing = Arc::new(FaultLog::new(log.handle(KEY)));
     let (keys, verifier) = log.roles();
     let reader = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&failing), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
-    failing.inject(LogCall::Predecessor, WriteError::Definite(Refusal::NotFound));
+    failing.inject(LogCall::Predecessor, WriteFailure::Definite(Cause::NotFound));
     let below_the_loss = reader.retained_frame(&predecessor, at, None).await.unwrap_err();
     assert_eq!(below_the_loss.code, rtdb_log::errors::HISTORY_WINDOW, "the loss of a later segment is not the loss of a dropped one");
-    failing.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+    failing.inject(LogCall::Predecessor, WriteFailure::Definite(Cause::Punctured));
     assert!(matches!(reader.retained_frame(&predecessor, at, None).await.unwrap(), rtdb_log::HistoryRead::Released(_)));
-    failing.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
+    failing.inject(LogCall::Predecessor, WriteFailure::Definite(Cause::Unreachable));
     assert!(reader.retained_frame(&predecessor, at, None).await.is_err());
 
     let mut tampered = retained;
@@ -781,10 +781,10 @@ async fn an_active_segment_punctured_without_a_successor_still_fails_closed() {
     assert_eq!(stand.segment_holding(at), Some((&active, None)));
     drop(stand);
 
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Punctured));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Punctured));
     assert!(writer.write_view().adapter_cut_evidence(position).await.is_err());
 
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Punctured));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Punctured));
     assert!(writer.write_view().adapter_acknowledged_cut_evidence(position).await.is_err());
 }
 
@@ -799,11 +799,11 @@ async fn a_committed_adapter_cut_can_retry_while_its_seal_is_pending() {
     let mut writer = wake(&cell, &handle, cold).await;
     let committed = writer.apply_transaction(&put(1, 1, "committed")).await.unwrap().basis.position();
 
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::NotFound));
     assert_eq!(writer.write_view().adapter_cut_evidence(committed).await.unwrap(), None);
     assert!(writer.write_view().adapter_cut_evidence(committed).await.unwrap().is_some());
 
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::NotFound));
     assert!(writer.write_view().adapter_acknowledged_cut_evidence(committed).await.unwrap().is_some());
 }
 
@@ -888,7 +888,7 @@ async fn a_checkpoint_whose_root_object_is_gone_has_no_proof_and_is_handed_to_no
 
     cell.lose(&crate::pipeline::test_support::root_object_key_at(store, DATABASE, checkpoint.through).await).await;
     let roots = cell.storage.parent_roots();
-    assert_eq!(rtdb_log::ProvenRoot::of_checkpoint(roots.as_ref(), &checkpoint).await, Err(Refusal::NotFound));
+    assert_eq!(rtdb_log::ProvenRoot::of_checkpoint(roots.as_ref(), &checkpoint).await, Err(Cause::NotFound));
     assert_eq!(crate::recovery::proven_unless_replaced(roots.as_ref(), &checkpoint).await, Ok(None));
     assert_eq!(crate::recovery::newest_rooted(store, DATABASE, own).await.unwrap(), None);
 }
@@ -899,7 +899,7 @@ impl rtdb_log::proven_root::RootReadBack for UnreachableRoots {
     fn read_back<'a>(
         &'a self, _: &'a DbRef, _: &'a logkeeper_contract::SealedCut,
     ) -> BoxFuture<'a, ReadResult<Option<rtdb_log::proven_root::StoredRoot>>> {
-        Box::pin(async { Err(Refusal::Unreachable) })
+        Box::pin(async { Err(Cause::Unreachable) })
     }
 }
 
@@ -909,7 +909,7 @@ async fn a_root_that_could_not_be_read_is_not_taken_for_a_replaced_one() {
     let log = Mem::new();
     let (_, sealed) = parked_on_a_quorum(&cell, &log).await;
     let checkpoint = sealed.value.checkpoint().unwrap();
-    assert_eq!(crate::recovery::proven_unless_replaced(&UnreachableRoots, checkpoint).await, Err(Refusal::Unreachable));
+    assert_eq!(crate::recovery::proven_unless_replaced(&UnreachableRoots, checkpoint).await, Err(Cause::Unreachable));
 }
 
 #[tokio::test]
@@ -961,7 +961,7 @@ async fn a_committed_parked_checkpoint_reads_only_under_its_exact_quorum_fence()
     let mut invalid = committed;
     let CheckpointEvidence::Committed { batch_seal, .. } = &mut invalid.evidence else { unreachable!() };
     batch_seal.signature.0[0] ^= 1;
-    assert_eq!(handle.probe_parked_retirement(&invalid, Some(&root)).await.unwrap_err(), Refusal::InvalidBasis);
+    assert_eq!(handle.probe_parked_retirement(&invalid, Some(&root)).await.unwrap_err(), Cause::InvalidBasis);
 }
 
 /// Delay delivery of the actual Live observation until the primary, or
@@ -1033,7 +1033,7 @@ impl logkeeper_contract::SegmentKeys for RacingDelete {
 async fn sealed_read_racing_a_parked_delete_needs_the_secondary() {
     use rtdb_log::{SegmentKeyState, SegmentRetirementProbe};
     for (follow, injected) in [
-        (false, None), (true, None), (true, Some(Refusal::Lapsed)), (true, Some(Refusal::Trimmed { base: Lsn(2) })),
+        (false, None), (true, None), (true, Some(Cause::Lapsed)), (true, Some(Cause::Trimmed { base: Lsn(2) })),
     ] {
         let cell = Cell::new();
         let log = Mem::new();
@@ -1046,7 +1046,7 @@ async fn sealed_read_racing_a_parked_delete_needs_the_secondary() {
         let raced = Arc::new(RacingDelete { keys: keys.clone(), log_ref: cp.log_ref.clone(), id, follow });
         let reads = Arc::new(FaultLog::new(log.handle(KEY)));
         if let Some(reason) = injected {
-            reads.inject(LogCall::Read, WriteError::Definite(reason));
+            reads.inject(LogCall::Read, WriteFailure::Definite(reason));
         }
         let probe = rtdb_log::PoolLog::over(
             rtdb_effects::system::monotonic(), reads.clone(), raced, verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope(),
@@ -1056,7 +1056,7 @@ async fn sealed_read_racing_a_parked_delete_needs_the_secondary() {
         if follow {
             assert!(matches!(result, Ok(Some(SegmentRetirementProbe::Tombstoned { opened: Some(s) })) if s.id == id));
         } else {
-            assert_eq!(result, Err(Refusal::Unreachable));
+            assert_eq!(result, Err(Cause::Unreachable));
             assert_eq!(handle.segment_key_state(&handle.db, id).await, SegmentKeyState::Unsettled);
             assert!(handle.confirm_tombstoned_segment_drop(id).await.unwrap().is_none());
             let inventory = logkeeper_contract::SegmentKeys::retirement_inventory(keys.as_ref(), &cp.log_ref.owner.scope)
@@ -1081,34 +1081,34 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     let root = proven(&cell, checkpoint).await;
     let faults = Arc::new(FaultLog::new(log.handle(KEY)));
     handle.set_fixture_segments(faults.clone());
-    for refusal in [Refusal::Fenced, Refusal::Unreachable] {
-        faults.inject(LogCall::Read, WriteError::Definite(refusal.clone()));
+    for refusal in [Cause::Fenced, Cause::Unreachable] {
+        faults.inject(LogCall::Read, WriteFailure::Definite(refusal.clone()));
         assert_eq!(handle.probe_parked_retirement(checkpoint, Some(&root)).await.unwrap_err(), refusal);
     }
-    for refusal in [Refusal::Punctured, Refusal::NotFound] {
-        faults.inject(LogCall::Read, WriteError::Definite(refusal));
-        assert_eq!(handle.probe_parked_retirement(checkpoint, Some(&root)).await, Err(Refusal::Unreachable));
+    for refusal in [Cause::Punctured, Cause::NotFound] {
+        faults.inject(LogCall::Read, WriteFailure::Definite(refusal));
+        assert_eq!(handle.probe_parked_retirement(checkpoint, Some(&root)).await, Err(Cause::Unreachable));
         assert_eq!(faults.pending(LogCall::Read), 0);
     }
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
-    assert_eq!(handle.probe_parked_retirement(checkpoint, Some(&root)).await, Err(Refusal::Busy));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Busy));
+    assert_eq!(handle.probe_parked_retirement(checkpoint, Some(&root)).await, Err(Cause::Busy));
     // The parked root went once a newer root replaced it. The segment goes under that one, so a wake must not fail here.
     assert!(matches!(handle.probe_parked_retirement(checkpoint, None).await,
         Ok(Some(SegmentRetirementProbe::Undropped { key: SegmentKeyState::Live, .. }))));
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Trimmed { base: checkpoint.genesis().base }));
-    assert_eq!(handle.probe_parked_retirement(checkpoint, Some(&root)).await, Err(Refusal::Corrupted));
-    for refusal in [Refusal::Lapsed, Refusal::Trimmed { base: Lsn(checkpoint.genesis().base.0 + 1) }] {
-        faults.inject(LogCall::Read, WriteError::Definite(refusal));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Trimmed { base: checkpoint.genesis().base }));
+    assert_eq!(handle.probe_parked_retirement(checkpoint, Some(&root)).await, Err(Cause::Corrupted));
+    for refusal in [Cause::Lapsed, Cause::Trimmed { base: Lsn(checkpoint.genesis().base.0 + 1) }] {
+        faults.inject(LogCall::Read, WriteFailure::Definite(refusal));
         assert!(matches!(handle.probe_parked_retirement(checkpoint, Some(&root)).await,
             Ok(Some(SegmentRetirementProbe::Undropped { key: SegmentKeyState::Live, .. }))));
     }
     // Missing genesis while K_S is still live must NOT report Tombstoned; it stays Unresolved with Live key.
-    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Genesis, WriteFailure::Definite(Cause::NotFound));
     assert_eq!(
         handle.probe_parked_retirement(checkpoint, Some(&root)).await.unwrap(),
         Some(SegmentRetirementProbe::Unresolved {
             key: SegmentKeyState::Live,
-            keeper: Some(Refusal::NotFound),
+            keeper: Some(Cause::NotFound),
         }),
     );
     // Once K_S is positively tombstoned, the probe reports Tombstoned (with best-effort opened
@@ -1120,7 +1120,7 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
         handle.probe_parked_retirement(checkpoint, Some(&root)).await.unwrap(),
         Some(SegmentRetirementProbe::Tombstoned { opened: Some(_) }),
     ));
-    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Genesis, WriteFailure::Definite(Cause::NotFound));
     assert_eq!(
         handle.probe_parked_retirement(checkpoint, Some(&root)).await.unwrap(),
         Some(SegmentRetirementProbe::Tombstoned { opened: None }),
@@ -1140,7 +1140,7 @@ async fn a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_registe
     let parked_id = sealed.value.checkpoint().unwrap().genesis().id();
     let mut flaky = handle.clone();
     let faults = Arc::new(FaultLog::new(log.handle(KEY)));
-    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Genesis, WriteFailure::Definite(Cause::NotFound));
     flaky.set_fixture_segments(faults);
     let mut woken = wake(&cell, &flaky, sealed.clone()).await;
     assert!(log.holds_key(parked_id));
@@ -1200,7 +1200,7 @@ async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_wi
     let parked_id = sealed.value.checkpoint().unwrap().genesis().id();
     let mut flaky = handle.clone();
     let faults = Arc::new(FaultLog::new(log.handle(KEY)));
-    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Genesis, WriteFailure::Definite(Cause::NotFound));
     flaky.set_fixture_segments(faults.clone());
 
     let mut woken = wake(&cell, &flaky, sealed).await;
@@ -1215,8 +1215,8 @@ async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_wi
     // A description alone cannot start preparation. The same contradictory
     // puncture as on wake must retry without registering a drop sender.
     let epoch = woken.authority().unwrap();
-    for (reason, expected) in [(Refusal::Busy, Refusal::Busy), (Refusal::Punctured, Refusal::Unreachable)] {
-        faults.inject(LogCall::Read, WriteError::Definite(reason));
+    for (reason, expected) in [(Cause::Busy, Cause::Busy), (Cause::Punctured, Cause::Unreachable)] {
+        faults.inject(LogCall::Read, WriteFailure::Definite(reason));
         let error = woken.flush_writer().drop_covered_segments(epoch).await.unwrap_err();
         assert_eq!(error.code, rtdb_log::log_error(expected).code);
         assert_eq!(faults.pending(LogCall::Read), 0);
@@ -1225,7 +1225,7 @@ async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_wi
     }
 
     // While keepers still cannot describe the parked segment and its key is live, parking refuses PARK_TAIL_RETAINED.
-    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Genesis, WriteFailure::Definite(Cause::NotFound));
     let error = woken.seat_lifecycle().park_cold().await.unwrap_err();
     assert_eq!(error.code, crate::errors::PARK_TAIL_RETAINED);
     assert!(log.holds_key(parked_id));
@@ -1249,7 +1249,7 @@ async fn a_segment_a_failed_parked_drop_left_drops_before_the_woken_writer_admit
     let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut failing = handle.clone();
     let faults = Arc::new(FaultLog::new(log.handle(KEY)));
-    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::DropSegment, WriteFailure::unknown(UnknownCause::Keepers));
     failing.set_fixture_maintenance(faults);
     let error = writer.write_view().drop_parked_history(&failing, &parked_on, sealed.value.checkpoint().unwrap()).await.unwrap_err();
     assert_eq!(error.code, rtdb_log::errors::LOG_UNAVAILABLE);
@@ -1345,7 +1345,7 @@ async fn a_wake_registers_the_parked_seal_before_it_drops_the_parked_segment() {
     let (won, capability) = seal_hot(&handle, sealed.version).await;
     let mut won = woken(&cell, &handle, capability, won.version, &sealed).await;
     let faults = Arc::new(FaultLog::new(log.handle(KEY)));
-    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::DropSegment, WriteFailure::unknown(UnknownCause::Keepers));
     won.log.set_fixture_maintenance(faults);
     let mut reopened = writer_database(&cell).await;
     assert_eq!(reopened.seat_lifecycle().open_writer(won).await.unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
@@ -1432,7 +1432,7 @@ async fn a_reopening_writer_whose_drop_of_the_parked_segment_fails_admits_nothin
     let (won, capability) = seal_hot(&handle, sealed.version).await;
     let mut won = woken(&cell, &handle, capability, won.version, &sealed).await;
     let faults = Arc::new(FaultLog::new(log.handle(KEY)));
-    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::DropSegment, WriteFailure::unknown(UnknownCause::Keepers));
     won.log.set_fixture_maintenance(faults);
     let mut reopened = writer_database(&cell).await;
     assert_eq!(reopened.seat_lifecycle().open_writer(won).await.unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
@@ -1981,7 +1981,7 @@ async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released
             unheld: &'a dyn logkeeper_contract::UnheldSource,
         ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
             if self.held.load(std::sync::atomic::Ordering::SeqCst) {
-                return Box::pin(async move { Err(WriteError::Definite(Refusal::Needed { through: coverage.checkpoint().through })) });
+                return Box::pin(async move { Err(WriteFailure::Definite(Cause::Needed { through: coverage.checkpoint().through })) });
             }
             self.maintenance.drop_segment_past(segment, coverage, unheld)
         }
@@ -2045,7 +2045,7 @@ impl logkeeper_contract::Maintenance for NeededDrop {
         Box::pin(async move {
             self.entered.notify_one();
             self.release.notified().await;
-            Err(WriteError::Definite(Refusal::Needed { through: coverage.checkpoint().through }))
+            Err(WriteFailure::Definite(Cause::Needed { through: coverage.checkpoint().through }))
         })
     }
 
@@ -2081,7 +2081,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let coverage = cold.value.checkpoint().unwrap();
 
-    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::DropSegment, WriteFailure::unknown(UnknownCause::Keepers));
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
     let records = CollectionRecords::new(cell.store.as_ref());
     let pending = records.segment_retirements(DATABASE).await.unwrap();
@@ -2095,7 +2095,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     reopened.drop_segment_fixture(&segment, &named).await.unwrap();
     reopened.release_fixture(&segment).await.unwrap();
     assert!(!world.holds_key(segment.id));
-    assert!(matches!(reopened.segments().genesis(&segment.genesis.log_ref, segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
+    assert!(matches!(reopened.segments().genesis(&segment.genesis.log_ref, segment.id, &segment.genesis.members).await, Err(Cause::NotFound | Cause::Punctured)));
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&reopened).await.unwrap();
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
@@ -2220,7 +2220,7 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
     let restarted = CollectionRecords::new(cell.store.as_ref());
     restarted.register_segment_lease(DATABASE, SegmentId(17), Lsn(3), Lsn(5)).await.unwrap();
     let denied = restarted.recover_segment_leases(&reopen()).await.unwrap_err();
-    assert_eq!(denied, rtdb_log::log_error(logkeeper_contract::Refusal::StorageDenied {
+    assert_eq!(denied, rtdb_log::log_error(logkeeper_contract::Cause::StorageDenied {
         operation: logkeeper_contract::ObjectOperation::Get,
         object: "secondary".into(),
     }));
@@ -2262,7 +2262,7 @@ async fn residual_lease_reopens_by_identity_after_the_key_leaves_both_listings()
     keys.mark_unsettled_retirement(&log.log_ref(), id);
     keys.set_observe_override(log.log_ref().log, id, Some(Err(SegmentKeyObservationError::Unavailable("secondary".into()))));
     let unavailable = records.recover_segment_leases(&log).await.unwrap_err();
-    assert_eq!(unavailable.code, rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable).code);
+    assert_eq!(unavailable.code, rtdb_log::log_error(logkeeper_contract::Cause::Unreachable).code);
     let pending = records.retired_key_leases(DATABASE).await.unwrap();
     assert!(pending.entries.is_empty());
     assert!(pending.pending_segments.contains(&Uuid::from_u128(id.0)));
@@ -2355,7 +2355,7 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
     let named = reading.name_checkpoint(coverage, &proven(&cell, coverage).await).await.unwrap();
     reading.drop_segment_fixture(&last, &named).await.unwrap();
     reading.release_fixture(&last).await.unwrap();
-    assert!(matches!(reading.segments().genesis(&last.genesis.log_ref, last.id, &last.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
+    assert!(matches!(reading.segments().genesis(&last.genesis.log_ref, last.id, &last.genesis.members).await, Err(Cause::NotFound | Cause::Punctured)));
     reading.heads().seal(SealEnvelope::new(&reading.log_ref(), cold.version, drop_seal(end))).await.unwrap();
 
     let records = CollectionRecords::new(cell.store.as_ref());
@@ -2405,7 +2405,7 @@ async fn a_live_log_tells_an_open_segment_from_a_sealed_one_and_from_unread_hist
     let faults = Arc::new(FaultLog::new(world.handle(KEY)));
     let (keys, verifier) = world.roles();
     let unread = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
-    faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Predecessor, WriteFailure::Definite(Cause::Unreachable));
     assert_eq!(unread.held_segment(&head, sealed.genesis.base).await.unwrap(), HeldSegment::Undescribed, "silence is not a drop");
 }
 
@@ -2429,7 +2429,7 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let coverage = cold.value.checkpoint().unwrap();
 
-    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
+    faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::Needed { through: coverage.through }));
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
     let records = CollectionRecords::new(cell.store.as_ref());
     let withdrawn = records.segment_retirements(DATABASE).await.unwrap();
@@ -2468,7 +2468,7 @@ async fn a_resumed_drop_retires_the_key_and_leaves_physical_release_to_the_ledge
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let coverage = cold.value.checkpoint().unwrap();
 
-    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::DropSegment, WriteFailure::unknown(UnknownCause::Keepers));
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
     let records = CollectionRecords::new(cell.store.as_ref());
     assert!(matches!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::First(_)));
@@ -2515,20 +2515,20 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     ).await;
     assert!(matches!(rejected, Err(rtdb_log::segment_log::DropCoveredError::Evidence(_))));
     assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
-    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::NotFound));
     assert!(matches!(records.drop_journalled_segment(
         &log, &segment, coverage.through, &basis, &[], || archived(&cell, &log, &segment, coverage.through),
     ).await, Ok(DropDisposition::Pending)));
     assert!(matches!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::First(_))));
 
-    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::NotFound));
     assert!(matches!(records.drop_journalled_segment(
         &log, &segment, coverage.through, &basis, &[],
         || async { panic!("a pending retry already prepared its evidence") },
     ).await, Ok(DropDisposition::Pending)));
-    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::NotFound));
     assert_eq!(writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err().code, crate::errors::PARK_TAIL_RETAINED);
-    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
+    faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::Needed { through: coverage.through }));
     assert!(matches!(records.drop_journalled_segment(
         &log, &segment, coverage.through, &basis, &[],
         || async { panic!("a refused resend already prepared its evidence") },
@@ -2540,7 +2540,7 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     // Same row and refusal, but the original delete reached the primary.
     let keys = world.roles().0;
     keys.mark_unsettled_retirement(&log.log_ref(), segment.id);
-    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
+    faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::Needed { through: coverage.through }));
     assert!(matches!(records.drop_journalled_segment(
         &log, &segment, coverage.through, &basis, &[],
         || async { panic!("a shared send already prepared its evidence") },
@@ -2585,7 +2585,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let wrong = journal.journal_fixture(other).await.unwrap();
     assert!(matches!(
         child.drop_covered_segment(&segment, coverage.through, &basis, &[], &wrong).await,
-        Err(WriteError::Definite(Refusal::InvalidBasis))
+        Err(WriteFailure::Definite(Cause::InvalidBasis))
     ));
     let receipt = journal.journal_fixture((&segment).into()).await.unwrap();
     assert!(child.drop_covered_segment(&segment, above, &basis, &[], &receipt).await.is_err(), "nor does a segment that ends above it");
@@ -3147,7 +3147,7 @@ async fn a_roll_whose_fence_check_is_unanswered_keeps_the_writer() {
     let epoch = writer.authority().unwrap();
     log.lose_member(degraded.id);
 
-    faults.inject(LogCall::Query, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Query, WriteFailure::Definite(Cause::Unreachable));
     assert!(writer.seat_lifecycle().roll().await.is_err(), "an unanswered check is no fence");
     assert_eq!(faults.pending(LogCall::Query), 0);
     assert_eq!(segment(&handle).await.id, degraded.id);
@@ -4579,7 +4579,7 @@ async fn s1_undropped_under_a_covering_root(cell: &Cell, log: &Mem) -> (Database
     let mut won = reseal(cell, &mut first).await;
     assert_eq!(won.tail, vec![s1.clone()]);
     let faults = Arc::new(FaultLog::new(log.handle(KEY)));
-    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::DropSegment, WriteFailure::unknown(UnknownCause::Keepers));
     won.log.set_fixture_maintenance(faults);
     let mut second = writer_database(cell).await;
     second.seat_lifecycle().open_writer(won).await.unwrap();
@@ -4932,7 +4932,7 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     let sent = BatchSeal { previous_last: Lsn(held.previous_last.0 + 1), ..held };
     let before = cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL);
 
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
     let refused = writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("held: Some") && message.contains("sent")),
@@ -4968,7 +4968,7 @@ async fn an_equivocation_through_writer_handle_refuses_cached_retries_and_report
     let sent = BatchSeal { previous_last: Lsn(held.previous_last.0 + 1), ..held };
     let handle = crate::WriterHandle::new(writer);
 
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
     let refused = handle.transact(put(2, 2, "equivocated")).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED);
     let mut polls = 0;
@@ -5025,7 +5025,7 @@ async fn an_equivocation_is_recorded_before_the_refused_write_is_answered() {
         writer.options.equivocations = Some(Arc::new(HeldRecorder { asked, outcome: tokio::sync::Mutex::new(outcome) }));
         let handle = crate::WriterHandle::new(writer);
 
-        faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
+        faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
         let mut write = Box::pin(handle.transact(put(2, 2, "equivocated")));
         let asked = tokio::select! {
             _ = &mut write => panic!("the write was answered before its incident was recorded"),
@@ -5033,7 +5033,7 @@ async fn an_equivocation_is_recorded_before_the_refused_write_is_answered() {
         };
         assert!(!asked.recorded);
         assert!(futures::poll!(&mut write).is_pending(), "the write waits for the record");
-        answer.send(if recorded { Ok(()) } else { Err(rtdb_log::log_error(Refusal::Unreachable)) }).unwrap();
+        answer.send(if recorded { Ok(()) } else { Err(rtdb_log::log_error(Cause::Unreachable)) }).unwrap();
         assert_eq!(write.await.unwrap_err().code, rtdb_log::errors::WRITER_EQUIVOCATED);
 
         let report = handle.take_equivocation().await.unwrap().expect("the acting cell still takes the report");
@@ -5046,7 +5046,7 @@ async fn an_equivocation_is_recorded_before_the_refused_write_is_answered() {
 /// append of unknown outcome or to roll past a refused one. Both record the incident once, before the next write is answered.
 #[tokio::test]
 async fn a_fork_read_by_the_writers_own_recovery_or_roll_is_recorded_before_it_answers() {
-    for failed in [WriteError::unknown(UnknownCause::Keepers), WriteError::Definite(Refusal::Busy)] {
+    for failed in [WriteFailure::unknown(UnknownCause::Keepers), WriteFailure::Definite(Cause::Busy)] {
         let cell = Cell::new();
         let (inner, registers) = cell.logs.scoped_handle(1);
         let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
@@ -5067,7 +5067,7 @@ async fn a_fork_read_by_the_writers_own_recovery_or_roll_is_recorded_before_it_a
         faults.inject(LogCall::Append, failed);
         writer.apply_transaction(&put(2, 2, "failed")).await.unwrap_err();
         assert!(asks.try_recv().is_err(), "a failed append alone is no equivocation");
-        faults.inject(LogCall::Reseal, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
+        faults.inject(LogCall::Reseal, WriteFailure::unknown(UnknownCause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
         let refused = writer.apply_transaction(&put(3, 3, "after")).await.unwrap_err();
         assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED);
         assert_eq!(faults.pending(LogCall::Reseal), 0);
@@ -5129,7 +5129,7 @@ async fn a_segment_log_keeps_several_batches_in_flight_and_a_definite_failure_fa
     assert_eq!(first.await.unwrap().head, next);
     assert_eq!(second.await.unwrap().head, Lsn(next.0 + 1), "outcomes return in position order");
 
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Unreachable));
     let Ok(Claim::Sent(failed)) = send(next.0 + 2).await else { panic!("claimed") };
     let Ok(Claim::Sent(behind)) = send(next.0 + 3).await else { panic!("claimed behind it") };
     assert!(matches!(failed.await, Err(AppendFailure::Definite(_))));
@@ -5137,7 +5137,7 @@ async fn a_segment_log_keeps_several_batches_in_flight_and_a_definite_failure_fa
     let Ok(Claim::Sent(again)) = send(next.0 + 2).await else { panic!("the rewound position is claimed again") };
     assert_eq!(again.await.unwrap().head, Lsn(next.0 + 2));
 
-    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::Append, WriteFailure::unknown(UnknownCause::Keepers));
     let Ok(Claim::Sent(unknown)) = send(next.0 + 3).await else { panic!("claimed") };
     let Ok(Claim::Sent(behind)) = send(next.0 + 4).await else { panic!("claimed behind it") };
     assert!(matches!(unknown.await, Err(AppendFailure::Unknown(_))));
@@ -5153,7 +5153,7 @@ async fn an_append_every_member_refused_is_answered_as_not_applied_and_the_write
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let before = writer.db_log.seat().unwrap().segment().id;
 
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Busy));
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Busy));
     let refused = writer.apply_transaction(&put(2, 2, "refused")).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::APPEND_REFUSED);
     assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
@@ -5173,7 +5173,7 @@ async fn a_write_that_finds_the_key_home_out_is_not_applied_and_costs_the_writer
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let before = writer.db_log.seat().unwrap().segment().id;
 
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::KeyUnavailable));
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::KeyUnavailable));
     let refused = writer.apply_transaction(&put(2, 2, "refused")).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE);
     assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
@@ -5192,7 +5192,7 @@ async fn a_burst_batch_refused_before_anything_was_sent_is_sent_again_at_its_pos
     let head = writer.state().head;
     let handle = crate::WriterHandle::new(writer);
 
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Unreachable));
     let (first_reply, first) = tokio::sync::oneshot::channel();
     let (second_reply, second) = tokio::sync::oneshot::channel();
     use crate::pipeline::writer::Origin;
@@ -5214,8 +5214,8 @@ async fn a_burst_batch_refused_again_after_its_one_resend_fails_its_writes_and_t
     let head = writer.state().head;
     let handle = crate::WriterHandle::new(writer);
 
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Unreachable));
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Unreachable));
     let refused = handle.transact(put(1, 1, "refused")).await.expect_err("a burst sends a failed batch again once");
     assert_eq!(refused.code, rtdb_log::errors::LOG_UNAVAILABLE, "no member holds it, so its outcome is known");
     assert_eq!(faults.pending(LogCall::Append), 0);
@@ -5236,7 +5236,7 @@ async fn an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recover
     let before = log.observe_head().await.unwrap();
     let handle = crate::WriterHandle::new(writer);
 
-    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::Append, WriteFailure::unknown(UnknownCause::Keepers));
     let unknown = handle.transact(put(1, 1, "unknown")).await.unwrap_err();
     assert!(unknown.is(&Kind::Interrupted(rtdb_value::error::InterruptedKind::CompletionUnknown)));
     handle.transact(put(2, 2, "after")).await.unwrap();
@@ -8134,11 +8134,11 @@ async fn a_lost_reply_to_a_deadline_reservation_stops_no_writer() {
         if landed { log.reserve_row_deadline_append(observed.clone(), append).await.unwrap(); }
 
         let _ = writer.writes().begin_write_recovery(crate::pipeline::writer::AttemptError::Reserving(
-            rtdb_log::write_error(WriteError::unknown(UnknownCause::Register)),
+            rtdb_log::write_error(WriteFailure::unknown(UnknownCause::Register)),
         ));
         writer.writes().recover_writer().await.unwrap();
         assert!(matches!(log.reserve_row_deadline_append(observed.clone(), append).await,
-            Err(WriteError::Definite(Refusal::HeadMoved { .. }))), "a late reservation is refused");
+            Err(WriteFailure::Definite(Cause::HeadMoved { .. }))), "a late reservation is refused");
         let head = log.head().await.unwrap();
         assert_ne!(head.value.segment().unwrap().id, observed.value.segment().unwrap().id, "the segment that owed it is sealed");
         assert!(matches!(RowDeadlineHead::from_head(&head), Ok(RowDeadlineHead::Open(roots)) if roots.slots != Some([8; 32])));
@@ -8171,7 +8171,7 @@ async fn a_replacement_publishes_the_birth_its_creator_only_appended() {
     let registers = Arc::clone(log.scoped_heads().unwrap());
     let (won, capability) = seal_hot(&log, cold.version).await;
     let mut creator = writer_database(&cell).await;
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Unreachable));
     creator.seat_lifecycle().open_writer(woken(&cell, &log, capability, won.version, &cold).await).await.unwrap_err();
     assert_eq!(faults.pending(LogCall::Read), 0);
     let created_on = segment(&log).await;
@@ -8595,7 +8595,7 @@ async fn a_replaced_segment_without_keepers_is_described_by_the_archive() {
     }
     let denied = of(&Denied);
     assert_eq!(denied.recorded(&log, replaced.id, base, end, &denied.source(&log)).await.unwrap_err(),
-        Refusal::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "loss".into() });
+        Cause::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "loss".into() });
 
     // A fresh pass must read the real pack and surface damaged evidence.
     let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
@@ -8607,7 +8607,7 @@ async fn a_replaced_segment_without_keepers_is_described_by_the_archive() {
     let key = archive.retired(pack.last.next().unwrap()).await.unwrap().pop().unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
     let fresh = lost.source(&log);
-    assert_eq!(lost.recorded(&log, replaced.id, base, end, &fresh).await.unwrap_err(), Refusal::Corrupted);
+    assert_eq!(lost.recorded(&log, replaced.id, base, end, &fresh).await.unwrap_err(), Cause::Corrupted);
 }
 
 /// Unrun. A drop of S1 from S3 has to cross S2. An archive copy of S2 alone cannot stand in for its keepers.
@@ -8703,7 +8703,7 @@ async fn drop_below_lost_successor(empty: bool) {
     assert_eq!(log.segment_key_state(&log.db, s3.id).await, SegmentKeyState::Live);
     if !empty { return; }
 
-    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    faults.inject(LogCall::DropSegment, WriteFailure::unknown(UnknownCause::Keepers));
     let refused = records.drop_journalled_segment(
         &log, &s2, end2, &basis, &source, || archived(&cell, &log, &s2, end2),
     ).await;

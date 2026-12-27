@@ -583,8 +583,8 @@ fn logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain() {
     let read = statement(&node, "NodeKeeperHeadsAndHints");
     assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
     assert_eq!(strings(&read["Resource"]), [
-        format!("{LOG}/head/d1/*"), format!("{LOG}/hint/c1/*"), format!("{LOG}/head-annex/d1/retirement-directory"),
-        format!("{LOG}/head-annex/d1/*/*-after"),
+        format!("{LOG}/head/d1/*"), format!("{LOG}/hint/c1/*"), format!("{LOG}/head-annex/d1/*/*/segments"),
+        format!("{LOG}/head-annex/d1/destroyed-stores/*"),
     ]);
     let follower = section(Some("p1"), "follower");
     let follower_read = statement(&follower, "FollowerKeeperHeadsAndHints");
@@ -605,9 +605,8 @@ fn logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain() {
         let log = log_ref(domain);
         [
             logkeeper::locator::head_key(&log),
-            logkeeper::locator::retirement_directory_key(&log.owner.scope),
-            logkeeper::locator::MaintenanceCursor::Retirement.key(&log),
-            logkeeper::locator::MaintenanceCursor::Orphan.key(&log),
+            logkeeper::locator::segment_inventory_key(&log),
+            logkeeper::locator::destroyed_store_key(&log.owner.scope, logkeeper_contract::KeeperId(3), logkeeper_contract::StoreIncarnation(4)),
         ]
     };
     let mut cases = written("d1").map(|key| (key, &swapped[..])).to_vec();
@@ -804,13 +803,13 @@ fn s3_allowed(statements: &[Value], action: &str, resource: &str, request: &[(&s
 }
 
 #[test]
-fn effective_log_bucket_policy_preserves_conditional_heads_and_maintenance_cursors() {
-    use logkeeper::locator::{MaintenanceCursor, head_key, retirement_directory_key};
+fn effective_log_bucket_policy_preserves_conditional_heads_and_segment_inventory() {
+    use logkeeper::locator::{destroyed_store_key, head_key, segment_inventory_key};
 
     let keys = |domain| {
         let log = log_ref(domain);
-        [(head_key(&log), true), (retirement_directory_key(&log.owner.scope), false),
-            (MaintenanceCursor::Retirement.key(&log), false), (MaintenanceCursor::Orphan.key(&log), false)]
+        [(head_key(&log), true), (segment_inventory_key(&log), false),
+            (destroyed_store_key(&log.owner.scope, logkeeper_contract::KeeperId(3), logkeeper_contract::StoreIncarnation(4)), false)]
     };
     let bucket = section(None, "log_bucket");
     let tls = [("aws:SecureTransport", "true")];

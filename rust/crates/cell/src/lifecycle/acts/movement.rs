@@ -50,7 +50,7 @@ impl LifecycleActs {
         );
         guard.check().await?;
         let (expected_version, version) = movement_step::adoption_versions(source_version)
-            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
+            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Cause::Corrupted))?;
         let after = self.heads.derive(db, Disposition::Parked).await?;
         // No cover: the route still names the source, so a report before the seal would arm in its queue. The selected move
         // in the head stands for the dues until the adoption armed them here.

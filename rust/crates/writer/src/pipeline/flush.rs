@@ -2733,7 +2733,7 @@ type SweepAnswer = std::result::Result<
 impl SweepPort<'_> {
     async fn answer(&mut self, ask: segment_sweep::Ask) -> SweepAnswer {
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
-        use logkeeper_contract::Refusal;
+        use logkeeper_contract::Cause;
         use segment_sweep::{Ask, Description, Told};
         let (database, log, records) = (self.database, self.log, self.records);
         let uuid = |segment: u128| uuid::Uuid::from_u128(segment);
@@ -2782,8 +2782,8 @@ impl SweepPort<'_> {
                 // Only an answer says that nobody describes the segment. Its key may be destroyed since, and the run follows it.
                 self.described = match described {
                     Ok(described) => described,
-                    Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => None,
-                    Err(error @ (Refusal::Unreachable | Refusal::Busy | Refusal::KeyUnavailable)) => {
+                    Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed) => None,
+                    Err(error @ (Cause::Unreachable | Cause::Busy | Cause::KeyUnavailable)) => {
                         tracing::warn!(database = %log.database(), segment = %span.segment, code = %rtdb_log::log_error(error).code.name,
                             "The segment description is unavailable. A later pass will retry it");
                         return Ok(Told::Described(Description::Unread));
@@ -2965,7 +2965,7 @@ async fn certify_root(
         Certificate::Elsewhere => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
         Certificate::Open => match (seat.writer.checkpoint(through, digest).await, tip) {
             (Ok(checkpoint), _) => checkpoint,
-            (Err(logkeeper_contract::Refusal::NotFound), Some(CutTip::Own(seal))) =>
+            (Err(logkeeper_contract::Cause::NotFound), Some(CutTip::Own(seal))) =>
                 overtaken_checkpoint(&cut_segment(seat, through)?, seat.log.verifier.as_ref(), seal, through, digest)?,
             (Err(error), _) => return Err(refused(error)),
         },
@@ -3059,7 +3059,7 @@ impl FlushRead<'_> {
         let at = self.database.require_prefix()?.floor_lsn(Version(prepared.floor.position))?;
         let head = match log.compare_hot_retention(observed, prepared.floor, at, prepared.trim.as_ref()).await {
             Ok(head) => head,
-            Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. })) => return Ok(false),
+            Err(logkeeper_contract::WriteFailure::Definite(logkeeper_contract::Cause::HeadMoved { .. })) => return Ok(false),
             Err(error) => return Err(rtdb_log::write_error(error)),
         };
         self.database.raised_restorable_floor(&head);

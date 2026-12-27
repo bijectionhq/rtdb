@@ -8,7 +8,7 @@
 use std::{collections::BTreeMap, sync::Mutex};
 
 use logkeeper_contract::{
-    BoxFuture, Checkpoint, Lsn, Predecessor, ReadResult, Refusal, SegmentId, SegmentRef, UnheldSegment, UnheldSource,
+    BoxFuture, Checkpoint, Lsn, Predecessor, ReadResult, Cause, SegmentId, SegmentRef, UnheldSegment, UnheldSource,
 };
 use rtdb_log::{DatabaseLog, ProvenRoot, SegmentKeyState, SegmentRetirementProbe, unread::DestroyedStores};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -38,11 +38,11 @@ struct Pass<'a> {
 
 impl Pass<'_> {
     fn remembered(&self, key: (u128, u64)) -> ReadResult<Option<UnheldSegment>> {
-        Ok(self.proofs.lock().map_err(|_| Refusal::Corrupted)?.get(&key).cloned())
+        Ok(self.proofs.lock().map_err(|_| Cause::Corrupted)?.get(&key).cloned())
     }
 
     fn remember(&self, key: (u128, u64), proof: &UnheldSegment) -> ReadResult<()> {
-        self.proofs.lock().map_err(|_| Refusal::Corrupted)?.insert(key, proof.clone());
+        self.proofs.lock().map_err(|_| Cause::Corrupted)?.insert(key, proof.clone());
         Ok(())
     }
 }
@@ -54,7 +54,7 @@ impl UnheldSource for Pass<'_> {
             let cached = self.remembered(key)?;
             let held = cached.as_ref().map(|proof| proof.segment().genesis.base.0);
             match segment_description_step::recall(held, base.0) {
-                Recall::Contradicted => return Err(Refusal::Corrupted),
+                Recall::Contradicted => return Err(Cause::Corrupted),
                 Recall::Proven => return Ok(cached),
                 Recall::Unknown => {}
             }
@@ -105,7 +105,7 @@ impl SegmentDescriptions<'_> {
         &self, log: &DatabaseLog, checkpoint: &Checkpoint, source: &dyn UnheldSource,
     ) -> ReadResult<Option<SegmentRef>> {
         let header = checkpoint.genesis();
-        if !rtdb_log::log_address::names(&header.log_ref, &log.db) { return Err(Refusal::InvalidBasis); }
+        if !rtdb_log::log_address::names(&header.log_ref, &log.db) { return Err(Cause::InvalidBasis); }
         let described = log.segments().genesis(&header.log_ref, header.id(), &header.members).await.map(Some);
         self.or_stored(log, header.id(), header.base, checkpoint.through, described, source).await
     }
@@ -124,7 +124,7 @@ impl SegmentDescriptions<'_> {
         &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, probe: ReadResult<Option<SegmentRetirementProbe>>,
         source: &dyn UnheldSource,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
-        if !matches!(&probe, Ok(Some(SegmentRetirementProbe::Unresolved { key: SegmentKeyState::Live, .. })) | Err(Refusal::Unreachable)) {
+        if !matches!(&probe, Ok(Some(SegmentRetirementProbe::Unresolved { key: SegmentKeyState::Live, .. })) | Err(Cause::Unreachable)) {
             return probe;
         }
         let archived = self.archived(log, id, base, end, source).await?;
@@ -136,7 +136,7 @@ impl SegmentDescriptions<'_> {
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let Some(unheld) = source.lookup(id, base, end).await? else { return Ok(None) };
         let found = unheld.segment();
-        if !segment_description_step::is_asked((found.id.0, found.genesis.base.0), (id.0, base.0)) { return Err(Refusal::Corrupted); }
+        if !segment_description_step::is_asked((found.id.0, found.genesis.base.0), (id.0, base.0)) { return Err(Cause::Corrupted); }
         log.probe_unheld_retirement(&unheld).await.map(Some)
     }
 
@@ -151,7 +151,7 @@ impl SegmentDescriptions<'_> {
         let archive = Archive::new(self.store, self.domain, log.database(), log.verifier.now().replication());
         let Some(frame) = archive.cut(base).await.map_err(rtdb_log::refusal::evidence_read_error)? else { return Ok(None); };
         if frame.witness.genesis.id() != id { return Ok(None); }
-        if frame.witness.genesis.base != base { return Err(Refusal::Corrupted); }
+        if frame.witness.genesis.base != base { return Err(Cause::Corrupted); }
         log.probe_stored_nowhere(id, end, frame.witness.genesis, self.destroyed).await
     }
 }
@@ -163,10 +163,10 @@ fn told_of(described: &ReadResult<Option<SegmentRef>>) -> Told {
     }
 }
 
-fn told_by(refusal: &Refusal) -> Told {
+fn told_by(refusal: &Cause) -> Told {
     match refusal {
-        Refusal::Unreachable => Told::Unreachable,
-        Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed => Told::Gone,
+        Cause::Unreachable => Told::Unreachable,
+        Cause::NotFound | Cause::Punctured | Cause::Lapsed => Told::Gone,
         _ => Told::Refused,
     }
 }

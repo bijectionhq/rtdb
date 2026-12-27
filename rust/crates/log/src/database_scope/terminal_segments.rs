@@ -5,7 +5,7 @@ mod terminal_segments_step;
 mod terminal_segments_w41_step;
 
 use logkeeper_contract::{
-    DurablePoint, EndCause, EndedKeys, Head, LogRef, Lsn, Member, Predecessor, ReadResult, Refusal, SegmentHeader, SegmentId, SegmentRef,
+    DurablePoint, EndCause, EndedKeys, Head, LogRef, Lsn, Member, Predecessor, ReadResult, Cause, SegmentHeader, SegmentId, SegmentRef,
 };
 
 use crate::{log_address, settled_children::SettledChildren};
@@ -32,10 +32,10 @@ impl EndedLog {
 
 /// Whether a keeper set leaves a segment undescribed. Silence counts, and it is never evidence that the segment was
 /// dropped: an ended log's keys are deleted by name, and a live log only reports the gap.
-pub(super) fn undescribed(refusal: &Refusal) -> bool {
+pub(super) fn undescribed(refusal: &Cause) -> bool {
     terminal_segments_step::no_description(
-        matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }),
-        matches!(refusal, Refusal::Lapsed | Refusal::Unreachable),
+        matches!(refusal, Cause::NotFound | Cause::Punctured | Cause::Trimmed { .. }),
+        matches!(refusal, Cause::Lapsed | Cause::Unreachable),
     )
 }
 
@@ -92,20 +92,20 @@ enum TerminalStart {
 }
 
 impl DatabaseLog {
-    /// Opens the local chain of the ending that `given_up` records. Refuses [`Refusal::InvalidBasis`] where `children` was judged
+    /// Opens the local chain of the ending that `given_up` records. Refuses [`Cause::InvalidBasis`] where `children` was judged
     /// on another database or another head.
     pub async fn terminal_segments(&self, given_up: &HistoryGivenUp, children: &SettledChildren) -> ReadResult<TerminalSegments> {
         if given_up.db() != self.database() {
-            return Err(Refusal::InvalidBasis);
+            return Err(Cause::InvalidBasis);
         }
         self.require_public_head()?;
         let end = given_up.end();
         let read = self.head().await;
-        let absent = matches!(read, Err(Refusal::NotFound));
+        let absent = matches!(read, Err(Cause::NotFound));
         let Some(head) = terminal_segments_w41_step::shown_head(read, absent)? else { return Ok(TerminalSegments::Unconfirmed) };
         self.check_head(&head.value)?;
         let Head::Ended { cut, cause } = &head.value else { return Ok(TerminalSegments::Unconfirmed) };
-        if !children.settles(self.database(), &head) { return Err(Refusal::InvalidBasis); }
+        if !children.settles(self.database(), &head) { return Err(Cause::InvalidBasis); }
         let TerminalStart::Confirmed(segment) = self.newest_terminal_link(&head, cause, end, cut.through).await? else {
             return Ok(TerminalSegments::Unconfirmed);
         };
@@ -160,7 +160,7 @@ impl DatabaseLog {
             let current = match link {
                 LocalLink::Opened(current) => current,
                 LocalLink::Named { log_ref, id, members, base, issued_by_ms } => {
-                    if !release_step::ends_after_base(base.0, through.0) { return Err(Refusal::Corrupted); }
+                    if !release_step::ends_after_base(base.0, through.0) { return Err(Cause::Corrupted); }
                     local.push(TerminalSegment { link: LocalLink::Named { log_ref, id, members, base, issued_by_ms }, end: through });
                     break;
                 }
@@ -176,7 +176,7 @@ impl DatabaseLog {
         if !current.consistent() || !current.genesis.well_formed_with_replication(self.verifier.now().replication())
             || !release_step::local_extent(log_address::names(current.log_ref(), &self.db), current.genesis.predecessor_end().0, through.0)
         {
-            return Err(Refusal::Corrupted);
+            return Err(Cause::Corrupted);
         }
         self.read_terminal_predecessor(current, through).await
     }
@@ -187,7 +187,7 @@ impl DatabaseLog {
                 let older = match self.segments().genesis(current.log_ref(), *id, members).await {
                     Ok(older) => LocalLink::Opened(release_step::predecessor(
                         id.0, base.0, older.id.0, older.genesis.base.0, older.members() == members.as_slice(), older,
-                    ).ok_or(Refusal::Corrupted)?),
+                    ).ok_or(Cause::Corrupted)?),
                     Err(error) => {
                         let missing = undescribed(&error);
                         terminal_segments_step::fallback(error, missing)?;
@@ -220,7 +220,7 @@ impl DatabaseLog {
         match self.segments().genesis(&header.log_ref, header.id(), &header.members).await {
             Ok(segment) => {
                 let matches = segment.genesis.header() == *header;
-                terminal_segments_step::checked(segment, matches).map(LocalLink::Opened).ok_or(Refusal::Corrupted)
+                terminal_segments_step::checked(segment, matches).map(LocalLink::Opened).ok_or(Cause::Corrupted)
             }
             Err(error) => {
                 let missing = undescribed(&error);

@@ -1,7 +1,7 @@
 //! What an ended log still answers for generations that no stored root or sealed pack certifies.
 
 use logkeeper_contract::{
-    BoxFuture, Checkpoint, EndCause, Head, LogRef, Lsn, Member, Predecessor, ReadResult, Refusal, SegmentGenesis, SegmentId,
+    BoxFuture, Checkpoint, EndCause, Head, LogRef, Lsn, Member, Predecessor, ReadResult, Cause, SegmentGenesis, SegmentId,
     SegmentRef, SignedDrop, StoreGone, UnheldSegment,
 };
 use rtdb_effects::plan::{MayStop, drive, lent};
@@ -151,14 +151,14 @@ impl MayStop<Stop> for extent_read::Ask<SegmentRef, SegmentKeepers> {}
 impl From<walk::Refusal> for Stop {
     fn from(refusal: walk::Refusal) -> Self {
         Self::Failed(log_error(match refusal {
-            walk::Refusal::OtherEnd | walk::Refusal::BadRange => Refusal::InvalidBasis,
-            walk::Refusal::Stuck | walk::Refusal::Stray => Refusal::Corrupted,
+            walk::Refusal::OtherEnd | walk::Refusal::BadRange => Cause::InvalidBasis,
+            walk::Refusal::Stuck | walk::Refusal::Stray => Cause::Corrupted,
         }))
     }
 }
 
 impl From<extent_read::Refusal> for Stop {
-    fn from(_: extent_read::Refusal) -> Self { Self::Failed(log_error(Refusal::Corrupted)) }
+    fn from(_: extent_read::Refusal) -> Self { Self::Failed(log_error(Cause::Corrupted)) }
 }
 
 impl From<Anomaly> for Stop {
@@ -196,7 +196,7 @@ enum Answer<T> {
     Undecided,
 }
 
-fn chain_answer(read: std::result::Result<HistoryRead<SegmentRef>, Refusal>) -> Answer<SegmentRef> {
+fn chain_answer(read: std::result::Result<HistoryRead<SegmentRef>, Cause>) -> Answer<SegmentRef> {
     match read {
         Ok(HistoryRead::Held(segment)) => Answer::Held(segment),
         Ok(HistoryRead::Released(HistoryRelease::Dropped { .. })) => Answer::Released,
@@ -209,7 +209,7 @@ fn chain_answer(read: std::result::Result<HistoryRead<SegmentRef>, Refusal>) -> 
 fn batch_told(
     batch: &SealedFrames, segment: &SegmentRef, at: u64, last: u64, owes: impl Fn(Lsn, u64) -> bool,
 ) -> Result<(segment_read::Span, bool)> {
-    let corrupted = || log_error(Refusal::Corrupted);
+    let corrupted = || log_error(Cause::Corrupted);
     let seal = batch.witness().seal.ok_or_else(corrupted)?;
     let span = segment_read::Span {
         own: batch.witness().genesis == segment.genesis, previous_last: seal.previous_last.0, last: seal.last.0,
@@ -226,7 +226,7 @@ fn batch_told(
     Ok((span, owes_erase))
 }
 
-fn predecessor_answer(read: std::result::Result<HistoryHolding, Refusal>) -> Answer<SegmentRef> {
+fn predecessor_answer(read: std::result::Result<HistoryHolding, Cause>) -> Answer<SegmentRef> {
     match read {
         Ok(HistoryHolding::Segment { segment, .. }) => Answer::Held(segment),
         Ok(HistoryHolding::Released(release)) if unread_step::asks_key(release_kind(&release)) => Answer::Released,
@@ -330,7 +330,7 @@ impl DatabaseLog {
             Ok(segment_read::Told::Batch { span, owes_erase })
         };
         drive(segment_read::begin(end.0, from, last), read).await?
-            .map_err(|_: segment_read::Refusal| log_error(Refusal::Corrupted).into())
+            .map_err(|_: segment_read::Refusal| log_error(Cause::Corrupted).into())
     }
 
     /// Descends from the checked end to what holds `at`. Unlike [`DatabaseLog::segment_holding_from`], it passes through
@@ -346,7 +346,7 @@ impl DatabaseLog {
                 extent_read::Ask::Below { segment } => extent_read::Told::Leads(self.link_below(&segment, at).await?),
                 extent_read::Ask::Record => {
                     // Without the head registers the record is empty and says nothing about the segments.
-                    if self.scoped_heads().is_none() { return Err(log_error(Refusal::InvalidBasis).into()); }
+                    if self.scoped_heads().is_none() { return Err(log_error(Cause::InvalidBasis).into()); }
                     extent_read::Told::Record(
                         self.installed_keepers().await.map_err(log_error)?.into_iter()
                             .map(|keepers| extent_read::Kept { id: keepers.segment.0, keepers }).collect(),
@@ -374,7 +374,7 @@ impl DatabaseLog {
             return Ok(Link::Segment { place, segment });
         }
         let checkpoint = head.checkpoint().filter(|checkpoint| log_address::names(&checkpoint.log_ref, &self.db))
-            .ok_or_else(|| log_error(Refusal::InvalidBasis))?;
+            .ok_or_else(|| log_error(Cause::InvalidBasis))?;
         self.link_to_checkpoint(checkpoint, at).await
     }
 
@@ -412,8 +412,8 @@ impl DatabaseLog {
     async fn open_recorded(&self, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
         let segment = match self.segments().genesis(&log_address::log_ref(&kept.db), kept.segment, &kept.members).await {
             Ok(segment) if unread_step::same_segment(segment.id.0, kept.segment.0) => segment,
-            Ok(_) => return Err(log_error(Refusal::Corrupted).into()),
-            Err(Refusal::Punctured) => return self.retired_or_closed(kept).await,
+            Ok(_) => return Err(log_error(Cause::Corrupted).into()),
+            Err(Cause::Punctured) => return self.retired_or_closed(kept).await,
             Err(_) => return Ok(Opened::Closed(kept)),
         };
         self.open_sealed(segment, kept).await
@@ -426,7 +426,7 @@ impl DatabaseLog {
                 let end = unread_step::recorded_end(seal.map(|seal| seal.last.0), segment.genesis.predecessor_end().0);
                 Opened::Opens { base: segment.genesis.base.0, end, segment }
             }
-            Err(Refusal::Punctured) => return self.retired_or_closed(kept).await,
+            Err(Cause::Punctured) => return self.retired_or_closed(kept).await,
             Err(_) => Opened::Closed(kept),
         })
     }
@@ -440,9 +440,9 @@ impl DatabaseLog {
         &self, hot: &SegmentGenesis, from: Lsn, stated: &dyn DestroyedStores,
     ) -> Result<std::result::Result<GivenUp, UndecidedOn>> {
         let (Predecessor::Segment { header, .. }, Some(end)) = (&hot.predecessor, hot.replaced_end()) else {
-            return Err(log_error(Refusal::InvalidBasis));
+            return Err(log_error(Cause::InvalidBasis));
         };
-        if unread_step::is_below(from.0, header.base.0) { return Err(log_error(Refusal::InvalidBasis)); }
+        if unread_step::is_below(from.0, header.base.0) { return Err(log_error(Cause::InvalidBasis)); }
         let named = Named {
             log: &header.log_ref, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
             base: header.base, end: end.through,
@@ -452,7 +452,7 @@ impl DatabaseLog {
                 let silent: Vec<_> = destroyed.into_iter().map(|destroyed| destroyed.member).collect();
                 Ok(Ok(GivenUp::of(&end, from, &silent)))
             }
-            Ok(UnreadableEvidence::KeyRetired { .. }) => Err(log_error(Refusal::InvalidBasis)),
+            Ok(UnreadableEvidence::KeyRetired { .. }) => Err(log_error(Cause::InvalidBasis)),
             Err(Stop::Undecided(undecided)) => Ok(Err(undecided.waits)),
             Err(Stop::Failed(error)) => Err(error),
         }
@@ -462,10 +462,10 @@ impl DatabaseLog {
     pub async fn probe_empty_segment(
         &self, id: SegmentId, base: Lsn, end: Lsn, destroyed: &dyn DestroyedStores,
     ) -> ReadResult<Option<UnheldSegment>> {
-        if !crate::scoped_head::empty_restore(base.0, end.0) { return Err(Refusal::InvalidBasis); }
+        if !crate::scoped_head::empty_restore(base.0, end.0) { return Err(Cause::InvalidBasis); }
         let Some(heads) = self.scoped_heads() else { return Ok(None) };
         let Some(genesis) = heads.empty_genesis(&self.db, id).await? else { return Ok(None) };
-        if genesis.base != base { return Err(Refusal::Corrupted); }
+        if genesis.base != base { return Err(Cause::Corrupted); }
         self.probe_stored_nowhere(id, end, genesis, destroyed).await
     }
 
@@ -475,16 +475,16 @@ impl DatabaseLog {
         &self, id: SegmentId, end: Lsn, genesis: SegmentGenesis, destroyed: &dyn DestroyedStores,
     ) -> ReadResult<Option<UnheldSegment>> {
         let segment = SegmentRef::new(genesis);
-        if segment.id != id || !log_address::names(segment.log_ref(), &self.db) { return Err(Refusal::InvalidBasis); }
+        if segment.id != id || !log_address::names(segment.log_ref(), &self.db) { return Err(Cause::InvalidBasis); }
         self.verifier.now().replication().refuse_other(segment.members())?;
-        segment.genesis.verify_kept(self.verifier.as_ref()).map_err(|_| Refusal::Corrupted)?;
+        segment.genesis.verify_kept(self.verifier.as_ref()).map_err(|_| Cause::Corrupted)?;
         let named = Named {
             log: segment.log_ref(), id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
             base: segment.genesis.base, end,
         };
         match self.store_evidence(&named, named.base.0, destroyed).await {
             Ok(evidence) => Ok(evidence.prove(segment.genesis, self.verifier.now())),
-            Err(Stop::Undecided(UndecidedSegment { waits: UndecidedOn::OtherPool { .. }, .. })) => Err(Refusal::NotInScope),
+            Err(Stop::Undecided(UndecidedSegment { waits: UndecidedOn::OtherPool { .. }, .. })) => Err(Cause::NotInScope),
             Err(Stop::Undecided(_)) => Ok(None),
             Err(Stop::Failed(error)) => Err(crate::refusal::evidence_read_error(error)),
         }
@@ -493,7 +493,7 @@ impl DatabaseLog {
     /// A proof can be shared across the walk, but the live key observation cannot.
     pub async fn probe_unheld_retirement(&self, unheld: &UnheldSegment) -> ReadResult<SegmentRetirementProbe> {
         let segment = unheld.segment();
-        if !log_address::names(segment.log_ref(), &self.db) { return Err(Refusal::InvalidBasis); }
+        if !log_address::names(segment.log_ref(), &self.db) { return Err(Cause::InvalidBasis); }
         self.retirement_after_description(segment.log_ref(), segment.id, Ok(Some(segment.clone()))).await
     }
 
@@ -518,7 +518,7 @@ impl DatabaseLog {
                             nowhere::Told::Owing(inspected.owing.into_iter()
                                 .map(|Owing { member, answered }| nowhere::Owes { member, answered }).collect())
                         }
-                        Err(Refusal::NotInScope) => nowhere::Told::OtherPool,
+                        Err(Cause::NotInScope) => nowhere::Told::OtherPool,
                         Err(refusal) => return Err(log_error(refusal).into()),
                     }
                 }
@@ -551,8 +551,8 @@ fn judge(
         Err(nowhere::Refusal::OtherPool) =>
             Err(undecided(UndecidedOn::OtherPool { pool: named.log.owner.group.as_str().to_owned() })),
         Err(nowhere::Refusal::Members { silent, answering }) => Err(undecided(UndecidedOn::Members { silent, answering })),
-        Err(nowhere::Refusal::NoMembers) => Err(log_error(Refusal::InvalidBasis).into()),
-        Err(nowhere::Refusal::Stray) => Err(log_error(Refusal::Corrupted).into()),
+        Err(nowhere::Refusal::NoMembers) => Err(log_error(Cause::InvalidBasis).into()),
+        Err(nowhere::Refusal::Stray) => Err(log_error(Cause::Corrupted).into()),
     }
 }
 
@@ -598,7 +598,7 @@ mod tests {
         let waits = UndecidedOn::Members { silent: vec![member(3)], answering: vec![] };
         assert!(decided(Ok(UnreadableEvidence::StoredNowhere { segment, destroyed: vec![] })).unwrap());
         assert!(!decided(Err(Stop::Undecided(UndecidedSegment { segment, from: 1, waits }))).unwrap());
-        assert!(decided(Err(Stop::Failed(log_error(Refusal::Busy)))).is_err());
+        assert!(decided(Err(Stop::Failed(log_error(Cause::Busy)))).is_err());
     }
 
     /// Two of three members hold nothing and never appear here. What the third does decides.
@@ -652,7 +652,7 @@ mod tests {
         for evidence in [HistoryLossEvidence::QuorumMissing { segment }, HistoryLossEvidence::Lapsed { segment }] {
             assert!(undecided(Ok(HistoryRead::Lost(HistoryLoss { from: Lsn(1), to: Lsn(9), evidence }))));
         }
-        for refusal in [Refusal::Unreachable, Refusal::Busy] {
+        for refusal in [Cause::Unreachable, Cause::Busy] {
             assert!(undecided(Err(refusal)));
         }
         assert!(matches!(

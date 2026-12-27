@@ -35,7 +35,7 @@ pub(crate) async fn seal_after_quiet(log: &DatabaseLog, version: HeadVersion, ne
     loop {
         let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), version, next.clone())).await;
         match sealed {
-            Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotSilent { remaining_ms })) if waits > 0 => {
+            Err(logkeeper_contract::WriteFailure::Definite(logkeeper_contract::Cause::NotSilent { remaining_ms })) if waits > 0 => {
                 waits -= 1;
                 tokio::time::sleep(Duration::from_millis(remaining_ms + 1)).await;
             }

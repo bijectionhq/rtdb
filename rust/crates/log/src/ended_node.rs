@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    ClockBounds, Ending, FeedKey, Head, HeadReads, Heads, HeadVersion, Lsn, Next, NodeId, Refusal, SealEnvelope, WriteError,
+    ClockBounds, Ending, FeedKey, Head, HeadReads, Heads, HeadVersion, Lsn, Next, NodeId, Cause, SealEnvelope, WriteFailure,
 };
 use rtdb_domain::placement::DbRef;
 use rtdb_value::error::{Anomaly, Result};
@@ -79,7 +79,7 @@ impl EndedNodeLogs {
         client: Arc<logkeeper::Log>, registers: &Arc<ScopedHeadRegisters>, node: NodeId, bounds: ClockBounds,
     ) -> Result<Self> {
         if !ended_node_step::can_take_over(client.node().0, node.0) {
-            return Err(crate::log_error(Refusal::InvalidBasis));
+            return Err(crate::log_error(Cause::InvalidBasis));
         }
         let owner = registers.served_database(&client, client.node()).map_err(crate::log_error)?;
         let heads = Arc::new(NodeHeads::ended(client.clone(), owner.cell, owner.pool, node));
@@ -110,7 +110,7 @@ impl EndedNodeLogs {
     /// Makes the birth of `log` impossible: its head key is taken for good. `false` where the birth came first.
     pub async fn spend(&self, log: NodeLog) -> Result<bool> {
         let child = self.database(log).clone();
-        let feed_key = FeedKey::new(child.db.as_bytes().to_vec()).ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+        let feed_key = FeedKey::new(child.db.as_bytes().to_vec()).ok_or_else(|| crate::log_error(Cause::InvalidBasis))?;
         let named = |domain: &[u8]| -> [u8; 32] { Sha256::digest(domain).into() };
         let order = RetireUnborn {
             child, feed_key, reservation: named(b"rtdb/ended-node-reservation\0"), decision: named(b"rtdb/ended-node-decision\0"),
@@ -185,7 +185,7 @@ impl EndedNodeLogs {
     /// added after the replay refuses it.
     pub async fn end_served(&self, claims: &Revocations, given_up: bool) -> Result<bool> {
         if !ended_node_step::same_served_log(claims.database().as_u128(), self.heads.served().db.as_u128()) {
-            return Err(crate::log_error(Refusal::InvalidBasis));
+            return Err(crate::log_error(Cause::InvalidBasis));
         }
         let (head, open) = claims.replayed_head().await?;
         let end = match &head.value {
@@ -213,7 +213,7 @@ impl EndedNodeLogs {
             let ending = Next::End(Ending::Closed { expected_end: end, memo: Bytes::new() });
             match self.heads.seal(SealEnvelope::new(&log, version, ending)).await {
                 Ok(_) => return Ok(()),
-                Err(error @ WriteError::Definite(Refusal::NotSilent { remaining_ms })) if served_step::waits_again(waits) => {
+                Err(error @ WriteFailure::Definite(Cause::NotSilent { remaining_ms })) if served_step::waits_again(waits) => {
                     let Some(wait) = fence_wait(&mut spent, remaining_ms, self.silence) else { return Err(crate::write_error(error)); };
                     waits = ended_node_step::waited_once(waits);
                     self.client.monotonic().sleep(wait).await;

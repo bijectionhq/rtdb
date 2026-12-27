@@ -122,7 +122,7 @@ async fn a_busy_owner_is_routed_again_and_held_again_under_the_new_view_at_once(
     let tail = OwnerCursor { seq: 5, ..cursor() };
     let tails = ScriptedTails::new(
         vec![routing(3, &[7, 8]), routing(4, &[7, 8])],
-        vec![Err(Refusal::Busy), Ok(HeldAdvance::Advanced { tail })],
+        vec![Err(Cause::Busy), Ok(HeldAdvance::Advanced { tail })],
         None,
     );
     let answer = held_wait(Arc::clone(&tails), stream().range, cursor()).await;
@@ -132,25 +132,25 @@ async fn a_busy_owner_is_routed_again_and_held_again_under_the_new_view_at_once(
 
 #[tokio::test]
 async fn a_busy_owner_that_moved_out_of_the_stream_hands_the_subscriber_to_its_next_read() {
-    let tails = ScriptedTails::new(vec![routing(3, &[7]), routing(4, &[8])], vec![Err(Refusal::Busy)], None);
+    let tails = ScriptedTails::new(vec![routing(3, &[7]), routing(4, &[8])], vec![Err(Cause::Busy)], None);
     assert_eq!(held_wait(Arc::clone(&tails), stream().range, cursor()).await, Ok(AdvanceWait::Advanced));
     assert_eq!(tails.held_views(), vec![3], "nothing is held at an owner the stream no longer has");
 }
 
 #[tokio::test]
 async fn a_busy_owner_on_unchanged_routes_is_its_cap_and_goes_to_the_subscribers_backoff() {
-    let tails = ScriptedTails::new(vec![routing(3, &[7])], vec![Err(Refusal::Busy)], None);
-    assert_eq!(held_wait(Arc::clone(&tails), stream().range, cursor()).await, Err(ReadRangeError::KeeperRefused(Refusal::Busy)));
+    let tails = ScriptedTails::new(vec![routing(3, &[7])], vec![Err(Cause::Busy)], None);
+    assert_eq!(held_wait(Arc::clone(&tails), stream().range, cursor()).await, Err(ReadRangeError::KeeperRefused(Cause::Busy)));
     assert_eq!(tails.held_views(), vec![3], "the capped owner is not asked again by this read");
     assert_eq!(tails.routed.load(Ordering::SeqCst), 2, "the routes were looked up again before refusing");
 }
 
 #[tokio::test]
 async fn a_denied_scope_ends_the_held_tail_without_rerouting() {
-    let tails = ScriptedTails::new(vec![routing(3, &[7])], vec![Err(Refusal::NotInScope)], None);
+    let tails = ScriptedTails::new(vec![routing(3, &[7])], vec![Err(Cause::NotInScope)], None);
     assert_eq!(
         held_wait(Arc::clone(&tails), stream().range, cursor()).await,
-        Err(ReadRangeError::KeeperRefused(Refusal::NotInScope)),
+        Err(ReadRangeError::KeeperRefused(Cause::NotInScope)),
     );
     assert_eq!(tails.held_views(), vec![3]);
     assert_eq!(tails.routed.load(Ordering::SeqCst), 1);
@@ -203,7 +203,7 @@ async fn subscribers_reading_one_advance_share_one_head_read() {
                 started.fetch_add(1, Ordering::SeqCst);
                 async move {
                     release.notified().await;
-                    Err(Refusal::NotFound)
+                    Err(Cause::NotFound)
                 }
                 .boxed()
             })
@@ -213,7 +213,7 @@ async fn subscribers_reading_one_advance_share_one_head_read() {
     tokio::task::yield_now().await;
     release.notify_one();
     let answers = read.await.unwrap();
-    assert!(answers.iter().all(|answer| matches!(answer, Err(Refusal::NotFound))));
+    assert!(answers.iter().all(|answer| matches!(answer, Err(Cause::NotFound))));
     assert_eq!(started.load(Ordering::SeqCst), 1, "one head-register read per advance on the node");
 }
 

@@ -159,7 +159,7 @@ impl OwnerFeed {
     }
 
     fn assert_forbidden(&self, error: FeedPollError) {
-        assert_eq!(error, FeedPollError::KeeperRefused(Refusal::NotInScope));
+        assert_eq!(error, FeedPollError::KeeperRefused(Cause::NotInScope));
         assert_eq!(self.calls.load(Ordering::Relaxed), 1);
     }
 }

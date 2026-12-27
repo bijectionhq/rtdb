@@ -8,7 +8,7 @@
 use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_contract::{DurablePoint, Head, KeeperId, Member, Refusal, SegmentId, StoreIncarnation, Zone};
+use logkeeper_contract::{DurablePoint, Head, KeeperId, Member, Cause, SegmentId, StoreIncarnation, Zone};
 use rtdb_blob::{BlobMeta, CreateOutcome, ListContinuation, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_domain::{names::PoolName, placement::{DbRef, PoolId}};
 use rtdb_effects::plan::drive;
@@ -162,7 +162,7 @@ impl LocalReconciliation {
         let log = &self.0.log;
         let head = match log.head().await {
             Ok(head) => head,
-            Err(Refusal::Busy | Refusal::NotFound) => return Ok(false),
+            Err(Cause::Busy | Cause::NotFound) => return Ok(false),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
         if !log.holds_pool(&head) || matches!(head.value, Head::Ended { .. }) { return Ok(false); }
@@ -347,7 +347,7 @@ impl DropsCompleted {
 impl KeeperRelease {
     fn owed(kept: SegmentKeepers) -> Result<Self> {
         if kept.members.is_empty() {
-            return Err(rtdb_log::log_error(Refusal::InvalidBasis));
+            return Err(rtdb_log::log_error(Cause::InvalidBasis));
         }
         Ok(Self { members: vec![MemberBytes::Owed; kept.members.len()], kept })
     }
@@ -547,7 +547,7 @@ impl CollectionRecords<'_> {
         if self.write_tagged_bytes(&key, tag.as_ref(), Bytes::from_static(SEALED)).await? || self.releases_sealed(database).await? {
             return Ok(());
         }
-        Err(rtdb_log::log_error(Refusal::Busy))
+        Err(rtdb_log::log_error(Cause::Busy))
     }
 
     /// Record the segment before forgetting its installation. A crash can leave both records.

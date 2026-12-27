@@ -72,8 +72,8 @@ fn point_refused(
 }
 
 /// What the refused seal of a loss tells its caller.
-fn loss_refused(db: Db, refusal: Refusal) -> Anomaly {
-    match loss_step::seal_refusal(matches!(refusal, Refusal::NotLost), matches!(refusal, Refusal::UnprovenLoss)) {
+fn loss_refused(db: Db, refusal: Cause) -> Anomaly {
+    match loss_step::seal_refusal(matches!(refusal, Cause::NotLost), matches!(refusal, Cause::UnprovenLoss)) {
         // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
         // next wake fails it over as a takeover does.
         SealRefusal::NothingLost => decide::not_lost(&db.to_string(), db),
@@ -125,13 +125,13 @@ impl Seats {
     async fn judge_loss(&self, db: Db, version: u64, order: &crate::lifecycle::acts::LossOrder) -> Result<(LossCase, bool)> {
         let successor = order.successor;
         let current = self.admit_loss(db, version, successor, &order.evidence).await?;
-        rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
+        rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Cause::Corrupted))?;
         let (durable, given_up) = self.loss_durable(db, &current).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let gives_up = given_up.is_some();
         let end = given_up.as_ref().map(|end| end.through);
         let given_up = given_up
-            .map(|end| rtdb_log::proven_root::RootedCheckpoint::rootless(end).ok_or_else(|| log_error(Refusal::InvalidBasis)))
+            .map(|end| rtdb_log::proven_root::RootedCheckpoint::rootless(end).ok_or_else(|| log_error(Cause::InvalidBasis)))
             .transpose()?;
         // The successor was born from its own read of the durable point. An End over another point would leave a
         // successor whose first seat always refuses, so nothing is declared. Its head and its root are read back here: the
@@ -337,7 +337,7 @@ impl Seats {
         }
         let buffers = self.databases.opener().buffers();
         refuse_stored_end(buffers.object_store().as_ref(), db, end.through).await?;
-        let from = loss_step::first_given_up(surviving.0).map(Lsn).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let from = loss_step::first_given_up(surviving.0).map(Lsn).ok_or_else(|| log_error(Cause::Exhausted))?;
         log.account_replaced(hot, from, evidence).await?.map_err(|waits| decide::replaced_stands(db, &waits))
     }
 

@@ -1,6 +1,6 @@
 use super::*;
 
-use logkeeper_contract::{BoxFuture, FenceCertificate, KeeperId, LossCertificate, NO_ROOT, Refusal, SealedCut};
+use logkeeper_contract::{BoxFuture, FenceCertificate, KeeperId, LossCertificate, NO_ROOT, Cause, SealedCut};
 use rtdb_domain::placement::DbRef;
 use rtdb_log::{
     EvidenceDigest, RootBasis, head_annex::{Control, HeadAnnex}, log_address, memory::named,
@@ -49,7 +49,7 @@ fn successor(n: u128) -> Successor { Successor { pool: named("cell", "b").pool, 
 struct NoRoots;
 
 impl RootReadBack for NoRoots {
-    fn read_back<'a>(&'a self, _: &'a DbRef, _: &'a SealedCut) -> BoxFuture<'a, std::result::Result<Option<StoredRoot>, Refusal>> {
+    fn read_back<'a>(&'a self, _: &'a DbRef, _: &'a SealedCut) -> BoxFuture<'a, std::result::Result<Option<StoredRoot>, Cause>> {
         Box::pin(std::future::ready(Ok(None)))
     }
 }
@@ -88,12 +88,12 @@ fn a_wake_answers_without_sealing_when_another_node_writes_unless_it_fails_over(
 fn a_refused_wake_redirects_to_a_live_writer_and_looks_again_otherwise() {
     use crate::lifecycle::seats::seat_refused;
     let parked = Place::Parked { version: HeadVersion(1) };
-    let fenced = seat_refused(db(1), Refusal::Fenced);
-    let not_writer = seat_refused(db(1), Refusal::NotWriter);
+    let fenced = seat_refused(db(1), Cause::Fenced);
+    let not_writer = seat_refused(db(1), Cause::NotWriter);
     assert_eq!(wake_refused(&fenced, &Place::Writer(key(2)), 0), WakeRefused::Answer(Outcome::Redirect { writer: key(2) }));
     assert_eq!(wake_refused(&not_writer, &Place::Here, 0), WakeRefused::Again, "never a redirect to this node");
     assert_eq!(wake_refused(&fenced, &parked, 0), WakeRefused::Again);
-    assert_eq!(wake_refused(&seat_refused(db(1), Refusal::Unreachable), &parked, 0), WakeRefused::Fail);
+    assert_eq!(wake_refused(&seat_refused(db(1), Cause::Unreachable), &parked, 0), WakeRefused::Fail);
 }
 
 /// N-Q: a restarted node's wake of its own `Open` head, refused `NotSilent`, waits out the keepers' report and seals
@@ -113,7 +113,7 @@ fn a_wake_of_its_own_head_waits_out_not_silent_and_never_redirects_to_itself() {
 }
 
 fn seat_refused_not_silent(remaining_ms: u64) -> Anomaly {
-    crate::lifecycle::seats::seat_refused(db(1), Refusal::NotSilent { remaining_ms })
+    crate::lifecycle::seats::seat_refused(db(1), Cause::NotSilent { remaining_ms })
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
     assert_eq!(refused(lost_to(Some(successor(3)))), "rtdb.multi/loss-not-hot", "lost to another successor");
     let children = [2, 3].map(|child| SplitChild { successor: successor(child), filter: [5; 32] }).to_vec();
     let damaged = ended_by(closed(Bytes::new()), Some(Succession::Split { children }));
-    assert_eq!(refused(damaged), log_error(Refusal::Corrupted).code.name, "the annex names children that the end does not have");
+    assert_eq!(refused(damaged), log_error(Cause::Corrupted).code.name, "the annex names children that the end does not have");
 }
 
 #[test]
@@ -390,21 +390,21 @@ fn an_unknown_seal_is_settled_by_its_exact_successor_version() {
 /// refusal is not the answer: the head is read again, and the End at exactly the next version settles it `Landed`.
 #[tokio::test]
 async fn a_refused_resend_after_an_unknown_end_is_settled_by_the_head() {
-    use logkeeper_contract::{Refusal, SealSends, SealSettlement, UnknownCause, WriteError};
+    use logkeeper_contract::{Cause, SealSends, SealSettlement, UnknownCause, WriteFailure};
     let drop = LogEnding::Drop { through: Lsn(3) };
     let mut sends = SealSends::default();
-    let first = Err::<(), _>(WriteError::unknown(UnknownCause::Register));
+    let first = Err::<(), _>(WriteFailure::unknown(UnknownCause::Register));
     assert!(sends.send(std::future::ready(first)).await.is_err());
     let mut successor = sends;
     assert!(successor.in_doubt());
     assert_eq!(drop.settle_unknown(HeadVersion(8), &cold(8), HeadVersion(8)), SealSettlement::Resend);
     let landed = dropped();
-    let resend = Err::<(), _>(WriteError::Definite(Refusal::HeadMoved { current: Box::new(landed.clone()) }));
+    let resend = Err::<(), _>(WriteFailure::Definite(Cause::HeadMoved { current: Box::new(landed.clone()) }));
     assert!(successor.send(std::future::ready(resend)).await.is_err(), "a refusal of the resend speaks for the resend only");
     assert_eq!(drop.settle_unknown(HeadVersion(8), &landed, HeadVersion(8)), SealSettlement::Landed);
     // Control: with no send in doubt, the same refusal is this sender's answer.
-    let fresh = Err::<(), _>(WriteError::Definite(Refusal::HeadMoved { current: Box::new(landed) }));
-    assert!(matches!(SealSends::default().send(std::future::ready(fresh)).await, Ok(Err(Refusal::HeadMoved { .. }))));
+    let fresh = Err::<(), _>(WriteFailure::Definite(Cause::HeadMoved { current: Box::new(landed) }));
+    assert!(matches!(SealSends::default().send(std::future::ready(fresh)).await, Ok(Err(Cause::HeadMoved { .. }))));
 }
 
 #[test]
@@ -437,7 +437,7 @@ fn only_keepers_that_gave_nothing_let_the_replaced_segment_be_judged() {
         assert!(!failed(code.clone()), "{}", code.name);
     }
     for refusal in [
-        Refusal::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "keys/a".into() }, Refusal::NotInScope, Refusal::KeyUnavailable,
+        Cause::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "keys/a".into() }, Cause::NotInScope, Cause::KeyUnavailable,
     ] {
         assert!(!keepers_gave_nothing(&rtdb_log::log_error(refusal.clone())), "{refusal:?}");
     }

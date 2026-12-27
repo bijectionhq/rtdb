@@ -112,7 +112,7 @@ fn adoption_answer(db: Db, end: std::result::Result<Arc<HeadObservation>, Unfini
 fn leave_refusal(db: Db, unfinished: leave_run::Unfinished<Anomaly>) -> Anomaly {
     match unfinished {
         leave_run::Unfinished::Failed(error) => error,
-        leave_run::Unfinished::Odd => log_error(Refusal::Busy),
+        leave_run::Unfinished::Odd => log_error(Cause::Busy),
         leave_run::Unfinished::Refused(why) => match why {
             Why::Ended => Anomaly::ended(),
             Why::Elsewhere => head_moved(db, "the source does not own the keeper head"),
@@ -120,8 +120,8 @@ fn leave_refusal(db: Db, unfinished: leave_run::Unfinished<Anomaly>) -> Anomaly 
             Why::Retired => Anomaly::from_code(
                 rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} was refused before it fenced its source"),
             ),
-            Why::Resuming => log_error(Refusal::Busy),
-            Why::NoRoom => log_error(Refusal::Exhausted),
+            Why::Resuming => log_error(Cause::Busy),
+            Why::NoRoom => log_error(Cause::Exhausted),
         },
     }
 }
@@ -178,7 +178,7 @@ impl Seats {
         let from_log = pools.of(from).await?.database(db.0);
         let log = self.log(db);
         if !movement_w29_step::moves_between(from_log.db.same_database(&log.db), from_log.db.pool == log.db.pool) {
-            return Err(log_error(Refusal::InvalidBasis));
+            return Err(log_error(Cause::InvalidBasis));
         }
         let old = from_log.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&from_log, &old.head.value)?;
@@ -193,7 +193,7 @@ impl Seats {
         if fence.cut.head_version != expected_version {
             return Err(head_moved(db, "the move's source head changed"));
         }
-        next_u64(expected_version, || log_error(Refusal::Exhausted))?;
+        next_u64(expected_version, || log_error(Cause::Exhausted))?;
         let old = Arc::new(old);
         let adoption = &MoveAdoption { from_log: &from_log, log: &log, old: &old, fence: &fence, guard: &guard };
         let port = |act| async move { Ok::<_, Infallible>(self.adopt_act(adoption, act).await.unwrap_or_else(Told::Failed)) };
@@ -216,7 +216,7 @@ impl Seats {
             // envelope, the same predecessor and selected control.
             Act::Adopt { .. } => match log.adopt_move_at(old, fence.id()?).ours().await {
                 Ok(_) => Ok(Told::Sent { committed: true }),
-                Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. })) => {
+                Err(WriteFailure::Unknown(_) | WriteFailure::Definite(Cause::HeadMoved { .. })) => {
                     crate::lifecycle::may_stand();
                     Ok(Told::Sent { committed: false })
                 }
@@ -242,7 +242,7 @@ impl Seats {
             rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?,
             rtdb_log::deadline::RowDeadlineHead::Open(_)
         ) {
-            return Err(log_error(Refusal::InvalidBasis));
+            return Err(log_error(Cause::InvalidBasis));
         }
         let MoveMembership { inherited_version, read } = self.move_membership(from_log, &old.head).await?;
         if log.scoped_heads().is_some() {
@@ -296,7 +296,7 @@ impl Seats {
             rtdb_log::deadline::RowDeadlineHead::Open(roots) => Some(roots),
             rtdb_log::deadline::RowDeadlineHead::Frozen { .. } | rtdb_log::deadline::RowDeadlineHead::Gone => None,
         };
-        let roots = movement_step::deadline_roots(open).map_err(|()| log_error(Refusal::InvalidBasis))?;
+        let roots = movement_step::deadline_roots(open).map_err(|()| log_error(Cause::InvalidBasis))?;
         let head = AdoptedHead::new(destination, id);
         // The move froze the head and parked it at a complete checkpoint, so its newest root holds all that it owes.
         let reader = self.databases.reader_database(DatabaseId::from(guard.database().0)).await?;
@@ -447,7 +447,7 @@ impl Seats {
             database: guard.database(), source: self.pool.clone(), destination: guard.destination().clone(),
             authority: guard.authority().clone(), predecessor_head_version: version,
             cut: ParkedCut {
-                head_version: next_u64(version, || log_error(Refusal::Exhausted))?,
+                head_version: next_u64(version, || log_error(Cause::Exhausted))?,
                 head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,
                 frame_digest: observed.cut.frame_digest,
             },
@@ -467,7 +467,7 @@ impl Seats {
         };
         let Ok(end) = drive(retire_run::begin(), port).await;
         end.map_err(|unfinished| match unfinished {
-            retire_run::Unfinished::Early => log_error(Refusal::Busy),
+            retire_run::Unfinished::Early => log_error(Cause::Busy),
             retire_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
             retire_run::Unfinished::NotDone(error) | retire_run::Unfinished::Failed(error) => error,
         })
@@ -483,7 +483,7 @@ impl Seats {
             Act::Read => {
                 guard.check().await?;
                 let adopted = destination.observe_head().await.map_err(log_error)?;
-                if !destination.holds_pool(&adopted.head) { return Err(log_error(Refusal::Busy)); }
+                if !destination.holds_pool(&adopted.head) { return Err(log_error(Cause::Busy)); }
                 match MoveFence::open(destination, &adopted).await? {
                     None => Told::Unselected,
                     Some((fence, step)) => {
@@ -501,7 +501,7 @@ impl Seats {
                 rtdb_cell_due::due_runner::row_deadlines::retire_move(
                     &self.registers, &self.cell, &selected,
                 ).await?;
-                let version = next_u64(adopted.head.version.0, || log_error(Refusal::Exhausted))?;
+                let version = next_u64(adopted.head.version.0, || log_error(Cause::Exhausted))?;
                 let mut standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
                     .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
                 // Only an attach moves a prepared fork, and its route stands by now. No other write passes the Move, so this
@@ -515,8 +515,8 @@ impl Seats {
             Act::Release(ReleasedHead { adopted, id, standing }) => {
                 match destination.finish_move(&adopted, id, standing).ours().await {
                     Ok(_) => Told::Released,
-                    Err(refused @ WriteError::Definite(_)) => Told::NotDone(write_error(refused)),
-                    Err(unknown @ WriteError::Unknown(_)) => return Err(write_error(unknown)),
+                    Err(refused @ WriteFailure::Definite(_)) => Told::NotDone(write_error(refused)),
+                    Err(unknown @ WriteFailure::Unknown(_)) => return Err(write_error(unknown)),
                 }
             }
             // Another control can end the same move between the read and the release.

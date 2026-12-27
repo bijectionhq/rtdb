@@ -21,8 +21,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    Checkpoint, CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal,
-    SealSettlement, SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
+    Checkpoint, CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Cause,
+    SealSettlement, SegmentRef, Sealed, Versioned, WriteFailure, Writer as LogWriter,
 };
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
@@ -249,16 +249,16 @@ fn ended(db: Db) -> Anomaly {
 /// the keepers still hear (S1) answers [`WRITER_NOT_SILENT`](rtdb_cell_records::errors::WRITER_NOT_SILENT), with
 /// Logkeeper's wait before a fence can land as its `retry_after`: the wake decides from where the head is whether that
 /// writer is another node's or a process of this node's own ([`crate::decide::wake_refused`]).
-pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
+pub fn seat_refused(db: Db, refusal: Cause) -> Anomaly {
     seat_refused_with_rate(db, refusal, logkeeper_contract::DEFAULT_MAX_RATE_PPM)
 }
 
-fn log_refusal_tag(refusal: &Refusal) -> seats_step::LogRefusalTag {
+fn log_refusal_tag(refusal: &Cause) -> seats_step::LogRefusalTag {
     match refusal {
-        Refusal::HeadMoved { .. } => seats_step::LogRefusalTag::HeadMoved,
-        Refusal::Ended { .. } => seats_step::LogRefusalTag::Ended,
-        Refusal::NotSilent { .. } => seats_step::LogRefusalTag::NotSilent,
-        Refusal::NotWriter | Refusal::Fenced => seats_step::LogRefusalTag::NotWriterOrFenced,
+        Cause::HeadMoved { .. } => seats_step::LogRefusalTag::HeadMoved,
+        Cause::Ended { .. } => seats_step::LogRefusalTag::Ended,
+        Cause::NotSilent { .. } => seats_step::LogRefusalTag::NotSilent,
+        Cause::NotWriter | Cause::Fenced => seats_step::LogRefusalTag::NotWriterOrFenced,
         _ => seats_step::LogRefusalTag::Other,
     }
 }
@@ -266,13 +266,13 @@ fn log_refusal_tag(refusal: &Refusal) -> seats_step::LogRefusalTag {
 /// Rate-parameterized counterpart of [`seat_refused`], sizing the `NotSilent`
 /// `retry_after` wait with the pool's actual `ClockBounds::max_rate_ppm` (never
 /// shorter than Logkeeper's baseline [`logkeeper_contract::fence_retry_after`]).
-pub fn seat_refused_with_rate(db: Db, refusal: Refusal, max_rate_ppm: u32) -> Anomaly {
+pub fn seat_refused_with_rate(db: Db, refusal: Cause, max_rate_ppm: u32) -> Anomaly {
     match (seats_step::seat_refusal_class(log_refusal_tag(&refusal)), refusal) {
-        (seats_step::SeatRefusalClass::HeadMoved, Refusal::HeadMoved { current }) => {
+        (seats_step::SeatRefusalClass::HeadMoved, Cause::HeadMoved { current }) => {
             head_moved(db, format!("found version {}", current.version.0))
         }
-        (seats_step::SeatRefusalClass::EndedHeadMoved, Refusal::Ended { .. }) => head_moved(db, "it ended"),
-        (seats_step::SeatRefusalClass::NotSilent, Refusal::NotSilent { remaining_ms }) => {
+        (seats_step::SeatRefusalClass::EndedHeadMoved, Cause::Ended { .. }) => head_moved(db, "it ended"),
+        (seats_step::SeatRefusalClass::NotSilent, Cause::NotSilent { remaining_ms }) => {
             Anomaly::from_code(rtdb_cell_records::errors::WRITER_NOT_SILENT,
                 format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
                 .with_retry_after(logkeeper_contract::fence_retry_after_with_rate(remaining_ms, max_rate_ppm))
@@ -367,7 +367,7 @@ impl Seats {
         let log = self.log(db);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Cause::NotFound) => return Ok(None),
             Err(error) => return Err(log_error(error)),
         };
         rtdb_log::checked_head(&log, &observed.head.value)?;
@@ -839,11 +839,11 @@ mod tests {
             },
             annex: Bytes::new(),
         };
-        assert_eq!(seat_refused(db, Refusal::HeadMoved { current: Box::new(parked.clone()) }).code.name, HEAD_MOVED);
-        assert_eq!(seat_refused(db, Refusal::Ended { current: Box::new(parked) }).code.name, HEAD_MOVED);
-        assert_eq!(seat_refused(db, Refusal::NotWriter).code.name, NOT_HELD);
-        assert_eq!(seat_refused(db, Refusal::Fenced).code.name, NOT_HELD);
-        let silent = seat_refused(db, Refusal::NotSilent { remaining_ms: 900 });
+        assert_eq!(seat_refused(db, Cause::HeadMoved { current: Box::new(parked.clone()) }).code.name, HEAD_MOVED);
+        assert_eq!(seat_refused(db, Cause::Ended { current: Box::new(parked) }).code.name, HEAD_MOVED);
+        assert_eq!(seat_refused(db, Cause::NotWriter).code.name, NOT_HELD);
+        assert_eq!(seat_refused(db, Cause::Fenced).code.name, NOT_HELD);
+        let silent = seat_refused(db, Cause::NotSilent { remaining_ms: 900 });
         assert_eq!(silent.code, rtdb_cell_records::errors::WRITER_NOT_SILENT, "NotSilent keeps its wait, never NotHere");
         assert!(!silent.is_not_here());
         assert_eq!(silent.retry_after(), Some(logkeeper_contract::fence_retry_after(900)));

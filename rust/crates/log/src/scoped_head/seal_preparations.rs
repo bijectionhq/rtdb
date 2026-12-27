@@ -67,7 +67,7 @@ fn parked_cut_digest(
 ) -> Digest32 {
     let envelope = SealEnvelope::new(log, expected, Next::Park { cut: *cut }).with_annex(annex.clone());
     match register_input {
-        Some(input) => envelope.with_register_input(input.clone()).digest(),
+        Some(input) => logkeeper_contract::digest_parts([b"rtdb/private-park/v1\0", &envelope.digest(), input.as_ref()]),
         None => envelope.digest(),
     }
 }
@@ -87,14 +87,14 @@ pub(super) fn check_park_birth(
     ));
     match draft_step::birth_cut(genesis.is_some(), genesis == Some(&proof.witness.genesis), stamped) {
         draft_step::BirthCut::Proven => Ok(()),
-        draft_step::BirthCut::NotHot => Err(Refusal::InvalidBasis),
-        draft_step::BirthCut::Corrupted => Err(Refusal::Corrupted),
+        draft_step::BirthCut::NotHot => Err(Cause::InvalidBasis),
+        draft_step::BirthCut::Corrupted => Err(Cause::Corrupted),
     }
 }
 
 /// The mark that `annex` states.
 pub(super) fn masked_through(annex: &[u8]) -> ReadResult<Lsn> {
-    Ok(HeadAnnex::decode(annex).ok_or(Refusal::Corrupted)?.last_masking)
+    Ok(HeadAnnex::decode(annex).ok_or(Cause::Corrupted)?.last_masking)
 }
 
 pub(super) fn told<T>(put: &Result<T, RegisterError>) -> draft_step::Put {
@@ -211,23 +211,23 @@ impl ScopedHeadRegisters {
     }
 
     pub(crate) async fn prepare_park_cut(
-        &self, envelope: &SealEnvelope, cut: RecordedCut, birth: Option<(&Versioned<Head>, &SealedBirth)>,
+        &self, envelope: &SealEnvelope, input: Option<&Bytes>, cut: RecordedCut, birth: Option<(&Versioned<Head>, &SealedBirth)>,
     ) -> ReadResult<()> {
         let (Next::Park { cut: parked }, SealAnnex::Set(annex)) = (envelope.next(), envelope.annex()) else {
-            return Err(Refusal::InvalidBasis);
+            return Err(Cause::InvalidBasis);
         };
-        let digest = parked_cut_digest(envelope.log_ref(), envelope.expected(), parked, annex, envelope.register_input());
-        let private = envelope.register_input().is_some();
+        let digest = parked_cut_digest(envelope.log_ref(), envelope.expected(), parked, annex, input);
+        let private = input.is_some();
         let attachment = if let Some((current, proof)) = birth {
             if !private || envelope.log_ref() != &proof.witness.genesis.log_ref {
-                return Err(Refusal::InvalidBasis);
+                return Err(Cause::InvalidBasis);
             }
             check_park_birth(&current.value, masked_through(&current.annex)?, parked, masked_through(annex)?, cut, proof)?;
-            proof.encode().map_err(|_| Refusal::Corrupted)?
+            proof.encode().map_err(|_| Cause::Corrupted)?
         } else {
             Vec::new()
         };
-        let bytes = cut::prepare(parked.through.0, private, cut, &attachment).ok_or(Refusal::InvalidBasis)?;
+        let bytes = cut::prepare(parked.through.0, private, cut, &attachment).ok_or(Cause::InvalidBasis)?;
         self.prepare_seal_record(envelope.log_ref(), envelope.expected(), digest, &bytes).await.map_err(read_error)
     }
 
@@ -321,16 +321,16 @@ mod tests {
         let envelope = SealEnvelope::new(&log, expected, Next::Park { cut: parked }).with_annex(annex.clone());
         let cut = RecordedCut::parked(Some(10), [9; 32]);
 
-        registers.prepare_park_cut(&envelope, cut, None).await.unwrap();
-        registers.prepare_park_cut(&envelope, cut, None).await.unwrap();
-        assert!(registers.prepare_park_cut(&envelope, RecordedCut::parked(None, [8; 32]), None).await.is_err());
+        registers.prepare_park_cut(&envelope, None, cut, None).await.unwrap();
+        registers.prepare_park_cut(&envelope, None, cut, None).await.unwrap();
+        assert!(registers.prepare_park_cut(&envelope, None, RecordedCut::parked(None, [8; 32]), None).await.is_err());
 
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, None).await, Ok((cut, Vec::new())));
         let unprepared = Err(judge_refusal("The Park seal has no prepared cut"));
         let private = Bytes::from_static(&[2; restore::TURN]);
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&private)).await, unprepared);
         let staged = RecordedCut::parked(Some(11), [8; 32]);
-        registers.prepare_park_cut(&envelope.with_register_input(private.clone()), staged, None).await.unwrap();
+        registers.prepare_park_cut(&envelope, Some(&private), staged, None).await.unwrap();
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&private)).await, Ok((staged, Vec::new())));
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, None).await, Ok((cut, Vec::new())));
         assert_eq!(registers.open_park_cut(&log, HeadVersion(8), &parked, &annex, None).await, unprepared);

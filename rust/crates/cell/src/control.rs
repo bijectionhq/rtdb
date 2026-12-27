@@ -136,7 +136,7 @@ impl ActDispatcher for ControlDispatcher {
         // Before a record stands under the id: the record of a refused birth would let its writer reach the id, and learn that
         // somebody used it.
         match self.head(pool, db).await? {
-            Err(logkeeper_contract::Refusal::NotFound) => {}
+            Err(logkeeper_contract::Cause::NotFound) => {}
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::PLANNED_ENDED, format!("{db} ended unborn; no database is born under it"))),
             Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{db} has a head"))),
@@ -154,7 +154,7 @@ impl ActDispatcher for ControlDispatcher {
     async fn ended_unborn(&self, pool: &Pool, db: Db) -> Result<bool> {
         match self.head(pool, db).await? {
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(true),
-            Ok(_) | Err(logkeeper_contract::Refusal::NotFound) => Ok(false),
+            Ok(_) | Err(logkeeper_contract::Cause::NotFound) => Ok(false),
             Err(error) => Err(rtdb_log::log_error(error)),
         }
     }
@@ -289,7 +289,7 @@ impl ControlDispatcher {
         }
         let reference = self.head_reference(&cell, pool, db).await?;
         match self.heads.read(&reference).await {
-            Err(logkeeper_contract::Refusal::NotFound) => {
+            Err(logkeeper_contract::Cause::NotFound) => {
                 records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
             }
             Ok(_) => {

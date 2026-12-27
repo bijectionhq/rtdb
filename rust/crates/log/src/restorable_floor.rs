@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restorable_floor_step;
 
-use logkeeper_contract::{Head, Lsn, Refusal, SealSends, Versioned, WriteResult};
+use logkeeper_contract::{Head, Lsn, Cause, SealSends, Versioned, WriteResult};
 
 use crate::{DatabaseLog, head_annex::HeadAnnex, scoped_head::HeadObservation};
 
@@ -28,13 +28,13 @@ fn decoded_snapshot(bytes: &[u8]) -> Option<restorable_floor_step::Snapshot> {
 }
 
 impl RestorableFloor {
-    pub fn from_head(head: &Versioned<Head>) -> Result<Self, Refusal> {
-        Self::decode(&head.annex).ok_or(Refusal::Corrupted)
+    pub fn from_head(head: &Versioned<Head>) -> Result<Self, Cause> {
+        Self::decode(&head.annex).ok_or(Cause::Corrupted)
     }
 
     /// The physical archive boundary carried by a checked floor raise.
-    pub fn recorded_lsn(head: &Versioned<Head>) -> Result<Option<Lsn>, Refusal> {
-        let boundary = restorable_floor_step::archive(decoded_snapshot(&head.annex)).ok_or(Refusal::Corrupted)?;
+    pub fn recorded_lsn(head: &Versioned<Head>) -> Result<Option<Lsn>, Cause> {
+        let boundary = restorable_floor_step::archive(decoded_snapshot(&head.annex)).ok_or(Cause::Corrupted)?;
         Ok(boundary.map(Lsn))
     }
 
@@ -60,9 +60,9 @@ impl Default for RetainedHistory {
 }
 
 impl RetainedHistory {
-    pub fn from_head(head: &Versioned<Head>) -> Result<Self, Refusal> {
+    pub fn from_head(head: &Versioned<Head>) -> Result<Self, Cause> {
         let ((position, time_micros), collected_before) =
-            restorable_floor_step::history(decoded_snapshot(&head.annex)).ok_or(Refusal::Corrupted)?;
+            restorable_floor_step::history(decoded_snapshot(&head.annex)).ok_or(Cause::Corrupted)?;
         Ok(Self { in_force: RestorableFloor { position, time_micros }, collected_before })
     }
 }
@@ -86,7 +86,7 @@ impl DatabaseLog {
         let head = observed.into_head();
         self.check_head(&head.value)?;
         self.require_not_moving(&head).await?;
-        if !matches!(&head.value, Head::Open { .. }) { return Err(Refusal::NotWriter.into()); }
+        if !matches!(&head.value, Head::Open { .. }) { return Err(Cause::NotWriter.into()); }
         let mut open = self.open_annex(head).await?;
         let version = open.over().version;
         let annex = open.value();
@@ -94,8 +94,8 @@ impl DatabaseLog {
         let reserved = annex.row_deadline_append.map(|pending| pending.at().0);
         let raises = match raise::judge_hot(annex.floor.position, floor.position, reserved, at.0, staged_here) {
             raise::HotEdit::Nothing => return Ok(open.into_parts().0),
-            raise::HotEdit::Held => return Err(Refusal::Busy.into()),
-            raise::HotEdit::Moved => return Err(Refusal::HeadMoved { current: Box::new(open.into_parts().0) }.into()),
+            raise::HotEdit::Held => return Err(Cause::Busy.into()),
+            raise::HotEdit::Moved => return Err(Cause::HeadMoved { current: Box::new(open.into_parts().0) }.into()),
             raise::HotEdit::Write { raises } => raises,
         };
         let annex = open.value_mut();
@@ -104,7 +104,7 @@ impl DatabaseLog {
         );
         let committed = self.update_annex(open).await?;
         if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position) {
-            return Err(Refusal::Corrupted.into());
+            return Err(Cause::Corrupted.into());
         }
         Ok(committed)
     }
@@ -114,10 +114,10 @@ impl DatabaseLog {
     pub async fn record_collection(&self, head: &Versioned<Head>, candidate: u64) -> WriteResult<RetainedHistory> {
         self.require_not_moving(head).await?;
         if let Head::Ended { .. } = &head.value {
-            return Err(Refusal::Ended { current: Box::new(head.clone()) }.into());
+            return Err(Cause::Ended { current: Box::new(head.clone()) }.into());
         }
         let mut annex = self.open_annex(head.clone()).await?;
-        let now = crate::KeeperTime::new(self).witness().await.map_err(|_| Refusal::Unreachable)?;
+        let now = crate::KeeperTime::new(self).witness().await.map_err(|_| Cause::Unreachable)?;
         if record_release(annex.value_mut(), candidate, now)? {
             let committed = self.update_annex(annex).await?;
             return Ok(RetainedHistory::from_head(&committed)?);
@@ -182,26 +182,26 @@ impl DatabaseLog {
             };
             match raise::judge(found, floor.position, at.0) {
                 raise::Raise::Reached => return Ok(head),
-                raise::Raise::Ended => return Err(Refusal::Ended { current: Box::new(head) }.into()),
-                raise::Raise::Moved => return Err(Refusal::HeadMoved { current: Box::new(head) }.into()),
-                raise::Raise::Uncovered => return Err(Refusal::InvalidBasis.into()),
+                raise::Raise::Ended => return Err(Cause::Ended { current: Box::new(head) }.into()),
+                raise::Raise::Moved => return Err(Cause::HeadMoved { current: Box::new(head) }.into()),
+                raise::Raise::Uncovered => return Err(Cause::InvalidBasis.into()),
                 raise::Raise::Open => {}
             }
             let mut open = self.open_annex(head).await?;
             let annex = open.value_mut();
             if raise::held_by(annex.row_deadline_append.map(|append| append.at().0), at.0) {
-                return Err(Refusal::Busy.into());
+                return Err(Cause::Busy.into());
             }
             annex.floor = floor;
             annex.floor_lsn = archive_boundary;
             match self.resend_annex(sends, open).await? {
                 Some(committed) if raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position) => return Ok(committed),
-                Some(_) => return Err(Refusal::Corrupted.into()),
+                Some(_) => return Err(Cause::Corrupted.into()),
                 // A read-back of a committed raise is sufficient to retire its prefix.
                 None => observed = self.observe_head().await?,
             }
         }
-        Err(Refusal::Busy.into())
+        Err(Cause::Busy.into())
     }
 }
 
@@ -210,15 +210,15 @@ mod raise;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release;
 
-fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) -> Result<bool, Refusal> {
+fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) -> Result<bool, Cause> {
     release::advance(
         annex.floor.position,
         &mut annex.collected_before,
         &mut annex.collection_candidate,
         candidate,
-        Refusal::InvalidBasis,
+        Cause::InvalidBasis,
         |until| until.judge(now) == crate::DeadlineVerdict::Past,
-        || crate::WitnessedDeadline::after_key_lease(now).map_err(|_| Refusal::Corrupted),
+        || crate::WitnessedDeadline::after_key_lease(now).map_err(|_| Cause::Corrupted),
     )
 }
 

@@ -1,7 +1,7 @@
 //! Joins the two decisions that let log records, segments and their keys go below a durable root.
 //! [`super::basis`] decides the register's. Logkeeper's names the checkpoint on the public chain.
 
-use logkeeper_contract::Refusal;
+use logkeeper_contract::Cause;
 use rtdb_log::{DatabaseLog, ProvenRoot, TrimBasis, proven_root::RootReadBack};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -37,7 +37,7 @@ impl CollectionRecords<'_> {
         ))?;
         match log.confirm_trim(cut, &root, unheld).await {
             Ok(basis) => Ok(Ok(basis)),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => Ok(Err(TrimRefusal::Unnamed)),
+            Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed) => Ok(Err(TrimRefusal::Unnamed)),
             Err(error) => Err(rtdb_log::log_error(error)),
         }
     }

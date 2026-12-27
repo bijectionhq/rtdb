@@ -47,7 +47,7 @@ pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
 pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64) -> Result<()> {
     let log = pool.database(db.0);
     log.require_not_moving(&observed.head).await.map_err(log_error)?;
-    if !log.holds_pool(&observed.head) { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
+    if !log.holds_pool(&observed.head) { return Err(log_error(logkeeper_contract::Cause::NotInScope)); }
     rtdb_cell_records::standing::Standing::read_live(&log, &observed.head).await?
         .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
 }

@@ -3,7 +3,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use logkeeper_contract::{Head, Lsn, Refusal};
+use logkeeper_contract::{Head, Lsn, Cause};
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{catalog::roots::Catalogs, durable_roots::{ColdImage, ColdRoot, StoredRoots, object_at, retained::RegisteredRetainedRoot}};
@@ -768,7 +768,7 @@ pub async fn settle_stream(
             let lease = FenceLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);
             let (observed, WriterEpoch(epoch)) = match log.head_with_epoch().await {
                 Ok(head) => head,
-                Err(Refusal::Busy) => {
+                Err(Cause::Busy) => {
                     if let Some(base) = log.settle_private_rewind().await? {
                         return Ok(SettledStream::PrivateRewind { base });
                     }

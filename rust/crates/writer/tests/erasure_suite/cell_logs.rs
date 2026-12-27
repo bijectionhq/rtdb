@@ -39,28 +39,26 @@ impl logkeeper_contract::Writer for GatedWriter {
         self.inner.installed_head()
     }
 
-    fn append_with_ceiling(
+    fn append(
         &self,
         at: Lsn,
         records: Vec<Record>,
-        max_wall_us: Option<i64>,
         start: logkeeper_contract::LeaseStart,
     ) -> logkeeper_contract::WriteResult<logkeeper_contract::Pending> {
         if !self.barrier.armed.swap(false, Ordering::SeqCst) {
-            return self.inner.append_with_ceiling(at, records, max_wall_us, start);
+            return self.inner.append(at, records, start);
         }
         let expected = logkeeper_contract::AppendExpectation::for_records(
             self.segment().id,
             at,
             &records,
-            max_wall_us,
-        ).ok_or(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Malformed))?;
+        ).ok_or(logkeeper_contract::WriteFailure::Definite(logkeeper_contract::Cause::Malformed))?;
         let barrier = Arc::clone(&self.barrier);
         let writer = Arc::clone(&self.inner);
         let append = tokio::spawn(async move {
             barrier.entered.notify_one();
             barrier.release.notified().await;
-            writer.append_with_ceiling(at, records, max_wall_us, logkeeper_contract::LeaseStart::none())?.await
+            writer.append(at, records, logkeeper_contract::LeaseStart::none())?.await
         });
         Ok(logkeeper_contract::Pending::new(expected, start, Box::pin(async move { append.await.unwrap() })))
     }
@@ -223,7 +221,7 @@ impl CellLogs {
         struct UnreachableClock;
         impl Clock for UnreachableClock {
             fn witness<'a>(&'a self, _scope: &'a logkeeper_contract::GroupRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
-                Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) })
+                Box::pin(async { Err(logkeeper_contract::Cause::Unreachable) })
             }
         }
         let mut log = self.observer(db_id);

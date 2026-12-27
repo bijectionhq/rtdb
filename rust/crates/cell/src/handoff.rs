@@ -310,7 +310,7 @@ impl LocalPreWarmTarget {
         let predecessor_epoch = observed.writer_epoch.0;
         let head = observed.into_head();
         if !read_log.holds_pool(&head) {
-            return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
+            return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Cause::NotInScope)));
         }
         rtdb_log::checked_head(&read_log, &head.value).map_err(PreWarmAbort::Failed)?;
         Standing::read_live(&read_log, &head)
@@ -346,7 +346,7 @@ impl LocalPreWarmTarget {
                     current_head.head.version.0, current_head.writer_epoch.0, expected_version.0, predecessor_epoch,
                 );
                 match step::observation(read_log.holds_pool(&current_head.head), unchanged) {
-                    None => return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope))),
+                    None => return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Cause::NotInScope))),
                     Some(false) => return Err(PreWarmAbort::HeadMoved {
                         expected: expected_version,
                         observed: current_head.head.version,

@@ -167,8 +167,8 @@ fn keeper_sidecars_path(below: &str) -> String {
 }
 
 /// The objects under a storage domain's `head-annex/` prefix, where Logkeeper records how far the upkeep of the logs has got.
-/// The second stands for `<log>/retirement-after` and `<log>/orphan-after`, since IAM limits the length of a policy.
-const MAINTENANCE_CURSORS: [&str; 2] = ["retirement-directory", "*/*-after"];
+/// The first covers a log’s segment inventory and the second covers signed store destructions.
+const LOG_INVENTORY: [&str; 2] = ["*/*/segments", "destroyed-stores/*"];
 
 /// A bucket of registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,8 +210,8 @@ enum Resource {
     AllHeadObjects,
     /// Logkeeper heads in the node's registered storage domain.
     DomainHeads,
-    /// The [`MAINTENANCE_CURSORS`] of that domain.
-    DomainMaintenanceCursors,
+    /// The [`LOG_INVENTORY`] of that domain.
+    DomainLogInventory,
     /// Logkeeper's keeper hints `hint/<cell>/*`.
     Hints,
     /// The [`KEEPER_SIDECARS`] of the node's registered storage domain.
@@ -362,7 +362,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
     let writes_heads = matches!(heads, HeadRight::Write);
     let prefixes = if step::reads_heads(heads) {
         let mut read = vec![Resource::DomainHeads, Resource::Hints];
-        if writes_heads { read.push(Resource::DomainMaintenanceCursors); }
+        if writes_heads { read.push(Resource::DomainLogInventory); }
         statements.push(Statement::allow(format!("{}KeeperHeadsAndHints", principal.sid()), vec!["s3:GetObject"], read, None));
         statements.push(Statement::allow(
             format!("{}KeeperSidecarsRead", principal.sid()), vec!["s3:GetObject"], vec![Resource::DomainKeeperSidecars], None,
@@ -397,13 +397,13 @@ fn bucket_profile(principal: Principal) -> Statement {
 
 fn head_create() -> Statement {
     Statement::allow(
-        "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CreateOnly),
+        "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainLogInventory], Some(Condition::CreateOnly),
     )
 }
 
 fn head_swap() -> Statement {
     Statement::allow(
-        "NodeKeeperHeadSwap".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CompareAndSwap),
+        "NodeKeeperHeadSwap".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainLogInventory], Some(Condition::CompareAndSwap),
     )
 }
 
@@ -600,7 +600,7 @@ impl Resource {
             }
             Self::DomainKeeperSidecars => vec![keeper_sidecars_path(&format!("{}/*", facts.domain.as_str()))],
             Self::AllKeeperEvidence => vec![keeper_sidecars_path("*/evidence/*")],
-            Self::AllHeadObjects | Self::DomainMaintenanceCursors | Self::DomainHeads | Self::Hints => {
+            Self::AllHeadObjects | Self::DomainLogInventory | Self::DomainHeads | Self::Hints => {
                 #[allow(clippy::expect_used, reason = "`CellName` and `DomainName` admit only names that `ClusterId` and `ScopeId` admit.")]
                 let (cluster, scope) = (
                     ClusterId::new(facts.cell.as_str()).expect("validated cell name"),
@@ -616,9 +616,9 @@ impl Resource {
     fn keeper_paths(&self, cluster: Part<'_, ClusterId>, scope: Part<'_, ScopeId>) -> Vec<String> {
         match self {
             Self::AllHeadObjects => vec![cluster_prefixes(cluster).heads.pattern()],
-            Self::DomainMaintenanceCursors => {
+            Self::DomainLogInventory => {
                 let prefix = scope_prefixes(cluster, scope).head_annexes;
-                MAINTENANCE_CURSORS.iter().map(|cursor| format!("{}{cursor}", prefix.as_str())).collect()
+                LOG_INVENTORY.iter().map(|cursor| format!("{}{cursor}", prefix.as_str())).collect()
             }
             Self::DomainHeads => vec![scope_prefixes(cluster, scope).heads.pattern()],
             Self::Hints => vec![cluster_prefixes(cluster).hints.pattern()],
@@ -632,7 +632,7 @@ impl Resource {
         match self {
             Self::Bucket(store) | Self::Root(store, _) => Ok(*store),
             Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars | Self::AllKeeperEvidence => Ok(Store::Registers),
-            Self::AllHeadObjects | Self::DomainMaintenanceCursors | Self::DomainHeads | Self::Hints => Ok(Store::Log),
+            Self::AllHeadObjects | Self::DomainLogInventory | Self::DomainHeads | Self::Hints => Ok(Store::Log),
             Self::KeyHome(place) => Err(*place),
         }
     }
@@ -832,7 +832,7 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
             one(locator.path(binding, literal))
         }
         Resource::DomainKeeperSidecars | Resource::AllKeeperEvidence | Resource::AllHeadObjects
-        | Resource::DomainMaintenanceCursors | Resource::DomainHeads | Resource::Hints => keeper_expression(resource, list),
+        | Resource::DomainLogInventory | Resource::DomainHeads | Resource::Hints => keeper_expression(resource, list),
     }
 }
 

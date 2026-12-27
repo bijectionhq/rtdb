@@ -18,7 +18,7 @@ pub use logkeeper_contract::{
 /// The port that heads are read through.
 pub use logkeeper_contract::{BoxFuture, HeadReads};
 /// Refusals, which [`crate::refusal`] maps to anomalies.
-pub use logkeeper_contract::{Refusal, WriteError};
+pub use logkeeper_contract::{Cause, WriteFailure};
 /// What a test support module needs to seat a writer.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use logkeeper_contract::{Next, SealEnvelope, Sealed};

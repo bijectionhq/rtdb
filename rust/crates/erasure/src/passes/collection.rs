@@ -1889,7 +1889,7 @@ impl Reclamation<'_> {
         }
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(rtdb_log::physical::Refusal::NotFound) => {
+            Err(rtdb_log::physical::Cause::NotFound) => {
                 // A missing head cannot authorize deletion. It also cannot
                 // revoke an observed regional decision for a registered key.
                 CollectionRecords::new(self.storage.store().as_ref()).recover_segment_leases(log).await?;
@@ -2053,7 +2053,7 @@ impl Reclamation<'_> {
         let (through, digest) = history_floor::root_identity(root);
         let bytes = store.read_object(key, ObjectRead::Fresh).await?;
         let image = durable_roots::RootObject::stored(db, key, &bytes)?;
-        let invalid = || rtdb_log::log_error(rtdb_log::physical::Refusal::InvalidBasis);
+        let invalid = || rtdb_log::log_error(rtdb_log::physical::Cause::InvalidBasis);
         let checkpoint = image.basis.own_checkpoint().ok_or_else(invalid)?;
         if !checkpoint_step::stands_for(
             rtdb_log::log_address::names(&checkpoint.log_ref, &log.db), durable_roots::names_root(checkpoint, &image.root),

@@ -722,7 +722,7 @@ mod tests {
         for (mut worker, last_allowed) in [(served, None), (probe, Some(Lsn(0)))] {
             let log = releases.log.database(worker.database);
             worker.pass().await;
-            assert!(matches!(log.head().await, Err(logkeeper_contract::Refusal::NotFound)));
+            assert!(matches!(log.head().await, Err(logkeeper_contract::Cause::NotFound)));
             let cold = client.birth(&log.log_ref(), Birth::empty(log.log_ref().log, root_digest(b"node"))).await.unwrap();
             let wake = || SealEnvelope::new(&log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed });
             *registers.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.log_ref()));

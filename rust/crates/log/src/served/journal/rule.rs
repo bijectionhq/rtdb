@@ -1,7 +1,7 @@
 //! What becomes of the seat of a served log after an append. A seat that is
 //! kept by mistake would append at a position whose records nobody replayed.
 
-use logkeeper_contract::{Lsn, Refusal, VerifiedAppendError, WriteError};
+use logkeeper_contract::{Lsn, Cause, VerifiedAppendError, WriteFailure};
 #[cfg(verus_keep_ghost)]
 use logkeeper_contract::{Unknown, UnknownCause};
 use logkeeper_law::same;
@@ -70,8 +70,8 @@ pub(super) fn takes_writer<V, F: FnOnce(&V, &V) -> bool>(
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (refused matches Some(why) && *why is Exists),
 ))]
-pub(super) fn is_raced(refused: Option<&Refusal>) -> bool {
-    matches!(refused, Some(Refusal::Exists))
+pub(super) fn is_raced(refused: Option<&Cause>) -> bool {
+    matches!(refused, Some(Cause::Exists))
 }
 
 /// How an append failed that the writer refused or did not settle. Only a
@@ -80,9 +80,9 @@ pub(super) fn is_raced(refused: Option<&Refusal>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if refused matches Some(why) && *why is Expired { Ended::Expired } else { Ended::Failed },
 ))]
-fn failed(refused: Option<&Refusal>) -> Ended {
+fn failed(refused: Option<&Cause>) -> Ended {
     match refused {
-        Some(Refusal::Expired) => Ended::Expired,
+        Some(Cause::Expired) => Ended::Expired,
         _ => Ended::Failed,
     }
 }
@@ -93,15 +93,15 @@ fn failed(refused: Option<&Refusal>) -> Ended {
     match sent {
         Ok(_) => out.0 is Acknowledged && out.1 is Ok,
         Err(VerifiedAppendError::Write(error)) => {
-            &&& out.0 is Expired == (error matches WriteError::Definite(why) && why is Expired)
+            &&& out.0 is Expired == (error matches WriteFailure::Definite(why) && why is Expired)
             &&& out.0 is Expired || out.0 is Failed
-            &&& out.1 == Err::<(), WriteError>(error)
+            &&& out.1 == Err::<(), WriteFailure>(error)
         },
         Err(_) => out.0 is Unproved
-            && out.1 == Err::<(), WriteError>(WriteError::Unknown(Unknown { cause: UnknownCause::Append })),
+            && out.1 == Err::<(), WriteFailure>(WriteFailure::Unknown(Unknown { cause: UnknownCause::Append })),
     },
 ))]
-pub(super) fn ended<T>(sent: Result<T, VerifiedAppendError>) -> (Ended, Result<(), WriteError>) {
+pub(super) fn ended<T>(sent: Result<T, VerifiedAppendError>) -> (Ended, Result<(), WriteFailure>) {
     match sent {
         Ok(_) => (Ended::Acknowledged, Ok(())),
         Err(VerifiedAppendError::Write(error)) => (failed(error.definite()), Err(error)),
@@ -113,18 +113,18 @@ pub(super) fn ended<T>(sent: Result<T, VerifiedAppendError>) -> (Ended, Result<(
 /// `read`s, or the position of the record that is `undecodable`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        forall|refusal: Refusal| #[trigger] call_requires(read, (refusal,)),
+        forall|refusal: Cause| #[trigger] call_requires(read, (refusal,)),
         forall|at: Lsn| #[trigger] call_requires(undecodable, (at,)),
     ensures match why {
-        Unfolded::Empty => call_ensures(read, (Refusal::Busy,), out),
-        Unfolded::Gap => call_ensures(read, (Refusal::Corrupted,), out),
+        Unfolded::Empty => call_ensures(read, (Cause::Busy,), out),
+        Unfolded::Gap => call_ensures(read, (Cause::Corrupted,), out),
         Unfolded::Malformed(at) => call_ensures(undecodable, (at,), out),
     },
 ))]
-pub(super) fn reported<E, R: FnOnce(Refusal) -> E, U: FnOnce(Lsn) -> E>(why: Unfolded, read: R, undecodable: U) -> E {
+pub(super) fn reported<E, R: FnOnce(Cause) -> E, U: FnOnce(Lsn) -> E>(why: Unfolded, read: R, undecodable: U) -> E {
     match why {
-        Unfolded::Empty => read(Refusal::Busy),
-        Unfolded::Gap => read(Refusal::Corrupted),
+        Unfolded::Empty => read(Cause::Busy),
+        Unfolded::Gap => read(Cause::Corrupted),
         Unfolded::Malformed(at) => undecodable(at),
     }
 }

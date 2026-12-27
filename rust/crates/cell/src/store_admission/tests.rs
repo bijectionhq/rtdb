@@ -45,7 +45,7 @@ impl Fixture {
 async fn work_admitted_under_an_older_generation_meets_the_current_one_and_a_rollback_admits_again() {
     let fixture = Fixture::new();
     let (a, unstated) = (fixture.build(&commit('a'), None), fixture.build("", None));
-    assert_eq!(a.check(&fixture.cell).await, Err(Refusal::Unreachable));
+    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Unreachable));
     assert_eq!(a.append_ceiling(), Some(i64::MIN));
 
     for build in [&a, &unstated] {
@@ -56,17 +56,17 @@ async fn work_admitted_under_an_older_generation_meets_the_current_one_and_a_rol
     a.observe(&fixture.time).await.unwrap();
     unstated.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
-    assert_eq!(unstated.check(&fixture.cell).await, Err(Refusal::Fenced));
+    assert_eq!(unstated.check(&fixture.cell).await, Err(Cause::Fenced));
 
     fixture.admit(1, &['b']).await;
     a.observe(&fixture.time).await.unwrap();
     assert!(!*a.admitted().borrow());
-    assert_eq!(a.check(&fixture.cell).await, Err(Refusal::Fenced));
+    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Fenced));
 
     fixture.admit(2, &['a']).await;
     a.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
-    assert_eq!(a.check(&CellName::try_from("other".to_owned()).unwrap()).await, Err(Refusal::Fenced));
+    assert_eq!(a.check(&CellName::try_from("other".to_owned()).unwrap()).await, Err(Cause::Fenced));
 }
 
 #[tokio::test]
@@ -94,7 +94,7 @@ async fn an_observation_serves_no_check_past_its_life() {
         let observed = observed.as_mut().unwrap();
         observed.begun = observed.begun.checked_sub(OBSERVATION_LIVES).unwrap();
     });
-    assert_eq!(a.check(&fixture.cell).await, Err(Refusal::Unreachable));
+    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Unreachable));
 }
 
 #[tokio::test]
@@ -106,7 +106,7 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
 
     impl CellWriteFence for Lost {
         fn check(&self, _: &CellName) -> BoxFuture<'_, ReadResult<()>> {
-            Box::pin(async { Err(Refusal::Fenced) })
+            Box::pin(async { Err(Cause::Fenced) })
         }
 
         fn region(&self) -> Option<RegionAnswer> { Some(RegionAnswer::Replaced) }
@@ -119,7 +119,7 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
     let fixture = Fixture::new();
     let (alone, enrolled) = (fixture.build(&commit('a'), None), fixture.build(&commit('a'), Some(Arc::new(Lost))));
     enrolled.observe(&fixture.time).await.unwrap();
-    assert_eq!(enrolled.check(&fixture.cell).await, Err(Refusal::Fenced));
+    assert_eq!(enrolled.check(&fixture.cell).await, Err(Cause::Fenced));
     assert!(*enrolled.admitted().borrow(), "a lost region does not make the node drain as an excluded build");
     assert_eq!(enrolled.region(), Some(RegionAnswer::Replaced));
     assert_eq!(alone.region(), None);

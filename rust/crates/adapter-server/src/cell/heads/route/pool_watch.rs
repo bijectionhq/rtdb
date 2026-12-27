@@ -873,8 +873,8 @@ pub(super) async fn seal_step(
         None => verifier.check_seal_step(None, prior, feed_key, genesis, seal).await,
     };
     step.map_err(|error| match pool_watch_step::seal_failure(
-        matches!(&error, rtdb_log::physical::Refusal::Corrupted),
-        matches!(&error, rtdb_log::physical::Refusal::Equivocated { .. }),
+        matches!(&error, rtdb_log::physical::Cause::Corrupted),
+        matches!(&error, rtdb_log::physical::Cause::Equivocated { .. }),
     ) {
         pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
         pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(error)),
@@ -1087,8 +1087,8 @@ fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
 
 /// A head or segment that does not verify leaves the page incomplete. One of another replication policy is told
 /// as that: it is no damage, and a client that starts again would meet it again.
-fn unverified(refused: rtdb_log::physical::Refusal) -> Reason {
-    match pool_watch_step::genesis_failure(matches!(&refused, rtdb_log::physical::Refusal::OtherReplication { .. })) {
+fn unverified(refused: rtdb_log::physical::Cause) -> Reason {
+    match pool_watch_step::genesis_failure(matches!(&refused, rtdb_log::physical::Cause::OtherReplication { .. })) {
         pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(refused)),
         pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
     }
@@ -1102,11 +1102,11 @@ fn expired() -> Reason {
     Reason::CursorExpired(proto::refusal::CursorExpired::default())
 }
 
-fn keeper_fault(refused: &rtdb_log::physical::Refusal) -> FeedFault {
+fn keeper_fault(refused: &rtdb_log::physical::Cause) -> FeedFault {
     match refused {
-        rtdb_log::physical::Refusal::Corrupted => FeedFault::Corrupted,
-        rtdb_log::physical::Refusal::Malformed => FeedFault::Malformed,
-        rtdb_log::physical::Refusal::NotInScope => FeedFault::NotInScope,
+        rtdb_log::physical::Cause::Corrupted => FeedFault::Corrupted,
+        rtdb_log::physical::Cause::Malformed => FeedFault::Malformed,
+        rtdb_log::physical::Cause::NotInScope => FeedFault::NotInScope,
         _ => FeedFault::Keeper,
     }
 }
@@ -1148,7 +1148,7 @@ mod page_changes_tests {
 
     #[test]
     fn keeper_scope_denials_use_the_existing_forbidden_refusal() {
-        let scope = logkeeper_contract::Refusal::NotInScope;
+        let scope = logkeeper_contract::Cause::NotInScope;
         assert!(matches!(
             feed_poll_refusal(FeedPollError::KeeperRefused(scope)),
             Reason::Forbidden(_),
@@ -1158,14 +1158,14 @@ mod page_changes_tests {
     #[test]
     fn a_corrupt_keeper_reply_is_incomplete_history() {
         assert_eq!(
-            feed_poll_refusal(FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)),
+            feed_poll_refusal(FeedPollError::KeeperRefused(logkeeper_contract::Cause::Corrupted)),
             incomplete(),
         );
     }
 
     #[test]
     fn a_malformed_keeper_request_is_an_internal_refusal() {
-        let error = FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed);
+        let error = FeedPollError::KeeperRefused(logkeeper_contract::Cause::Malformed);
         assert_eq!(feed_poll_refusal(error), Reason::Internal(Empty {}));
     }
 

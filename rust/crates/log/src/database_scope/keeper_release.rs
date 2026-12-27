@@ -16,7 +16,7 @@ use futures::future::join_all;
 use logkeeper_effects::Monotonic;
 use logkeeper::KeeperInspection;
 use logkeeper_contract::{
-    Checkpoint, DurablePoint, EndCause, Head, EvidenceVerifier, IdentityVerifier, LogRef, Member, MemberAbsence, Predecessor, ReadResult, Refusal,
+    Checkpoint, DurablePoint, EndCause, Head, EvidenceVerifier, IdentityVerifier, LogRef, Member, MemberAbsence, Predecessor, ReadResult, Cause,
     ParkedEvidence, ReleaseAnswer, SegmentHeader, SegmentId, SegmentRef, SignedDrop, Versioned,
 };
 use rtdb_domain::{names::CellName, placement::{DbRef, PoolId, Scope}};
@@ -60,7 +60,7 @@ impl SegmentKeepers {
     }
 
     pub(super) fn named(log: &LogRef, segment: SegmentId, members: &[Member], issued_by_ms: u64) -> ReadResult<Self> {
-        let db = log_address::database(log).map_err(|_| Refusal::Corrupted)?;
+        let db = log_address::database(log).map_err(|_| Cause::Corrupted)?;
         Ok(Self { db, segment, members: members.to_vec(), issued_by_ms })
     }
 }
@@ -208,7 +208,7 @@ fn released_members(
     };
     let in_order = replies.iter().zip(owed).all(|((member, _), requested)| member == requested);
     if !step::complete_round(owed.len(), replies.len(), in_order) {
-        return Err(Refusal::Corrupted);
+        return Err(Cause::Corrupted);
     }
     Ok(Some(replies.into_iter().filter_map(|(member, reply)| {
         let answer = reply.absence(&member, segment, issued_by_ms, verifier);
@@ -252,7 +252,7 @@ impl DatabaseLog {
         let Some(keepers) = release_step::inspection(
             self.local_keepers(), log_address::names(log, &self.db), log.owner == self.log_ref().owner,
         ) else {
-            return Err(Refusal::NotInScope);
+            return Err(Cause::NotInScope);
         };
         let (monotonic, verifier) = (self.monotonic.as_ref(), self.verifier.as_ref());
         let answers = join_all(members.iter().map(|member| {
@@ -347,7 +347,7 @@ impl DatabaseLog {
                 match step::opened(id.0, read) {
                     step::Opening::Follow(segment) => segment,
                     step::Opening::Hold => return Ok(Walk::Ends { kept: true }),
-                    step::Opening::Corrupted => return Err(Refusal::Corrupted),
+                    step::Opening::Corrupted => return Err(Cause::Corrupted),
                 }
             }
         };
@@ -379,13 +379,13 @@ impl DatabaseLog {
     ) -> rtdb_value::error::Result<()> {
         self.require_public_head().map_err(crate::log_error)?;
         let entry = receipt.roster();
-        if !entry.db.same_database(&self.db) { return Err(crate::log_error(Refusal::InvalidBasis)); }
-        let Some(heads) = self.scoped_heads() else { return Err(crate::log_error(Refusal::InvalidBasis)); };
+        if !entry.db.same_database(&self.db) { return Err(crate::log_error(Cause::InvalidBasis)); }
+        let Some(heads) = self.scoped_heads() else { return Err(crate::log_error(Cause::InvalidBasis)); };
         let Some(expected) = heads.withdraw_preparation(entry).await.map_err(crate::log_error)? else { return Ok(()) };
         let log = log_ref(&entry.db);
         let evidence = ParkedEvidence::Abandoned { log_ref: &log, segment: entry.segment, expected };
         self.view.maintenance.drop_parked_orphan_key(&log, entry.segment, evidence).await.map_err(crate::refusal::write_error)?;
-        let retired = self.confirm_tombstoned_segment_drop(entry.segment).await?.ok_or_else(|| crate::log_error(Refusal::Busy))?;
+        let retired = self.confirm_tombstoned_segment_drop(entry.segment).await?.ok_or_else(|| crate::log_error(Cause::Busy))?;
         heads.close_preparation(entry, expected, &retired).await.map_err(crate::log_error)
     }
 
@@ -397,8 +397,8 @@ impl DatabaseLog {
     ) -> rtdb_value::error::Result<Option<super::RegionalSegmentDrop>> {
         let entry = receipt.roster();
         self.require_public_head().map_err(crate::log_error)?;
-        if !departure.roster().names_the_same(entry) { return Err(crate::log_error(Refusal::InvalidBasis)); }
-        if !self.owns_keepers_of(entry) { return Err(crate::log_error(Refusal::NotInScope)); }
+        if !departure.roster().names_the_same(entry) { return Err(crate::log_error(Cause::InvalidBasis)); }
+        if !self.owns_keepers_of(entry) { return Err(crate::log_error(Cause::NotInScope)); }
         if departure.is_preparation() {
             self.close_uninstalled(receipt).await?;
             return self.confirm_tombstoned_segment_drop(entry.segment).await;
@@ -425,13 +425,13 @@ impl DatabaseLog {
                 None => ParkedEvidence::Walk,
             }
         } else {
-            let heads = self.scoped_heads().ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+            let heads = self.scoped_heads().ok_or_else(|| crate::log_error(Cause::InvalidBasis))?;
             let Some(expected) = heads.exclude_attempt(receipt).await.map_err(crate::log_error)? else { return Ok(false) };
             ParkedEvidence::Excluded { log_ref: &log, segment: entry.segment, expected }
         };
         match self.view.maintenance.drop_parked_orphan_key(&log, entry.segment, evidence).await {
             Ok(()) => Ok(true),
-            Err(logkeeper_contract::WriteError::Definite(Refusal::Needed { .. })) => Ok(false),
+            Err(logkeeper_contract::WriteFailure::Definite(Cause::Needed { .. })) => Ok(false),
             Err(error) => Err(crate::refusal::write_error(error)),
         }
     }
@@ -441,7 +441,7 @@ impl DatabaseLog {
         &self, after: Option<DepartureCursor>, limit: usize,
     ) -> ReadResult<(Vec<DepartingKeeper>, Option<DepartureCursor>)> {
         self.require_public_head()?;
-        let heads = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
+        let heads = self.scoped_heads().ok_or(Cause::InvalidBasis)?;
         heads.departure_page(&self.log_ref(), after, limit).await
     }
 
@@ -449,7 +449,7 @@ impl DatabaseLog {
     /// advances the fence. A delayed installation loses its tag or keeps the hold.
     pub async fn fence_departure(&self) -> ReadResult<bool> {
         self.require_public_head()?;
-        let heads = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
+        let heads = self.scoped_heads().ok_or(Cause::InvalidBasis)?;
         heads.installations_clear(&self.log_ref()).await
     }
 
@@ -503,8 +503,8 @@ impl DatabaseLog {
         let valid = step::in_scope(kept.db.same_database(&self.db), valid_requests(&kept.members, owed));
         match release_step::may_ask(valid, self.owns_keepers_of(kept)) {
             release_step::Ask::Asks => {}
-            release_step::Ask::Mismatch => return Err(Refusal::InvalidBasis),
-            release_step::Ask::OtherPool => return Err(Refusal::NotInScope),
+            release_step::Ask::Mismatch => return Err(Cause::InvalidBasis),
+            release_step::Ask::OtherPool => return Err(Cause::NotInScope),
         }
         let answer = self.view.maintenance.release(&log_ref(&kept.db), kept.segment, owed).await?;
         released_members(answer, owed, self.db.cell.as_str(), recorded, kept.segment, kept.issued_by_ms, self.verifier.now())
@@ -517,8 +517,8 @@ impl DatabaseLog {
         let members = segment.members();
         let answer = self.view.maintenance.release(segment.log_ref(), segment.id, members).await?;
         match released_members(answer, members, self.db.cell.as_str(), &[], segment.id, segment.genesis.issued_ms(), self.verifier.now())? {
-            None => Err(Refusal::InvalidBasis),
-            Some(released) if released.is_empty() => Err(Refusal::Unreachable),
+            None => Err(Cause::InvalidBasis),
+            Some(released) if released.is_empty() => Err(Cause::Unreachable),
             Some(_) => Ok(()),
         }
     }
@@ -637,9 +637,9 @@ mod tests {
         assert!(!valid_requests(requested, &[member.clone(), member.clone()]));
         assert!(!valid_requests(requested, std::slice::from_ref(&other)));
         let duplicate = vec![(member.clone(), ReleaseReply::Answered), (member.clone(), ReleaseReply::Silent)];
-        assert!(matches!(judge(duplicate, evidence), Err(Refusal::Corrupted)));
-        assert!(matches!(judge(Vec::new(), evidence), Err(Refusal::Corrupted)));
-        assert!(matches!(judge(vec![(other, ReleaseReply::Silent)], evidence), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(duplicate, evidence), Err(Cause::Corrupted)));
+        assert!(matches!(judge(Vec::new(), evidence), Err(Cause::Corrupted)));
+        assert!(matches!(judge(vec![(other, ReleaseReply::Silent)], evidence), Err(Cause::Corrupted)));
     }
 
     #[tokio::test]
@@ -657,9 +657,9 @@ mod tests {
             released_members(ReleaseAnswer::Asked { replies }, &members, "c", evidence, SegmentId(1), 1, &TestIdentities::new())
         };
         let reply = |member: &Member| (member.clone(), ReleaseReply::Silent);
-        assert!(matches!(judge(vec![reply(&second), reply(&first)]), Err(Refusal::Corrupted)));
-        assert!(matches!(judge(vec![reply(&first)]), Err(Refusal::Corrupted)));
-        assert!(matches!(judge(vec![reply(&first), reply(&second), reply(&first)]), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(vec![reply(&second), reply(&first)]), Err(Cause::Corrupted)));
+        assert!(matches!(judge(vec![reply(&first)]), Err(Cause::Corrupted)));
+        assert!(matches!(judge(vec![reply(&first), reply(&second), reply(&first)]), Err(Cause::Corrupted)));
         let released = judge(vec![reply(&first), reply(&second)]).unwrap().unwrap();
         assert!(released.iter().map(MemberReleased::member).eq(members.iter()));
         assert!(released.iter().all(MemberReleased::store_destroyed));

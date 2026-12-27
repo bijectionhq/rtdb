@@ -12,8 +12,8 @@ use logkeeper_effects::Entropy;
 use logkeeper::NodePorts;
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, Birth, Checkpoint, Head, HeadReads as _, HeadVersion, Heads as _, Key32, LogId, LogRef, Lsn,
-    MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Pending, Predecessor, Record, Refusal as LogRefusal,
-    SealEnvelope, SegmentReads as _, SegmentRef, WriteError, Writer, root_digest,
+    MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Pending, Predecessor, Record, Cause as LogRefusal,
+    SealEnvelope, SegmentReads as _, SegmentRef, WriteFailure, Writer, root_digest,
 };
 use logkeeper_local::{InstallationId, LocalLog};
 use rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::{DecisionKind, FrameOpening, LocalPlace}};
@@ -210,7 +210,7 @@ async fn take_over(log: &LocalLog, log_ref: &LogRef, version: HeadVersion, effec
     for attempt in 0..ATTEMPTS {
         match log.seal(envelope.clone()).await {
             Ok(sealed) => return sealed.into_parts().1.ok_or_else(|| invalid("the seal gave no writer")),
-            Err(WriteError::Definite(LogRefusal::NotSilent { remaining_ms })) => {
+            Err(WriteFailure::Definite(LogRefusal::NotSilent { remaining_ms })) => {
                 if !step::another_seal(attempt, ATTEMPTS) { break; }
                 effects.sleep(logkeeper_contract::fence_retry_after(remaining_ms)).await;
             }
@@ -226,17 +226,17 @@ enum Sent {
     Unknown,
 }
 
-fn said(error: &WriteError) -> Said {
+fn said(error: &WriteFailure) -> Said {
     match error {
-        WriteError::Definite(LogRefusal::Busy) => Said::Busy,
-        WriteError::Definite(LogRefusal::Fenced) => Said::Fenced,
-        WriteError::Definite(_) => Said::Refused,
-        WriteError::Unknown(_) => Said::Unknown,
+        WriteFailure::Definite(LogRefusal::Busy) => Said::Busy,
+        WriteFailure::Definite(LogRefusal::Fenced) => Said::Fenced,
+        WriteFailure::Definite(_) => Said::Refused,
+        WriteFailure::Unknown(_) => Said::Unknown,
     }
 }
 
 /// What a sent append came to that the log did not acknowledge.
-fn failed(error: &WriteError) -> Sent {
+fn failed(error: &WriteFailure) -> Sent {
     match step::failure(said(error)) {
         Failure::Superseded => Sent::Refused(Refusal::Superseded),
         Failure::Excluded => Sent::Refused(Refusal::Excluded),
@@ -394,7 +394,7 @@ impl EmbeddedLog {
             segment.id, at, self.tip, LocalPlace::Opening, &record::opening_body(self.tip), self.entropy.as_ref(),
         )?;
         let records = vec![record];
-        let expected = AppendExpectation::for_records(segment.id, at, &records, None)
+        let expected = AppendExpectation::for_records(segment.id, at, &records)
             .ok_or_else(|| invalid("the segment has no room"))?;
         let (writer, sent) = self.client.run(move |log| async move {
             let sent = send(&log, writer.as_ref(), &expected, at, records).await;

@@ -9,7 +9,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{CheckpointEvidence, Head, Refusal};
+use logkeeper_contract::{CheckpointEvidence, Head, Cause};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut};
 use rtdb_dr_recovery::family_head::recovery::{cell::KeeperClock, witness::{ParkBinding, RecoveryWitness}};
@@ -179,7 +179,7 @@ impl WitnessBarriers {
         let Some(pool) = pool else { return Ok(false) };
         match self.logs.in_pool(&pool, db).await?.observe_head().await {
             Ok(_) => Ok(false),
-            Err(Refusal::NotFound) => Ok(true),
+            Err(Cause::NotFound) => Ok(true),
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(true),
             Err(error) => Err(rtdb_log::log_error(error)),
         }

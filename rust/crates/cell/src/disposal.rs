@@ -3,7 +3,7 @@ mod disposal_step;
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::{Checkpoint, Head, Refusal, Versioned};
+use logkeeper_contract::{Checkpoint, Head, Cause, Versioned};
 use rtdb_log::{DeadlineVerdict, KeeperTime, LastHead, PoolLog, WitnessedDeadline, log_error};
 use rtdb_log::{ended::{HeadEnd, LogEnded}, log_address, refusal::is_retired_unborn};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
@@ -658,7 +658,7 @@ impl DatabaseHeads for HeadRegisters {
         let address = self.records.placed(&self.cell, pool, db).await?;
         let head = match self.heads.read(&address).await {
             Ok(observed) => observed.into_head(),
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Cause::NotFound) => return Ok(None),
             Err(refusal) if is_retired_unborn(&refusal) => return Ok(Some(ObservedHead::RetiredUnborn)),
             Err(refusal) => return Err(log_error(refusal)),
         };

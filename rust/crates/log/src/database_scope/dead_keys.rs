@@ -9,7 +9,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod dead_key_step;
 
-use logkeeper_contract::{DeadKey, ListedSegmentKey, ReadResult, Refusal, SegmentId};
+use logkeeper_contract::{DeadKey, ListedSegmentKey, ReadResult, Cause, SegmentId};
 use rtdb_value::error::Result;
 
 use super::{DatabaseLog, EndedLog, PreBarrierAuthorization, segment_key_error_to_anomaly};
@@ -31,7 +31,7 @@ impl PreBarrierAuthorization {
 impl DatabaseLog {
     /// Refuses a log whose head reads go through a restore's private view.
     pub(super) fn require_public_head(&self) -> ReadResult<()> {
-        if dead_key_step::head_is_public(self.restore_turn().is_some()) { Ok(()) } else { Err(Refusal::InvalidBasis) }
+        if dead_key_step::head_is_public(self.restore_turn().is_some()) { Ok(()) } else { Err(Cause::InvalidBasis) }
     }
 
     /// The only place this crate deletes a segment key.

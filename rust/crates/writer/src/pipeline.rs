@@ -9,7 +9,7 @@ use {rtdb_keys::database_keys::DatabaseKeys, rtdb_token_issuer::{StoredTokenKeyR
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::{Limits, UnpublishedBudget};
-use logkeeper_contract::{Lsn, Refusal};
+use logkeeper_contract::{Lsn, Cause};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
@@ -684,7 +684,7 @@ impl WriterCore {
             .ok_or_else(rtdb_log::seal_pack::malformed)?;
         let frame = seat.log.acknowledged_frame(&segment, at, segment_end).await?
             .into_option_or_loss()?
-            .ok_or_else(|| rtdb_log::log_anomaly(Refusal::Unreachable))?;
+            .ok_or_else(|| rtdb_log::log_anomaly(Cause::Unreachable))?;
         let birth = rtdb_log::sealed_frame::SealedBirth::from_frame(frame)?;
         registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)
     }

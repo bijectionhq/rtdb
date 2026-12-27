@@ -109,7 +109,7 @@ impl Seats {
         if before.head.version.0 != expected_version || !log.holds_pool(&before.head) || identity.database_id != db.0 {
             return Err(head_moved(db, "the head to suspend has changed"));
         }
-        if log.scoped_heads().is_none() { return Err(log_error(Refusal::InvalidBasis)); }
+        if log.scoped_heads().is_none() { return Err(log_error(Cause::InvalidBasis)); }
         log.require_not_moving(&before.head).await.map_err(log_error)?;
         let standing = Standing::read_live(log, &before.head).await?;
         self.require_suspendable_writer(db, before, identity, standing)
@@ -138,7 +138,7 @@ impl Seats {
         &self, db: Db, log: &DatabaseLog, before: &HeadObservation, identity: SuspensionId, standing: Standing,
     ) -> Result<Versioned<Head>> {
         let at = before.head.value.recorded().0;
-        let successor = next_u64(before.head.version.0, || log_error(Refusal::Exhausted))?;
+        let successor = next_u64(before.head.version.0, || log_error(Cause::Exhausted))?;
         let recorded = if has_batch(at) { before.cut } else { Default::default() };
         let parked = ParkedCut {
             head_position: at, head_version: successor,
@@ -386,7 +386,7 @@ impl Seats {
         // arming maintenance or reporting a cover ranked above the head, so a superseded writer cannot pollute its successor.
         let current = self.still_cut(db, ready).await?;
         if parked.owes_maintenance { self.arm_maintenance(db).await?; }
-        let successor = next_u64(current.head.version.0, || log_error(Refusal::Exhausted))?;
+        let successor = next_u64(current.head.version.0, || log_error(Cause::Exhausted))?;
         self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;
         let cut = parked_cut(parked, successor);
         let control =

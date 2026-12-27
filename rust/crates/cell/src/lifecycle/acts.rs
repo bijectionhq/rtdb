@@ -368,8 +368,8 @@ pub enum Unsealed {
 
 impl Unsealed {
     /// What `error` of the one write of a seal says of it.
-    pub(crate) fn of(error: logkeeper_contract::WriteError) -> Self {
-        let definite = matches!(error, logkeeper_contract::WriteError::Definite(_));
+    pub(crate) fn of(error: logkeeper_contract::WriteFailure) -> Self {
+        let definite = matches!(error, logkeeper_contract::WriteFailure::Definite(_));
         let error = rtdb_log::write_error(error);
         if definite { Self::NotWritten(error) } else { Self::Unknown(error) }
     }

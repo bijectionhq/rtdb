@@ -12,8 +12,8 @@ pub(crate) use logkeeper_contract::{
     BatchSeal, BoxFuture, Checkpoint, CheckpointEvidence, Clock, DurablePoint, EndCause,
     FenceCertificate, Fresh, GroupId, GroupRef, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier,
     KeyDigest, LogRef, Lsn, Maintenance, Member, Next, NodeId as LogNode, AcceptedPage, Query, ReadResult,
-    Refusal, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
-    Witnessed, WriteError, WriteResult, Writer as LogWriter,
+    Cause, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
+    Witnessed, WriteFailure, WriteResult, Writer as LogWriter,
 };
 pub(crate) use rtdb_domain::placement::{DbRef, Scope};
 pub(crate) use rtdb_log::log_address;
@@ -255,18 +255,18 @@ struct Hooks {
     after_seal: Mutex<Option<LogHook>>,
     after_head: Mutex<Option<LogHook>>,
     forge: Mutex<Option<Forge>>,
-    faults: Mutex<HashMap<LogCall, VecDeque<WriteError>>>,
+    faults: Mutex<HashMap<LogCall, VecDeque<WriteFailure>>>,
 }
 
 impl Hooks {
-    fn fault(&self, call: LogCall) -> Option<WriteError> {
+    fn fault(&self, call: LogCall) -> Option<WriteFailure> {
         self.faults.lock().get_mut(&call)?.pop_front()
     }
 
-    fn refusal(&self, call: LogCall) -> Option<Refusal> {
+    fn refusal(&self, call: LogCall) -> Option<Cause> {
         self.fault(call).map(|error| match error {
-            WriteError::Definite(refusal) => refusal,
-            WriteError::Unknown(_) => Refusal::Unreachable,
+            WriteFailure::Definite(refusal) => refusal,
+            WriteFailure::Unknown(_) => Cause::Unreachable,
         })
     }
 }
@@ -344,7 +344,7 @@ impl TestLog {
         *self.hooks.forge.lock() = Some(Arc::new(forge));
     }
 
-    pub fn inject(&self, call: LogCall, error: WriteError) {
+    pub fn inject(&self, call: LogCall, error: WriteFailure) {
         self.hooks.faults.lock().entry(call).or_default().push_back(error);
     }
 

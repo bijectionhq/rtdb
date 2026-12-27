@@ -17,7 +17,7 @@ mod recovery_step;
 mod recovery_w36_step;
 pub(in crate::pipeline) use cursor::Serving;
 
-use logkeeper_contract::{BatchSeal, Refusal, Unknown, UnknownCause, WriteError};
+use logkeeper_contract::{BatchSeal, Cause, Unknown, UnknownCause, WriteFailure};
 use rtdb_log::{ends::SettledEnd, seat::RecoveryError, segment_log::SeatedLog};
 
 use super::*;
@@ -32,21 +32,21 @@ use recovery_step::{self as step, Advice, Hears};
 use recovery_w36_step::{AfterSettlement, LogRefusal};
 
 /// The two seals of a refusal that shows two histories, or the refusal as it was.
-fn equivocation(error: WriteError) -> std::result::Result<(Option<BatchSeal>, BatchSeal), WriteError> {
+fn equivocation(error: WriteFailure) -> std::result::Result<(Option<BatchSeal>, BatchSeal), WriteFailure> {
     match error {
-        WriteError::Definite(Refusal::Equivocated { held, sent })
-        | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => Ok((held.map(|held| *held), *sent)),
+        WriteFailure::Definite(Cause::Equivocated { held, sent })
+        | WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => Ok((held.map(|held| *held), *sent)),
         error => Err(error),
     }
 }
 
 impl Refused {
-    fn of(error: &WriteError) -> Self {
+    fn of(error: &WriteFailure) -> Self {
         match error {
-            WriteError::Unknown(_) => Self::Unknown,
-            WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced) => Self::Taken,
+            WriteFailure::Unknown(_) => Self::Unknown,
+            WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Fenced) => Self::Taken,
             error if rtdb_log::refusal::refused_by_quarantine(error) => Self::Quarantined,
-            WriteError::Definite(_) => Self::Other,
+            WriteFailure::Definite(_) => Self::Other,
         }
     }
 }
@@ -119,7 +119,7 @@ struct SeatRun {
     /// The end that the recovered append settled at.
     installed: Option<SettledEnd>,
     claimed: Option<cursor::Claim>,
-    roll_error: Option<WriteError>,
+    roll_error: Option<WriteFailure>,
 }
 
 impl SeatRun {
@@ -518,8 +518,8 @@ impl Writes<'_> {
     /// The packet remains in custody even if the read failed definitively.
     /// No later read of this history can recover a missing end. Give up the
     /// writer so its next owner can resolve requests by application receipt.
-    pub(in crate::pipeline) async fn settlement_refused(&mut self, refusal: Refusal) -> Anomaly {
-        if let Refusal::Equivocated { held, sent } = refusal {
+    pub(in crate::pipeline) async fn settlement_refused(&mut self, refusal: Cause) -> Anomaly {
+        if let Cause::Equivocated { held, sent } = refusal {
             return self.equivocated(held.map(|seal| *seal), *sent).await.with_prior_use_unknown();
         }
         let stops = rtdb_log::seat::settlement_stops_writer(&refusal);
@@ -626,7 +626,7 @@ impl Writes<'_> {
 
     /// The write error of a refused recovery, for the caller to judge. A refused settlement and two histories are dealt with
     /// here and end the recovery.
-    async fn unsettled_write(&mut self, error: RecoveryError) -> Result<WriteError> {
+    async fn unsettled_write(&mut self, error: RecoveryError) -> Result<WriteFailure> {
         let error = match error {
             RecoveryError::Settlement(refusal) => return Err(self.settlement_refused(refusal).await),
             RecoveryError::Write(error) => error,
@@ -675,13 +675,13 @@ impl Writes<'_> {
 
     /// Why a recovery ends at `step`, which asks for no outcome. A step that does ask is none to stop at, so the writer is
     /// withdrawn as for an outcome that no step asked for.
-    fn recovery_stopped(&mut self, step: SeatRecoveryStep, cause: RecoveryCause, roll_error: Option<WriteError>) -> Anomaly {
+    fn recovery_stopped(&mut self, step: SeatRecoveryStep, cause: RecoveryCause, roll_error: Option<WriteFailure>) -> Anomaly {
         match step {
             SeatRecoveryStep::Withdraw => {
                 self.withdraw_writer();
                 no_writer()
             }
-            SeatRecoveryStep::FailUnreachable => rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable),
+            SeatRecoveryStep::FailUnreachable => rtdb_log::log_error(logkeeper_contract::Cause::Unreachable),
             SeatRecoveryStep::FailRollError => roll_error.map_or_else(no_writer, rtdb_log::write_error),
             SeatRecoveryStep::Unasked | SeatRecoveryStep::RecoverAppend { .. } | SeatRecoveryStep::CheckUnfenced
                 | SeatRecoveryStep::RollSegment | SeatRecoveryStep::ReadFreshHead | SeatRecoveryStep::Proceed(_) => {
@@ -1203,7 +1203,7 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
-        let denied = db.writes().settlement_refused(Refusal::StorageDenied {
+        let denied = db.writes().settlement_refused(Cause::StorageDenied {
             operation: logkeeper_contract::ObjectOperation::Get, object: "packet".into(),
         }).await;
         assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
@@ -1217,10 +1217,10 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
-        let busy = db.writes().settlement_refused(Refusal::Busy).await;
+        let busy = db.writes().settlement_refused(Cause::Busy).await;
         assert!(busy.prior_use_unknown());
         assert!(db.seat.phase.recovering());
-        let missing = db.writes().settlement_refused(Refusal::EndUnrecorded).await;
+        let missing = db.writes().settlement_refused(Cause::EndUnrecorded).await;
         assert_eq!(missing.code, rtdb_log::errors::LOG_END_UNRECORDED);
         assert_eq!(missing.effect(), OutcomeEffect::MayHaveApplied);
         assert!(db.seat.phase.writer().is_none());
@@ -1424,7 +1424,7 @@ mod tests {
             let five_digest = prepared.frame_digest(1);
             let five_at = Lsn(start.0 + 1);
             let expectation = logkeeper_contract::AppendExpectation::for_records(
-                origin.id, start, &packet, prepared.witness_ceiling,
+                origin.id, start, &packet,
             ).unwrap();
             if holders.len() == 2 {
                 script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);

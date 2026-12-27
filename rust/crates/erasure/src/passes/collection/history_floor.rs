@@ -80,7 +80,7 @@ impl Reclamation<'_> {
             // The object of a parked root goes once a newer root replaces it. Every other failure to read it back stays one.
             let root = match rtdb_log::ProvenRoot::of_checkpoint(&StoredRoots(store), checkpoint).await {
                 Ok(root) => Some(root),
-                Err(rtdb_log::physical::Refusal::NotFound) => None,
+                Err(rtdb_log::physical::Cause::NotFound) => None,
                 Err(error) => return Err(rtdb_log::log_error(error)),
             };
             let descriptions = rtdb_reclaim_ledger::segment_description::SegmentDescriptions {

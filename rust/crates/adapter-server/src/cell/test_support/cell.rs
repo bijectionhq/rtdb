@@ -10,8 +10,8 @@ use bytes::Bytes;
 use logkeeper_contract::{
     AcceptedPage, BatchSeal, BoxFuture, Checkpoint, Clock, EvidenceVerifier, FenceCertificate, Fresh, GroupRef, Head,
     HeadReads, HeadVersion, Heads, KeyDigest, LogRef, Lsn, Maintenance, Member, Next, NodeId as LogNode, Query, ReadResult,
-    Refusal, SealEnvelope, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
-    Witnessed, WriteError, WriteResult, Writer as LogWriter,
+    Cause, SealEnvelope, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
+    Witnessed, WriteFailure, WriteResult, Writer as LogWriter,
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use parking_lot::Mutex;
@@ -217,18 +217,18 @@ struct Hooks {
     after_seal: Mutex<Option<LogHook>>,
     after_head: Mutex<Option<LogHook>>,
     forge: Mutex<Option<Forge>>,
-    faults: Mutex<HashMap<LogCall, VecDeque<WriteError>>>,
+    faults: Mutex<HashMap<LogCall, VecDeque<WriteFailure>>>,
 }
 
 impl Hooks {
-    fn fault(&self, call: LogCall) -> Option<WriteError> {
+    fn fault(&self, call: LogCall) -> Option<WriteFailure> {
         self.faults.lock().get_mut(&call)?.pop_front()
     }
 
-    fn refusal(&self, call: LogCall) -> Option<Refusal> {
+    fn refusal(&self, call: LogCall) -> Option<Cause> {
         self.fault(call).map(|error| match error {
-            WriteError::Definite(refusal) => refusal,
-            WriteError::Unknown(_) => Refusal::Unreachable,
+            WriteFailure::Definite(refusal) => refusal,
+            WriteFailure::Unknown(_) => Cause::Unreachable,
         })
     }
 }
@@ -309,7 +309,7 @@ impl TestLog {
         *self.hooks.forge.lock() = Some(Arc::new(forge));
     }
 
-    pub fn inject(&self, call: LogCall, error: WriteError) {
+    pub fn inject(&self, call: LogCall, error: WriteFailure) {
         self.hooks.faults.lock().entry(call).or_default().push_back(error);
     }
 

@@ -186,7 +186,7 @@ impl CellLogs {
         struct UnreachableClock;
         impl Clock for UnreachableClock {
             fn witness<'a>(&'a self, _group: &'a logkeeper_contract::GroupRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
-                Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) })
+                Box::pin(async { Err(logkeeper_contract::Cause::Unreachable) })
             }
         }
         let mut log = self.observer(db_id);

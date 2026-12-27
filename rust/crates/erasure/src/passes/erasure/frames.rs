@@ -8,7 +8,7 @@
 //! The birth root of a filtered fork keeps the fork's selection, sealed under the key of the birth record. It names rows, so
 //! it counts as a frame of the member: no answer here settles an erase while it opens ([`Collector::selection_held`]).
 
-use rtdb_log::physical::{Head, Lsn, Refusal, Versioned};
+use rtdb_log::physical::{Head, Lsn, Cause, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot, staged_selection::StagedSelection};
 use rtdb_log::{DatabaseLog, Witnessed, database_scope::HeldSegment};
 use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, segment_collection_frontier};
@@ -113,7 +113,7 @@ async fn head_of(log: &DatabaseLog) -> Result<Option<Versioned<Head>>> {
             log.check_head(&head.value).map_err(rtdb_log::log_error)?;
             Ok(Some(head))
         }
-        Err(Refusal::NotFound) => Ok(None),
+        Err(Cause::NotFound) => Ok(None),
         Err(error) => Err(rtdb_log::log_error(error)),
     }
 }
@@ -275,7 +275,7 @@ impl Collector {
                 Head::Open { .. } | Head::Sealed { .. } => Some(false),
                 Head::Ended { .. } => Some(true),
             },
-            Err(Refusal::NotFound) => None,
+            Err(Cause::NotFound) => None,
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
         if !frames_step::takes_record(ended) { return Ok(Standing::Settled); }

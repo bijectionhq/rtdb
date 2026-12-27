@@ -4,7 +4,7 @@
 //! few fields of it that name the order. The head is written with this order, and [`shown_order`] is the one way
 //! to it for a reader.
 
-use logkeeper_contract::Refusal;
+use logkeeper_contract::Cause;
 use rtdb_domain::end_order::EndOrder;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -39,10 +39,10 @@ struct Record {
 }
 
 /// The order in the `record` that an End selects. `None` for an End that no drop order made.
-pub fn stated_order(record: &[u8]) -> Result<Option<EndOrder>, Refusal> {
-    let selected: Selected = serde_json::from_slice(record).map_err(|_| Refusal::Corrupted)?;
+pub fn stated_order(record: &[u8]) -> Result<Option<EndOrder>, Cause> {
+    let selected: Selected = serde_json::from_slice(record).map_err(|_| Cause::Corrupted)?;
     let Some(kept) = selected.evidence.and_then(|evidence| evidence.named) else { return Ok(None) };
-    let Named { record, scope } = serde_json::from_str(kept.get()).map_err(|_| Refusal::Corrupted)?;
+    let Named { record, scope } = serde_json::from_str(kept.get()).map_err(|_| Cause::Corrupted)?;
     Ok(match choice::source(record.basis, scope) {
         Source::Unordered => None,
         Source::Recorded => Some(EndOrder::recorded(kept.get().as_bytes())),
@@ -52,11 +52,11 @@ pub fn stated_order(record: &[u8]) -> Result<Option<EndOrder>, Refusal> {
 }
 
 /// The order of an End whose head has `annex` and selects `record`. `Corrupted` where the head shows another one.
-pub fn shown_order(annex: &[u8], record: &[u8]) -> Result<Option<EndOrder>, Refusal> {
-    let shown = HeadAnnex::decode(annex).ok_or(Refusal::Corrupted)?.end_order;
+pub fn shown_order(annex: &[u8], record: &[u8]) -> Result<Option<EndOrder>, Cause> {
+    let shown = HeadAnnex::decode(annex).ok_or(Cause::Corrupted)?.end_order;
     let stated = stated_order(record)?;
     if !crate::scoped_head::order_matches(stated.map(|order| *order.bytes()), shown.map(|order| *order.bytes())) {
-        return Err(Refusal::Corrupted);
+        return Err(Cause::Corrupted);
     }
     Ok(stated)
 }
@@ -88,7 +88,7 @@ mod tests {
         let others = [ended("x"), ended("y"), json!("target_only")].map(|coverage| named(Value::Null, coverage, json!("Ordinary")));
         for (at, order) in others.iter().enumerate() { assert!(!others[..at].contains(order), "{at}"); }
 
-        assert_eq!(stated_order(&record(Value::Null, json!({ "later": {} }), json!("Ordinary"))), Err(Refusal::Corrupted));
+        assert_eq!(stated_order(&record(Value::Null, json!({ "later": {} }), json!("Ordinary"))), Err(Cause::Corrupted));
         for unordered in [
             json!({ "predecessor": 3 }), json!({ "predecessor": 3, "evidence": { "database": "x", "sealed_batch": null } }),
             json!({ "predecessor": 3, "evidence": { "Unbound": { "record": { "basis": "unbound" } } } }),
@@ -122,9 +122,9 @@ mod tests {
         let order = stated_order(&stated(5)).unwrap().unwrap();
         let annex = shows(Some(order));
         assert_eq!(shown_order(&annex, &stated(5)), Ok(Some(order)));
-        assert_eq!(shown_order(&annex, &stated(6)), Err(Refusal::Corrupted), "the order of another drop");
-        assert_eq!(shown_order(&annex, b"{}"), Err(Refusal::Corrupted), "a record without an order");
-        assert_eq!(shown_order(&shows(None), &stated(5)), Err(Refusal::Corrupted), "a head that shows no order");
+        assert_eq!(shown_order(&annex, &stated(6)), Err(Cause::Corrupted), "the order of another drop");
+        assert_eq!(shown_order(&annex, b"{}"), Err(Cause::Corrupted), "a record without an order");
+        assert_eq!(shown_order(&shows(None), &stated(5)), Err(Cause::Corrupted), "a head that shows no order");
         assert_eq!(shown_order(&shows(None), b"{}"), Ok(None));
     }
 }

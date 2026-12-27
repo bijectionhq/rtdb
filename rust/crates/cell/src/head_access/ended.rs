@@ -1,6 +1,6 @@
 //! The head of a database that may have ended, read through the pool that the head names.
 
-use logkeeper_contract::{Head, Refusal, Versioned};
+use logkeeper_contract::{Head, Cause, Versioned};
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
 use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
@@ -274,7 +274,7 @@ impl HeadAccess {
             let log = self.logs.of(&pool).await?.database(db.0);
             let head = match log.head().await {
                 Ok(head) => head,
-                Err(Refusal::NotFound) => return Ok(OwnHead::Absent),
+                Err(Cause::NotFound) => return Ok(OwnHead::Absent),
                 Err(error) if is_retired_unborn(&error) => return Ok(OwnHead::Unborn),
                 Err(error) => return Err(keeper_refusal(error)),
             };
@@ -284,7 +284,7 @@ impl HeadAccess {
                     return Ok(OwnHead::Settled(Box::new(SettledHead { pool, log, head })));
                 }
                 Look::Again(rest) => (pool, left) = (rtdb_cell_records::pool_name::holder(&head)?, rest),
-                Look::Moved => return Err(keeper_refusal(Refusal::Busy)),
+                Look::Moved => return Err(keeper_refusal(Cause::Busy)),
             }
         }
     }
@@ -371,7 +371,7 @@ async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
 
 /// The drop that `at` tells, under the order that the head shows.
 fn drop_of(at: EndedAt, shown: Option<EndOrder>) -> Result<Option<SelectedDrop>> {
-    if !ended_step::order_stands(at.ordered == Some(true), shown.is_some()) { return Err(keeper_refusal(Refusal::Corrupted)); }
+    if !ended_step::order_stands(at.ordered == Some(true), shown.is_some()) { return Err(keeper_refusal(Cause::Corrupted)); }
     Ok(at.unreadable_by_micros.map(|unreadable_by_micros| SelectedDrop {
         unreadable_by_micros, dropped_at_micros: at.dropped_at_micros,
         ordered: shown.map_or(DropOrdered::ByNobody, DropOrdered::By),

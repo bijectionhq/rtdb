@@ -2,7 +2,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, Head, HeadVersion, Lsn, Member, Predecessor, Refusal, SegmentId, SegmentRef, Versioned, Writer, root_digest,
+    BatchSeal, Checkpoint, Head, HeadVersion, Lsn, Member, Predecessor, Cause, SegmentId, SegmentRef, Versioned, Writer, root_digest,
 };
 use rtdb_log::{
     DatabaseLog, ProvenRoot, RootBasis, RootReadBack, RootedCheckpoint, SegmentKeyState, SegmentRetirementProbe, log_anomaly, write_anomaly,
@@ -182,9 +182,9 @@ async fn kept(log: &DatabaseLog, segment: &SegmentRef) -> Result<Kept> {
     }
 }
 
-fn unheld(refused: &Refusal) -> Unheld {
+fn unheld(refused: &Cause) -> Unheld {
     recovery_w33_step::unheld(
-        matches!(refused, Refusal::NotFound), matches!(refused, Refusal::Punctured), matches!(refused, Refusal::Lapsed),
+        matches!(refused, Cause::NotFound), matches!(refused, Cause::Punctured), matches!(refused, Cause::Lapsed),
     )
 }
 
@@ -221,7 +221,7 @@ pub async fn newest_rooted(store: &UnitStore, database: Uuid, segment: SegmentId
 /// The proof of the root of `checkpoint`. `None`: its object is gone, because a newer root replaced it.
 pub(crate) async fn proven_unless_replaced(roots: &dyn RootReadBack, checkpoint: &Checkpoint) -> logkeeper_contract::ReadResult<Option<ProvenRoot>> {
     let read = ProvenRoot::of_checkpoint(roots, checkpoint).await;
-    let gone = matches!(read, Err(Refusal::NotFound));
+    let gone = matches!(read, Err(Cause::NotFound));
     recovery_w41_step::proven_root(read, gone)
 }
 
@@ -675,7 +675,7 @@ impl Withdrawn {
                 // No fence sent by this call says nothing about a rival's successful seal.
                 // Keep HeadMoved distinct from an annex-only retry exhausted as Busy.
                 let withdrawn = match failed.error.definite() {
-                    Some(Refusal::HeadMoved { .. }) => None,
+                    Some(Cause::HeadMoved { .. }) => None,
                     _ => failed.writer.map(|writer| Withdrawn { log, writer }),
                 };
                 return Err(ResealRefused { anomaly: write_anomaly(failed.error), withdrawn });
@@ -803,17 +803,17 @@ mod tests {
         let successor = next.value.segment().unwrap();
 
         // Missing required predecessor genesis -> GENESIS_MISSING (never UNKNOWN_DATABASE).
-        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
+        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteFailure::Definite(Cause::NotFound));
         let missing = walk(&log, store.as_ref(), &successor).await.unwrap_err();
         assert_eq!(missing.code, crate::errors::GENESIS_MISSING);
 
         // Punctured required predecessor genesis -> GENESIS_MISSING.
-        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteFailure::Definite(Cause::Punctured));
         let punctured = walk(&log, store.as_ref(), &successor).await.unwrap_err();
         assert_eq!(punctured.code, crate::errors::GENESIS_MISSING);
 
         // Unreachable required predecessor -> LOG_UNAVAILABLE (retryable).
-        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Unreachable));
+        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteFailure::Definite(Cause::Unreachable));
         let unreachable = walk(&log, store.as_ref(), &successor).await.unwrap_err();
         assert_eq!(unreachable.code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
@@ -852,7 +852,7 @@ mod tests {
         let records = CollectionRecords::new(store.as_ref());
         // H1 (F13-P7-8): K_{S1} still Live while predecessor returns NotFound -> does not silently
         // break; records durable Pending retirement work and lets covered-root recovery succeed.
-        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
+        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteFailure::Definite(Cause::NotFound));
         let (root, tail) = walk(&log, store.as_ref(), &s2).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
@@ -954,7 +954,7 @@ mod tests {
 
         // 1. Moved pool with missing genesis (C12-11): S1 lives in pool-p, S2 is in pool-q;
         // missing genesis for S1 records durable Pending work without failing on pool mismatch.
-        faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
+        faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteFailure::Definite(Cause::NotFound));
         let (root, tail) = walk(&log_q, store.as_ref(), &s2).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
@@ -970,7 +970,7 @@ mod tests {
         rtdb_fold_persisted::durable_roots::put_birth_root(store_unsettled.as_ref(), db, &birth, None).await.unwrap();
         mem_keys.mark_unsettled_retirement(&log_q.log_ref(), s2.id);
         for _ in 0..2 {
-            faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+            faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteFailure::Definite(Cause::Punctured));
             let (root, tail) = walk(&log_q, store_unsettled.as_ref(), &s3).await.unwrap();
             assert_eq!(root, birth);
             assert!(tail.is_empty());
@@ -985,7 +985,7 @@ mod tests {
         // bounded pre-barrier drop pass.
         mem_keys.delete(&logkeeper_testkit::dead_key(&log_q.log_ref(), s2.id)).await.unwrap();
         let lists_before = counted_keys.counts.get("list");
-        faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteFailure::Definite(Cause::Punctured));
         let (root, tail) = walk(&log_q, store.as_ref(), &s3).await.unwrap();
         assert_eq!(root, birth);
         assert!(tail.is_empty());
@@ -1021,7 +1021,7 @@ mod tests {
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log.create(birth.root.clone()).await.unwrap();
         let (hot, writer) = wake_as(&log, created.version).await;
-        faults.inject(LogCall::Reseal, Refusal::Busy.into());
+        faults.inject(LogCall::Reseal, Cause::Busy.into());
         let busy = (Withdrawn { log, writer }).reseal(store.as_ref()).await.err().unwrap();
         assert_eq!(busy.anomaly.code, rtdb_log::errors::LOG_BUSY);
         let kept = busy.withdrawn.unwrap();

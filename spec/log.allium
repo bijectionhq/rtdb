@@ -33,7 +33,7 @@
 -- After successful successor installation, the same six positions persist in logical history even if the original page later becomes unreadable.
 -- Two signers can miss a minority acceptance above the cut, while a pre-fence quorum can already be effective before the next writer report.
 -- Prepared settlement checks the complete ordered partition before sampling sending authority.
--- Each range refines the positioned plain commitments and ceiling and matches the sending digest over the ordered input bytes.
+-- Each range refines the positioned plain commitments and matches the sending digest over the ordered input bytes.
 -- Under one WAL codec a valid ordinary body fixes the seal bytes, genesis, advance sequence and time bits as well as both records.
 -- A plain detached body does not identify a keeper or file generation.
 -- A covered ticket names the input to checkpoint installation, while a retained ticket is read at its original ordinal.
@@ -167,15 +167,17 @@
 -- A committed checkpoint also binds the span, previous chain and plaintext root. Its retained signature may predate commitment.
 -- A rolling writer whose final seal is the first batch of its segment must link that batch to the original chain seed.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
--- Every physical group of a bounded append carries the same inclusive keeper wall ceiling, including deferred groups.
+-- RTDB checks the same inclusive wall ceiling on each verified quorum, including deferred groups.
+-- A late quorum may have committed the packet.
+-- Retain the sending claim for settlement and withhold the acknowledgement and lease.
 -- Before reserving or sending any group, the splitter refuses an empty, discontinuous or unrepresentable position sequence as Malformed.
 -- The first position must have a predecessor and the last must have an exclusive successor, including in the final group of a split append.
 -- An oversized record at an otherwise valid position yields TooLarge before any group is sent.
 -- Each group takes the longest contiguous prefix within Logkeeper's record count limit and RTDB's 4 MiB payload limit.
 -- This partition minimizes the number of ordered sends subject to those limits.
--- Each physical send binds an immutable pre-reply expectation to the exact sending segment, requested range, plain commitment root and wall ceiling before awaiting any keeper reply.
+-- Each physical send binds an immutable pre-reply expectation to the exact sending segment, requested range, plain commitment root before awaiting any keeper reply.
 -- Refining the caller expectation with the writer claim expectation occurs before awaiting, and any mismatch marks the sending stand unknown and yields Unknown(Corrupted).
--- Only a cryptographically verified nonempty quorum acknowledgement matching the sending segment, writer binding, requested range, chain, links and ceiling yields a VerifiedAppend capability.
+-- Only a cryptographically verified nonempty quorum acknowledgement matching the sending segment, writer binding, requested range, chain and links yields a VerifiedAppend capability.
 -- Rejected, wrong-end, stale-tail, empty, over-ceiling or unbound replies never enter the verified prefix, never extend the head lease, never increment append capacity, never propagate clock bounds and never clear carried pending witnesses.
 -- A wrong-end reply with otherwise valid signatures on the sending segment yields Unknown(Unavailable); all other verification failures yield Unknown(Corrupted).
 -- Cancellation and a failed post-reply authority check retain the exact pre-reply claim on the sending stand for recovery.
@@ -186,7 +188,7 @@
 -- Each verified append group propagates its signed clock bounds, clears only pending witnesses carried within its verified range, and records its verified stamps; a batch reports the final verified group's stamps only when every group succeeds.
 -- A split append drives the seat's claimed groups concurrently and separates the verified committed prefix from any uncertain or definite-unsent suffix in position order.
 -- Completing a claimed batch releases the seat slots as its physical appends return.
--- Each sending opening retains one obligation per exact expectation, including its commitment and ceiling.
+-- Each sending opening retains one obligation per exact expectation, including its commitment.
 -- Verification and cancelled roll restoration upgrade uncertainty in place and never weaken verified evidence.
 -- Raw reply delivery or ordered group observation releases only that opening's matching verified obligation while it remains known.
 -- A cancelled roll restores its snapshot even across observation, merging with any intervening unknown claim before further observations.
@@ -361,6 +363,10 @@
 -- An owner-feed Malformed is a definite, non-retryable refusal of the request.
 -- A keeper's Malformed on quorum and segment paths counts as unavailable.
 -- Corrupted reports failed integrity checks on evidence, order, reply shape or the expiry floor.
+-- The scoped RTDB register owns the public head and the hidden restore base and working head.
+-- A restore claim selects its own view only for the matching database and installation.
+-- The client reads and conditionally replaces bytes by tag.
+-- Logkeeper owns its segment inventory and destroyed-store objects independently of the RTDB catalog.
 -- The register at head/<domain>/<hh>/<db:032x> is unique in the cell bucket, and its record decides the current pool.
 -- The first birth or unborn retirement occupies the single slot across all pools of the domain.
 -- A foreign cell or domain is refused before head or keeper I/O.

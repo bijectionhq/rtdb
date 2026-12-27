@@ -1,7 +1,7 @@
 //! The witnesses collection takes that a database's log has ended: in a drop, for its disposal, or in a declared loss
 //! that names a successor, for the release of its roots.
 
-use logkeeper_contract::{EndCause, Head, Lsn, ReadResult, Refusal, SealedCut, Versioned};
+use logkeeper_contract::{EndCause, Head, Lsn, ReadResult, Cause, SealedCut, Versioned};
 use rtdb_domain::placement::DbRef;
 use rtdb_store::register::{Cell, Db};
 
@@ -42,7 +42,7 @@ pub enum HeadEnd {
 
 /// How `head` ended, and `None` for a log that goes on. Nothing else tells one end from another.
 ///
-/// Refuses [`Refusal::Corrupted`] where the cause and the annex disagree, so a split or a loss whose annex is damaged or
+/// Refuses [`Cause::Corrupted`] where the cause and the annex disagree, so a split or a loss whose annex is damaged or
 /// absent never reads as a drop.
 pub fn head_end(head: &Versioned<Head>) -> ReadResult<Option<HeadEnd>> {
     Ok(ReadEnd::of(head)?.map(|read| read.end))
@@ -59,14 +59,14 @@ pub(crate) struct ReadEnd {
 impl ReadEnd {
     pub(crate) fn of(head: &Versioned<Head>) -> ReadResult<Option<Self>> {
         let Head::Ended { cut, cause } = &head.value else { return Ok(None) };
-        let HeadAnnex { last_masking, succession, .. } = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        let HeadAnnex { last_masking, succession, .. } = HeadAnnex::decode(&head.annex).ok_or(Cause::Corrupted)?;
         let memo = match cause {
             EndCause::Closed { memo, .. } => Some((memo, memo_of(memo.len(), memo.as_ref() == SPLIT_MEMO))),
             EndCause::Lost { .. } => None,
         };
-        let end = match end_of(memo, heirs(succession)).ok_or(Refusal::Corrupted)? {
+        let end = match end_of(memo, heirs(succession)).ok_or(Cause::Corrupted)? {
             End::Dropped => HeadEnd::Dropped,
-            End::Decided(memo) => HeadEnd::Decided(TerminalMemo::decode(memo).ok_or(Refusal::Corrupted)?),
+            End::Decided(memo) => HeadEnd::Decided(TerminalMemo::decode(memo).ok_or(Cause::Corrupted)?),
             End::Split(children) => HeadEnd::Split { children },
             End::Lost(successor) => HeadEnd::Lost { successor },
         };
@@ -172,7 +172,7 @@ impl LogEnded {
     pub async fn certify_held_tail(
         mut self, log: &crate::DatabaseLog, head: &Versioned<Head>, held: &logkeeper_contract::BatchSeal,
     ) -> Result<Self> {
-        let invalid = || crate::log_error(Refusal::InvalidBasis);
+        let invalid = || crate::log_error(Cause::InvalidBasis);
         if !tail_step::basis(
             self.db == log.database(), self.kind == EndKind::Dropped, self.end.0, held.last.0, log.holds_pool(head),
         ) || !head.value.matches_held_terminal(&log.log_ref(), held)
@@ -189,7 +189,7 @@ impl LogEnded {
         while let Some(position) = tail_step::next_position(through.0, self.end.0) {
             let at = Lsn(position);
             let batch = log.retained_frame_batch(&segment, at, Some(self.end)).await?
-                .into_option_or_loss()?.ok_or_else(|| crate::log_error(Refusal::Busy))?;
+                .into_option_or_loss()?.ok_or_else(|| crate::log_error(Cause::Busy))?;
             let seal = batch.witness().seal.ok_or_else(invalid)?;
             let linked = batch.witness().genesis == segment.genesis && seal.previous == chain;
             if !tail_step::extends(through.0, self.end.0, seal.previous_last.0, seal.last.0, linked, seal.reseals(held)) {
@@ -401,7 +401,7 @@ mod tests {
             with(&closed(b""), &split(&[2, 3])), with(&closed(b""), &lost(Some(2))), with(&decided_head(), &split(&[2, 3])),
             with(&lost(Some(2)), &split(&[2, 3])), with(&split(&[2, 3]), &lost(Some(2))), closed(b"other memo"),
         ] {
-            assert_eq!(head_end(&damaged), Err(Refusal::Corrupted), "{damaged:?}");
+            assert_eq!(head_end(&damaged), Err(Cause::Corrupted), "{damaged:?}");
             assert!(LogEnded::checked(Uuid::from_u128(1), EndWitness::Drop(&damaged)).is_err());
         }
     }

@@ -10,7 +10,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Refusal category returned by `SegmentReads::read` during `SegmentLog::page`.
+/// Cause category returned by `SegmentReads::read` during `SegmentLog::page`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -58,7 +58,7 @@ pub fn page_read_step(kind: PageReadKind, has_sealed_end: bool) -> PageReadStep 
     }
 }
 
-/// Decision when `trimmed_read` classifies a `Refusal::Trimmed` during `SegmentLog::page`.
+/// Decision when `trimmed_read` classifies a `Cause::Trimmed` during `SegmentLog::page`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -208,7 +208,7 @@ pub fn idle_seal_valid(same_last: bool, seal_verified: bool) -> bool {
     same_last && seal_verified
 }
 
-/// Normalized refusal tag for mapping `logkeeper_contract::Refusal` into `SegmentLogError`.
+/// Normalized refusal tag for mapping `logkeeper_contract::Cause` into `SegmentLogError`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

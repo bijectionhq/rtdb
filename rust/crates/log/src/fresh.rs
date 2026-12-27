@@ -18,7 +18,7 @@ mod fresh_step;
 use std::sync::{Arc, Mutex, Weak};
 
 use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
-use logkeeper_contract::{Fresh, Head, Lsn, Refusal, SegmentId};
+use logkeeper_contract::{Fresh, Head, Lsn, Cause, SegmentId};
 use crate::DatabaseLog;
 use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
@@ -47,7 +47,7 @@ impl FreshCut {
     }
 }
 
-type RoundRead = BoxFuture<'static, std::result::Result<Fresh, Refusal>>;
+type RoundRead = BoxFuture<'static, std::result::Result<Fresh, Cause>>;
 type Round = Shared<RoundRead>;
 
 struct RegisteredRound {

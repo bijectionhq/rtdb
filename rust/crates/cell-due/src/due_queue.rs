@@ -1039,7 +1039,7 @@ impl DueRegisters<'_> {
             && !index.value.get(&item).is_some_and(|entry| entry.generation == work.generation)
             && cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_none()
         {
-            return Err(rtdb_log::log_error(rtdb_log::physical::Refusal::Busy));
+            return Err(rtdb_log::log_error(rtdb_log::physical::Cause::Busy));
         }
         self.publish(pool, shard, key, at).await
     }

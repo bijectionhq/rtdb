@@ -62,7 +62,7 @@ impl DatabaseHeads for LogHeads {
         match self.0.database(db.0).head().await {
             Ok(head) => Ok(Some(ObservedHead::Head { head, drop: None })),
             Err(refusal) if is_retired_unborn(&refusal) => Ok(Some(ObservedHead::RetiredUnborn)),
-            Err(Refusal::NotFound) => Ok(None),
+            Err(Cause::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -484,7 +484,7 @@ mod drop_record_tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use logkeeper_contract::{BoxFuture, Clock, GroupRef, ReadResult, Refusal, Witnessed as KeeperWitnessed};
+    use logkeeper_contract::{BoxFuture, Clock, GroupRef, ReadResult, Cause, Witnessed as KeeperWitnessed};
     use rtdb_log::{CellLimits, DatabaseLog, KeeperTime, memory::KeeperCell};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
@@ -498,7 +498,7 @@ mod drop_record_tests {
 
     impl Clock for UnreachableClock {
         fn witness<'a>(&'a self, _group: &'a GroupRef) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
-            Box::pin(async { Err(Refusal::Unreachable) })
+            Box::pin(async { Err(Cause::Unreachable) })
         }
     }
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_value::coord::HOME_OWNER;
-use rtdb_log::physical::{Head, Refusal, WriteError};
+use rtdb_log::physical::{Head, Cause, WriteFailure};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_attachment::timer::{EventTimer, TimerId};
@@ -302,7 +302,7 @@ async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, 
         let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
         if annex.has_pending_row_deadline_append() {
             match log.settle_row_deadline_append(observed).await {
-                Ok(_) | Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. })) => continue,
+                Ok(_) | Err(WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Ended { .. })) => continue,
                 Err(error) => return Err(rtdb_log::write_error(error)),
             }
         }
@@ -314,14 +314,14 @@ async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, 
             let before = observed.version;
             match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?).await {
                 Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => {}
-                Ok(_) | Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. })) => continue,
+                Ok(_) | Err(WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Ended { .. })) => continue,
                 Err(error) => return Err(rtdb_log::write_error(error)),
             }
         }
         let (timers, fired) = named.unnamed(&copies);
         if clear_unnamed(registers, &timers, &fired).await? { return Ok(()); }
     }
-    Err(rtdb_log::log_error(Refusal::Busy))
+    Err(rtdb_log::log_error(Cause::Busy))
 }
 
 /// What the slots of one head keep in its pool.
@@ -391,7 +391,7 @@ pub async fn holds_deadline_of(
 ) -> Result<NamedDeadlines> {
     let head = match log.head().await {
         Ok(head) => head,
-        Err(Refusal::NotFound) => return Ok(NamedDeadlines::NotKnown),
+        Err(Cause::NotFound) => return Ok(NamedDeadlines::NotKnown),
         Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => return Ok(NamedDeadlines::NotKnown),
         Err(error) => return Err(rtdb_log::log_error(error)),
     };
@@ -413,7 +413,7 @@ async fn clear_copies(
     let head = match log {
         Some(log) => match log.head().await {
             Ok(head) => Some(head),
-            Err(Refusal::NotFound) => None,
+            Err(Cause::NotFound) => None,
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => None,
             Err(error) => return Err(rtdb_log::log_error(error)),
         },
@@ -446,7 +446,7 @@ async fn clear_copies(
             if ended { return Ok(EndedCopies::Stored); }
             match log.settle_row_deadline_append(head).await {
                 Ok(settled) => head = settled,
-                Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
+                Err(WriteFailure::Definite(Cause::HeadMoved { current } | Cause::Ended { current })) => head = *current,
                 Err(error) => return Err(rtdb_log::write_error(error)),
             }
             continue;
@@ -464,7 +464,7 @@ async fn clear_copies(
                 match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?.step(roots, scrubbed)).await {
                     // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
                     Ok(_) => return Ok(EndedCopies::Stored),
-                    Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
+                    Err(WriteFailure::Definite(Cause::HeadMoved { current } | Cause::Ended { current })) => head = *current,
                     Err(error) => return Err(rtdb_log::write_error(error)),
                 }
                 continue;
@@ -493,7 +493,7 @@ async fn clear_copies(
             match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?).await {
                 Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => moved,
                 Ok(_) => return Ok(EndedCopies::Stored),
-                Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => { head = *current; continue; }
+                Err(WriteFailure::Definite(Cause::HeadMoved { current } | Cause::Ended { current })) => { head = *current; continue; }
                 Err(error) => return Err(rtdb_log::write_error(error)),
             }
         };
@@ -578,10 +578,10 @@ async fn fire_timer(
     let log = logs.database(db.0);
     let controls = registers.control_records();
     let cell = Cell::new(log.db.cell.as_str());
-    if controls.holds_incoming_dues(&cell, pool, db).await? { return Err(rtdb_log::log_error(Refusal::Busy)); }
+    if controls.holds_incoming_dues(&cell, pool, db).await? { return Err(rtdb_log::log_error(Cause::Busy)); }
     // Adoption stages invitations before it publishes the destination head.
     let mut observed = log.head().await.map_err(|error| {
-        rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })
+        rtdb_log::log_error(if error == Cause::NotFound { Cause::Busy } else { error })
     })?;
 
     for _ in 0..8 {
@@ -597,10 +597,10 @@ async fn fire_timer(
         let roots = match RowDeadlineHead::from_head(&observed) {
             Ok(RowDeadlineHead::Open(roots)) => roots,
             Ok(_) => return Ok(true),
-            Err(Refusal::Busy) => {
+            Err(Cause::Busy) => {
                 match log.settle_row_deadline_append(observed).await {
                     Ok(settled) => observed = settled,
-                    Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) =>
+                    Err(WriteFailure::Definite(Cause::HeadMoved { current } | Cause::Ended { current })) =>
                         observed = *current,
                     Err(error) => return Err(rtdb_log::write_error(error)),
                 }
@@ -628,12 +628,12 @@ async fn fire_timer(
         registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;
         match log.publish_fired_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.step(roots, next)).await {
             Ok(_) => return Ok(true),
-            Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) =>
+            Err(WriteFailure::Definite(Cause::HeadMoved { current } | Cause::Ended { current })) =>
                 observed = *current,
             Err(error) => return Err(rtdb_log::write_error(error)),
         }
     }
-    Err(rtdb_log::log_error(Refusal::Busy))
+    Err(rtdb_log::log_error(Cause::Busy))
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_PAYLOAD, message) }

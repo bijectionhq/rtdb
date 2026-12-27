@@ -390,7 +390,7 @@ mod tests {
                     for _ in 0..2 { assert_eq!(registers.retire_unborn(order.clone()).await.unwrap(), retired); }
                     let other = RetireUnborn { decision: [3; 32], ..order };
                     assert!(matches!(registers.retire_unborn(other).await,
-                        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::FORK_DISPOSITION.name));
+                        Err(WriteFailure::Definite(Cause::Exists))));
                     assert!(log.birth(&db, Birth::empty(db.log, [9; 32])).await.is_err());
                     assert!(crate::refusal::is_retired_unborn(&registers.read(&child, None).await.unwrap_err()));
                     assert_eq!(registers.unborn_receipt(&child).await.unwrap(), Some(receipt));
@@ -404,7 +404,7 @@ mod tests {
                 if id == 42 {
                     assert_eq!(registers.retire_unborn(order).await.unwrap(), RetireUnbornOutcome::Occupied(head.clone()));
                 } else {
-                    assert_eq!(log.birth(&db, Birth::empty(db.log, [9; 32])).await, Err(WriteError::Definite(Refusal::Exists)));
+                    assert_eq!(log.birth(&db, Birth::empty(db.log, [9; 32])).await, Err(WriteFailure::Definite(Cause::Exists)));
                 }
                 assert_eq!(registers.store.get(&key).await.unwrap().unwrap().0, stored(&head));
                 for (name, empty) in registers.birth_slots(&db).unwrap() {

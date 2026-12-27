@@ -107,7 +107,7 @@ impl Claim {
             return None;
         }
         let last_commitment = Self::signed_commitment(records, last)?;
-        let expectation = AppendExpectation::for_records(origin.id, at, records, None)?;
+        let expectation = AppendExpectation::for_records(origin.id, at, records)?;
         let tip = Self::proposed_tip(prior, header, expectation.last(), records.len())?;
         Some(Self { origin, expectation, tip, last_commitment })
     }

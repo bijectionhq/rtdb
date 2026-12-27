@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use logkeeper_effects::Monotonic;
 
-use logkeeper_contract::{Head, Lsn, NO_ROOT, Refusal, Versioned};
+use logkeeper_contract::{Head, Lsn, NO_ROOT, Cause, Versioned};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_domain::placement::DbRef;
 use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
@@ -266,7 +266,7 @@ pub(crate) async fn observed_line(
                 rtdb_erasure::errors::SEAL_UNAVAILABLE, "The root that the database was born on is not readable here",
             ))?;
             let image = StoredRoots(roots).image_of_head(&log.db, &observed.head).await?
-                .ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;
+                .ok_or_else(|| keeper_refusal(Cause::Corrupted))?;
             birth_root_line(&image.decode()?).map(Some)
         }
         _ => Ok(None),
@@ -288,7 +288,7 @@ fn birth_root_line(root: &ColdRoot) -> Result<FrameCoordinates> {
         ColdRoot::Fork(fork) => fork.line(),
         ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
         // A flushed root follows a commit, whose writer put the birth into the head first.
-        ColdRoot::Root(_) => Err(keeper_refusal(Refusal::Unreachable)),
+        ColdRoot::Root(_) => Err(keeper_refusal(Cause::Unreachable)),
     }
 }
 
@@ -317,10 +317,10 @@ impl HeadAccess {
         self.logs.of(&Pool::new(pool)).await?.require_region().map(drop)
     }
 
-    fn classify_judged_head(head: &std::result::Result<Versioned<Head>, Refusal>) -> head_access_step::JudgedHeadOutcome {
+    fn classify_judged_head(head: &std::result::Result<Versioned<Head>, Cause>) -> head_access_step::JudgedHeadOutcome {
         let is_end = head.as_ref().is_ok_and(|head| matches!(head.value, Head::Ended { .. }));
         let retired_unborn = head.as_ref().is_err_and(is_retired_unborn);
-        let is_not_found = matches!(head, Err(Refusal::NotFound));
+        let is_not_found = matches!(head, Err(Cause::NotFound));
         head_access_step::judged_head_outcome(head.is_ok(), is_end, retired_unborn, is_not_found)
     }
 
@@ -536,7 +536,7 @@ impl HeadAccess {
     ) -> std::result::Result<SealedHold, SealedChangesError> {
         let database = database.uuid();
         if reader.views.pool().as_str() != pool {
-            return Err(SealedChangesError::Read(keeper_refusal(Refusal::Unreachable)));
+            return Err(SealedChangesError::Read(keeper_refusal(Cause::Unreachable)));
         }
         let db = Db(database);
         self.require_unquarantined(reader.views.pool(), db).await?;
@@ -555,7 +555,7 @@ impl HeadAccess {
     ) -> std::result::Result<Versioned<Head>, SealedChangesError> {
         let head = match log.head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => {
+            Err(Cause::NotFound) => {
                 return Err(SealedChangesError::Gone(head_evidence::headless(&self.registers.control_records(), &self.cell, db).await?));
             }
             Err(error) => return Err(SealedChangesError::Read(keeper_refusal(error))),
@@ -682,7 +682,7 @@ impl HeadAccess {
     pub async fn open_owner_archive(
         &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase,
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {
-        if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
+        if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Cause::Unreachable).into()); }
         self.open_owner_feed_archive(reader, pool, database).await
     }
 
@@ -755,7 +755,7 @@ impl HeadAccess {
     ) -> Result<NameGone> {
         match self.logs.of(pool).await?.database(db.0).head().await {
             Ok(head) if matches!(head.value, Head::Ended { .. }) => head_evidence::ended(records, &self.cell, db, &head).await,
-            Ok(_) | Err(Refusal::NotFound) => Ok(head_evidence::told_by_name(db, state)),
+            Ok(_) | Err(Cause::NotFound) => Ok(head_evidence::told_by_name(db, state)),
             Err(error) if is_retired_unborn(&error) => Ok(NameGone::Unknown),
             Err(error) => Err(keeper_refusal(error)),
         }
@@ -788,7 +788,7 @@ impl HeadAccess {
         &self, reader: &ForkFilterReader, pool: &str, child: ForkOpening, writer_epoch: Option<u64>,
     ) -> Result<Option<ForkBirthProof>> {
         let database = child.uuid();
-        if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
+        if reader.pool.as_str() != pool { return Err(keeper_refusal(Cause::Unreachable)); }
         let db = Db(database);
         self.require_unquarantined(&reader.pool, db).await?;
         let pool = self.logs.of(&reader.pool).await?;
@@ -797,7 +797,7 @@ impl HeadAccess {
         match filter_step::filter_head(matches!(current.head.value, Head::Ended { .. }), pool.database(database).holds_pool(&current.head)) {
             filter_step::FilterHead::Opens => {}
             filter_step::FilterHead::Ended => return Err(Anomaly::ended()),
-            filter_step::FilterHead::Elsewhere => return Err(keeper_refusal(Refusal::NotInScope)),
+            filter_step::FilterHead::Elsewhere => return Err(keeper_refusal(Cause::NotInScope)),
         }
         if let Some(epoch) = writer_epoch {
             head_evidence::require_scope(&pool, db, &current, epoch).await?;
@@ -832,7 +832,7 @@ impl HeadAccess {
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(Served::Gone(
+            Err(Cause::NotFound) => return Ok(Served::Gone(
                 head_evidence::headless(&self.registers.control_records(), &self.cell, Db(database)).await?,
             )),
             Err(error) => return Err(keeper_refusal(error)),
@@ -893,7 +893,7 @@ impl HeadAccess {
                 opened.terms() == terms,
                 writer_ok,
             ) {
-                return Err(keeper_refusal(Refusal::Corrupted));
+                return Err(keeper_refusal(Cause::Corrupted));
             }
         }
         Ok((binding, birth))
@@ -935,7 +935,7 @@ impl HeadAccess {
         match &head.value {
             Head::Ended { .. } => head_evidence::feed_end(head)?
                 .map(FeedStanding::Ended)
-                .ok_or_else(|| keeper_refusal(Refusal::Corrupted)),
+                .ok_or_else(|| keeper_refusal(Cause::Corrupted)),
             Head::Open { .. } | Head::Sealed { .. } =>
                 decode_feed_standing(&annex.control_body(ControlKind::Standing).map_err(keeper_refusal)?),
         }
@@ -947,7 +947,7 @@ impl HeadAccess {
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Cause::NotFound) => return Ok(None),
             Err(error) => return Err(keeper_refusal(error)),
         };
         if !log.holds_pool(&observed.head) {
@@ -957,7 +957,7 @@ impl HeadAccess {
         let Some((feed_key, seal)) = self.feed_head_key_and_seal(&log, database, &observed).await? else {
             return Ok(None);
         };
-        let annex = HeadAnnex::decode(&head.annex).ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;
+        let annex = HeadAnnex::decode(&head.annex).ok_or_else(|| keeper_refusal(Cause::Corrupted))?;
         let standing = Self::feed_head_standing(head, &annex)?;
         // An unreadable birth refuses the read. Left out, a fork would be told as a database that was never forked.
         let birth = observed.birth(&log.db).map_err(keeper_refusal)?
@@ -1038,7 +1038,7 @@ impl HeadAccess {
     ) -> Result<Option<rtdb_cell_records::records::RouteRecord>> {
         let head = match log.head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Cause::NotFound) => return Ok(None),
             Err(error) => return Err(keeper_refusal(error)),
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
@@ -1113,7 +1113,7 @@ impl SealHistoryRead {
     }
 }
 
-pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }
+pub fn keeper_refusal(error: Cause) -> Anomaly { rtdb_log::log_error(error) }
 
 #[cfg(test)]
 mod tests {

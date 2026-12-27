@@ -28,7 +28,7 @@ impl BuggifySweepStats {
 
     /// The counts so far, with a zero for each site of the program that no run reached.
     pub fn stats(&self) -> BuggifyReport {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone().with_known()
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone().with_known(&fault_sites::Catalogue::linked())
     }
 }
 

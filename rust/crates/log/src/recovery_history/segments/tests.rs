@@ -353,7 +353,7 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     home.set_observe_override(log.log_ref().log, segment, None);
     let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap().unwrap();
     let refusal = other.retire_segment_recovery(acknowledgement, base, end).await.unwrap_err();
-    assert_eq!(refusal.code, crate::log_error(Refusal::InvalidBasis).code);
+    assert_eq!(refusal.code, crate::log_error(Cause::InvalidBasis).code);
     assert!(archive.get(unrelated.as_str()).await.unwrap().is_none());
     assert!(!archive.get(manifest.as_str()).await.unwrap().unwrap().0.is_empty());
 
@@ -397,7 +397,7 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
     let fixture = ClosedFixture::new();
     let archive = Arc::new(Archive(MemoryRegisters::new()));
 
-    for (third, expected) in [(None, Refusal::Unreachable), (Some(SegRefusal::Busy), Refusal::Busy)] {
+    for (third, expected) in [(None, Cause::Unreachable), (Some(SegRefusal::Busy), Cause::Busy)] {
         let mut replies = std::collections::HashMap::from([
             (KeeperId(1), SegRefusal::Fenced), (KeeperId(2), SegRefusal::Fenced),
         ]);
@@ -418,7 +418,7 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
     });
     let trimmed = SegmentShipper::new(trimmed_port, RecoveryHistory::new(archive.clone()));
     let error = trimmed.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
-    assert_eq!(error.code, crate::log_error(Refusal::Trimmed { base: Lsn(3) }).code);
+    assert_eq!(error.code, crate::log_error(Cause::Trimmed { base: Lsn(3) }).code);
 
     // One member's trim base is no floor, whichever member reports it.
     for keeper in 1..=3 {
@@ -427,13 +427,13 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
         });
         let shipper = SegmentShipper::new(port, RecoveryHistory::new(archive.clone()));
         let error = shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
-        assert_eq!(error.code, crate::log_error(Refusal::Unreachable).code);
+        assert_eq!(error.code, crate::log_error(Cause::Unreachable).code);
     }
 
     // A quorum of failed checks condemns the segment. One member's does not.
     let Predecessor::Segment { seal: Some(batch_seal), .. } = &fixture.successor.genesis.predecessor else { unreachable!() };
     for vote in [SegRefusal::Forged, SegRefusal::WriterUnbound, SegRefusal::PlainRootMismatch { seal: *batch_seal }] {
-        for (members, expected) in [(1, Refusal::Unreachable), (2, Refusal::Corrupted)] {
+        for (members, expected) in [(1, Cause::Unreachable), (2, Cause::Corrupted)] {
             let mismatch_port = Arc::new(RefusingKeeperPort {
                 replies: (1..=members).map(|keeper| (KeeperId(keeper), vote.clone())).collect(),
             });
@@ -452,5 +452,5 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
     });
     let out_of_scope = SegmentShipper::new(scope_port, RecoveryHistory::new(archive));
     let error = out_of_scope.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
-    assert_eq!(error.code, crate::log_error(Refusal::NotInScope).code);
+    assert_eq!(error.code, crate::log_error(Cause::NotInScope).code);
 }

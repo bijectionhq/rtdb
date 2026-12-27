@@ -206,7 +206,7 @@ impl StandingScope {
         let observed = self.log.observe_head().await.map_err(unobserved)?;
         rtdb_log::checked_head(&self.log, &observed.head.value)?;
         if !self.log.holds_pool(&observed.head) {
-            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::NotInScope));
+            return Err(rtdb_log::log_error(logkeeper_contract::Cause::NotInScope));
         }
         require_live(&observed.head)?;
         // read_live checks the move fence on this exact head before decoding the annex.
@@ -216,9 +216,9 @@ impl StandingScope {
 }
 
 /// Why a database has no head to observe.
-fn unobserved(refusal: logkeeper_contract::Refusal) -> Anomaly {
+fn unobserved(refusal: logkeeper_contract::Cause) -> Anomaly {
     match refusal {
-        logkeeper_contract::Refusal::NotFound => Anomaly::gone("The database does not exist"),
+        logkeeper_contract::Cause::NotFound => Anomaly::gone("The database does not exist"),
         refusal => rtdb_log::log_error(refusal),
     }
 }
@@ -273,7 +273,7 @@ async fn checked_at(
     pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db: Db, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
 ) -> Result<CheckedReader> {
     let read = log.database(db.0);
-    if !read.holds_pool(&head) { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
+    if !read.holds_pool(&head) { return Err(log_error(logkeeper_contract::Cause::NotInScope)); }
     rtdb_log::checked_head(&read, &head.value)?;
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
     let buffers = opener.buffers();
@@ -401,7 +401,7 @@ pub async fn open_push_replica(
     let read = log.database(db.0);
     let head = read.head().await.map_err(log_error)?;
     if !read.holds_pool(&head) {
-        return Err(log_error(logkeeper_contract::Refusal::NotInScope));
+        return Err(log_error(logkeeper_contract::Cause::NotInScope));
     }
     rtdb_log::checked_head(&read, &head.value)?;
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;

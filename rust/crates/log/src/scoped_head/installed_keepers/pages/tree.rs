@@ -672,7 +672,7 @@ mod tests {
         }
         registers.write_directory(&db, &directory, tag).await.unwrap().unwrap();
         assert!(registers.installations_clear(&db).await.is_err());
-        assert_eq!(registers.installed_keepers(&db).await, Err(Refusal::Corrupted));
+        assert_eq!(registers.installed_keepers(&db).await, Err(Cause::Corrupted));
     }
 
     #[tokio::test]

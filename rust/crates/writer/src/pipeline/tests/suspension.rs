@@ -150,7 +150,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
 
 #[tokio::test]
 async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_incident() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_contract::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -161,7 +161,7 @@ async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_inc
     let fence = writer.head().cut().basis.position();
     writer.apply_transaction(&put(2, 2, "slipped through")).await.unwrap();
     let incidents = cell.incidents.count(crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL);
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::NotFound));
     let planted = writer.write_view().erasures_only_between(fence, u64::MAX).await.unwrap_err();
     assert!(planted.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::NonEraseRecord)), "{planted:?}");
     assert!(planted.context.get("position").and_then(|at| at.as_u64()).is_some_and(|at| at > fence), "it names the record");

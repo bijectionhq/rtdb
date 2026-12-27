@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    Birth, BoxFuture, Head, HeadVersion, Heads, LogRef, Next, NodeId, Refusal, SealEnvelope, Sealed, Versioned, WriteError, WriteResult,
+    Birth, BoxFuture, Head, HeadVersion, Heads, LogRef, Next, NodeId, Cause, SealEnvelope, Sealed, Versioned, WriteFailure, WriteResult,
 };
 use rtdb_domain::{names::CellName, placement::{DbRef, PoolId}};
 use rtdb_value::error::Result;
@@ -58,11 +58,11 @@ impl NodeHeads {
 
     pub(crate) fn probe(&self) -> &DbRef { &self.probe }
 
-    fn require(&self, log: &LogRef, act: Act) -> std::result::Result<(), Refusal> {
+    fn require(&self, log: &LogRef, act: Act) -> std::result::Result<(), Cause> {
         match reach::reach(reach::own_log(*log == log_ref(&self.served), *log == log_ref(&self.probe)), matches!(self.life, Life::Ended), act) {
             Reach::Allowed => Ok(()),
-            Reach::OtherLog => Err(Refusal::NotInScope),
-            Reach::WrongLife => Err(Refusal::InvalidBasis),
+            Reach::OtherLog => Err(Cause::NotInScope),
+            Reach::WrongLife => Err(Cause::InvalidBasis),
         }
     }
 }
@@ -71,11 +71,11 @@ impl Heads for NodeHeads {
     fn birth<'a>(&'a self, log: &'a LogRef, birth: Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
         Box::pin(async move {
             self.require(log, Act::Birth)?;
-            let Life::Runs(row) = &self.life else { return Err(Refusal::InvalidBasis.into()) };
+            let Life::Runs(row) = &self.life else { return Err(Cause::InvalidBasis.into()) };
             if let Err(error) = row.write().await {
                 tracing::warn!(code = %error.code.name, "The row of this node's own logs could not be written, so none is born");
                 // Nothing was sent to the head register.
-                return Err(WriteError::Definite(Refusal::Unreachable));
+                return Err(WriteFailure::Definite(Cause::Unreachable));
             }
             self.heads.birth(log, birth).await
         })
@@ -91,7 +91,7 @@ impl Heads for NodeHeads {
 
     /// Neither log has an annex.
     fn set_annex<'a>(&'a self, _: &'a LogRef, _: HeadVersion, _: Bytes) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
-        Box::pin(std::future::ready(Err(Refusal::InvalidBasis.into())))
+        Box::pin(std::future::ready(Err(Cause::InvalidBasis.into())))
     }
 }
 
@@ -134,7 +134,7 @@ mod tests {
         let row = Arc::new(Row { up: AtomicBool::new(false) });
         let heads = NodeHeads::running(log.clone(), row.clone(), cell, pool, NodeId(1));
         let db = log_ref(heads.served());
-        assert!(matches!(heads.birth(&db, birth(&db)).await, Err(WriteError::Definite(Refusal::Unreachable))));
+        assert!(matches!(heads.birth(&db, birth(&db)).await, Err(WriteFailure::Definite(Cause::Unreachable))));
         assert!(log.head(&db).await.unwrap().is_none());
         row.up.store(true, Ordering::Relaxed);
         heads.birth(&db, birth(&db)).await.unwrap();
@@ -148,14 +148,14 @@ mod tests {
         let row = Arc::new(Row { up: AtomicBool::new(true) });
         let running = NodeHeads::running(log.clone(), row, cell.clone(), pool.clone(), NodeId(1));
         let other = log_ref(&node_served_log(cell.clone(), pool.clone(), NodeId(2)));
-        assert!(matches!(running.birth(&other, birth(&other)).await, Err(WriteError::Definite(Refusal::NotInScope))));
+        assert!(matches!(running.birth(&other, birth(&other)).await, Err(WriteFailure::Definite(Cause::NotInScope))));
         let db = log_ref(running.served());
         let born = running.birth(&db, birth(&db)).await.unwrap();
         let end = || SealEnvelope::new(&db, born.version, Next::End(Ending::Closed { expected_end: Lsn(0), memo: Bytes::new() }));
-        assert!(matches!(running.seal(end()).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+        assert!(matches!(running.seal(end()).await, Err(WriteFailure::Definite(Cause::InvalidBasis))));
         let ended = NodeHeads::ended(log.clone(), cell, pool, NodeId(1));
         let probe = log_ref(ended.probe());
-        assert!(matches!(ended.birth(&probe, birth(&probe)).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+        assert!(matches!(ended.birth(&probe, birth(&probe)).await, Err(WriteFailure::Definite(Cause::InvalidBasis))));
         ended.seal(end()).await.unwrap();
         assert!(matches!(log.head(&db).await.unwrap().unwrap().value, Head::Ended { .. }));
     }

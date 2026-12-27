@@ -19,8 +19,8 @@ mod storage_law;
 
 use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::{
-    Checkpoint, EndCause, Head, Head as Register, HeadRecord, HeadVersion, KeeperId, Lsn, Predecessor, Record, Refusal, SealedCut, SegmentId,
-    SegmentRef, WriteError,
+    Checkpoint, EndCause, Head, Head as Register, HeadRecord, HeadVersion, KeeperId, Lsn, Predecessor, Record, Cause, SealedCut, SegmentId,
+    SegmentRef, WriteFailure,
 };
 use rtdb_log::{ended::{HeadEnd, head_end}, lost_end::LostEnd};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
@@ -322,7 +322,7 @@ async fn a_parks_drop_verifies_its_checkpoint_against_the_stored_root_and_erases
     assert!(matches!(parked.head.value, Head::Sealed { .. }));
     assert!(parked.last_seal.0 > awake.last_seal.0);
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park's drop deleted S1's K_S");
-    assert_eq!(node.read_segment(&SegmentRef::new(genesis), Lsn(1)).await, Err(Refusal::Punctured));
+    assert_eq!(node.read_segment(&SegmentRef::new(genesis), Lsn(1)).await, Err(Cause::Punctured));
 
     let session = node.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "parked")]));
@@ -1517,7 +1517,7 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     assert!(matches!(head(&node, db).await, Head::Sealed { .. }));
     assert_eq!(cell.segment_key(POOL, db, segment).await.unwrap(), SegmentKey::Retired);
     let segment_ref = SegmentRef::new(genesis);
-    assert_eq!(node.read_segment(&segment_ref, Lsn(1)).await, Err(Refusal::Punctured));
+    assert_eq!(node.read_segment(&segment_ref, Lsn(1)).await, Err(Cause::Punctured));
 
     let after = cell.stored(POOL, kept, segment).await.unwrap().unwrap();
     assert!(
@@ -1916,7 +1916,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     ).await.err().unwrap();
     assert!(error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::HeadMoved)));
     assert!(matches!(log.seal_hot_at(expected).await,
-        Err(WriteError::Definite(Refusal::HeadMoved { current })) if *current == revised
+        Err(WriteFailure::Definite(Cause::HeadMoved { current })) if *current == revised
     ));
     assert_eq!(log.head().await.unwrap(), revised);
     assert!(second.seats().held(db).is_none());
@@ -1960,7 +1960,7 @@ async fn a_takeover_decided_before_a_quarantine_never_erases_it() {
 
     let log = second.log().database(db.0);
     assert!(matches!(log.seal_hot_decided(&judged).await,
-        Err(WriteError::Definite(Refusal::HeadMoved { current })) if *current == marked
+        Err(WriteFailure::Definite(Cause::HeadMoved { current })) if *current == marked
     ));
     let refused = second.wake(db).await.err().expect("a quarantined database seats no writer");
     assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
@@ -2674,7 +2674,7 @@ async fn an_idle_awake_databases_roll_drops_the_old_segment_and_its_log_copy() {
     let s2 = rolled_past(&node, db, s1).await;
     assert!(retired(&cell, db, s1).await, "the roll's flush covers and drops S1, with no write after it");
     assert!(serving_keeps_its_key(&cell, &node, db, s2).await, "S2, or the segment a later roll put in its place, keeps its K_S");
-    assert_eq!(node.read_segment(&SegmentRef::new(g1), Lsn(1)).await, Err(Refusal::Punctured), "the erased row's log copy is unreadable");
+    assert_eq!(node.read_segment(&SegmentRef::new(g1), Lsn(1)).await, Err(Cause::Punctured), "the erased row's log copy is unreadable");
     assert_eq!(written(&node, db).await, BTreeMap::new(), "the erased row reads absent, from the root");
     node.kill().await;
 }
@@ -3296,18 +3296,18 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
     assert!(short.through < end, "S1 was written past the short checkpoint");
     // RTDB reads the root of the checkpoint back before it names it, and Logkeeper then weighs its coverage.
     let refused = node.drop_segment(&cell, &segment, &short).await;
-    assert!(matches!(refused, Err(WriteError::Definite(Refusal::Needed { .. } | Refusal::NotFound))),
+    assert!(matches!(refused, Err(WriteFailure::Definite(Cause::Needed { .. } | Cause::NotFound))),
         "no checkpoint covers E(S1), and the refusal is definite: {refused:?}");
 
     // At or past E(S1), on S2, naming a root that no root object holds: nothing proves that root, so the checkpoint vouches for nothing.
     let covering = newest_checkpoint_from(&cell, db, end).await;
     let unrooted = Checkpoint { opaque_root_digest: [7; 32], ..covering };
     assert!(unrooted.through >= end);
-    assert_eq!(node.drop_segment(&cell, &segment, &unrooted).await, Err(WriteError::Definite(Refusal::NotFound)));
+    assert_eq!(node.drop_segment(&cell, &segment, &unrooted).await, Err(WriteFailure::Definite(Cause::NotFound)));
 
     // The roll's own flush covers E(S1) and drops it: the refusals above stand whether or not it already has.
     assert!(retired(&cell, db, s1).await, "the writer drops S1 under its own covering checkpoint");
-    assert_eq!(node.read_segment(&segment, Lsn(1)).await, Err(Refusal::Punctured));
+    assert_eq!(node.read_segment(&segment, Lsn(1)).await, Err(Cause::Punctured));
     node.kill().await;
 }
 
@@ -3923,7 +3923,7 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
     for (child, _, plan) in attempts {
         let refused = node.seats().birth(child, &plan, terms(), BirthAdmission::Replay).await.unwrap_err();
         assert_eq!(refused.code.name, rtdb_value::error::GONE, "{refused:?}");
-        assert!(matches!(node.log().database(child.0).head().await, Err(logkeeper_contract::Refusal::NotFound)));
+        assert!(matches!(node.log().database(child.0).head().await, Err(logkeeper_contract::Cause::NotFound)));
         assert!(!lineage::has_child(&cell.objects(), parent.0, child.0).await.unwrap());
     }
     node.kill().await;
@@ -3977,7 +3977,7 @@ async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so()
         let refused = node.acts().prepare_fork(child, fork.clone()).await.unwrap_err();
         if refused.code == FORK_ID_SPENT { answered = Some(refused); break; }
         assert!(!closed, "a closed parent makes the refusal final: {refused:?}");
-        assert!(matches!(slot(&node).head().await, Err(logkeeper_contract::Refusal::NotFound)), "an open refusal fences nothing");
+        assert!(matches!(slot(&node).head().await, Err(logkeeper_contract::Cause::NotFound)), "an open refusal fences nothing");
         node.dispose_due().await.unwrap();
     }
     assert!(answered.expect("the disposal closes the parent").message.unwrap().contains(&child.to_string()));

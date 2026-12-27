@@ -4,8 +4,8 @@ use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, Orderin
 
 use futures::future::BoxFuture;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, Digest32, LeaseStart, Lsn, Pending, ReadResult, Record, Refusal, ResealFailed, SegmentRef, Stamps, TenureSigner,
-    WriteError, WriteResult, Writer,
+    BatchSeal, Checkpoint, Digest32, LeaseStart, Lsn, Pending, ReadResult, Record, Cause, ResealFailed, SegmentRef, Stamps, TenureSigner,
+    WriteFailure, WriteResult, Writer,
 };
 use tokio::sync::{oneshot, watch};
 
@@ -66,13 +66,13 @@ impl Writer for GatedWriter {
             self.inner.ready().await;
         })
     }
-    fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
+    fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> {
         if *self.gate.full.borrow() {
             self.gate.busy.send_modify(|busy| *busy += 1);
-            return Err(WriteError::Definite(Refusal::Busy));
+            return Err(WriteFailure::Definite(Cause::Busy));
         }
         let len = records.len();
-        let pending = self.inner.append_with_ceiling(at, records, max_wall_us, start)?;
+        let pending = self.inner.append(at, records, start)?;
         if self.gate.fills.swap(false, Ordering::AcqRel) { self.gate.fill(true); }
         if !self.gate.armed.load(Ordering::Acquire) {
             return Ok(pending);

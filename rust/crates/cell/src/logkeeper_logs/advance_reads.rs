@@ -25,7 +25,7 @@ use std::{collections::HashMap, hash::Hash, sync::{Arc, Weak}, time::Duration};
 use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use logkeeper_contract::{
     AdvanceRouting, AdvanceStream, FeedKeyRange, GroupFeed, HeldAdvance, KeeperId, Lsn, MAX_ADVANCE_HOLD_MS, OwnerCursor, ReadResult,
-    Refusal, SegmentId,
+    Cause, SegmentId,
 };
 use parking_lot::Mutex;
 use rtdb_domain::placement::DbRef;
@@ -104,7 +104,7 @@ pub(super) async fn held_wait<T: OwnerTails + ?Sized>(tails: Arc<T>, range: Feed
         let again = route == refused_on;
         let held_on = match routed(route, owned, again) {
             Routed::Left => return Ok(AdvanceWait::Advanced),
-            Routed::Refused => return Err(ReadRangeError::KeeperRefused(Refusal::Busy)),
+            Routed::Refused => return Err(ReadRangeError::KeeperRefused(Cause::Busy)),
             Routed::Hold(route) => route,
         };
         if let Some(wait) = told(tails.hold(held_on.0, &cursor, HOLD).await) {
@@ -124,7 +124,7 @@ async fn current_route<T: OwnerTails + ?Sized>(
 
 /// What the answer of the owner tells the subscribers, or nothing where the owner was busy.
 fn told(answer: ReadResult<HeldAdvance>) -> Option<HeldWait> {
-    let busy = matches!(answer, Err(Refusal::Busy));
+    let busy = matches!(answer, Err(Cause::Busy));
     let advanced = answer.map(|held| match held {
         HeldAdvance::Advanced { .. } => true,
         HeldAdvance::Elapsed => false,

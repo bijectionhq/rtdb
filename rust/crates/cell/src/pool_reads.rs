@@ -157,12 +157,12 @@ impl PoolReads {
     }
 
     async fn head_seen(&self, db: Db) -> Result<HeadSeen> {
-        use logkeeper_contract::{Head, Refusal};
+        use logkeeper_contract::{Head, Cause};
 
         match self.log.database(db.0).head().await {
             Ok(head) if matches!(head.value, Head::Ended { .. }) => Ok(HeadSeen::Ended),
             Ok(_) => Ok(HeadSeen::Live),
-            Err(Refusal::NotFound) => Ok(HeadSeen::Absent),
+            Err(Cause::NotFound) => Ok(HeadSeen::Absent),
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(HeadSeen::Ended),
             Err(error) => Err(log_error(error)),
         }

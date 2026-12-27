@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_contract::{ClusterId, GroupId, Head, KeyDigest, LogRef, Lsn, Next, NodeId as LogNode, Record, Refusal, WriteError};
+use logkeeper_contract::{ClusterId, GroupId, Head, KeyDigest, LogRef, Lsn, Next, NodeId as LogNode, Record, Cause, WriteFailure};
 use logkeeper_net::Discovery;
 use logkeeper_proto::{Bucket as _, Objects as _};
 use logkeeper_proto::{Admission, HintState, KeeperHint, NamedBuckets, index_hint, provision_zone};
@@ -102,7 +102,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
     let inventory = keys.retirement_inventory(&log.owner.scope).unwrap().unwrap();
     let error = keys.follow_retirement(&log.owner.scope, log.log, segment).await.unwrap_err();
-    assert_eq!(retirement_error(error), rtdb_log::log_error(Refusal::Busy));
+    assert_eq!(retirement_error(error), rtdb_log::log_error(Cause::Busy));
     assert_eq!(inventory.unretired_page(log.log, None, 1).await.unwrap().segments, vec![segment]);
     assert_eq!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 
@@ -293,7 +293,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
 
     let root = hint_members_key("cell", &logkeeper_contract::Zone::new("euw1-az1").unwrap(), HintBucket::ROOT);
     objects.lost.set(root).unwrap();
-    assert_eq!(tier.refresh_keepers().await, Err(Refusal::Corrupted),
+    assert_eq!(tier.refresh_keepers().await, Err(Cause::Corrupted),
         "a provisioned zone root the store answers absent fails the refresh, never reads as an empty zone");
 }
 
@@ -315,7 +315,7 @@ async fn a_configured_zone_no_keeper_provisioned_fails_the_refresh_instead_of_re
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
         rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap();
-    assert_eq!(tier.refresh_keepers().await, Err(Refusal::Corrupted));
+    assert_eq!(tier.refresh_keepers().await, Err(Cause::Corrupted));
 }
 
 async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
@@ -452,7 +452,7 @@ async fn one_node_reads_foreign_segments_in_domain_and_refuses_foreign_birth() {
     let page = foreign.segments().read(&segment, Lsn(1), 1).await.unwrap();
     assert_eq!(page.records[0].1.bytes, Bytes::from_static(b"row"));
     let unused = reader.database(uuid::Uuid::from_u128(2));
-    assert_eq!(unused.create(Bytes::from_static(b"empty")).await, Err(WriteError::Definite(Refusal::NotInScope)));
+    assert_eq!(unused.create(Bytes::from_static(b"empty")).await, Err(WriteFailure::Definite(Cause::NotInScope)));
 }
 
 #[tokio::test]
@@ -506,10 +506,10 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     assert_eq!(logkeeper::locator::head_key(&from.log_ref()), logkeeper::locator::head_key(&to.log_ref()));
     assert_eq!(logkeeper::locator::head_prefix(&to.log_ref().owner.scope), "head/domain/");
     assert_eq!(from.head().await.unwrap(), adopted);
-    assert!(matches!(from.create(Bytes::new()).await, Err(logkeeper_contract::WriteError::Definite(Refusal::Exists))));
+    assert!(matches!(from.create(Bytes::new()).await, Err(logkeeper_contract::WriteFailure::Definite(Cause::Exists))));
     let mut foreign = to.log_ref();
     foreign.owner.scope = logkeeper_contract::ScopeId::new("other-domain").unwrap();
-    assert_eq!(to.head_reads().head(&foreign).await, Err(Refusal::NotInScope));
+    assert_eq!(to.head_reads().head(&foreign).await, Err(Cause::NotInScope));
 
     let raw = logkeeper::Objects::get(
         logs.head_objects.as_ref(), &logkeeper::locator::head_key(&to.log_ref()),
@@ -567,8 +567,8 @@ async fn pool_feed_authenticates_the_predecessor_roster_and_tip() {
     assert_eq!(verifier.verify_genesis(&genesis), Ok(()));
     let Predecessor::Segment { seal: Some(tip), .. } = &mut genesis.predecessor else { unreachable!() };
     tip.signature.0[0] ^= 1;
-    assert_eq!(verifier.verify_genesis(&genesis), Err(Refusal::Corrupted));
-    assert_eq!(db.check_head(&Head::open(genesis)), Err(Refusal::Corrupted));
+    assert_eq!(verifier.verify_genesis(&genesis), Err(Cause::Corrupted));
+    assert_eq!(db.check_head(&Head::open(genesis)), Err(Cause::Corrupted));
 }
 
 #[tokio::test]

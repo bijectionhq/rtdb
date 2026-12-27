@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects};
 use logkeeper::locator::head_key;
-use logkeeper_contract::{EMPTY_CHAIN, Head, Lsn, NO_ROOT, Next, NodeId, Refusal, chain_base, root_digest};
+use logkeeper_contract::{EMPTY_CHAIN, Head, Lsn, NO_ROOT, Next, NodeId, Cause, chain_base, root_digest};
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 use prost::Message as _;
 use crate::protocol::seal_evidence::decode;
@@ -493,7 +493,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
 
 async fn private_restore_retry() {
     use logkeeper::{Condition, RegisterError, Objects, Tag};
-    use logkeeper_contract::{BoxFuture, HeadVersion, Refusal};
+    use logkeeper_contract::{BoxFuture, HeadVersion, Cause};
     use rtdb_fold_persisted::durable_roots::ColdImage;
     use rtdb_writer::recovery::Won;
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
@@ -610,7 +610,7 @@ async fn private_restore_retry() {
     let failed = restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None, None).await.unwrap_err();
     assert!(store.after.lock().unwrap().is_none(), "the restore failed before publication: {failed:?}");
     drop(restorer);
-    assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
+    assert_eq!(log.head_with_epoch().await, Err(Cause::Busy));
     let (_, prepared, _) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
     assert!(prepared.version > predecessor.version && matches!(prepared.value, Head::Sealed { .. }));
 
@@ -1119,7 +1119,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
 
     #[async_trait::async_trait]
     impl KeeperAdvanceSource for RepairSource {
-        async fn lookup(&self, _selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
+        async fn lookup(&self, _selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Cause> {
             Ok(vec![RangeRef {
                 range_id: self.range_id.clone(),
                 start_cursor: RangeCursor {
@@ -2602,7 +2602,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let segment = writer.segment().clone();
     let bytes = 9i64.to_be_bytes();
     let records = vec![evidence_record(segment.id, &bytes)];
-    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &records, None).unwrap();
+    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &records).unwrap();
     let end = writer.send(Lsn(1), records).unwrap()
         .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
     let seal = writer.committed_seal(Lsn(1)).unwrap();
@@ -2676,7 +2676,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let writer_ref = writer.as_ref().unwrap();
     let writer_segment = writer_ref.segment().clone();
     let records = vec![evidence_record(writer_segment.id, &9i64.to_be_bytes())];
-    let expected = logkeeper_contract::AppendExpectation::for_records(writer_segment.id, Lsn(1), &records, None).unwrap();
+    let expected = logkeeper_contract::AppendExpectation::for_records(writer_segment.id, Lsn(1), &records).unwrap();
     let at = writer_ref.send(Lsn(1), records).unwrap()
         .resolve_verified(&writer_segment, &expected, &*fixture.memory.identities()).await.unwrap().end();
     let continuation = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), hot.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
@@ -2766,7 +2766,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let segment = writer.segment().clone();
     let bytes = 9i64.to_be_bytes();
     let records = vec![evidence_record(segment.id, &bytes)];
-    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &records, None).unwrap();
+    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &records).unwrap();
     let end = writer.send(Lsn(1), records).unwrap()
         .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
     let root = ColdRoot::Root(RootRef {

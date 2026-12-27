@@ -6,7 +6,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, FeedKey, Head, Lsn, Refusal, Versioned, WriteError};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, FeedKey, Head, Lsn, Cause, Versioned, WriteFailure};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
@@ -484,7 +484,7 @@ impl Seats {
         let roots = self.birth_deadline_roots(&registered, &folded, Succession::from(fork.purpose)).await?;
         let occupied = match log.create_with_feed_key(image.root, super::birth::unpublished(&log, roots)?, feed_key).ours().await {
             Ok(_) => false,
-            Err(WriteError::Definite(Refusal::Exists)) => true,
+            Err(WriteFailure::Definite(Cause::Exists)) => true,
             Err(error) => return Err(write_error(error)),
         };
         let observed = self.standing_child_head(child).await?;
@@ -499,7 +499,7 @@ impl Seats {
 
     /// The head that stands for `child` after an adoption. An ended one refuses the claim.
     async fn standing_child_head(&self, child: Db) -> Result<rtdb_log::scoped_head::HeadObservation> {
-        let observed = self.observe(child).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
+        let observed = self.observe(child).await?.ok_or_else(|| log_error(Cause::Corrupted))?;
         if fork_step::adopted_head_is_ended(matches!(observed.head.value, Head::Ended { .. })) {
             return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
         }

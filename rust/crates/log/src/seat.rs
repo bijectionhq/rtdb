@@ -12,9 +12,9 @@ use std::{
 use logkeeper_effects::Monotonic;
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
-    DurablePoint, EndCause, Head, HeadLease, HeadVersion, EvidenceVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, Sealed,
+    DurablePoint, EndCause, Head, HeadLease, HeadVersion, EvidenceVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Cause, Sealed,
     SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
-    VerifiedAppendError, Versioned, WriteError, WriteResult, Writer,
+    VerifiedAppendError, Versioned, WriteFailure, WriteResult, Writer,
 };
 use rtdb_frame_evidence::writer_evidence::segment_genesis_digest;
 use rtdb_effects::plan::{MayStop, drive};
@@ -149,7 +149,7 @@ pub struct Seat {
 /// One packet that an opening still owes an answer for.
 type RetainedClaim = claims::Retained<AppendExpectation>;
 
-impl MayStop<Refusal> for RetainedClaim {}
+impl MayStop<Cause> for RetainedClaim {}
 
 /// Where a seat's capability writes and the segments below it that its reads reach: one value, which a roll replaces
 /// whole, so a reader never sees a segment without the tail that leads to it.
@@ -187,25 +187,25 @@ pub struct Stand {
 /// when the evidence read itself failed definitively.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecoveryError {
-    Write(WriteError),
-    Settlement(Refusal),
+    Write(WriteFailure),
+    Settlement(Cause),
 }
 
 /// A later settlement pass cannot fix missing history, restore storage
 /// permissions, or resolve conflicting signatures. Keep custody and stop.
-pub fn settlement_stops_writer(refusal: &Refusal) -> bool {
+pub fn settlement_stops_writer(refusal: &Cause) -> bool {
     seat_w32_step::terminal_settlement(
-        matches!(refusal, Refusal::EndUnrecorded), matches!(refusal, Refusal::StorageDenied { .. }),
-        matches!(refusal, Refusal::Equivocated { .. }),
+        matches!(refusal, Cause::EndUnrecorded), matches!(refusal, Cause::StorageDenied { .. }),
+        matches!(refusal, Cause::Equivocated { .. }),
     )
 }
 
-impl From<WriteError> for RecoveryError {
-    fn from(error: WriteError) -> Self { Self::Write(error) }
+impl From<WriteFailure> for RecoveryError {
+    fn from(error: WriteFailure) -> Self { Self::Write(error) }
 }
 
-impl From<Refusal> for RecoveryError {
-    fn from(refusal: Refusal) -> Self { Self::Write(WriteError::Definite(refusal)) }
+impl From<Cause> for RecoveryError {
+    fn from(refusal: Cause) -> Self { Self::Write(WriteFailure::Definite(refusal)) }
 }
 
 /// How [`Seat::recover_append`] settled the unknown appends of its segment.
@@ -440,8 +440,8 @@ impl Stand {
         let rolled = self.rolled_end(from).map(|end| end.0);
         match selection::prior_roll(self.fence_seen(), rolled, self.owns_segment(from)) {
             selection::PriorRoll::Ended(end) => Ok(Lsn(end)),
-            selection::PriorRoll::Unknown => Err(WriteError::unknown(UnknownCause::Append)),
-            selection::PriorRoll::Fenced => Err(Refusal::Fenced.into()),
+            selection::PriorRoll::Unknown => Err(WriteFailure::unknown(UnknownCause::Append)),
+            selection::PriorRoll::Fenced => Err(Cause::Fenced.into()),
         }
     }
 
@@ -482,11 +482,11 @@ impl Seat {
 
     pub(crate) fn bind_origin(&self, log: &DatabaseLog, epoch: u64) -> WriteResult<&DatabaseLog> {
         if *self.stand().segment.log_ref() != log.log_ref() {
-            return Err(Refusal::Fenced.into());
+            return Err(Cause::Fenced.into());
         }
         let (origin, sending_epoch) = self.settlement_origin.get_or_init(|| (log.clone(), epoch));
         if !turn::tenure_holds(true, Some((*sending_epoch, origin.db == log.db)), epoch) {
-            return Err(Refusal::Fenced.into());
+            return Err(Cause::Fenced.into());
         }
         Ok(origin)
     }
@@ -538,7 +538,7 @@ impl Seat {
         let linked = if let Some(continued) = continues {
             let child = log.head().await.map_err(crate::log_error)?;
             if child.version != decided.version {
-                return Ok(Err(Refusal::HeadMoved { current: Box::new(child) }.into()));
+                return Ok(Err(Cause::HeadMoved { current: Box::new(child) }.into()));
             }
             log.check_head(&child.value).map_err(crate::log_error)?;
             if !matches!(&child.value, Head::Sealed { .. }) {
@@ -624,9 +624,9 @@ impl Seat {
             || installed.value != Head::open(writer.segment().genesis.clone())
             || observed.head.version < installed.version
         {
-            return Err(Refusal::Fenced);
+            return Err(Cause::Fenced);
         }
-        let named = observed.opened_by(writer.as_ref()).ok_or(Refusal::Fenced)?;
+        let named = observed.opened_by(writer.as_ref()).ok_or(Cause::Fenced)?;
         let mut seat = Self::new(writer, tail, runtime_now);
         seat.settlement_origin = std::sync::OnceLock::from((log.clone(), named.epoch()));
         let clock = Arc::clone(&log.monotonic);
@@ -769,7 +769,7 @@ impl Seat {
     /// verifies the exact active segment at the epoch this seat holds, where the register records epochs. A caller that
     /// acts at another epoch is refused.
     pub async fn observe_head_at(&self, log: &DatabaseLog, epoch: u64) -> ReadResult<(rtdb_value::coord::WriterEpoch, bool)> {
-        let held = self.held_tenure(log, epoch).ok_or(Refusal::Fenced)?;
+        let held = self.held_tenure(log, epoch).ok_or(Cause::Fenced)?;
         let _capability = self.held.read().await;
         let observed = log.observe_head().await?;
         let stand = self.stand();
@@ -827,7 +827,7 @@ impl Seat {
         kind: AppendKind,
         verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
-        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
+        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteFailure::Definite(Cause::Busy))?;
         self.send_on(held, at, Claimed::raw(records), kind, None, verifier).await
     }
 
@@ -840,7 +840,7 @@ impl Seat {
         max_wall_us: Option<i64>,
         verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
-        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
+        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteFailure::Definite(Cause::Busy))?;
         self.send_group_on_held(held, None, group, kind, max_wall_us, verifier).await
     }
 
@@ -854,7 +854,7 @@ impl Seat {
         max_wall_us: Option<i64>,
         verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
-        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
+        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteFailure::Definite(Cause::Busy))?;
         self.send_group_on_held(held, Some(expected_segment), group, kind, max_wall_us, verifier).await
     }
 
@@ -868,13 +868,13 @@ impl Seat {
         verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
         if let Some(expected_segment) = expected_segment {
-            let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
+            let writer = held.as_ref().ok_or(WriteFailure::Definite(Cause::Fenced))?;
             if writer.segment().id != expected_segment {
-                return Err(WriteError::Definite(Refusal::Expired));
+                return Err(WriteFailure::Definite(Cause::Expired));
             }
         }
         let (at, records) = group.claim()
-            .ok_or(WriteError::Definite(Refusal::Malformed))?;
+            .ok_or(WriteFailure::Definite(Cause::Malformed))?;
         self.send_on(held, at, records, kind, max_wall_us, verifier).await
     }
 
@@ -958,19 +958,7 @@ impl Seat {
         kind: AppendKind,
         verifier: Arc<dyn EvidenceVerifier>,
     ) -> Result<VerifiedAppend, VerifiedAppendError> {
-        self.append_with_ceiling(at, Claimed::raw(records), kind, None, verifier).await
-    }
-
-    #[cfg(any(test, feature = "test-fixtures"))]
-    pub(crate) async fn append_with_ceiling(
-        &self,
-        at: Lsn,
-        records: Claimed,
-        kind: AppendKind,
-        max_wall_us: Option<i64>,
-        verifier: Arc<dyn EvidenceVerifier>,
-    ) -> Result<VerifiedAppend, VerifiedAppendError> {
-        let (stand, result) = self.append_with_ceiling_stand(at, records, kind, max_wall_us, verifier).await;
+        let (stand, result) = self.append_with_ceiling_stand(at, Claimed::raw(records), kind, None, verifier).await;
         if let Ok(reply) = &result {
             stand.observed_reply(reply.packet().expectation());
         }
@@ -990,10 +978,10 @@ impl Seat {
             Ok(pending) => pending.outcome.await,
             Err(error) => Err(VerifiedAppendError::Write(error)),
         };
-        let expired = matches!(outcome, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));
+        let expired = matches!(outcome, Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Expired))));
         if !resends(expired, records.sealed_for().is_bound()) { return (sent_stand, outcome); }
         if self.roll(sent_stand.segment.id, None).await.is_err() {
-            return (sent_stand, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));
+            return (sent_stand, Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Expired))));
         }
         let (rolled_stand, retry) = self.send_waiting_stand(at, &records, kind, max_wall_us, verifier).await;
         let outcome = match retry {
@@ -1014,9 +1002,9 @@ impl Seat {
         loop {
             let held = self.roomy().await;
             let stand = self.stand();
-            if held.is_none() { return (stand, Err(WriteError::Definite(Refusal::Fenced))) }
+            if held.is_none() { return (stand, Err(WriteFailure::Definite(Cause::Fenced))) }
             match self.send_on(held, at, records.clone(), kind, max_wall_us, Arc::clone(&verifier)).await {
-                Err(WriteError::Definite(Refusal::Busy)) => {}
+                Err(WriteFailure::Definite(Cause::Busy)) => {}
                 Ok(pending) => {
                     let sent_stand = Arc::clone(pending.stand());
                     return (sent_stand, Ok(pending));
@@ -1037,9 +1025,9 @@ impl Seat {
         max_wall_us: Option<i64>,
         verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
-        let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
+        let writer = held.as_ref().ok_or(WriteFailure::Definite(Cause::Fenced))?;
         if records.is_empty() {
-            return Err(WriteError::Definite(Refusal::Malformed));
+            return Err(WriteFailure::Definite(Cause::Malformed));
         }
         let sent_segment = writer.segment().clone();
         let fits = match records.sealed_for() {
@@ -1048,20 +1036,20 @@ impl Seat {
             SealedFor::Mixed => false,
         };
         if !fits {
-            return Err(WriteError::Definite(Refusal::Expired));
+            return Err(WriteFailure::Definite(Cause::Expired));
         }
         let records = records.into_records();
         if turn::outgrows(at.0, sent_segment.genesis.base.0, records.len() as u64, self.archive_limit) {
-            return Err(WriteError::Definite(Refusal::Expired));
+            return Err(WriteFailure::Definite(Cause::Expired));
         }
         if !self.is_registered() {
-            return Err(WriteError::Definite(Refusal::Fenced));
+            return Err(WriteFailure::Definite(Cause::Fenced));
         }
-        let caller_expected = AppendExpectation::for_records(sent_segment.id, at, &records, max_wall_us)
-            .ok_or(WriteError::Definite(Refusal::Malformed))?;
+        let caller_expected = AppendExpectation::for_records(sent_segment.id, at, &records)
+            .ok_or(WriteFailure::Definite(Cause::Malformed))?;
         let stand = self.stand();
         if stand.segment.id != sent_segment.id {
-            return Err(WriteError::Definite(Refusal::Fenced));
+            return Err(WriteFailure::Definite(Cause::Fenced));
         }
         let authority = self.cell_write_fence.clone();
         if let Some(authority) = &authority {
@@ -1069,8 +1057,8 @@ impl Seat {
         }
         match stand.standing(self.is_withdrawn()) {
             Standing::Open => {}
-            Standing::Fenced => return Err(Refusal::Fenced.into()),
-            Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append)),
+            Standing::Fenced => return Err(Cause::Fenced.into()),
+            Standing::Doubtful => return Err(WriteFailure::unknown(UnknownCause::Append)),
         }
         let submits = seat_w32_step::counted_submits(matches!(kind, AppendKind::Submits), records.len());
         let bytes = seat_w32_step::claimed_bytes(
@@ -1078,19 +1066,19 @@ impl Seat {
         let round = self.append_capacity.as_ref().map(|capacity| {
             capacity.claim(&self.pipeline_occupancy, bytes)
                 .map(|round| (Arc::clone(capacity), round))
-                .ok_or(WriteError::Definite(Refusal::Busy))
+                .ok_or(WriteFailure::Definite(Cause::Busy))
         }).transpose()?;
         let database = self.demand_database(&stand);
         let mut sending = Sending::begin(&self.owed);
         let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| judge.clock.start());
-        let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us, start));
-        if let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
+        let outcome = observed(&stand, writer.append(at, records, start));
+        if let (Some((capacity, round)), Err(WriteFailure::Unknown(_))) = (&round, &outcome) {
             capacity.unknown(round);
         }
-        if matches!(&outcome, Err(WriteError::Definite(Refusal::KeyUnavailable))) {
+        if matches!(&outcome, Err(WriteFailure::Definite(Cause::KeyUnavailable))) {
             stand.mark_key_refused();
         }
-        if matches!(&outcome, Err(WriteError::Unknown(_))) {
+        if matches!(&outcome, Err(WriteFailure::Unknown(_))) {
             stand.mark_unknown_claim(caller_expected);
         }
         if let Err(error) = &outcome { sending.judge(reply_of(error)); }
@@ -1123,7 +1111,7 @@ impl Seat {
             stand: pending_stand,
             outcome: Box::pin(async move {
                 let raw = observed(&stand, pending.await);
-                if let Err(WriteError::Unknown(_)) = &raw {
+                if let Err(WriteFailure::Unknown(_)) = &raw {
                     stand.mark_unknown_claim(bound);
                 }
                 let verified = match raw {
@@ -1138,11 +1126,14 @@ impl Seat {
                                 Some(authority) => observed(&stand, admitted_by_cell(authority.as_ref(), &stand.segment).await).is_ok(),
                                 None => true,
                             };
-                            if turn::told(Answer::Done, true, cell_holds) == Told::Stored {
+                            // Even a late packet is durable. Keep its exact claim for recovery and
+                            // withhold the acknowledgement and lease when its quorum was too late.
+                            let timely = max_wall_us.is_none_or(|limit| verified.stamps().latest().is_some_and(|at| at <= limit));
+                            if timely && turn::told(Answer::Done, true, cell_holds) == Told::Stored {
                                 Ok(verified)
                             } else {
                                 stand.mark_unknown();
-                                Err(VerifiedAppendError::Write(WriteError::unknown(UnknownCause::Append)))
+                                Err(VerifiedAppendError::Write(WriteFailure::unknown(UnknownCause::Append)))
                             }
                         }
                         Err(error) => {
@@ -1186,8 +1177,8 @@ impl Seat {
 
     pub async fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
         let held = self.held.read().await;
-        let checkpoint = held.as_ref().ok_or(Refusal::Fenced)?.checkpoint(through, root);
-        self.observed(checkpoint.map_err(WriteError::Definite)).map_err(definite)
+        let checkpoint = held.as_ref().ok_or(Cause::Fenced)?.checkpoint(through, root);
+        self.observed(checkpoint.map_err(WriteFailure::Definite)).map_err(definite)
     }
 
     /// The capability's segment writer key lent for writer-tenure statements (`Writer::tenure_signer`), with the
@@ -1196,24 +1187,24 @@ impl Seat {
     /// another segment; evidence that does not yet hold a position proves no tenure for it.
     pub async fn tenure(&self) -> ReadResult<(TenureSigner, TenureEvidence)> {
         let held = self.held.read().await;
-        let writer = held.as_ref().ok_or(Refusal::Fenced)?;
-        let signer = self.observed(writer.tenure_signer().map_err(WriteError::Definite)).map_err(definite)?;
+        let writer = held.as_ref().ok_or(Cause::Fenced)?;
+        let signer = self.observed(writer.tenure_signer().map_err(WriteFailure::Definite)).map_err(definite)?;
         let stamps = writer.stamps().await?;
         Ok((signer, TenureEvidence::of(writer.segment(), stamps)))
     }
 
     pub async fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> {
         let held = self.held.read().await;
-        let seal = held.as_ref().ok_or(Refusal::Fenced)?.committed_seal(through);
-        self.observed(seal.map_err(WriteError::Definite)).map_err(definite)
+        let seal = held.as_ref().ok_or(Cause::Fenced)?.committed_seal(through);
+        self.observed(seal.map_err(WriteFailure::Definite)).map_err(definite)
     }
 
     /// The capability's fresh seal of the batch holding `at` in its own segment (`Writer::committed_seal_holding`). `NotFound`
     /// in an earlier one, whose seals the keepers and the archive answer.
     pub async fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> {
         let held = self.held.read().await;
-        let seal = held.as_ref().ok_or(Refusal::Fenced)?.committed_seal_holding(at);
-        self.observed(seal.map_err(WriteError::Definite)).map_err(definite)
+        let seal = held.as_ref().ok_or(Cause::Fenced)?.committed_seal_holding(at);
+        self.observed(seal.map_err(WriteFailure::Definite)).map_err(definite)
     }
 
     /// `outcome` of a call on the capability, observed on the current stand ([`observed`]). Called while the call's read
@@ -1231,7 +1222,7 @@ impl Seat {
         let answer = reads.query(&stand.segment).await;
         let asked = match &answer {
             Ok(query) if !query.fenced => Asked::Open,
-            Ok(_) | Err(Refusal::Fenced) => Asked::Fenced,
+            Ok(_) | Err(Cause::Fenced) => Asked::Fenced,
             Err(_) => Asked::Silent,
         };
         match unfenced(asked, stand.fence_seen()) {
@@ -1327,8 +1318,8 @@ impl Seat {
         }
         match stand.standing(false) {
             Standing::Open => {}
-            Standing::Fenced => return Err(Refusal::Fenced.into()),
-            Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append).into()),
+            Standing::Fenced => return Err(Cause::Fenced.into()),
+            Standing::Doubtful => return Err(WriteFailure::unknown(UnknownCause::Append).into()),
         }
         if let Some(authority) = &self.cell_write_fence {
             observed(&stand, admitted_by_cell(authority.as_ref(), &stand.segment).await)?;
@@ -1336,10 +1327,10 @@ impl Seat {
         let claims = stand.retained_claims();
         let origin = self.settlement_origin.get();
         if seat_w32_step::leaves_claims_unsettled(origin.is_some(), claims.len()) {
-            return Err(Refusal::Busy.into());
+            return Err(Cause::Busy.into());
         }
         self.store_votes(&stand).await;
-        let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
+        let writer = held.take().ok_or(WriteFailure::Definite(Cause::Fenced))?;
         let mut guard = RollGuard(Some((&stand, &claims)));
         let resealed = match origin {
             Some((log, _)) => log.reseal(writer, checkpoint).await,
@@ -1381,7 +1372,7 @@ impl Seat {
         let stand = self.stand();
         let standing = stand.standing(self.is_withdrawn());
         if standing == Standing::Fenced {
-            return Err(Refusal::Fenced.into());
+            return Err(Cause::Fenced.into());
         }
         if stand.segment.id != from {
             self.require_live_authority(log, &stand, &stand.segment, epoch).await?;
@@ -1401,13 +1392,13 @@ impl Seat {
     fn publish_resumed_stand(&self, through: SettledEnd) -> WriteResult<Option<Recovered>> {
         lock(&self.owed).settle(through.end());
         let mut published = lock(&self.stand);
-        if published.fence_seen() { return Err(Refusal::Fenced.into()); }
+        if published.fence_seen() { return Err(Cause::Fenced.into()); }
         *published = Arc::new(published.resumed());
         Ok(Some(Recovered::Resumed { through }))
     }
 
     async fn pause_or_observed(
-        &self, log: &DatabaseLog, stand: &Stand, backoff: &mut crate::retry::Backoff, error: WriteError,
+        &self, log: &DatabaseLog, stand: &Stand, backoff: &mut crate::retry::Backoff, error: WriteFailure,
     ) -> WriteResult<()> {
         if backoff.pause(log.monotonic.as_ref()).await { Ok(()) } else { observed(stand, Err(error)) }
     }
@@ -1438,7 +1429,7 @@ impl Seat {
                 }
             }
         }
-        log.scoped_heads().ok_or(Refusal::Fenced)?;
+        log.scoped_heads().ok_or(Cause::Fenced)?;
         self.recover_via_head(log, held, stand, epoch, from, claims).await
     }
 
@@ -1459,19 +1450,19 @@ impl Seat {
         });
         let (Some(_), Head::Open { segment, genesis, .. }) = (named, &observed.head.value) else {
             stand.mark_fenced();
-            return Err(Refusal::HeadMoved { current: Box::new(observed.head.clone()) }.into());
+            return Err(Cause::HeadMoved { current: Box::new(observed.head.clone()) }.into());
         };
         if *genesis != tip.genesis { rolled.push(SegmentRef::new(genesis.clone())); }
         Ok((*segment, rolled.is_empty()))
     }
 
     async fn continue_recovery_seal_error(
-        &self, log: &DatabaseLog, stand: &Stand, first_roll: bool, error: WriteError,
+        &self, log: &DatabaseLog, stand: &Stand, first_roll: bool, error: WriteFailure,
         backoff: &mut crate::retry::Backoff,
     ) -> WriteResult<()> {
         let unsettled = seat_w32_step::seal_unsettled(
-            first_roll, matches!(&error, WriteError::Unknown(Unknown { cause: UnknownCause::Keepers })));
-        let judged = matches!(&error, WriteError::Definite(Refusal::JudgeRefused { .. }));
+            first_roll, matches!(&error, WriteFailure::Unknown(Unknown { cause: UnknownCause::Keepers })));
+        let judged = matches!(&error, WriteFailure::Definite(Cause::InvalidBasis | Cause::Corrupted | Cause::FormatUnsupported));
         match turn::after_seal(answer_of(&error), judged, unsettled) {
             Onward::Again => if backoff.pause(log.monotonic.as_ref()).await { Ok(()) } else { self.observed(Err(error)) },
             Onward::StopFenced => { stand.mark_fenced(); Err(error) }
@@ -1484,7 +1475,7 @@ impl Seat {
     ) -> WriteResult<Option<crate::scoped_head::HeadObservation>> {
         match log.observe_head().await {
             Ok(observed) => Ok(Some(observed)),
-            Err(error @ (Refusal::Unreachable | Refusal::Busy)) => {
+            Err(error @ (Cause::Unreachable | Cause::Busy)) => {
                 if backoff.pause(log.monotonic.as_ref()).await { Ok(None) } else { self.observed(Err(error.into())) }
             }
             Err(error) => self.observed(Err(error.into())),
@@ -1495,7 +1486,7 @@ impl Seat {
         &self, log: &DatabaseLog, held: &mut Option<Box<dyn Writer>>, stand: &Stand, epoch: u64,
         from: SegmentId, claims: &[RetainedClaim],
     ) -> Result<Option<Recovered>, RecoveryError> {
-        log.scoped_heads().ok_or(Refusal::Fenced)?;
+        log.scoped_heads().ok_or(Cause::Fenced)?;
         let mut backoff = crate::retry::Backoff::new();
         loop {
             let Some(observed) = self.observe_recovery_head(log, &mut backoff).await? else { continue; };
@@ -1505,7 +1496,7 @@ impl Seat {
                     let end = self.install_settled(log, epoch, held, stand, writer, claims).await?;
                     return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
                 }
-                Ok(Sealed::Settled(_)) => return Err(Refusal::Corrupted.into()),
+                Ok(Sealed::Settled(_)) => return Err(Cause::Corrupted.into()),
                 Err(error) => self.continue_recovery_seal_error(log, stand, first_roll, error, &mut backoff).await?,
             }
         }
@@ -1537,7 +1528,7 @@ impl Seat {
             held.take();
             self.stand().mark_fenced();
             self.withdrawn.store(true, Ordering::Release);
-            return Err(Refusal::Corrupted.into());
+            return Err(Cause::Corrupted.into());
         }
         self.require_live_authority(log, stand, &stand.segment, epoch).await?;
         Ok(LivePath::Resumed(through))
@@ -1558,14 +1549,14 @@ impl Seat {
         crate::seat_step::live_wait_fences(overflow, past)
     }
 
-    fn handle_live_error(&self, held: &mut Option<Box<dyn Writer>>, stand: &Stand, error: WriteError) -> WriteResult<Option<LivePath>> {
+    fn handle_live_error(&self, held: &mut Option<Box<dyn Writer>>, stand: &Stand, error: WriteFailure) -> WriteResult<Option<LivePath>> {
         let waiting = lock(&stand.undecided).is_some();
         match turn::after_live_error(answer_of(&error), waiting) {
             Live::Withdraw => {
                 held.take();
                 self.stand().mark_fenced();
                 self.withdrawn.store(true, Ordering::Release);
-                Err(Refusal::Corrupted.into())
+                Err(Cause::Corrupted.into())
             }
             Live::Wait => Ok(None),
             Live::Fence => Ok(Some(LivePath::Fence)),
@@ -1594,7 +1585,7 @@ impl Seat {
                 }
                 Err(error) => if let Some(path) = self.handle_live_error(held, stand, error)? { return Ok(path); },
             }
-            if !pacing.pause(log.monotonic.as_ref()).await { return Err(Refusal::Unreachable.into()); }
+            if !pacing.pause(log.monotonic.as_ref()).await { return Err(Cause::Unreachable.into()); }
         }
     }
 
@@ -1610,7 +1601,7 @@ impl Seat {
         let named = self.held_tenure(log, epoch).and_then(|held| observed.names_segment(segment, held));
         if !holds_head(named.is_some(), stand.fence_seen(), self.is_withdrawn()) {
             stand.mark_fenced();
-            return Err(Refusal::HeadMoved { current: Box::new(observed.into_head()) }.into());
+            return Err(Cause::HeadMoved { current: Box::new(observed.into_head()) }.into());
         }
         Ok(())
     }
@@ -1639,7 +1630,7 @@ impl Seat {
         let Some(end) = end else {
             stand.mark_fenced();
             self.withdrawn.store(true, Ordering::Release);
-            return Err(Refusal::Corrupted.into());
+            return Err(Cause::Corrupted.into());
         };
         self.require_live_authority(log, stand, fresh.segment(), epoch).await?;
         self.install_rolled(held, stand, fresh, intervening, Some((log, epoch, end))).await.map_err(RecoveryError::Write)
@@ -1653,7 +1644,7 @@ impl Seat {
         if !Self::check_rolled_chain(stand, &segment, &intervening, origin.is_some()) {
             stand.mark_fenced();
             self.withdrawn.store(true, Ordering::Release);
-            return Err(Refusal::Corrupted.into());
+            return Err(Cause::Corrupted.into());
         }
         let end = match origin {
             Some((_, _, end)) => end,
@@ -1664,7 +1655,7 @@ impl Seat {
         };
         self.register_rolled_segment(stand, segment.clone(), origin).await?;
         if crate::seat_step::install_blocked(stand.fence_seen(), self.is_withdrawn()) {
-            return Err(Refusal::Fenced.into());
+            return Err(Cause::Fenced.into());
         }
         self.publish_rolled_stand(held, fresh, segment, intervening, end);
         Ok(end)
@@ -1694,7 +1685,7 @@ impl Seat {
                 if registrar.register(SegmentOpening::from(&segment)).await.is_err() {
                     stand.mark_fenced();
                     self.withdrawn.store(true, Ordering::Release);
-                    return Err(Refusal::Fenced.into());
+                    return Err(Cause::Fenced.into());
                 }
                 if let Some((log, epoch, _)) = origin {
                     self.require_live_authority(log, stand, &segment, epoch).await?;
@@ -1838,20 +1829,20 @@ impl Drop for RollGuard<'_> {
 
 /// What a failed append says of its rows. An equivocation names a batch under this writer's key that the seat did not
 /// send, so the seat no longer knows what its segment holds.
-fn reply_of(error: &WriteError) -> Reply {
+fn reply_of(error: &WriteFailure) -> Reply {
     if turn::leaves_nothing(answer_of(error)) { Reply::Refused } else { Reply::Lost }
 }
 
 /// The kind of a failed call.
-fn answer_of(error: &WriteError) -> Answer {
+fn answer_of(error: &WriteFailure) -> Answer {
     match error {
-        WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. }) => Answer::Fenced,
-        WriteError::Definite(Refusal::Equivocated { .. }) => Answer::Equivocated,
-        WriteError::Definite(Refusal::Unreachable | Refusal::Busy) => Answer::Unavailable,
-        WriteError::Definite(Refusal::Corrupted) => Answer::Corrupted,
-        WriteError::Definite(_) => Answer::Refused,
-        WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }) => Answer::EquivocatedInDoubt,
-        WriteError::Unknown(_) => Answer::Unknown,
+        WriteFailure::Definite(Cause::Fenced | Cause::HeadMoved { .. }) => Answer::Fenced,
+        WriteFailure::Definite(Cause::Equivocated { .. }) => Answer::Equivocated,
+        WriteFailure::Definite(Cause::Unreachable | Cause::Busy) => Answer::Unavailable,
+        WriteFailure::Definite(Cause::Corrupted) => Answer::Corrupted,
+        WriteFailure::Definite(_) => Answer::Refused,
+        WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }) => Answer::EquivocatedInDoubt,
+        WriteFailure::Unknown(_) => Answer::Unknown,
     }
 }
 
@@ -1918,8 +1909,8 @@ fn segment_database(segment: &SegmentRef) -> DatabaseId {
 
 /// Whether the cell of `segment` still admits its writer.
 async fn admitted_by_cell(fence: &dyn crate::database_scope::CellWriteFence, segment: &SegmentRef) -> WriteResult<()> {
-    let cell = log_address::cell(&segment.log_ref().cluster).map_err(|_| Refusal::NotInScope)?;
-    fence.check(&cell).await.map_err(WriteError::Definite)
+    let cell = log_address::cell(&segment.log_ref().cluster).map_err(|_| Cause::NotInScope)?;
+    fence.check(&cell).await.map_err(WriteFailure::Definite)
 }
 
 /// The evidence that `log`'s database, which was born to continue a lost one, may take its first seat. It is asked once, before
@@ -1929,7 +1920,7 @@ async fn verify_loss_link(log: &DatabaseLog, continued: Continued<'_>) -> rtdb_v
     let predecessor = log.sibling(lost.uuid());
     let head = match predecessor.head().await {
         Ok(versioned) => versioned,
-        Err(Refusal::NotFound) => return Err(loss_undeclared(log.database())),
+        Err(Cause::NotFound) => return Err(loss_undeclared(log.database())),
         Err(error) => return Err(crate::log_error(error)),
     };
     predecessor.check_head(&head.value).map_err(crate::log_error)?;
@@ -1947,7 +1938,7 @@ async fn declared_loss(
         return Ok((Declared::Nothing, Birth::Other));
     };
     let Some(HeadEnd::Lost { successor }) = head_end(head).map_err(crate::log_error)? else {
-        return Err(crate::log_error(Refusal::Corrupted));
+        return Err(crate::log_error(Cause::Corrupted));
     };
     let (cut, birth) = loss_sides(durable, &RootBasis::Empty, child_basis);
     // Only a checkpoint with a root says by itself where the surviving history ends. For every other end the control record
@@ -1959,7 +1950,7 @@ async fn declared_loss(
     } else {
         None
     };
-    let cut = cut_told(from_record, cut, recorded).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+    let cut = cut_told(from_record, cut, recorded).ok_or_else(|| crate::log_error(Cause::Corrupted))?;
     let successor = successor.map(|named| Named {
         database: named.db.as_u128(), same_domain: named.pool.domain == child.db.pool.domain,
     });
@@ -2000,7 +1991,7 @@ fn classify_claim_found(settled: ReadResult<AppendSettlement>) -> ReadResult<Fou
         Ok(AppendSettlement::Admitted(_)) => Found::Admitted,
         Ok(AppendSettlement::Excluded { .. }) => Found::Excluded,
         Ok(AppendSettlement::Lost(lost)) => Found::Lost { covered: lost.covered },
-        Err(Refusal::Corrupted) => Found::Contradicted,
+        Err(Cause::Corrupted) => Found::Contradicted,
         Ok(AppendSettlement::Undecided) => Found::Unread,
         Err(refusal) => return Err(refusal),
     })
@@ -2038,8 +2029,8 @@ async fn settlement_agrees(
     match agreed {
         Ok(()) => Ok(true),
         Err(Disagrees::Contradicts) => Ok(false),
-        Err(Disagrees::Fenced) => { stand.mark_fenced(); Err(Refusal::Fenced.into()) }
-        Err(Disagrees::Unsettled) => Err(WriteError::unknown(UnknownCause::Append).into()),
+        Err(Disagrees::Fenced) => { stand.mark_fenced(); Err(Cause::Fenced.into()) }
+        Err(Disagrees::Unsettled) => Err(WriteFailure::unknown(UnknownCause::Append).into()),
     }
 }
 
@@ -2055,10 +2046,10 @@ fn observed<T>(stand: &Stand, outcome: WriteResult<T>) -> WriteResult<T> {
 }
 
 /// The refusal a read-only call's outcome carries; such a call is never `Unknown`.
-fn definite(error: WriteError) -> Refusal {
+fn definite(error: WriteFailure) -> Cause {
     match error {
-        WriteError::Definite(refusal) => refusal,
-        WriteError::Unknown(_) => Refusal::Unreachable,
+        WriteFailure::Definite(refusal) => refusal,
+        WriteFailure::Unknown(_) => Cause::Unreachable,
     }
 }
 
@@ -2127,7 +2118,7 @@ pub mod test_support {
 
     fn mismatch_pending(pending: Pending) -> Pending {
         let wrong = AppendExpectation::for_plain_root(
-            pending.segment(), pending.at(), pending.last(), [0xEE; 32], pending.expectation().max_wall_us(),
+            pending.segment(), pending.at(), pending.last(), [0xEE; 32],
         ).unwrap();
         Pending::new(wrong, LeaseStart::none(), Box::pin(async move { pending.await }))
     }
@@ -2165,9 +2156,9 @@ pub mod test_support {
         fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.inner.settle_live() }
         fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
+        fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> {
             let action = lock(&self.script).pop_front().unwrap_or(AckRewrite::Pass);
-            let pending = self.inner.append_with_ceiling(at, records, max_wall_us, start)?;
+            let pending = self.inner.append(at, records, start)?;
             Ok(rewrite_pending(action, self.inner.segment().id, pending, Arc::clone(&self.captured)))
         }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
@@ -2226,13 +2217,13 @@ mod tests {
         let first = stand.segment.genesis.base;
         let reply = seat.append(first, record(), AppendKind::Other, identities(&world)).await.unwrap();
         let packet = RetainedClaim::Verified(reply.packet().expectation());
-        let beyond = AppendExpectation::for_records(stand.segment.id, Lsn(first.0 + 1), &record(), None).unwrap();
+        let beyond = AppendExpectation::for_records(stand.segment.id, Lsn(first.0 + 1), &record()).unwrap();
         let mut two = record();
         two.extend(record());
-        let split = AppendExpectation::for_records(stand.segment.id, first, &two, None).unwrap();
+        let split = AppendExpectation::for_records(stand.segment.id, first, &two).unwrap();
         assert_eq!(settlement_agrees(&log, &stand, &[packet], RecoveryEvidence::Live(Lsn(first.0 - 1))).await, Ok(false));
         assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(beyond)], RecoveryEvidence::Live(first)).await,
-            Err(WriteError::unknown(UnknownCause::Append).into()));
+            Err(WriteFailure::unknown(UnknownCause::Append).into()));
         let writer = seat.held.write().await.take().unwrap();
         let Ok(fresh) = writer.reseal(None).await else { panic!("failed to install successor") };
         let rolled = || RecoveryEvidence::Rolled(logkeeper_contract::InstalledCut::from_writer(
@@ -2320,7 +2311,7 @@ mod tests {
                     let stamps = self.inner.stamp(segment).await?;
                     self.release.acquire().await.unwrap().forget();
                     if round == self.fail {
-                        return Err(Refusal::Unreachable);
+                        return Err(Cause::Unreachable);
                     }
                     Ok(stamps)
                 })
@@ -2354,8 +2345,8 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn append_ceiling_refuses_before_storage_and_allows_the_same_position() {
-            use crate::segment_log::{AppendFailure, Claim, SealedRows, SegmentLog, SegmentLogError};
+        async fn late_append_withholds_acknowledgement_but_occupies_its_position() {
+            use crate::segment_log::{AppendFailure, Claim, SealedRows, SegmentLog};
 
             let (seat, clock) = fixture(0).await;
             let at = seat.segment().genesis.base;
@@ -2365,17 +2356,13 @@ mod tests {
             let records = Arc::new(SealedRows::raw(vec![(at, record().pop().unwrap())]));
             let send = |ceiling| log.send_shared_with_ceiling(Arc::clone(&records), AppendKind::Submits, Some(ceiling));
             let Claim::Sent(refused) = send(wall - 1).await.unwrap() else { panic!("idle seat") };
-            assert_eq!(refused.await, Err(AppendFailure::Definite(SegmentLogError::WallAhead { wall_us: wall })));
-            assert_eq!(log.head().await.unwrap(), Lsn(at.0 - 1));
-            let Claim::Sent(accepted) = send(wall).await.unwrap() else { panic!("released position") };
-            let observed = accepted.await.unwrap();
-            assert_eq!(observed.head, at);
-            assert_eq!(observed.stamps.unwrap().latest(), Some(wall));
+            assert!(matches!(refused.await, Err(AppendFailure::Unknown(_))));
+            assert_eq!(log.head().await.unwrap(), at);
         }
 
         #[tokio::test]
-        async fn a_writer_that_pauses_after_its_check_is_refused_by_the_keepers() {
-            use crate::segment_log::{AppendFailure, Claim, SealedRows, SegmentLog, SegmentLogError};
+        async fn a_writer_that_pauses_after_its_check_cannot_acknowledge_a_late_commit() {
+            use crate::segment_log::{AppendFailure, Claim, SealedRows, SegmentLog};
 
             /// Admits every check. Only its instant is left to stop a late send.
             struct Until(AtomicI64);
@@ -2401,12 +2388,8 @@ mod tests {
             let records = Arc::new(SealedRows::raw(vec![(at, record().pop().unwrap())]));
 
             let Claim::Sent(refused) = log.send_shared(Arc::clone(&records), AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
-            assert_eq!(refused.await, Err(AppendFailure::Definite(SegmentLogError::WallAhead { wall_us: late })));
-            assert_eq!(log.head().await.unwrap(), Lsn(at.0 - 1));
-
-            until.0.store(late, Ordering::SeqCst);
-            let Claim::Sent(accepted) = log.send_shared(records, AppendKind::Submits).await.unwrap() else { panic!("released position") };
-            assert_eq!(accepted.await.unwrap().head, at);
+            assert!(matches!(refused.await, Err(AppendFailure::Unknown(_))));
+            assert_eq!(log.head().await.unwrap(), at);
         }
 
         #[tokio::test]
@@ -2552,36 +2535,9 @@ mod tests {
     }
 
     impl logkeeper::HeadRegister for CountedJudge {
-        fn reserve_genesis<'a>(
-            &'a self, genesis: &'a logkeeper_contract::SegmentGenesis, tag: &'a logkeeper::Tag, seal: &'a logkeeper_contract::SealEnvelope,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<(), logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::reserve_genesis(self.judge.as_ref(), genesis, tag, seal)
-        }
-
-        fn excluded_genesis<'a>(
-            &'a self, log: &'a LogRef, id: logkeeper_contract::SegmentId, expected: logkeeper_contract::HeadVersion,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<bool, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::excluded_genesis(self.judge.as_ref(), log, id, expected)
-        }
-
-        fn abandoned_genesis<'a>(
-            &'a self, log: &'a LogRef, id: logkeeper_contract::SegmentId, expected: logkeeper_contract::HeadVersion,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<bool, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::abandoned_genesis(self.judge.as_ref(), log, id, expected)
-        }
 
         fn get<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
             logkeeper::HeadRegister::get(self.judge.as_ref(), key)
-        }
-
-        fn get_public<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::get_public(self.judge.as_ref(), key)
-        }
-
-        fn withdraw_genesis<'a>(
-            &'a self, genesis: &'a logkeeper_contract::SegmentGenesis, envelope: &'a logkeeper_contract::SealEnvelope,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<(), logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::withdraw_genesis(self.judge.as_ref(), genesis, envelope)
         }
 
         fn put_if<'a>(
@@ -2591,38 +2547,6 @@ mod tests {
             logkeeper::HeadRegister::put_if(self.judge.as_ref(), key, bytes, condition)
         }
 
-        fn get_directory<'a>(
-            &'a self, scope: &'a logkeeper_contract::ScopeId,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::get_directory(self.judge.as_ref(), scope)
-        }
-
-        fn put_directory<'a>(
-            &'a self, scope: &'a logkeeper_contract::ScopeId, bytes: bytes::Bytes, condition: logkeeper::Condition,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>> {
-            self.puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            logkeeper::HeadRegister::put_directory(self.judge.as_ref(), scope, bytes, condition)
-        }
-
-        fn get_with_register_input<'a>(
-            &'a self, key: &'a str, log: &'a LogRef, input: &'a bytes::Bytes,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::get_with_register_input(self.judge.as_ref(), key, log, input)
-        }
-
-        fn get_for_seal<'a>(
-            &'a self, key: &'a str, envelope: &'a logkeeper_contract::SealEnvelope,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::get_for_seal(self.judge.as_ref(), key, envelope)
-        }
-
-        fn put_for_seal<'a>(
-            &'a self, key: &'a str, bytes: bytes::Bytes, condition: logkeeper::Condition,
-            envelope: &'a logkeeper_contract::SealEnvelope,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>> {
-            self.puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            logkeeper::HeadRegister::put_for_seal(self.judge.as_ref(), key, bytes, condition, envelope)
-        }
     }
 
     fn run_scoped_test(test: impl AsyncFnOnce(&rtdb_effects::Effects)) {
@@ -2694,16 +2618,8 @@ mod tests {
         (db, head, attempts, seat)
     }
 
-    fn assert_frame_extension_refused(error: WriteError) {
-        let WriteError::Definite(Refusal::JudgeRefused { code, detail }) = &error else {
-            panic!("expected a definite judge refusal, got {error:?}");
-        };
-        assert_eq!(code, "FRAME_EXTENSION_UNSUPPORTED");
-        assert!(!detail.is_empty());
-        let anomaly = crate::write_error(error);
-        assert_eq!(anomaly.code, rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
-        assert_eq!(anomaly.retry(), rtdb_value::error::Retry::Never);
-        assert_eq!(anomaly.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+    fn assert_frame_extension_refused(error: WriteFailure) {
+        assert!(matches!(error, WriteFailure::Definite(Cause::FormatUnsupported)));
     }
 
     #[test]
@@ -2723,7 +2639,7 @@ mod tests {
             let (db, head, attempts, seat) = placed_head_for_uninstalled_reader(effects, 1).await;
             let segment = head.value.segment().unwrap();
             let from = segment.id;
-            let _ = seat.observed::<()>(Err(WriteError::unknown(UnknownCause::Append)));
+            let _ = seat.observed::<()>(Err(WriteFailure::unknown(UnknownCause::Append)));
             let error = tokio::time::timeout(Duration::from_secs(10), seat.recover_append(&db, from, head.version.0))
                 .await.expect("the roll must stop on the judge refusal").unwrap_err();
             let RecoveryError::Write(error) = error else { panic!("expected the judge refusal") };
@@ -2742,7 +2658,7 @@ mod tests {
 
         impl crate::database_scope::CellWriteFence for Witness {
             fn check(&self, _: &CellName) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>> {
-                Box::pin(async { if self.0.load(Ordering::Acquire) { Err(Refusal::Fenced) } else { Ok(()) } })
+                Box::pin(async { if self.0.load(Ordering::Acquire) { Err(Cause::Fenced) } else { Ok(()) } })
             }
         }
 
@@ -2754,9 +2670,9 @@ mod tests {
         let pending = seat.send(at, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
 
         witness.0.store(true, Ordering::Release);
-        assert_eq!(pending.await.err(), Some(VerifiedAppendError::Write(WriteError::unknown(UnknownCause::Append))));
+        assert_eq!(pending.await.err(), Some(VerifiedAppendError::Write(WriteFailure::unknown(UnknownCause::Append))));
         assert!(seat.stand().fence_seen());
-        assert_eq!(seat.send(Lsn(at.0 + 1), record(), AppendKind::Other, verifier).await.err(), Some(Refusal::Fenced.into()));
+        assert_eq!(seat.send(Lsn(at.0 + 1), record(), AppendKind::Other, verifier).await.err(), Some(Cause::Fenced.into()));
     }
 
     struct DelayedAck(Box<dyn Writer>, Arc<dyn logkeeper_effects::Monotonic>, fn(u64) -> Duration);
@@ -2766,8 +2682,8 @@ mod tests {
         fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
-            let pending = self.0.append_with_ceiling(at, records, max_wall_us, start)?;
+        fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> {
+            let pending = self.0.append(at, records, start)?;
             let monotonic = Arc::clone(&self.1);
             let delay = (self.2)(pending.at().0 - self.segment().genesis.base.0);
             Ok(pending.map_outcome(|outcome| Box::pin(async move {
@@ -2810,14 +2726,14 @@ mod tests {
             assert!(writer.send(Lsn(at.0 + 1), record(), AppendKind::Submits, Arc::clone(&verifier)).await.unwrap().await.is_err());
             assert_eq!(
                 writer.send(at, Vec::new(), AppendKind::Other, Arc::clone(&verifier)).await.err(),
-                Some(WriteError::Definite(Refusal::Malformed)),
+                Some(WriteFailure::Definite(Cause::Malformed)),
             );
             assert_eq!(capacity.estimate(), None);
 
             let first = writer.send(at, [record(), record()].concat(), AppendKind::Submits, Arc::clone(&verifier)).await.unwrap();
             assert_eq!(capacity.estimate(), None);
             let second = writer.send(Lsn(at.0 + 2), record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-            assert!(matches!(writer.send(Lsn(at.0 + 3), record(), AppendKind::Other, Arc::clone(&verifier)).await, Err(WriteError::Definite(Refusal::Busy))));
+            assert!(matches!(writer.send(Lsn(at.0 + 3), record(), AppendKind::Other, Arc::clone(&verifier)).await, Err(WriteFailure::Definite(Cause::Busy))));
             assert!(!writer.room().await);
             first.await.unwrap();
             let estimate = capacity.estimate().unwrap();
@@ -2831,7 +2747,7 @@ mod tests {
                 [9; 32],
             )];
             let full = writer.send(Lsn(at.0 + 3), large, AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-            assert!(matches!(writer.send(Lsn(at.0 + 4), record(), AppendKind::Other, verifier).await, Err(WriteError::Definite(Refusal::Busy))));
+            assert!(matches!(writer.send(Lsn(at.0 + 4), record(), AppendKind::Other, verifier).await, Err(WriteFailure::Definite(Cause::Busy))));
             assert!(!writer.room().await);
             full.await.unwrap();
             assert_eq!(capacity.try_totals(), Some(crate::append_capacity::AppendTotals {
@@ -3197,7 +3113,7 @@ mod tests {
         fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> { self.0.append_with_ceiling(at, records, max_wall_us, start) }
+        fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> { self.0.append(at, records, start) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
             self.0.checkpoint(through, root)
@@ -3208,7 +3124,7 @@ mod tests {
         fn needs_reseal(&self) -> bool { true }
         fn reseal(self: Box<Self>, _checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             Box::pin(async move {
-                Err(ResealFailed { error: WriteError::Definite(Refusal::Unreachable), writer: Some(self as Box<dyn Writer>) })
+                Err(ResealFailed { error: WriteFailure::Definite(Cause::Unreachable), writer: Some(self as Box<dyn Writer>) })
             })
         }
     }
@@ -3225,7 +3141,7 @@ mod tests {
         fn installed_head(&self) -> &Versioned<Head> { self.inner.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.inner.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.inner.settle_live() }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> { self.inner.append_with_ceiling(at, records, max_wall_us, start) }
+        fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> { self.inner.append(at, records, start) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
             self.inner.checkpoint(through, root)
@@ -3295,7 +3211,7 @@ mod tests {
         fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
-        fn append_with_ceiling(&self, _: Lsn, _: Vec<Record>, _: Option<i64>, _: LeaseStart) -> WriteResult<Pending> { Err(Refusal::Busy.into()) }
+        fn append(&self, _: Lsn, _: Vec<Record>, _: LeaseStart) -> WriteResult<Pending> { Err(Cause::Busy.into()) }
         fn ready(&self) -> BoxFuture<'_, ()> { Box::pin(std::future::pending()) }
         fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
             self.0.checkpoint(through, root)
@@ -3327,7 +3243,7 @@ mod tests {
             tokio::join!(seat.room(), seat.append(base, record(), AppendKind::Other, identities(&world)), seat.withdraw())
         }).await.expect("neither wait holds the withdrawal up");
         assert!(!room && withdrawn.is_some());
-        assert_eq!(sent.err(), Some(VerifiedAppendError::Write(Refusal::Fenced.into())), "nothing was sent");
+        assert_eq!(sent.err(), Some(VerifiedAppendError::Write(Cause::Fenced.into())), "nothing was sent");
     }
 
     #[tokio::test]
@@ -3371,11 +3287,11 @@ mod tests {
         let (verifier, faults, writer) = faulted_writer().await;
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let base = writer.segment().genesis.base;
-        faults.inject(logkeeper_testkit::LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+        faults.inject(logkeeper_testkit::LogCall::Append, WriteFailure::Definite(Cause::Unreachable));
         let failed = writer.send(base, record(), AppendKind::Other, Arc::clone(&verifier)).await.expect("claimed");
         let behind = writer.send(Lsn(base.0 + 1), record(), AppendKind::Other, Arc::clone(&verifier)).await.expect("claimed behind it");
-        assert_eq!(failed.await, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Unreachable))));
-        assert!(matches!(behind.await, Err(VerifiedAppendError::Write(WriteError::Definite(_)))),
+        assert_eq!(failed.await, Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Unreachable))));
+        assert!(matches!(behind.await, Err(VerifiedAppendError::Write(WriteFailure::Definite(_)))),
             "a later append fails definitely behind a definite failure");
         assert!(!writer.needs_reseal(), "nothing was sent, so the capability stands");
         assert!(writer.owes_no_row_above(writer.segment().genesis.predecessor_end()).is_some(), "a definite failure stored nothing");
@@ -3388,11 +3304,11 @@ mod tests {
         let (verifier, faults, writer) = faulted_writer().await;
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let base = writer.segment().genesis.base;
-        faults.inject(logkeeper_testkit::LogCall::Append, WriteError::unknown(logkeeper_contract::UnknownCause::Keepers));
+        faults.inject(logkeeper_testkit::LogCall::Append, WriteFailure::unknown(logkeeper_contract::UnknownCause::Keepers));
         let unknown = writer.send(base, record(), AppendKind::Other, Arc::clone(&verifier)).await.expect("claimed");
         let behind = writer.send(Lsn(base.0 + 1), record(), AppendKind::Other, verifier).await.expect("claimed behind it");
-        assert!(matches!(unknown.await, Err(VerifiedAppendError::Write(WriteError::Unknown(_)))));
-        assert!(matches!(behind.await, Err(VerifiedAppendError::Write(WriteError::Unknown(_)))),
+        assert!(matches!(unknown.await, Err(VerifiedAppendError::Write(WriteFailure::Unknown(_)))));
+        assert!(matches!(behind.await, Err(VerifiedAppendError::Write(WriteFailure::Unknown(_)))),
             "a later append is unknown behind an unknown one");
         assert!(writer.owes_no_row_above(Lsn(u64::MAX)).is_none(), "a lost append is owed at every position");
     }
@@ -3407,7 +3323,7 @@ mod tests {
         assert_eq!(taken.segment().id, segment.id);
         assert!(writer.withdraw().await.is_none(), "one capability, taken once");
         let at = Lsn(segment.genesis.base.0);
-        assert_eq!(writer.append(at, record(), AppendKind::Other, verifier).await, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Fenced))));
+        assert_eq!(writer.append(at, record(), AppendKind::Other, verifier).await, Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Fenced))));
         assert!(!writer.needs_reseal(), "a withdrawn writer is resealed by whoever took its capability");
     }
 
@@ -3420,7 +3336,7 @@ mod tests {
         world.lock().unwrap().forge_resign(segment.id);
         let records = vec![Record::new(bytes::Bytes::from_static(b"a"), [0; 32]), Record::new(bytes::Bytes::from_static(b"b"), [0; 32])];
         let refused = writer.append(segment.genesis.base, records, AppendKind::Other, verifier).await;
-        assert!(matches!(&refused, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Equivocated { held: Some(_), .. })))), "{refused:?}");
+        assert!(matches!(&refused, Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Equivocated { held: Some(_), .. })))), "{refused:?}");
         assert!(writer.needs_reseal(), "the capability is compromised");
         assert_eq!(writer.unfenced(&log).await, Ok(false), "it seals onward by teardown");
     }
@@ -3484,7 +3400,7 @@ mod tests {
         let seat = Seat::new(writer, Vec::new(), std::time::Instant::now).with_segment_registration();
         let segment = seat.segment();
         assert_eq!(seat.append(segment.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.err(),
-            Some(VerifiedAppendError::Write(WriteError::Definite(Refusal::Fenced))),
+            Some(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Fenced))),
             "no frame before the registration");
         assert!(!seat.stand().fence_seen(), "nothing was sent, so nothing is fenced");
         let registrations = Arc::new(Registrations::default());
@@ -3492,7 +3408,7 @@ mod tests {
         registrations.refuse.store(true, Ordering::Release);
         assert!(seat.register_segment(registrar()).await.is_err());
         assert_eq!(seat.append(segment.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.err(),
-            Some(VerifiedAppendError::Write(WriteError::Definite(Refusal::Fenced))));
+            Some(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Fenced))));
         registrations.refuse.store(false, Ordering::Release);
         seat.register_segment(registrar()).await.unwrap();
         seat.register_segment(registrar()).await.unwrap();
@@ -3506,7 +3422,7 @@ mod tests {
         assert!(seat.register_segment(Arc::new(Registrar { binding: 8, registrations })).await.is_err());
         assert!(!seat.is_registered());
         assert!(matches!(seat.append(Lsn(segment.genesis.base.0 + 1), record(), AppendKind::Other, verifier).await,
-            Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Fenced)))));
+            Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Fenced)))));
     }
 
     /// R79 §3.2 (S2): a roll in place registers its fresh segment, after the head CAS that installed it and before the seat appends
@@ -3546,7 +3462,7 @@ mod tests {
         seat.register_segment(Arc::new(Registrar { binding: 7, registrations: Arc::clone(&registrations) })).await.unwrap();
         let old = seat.segment();
         registrations.refuse.store(true, Ordering::Release);
-        assert_eq!(seat.roll(old.id, None).await.err(), Some(Refusal::Fenced.into()));
+        assert_eq!(seat.roll(old.id, None).await.err(), Some(Cause::Fenced.into()));
         assert!(!seat.holds().await, "the seat holds no capability");
         assert_eq!(registrations.openings.lock().unwrap().len(), 1, "only the first segment was registered");
     }
@@ -3578,7 +3494,7 @@ mod tests {
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let old = writer.segment();
         let at = old.genesis.base;
-        let expired = WriteError::Definite(Refusal::Expired);
+        let expired = WriteFailure::Definite(Cause::Expired);
         faults.inject(LogCall::Append, expired.clone());
         faults.inject(LogCall::Append, expired.clone());
 
@@ -3597,9 +3513,9 @@ mod tests {
         let (verifier, faults, writer) = faulted_writer().await;
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let old = writer.segment();
-        let unknown = WriteError::unknown(logkeeper_contract::UnknownCause::Append);
+        let unknown = WriteFailure::unknown(logkeeper_contract::UnknownCause::Append);
         faults.inject(LogCall::Append, unknown.clone());
-        faults.inject(LogCall::Append, WriteError::Definite(Refusal::Expired));
+        faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Expired));
 
         assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other, verifier).await, Err(VerifiedAppendError::Write(unknown)));
         assert_eq!(writer.segment().id, old.id);
@@ -3613,7 +3529,7 @@ mod tests {
         let old = writer.segment().clone();
         let writer = Seat::new(Box::new(RefusingReseal(writer)), Vec::new(), std::time::Instant::now);
 
-        assert_eq!(writer.roll(old.id, None).await, Err(Refusal::Unreachable.into()));
+        assert_eq!(writer.roll(old.id, None).await, Err(Cause::Unreachable.into()));
         let stand = writer.stand();
         assert_eq!(stand.segment.id, old.id, "the seat still writes the old segment");
         assert!(stand.tail.is_empty());
@@ -3709,7 +3625,7 @@ mod tests {
         Maintenance::fence(&log, &old).await.expect("a fence of the seat's segment");
         assert_eq!(writer.unfenced(&log).await, Ok(false), "the keepers answer the segment fenced");
         assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other, verifier).await.map(|appended| appended.end()),
-            Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Fenced))));
+            Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Fenced))));
         assert_eq!(writer.unfenced(&log).await, Ok(false), "an append answered `Fenced` marks the segment too");
     }
 
@@ -3718,15 +3634,15 @@ mod tests {
     async fn an_unanswered_fence_read_marks_no_fence() {
         let (_verifier, faults, writer) = faulted_writer().await;
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
-        faults.inject(logkeeper_testkit::LogCall::Query, WriteError::Definite(Refusal::Unreachable));
-        assert_eq!(writer.unfenced(&*faults).await, Err(Refusal::Unreachable));
+        faults.inject(logkeeper_testkit::LogCall::Query, WriteFailure::Definite(Cause::Unreachable));
+        assert_eq!(writer.unfenced(&*faults).await, Err(Cause::Unreachable));
         assert!(!writer.stand().fence_seen());
         assert!(!writer.needs_reseal(), "an unanswered read forces no roll");
 
         assert_eq!(writer.unfenced(&*faults).await, Ok(true), "the next read is answered");
         Maintenance::fence(&*faults, &writer.segment()).await.expect("a fence of the seat's segment");
         assert_eq!(writer.unfenced(&*faults).await, Ok(false));
-        faults.inject(logkeeper_testkit::LogCall::Query, WriteError::Definite(Refusal::Unreachable));
+        faults.inject(logkeeper_testkit::LogCall::Query, WriteFailure::Definite(Cause::Unreachable));
         assert_eq!(writer.unfenced(&*faults).await, Ok(false), "a fence once seen needs no second read");
         assert_eq!(faults.pending(logkeeper_testkit::LogCall::Query), 1);
     }
@@ -3745,7 +3661,7 @@ mod tests {
         let after_check = Lsn(first.0 + 1);
         assert_eq!(writer.append(after_check, record(), AppendKind::Other, verifier).await.map(|appended| appended.end()), Ok(after_check),
             "an append after the check");
-        assert!(matches!(writer.roll(old.id, None).await, Err(RecoveryError::Write(WriteError::Definite(Refusal::HeadMoved { .. })))),
+        assert!(matches!(writer.roll(old.id, None).await, Err(RecoveryError::Write(WriteFailure::Definite(Cause::HeadMoved { .. })))),
             "the fencer's CAS won");
 
         assert_eq!(writer.unfenced(&log).await, Ok(false), "a lost CAS marks the seat fenced, so it never rolls in place again");
@@ -3766,10 +3682,10 @@ mod tests {
         assert_eq!(writer.unfenced(&log).await, Ok(true), "the check passes");
         Maintenance::fence(&log, &old).await.expect("a fence after the check");
         assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other, verifier).await.map(|appended| appended.end()),
-            Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Fenced))),
+            Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Fenced))),
             "a call drained after the check is answered `Fenced`");
 
-        assert_eq!(writer.roll(old.id, None).await, Err(Refusal::Fenced.into()), "no roll in place");
+        assert_eq!(writer.roll(old.id, None).await, Err(Cause::Fenced.into()), "no roll in place");
         assert_eq!(writer.stand().segment.id, old.id);
         assert!(writer.holds().await, "the capability stays for the teardown to withdraw");
         let Some(Head::Open { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.log_ref()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
@@ -3802,14 +3718,14 @@ mod tests {
 
         let seat = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let stand = seat.stand();
-        let covered = AppendExpectation::for_records(stand.segment.id, Lsn(1), &record(), None).unwrap();
-        let beyond = AppendExpectation::for_records(stand.segment.id, Lsn(2), &record(), None).unwrap();
+        let covered = AppendExpectation::for_records(stand.segment.id, Lsn(1), &record()).unwrap();
+        let beyond = AppendExpectation::for_records(stand.segment.id, Lsn(2), &record()).unwrap();
         assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(covered)],
             RecoveryEvidence::Live(Lsn(0))).await, Ok(false));
         assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(covered)],
-            RecoveryEvidence::Live(Lsn(1))).await, Err(Refusal::Fenced.into()));
+            RecoveryEvidence::Live(Lsn(1))).await, Err(Cause::Fenced.into()));
         assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(beyond)],
-            RecoveryEvidence::Live(Lsn(0))).await, Err(Refusal::Fenced.into()));
+            RecoveryEvidence::Live(Lsn(0))).await, Err(Cause::Fenced.into()));
         assert!(stand.fence_seen());
 
         let fork = |parent: &Checkpoint| RootBasis::Fork { parent: Box::new(parent.clone()) };
@@ -3982,19 +3898,19 @@ mod tests {
             head: Head::Open { segment: s1.id, writer: s1.genesis.writer, genesis: s1.genesis.clone() },
         };
         let env1 = logkeeper_contract::SealEnvelope::new(&log.log_ref(), HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None });
-        logkeeper::HeadRegister::reserve_genesis(registers.as_ref(), &s1.genesis, &tag1, &env1).await.unwrap();
-        let tag2 = logkeeper::HeadRegister::put_for_seal(registers.as_ref(), &key, rec1.bytes().into(), logkeeper::Condition::Matches(tag1), &env1).await.unwrap();
+
+        let tag2 = crate::scoped_head::ScopedHeadRegisters::install(registers.as_ref(), &key, rec1.bytes().into(), logkeeper::Condition::Matches(tag1), &env1).await.unwrap();
         // Force a non-chaining segment under the same epoch directly into the backing store isn't accepted by put_for_seal;
         // verify instead that a seat without capability refuses a changed-branch head (and that hot1 stays distinct).
         let seat = Seat::reading(s1.clone(), Vec::new(), std::time::Instant::now);
         seat.stand().unknown_seen.store(true, Ordering::Release);
         // Replace register head with a non-rolling successor (advancing epoch) OR mismatched predecessor:
         let env_takeover = logkeeper_contract::SealEnvelope::new(&log.log_ref(), HeadVersion(2), Next::Open { checkpoint: None, last_allowed: None });
-        logkeeper::HeadRegister::reserve_genesis(registers.as_ref(), &changed_branch, &tag2, &env_takeover).await.unwrap();
-        logkeeper::HeadRegister::put_for_seal(registers.as_ref(), &key, forged_record.bytes().into(), logkeeper::Condition::Matches(tag2), &env_takeover).await.unwrap();
+
+        crate::scoped_head::ScopedHeadRegisters::install(registers.as_ref(), &key, forged_record.bytes().into(), logkeeper::Condition::Matches(tag2), &env_takeover).await.unwrap();
         let log = log.pool().with_scoped_heads(registers).database(db_uuid);
         let err = seat.recover_append(&log, s1.id, 2).await.unwrap_err();
-        assert!(matches!(err, RecoveryError::Write(WriteError::Definite(Refusal::HeadMoved { .. }))));
+        assert!(matches!(err, RecoveryError::Write(WriteFailure::Definite(Cause::HeadMoved { .. }))));
         assert!(seat.stand().fence_seen());
         let _ = hot1;
     }
@@ -4059,7 +3975,7 @@ mod tests {
                 assert!(seat.stand().unknown_seen());
                 assert!(!seat.has_head_lease());
                 assert_eq!(capacity.try_totals().map(|totals| totals.groups), expected_groups);
-                assert_eq!(seat.roll(segment.id, None).await, Err(WriteError::unknown(UnknownCause::Append).into()));
+                assert_eq!(seat.roll(segment.id, None).await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
             });
         }
     }
@@ -4107,7 +4023,7 @@ mod tests {
             assert!(seat.stand().unknown_seen());
             assert!(!seat.has_head_lease());
             assert_eq!(capacity.try_totals().unwrap().groups, 1);
-            assert_eq!(seat.roll(s2.id, None).await, Err(WriteError::unknown(UnknownCause::Append).into()));
+            assert_eq!(seat.roll(s2.id, None).await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
         });
     }
 
@@ -4132,7 +4048,7 @@ mod tests {
         drop(send());
         assert!(stand.retained_claims().is_empty());
         assert_eq!(seat.send(at, Vec::new(), AppendKind::Other, identities(&world)).await.unwrap_err(),
-            WriteError::Definite(Refusal::Malformed));
+            WriteFailure::Definite(Cause::Malformed));
         let mut waiting = Box::pin(send());
         assert!(futures::poll!(&mut waiting).is_pending());
         drop(waiting);
@@ -4176,7 +4092,7 @@ mod tests {
             assert!(seat.stand().unknown_seen());
             assert!(!seat.has_head_lease());
             assert_eq!(capacity.try_totals(), None);
-            assert_eq!(seat.roll(segment.id, None).await, Err(WriteError::unknown(UnknownCause::Append).into()));
+            assert_eq!(seat.roll(segment.id, None).await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
         });
     }
 
@@ -4188,7 +4104,7 @@ mod tests {
         let first = stand.segment.genesis.base;
         let mut group = [(first, record().remove(0)), (Lsn(first.0 + 2), record().remove(0))];
         let attempt = seat.send_group(SealedGroup::raw(&group), AppendKind::Other, None, identities(&world)).await;
-        assert!(matches!(attempt, Err(WriteError::Definite(Refusal::Malformed))));
+        assert!(matches!(attempt, Err(WriteFailure::Definite(Cause::Malformed))));
         assert!(stand.retained_claims().is_empty());
         assert!(!stand.unknown_seen());
         group[1].0 = Lsn(first.0 + 1);
@@ -4259,7 +4175,7 @@ mod tests {
         drop(pending);
         assert!(old.unknown_seen());
         assert_eq!(old.retained_claims(), snapshot);
-        assert!(matches!(seat.send_group(SealedGroup::raw(&group), AppendKind::Other, None).await, Err(WriteError::Unknown(_))));
+        assert!(matches!(seat.send_group(SealedGroup::raw(&group), AppendKind::Other, None).await, Err(WriteFailure::Unknown(_))));
         assert_eq!(seat.writer.recover_append(&seat.log, old.segment.id, 1).await,
             Ok(Some(Recovered::Resumed { through: seat.writer.settled_end(old.segment.id, claim.last()) })));
         assert!(!old.same_opening(&seat.stand()));
@@ -4367,7 +4283,7 @@ mod tests {
             .await.unwrap().await.unwrap();
         let snapshot = old.retained_claims();
         assert_eq!(snapshot.len(), 1);
-        let denied = Refusal::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "packet".into() };
+        let denied = Cause::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "packet".into() };
         faults.inject(logkeeper_testkit::LogCall::Read, denied.clone().into());
         assert_eq!(seat.writer.roll(old.segment.id, None).await, Err(RecoveryError::Settlement(denied)));
         assert_eq!(lock(&seat.writer.unpublished_successors).len(), 1);
@@ -4380,8 +4296,8 @@ mod tests {
     #[tokio::test]
     async fn a_refused_packet_read_preserves_the_claim_and_reports_the_read_failure() {
         for terminal in [
-            Refusal::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "packet".into() },
-            Refusal::EndUnrecorded,
+            Cause::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "packet".into() },
+            Cause::EndUnrecorded,
         ] {
             let (opened, faults) = faulted_reads().await;
             let seat = opened.writer;
@@ -4391,9 +4307,9 @@ mod tests {
             let at = old.segment.genesis.base;
             let own = record();
             seat.append(at, own.clone(), AppendKind::Other, Arc::clone(&log.verifier)).await.unwrap();
-            let claim = AppendExpectation::for_records(from, at, &own, None).unwrap();
+            let claim = AppendExpectation::for_records(from, at, &own).unwrap();
             old.mark_unknown_claim(claim);
-            for (refusal, withdrawn) in [(Refusal::Busy, false), (terminal, true)] {
+            for (refusal, withdrawn) in [(Cause::Busy, false), (terminal, true)] {
                 faults.inject(logkeeper_testkit::LogCall::Read, refusal.clone().into());
                 assert_eq!(seat.recover_append(&log, from, 1).await, Err(RecoveryError::Settlement(refusal)));
                 assert_eq!(seat.is_withdrawn(), withdrawn);
@@ -4402,7 +4318,7 @@ mod tests {
                 assert_eq!(old.retained_claims(), vec![RetainedClaim::Uncertain(claim)]);
             }
             assert!(!seat.holds().await);
-            assert_eq!(seat.recover_append(&log, from, 1).await, Err(Refusal::Fenced.into()));
+            assert_eq!(seat.recover_append(&log, from, 1).await, Err(Cause::Fenced.into()));
         }
     }
 
@@ -4425,10 +4341,10 @@ mod tests {
         let s1 = seat.segment();
         let own = record();
         seat.append(s1.genesis.base, own.clone(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
-        let claim = AppendExpectation::for_records(s1.id, s1.genesis.base, &own, None).unwrap();
+        let claim = AppendExpectation::for_records(s1.id, s1.genesis.base, &own).unwrap();
         seat.stand().mark_unknown_claim(claim);
         assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Uncertain(claim)]);
-        assert_eq!(seat.roll(s1.id, None).await, Err(WriteError::unknown(UnknownCause::Append).into()));
+        assert_eq!(seat.roll(s1.id, None).await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
         let unknown = seat.stand();
         // A quorum holds the writer's frontier on the live head: it resumes there without a fence, on a new opening.
         assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Resumed { through: seat.settled_end(s1.id, claim.last()) })));
@@ -4442,11 +4358,11 @@ mod tests {
         let next = Lsn(claim.last().0 + 1);
         seat.append(next, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
         let other = vec![Record::new(bytes::Bytes::from_static(b"y"), [9; 32])];
-        let forged = AppendExpectation::for_records(s1.id, next, &other, None).unwrap();
+        let forged = AppendExpectation::for_records(s1.id, next, &other).unwrap();
         seat.stand().mark_unknown_claim(claim);
         seat.stand().mark_unknown_claim(forged);
         // The live round reaches the claim's position, but another packet sits there.
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(Refusal::Corrupted.into()));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(Cause::Corrupted.into()));
         assert!(seat.is_withdrawn());
         assert!(seat.stand().fence_seen());
     }
@@ -4478,8 +4394,8 @@ mod tests {
                 Ok(settled)
             })
         }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
-            self.inner.append_with_ceiling(at, records, max_wall_us, start)
+        fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> {
+            self.inner.append(at, records, start)
         }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
@@ -4510,18 +4426,18 @@ mod tests {
         let s1 = seat.segment();
         let first = seat.append(s1.genesis.base, record(), AppendKind::Other, verifier).await.unwrap().end();
         world.lock().unwrap().set_time(1_800_000_000_000_000);
-        let admitted = AppendExpectation::for_records(s1.id, first, &record(), None).unwrap();
-        let undecided = AppendExpectation::for_records(s1.id, Lsn(first.0 + 1), &record(), None).unwrap();
+        let admitted = AppendExpectation::for_records(s1.id, first, &record()).unwrap();
+        let undecided = AppendExpectation::for_records(s1.id, Lsn(first.0 + 1), &record()).unwrap();
         seat.stand().mark_unknown_claim(undecided);
         seat.stand().mark_unknown_claim(admitted);
 
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(Refusal::Unreachable.into()));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(Cause::Unreachable.into()));
         let stand = seat.stand();
         assert_eq!(stand.segment.id, s1.id, "keeper time stands still, so nothing is fenced");
         assert!(stand.unknown_seen() && !stand.fence_seen() && !seat.is_withdrawn());
         assert!(!stand.is_current_authority(), "nothing settles on the stand while it waits");
         let deadline = lock(&stand.undecided).expect("the first undecided round sets the wait");
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(Refusal::Unreachable.into()));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(Cause::Unreachable.into()));
         assert_eq!(*lock(&seat.stand().undecided), Some(deadline), "a retry continues the same wait");
 
         world.lock().unwrap().set_time(deadline.as_micros().saturating_add(600_000_000));
@@ -4552,7 +4468,7 @@ mod tests {
         else { panic!("the fencer takes the head") };
         seat.stand().mark_unknown();
 
-        assert!(matches!(seat.recover_append(&log, old.id, 1).await, Err(RecoveryError::Write(WriteError::Definite(Refusal::HeadMoved { .. })))));
+        assert!(matches!(seat.recover_append(&log, old.id, 1).await, Err(RecoveryError::Write(WriteFailure::Definite(Cause::HeadMoved { .. })))));
         assert!(seat.stand().fence_seen(), "the seat marks itself displaced, not resumed");
         assert!(seat.stand().unknown_seen());
     }
@@ -4563,7 +4479,7 @@ mod tests {
 
         impl crate::database_scope::CellWriteFence for Fenced {
             fn check(&self, _: &CellName) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>> {
-                Box::pin(async { Err(Refusal::Fenced) })
+                Box::pin(async { Err(Cause::Fenced) })
             }
         }
 
@@ -4573,7 +4489,7 @@ mod tests {
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now).with_cell_write_fence(Some(Arc::new(Fenced)));
         seat.stand().mark_unknown();
 
-        assert_eq!(seat.recover_append(&log, old.id, 1).await, Err(Refusal::Fenced.into()));
+        assert_eq!(seat.recover_append(&log, old.id, 1).await, Err(Cause::Fenced.into()));
         assert!(seat.stand().fence_seen());
         assert_eq!(seat.segment().id, old.id);
     }
@@ -4597,9 +4513,9 @@ mod tests {
         let (previous, mut chain) = middle.commitment().sealed_chain().unwrap();
         chain[0] ^= 1;
         let wrong = AppendExpectation::sealed(middle.segment(), middle.at(), middle.last(),
-            middle.plain_root(), previous, chain, middle.max_wall_us()).unwrap();
+            middle.plain_root(), previous, chain).unwrap();
         lock(&stand.retained_claims)[1] = RetainedClaim::Verified(wrong);
-        assert_eq!(seat.writer.roll(stand.segment.id, None).await, Err(Refusal::Corrupted.into()));
+        assert_eq!(seat.writer.roll(stand.segment.id, None).await, Err(Cause::Corrupted.into()));
         assert!(seat.writer.is_withdrawn());
         assert!(queued.iter().all(|reply| reply.authority() == crate::segment_log::ObservedAuthority::HistoricalOnly));
     }
@@ -4729,7 +4645,7 @@ mod tests {
         let mut pending = seat.send(at, record(), AppendKind::Other, identities(&world)).await.unwrap();
         let reply = std::future::poll_fn(|cx| pending.poll_unobserved(cx)).await.unwrap();
         let claim = reply.packet().expectation();
-        let other = AppendExpectation::for_records(stand.segment.id, at, &record(), Some(7)).unwrap();
+        let other = AppendExpectation::for_records(stand.segment.id, at, &record()).unwrap();
         let snapshot = stand.retained_claims();
         let guard = RollGuard(Some((&stand, &snapshot)));
         stand.observed_reply(claim);
@@ -4748,9 +4664,9 @@ mod tests {
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
         let stand = seat.stand();
         let own = stand.segment.id;
-        let later = AppendExpectation::for_records(own, Lsn(5), &record(), None).unwrap();
-        let earlier = AppendExpectation::for_records(own, Lsn(3), &record(), None).unwrap();
-        let foreign = AppendExpectation::for_records(SegmentId(own.0.wrapping_add(1)), Lsn(1), &record(), None).unwrap();
+        let later = AppendExpectation::for_records(own, Lsn(5), &record()).unwrap();
+        let earlier = AppendExpectation::for_records(own, Lsn(3), &record()).unwrap();
+        let foreign = AppendExpectation::for_records(SegmentId(own.0.wrapping_add(1)), Lsn(1), &record()).unwrap();
         stand.mark_unknown_claim(later);
         stand.mark_unknown_claim(earlier);
         stand.mark_unknown_claim(later);
@@ -4805,7 +4721,7 @@ mod tests {
             if from == current.id {
                 drop(recovery);
                 assert!(seat.stand().unknown_seen());
-                assert_eq!(seat.roll(from, None).await, Err(WriteError::unknown(UnknownCause::Append).into()));
+                assert_eq!(seat.roll(from, None).await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
                 fence.armed.store(true, Ordering::Release);
                 recovery = Box::pin(seat.recover_append(&log, from, 1));
                 tokio::select! {
@@ -4819,11 +4735,11 @@ mod tests {
             if from == current.id {
                 assert_eq!(recovery.await, Ok(Some(Recovered::Resumed { through: seat.settled_end(current.id, current.genesis.base) })));
             } else {
-                assert_eq!(recovery.await, Err(WriteError::unknown(UnknownCause::Append).into()));
+                assert_eq!(recovery.await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
             }
         }
         assert!(seat.stand().tail.is_empty());
-        assert_eq!(seat.roll(segments[1], None).await, Err(WriteError::unknown(UnknownCause::Append).into()));
+        assert_eq!(seat.roll(segments[1], None).await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
     }
 
     #[tokio::test]
@@ -4899,19 +4815,19 @@ mod tests {
         assert_eq!(seat.stand().rolled_end(s1.id), None);
         assert!(seat.stand().intervening(s1.id).is_none());
         assert_eq!(seat.stand().rolled_end(s2.id), Some(end2));
-        assert_eq!(seat.roll(s1.id, None).await, Err(WriteError::unknown(UnknownCause::Append).into()));
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(WriteError::unknown(UnknownCause::Append).into()));
+        assert_eq!(seat.roll(s1.id, None).await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(WriteFailure::unknown(UnknownCause::Append).into()));
 
         // An unrelated segment is refused Fenced rather than attributed S3's predecessor end.
         let foreign = SegmentId(999_999);
         assert_eq!(seat.stand().rolled_end(foreign), None);
-        assert_eq!(seat.roll(foreign, None).await, Err(Refusal::Fenced.into()));
-        assert_eq!(seat.recover_append(&log, foreign, 1).await, Err(Refusal::Fenced.into()));
+        assert_eq!(seat.roll(foreign, None).await, Err(Cause::Fenced.into()));
+        assert_eq!(seat.recover_append(&log, foreign, 1).await, Err(Cause::Fenced.into()));
 
         // Once fenced, even an already-rolled segment refuses Fenced before returning `rolled_end`.
         seat.stand().mark_fenced();
-        assert_eq!(seat.roll(s2.id, None).await, Err(Refusal::Fenced.into()));
-        assert_eq!(seat.recover_append(&log, s2.id, 1).await, Err(Refusal::Fenced.into()));
+        assert_eq!(seat.roll(s2.id, None).await, Err(Cause::Fenced.into()));
+        assert_eq!(seat.recover_append(&log, s2.id, 1).await, Err(Cause::Fenced.into()));
     }
 
     #[tokio::test]

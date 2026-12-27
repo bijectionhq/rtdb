@@ -6,7 +6,7 @@ use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
 use rtdb_typed::model::COUNT;
-use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
+use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Cause};
 use rtdb_index::total::Overflow;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
@@ -76,14 +76,14 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     let different = BindingRef { intent: BindingIntent::Propose(fresh), ..binding.clone() };
     let conflict = submission(&cell, &writer, 96, vec![], vec![carrier(b"conflict", different.clone())]);
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, conflict, blind.clone()).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingConflict {
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Cause::BindingConflict {
         mutation: 0, current: old, binding_ref_index: 0, binding_ref: different.clone(),
     })));
     let erase = submission(&cell, &writer, 93, vec![], vec![erase_unit(&old.bytes())]);
     assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let stale = submission(&cell, &writer, 94, vec![], vec![carrier(b"stale", binding.clone())]);
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, stale, blind.clone()).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingClosed {
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Cause::BindingClosed {
         mutation: 0, binding_ref_index: 0, binding_ref: binding,
     })));
     let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", different.clone())]);
@@ -446,7 +446,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     ).with_fence_actor(Some(FENCE_ACTOR)).with_fence_premises(premises.clone()).unwrap();
     let original_request = fenced(&writer, 6, 44);
     let original = writer.apply_transaction(&original_request).await.unwrap();
-    assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
+    assert!(matches!(&original.adapter, Some(Evidence::Refused(Cause::Fence(FenceRefusal::Fenced { .. })))));
     let recover = |request: &GuardedWrite| {
         let (_, submit) = request.adapter_submit().unwrap();
         let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises, None, None).unwrap();
@@ -469,17 +469,17 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert_eq!(writer.fence_drain_count(fence.namespace), read_count + 1);
     assert!(writer.require_fence_drain_count(fence.namespace, read_count).is_err());
     let receipt = writer.apply_transaction(&write).await.unwrap();
-    assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
+    assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(Cause::Fence(FenceRefusal::FencesUnenrolled { fence }))));
     let replay = writer.apply_transaction(&original_request).await.unwrap();
     assert!(replay.replayed);
     assert_eq!(replay.basis, original.basis);
     assert_eq!(replay.adapter, original.adapter);
     let changed = fenced(&writer, 6, 45);
     let conflict = writer.apply_transaction(&changed).await.unwrap();
-    assert_eq!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    assert_eq!(conflict.adapter, Some(Evidence::Unrecorded(Cause::KeyConflict)));
     let fresh = fenced(&writer, 7, 44);
     let refused = writer.apply_transaction(&fresh).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Cause::Fence(FenceRefusal::FencesUnenrolled { fence }))));
     assert_eq!(writer.state().head, through);
     assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read", "read"]);
 
@@ -492,7 +492,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     writer.order_fence_enrollment(stale).await.unwrap();
     assert_eq!(writer.state().head, through);
     assert_eq!(writer.apply_transaction(&write).await.unwrap().adapter,
-        Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
+        Some(Evidence::Unrecorded(Cause::Fence(FenceRefusal::FencesUnenrolled { fence }))));
 
     port.unavailable.store(true, std::sync::atomic::Ordering::SeqCst);
     let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
@@ -536,7 +536,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert_eq!(replayed.adapter, original.adapter);
     let next = fenced(&writer, 8, 46);
     let refused = writer.apply_transaction(&next).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized)));
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Cause::Unauthorized)));
 
     writer.flush_writer().park().await.unwrap();
     let reopened = cell.reader(DATABASE).await;
@@ -577,7 +577,7 @@ async fn a_fence_write_needs_write_over_every_label() {
     for (retry, write) in (2..).zip(held_back) {
         let request = fences(&writer, retry, write);
         let refused = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), request, team()).await.unwrap();
-        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized)), "a raised fence and an unknown one answer alike");
+        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Cause::Unauthorized)), "a raised fence and an unknown one answer alike");
     }
     let replayed = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), first, team()).await.unwrap();
     assert!(replayed.replayed, "a retained receipt answers its retry under a narrower grant");
@@ -620,11 +620,11 @@ async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label(
     for (retry, (op, visibility)) in (2..).zip([(global(), reads()), (global(), writes()), (settle(), reads()), (settle(), writes())]) {
         let request = submission(&cell, &writer, retry, vec![], vec![op]);
         let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, request, visibility).await.unwrap();
-        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized)), "retry {retry}");
+        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Cause::Unauthorized)), "retry {retry}");
     }
     let unnamed = submission(&cell, &writer, 6, vec![], vec![settle()]);
     let unnamed = writer.writes().adapter_submit(epoch, PRINCIPAL, unnamed, every()).await.unwrap();
-    assert_eq!(unnamed.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation: 0 })), "a settlement names its incarnation");
+    assert_eq!(unnamed.adapter, Some(Evidence::Unrecorded(Cause::InvalidMutation { mutation: 0 })), "a settlement names its incarnation");
 
     let replayed = writer.writes().adapter_submit(epoch, PRINCIPAL, first, reads()).await.unwrap();
     assert!(replayed.replayed, "a retained receipt answers its retry under a narrower grant");
@@ -679,7 +679,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     let publish = || writer.publish_publication(admission, id.clone(), staged.manifest, Some(tail.clone()), None,
         DecisionScope::unrestricted());
     let original = publish().await.unwrap().0;
-    assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
+    assert!(matches!(&original.adapter, Some(Evidence::Refused(Cause::Fence(FenceRefusal::Fenced { .. })))));
     assert_eq!(writer.applied_head().await.unwrap().meta.staging_root(), &held);
     let error = writer.stage_publication_part(admission, id.clone(), key, Some(staged.part), part, DecisionScope::unrestricted()).await.unwrap_err();
     assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
@@ -1564,7 +1564,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert_eq!(before.rare, vec![rtdb_text_epochs::epochs::RareTerm::Exact; 2]);
     cell.at(5_000);
     let incomplete = submission(&cell, &writer, 5, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
-    assert!(matches!(submit(&mut writer, epoch, incomplete).await.adapter, Some(Evidence::Unrecorded(Refusal::IndexBuilding { .. }))));
+    assert!(matches!(submit(&mut writer, epoch, incomplete).await.adapter, Some(Evidence::Unrecorded(Cause::IndexBuilding { .. }))));
 
     let authority = writer.authority().unwrap();
     writer.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
@@ -3133,7 +3133,7 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     assert_eq!(adapter_rows(&writer).await, [(b"k".to_vec(), b"one".to_vec())], "the row reads back");
     let read = submission(&cell, &writer, 2, vec![absent(b"k")], vec![put_value(b"other", b"x")]);
     let present = submit(&mut writer, epoch, read).await;
-    assert!(matches!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
+    assert!(matches!(present.adapter, Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Cause::AssertFailed { guard: 0, competitor: Some(_) }))),
         "the row reads present: {present:?}");
 
     let retried = submit(&mut writer, epoch, first).await;
@@ -3142,7 +3142,7 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
 
     let conflicting = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"two")]);
     let refused = submit(&mut writer, epoch, conflicting).await;
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)), "another submission under the same retry key");
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Cause::KeyConflict)), "another submission under the same retry key");
 }
 
 #[tokio::test]
@@ -3158,14 +3158,14 @@ async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_r
         request.within = Some(HistoryWindow::Before(Timestamp(0)));
         request
     };
-    let late = Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late)));
+    let late = Some(Evidence::Refused(Cause::OutsideWindow(WindowSide::Late)));
 
     let block = submission(&cell, &writer, 1, vec![], vec![put_value(b"block", b"v")]);
     submit(&mut writer, epoch, block).await;
     // A successor repeats the request while an earlier send is still in flight.
     let original = submission(&cell, &writer, 2, vec![absent(b"block")], vec![put_value(b"k", b"v")]);
     let refused = submit(&mut writer, epoch, original.clone()).await;
-    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))), "{refused:?}");
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 0, .. }))), "{refused:?}");
     let close = closing(&writer, 2);
     let closed = submit(&mut writer, epoch, close.clone()).await;
     assert_eq!(closed.adapter, late);
@@ -3177,7 +3177,7 @@ async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_r
     let unblock = submission(&cell, &writer, 3, vec![], vec![delete(b"block")]);
     submit(&mut writer, epoch, unblock).await;
     let delayed = submit(&mut writer, epoch, original.clone()).await;
-    assert_eq!(delayed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    assert_eq!(delayed.adapter, Some(Evidence::Unrecorded(Cause::KeyConflict)));
     assert!(adapter_rows(&writer).await.is_empty());
 
     // An original that landed first keeps its receipt against the closing request.
@@ -3187,7 +3187,7 @@ async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_r
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
     let close = closing(&writer, 4);
     let held = submit(&mut writer, epoch, close).await;
-    assert_eq!(held.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    assert_eq!(held.adapter, Some(Evidence::Unrecorded(Cause::KeyConflict)));
     let replayed = submit(&mut writer, epoch, landed).await;
     assert!(replayed.replayed);
     assert_eq!((replayed.basis, replayed.adapter), (applied.basis, applied.adapter));
@@ -3219,7 +3219,7 @@ async fn arm_observations_only_read_the_selected_arm_at_the_ordered_cut() {
     submit(&mut writer, epoch, choose).await;
     request.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
     let conflict = submit(&mut writer, epoch, request.clone()).await;
-    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 2, competitor: Some(_) }))));
+    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 2, competitor: Some(_) }))));
     assert_eq!(conflict.reservation_guard, Some(absent(b"other")));
 
     request.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap();
@@ -3248,7 +3248,7 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     assert!(matches!(submit(&mut writer, epoch, first).await.adapter, Some(Evidence::Applied { .. })));
     cell.at(2_000);
     let duplicate = submission(&cell, &writer, 2, vec![], vec![condition.clone(), put_value(b"second", b"same")]);
-    assert!(matches!(submit(&mut writer, epoch, duplicate).await.adapter, Some(Evidence::Unrecorded(Refusal::Duplicate { .. }))));
+    assert!(matches!(submit(&mut writer, epoch, duplicate).await.adapter, Some(Evidence::Unrecorded(Cause::Duplicate { .. }))));
     assert_eq!(adapter_rows(&writer).await, [(b"first".to_vec(), b"same".to_vec())]);
     cell.at(3_000);
     let remove = adapter::Mutation::Delete { table: definition.table, place: ADAPTER_PLACE.to_vec(), id: b"first".to_vec(), units: Default::default() };
@@ -3293,7 +3293,7 @@ async fn ordered_mandatory_duplicate_precedes_selectable_uniqueness() {
         cell.at(i64::from(key) * 1_000);
         assert_eq!(
             submit(&mut writer, epoch, candidate).await.adapter,
-            Some(Evidence::Unrecorded(Refusal::Duplicate {
+            Some(Evidence::Unrecorded(Cause::Duplicate {
                 table: definition.table.clone(), index: "by_value".into(), mutation: Some(1),
             }.at(adapter::SubmitSite::Primary))),
         );
@@ -3409,7 +3409,7 @@ async fn an_erase_that_names_more_than_its_units_withholds_its_receipt_from_ever
         let head = writer.head().cut();
         let retried = submit(&mut writer, epoch, erase).await;
         if withheld {
-            assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: first.basis.version() })));
+            assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Cause::RetryUnverifiable { position: first.basis.version() })));
             let (_, frame) = writer.write_view().submit_seal(retried, CommitRequirement::Standard).await.unwrap();
             assert!(frame.as_ref().is_some_and(|frame| frame.signs_decision() && frame.shows_commit()));
             frame_sealed_exactly(frame, first.basis.position());
@@ -4088,7 +4088,7 @@ async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_un
 
     let vacant = fenced(submission(&cell, &writer, 3, vec![], vec![put_value(b"k", b"vacant")]));
     let refusal = writer.apply_transaction(&vacant).await.unwrap().adapter.unwrap();
-    assert_eq!(refusal, Evidence::Unrecorded(Refusal::IncarnationChanged));
+    assert_eq!(refusal, Evidence::Unrecorded(Cause::IncarnationChanged));
     assert!(refusal.prior_use_unknown());
     assert_eq!(writer.head().cut(), before);
 }
@@ -4135,7 +4135,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
             ).await.unwrap_err();
             assert_eq!(masked.code, rtdb_tx::ledger::retry_unverifiable(recorded.basis.position()).code);
             let answer = submit(&mut writer, epoch, request.clone()).await;
-            assert_eq!(answer.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: recorded.basis.version() })),
+            assert_eq!(answer.adapter, Some(Evidence::Unrecorded(Cause::RetryUnverifiable { position: recorded.basis.version() })),
                 "rewritten: {rewritten}");
             let (_, frame) = writer.write_view().submit_seal(answer, CommitRequirement::Standard).await.unwrap();
             frame_sealed_exactly(frame, recorded.basis.position());
@@ -4499,7 +4499,7 @@ async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
     let submit = |request, digest| pipeline.adapter_submit_ordered(epoch, PRINCIPAL, request, None,
         DecisionScope::unrestricted(), Default::default(), None, AdapterSubmitOptions { request: digest, ..Default::default() });
     let (refused, first) = submit(sent.clone(), Some([7; 32])).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
+    assert_eq!(refused.adapter, Some(Evidence::Refused(Cause::OutsideWindow(WindowSide::Late))));
     assert_eq!(refused.decision.unwrap().request, [7; 32]);
     let first = first.expect("a recorded refusal has a frame");
     let (retried, again) = submit(sent, Some([7; 32])).await.unwrap();
@@ -4518,7 +4518,7 @@ async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
 /// reservation got no reply was never sent, and the writer rolls before the retry.
 #[tokio::test]
 async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lands() {
-    use logkeeper_contract::WriteError;
+    use logkeeper_contract::WriteFailure;
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_history::row_deadline::Edit;
 
@@ -4557,7 +4557,7 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
     ]);
     let first = arming(&writer, 1);
 
-    faults.inject(LogCall::Append, WriteError::Definite(logkeeper_contract::Refusal::Busy));
+    faults.inject(LogCall::Append, WriteFailure::Definite(logkeeper_contract::Cause::Busy));
     let refused = writer.writes().adapter_submit_as(
         epoch, PRINCIPAL, Some(FENCE_ACTOR), first.clone(), rtdb_domain::scope::DecisionScope::unrestricted(),
     ).await.unwrap_err();
@@ -4570,7 +4570,7 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
 
     let second = arming(&writer, 2);
     let segment = writer.db_log.seat().unwrap().segment().id;
-    faults.inject(LogCall::SetAnnex, WriteError::unknown(logkeeper_contract::UnknownCause::Register));
+    faults.inject(LogCall::SetAnnex, WriteFailure::unknown(logkeeper_contract::UnknownCause::Register));
     let unknown = writer.writes().adapter_submit_as(
         epoch, PRINCIPAL, Some(FENCE_ACTOR), second.clone(), rtdb_domain::scope::DecisionScope::unrestricted(),
     ).await.unwrap_err();
@@ -4633,7 +4633,7 @@ async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledg
 
 #[tokio::test]
 async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_during_an_outage() {
-    use logkeeper_contract::Refusal;
+    use logkeeper_contract::Cause;
     use logkeeper_testkit::FaultLog;
     use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 
@@ -4669,12 +4669,12 @@ async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_d
     check(&proved, live);
     let prefix = proved.commit.links.iter().position(|link| link.last == stored).unwrap() + 1;
     faults.plan_seal_page(Ok(prefix));
-    faults.plan_seal_page(Err(Refusal::Unreachable));
+    faults.plan_seal_page(Err(Cause::Unreachable));
     let retained = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
     check(&retained, stored);
     for (failure, code) in [
-        (Refusal::Corrupted, rtdb_log::errors::REFUSED_FAULT),
-        (Refusal::NotInScope, rtdb_log::errors::LOG_SCOPE),
+        (Cause::Corrupted, rtdb_log::errors::REFUSED_FAULT),
+        (Cause::NotInScope, rtdb_log::errors::LOG_SCOPE),
     ] {
         faults.plan_seal_page(Ok(prefix));
         faults.plan_seal_page(Err(failure));
@@ -4685,7 +4685,7 @@ async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_d
 
 #[tokio::test]
 async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_successor_pack() {
-    use logkeeper_contract::{Lsn, Refusal};
+    use logkeeper_contract::{Lsn, Cause};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_frame_evidence::{commit_proof::MAX_LINKS, writer_evidence::CommitEvidence};
     use rtdb_reclaim_ledger::seal_archive::Archive;
@@ -4715,7 +4715,7 @@ async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_suc
     assert!(archive.seals_after(seal.last, head, MAX_LINKS).await.is_err());
 
     let requirement = CommitRequirement::KeeperQuorum;
-    faults.inject(LogCall::Read, Refusal::Unreachable.into());
+    faults.inject(LogCall::Read, Cause::Unreachable.into());
     let proved = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert_eq!(proved.commit.links.last().unwrap().last, voted);
@@ -4723,7 +4723,7 @@ async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_suc
         &frame.witness.genesis, &seal, frame.position().unwrap(), cell.logs.verifier().as_ref(),
     ).unwrap(), CommitEvidence::KeeperQuorum);
 
-    faults.inject(LogCall::Read, Refusal::NotInScope.into());
+    faults.inject(LogCall::Read, Cause::NotInScope.into());
     let error = writer.write_view().commit_shown(frame, requirement).await.unwrap_err();
     assert_eq!(error.code, rtdb_log::errors::LOG_SCOPE);
 }
@@ -4752,7 +4752,7 @@ async fn a_short_page_does_not_restart_the_quorum_link_budget() {
 
 #[tokio::test]
 async fn unavailable_links_allow_only_independently_verified_votes_at_the_original_batch() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_contract::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 
@@ -4771,7 +4771,7 @@ async fn unavailable_links_allow_only_independently_verified_votes_at_the_origin
     submit(&mut writer, epoch, later).await;
 
     let requirement = CommitRequirement::KeeperQuorum;
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Unreachable));
     let proved = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert!(proved.commit.links.is_empty());
@@ -4780,16 +4780,16 @@ async fn unavailable_links_allow_only_independently_verified_votes_at_the_origin
     ).unwrap(), CommitEvidence::KeeperQuorum);
 
     for (failure, code) in [
-        (Refusal::Corrupted, rtdb_log::errors::REFUSED_FAULT),
-        (Refusal::NotInScope, rtdb_log::errors::LOG_SCOPE),
+        (Cause::Corrupted, rtdb_log::errors::REFUSED_FAULT),
+        (Cause::NotInScope, rtdb_log::errors::LOG_SCOPE),
     ] {
-        faults.inject(LogCall::Read, WriteError::Definite(failure));
+        faults.inject(LogCall::Read, WriteFailure::Definite(failure));
         let error = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap_err();
         assert_eq!(error.code, code);
     }
 
     writer.db_log.seat().unwrap().writer.keep_votes().await;
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Unreachable));
     let error = writer.write_view().commit_shown(frame, requirement).await.unwrap_err();
     assert_eq!(error.code, rtdb_log::errors::REFUSED_UNAVAILABLE);
     assert_eq!(faults.pending(LogCall::Read), 0);
@@ -4797,7 +4797,7 @@ async fn unavailable_links_allow_only_independently_verified_votes_at_the_origin
 
 #[tokio::test]
 async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
-    use logkeeper_contract::WriteError;
+    use logkeeper_contract::WriteFailure;
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -4810,7 +4810,7 @@ async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
     // The writer proves its own acknowledged record from memory, so the keepers' refusal waits for the read below.
-    faults.inject(LogCall::Read, WriteError::Definite(logkeeper_contract::Refusal::NotFound));
+    faults.inject(LogCall::Read, WriteFailure::Definite(logkeeper_contract::Cause::NotFound));
     let (receipt, recent) = writer.write_view().submit_seal(receipt, CommitRequirement::Standard).await.unwrap();
     let recent = recent.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 1, "a fresh reply reads no keeper");
@@ -4935,7 +4935,7 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     assert!(second_work.report().guard_checks > 0);
     assert_eq!(second_work.report().mutation_checks, 0);
     assert!(matches!(created.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "the first in arrival order wins: {created:?}");
-    assert!(matches!(raced.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
+    assert!(matches!(raced.adapter, Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Cause::AssertFailed { guard: 0, competitor: Some(_) }))),
         "the second reads the first's put on the speculative head: {raced:?}");
     assert!(raced.basis.position() >= created.basis.position(), "the refusal is judged at or after the put it saw");
 }
@@ -5112,7 +5112,7 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
     assert!(writer.bound_seed_delay().is_some(), "the commit that begins a seed arms its walk");
     assert!(writer.seed_bound_page().await.unwrap());
     let early = submission(&cell, &writer, attempt + 2, vec![], vec![adapter::Mutation::Define(bounded.clone())]);
-    assert!(matches!(submit(&mut writer, epoch, early).await.adapter, Some(Evidence::Refused(Refusal::IndexBuilding { .. }))));
+    assert!(matches!(submit(&mut writer, epoch, early).await.adapter, Some(Evidence::Refused(Cause::IndexBuilding { .. }))));
 
     writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
     let mut successor = cell.writer(DATABASE, 2).await;
@@ -5130,7 +5130,7 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
     let define = submission(&cell, &successor, attempt + 3, vec![], vec![adapter::Mutation::Define(bounded)]);
     assert!(matches!(submit(&mut successor, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
     let full = submission(&cell, &successor, attempt + 4, vec![], vec![seat(count, true)]);
-    assert!(matches!(submit(&mut successor, epoch, full).await.adapter, Some(Evidence::Refused(Refusal::CapacityExceeded(_)))),
+    assert!(matches!(submit(&mut successor, epoch, full).await.adapter, Some(Evidence::Refused(Cause::CapacityExceeded(_)))),
         "every row stored before the bound is counted once");
     let replaced = submission(&cell, &successor, attempt + 5, vec![], vec![seat(0, true)]);
     assert!(matches!(submit(&mut successor, epoch, replaced).await.adapter, Some(Evidence::Applied { .. })));
@@ -5177,7 +5177,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     let adapter::Mutation::Put { row, .. } = &mut changed.ops[0] else { unreachable!() };
     row.bound_debits = adapter::BoundDebits::default();
     let denied_retry = writer.writes().adapter_submit(epoch, PRINCIPAL, changed, scope()).await.unwrap();
-    assert_eq!(denied_retry.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    assert_eq!(denied_retry.adapter, Some(Evidence::Unrecorded(Cause::KeyConflict)));
     let checkpoint = writer.forks().retained_root(None).await.unwrap();
     assert!(checkpoint.0 >= writer.write_view().cut_lsn(denial.basis.version()).unwrap().0);
     writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
@@ -5304,7 +5304,7 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     submit(&mut writer, epoch, write).await;
     let guarded = submission(&cell, &writer, 4, vec![unchanged()], vec![put_value(b"other", b"y")]);
     let moved = submit(&mut writer, epoch, guarded).await;
-    assert!(matches!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
+    assert!(matches!(moved.adapter, Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Cause::AssertFailed { guard: 0, competitor: Some(_) }))),
         "a later put of a row in range: {moved:?}");
 }
 
@@ -5343,7 +5343,7 @@ async fn a_guard_at_a_restore_marker_sees_a_row_expire_before_the_batches_that_w
         let guarded = submission(&cell, &writer, retry, vec![unchanged()], vec![put_value(id, b"x")]);
         let answer = submit(&mut writer, epoch, guarded).await;
         assert!(matches!(answer.adapter,
-            Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }))),
+            Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 0, .. }) | Evidence::Refused(Cause::AssertFailed { guard: 0, .. }))),
             "the row expired after the marker's time: {answer:?}");
         let write = submission(&cell, &writer, retry + 10, vec![], vec![put_value(b"zz", b"after the restore")]);
         assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
@@ -5382,7 +5382,7 @@ async fn a_guard_over_rows_that_expire_holds_until_a_row_of_its_basis_ends() {
     let guarded = submission(&cell, &writer, 4, vec![unchanged()], vec![put_value(b"zx", b"x")]);
     let ended = submit(&mut writer, epoch, guarded).await;
     assert!(matches!(ended.adapter,
-        Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }))),
+        Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 0, .. }) | Evidence::Refused(Cause::AssertFailed { guard: 0, .. }))),
         "a row of the basis ended: {ended:?}");
 }
 
@@ -5416,7 +5416,7 @@ async fn an_expired_row_refuses_the_guard_and_leaves_an_expectation_of_versions_
     let guarded = submission(&cell, &writer, 2, vec![guard], vec![put_value(b"zy", b"x")]);
     let refused = submit(&mut writer, epoch, guarded).await;
     assert!(matches!(refused.adapter,
-        Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }))),
+        Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 0, .. }) | Evidence::Refused(Cause::AssertFailed { guard: 0, .. }))),
         "the row of the basis ended: {refused:?}");
 
     let unguarded = submission(&cell, &writer, 3, vec![], vec![put_value(b"zx", b"x")]);
@@ -5618,7 +5618,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
 
 #[tokio::test]
 async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_contract::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -5630,7 +5630,7 @@ async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
 
     let elsewhere = writer.seat_lifecycle().adapter_handoff(Some(epoch + 1)).await.unwrap_err();
     assert_eq!(elsewhere.effect(), OutcomeEffect::NotApplied, "nothing is fenced for another epoch");
-    faults.inject(LogCall::Fence, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Fence, WriteFailure::Definite(Cause::Unreachable));
     let open = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
     assert_eq!(faults.pending(LogCall::Fence), 0);
     assert_eq!(open.effect(), OutcomeEffect::MayHaveApplied);
@@ -5657,7 +5657,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
 
 #[tokio::test]
 async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_writer_replacement() {
-    use logkeeper_contract::{UnknownCause, WriteError};
+    use logkeeper_contract::{UnknownCause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_value::error::{AnomalyCategory, WRITER_QUARANTINED};
 
@@ -5671,7 +5671,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     let before = cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL);
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
+    faults.inject(LogCall::Append, WriteFailure::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
     let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
     assert_eq!((interrupted.category(), interrupted.code.name), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
         "{interrupted:?}");
@@ -5718,7 +5718,7 @@ async fn a_retry_after_its_receipt_expired_is_refused_rather_than_applied_again(
     assert!(writer.head().meta.witnessed_lo().is_some_and(|lo| lo.0 > applied.system_time.0), "the keepers' witness folded");
 
     let retried = submit(&mut writer, epoch, first).await;
-    assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Refusal::KeyExpired)), "{retried:?}");
+    assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Cause::KeyExpired)), "{retried:?}");
 }
 
 #[tokio::test]
@@ -7538,7 +7538,7 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
     let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, TransactionOrder::Local, &claims, Some(prefetched), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("a generation below the floor was staged") };
     let refused = refused.receipt();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Cause::GenerationBelowFloor {
         mutation: 0, protection: [7; 32], generation: 3, floor: GenerationFloor::AtLeast(5),
     })));
     assert!(adapter_rows(&writer).await.is_empty());
@@ -7553,7 +7553,7 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
 
 fn refused_erased(receipt: &Receipt) -> Option<Vec<u8>> {
     match &receipt.adapter {
-        Some(Evidence::Unrecorded(Refusal::Erased { mutation: 0, unit })) => Some(unit.clone()),
+        Some(Evidence::Unrecorded(Cause::Erased { mutation: 0, unit })) => Some(unit.clone()),
         _ => None,
     }
 }
@@ -7646,7 +7646,7 @@ async fn a_submit_never_puts_a_unit_its_own_erase_closes() {
     ] {
         let both = submission(&cell, &writer, retry, vec![], ops);
         let receipt = submit(&mut writer, epoch, both).await;
-        assert!(matches!(&receipt.adapter, Some(Evidence::Unrecorded(Refusal::Erased { unit, .. })) if unit == UNIT), "{receipt:?}");
+        assert!(matches!(&receipt.adapter, Some(Evidence::Unrecorded(Cause::Erased { unit, .. })) if unit == UNIT), "{receipt:?}");
     }
     assert!(adapter_rows(&writer).await.is_empty());
 }
@@ -7721,7 +7721,7 @@ async fn generation_purge_raises_an_already_born_forks_floor() {
 
     let below = GenerationUnit { generation: 5, ..purged };
     let stale = submission(&cell, &fork, 1, vec![], vec![put_unit(b"stale", b"rejected", &below.to_unit())]);
-    assert_eq!(submit(&mut fork, fork_epoch, stale).await.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
+    assert_eq!(submit(&mut fork, fork_epoch, stale).await.adapter, Some(Evidence::Unrecorded(Cause::GenerationBelowFloor {
         mutation: 0, protection: purged.protection, generation: 5, floor: GenerationFloor::AtLeast(7),
     })));
     let successor = GenerationUnit { generation: 7, ..purged };
@@ -7802,7 +7802,7 @@ async fn an_erase_is_due_from_when_it_was_asked_for_even_where_that_has_passed()
     let bound = writer.options.legal_erasure_bound;
     let foreseen = submission(&cell, &writer, 1, vec![], vec![asked_for(UNIT, Timestamp(i64::MAX))]);
     let refused = submit(&mut writer, epoch, foreseen).await;
-    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation: 0 }))), "{refused:?}");
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Cause::InvalidMutation { mutation: 0 }))), "{refused:?}");
     assert!(!put_refused(&cell, &mut writer, epoch, 2, b"free", UNIT).await, "nothing was erased");
 
     let asked = Timestamp(writer.head().cut().system_time.0 - 2 * i64::try_from(bound.as_micros()).unwrap());
@@ -7967,7 +7967,7 @@ async fn an_erase_in_parts_lands_with_the_other_operations_of_its_batch_in_the_f
     for (retry, ops) in [(20, vec![late.clone(), erase_unit(UNIT)]), (21, vec![erase_unit(UNIT), late])] {
         let refused = submission(&cell, &writer, retry, vec![], ops);
         let receipt = submit(&mut writer, epoch, refused).await;
-        assert!(matches!(&receipt.adapter, Some(Evidence::Unrecorded(Refusal::Erased { unit, .. })) if unit == UNIT), "{receipt:?}");
+        assert!(matches!(&receipt.adapter, Some(Evidence::Unrecorded(Cause::Erased { unit, .. })) if unit == UNIT), "{receipt:?}");
     }
     assert_eq!(adapter_rows(&writer).await.len(), ROWS, "a refused batch erases nothing");
 
@@ -8299,7 +8299,7 @@ async fn a_fork_can_erase_after_its_ancestor_ends() {
     let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let erase = submission(&cell, &fork, 1, vec![], vec![erase_unit(UNIT)]);
     let refused = submit(&mut fork, epoch, erase.clone()).await;
-    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation: 0 }))));
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Cause::InvalidMutation { mutation: 0 }))));
 
     drop(root);
     cell.end(DATABASE).await;
@@ -8807,7 +8807,7 @@ async fn a_guard_sees_the_row_that_a_family_resolution_ended() {
         let answer = submit(&mut fork, fork_epoch, guarded).await;
         if unit == UNIT {
             assert!(matches!(answer.adapter,
-                Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }))),
+                Some(Evidence::Unrecorded(Cause::AssertFailed { guard: 0, .. }) | Evidence::Refused(Cause::AssertFailed { guard: 0, .. }))),
                 "the resolution ended the row after the basis: {answer:?}");
             let guarded = submission(&cell, &fork, 3, vec![unchanged(resolved)], vec![put_value(b"zz", b"x")]);
             let answer = submit(&mut fork, fork_epoch, guarded).await;
@@ -9521,7 +9521,7 @@ async fn a_visibility_that_the_catalog_refuses_is_a_typed_refusal_and_a_deletion
         def: adapter_definition(), visibility: ScopeTagColumn { column: column.into() },
     };
     let place = rtdb_typed::model::PLACE;
-    let refused = |mutation| Some(Evidence::Unrecorded(Refusal::IncompatibleDefinition { mutation, table: adapter_table() }));
+    let refused = |mutation| Some(Evidence::Unrecorded(Cause::IncompatibleDefinition { mutation, table: adapter_table() }));
     let steps = [
         (vec![put_value(b"k", b"one"), governed(place)], refused(1)),
         (vec![put_value(b"k", b"one")], None),
@@ -10991,13 +10991,13 @@ async fn a_write_whose_unit_is_looked_up_is_refused_once_and_its_repeat_is_decid
     assert_eq!((&first.code, first.to_string(), first.effect()), (&other.code, other.to_string(), OutcomeEffect::NotApplied));
 
     let refused = behind.repeat(&late).await;
-    assert!(matches!(&refused.adapter, Some(Evidence::Unrecorded(Refusal::Erased { unit, .. })) if *unit == closed), "{refused:?}");
+    assert!(matches!(&refused.adapter, Some(Evidence::Unrecorded(Cause::Erased { unit, .. })) if *unit == closed), "{refused:?}");
     assert!(matches!(behind.repeat(&free).await.adapter, Some(Evidence::Applied { .. })));
 
     // Whoever fails a guard hears of the guard, and not that his unit has to be looked up.
     let guarded = behind.put(12, vec![absent(b"kept")], &ClosedBehind::unit(0, 8));
     let refused = behind.attempt(&guarded).await.unwrap();
-    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { .. }))), "{refused:?}");
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Cause::AssertFailed { .. }))), "{refused:?}");
 }
 
 /// Unrun. The second entry retires between the first question and the repeat. The answers of the old runs are not used, and
@@ -11014,10 +11014,10 @@ async fn a_write_is_decided_although_the_runs_change_before_its_repeat() {
 
     behind.retire(1).await;
     let [closed, open] = [behind.repeat(&writes[0]).await, behind.repeat(&writes[1]).await];
-    assert!(matches!(closed.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))), "{closed:?}");
+    assert!(matches!(closed.adapter, Some(Evidence::Unrecorded(Cause::Erased { .. }))), "{closed:?}");
     assert!(matches!(open.adapter, Some(Evidence::Applied { .. })), "{open:?}");
     let later = behind.put(12, vec![], &ClosedBehind::unit(1, 7));
-    assert!(matches!(behind.repeat(&later).await.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
+    assert!(matches!(behind.repeat(&later).await.adapter, Some(Evidence::Unrecorded(Cause::Erased { .. }))));
 }
 
 /// Unrun. Others hold every place and stand in the line. A write that needs one more is refused, never admitted, and is decided
@@ -11043,7 +11043,7 @@ async fn a_write_waits_its_turn_where_every_place_is_taken() {
     }
     behind.cell.past_lease();
     // The answers of the others were kept long enough, and nobody stands in the line any more.
-    assert!(matches!(behind.repeat(&writes[0]).await.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
+    assert!(matches!(behind.repeat(&writes[0]).await.adapter, Some(Evidence::Unrecorded(Cause::Erased { .. }))));
     assert!(matches!(behind.repeat(&writes[1]).await.adapter, Some(Evidence::Applied { .. })));
 }
 
@@ -11062,7 +11062,7 @@ async fn a_write_with_more_units_to_look_up_than_places_is_decided() {
     let ClosedBehind { cell: _cell, root, epoch, .. } = behind;
     let handle = crate::WriterHandle::new(root);
     let (refused, _) = handle.adapter_submit(epoch, PRINCIPAL, closed, None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Cause::Erased { .. }))));
     let (applied, _) = handle.adapter_submit(epoch, PRINCIPAL, open, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
 }

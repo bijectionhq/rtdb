@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::{BufMut, Bytes, BytesMut};
 use futures::{StreamExt, TryStreamExt};
 use logkeeper::{FencedExport, KeeperInspection, KeeperPort};
-use logkeeper_contract::{Digest32, EvidenceVerifier, FenceCertificate, LogId, LogRef, Lsn, Predecessor, Refusal, SegmentId, SegmentRef};
+use logkeeper_contract::{Digest32, EvidenceVerifier, FenceCertificate, LogId, LogRef, Lsn, Predecessor, Cause, SegmentId, SegmentRef};
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
 
@@ -36,7 +36,7 @@ impl SegmentShipper {
         &self, segment: &SegmentRef, successor: &SegmentRef, verifier: &dyn EvidenceVerifier,
     ) -> Result<()> {
         let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &successor.genesis.predecessor
-        else { return Err(crate::log_error(Refusal::InvalidBasis)); };
+        else { return Err(crate::log_error(Cause::InvalidBasis)); };
         crate::same_policy(verifier, successor.members())?;
         let replication = verifier.now().replication();
         let sound = successor.consistent() && successor.genesis.well_formed_with_replication(replication);
@@ -44,10 +44,10 @@ impl SegmentShipper {
             segment.log_ref().same_log(successor.log_ref()), segment.id.0, id.0,
             segment.genesis.base.0, base.0, members.as_slice() == segment.members(),
         );
-        if !linked { return Err(crate::log_error(Refusal::InvalidBasis)); }
+        if !linked { return Err(crate::log_error(Cause::InvalidBasis)); }
         let source = self.keepers.ciphertext(segment, fence, verifier).map_err(crate::log_error)?;
         if !may_ship(sound, linked, (source.end(), source.chain()) == (*end, *chain)) {
-            return Err(crate::log_error(Refusal::InvalidBasis));
+            return Err(crate::log_error(Cause::InvalidBasis));
         }
 
         let keys = SegmentKeys::new(segment.log_ref().log, *id);
@@ -72,19 +72,19 @@ impl SegmentShipper {
             let ((first, last), records) = match ship_step::supply(slot, records) {
                 Supply::Chunk(range, records) => (range, records),
                 Supply::Complete => break,
-                Supply::Missing | Supply::Extra => return Err(crate::log_error(Refusal::Corrupted)),
+                Supply::Missing | Supply::Extra => return Err(crate::log_error(Cause::Corrupted)),
             };
             let start = records.first().map(|(at, _)| at.0);
             let finish = records.last().map(|(at, _)| at.0);
             if !ship_step::exported(first.0, last.0, start, finish, records.len()) {
-                return Err(crate::log_error(Refusal::Corrupted));
+                return Err(crate::log_error(Cause::Corrupted));
             }
             let mut bytes = BytesMut::new();
             for (offset, (position, record)) in records.into_iter().enumerate() {
                 if !ship_step::export_slot(first.0, offset, position.0) {
-                    return Err(crate::log_error(Refusal::Corrupted));
+                    return Err(crate::log_error(Cause::Corrupted));
                 }
-                let length = ship_step::wire_length(record.bytes.len()).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+                let length = ship_step::wire_length(record.bytes.len()).ok_or_else(|| crate::log_error(Cause::Corrupted))?;
                 bytes.put_u32(length);
                 bytes.extend_from_slice(&record.plain_commit);
                 bytes.extend_from_slice(&record.bytes);
@@ -100,7 +100,7 @@ impl SegmentShipper {
     /// No marker is needed for the final window, whose receipt is the settled journal row.
     pub(crate) async fn retire(&self, log: &LogRef, id: SegmentId, base: Lsn, end: Lsn) -> Result<bool> {
         let span = ship_step::extent(base.0, end.0, crate::seal_pack::MAX_RECORDS)
-            .ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+            .ok_or_else(|| crate::log_error(Cause::InvalidBasis))?;
         let keys = SegmentKeys::new(log.log, id);
         self.history.retire(&keys.manifest()?).await?;
         if span.len() == 0 { return Ok(true); }
@@ -113,7 +113,7 @@ impl SegmentShipper {
             match self.history.read(&keys.retired_prefix(base, end, mid)?).await {
                 Err(rtdb_blob::error::Error::ErasedUnderView) => window = mid + 1,
                 Ok(None) => high = mid,
-                Ok(Some(_)) => return Err(crate::log_error(Refusal::Corrupted)),
+                Ok(Some(_)) => return Err(crate::log_error(Cause::Corrupted)),
                 Err(error) => return Err(error.into()),
             }
         }
@@ -135,7 +135,7 @@ fn manifest_bytes(segment: &SegmentRef, end: Lsn, chain: &Digest32, fence: &Fenc
     let mut encoded = Vec::from(SEGMENT_TAG);
     encoded.put_u64(end.0);
     encoded.extend_from_slice(chain);
-    encoded.put_u32(ship_step::wire_length(genesis.len()).ok_or_else(|| crate::log_error(Refusal::Corrupted))?);
+    encoded.put_u32(ship_step::wire_length(genesis.len()).ok_or_else(|| crate::log_error(Cause::Corrupted))?);
     encoded.extend_from_slice(&genesis);
     fence.put(&mut encoded);
     Ok(Bytes::from(encoded))
@@ -164,7 +164,7 @@ impl SegmentKeys {
 
 fn chunks(base: Lsn, end: Lsn) -> Result<impl Iterator<Item = (Lsn, Lsn)>> {
     let mut rest = ship_step::extent(base.0, end.0, crate::seal_pack::MAX_RECORDS)
-        .ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+        .ok_or_else(|| crate::log_error(Cause::InvalidBasis))?;
     Ok(std::iter::from_fn(move || ship_step::take_chunk(&mut rest).map(|(first, last)| (Lsn(first), Lsn(last)))))
 }
 
