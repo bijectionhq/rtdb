@@ -87,6 +87,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "held_is_foreign": {
+      "defect": "The engine rejects its own held table and accepts unrelated names.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "find": "name == \"held\" || name == \"unit_bindings\" || name == \"unit_lineage_attachments\" || name == \"bounds\" || name == \"bound_blocks\"",
+          "replace": "name != \"held\" || name == \"unit_bindings\" || name == \"unit_lineage_attachments\" || name == \"bounds\" || name == \"bound_blocks\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "function": "is_own_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

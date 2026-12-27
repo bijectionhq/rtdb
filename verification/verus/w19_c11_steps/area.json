@@ -1101,6 +1101,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "first_commit_is_unwritten": {
+      "defect": "Version one is treated as an unwritten table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+          "find": "version > 0",
+          "replace": "version > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+          "function": "was_written",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

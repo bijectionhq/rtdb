@@ -196,6 +196,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "repairable_read_is_final": {
+      "defect": "A repairable read reports a final loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+          "find": "if repairable { Self::NotKnown } else { evidence }",
+          "replace": "if false && repairable { Self::NotKnown } else { evidence }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

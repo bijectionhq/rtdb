@@ -493,6 +493,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "explicit_setting_consumes_no_slots": {
+      "defect": "A setting of width one consumes no argument slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/statement_step.rs",
+          "find": "match width { Some(n) => n, None => 0 }",
+          "replace": "match width { Some(_) => 0, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/statement_step.rs",
+          "function": "setting_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

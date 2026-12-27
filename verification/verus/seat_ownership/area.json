@@ -2294,6 +2294,108 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "standing_encodes_as_zero": {
+      "defect": "A standing control loses its assigned wire value of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "self as u8",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "wire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_decodes_as_move": {
+      "defect": "The standing wire value decodes as a move.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "pub(super) fn decode(value: u8) -> Option<ControlKind> {\n    match value {\n        1 => Some(ControlKind::Standing),",
+          "replace": "pub(super) fn decode(value: u8) -> Option<ControlKind> {\n    match value {\n        1 => Some(ControlKind::Move),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordered_nonterminal": {
+      "defect": "An order is accepted on a standing head with no open slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "!ordered || (matches!(kind, ControlKind::Terminal) && !slots)",
+          "replace": "!ordered || !slots"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "valid_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trailing_control_bytes": {
+      "defect": "A control with an unread trailing byte counts as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "remaining == 0 && (position != 0 || (!lsn && !time))",
+          "replace": "position != 0 || (!lsn && !time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_without_control": {
+      "defect": "A move is admitted without a selected move control.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "None | Some(ControlKind::Standing) => !moving && !ending && !resuming,",
+          "replace": "None | Some(ControlKind::Standing) => !ending && !resuming,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "edit_spends_last_end_version": {
+      "defect": "A cold standing edit consumes the last version needed for End.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "version < u64::MAX - kept",
+          "replace": "version <= u64::MAX - kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

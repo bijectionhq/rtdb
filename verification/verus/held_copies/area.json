@@ -172,6 +172,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "end_at_floor_is_below": {
+      "defect": "A preparation ending at the floor counts as over strictly below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "match ended { Some(end) => end < floor, None => false }",
+          "replace": "match ended { Some(end) => end <= floor, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "over_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

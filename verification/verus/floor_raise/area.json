@@ -200,6 +200,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "equal_epochs_lose_authority": {
+      "defect": "Equal scoped writer epochs are treated as a change of authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "Authority::Scoped { checked_epoch, writer_epoch } => checked_epoch == writer_epoch,",
+          "replace": "Authority::Scoped { checked_epoch, writer_epoch } => checked_epoch != writer_epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "same_authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_over_pending_append": {
+      "defect": "A matching annex version permits a trim over a pending append.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "!pending && prepared == version",
+          "replace": "prepared == version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "trim_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_floor_not_reached": {
+      "defect": "A stored floor exactly at the target fails to satisfy the raise.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "stored >= target",
+          "replace": "stored > target"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_head_directly_parked": {
+      "defect": "A consecutive seal qualifies as a direct park even when the observed head was cold.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "was_hot && image_through.is_some() && sealed_over(observed, last_seal)",
+          "replace": "image_through.is_some() && sealed_over(observed, last_seal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "direct_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

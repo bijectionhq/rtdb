@@ -856,6 +856,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sample_spends_nothing": {
+      "defect": "Taking a sample leaves the whole training budget available.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "if taken < budget { budget - taken } else { 0 }",
+          "replace": "budget"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "function": "unspent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "singleton_is_repeated": {
+      "defect": "A single occurrence qualifies as a repeated symbol.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "count > 1",
+          "replace": "count >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "function": "repeated",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

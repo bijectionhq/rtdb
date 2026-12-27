@@ -705,6 +705,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "submit_rejects_zero": {
+      "defect": "A submit rejects the ordinal at which it made its version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/decision_kind.rs",
+          "find": "Self::Submit => ordinal == 0,\n            Self::Register => true,",
+          "replace": "Self::Submit => ordinal != 0,\n            Self::Register => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/decision_kind.rs",
+          "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "submit_admitted_after_zero": {
+      "defect": "A local submit is admitted behind the decision that made the version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "match self {\n            Self::Opening => true,\n            Self::Decision(kind) => kind.stands_at(ordinal),\n        }",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_uses_submit_tag": {
+      "defect": "The opening frame takes the submit tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "Self::Opening => OPENING,",
+          "replace": "Self::Opening => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

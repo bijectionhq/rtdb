@@ -243,6 +243,74 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "inapplicable_span_adds_coverage": {
+      "defect": "A nonempty span adds coverage even when it does not apply.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "applies && !(erase || empty)",
+          "replace": "!(erase || empty)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "function": "adds_coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_loses_replacement_run": {
+      "defect": "The join removes the runs it meets without counting their replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "count - (place.1 - place.0) + 1",
+          "replace": "count - (place.1 - place.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "function": "runs_after_join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserve_at_capacity": {
+      "defect": "A run count that exactly fits the existing capacity triggers a reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "required > capacity.max(1)",
+          "replace": "required >= capacity.max(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "function": "reserve_runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "system_point_alone_is_single": {
+      "defect": "A system point alone selects a single cell without a valid-time point.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "valid_point && system_point\n}",
+          "replace": "system_point\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "function": "single_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

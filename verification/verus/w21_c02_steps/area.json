@@ -699,6 +699,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "place_uses_two_byte_stride": {
+      "defect": "Adjacent places start only 2^16 cells apart instead of 2^32.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "u64::from(place) * 0x1_0000_0000",
+          "replace": "u64::from(place) * 0x1_0000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "function": "place_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
