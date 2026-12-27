@@ -35,7 +35,9 @@
     "proof::counts::RowsMoved::add": "rust/crates/typed-model/src/maintained/counts.rs",
     "proof::counts::HeldRows::within": "rust/crates/typed-model/src/maintained/counts.rs",
     "proof::counts::HeldRows::take_row": "rust/crates/typed-model/src/maintained/counts.rs",
-    "proof::counts::HeldRows::take": "rust/crates/typed-model/src/maintained/counts.rs"
+    "proof::counts::HeldRows::take": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::exact_sum::decimal_words::scaled": "rust/crates/value/src/exact_sum/decimal_words.rs",
+    "proof::exact_sum::decimal_words::divided": "rust/crates/value/src/exact_sum/decimal_words.rs"
   },
   "controls": {
     "a_last_dependency_lingers": {
@@ -425,6 +427,40 @@
         {
           "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scaled_discards_high_carry": {
+      "defect": "Multiplication reports a truncated product when a carry escapes the sixth limb.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "if carry == 0 { Some(out) } else { None }",
+          "replace": "Some(out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "function": "scaled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "division_discards_remainder": {
+      "defect": "Division reports every quotient as exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "(out, rest)",
+          "replace": "(out, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "function": "divided",
           "category": "postcondition not satisfied"
         }
       ]

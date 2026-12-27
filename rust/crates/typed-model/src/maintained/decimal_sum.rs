@@ -349,6 +349,7 @@ impl DecimalGroup {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at_scale()))]
     pub(super) fn scale(&self) -> u8 { self.scale }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.count() == self.held(), out.number() == self.sum()))]
     pub(super) fn total(&self) -> &DecimalSum { &self.total }
 
     /// The bytes that the state holds beside itself.

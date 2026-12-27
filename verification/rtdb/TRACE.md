@@ -1347,7 +1347,7 @@ The table says what is registered. A run record says what passed.
 | [`loss_run`](../verus/loss_run/area.json) | 13 | 15 | `rust/crates/cell/src/lifecycle/acts/loss_run.rs`, `rust/crates/cell/src/lifecycle/succession.rs` |
 | [`loss_told`](../verus/loss_told/area.json) | 5 | 7 | `rust/crates/session/src/restart/told_step.rs` |
 | [`lost_cut`](../verus/lost_cut/area.json) | 9 | 10 | `rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs` |
-| [`maintained_total`](../verus/maintained_total/area.json) | 27 | 23 | `rust/crates/scalar/src/limbs.rs`, `rust/crates/scalar/src/tens.rs`, `rust/crates/typed-engine/src/maintained/publication.rs`, `rust/crates/typed-model/src/maintained/counts.rs` |
+| [`maintained_total`](../verus/maintained_total/area.json) | 29 | 25 | `rust/crates/scalar/src/limbs.rs`, `rust/crates/scalar/src/tens.rs`, `rust/crates/typed-engine/src/maintained/publication.rs`, `rust/crates/typed-model/src/maintained/counts.rs`, `rust/crates/value/src/exact_sum/decimal_words.rs` |
 | [`make_run`](../verus/make_run/area.json) | 3 | 6 | `rust/crates/keys/src/bucket/make_run.rs` |
 | [`map_lookup`](../verus/map_lookup/area.json) | 2 | 2 | `rust/crates/scalar/src/lookup.rs` |
 | [`mark_age`](../verus/mark_age/area.json) | 3 | 4 | `rust/crates/erase-ledger/src/mark_age.rs` |

@@ -34,30 +34,13 @@
     "proof::laws::taken_back": "verification/verus/decimal_sum/laws.rs"
   },
   "controls": {
-    "an_empty_sum_has_a_row": {
-      "defect": "A new sum counts a row that nobody brought, and shows zero where it has to show null.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
-          "find": "contributors: 0, total",
-          "replace": "contributors: 1, total"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
-          "function": "new",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_sum_forgets_its_rows": {
-      "defect": "A group with rows shows null.",
+      "defect": "A group with rows reports no contributors.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
-          "find": "        self.contributors\n    }\n",
-          "replace": "        0\n    }\n"
+          "find": "self.total.contributors() as i64",
+          "replace": "0"
         }
       ],
       "expect": [
@@ -81,23 +64,6 @@
         {
           "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "scale",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_mean_of_nothing": {
-      "defect": "The total that a mean is taken of is zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
-          "find": "fn total(&self) -> Signed384 { self.total }",
-          "replace": "fn total(&self) -> Signed384 { Signed384::zero() }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
-          "function": "total",
           "category": "postcondition not satisfied"
         }
       ]
@@ -262,6 +228,40 @@
           "file": "verification/verus/decimal_sum/laws.rs",
           "function": "two_changes_in_either_order",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_new_group_ignores_its_scale": {
+      "defect": "A new group drops the requested scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+          "find": "Self { scale, total: DecimalSum::default(), rows: Vec::new() }",
+          "replace": "Self { scale: 0, total: DecimalSum::default(), rows: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "total_confuses_magnitude_with_count": {
+      "defect": "The accessor promises the row count as the decimal numerator.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+          "find": "out.count() == self.held(), out.number() == self.sum()",
+          "replace": "out.count() == self.held(), out.number() == self.held()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
         }
       ]
     }
